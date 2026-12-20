@@ -1,0 +1,16 @@
+# build output
+/target/
+/.skali/
+node_modules/
+dist/
+
+# the boundary check's word list names customers; it stays local
+/.boundary-words
+
+# local environment and decrypted secrets
+.env
+*.dec.env
+
+# editor and OS files
+.DS_Store
+*.swp

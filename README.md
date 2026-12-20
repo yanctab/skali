@@ -1,0 +1,71 @@
+# skali
+
+skali helps small organizations (clubs, associations, boards, small
+companies) get into the LLM age without their own IT department: a panel
+of tiles, an admin interface, and the organization's own context served
+to any LLM over MCP.
+
+This repo is the generic platform. What is specific to one customer
+lives in that customer's own variant repo. See [docs/vision.md](docs/vision.md)
+and the decision records in [docs/adr/](docs/adr/).
+
+## Status
+
+An early skeleton. What works today:
+
+- the module contract: a tile is a crate that declares its id, tiles and
+  permissions (`backend/crates/module-api`);
+- build variants: `variants/<name>.toml` lists the tiles, and
+  `just build <name>` builds a `skali` program with exactly those;
+- the program: `skali describe [--json]` and `skali serve`, with a
+  health check and the panel as an anonymous visitor sees it;
+- the `hello` demo tile and `just new-tile <id>`;
+- the command interface, lint, tests and CI.
+
+Not there yet: login, the database, the frontend, the admin interface,
+the first real tiles (context, svenskalag, mcp) and deployment.
+
+## Getting started
+
+You need [just](https://just.systems) and a Rust toolchain.
+
+```
+just setup            install tools and the git hooks
+just build demo       build the demo variant
+just dev demo         build and serve it on http://127.0.0.1:8080
+just describe demo    show what the build contains
+just ci               lint and test, as CI does
+```
+
+```
+curl http://127.0.0.1:8080/api/healthz
+curl http://127.0.0.1:8080/api/panel
+```
+
+## How a build is put together
+
+```
+variants/demo.toml          tiles = ["hello"]
+tiles/hello/                the tile: README.md (spec) + backend/
+backend/crates/server       the skali program as a library
+```
+
+`just build demo` reads the variant file, finds each tile, generates a
+small `main` under `.skali/` that hands the tiles to the server library,
+and builds it. A tile that is not listed is not in the program at all.
+
+A variant repo works the same way, with skali as a submodule:
+
+```
+skali/                  this repo, pinned to a version
+variants/<name>.toml    generic tiles from skali/tiles/ plus the repo's own
+tiles/<id>/             tiles that exist only for this customer
+justfile                import 'skali/skali.just'
+```
+
+A tile id may exist in only one of the two places; a clash stops the
+build.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

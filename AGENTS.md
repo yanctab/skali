@@ -1,0 +1,53 @@
+# skali
+
+skali helps small organizations use LLMs: a panel of tiles, an admin
+interface, and the organization's context served to any LLM over MCP.
+This repo is the generic platform. What is specific to one customer
+lives in that customer's own variant repo, which has skali as a
+submodule.
+
+Read `docs/vision.md` first, then the decision records in `docs/adr/`.
+They are the reason behind everything here; a change that goes against
+one needs a new decision record, not a quiet exception.
+
+## Layout
+
+- `backend/crates/module-api` — the contract between skali and a tile.
+  The only crate a tile depends on.
+- `backend/crates/server` — the skali program as a library: takes the
+  tiles of a build and runs them.
+- `tiles/<id>/` — one folder per generic tile: `README.md` (the tile
+  spec), `backend/`, later `frontend/`.
+- `variants/<name>.toml` — the tiles built into a variant. This repo has
+  only `demo`.
+- `skali.just` — the recipes every skali repo has; a variant repo
+  imports it.
+- `scripts/` — the scripts the recipes call.
+- `ywflow.yaml` — the workflows of the ywflow tool for this repo (plan,
+  tile, breakdown, execute), run with the skali plugin.
+- `docs/` — vision and decision records.
+
+## Rules
+
+- Use just recipes for everything. `just --list` shows them, and
+  `just --dump --dump-format json` gives the list to tools. Never call
+  cargo, npm, sqlx, helm or docker compose directly.
+- Recipes are thin: logic goes in a script or in the skali program.
+  Recipe arguments are positional (`just build demo`); further options
+  are flags handed to the script.
+- Nothing in this repo may name a customer: no names, domains,
+  addresses or texts, in code or in docs. Examples use a neutral club.
+- A tile depends only on `skali-module-api`, never on the server crate
+  or on another tile's tables.
+- Every tile names the permission that makes it available. Access is
+  denied by default.
+- Facts about a build come from `just describe <variant> --json`, not
+  from prose.
+- Write the test first: one failing test per acceptance criterion, then
+  the code that makes it pass.
+- Whenever a task needs a new external tool, add it to
+  `scripts/setup.sh`.
+- Never commit to main. Feature branch, pull request, squash merge.
+- Commit messages follow Conventional Commits:
+  `<type>(<scope>): <summary>`, types `feat`, `fix`, `docs`, `chore`,
+  `refactor`, `test`, `ci`.

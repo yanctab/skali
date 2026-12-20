@@ -1,0 +1,237 @@
+//! The contract between skali and a tile.
+//!
+//! A tile is a crate that exposes `pub fn module() -> Module`. The
+//! descriptor is plain data: skali reads it to build the panel, check
+//! permissions and describe a build (`skali describe --json`).
+//!
+//! A tile depends on this crate only, never on skali's internals.
+
+use serde::Serialize;
+
+/// Who may perform an action.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Rule {
+    /// Anyone, logged in or not. Only for actions that read.
+    Public,
+    /// Any logged-in user.
+    LoggedIn,
+    /// Users with a role, for example `office`.
+    Role { role: String },
+    /// Users with a role on one specific thing, for example `coach` of a
+    /// `team`.
+    Scoped { role: String, scope_type: String },
+}
+
+impl Rule {
+    pub fn role(role: impl Into<String>) -> Self {
+        Rule::Role { role: role.into() }
+    }
+
+    pub fn scoped(role: impl Into<String>, scope_type: impl Into<String>) -> Self {
+        Rule::Scoped {
+            role: role.into(),
+            scope_type: scope_type.into(),
+        }
+    }
+}
+
+/// An action a tile declares, with the rule for who may do it.
+///
+/// The action is named without the tile id (`match.read`); its full name
+/// is `<tile id>.<action>` (`matchcalendar.match.read`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Permission {
+    pub action: String,
+    pub rule: Rule,
+}
+
+impl Permission {
+    pub fn new(action: impl Into<String>, rule: Rule) -> Self {
+        Permission {
+            action: action.into(),
+            rule,
+        }
+    }
+}
+
+/// How a tile shows on the panel to someone who may not use it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Visibility {
+    /// Shown, but not usable.
+    #[default]
+    Locked,
+    /// Not shown at all.
+    Hidden,
+}
+
+/// One tile on the panel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Tile {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    /// A Lucide icon name, for example `calendar-days`.
+    pub icon: String,
+    /// Full name of the permission that makes the tile usable.
+    pub available_with: Option<String>,
+    /// The page the tile opens.
+    pub route: Option<String>,
+    pub visibility: Visibility,
+}
+
+impl Tile {
+    pub fn new(id: impl Into<String>) -> Self {
+        Tile {
+            id: id.into(),
+            title: String::new(),
+            description: String::new(),
+            icon: "square".to_string(),
+            available_with: None,
+            route: None,
+            visibility: Visibility::default(),
+        }
+    }
+
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = title.into();
+        self
+    }
+
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = description.into();
+        self
+    }
+
+    pub fn icon(mut self, icon: impl Into<String>) -> Self {
+        self.icon = icon.into();
+        self
+    }
+
+    pub fn available_with(mut self, permission: impl Into<String>) -> Self {
+        self.available_with = Some(permission.into());
+        self
+    }
+
+    pub fn route(mut self, route: impl Into<String>) -> Self {
+        self.route = Some(route.into());
+        self
+    }
+
+    pub fn visibility(mut self, visibility: Visibility) -> Self {
+        self.visibility = visibility;
+        self
+    }
+}
+
+/// What a tile crate declares about itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Module {
+    /// A stable slug. It is the URL prefix, the database schema name, the
+    /// permission prefix and the CLI subcommand, and never changes once
+    /// the tile is deployed.
+    pub id: String,
+    pub version: String,
+    pub tiles: Vec<Tile>,
+    pub permissions: Vec<Permission>,
+}
+
+impl Module {
+    pub fn new(id: impl Into<String>) -> Self {
+        Module {
+            id: id.into(),
+            version: "0.0.0".to_string(),
+            tiles: Vec::new(),
+            permissions: Vec::new(),
+        }
+    }
+
+    /// The tile crate's version: `.version(env!("CARGO_PKG_VERSION"))`.
+    pub fn version(mut self, version: impl Into<String>) -> Self {
+        self.version = version.into();
+        self
+    }
+
+    pub fn tile(mut self, tile: Tile) -> Self {
+        self.tiles.push(tile);
+        self
+    }
+
+    pub fn permissions(mut self, permissions: impl IntoIterator<Item = Permission>) -> Self {
+        self.permissions.extend(permissions);
+        self
+    }
+
+    /// The full name of one of this module's actions.
+    pub fn permission_name(&self, action: &str) -> String {
+        format!("{}.{}", self.id, action)
+    }
+
+    /// The rule for a permission given by its full name, if this module
+    /// declares it.
+    pub fn rule_for(&self, full_name: &str) -> Option<&Rule> {
+        let action = full_name.strip_prefix(&self.id)?.strip_prefix('.')?;
+        self.permissions
+            .iter()
+            .find(|p| p.action == action)
+            .map(|p| &p.rule)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn calendar() -> Module {
+        Module::new("matchcalendar")
+            .version("1.2.3")
+            .tile(
+                Tile::new("matchcalendar")
+                    .title("Match calendar")
+                    .icon("calendar-days")
+                    .available_with("matchcalendar.match.read")
+                    .route("/matchcalendar"),
+            )
+            .permissions([
+                Permission::new("match.read", Rule::Public),
+                Permission::new("reschedule.suggest", Rule::scoped("coach", "team")),
+            ])
+    }
+
+    #[test]
+    fn a_permission_is_found_by_its_full_name() {
+        let module = calendar();
+        assert_eq!(
+            module.rule_for("matchcalendar.match.read"),
+            Some(&Rule::Public)
+        );
+        assert_eq!(
+            module.rule_for("matchcalendar.reschedule.suggest"),
+            Some(&Rule::scoped("coach", "team"))
+        );
+    }
+
+    #[test]
+    fn a_permission_of_another_module_is_not_found() {
+        let module = calendar();
+        assert_eq!(module.rule_for("other.match.read"), None);
+        assert_eq!(module.rule_for("matchcalendarx.match.read"), None);
+        assert_eq!(module.rule_for("matchcalendar.unknown"), None);
+    }
+
+    #[test]
+    fn a_tile_is_locked_by_default_when_not_permitted() {
+        assert_eq!(Tile::new("t").visibility, Visibility::Locked);
+    }
+
+    #[test]
+    fn the_descriptor_serializes_as_plain_data() {
+        let json = serde_json::to_value(calendar()).unwrap();
+        assert_eq!(json["id"], "matchcalendar");
+        assert_eq!(json["version"], "1.2.3");
+        assert_eq!(json["tiles"][0]["icon"], "calendar-days");
+        assert_eq!(json["permissions"][0]["rule"]["kind"], "public");
+        assert_eq!(json["permissions"][1]["rule"]["scope_type"], "team");
+    }
+}

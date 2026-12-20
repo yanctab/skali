@@ -1,0 +1,58 @@
+# The recipes every skali repo has. A variant repo gets them with
+#     import 'skali/skali.just'
+# Recipes are thin: each calls a script in skali's scripts/ folder (or the
+# skali program). The first argument is what the recipe acts on; further
+# options are flags handed to the script.
+
+skali_dir := source_directory()
+
+export SKALI_DIR := skali_dir
+export REPO_DIR := justfile_directory()
+
+# install the tools needed to work on this repo, and the git hooks
+setup:
+    @"{{ skali_dir }}/scripts/setup.sh"
+
+# build a variant and serve it locally
+dev variant="":
+    @"{{ skali_dir }}/scripts/dev.sh" {{ variant }}
+
+# build the skali program for a variant (add --release for an optimized build)
+build variant *flags:
+    @"{{ skali_dir }}/scripts/build.sh" {{ variant }} {{ flags }}
+
+# format check and static analysis
+lint:
+    @"{{ skali_dir }}/scripts/lint.sh"
+
+# fast check of one file
+lint-file path:
+    @"{{ skali_dir }}/scripts/lint-file.sh" "{{ path }}"
+
+# run the tests, and build every variant and check what it contains
+test:
+    @"{{ skali_dir }}/scripts/test.sh"
+
+# what CI runs: lint, then test
+ci: lint test
+
+# create the folder for a new tile
+new-tile id:
+    @"{{ skali_dir }}/scripts/new-tile.sh" {{ id }}
+
+# print what a variant's build contains (add --json for tools)
+describe variant *flags:
+    @"{{ skali_dir }}/scripts/build.sh" {{ variant }} --quiet > /dev/null
+    @"{{ justfile_directory() }}/target/variant/{{ variant }}/debug/skali" describe {{ flags }}
+
+# generate the API documentation of the crates
+docs:
+    cargo doc --workspace --no-deps
+
+# build images without releasing (comes with the deployment step)
+package:
+    @echo "package: not available yet; images come with the deployment step (ADR 0008)" >&2; exit 1
+
+# tag and trigger the release pipeline (comes with the deployment step)
+release:
+    @echo "release: not available yet; releases come with the deployment step (ADR 0008)" >&2; exit 1

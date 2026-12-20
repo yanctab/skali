@@ -1,0 +1,20 @@
+[package]
+name = "skali-server"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "The skali program as a library: takes the tiles of a build and runs them"
+publish = false
+
+[dependencies]
+skali-module-api = { path = "../module-api" }
+axum = "0.8"
+clap = { version = "4", features = ["derive", "env"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

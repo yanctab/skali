@@ -1,0 +1,8 @@
+[package]
+name = "tile-hello"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+skali-module-api = { path = "../../../backend/crates/module-api" }

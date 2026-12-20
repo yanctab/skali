@@ -1,0 +1,104 @@
+# Configuration for the ywflow tool: the workflows of this repo, run with
+# the skali plugin. `ywflow --help` lists them.
+
+context:
+  planning_model: claude-opus-5-5
+  breakdown_model: claude-sonnet-5-5
+  execute_model: claude-sonnet-5-5
+  project_dir: ${cwd}
+  plugin: skali
+
+cli:
+  command: claude
+
+setup:
+  install-plugin:
+    script: "claude plugin install skali-dev@yanctab-marketplace && sudo apt install -y gh"
+    description: "Install the skali-dev@yanctab-marketplace Claude plugin"
+
+workflow:
+  session:
+    description: "A deep dive interactive planning session producing a PRD"
+    args:
+      - name: description
+        accepts:
+          - string
+        required: true
+        help: "A short description to get the interactive planning session going"
+    cli:
+      args:
+        - --model
+        - ${planning_model}
+        - --worktree
+        - --permission-mode
+        - auto
+      prompt: "/${plugin}:planning-session ${description}"
+
+  plan:
+    description: "Plan the work: analyse the task and produce a PRD"
+    args:
+      - name: task
+        accepts:
+          - string
+        required: true
+        help: "A description of the task to plan"
+    cli:
+      args:
+        - --model
+        - ${planning_model}
+        - --worktree
+        - --permission-mode
+        - auto
+      prompt: "/${plugin}:new-prd ${task}"
+
+  tile:
+    description: "Plan a new tile: research it and produce a tile PRD"
+    args:
+      - name: id
+        accepts:
+          - string
+        required: true
+        help: "The id of the tile, lowercase letters and digits, with a short description"
+    cli:
+      args:
+        - --model
+        - ${planning_model}
+        - --worktree
+        - --permission-mode
+        - auto
+      prompt: "/${plugin}:new-tile ${id}"
+
+  breakdown:
+    description: "Break down the PRD into implementation slices"
+    args:
+      - name: input
+        accepts:
+          - file
+          - url
+        required: true
+        help: "Path or URL of the PRD to break down"
+    cli:
+      args:
+        - --model
+        - ${breakdown_model}
+        - --worktree
+        - --permission-mode
+        - auto
+      prompt: "/${plugin}:prd-to-issues ${input}"
+
+  execute:
+    description: "Execute a single implementation slice"
+    args:
+      - name: issue
+        accepts:
+          - url
+        required: true
+        help: "GitHub issue URL for the slice to implement"
+    cli:
+      args:
+        - --model
+        - ${execute_model}
+        - --worktree
+        - --permission-mode
+        - auto
+      prompt: "/${plugin}:execute ${issue}"

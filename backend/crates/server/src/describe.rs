@@ -1,0 +1,89 @@
+//! `skali describe`: what this build contains. Agents and tools read the
+//! JSON form instead of relying on prose that can go stale.
+
+use serde::Serialize;
+use skali_module_api::Module;
+
+use crate::Build;
+
+#[derive(Debug, Serialize)]
+pub struct Description<'a> {
+    pub name: &'static str,
+    pub version: &'static str,
+    pub variant: &'static str,
+    pub modules: &'a [Module],
+}
+
+pub fn describe(build: Build, modules: &[Module]) -> Description<'_> {
+    Description {
+        name: "skali",
+        version: env!("CARGO_PKG_VERSION"),
+        variant: build.variant,
+        modules,
+    }
+}
+
+pub fn as_text(description: &Description) -> String {
+    let mut out = format!(
+        "skali {} (variant: {})\n",
+        description.version, description.variant
+    );
+    if description.modules.is_empty() {
+        out.push_str("no tiles in this build\n");
+    }
+    for module in description.modules {
+        out.push_str(&format!("\n{} {}\n", module.id, module.version));
+        for tile in &module.tiles {
+            out.push_str(&format!("  tile        {} ({})\n", tile.id, tile.title));
+        }
+        for permission in &module.permissions {
+            out.push_str(&format!(
+                "  permission  {}\n",
+                module.permission_name(&permission.action)
+            ));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skali_module_api::{Permission, Rule, Tile};
+
+    fn modules() -> Vec<Module> {
+        vec![Module::new("hello")
+            .version("0.1.0")
+            .tile(
+                Tile::new("hello")
+                    .title("Hello")
+                    .available_with("hello.read"),
+            )
+            .permissions([Permission::new("read", Rule::Public)])]
+    }
+
+    #[test]
+    fn the_json_names_the_variant_and_lists_the_tiles() {
+        let modules = modules();
+        let json = serde_json::to_value(describe(Build { variant: "demo" }, &modules)).unwrap();
+        assert_eq!(json["name"], "skali");
+        assert_eq!(json["variant"], "demo");
+        assert_eq!(json["modules"][0]["id"], "hello");
+        assert_eq!(json["modules"][0]["tiles"][0]["id"], "hello");
+        assert_eq!(json["modules"][0]["permissions"][0]["action"], "read");
+    }
+
+    #[test]
+    fn the_text_lists_permissions_by_their_full_name() {
+        let modules = modules();
+        let text = as_text(&describe(Build { variant: "demo" }, &modules));
+        assert!(text.contains("(variant: demo)"), "{text}");
+        assert!(text.contains("permission  hello.read"), "{text}");
+    }
+
+    #[test]
+    fn a_build_without_tiles_says_so() {
+        let text = as_text(&describe(Build { variant: "empty" }, &[]));
+        assert!(text.contains("no tiles in this build"), "{text}");
+    }
+}

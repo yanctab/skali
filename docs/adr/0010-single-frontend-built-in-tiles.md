@@ -1,0 +1,160 @@
+# ADR 0010: One frontend, built-in tiles, build variants
+
+- Status: Accepted
+- Date: 2026-12-20
+- Changes: ADR 0001 (frontends), ADR 0002 (who decides tile access), ADR 0003 (project layout),
+  ADR 0005 (tile layout, tile UI, settings, what is in skali). See "Edits this implies" at the end.
+
+## Context
+
+- The earlier ADRs assumed each project has its own designed frontend (public site + tile pages)
+  next to skali's admin UI. That is more than is needed, and it left open how the frontends become
+  one site.
+- It is not yet known what tiles will need in the long run: some may become separate services,
+  some may be finished third-party apps. Designing for that now would be guessing.
+- The goal now: a basic skali that runs on Kubernetes (ADR 0008), with a few useful tiles, so
+  that needs show themselves in use.
+- Different customers need different sets of tiles, so it must be easy to build skali variants.
+
+## Decision
+
+### 1. One frontend: skali's own
+
+- skali has exactly one frontend: the **panel** (page of tiles), the **tile pages**, the
+  **admin interface** and the **login/account pages**.
+- A public website (for example a club site) is **outside skali**. It can link to the
+  organization's skali with a button. skali does not build, host or deploy it.
+- The layering rule of ADR 0001 stays: the backend owns logic and data, the frontend only
+  presents, and they meet at the generated API client.
+
+### 2. Tiles are built in; no separate services for now
+
+- A tile is compiled into the skali program (ADR 0005). Login and permissions are shared because
+  it is one program. Background work of all tiles runs in the same worker.
+- No runtime-installable plugins. Rust cannot load them well, and the need is not proven.
+- **Deferred, not designed now:** tiles that are their own service or a third-party app, and how
+  they would share the login. Taken up in a new ADR when a real case appears. Until then skali
+  never controls Kubernetes itself.
+
+### 3. One folder per tile
+
+Everything that belongs to a tile is in one folder, so adding or removing a tile is adding or
+removing a folder:
+
+```
+tiles/
+  context/
+    README.md      tile spec: purpose, actions, data, jobs, settings, pages
+    backend/       Rust crate with the module descriptor (ADR 0005 §13)
+    frontend/      the tile's pages (TypeScript), using the generated API client
+  svenskalag/
+  mcp/
+```
+
+- A tile never reaches into another tile's folder. Shared code goes through the module API
+  (backend) and the shared UI components (frontend).
+- `just new-tile <id>` creates this folder.
+
+### 4. Build variants: which tiles are in a build
+
+- A **variant** is a small file listing the tiles that are compiled in:
+
+  ```toml
+  # variants/demo.toml
+  tiles = ["context", "svenskalag", "mcp"]
+  ```
+
+- `just build <variant>` builds the backend and the frontend with exactly those tiles. A tile
+  that is not listed is not in the program at all (no code, no routes, no pages).
+- The only purpose of variants is to build different skali for different customers. Inside a
+  build, tiles are still turned on and off at runtime in the admin interface (section 6).
+- CI builds every variant in the repo, so a tile cannot break a variant unnoticed.
+- The skali repo has only generic tiles and a `demo` variant. A customer's variant file, deploy
+  values and any tile that exists only for that customer live in that customer's private repo
+  (ADR 0003), which then holds little else.
+- **Where a build happens:** a customer's skali is always built from the customer's repo. The
+  build looks up each tile in the variant file in the customer's `tiles/` and in `skali/tiles/`,
+  and generates the list of tiles for the program and the list of pages for the frontend. The
+  skali repo itself only builds its `demo` variant.
+- **How the build does it** (as built in the first skeleton, 2026-12-20): a tile's backend is
+  the crate `tile-<id>` in `tiles/<id>/backend`, exposing `module()`. The build writes a small
+  crate under `.skali/app/<variant>/` whose `main` hands the listed tiles to the server
+  library, and compiles it to the program `skali`. `.skali/` is build output and is never
+  committed. `just describe <variant> --json` shows what ended up in a build, and the tests
+  check that it is exactly the variant's list.
+- **Name clashes stop the build:** if the customer's repo and skali both have a tile with the
+  same id, the build fails with a clear message. It never picks one silently.
+- A customer tile uses only skali's public parts (the module API, the API client, the shared UI
+  components). The dependency goes one way: the customer's repo points at skali, never the
+  reverse.
+
+### 5. The first tiles
+
+A tile page is the **interface of that tile**, including its own configuration. It is used by
+whoever has been given the tile.
+
+| Tile | What its page is for |
+|---|---|
+| `context` | upload documents, review the converted Markdown, set kind, visibility and "allowed for LLM" (ADR 0006 §4) |
+| `svenskalag` | configure a crawler for a club's Svenskalag site: the site address, which parts to fetch, how often; see the latest runs. The pages become Markdown in the context library, marked with their source URL |
+| `mcp` | the MCP endpoint at `/mcp` (ADR 0006), inside the skali program. The page shows the address to paste into an LLM client and the user's connections; its settings are on/off, anonymous access and the server description |
+
+- **Branding comes later** (decided 2026-12-20). The frontend looks like skali at first. It is
+  kept in mind in two ways: the frontend takes name, logo and colours from one theme file with
+  skali's defaults (never hardcoded in pages), and a later `brand` tile can set those values and
+  serve the design language (logo, colours, fonts, tone of voice) over MCP.
+- The first crawler is specific to **Svenskalag**. Other kinds of crawlers (a general web
+  crawler, other services) become their own tiles later; what they share is pulled out into
+  common code when the second one is written, not before.
+- The crawler follows `robots.txt`, identifies itself, waits between requests and only stores a
+  page again when its text changed. It never stores player names and collects no contact
+  details.
+- Crawled pages are public web content: allowed for LLM by default, no review step by default.
+  MCP always returns them with their source URL (ADR 0006 §7).
+- Exploring what more MCP can do (prompts, brand-aware output, later actions) happens on top of
+  these tiles, following the order in ADR 0006 §9.
+
+### 6. Admin interface and tile pages are different things
+
+| | Admin interface | Tile page |
+|---|---|---|
+| Is about | skali itself | one tile |
+| Does | users and groups; which tiles are turned on; **who gets which tile**; job runs; audit log; recent problems | the tile's function and its own settings |
+| Used by | admins | whoever has been given the tile |
+
+- The admin interface is not a tile. Admins reach it from the panel.
+- **Tile settings live on the tile's page**, not in the admin interface. Example: the admin
+  gives the `svenskalag` tile to a user; that user then sets the address and schedule on the
+  tile's page.
+- The admin gives a tile to individual users or to groups (for example "board"), and marks a
+  tile as public or for all logged-in users where that fits.
+- A visitor who is not logged in sees public tiles as usable and the others as locked or hidden
+  (per tile, as in ADR 0002), with a login button.
+- A tile's code still declares its actions (ADR 0005 §5). Who has them is data set by the admin.
+
+## Consequences
+
+- Positive: one frontend to build, theme and test.
+- Positive: the first version has no moving parts beyond site, api, worker and database.
+- Positive: a tile is one folder and one line in a variant file; easy to see what a customer's
+  build contains.
+- Positive: Svenskalag crawler + context + MCP give a useful result early: any LLM can use the
+  organization's material.
+- Negative: a different set of tiles means a different build and image per variant.
+- Negative: a tile that should be a separate service or a finished app has to wait for the
+  deferred ADR.
+- Negative: skali's frontend is the only look. At first it cannot be branded at all; later an
+  organization can set colours and logo, not a different design.
+
+## Edits made in other documents (2026-12-20)
+
+- `vision.md`: "web presence with a panel" becomes the panel only; the public site is outside.
+- ADR 0001: remove `frontend/site` and "any framework"; one frontend.
+- ADR 0002: the admin gives tiles to users and groups; the admin interface is not a tile.
+- ADR 0003: layout gets `tiles/` and `variants/`; remove `project/site` and `project/modules`;
+  the customer repo holds the variant file, deploy values and customer-only tiles; branding comes
+  from a later `brand` tile, not project config.
+- ADR 0005: §13 layout becomes the tile folder above; §7 tile pages live in the tile folder;
+  §7/§8 tile settings are edited on the tile's page; §10 `svenskalag` and `mcp` join
+  the built-in tiles (`brand` later) and `admin` is no longer a module with a tile.
+- ADR 0006: the crawler is a second source for the context library.

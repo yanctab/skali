@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Checks the first line of the commit message against Conventional Commits.
+subject="$(head -n 1 "$1")"
+
+# Messages git writes itself
+case "$subject" in
+    "Merge "* | "Revert "* | "fixup! "* | "squash! "*) exit 0 ;;
+esac
+
+if [[ ! "$subject" =~ ^(feat|fix|docs|chore|refactor|test|ci)(\([a-z0-9._/-]+\))?!?:\ .+ ]]; then
+    echo "Refused: the commit subject must be '<type>(<scope>): <summary>'" >&2
+    echo "  types: feat, fix, docs, chore, refactor, test, ci" >&2
+    echo "  got:   $subject" >&2
+    exit 1
+fi
+if [[ ${#subject} -gt 72 ]]; then
+    echo "Refused: the commit subject is ${#subject} characters; the limit is 72" >&2
+    exit 1
+fi

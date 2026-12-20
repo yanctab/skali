@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Runs the tests: the crates' own tests, then every variant of the repo is
+# built and asked to describe itself, which must list exactly its tiles.
+source "$(dirname "$0")/lib.sh"
+
+if [[ -f "$REPO_DIR/Cargo.toml" ]]; then
+    cargo test --workspace --quiet
+fi
+
+for variant in $(variants); do
+    "$SKALI_DIR/scripts/build.sh" "$variant" --quiet > /dev/null
+    described="$("$REPO_DIR/target/variant/$variant/debug/skali" describe --json)"
+    [[ "$(jq -r '.variant' <<< "$described")" == "$variant" ]] ||
+        die "variant $variant: the program does not report its variant"
+    expected="$(variant_tiles "$variant" | sort)"
+    actual="$(jq -r '.modules[].id' <<< "$described" | sort)"
+    [[ "$expected" == "$actual" ]] ||
+        die "variant $variant: expected tiles [$(tr '\n' ' ' <<< "$expected")] but the program has [$(tr '\n' ' ' <<< "$actual")]"
+    echo "ok   variant $variant: $(tr '\n' ' ' <<< "$actual")"
+done
+
+# skali also tests its own recipes from the outside, as a variant repo uses them
+if [[ "$REPO_DIR" == "$SKALI_DIR" && -x "$SKALI_DIR/scripts/selftest.sh" ]]; then
+    "$SKALI_DIR/scripts/selftest.sh"
+fi
+
+echo "All tests passed."
