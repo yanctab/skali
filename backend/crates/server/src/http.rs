@@ -95,6 +95,16 @@ fn routes(state: AppState) -> Routes {
         .post("/api/admin/groups", create_group, RouteRule::Admin)
         .patch("/api/admin/groups/{name}", rename_group, RouteRule::Admin)
         .delete("/api/admin/groups/{name}", remove_group, RouteRule::Admin)
+        .put(
+            "/api/admin/groups/{name}/members/{user_id}",
+            add_member,
+            RouteRule::Admin,
+        )
+        .delete(
+            "/api/admin/groups/{name}/members/{user_id}",
+            remove_member,
+            RouteRule::Admin,
+        )
 }
 
 async fn list_groups(State(state): State<AppState>) -> Response {
@@ -182,6 +192,38 @@ async fn remove_group(
     let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
     let ip = state.config.client_ip(&headers, peer);
     let result = admin::remove_group(&state.pool, admin.id, &name, Some(ip)).await;
+    group_response(result, StatusCode::NO_CONTENT)
+}
+
+async fn add_member(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Path((name, user)): Path<(String, store::UserId)>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    let result = admin::add_member(&state.pool, admin.id, &name, user, Some(ip)).await;
+    group_response(result, StatusCode::NO_CONTENT)
+}
+
+async fn remove_member(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Path((name, user)): Path<(String, store::UserId)>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    let result = admin::remove_member(&state.pool, admin.id, &name, user, Some(ip)).await;
     group_response(result, StatusCode::NO_CONTENT)
 }
 
@@ -836,6 +878,16 @@ mod tests {
                 (
                     "DELETE".to_string(),
                     "/api/admin/groups/{name}",
+                    RouteRule::Admin
+                ),
+                (
+                    "PUT".to_string(),
+                    "/api/admin/groups/{name}/members/{user_id}",
+                    RouteRule::Admin
+                ),
+                (
+                    "DELETE".to_string(),
+                    "/api/admin/groups/{name}/members/{user_id}",
                     RouteRule::Admin
                 ),
             ]
@@ -2525,5 +2577,55 @@ mod tests {
             serde_json::json!({ "reason": "reserved_name" }),
         );
         assert_eq!((created, renamed), (reserved.clone(), reserved));
+    }
+    #[tokio::test]
+    async fn members_can_be_added_and_removed_and_me_lists_the_groups() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (dee, dee_cookie) = dee_with_session(&state, &cookie).await;
+        for name in ["board", "office"] {
+            send_json(
+                &state,
+                "POST",
+                "/api/admin/groups",
+                &cookie,
+                serde_json::json!({ "name": name }),
+            )
+            .await;
+        }
+        let member = format!("/api/admin/groups/board/members/{dee}");
+        let before = json_get(&state, "/api/me", &dee_cookie).await;
+        let added = send_json(&state, "PUT", &member, &cookie, serde_json::json!({})).await;
+        send_json(
+            &state,
+            "PUT",
+            &format!("/api/admin/groups/office/members/{dee}"),
+            &cookie,
+            serde_json::json!({}),
+        )
+        .await;
+        let after_add = json_get(&state, "/api/me", &dee_cookie).await;
+        let listed = json_get(&state, "/api/admin/groups", &cookie).await;
+        let removed = delete_with_cookie(&state, &member, &cookie).await;
+        let after_remove = json_get(&state, "/api/me", &dee_cookie).await;
+        assert_eq!(
+            (
+                before["groups"].clone(),
+                added.0,
+                after_add["groups"].clone(),
+                listed["groups"][0]["members"].clone(),
+                removed,
+                after_remove["groups"].clone()
+            ),
+            (
+                serde_json::json!([]),
+                StatusCode::NO_CONTENT,
+                serde_json::json!(["board", "office"]),
+                serde_json::json!([dee]),
+                StatusCode::NO_CONTENT,
+                serde_json::json!(["office"])
+            )
+        );
     }
 }

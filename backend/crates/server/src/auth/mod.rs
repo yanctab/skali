@@ -28,4 +28,5 @@ pub struct UserPrincipal {
     pub email: String,
     pub display_name: String,
     pub is_admin: bool,
+    pub groups: Vec<String>,
 }

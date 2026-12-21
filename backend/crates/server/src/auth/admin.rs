@@ -325,6 +325,52 @@ pub async fn remove_group(
     Ok(())
 }
 
+/// An admin puts a user in a group. Audited.
+pub async fn add_member(
+    pool: &PgPool,
+    actor: store::UserId,
+    group: &str,
+    user: store::UserId,
+    ip: Option<IpAddr>,
+) -> Result<(), GroupError> {
+    if store::add_member(pool, group, user).await? != store::GroupChange::Done {
+        return Err(GroupError::NotFound);
+    }
+    audit::record(
+        pool,
+        Actor::User(actor),
+        "group.member_added",
+        Some(("group", group)),
+        serde_json::json!({ "user_id": user }),
+        ip,
+    )
+    .await?;
+    Ok(())
+}
+
+/// An admin takes a user out of a group. Audited.
+pub async fn remove_member(
+    pool: &PgPool,
+    actor: store::UserId,
+    group: &str,
+    user: store::UserId,
+    ip: Option<IpAddr>,
+) -> Result<(), GroupError> {
+    if store::remove_member(pool, group, user).await? != store::GroupChange::Done {
+        return Err(GroupError::NotFound);
+    }
+    audit::record(
+        pool,
+        Actor::User(actor),
+        "group.member_removed",
+        Some(("group", group)),
+        serde_json::json!({ "user_id": user }),
+        ip,
+    )
+    .await?;
+    Ok(())
+}
+
 /// Creates the admin for `email` when no admin exists yet, through the
 /// same path as `skali admin create`; returns its setup link, or `None`
 /// when an admin already exists.

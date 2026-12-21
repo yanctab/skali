@@ -206,11 +206,23 @@ pub async fn load_principal(
     .bind(user)
     .fetch_optional(pool)
     .await?;
-    Ok(row.map(|row| super::UserPrincipal {
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let groups = sqlx::query_scalar(
+        "SELECT g.name FROM skali.groups g
+         JOIN skali.group_members m ON m.group_id = g.id
+         WHERE m.user_id = $1 ORDER BY g.name",
+    )
+    .bind(user)
+    .fetch_all(pool)
+    .await?;
+    Ok(Some(super::UserPrincipal {
         id: row.get("id"),
         email: row.get("email"),
         display_name: row.get("display_name"),
         is_admin: row.get("is_admin"),
+        groups,
     }))
 }
 
@@ -374,4 +386,65 @@ pub async fn remove_group(pool: &PgPool, name: &str) -> Result<bool, sqlx::Error
         .execute(pool)
         .await?;
     Ok(done.rows_affected() == 1)
+}
+
+/// Puts a user in a group; already being a member is fine. NotFound when
+/// the group or the user does not exist.
+pub async fn add_member(
+    pool: &PgPool,
+    group: &str,
+    user: UserId,
+) -> Result<GroupChange, sqlx::Error> {
+    let done = sqlx::query(
+        "INSERT INTO skali.group_members (group_id, user_id)
+         SELECT g.id, u.id FROM skali.groups g, skali.users u
+         WHERE g.name = $1 AND u.id = $2
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(group)
+    .bind(user)
+    .execute(pool)
+    .await?;
+    if done.rows_affected() == 1 {
+        return Ok(GroupChange::Done);
+    }
+    let known: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM skali.groups WHERE name = $1)
+            AND EXISTS (SELECT 1 FROM skali.users WHERE id = $2)",
+    )
+    .bind(group)
+    .bind(user)
+    .fetch_one(pool)
+    .await?;
+    Ok(if known {
+        GroupChange::Done
+    } else {
+        GroupChange::NotFound
+    })
+}
+
+/// Takes a user out of a group; not being a member is fine. NotFound
+/// when the group does not exist.
+pub async fn remove_member(
+    pool: &PgPool,
+    group: &str,
+    user: UserId,
+) -> Result<GroupChange, sqlx::Error> {
+    let known: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM skali.groups WHERE name = $1)")
+            .bind(group)
+            .fetch_one(pool)
+            .await?;
+    if !known {
+        return Ok(GroupChange::NotFound);
+    }
+    sqlx::query(
+        "DELETE FROM skali.group_members
+         WHERE user_id = $2 AND group_id = (SELECT id FROM skali.groups WHERE name = $1)",
+    )
+    .bind(group)
+    .bind(user)
+    .execute(pool)
+    .await?;
+    Ok(GroupChange::Done)
 }
