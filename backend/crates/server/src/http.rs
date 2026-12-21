@@ -591,4 +591,24 @@ mod tests {
             .unwrap()
             .is_none());
     }
+
+    #[tokio::test]
+    async fn a_login_without_staying_gives_a_browser_session_cookie_ending_after_12_hours() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = session_cookie(&login_with(&state, false).await);
+        assert!(!cookie.contains("Max-Age"), "{cookie}");
+        assert!(!cookie.contains("Expires"), "{cookie}");
+        let id = cookie_value(&cookie);
+        let now = Utc::now();
+        let hour = chrono::Duration::hours(1);
+        assert!(sessions::resolve(&state.pool, &id, now + hour * 11)
+            .await
+            .unwrap()
+            .is_some());
+        assert!(sessions::resolve(&state.pool, &id, now + hour * 13)
+            .await
+            .unwrap()
+            .is_none());
+    }
 }

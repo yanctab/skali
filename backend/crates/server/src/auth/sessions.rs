@@ -15,7 +15,7 @@ fn lifetime(stay_logged_in: bool) -> Duration {
     if stay_logged_in {
         STAY_LOGGED_IN
     } else {
-        Duration::days(1)
+        Duration::hours(12)
     }
 }
 
