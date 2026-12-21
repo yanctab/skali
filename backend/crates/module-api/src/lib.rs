@@ -125,6 +125,27 @@ impl Tile {
     }
 }
 
+/// One step of a tile's database schema, as plain data. The SQL is
+/// applied by skali and never serialized, so `describe` does not print it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Migration {
+    /// A positive integer; migrations apply in ascending order.
+    pub version: u32,
+    pub description: String,
+    #[serde(skip)]
+    pub sql: String,
+}
+
+impl Migration {
+    pub fn new(version: u32, description: impl Into<String>, sql: impl Into<String>) -> Self {
+        Migration {
+            version,
+            description: description.into(),
+            sql: sql.into(),
+        }
+    }
+}
+
 /// What a tile crate declares about itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Module {
@@ -135,6 +156,7 @@ pub struct Module {
     pub version: String,
     pub tiles: Vec<Tile>,
     pub permissions: Vec<Permission>,
+    pub migrations: Vec<Migration>,
 }
 
 impl Module {
@@ -144,6 +166,7 @@ impl Module {
             version: "0.0.0".to_string(),
             tiles: Vec::new(),
             permissions: Vec::new(),
+            migrations: Vec::new(),
         }
     }
 
@@ -160,6 +183,11 @@ impl Module {
 
     pub fn permissions(mut self, permissions: impl IntoIterator<Item = Permission>) -> Self {
         self.permissions.extend(permissions);
+        self
+    }
+
+    pub fn migrations(mut self, migrations: impl IntoIterator<Item = Migration>) -> Self {
+        self.migrations.extend(migrations);
         self
     }
 
@@ -233,5 +261,18 @@ mod tests {
         assert_eq!(json["tiles"][0]["icon"], "calendar-days");
         assert_eq!(json["permissions"][0]["rule"]["kind"], "public");
         assert_eq!(json["permissions"][1]["rule"]["scope_type"], "team");
+    }
+
+    #[test]
+    fn a_module_declares_ordered_migrations_and_defaults_to_none() {
+        assert!(Module::new("t").migrations.is_empty());
+        let module = Module::new("t").migrations([
+            Migration::new(1, "create tables", "CREATE TABLE a ();"),
+            Migration::new(2, "add column", "ALTER TABLE a ADD b int;"),
+        ]);
+        let json = serde_json::to_value(module).unwrap();
+        assert_eq!(json["migrations"][0]["version"], 1);
+        assert_eq!(json["migrations"][1]["description"], "add column");
+        assert!(json["migrations"][0].get("sql").is_none());
     }
 }

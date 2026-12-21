@@ -42,6 +42,12 @@ pub fn as_text(description: &Description) -> String {
                 module.permission_name(&permission.action)
             ));
         }
+        for migration in &module.migrations {
+            out.push_str(&format!(
+                "  migration   {} {}\n",
+                migration.version, migration.description
+            ));
+        }
     }
     out
 }
@@ -49,7 +55,7 @@ pub fn as_text(description: &Description) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use skali_module_api::{Permission, Rule, Tile};
+    use skali_module_api::{Migration, Permission, Rule, Tile};
 
     fn modules() -> Vec<Module> {
         vec![Module::new("hello")
@@ -59,7 +65,12 @@ mod tests {
                     .title("Hello")
                     .available_with("hello.read"),
             )
-            .permissions([Permission::new("read", Rule::Public)])]
+            .permissions([Permission::new("read", Rule::Public)])
+            .migrations([Migration::new(
+                1,
+                "create tables",
+                "CREATE TABLE secret_sql ();",
+            )])]
     }
 
     #[test]
@@ -79,6 +90,26 @@ mod tests {
         let text = as_text(&describe(Build { variant: "demo" }, &modules));
         assert!(text.contains("(variant: demo)"), "{text}");
         assert!(text.contains("permission  hello.read"), "{text}");
+    }
+
+    #[test]
+    fn the_json_lists_migrations_without_their_sql() {
+        let modules = modules();
+        let json = serde_json::to_value(describe(Build { variant: "demo" }, &modules)).unwrap();
+        assert_eq!(json["modules"][0]["migrations"][0]["version"], 1);
+        assert_eq!(
+            json["modules"][0]["migrations"][0]["description"],
+            "create tables"
+        );
+        assert!(!json.to_string().contains("secret_sql"));
+    }
+
+    #[test]
+    fn the_text_lists_migrations() {
+        let modules = modules();
+        let text = as_text(&describe(Build { variant: "demo" }, &modules));
+        assert!(text.contains("migration   1 create tables"), "{text}");
+        assert!(!text.contains("secret_sql"), "{text}");
     }
 
     #[test]
