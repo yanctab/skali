@@ -48,6 +48,8 @@ pub enum MigrateError {
     /// The history holds a version the build does not declare for the
     /// module: the database is newer than the build.
     UnknownVersion { module: String, version: u32 },
+    /// A declared version is unapplied while a later one is applied.
+    Gap { module: String, version: u32 },
 }
 
 impl fmt::Display for MigrateError {
@@ -70,6 +72,10 @@ impl fmt::Display for MigrateError {
             MigrateError::UnknownVersion { module, version } => write!(
                 f,
                 "migration {version} of module {module} is applied but the build does not declare it"
+            ),
+            MigrateError::Gap { module, version } => write!(
+                f,
+                "migration {version} of module {module} is unapplied while a later one is applied"
             ),
         }
     }
@@ -180,6 +186,18 @@ async fn verify(
                 version: *version,
             });
         }
+    }
+    let latest = applied.iter().map(|(version, _)| *version).max();
+    let skipped = migrations
+        .iter()
+        .map(|migration| migration.version)
+        .filter(|version| Some(*version) < latest)
+        .find(|version| applied.iter().all(|(applied, _)| applied != version));
+    if let Some(version) = skipped {
+        return Err(MigrateError::Gap {
+            module: module.to_string(),
+            version,
+        });
     }
     Ok(())
 }
@@ -432,6 +450,27 @@ mod tests {
         assert!(matches!(
             &error,
             MigrateError::UnknownVersion { module, version: 2 } if module == "club"
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_gap_in_the_applied_versions_is_refused() {
+        let db = TestDb::new().await;
+        let mut conn = db.connect().await;
+        let build = |versions: &[u32]| {
+            Module::new("club").migrations(versions.iter().map(|version| {
+                Migration::new(
+                    *version,
+                    "create a table",
+                    format!("CREATE TABLE t{version} (id int);"),
+                )
+            }))
+        };
+        migrate(&mut conn, &[build(&[1, 3])]).await.unwrap();
+        let error = migrate(&mut conn, &[build(&[1, 2, 3])]).await.unwrap_err();
+        assert!(matches!(
+            &error,
+            MigrateError::Gap { module, version: 2 } if module == "club"
         ));
     }
 }
