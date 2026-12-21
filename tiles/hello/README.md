@@ -18,7 +18,16 @@ also the smallest example of what a tile is.
 
 ## Data
 
-None.
+One table, `greeting`, created by migration 1 (`0001_create_greeting.sql`) in the tile's own
+schema, `hello`:
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | integer, primary key | the greeting's number |
+| `text` | text, required | what the greeting says |
+| `created_at` | timestamp with time zone, defaults to now | when it was added |
+
+The tile does not read or write the table yet.
 
 ## API
 

@@ -178,6 +178,51 @@ setup_lets_the_user_run_docker() {
 }
 check "setup lets the user run Docker without sudo" setup_lets_the_user_run_docker
 
+# Tiles embed their migrations at compile time
+hello_embeds_with_one_call() {
+    grep -q 'skali_module_api::embed_migrations!("migrations")' skali/tiles/hello/backend/src/lib.rs &&
+        [[ "$(sed -n '/^\[dependencies\]/,$p' skali/tiles/hello/backend/Cargo.toml | grep -c '=')" == 1 ]] &&
+        sed -n '/^\[dependencies\]/,$p' skali/tiles/hello/backend/Cargo.toml | grep -q '^skali-module-api = '
+}
+check "hello embeds its migrations with one module-api call and depends on module-api only" hello_embeds_with_one_call
+
+program_carries_the_sql() {
+    just build club --quiet > /dev/null || return 1
+    local program="target/variant/club/debug/skali"
+    grep -aq 'CREATE TABLE greeting' "$program" || { echo "the program does not contain the SQL"; return 1; }
+    # the files are gone, and the program still knows its migrations
+    mv skali/tiles/hello/backend/migrations skali/tiles/hello/backend/migrations.away
+    local listed
+    listed="$("$program" describe --json | jq -c '[.modules[] | select(.id == "hello") | .migrations[0].version]')"
+    mv skali/tiles/hello/backend/migrations.away skali/tiles/hello/backend/migrations
+    [[ "$listed" == "[1]" ]]
+}
+check "the built program contains the SQL and does not read migration files at run time" program_carries_the_sql
+
+# cargo does not notice a new file in a folder, so make the tile rebuild
+misnamed_migration_stops_the_build() {
+    touch skali/tiles/hello/backend/migrations/Bad-Name.sql skali/tiles/hello/backend/src/lib.rs
+    just build club
+}
+refuses "a misnamed migration file fails the build and the message names it" "Bad-Name.sql" misnamed_migration_stops_the_build
+rm skali/tiles/hello/backend/migrations/Bad-Name.sql
+touch skali/tiles/hello/backend/src/lib.rs
+
+documents_hello_table() {
+    sed -n '/^## Data/,/^## API/p' skali/tiles/hello/README.md | grep -q 'greeting'
+}
+check "the hello spec describes its table" documents_hello_table
+
+documents_macros_crate() {
+    grep -q 'backend/crates/module-api-macros' skali/AGENTS.md
+}
+check "AGENTS.md lists the module-api-macros crate" documents_macros_crate
+
+documents_naming_convention() {
+    grep -q '<version>_<description>.sql' skali/backend/crates/module-api/src/lib.rs
+}
+check "module-api's crate docs document the migration file-name convention" documents_naming_convention
+
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) failed."
     exit 1

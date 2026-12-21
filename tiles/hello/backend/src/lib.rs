@@ -14,6 +14,7 @@ pub fn module() -> Module {
                 .route("/hello"),
         )
         .permissions([Permission::new("read", Rule::Public)])
+        .migrations(skali_module_api::embed_migrations!("migrations"))
 }
 
 #[cfg(test)]

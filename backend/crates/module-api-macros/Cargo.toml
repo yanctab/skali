@@ -1,0 +1,10 @@
+[package]
+name = "skali-module-api-macros"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Compile-time helpers that skali-module-api re-exports; a tile never depends on this crate directly"
+publish = false
+
+[lib]
+proc-macro = true

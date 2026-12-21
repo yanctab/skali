@@ -7,6 +7,7 @@ description = "The contract between skali and a tile: what a tile declares about
 publish = false
 
 [dependencies]
+skali-module-api-macros = { path = "../module-api-macros" }
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
