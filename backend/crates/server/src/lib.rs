@@ -1146,6 +1146,27 @@ fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
         .block_on(future)
 }
 
+/// Everything start-up does before listening: migrate, record the
+/// tiles, and bootstrap the first admin. Returns the pool and the setup
+/// link of a newly bootstrapped admin.
+async fn prepare(
+    database_url: Option<String>,
+    modules: &[Module],
+    public_url: &str,
+    bootstrap_admin_email: Option<String>,
+) -> Result<(sqlx::PgPool, Option<String>), Box<dyn std::error::Error>> {
+    database::ensure_migrated(database_url.as_deref(), modules).await?;
+    let pool = database::pool(database_url.as_deref()).await?;
+    auth::store::record_tiles_seen(&pool, modules).await?;
+    let link = match bootstrap_admin_email {
+        Some(email) => {
+            auth::admin::bootstrap(&pool, &email, public_url, chrono::Utc::now()).await?
+        }
+        None => None,
+    };
+    Ok((pool, link))
+}
+
 fn serve(
     addr: SocketAddr,
     database_url: Option<String>,
@@ -1166,16 +1187,15 @@ fn serve(
         .enable_all()
         .build()?;
     runtime.block_on(async move {
-        database::ensure_migrated(database_url.as_deref(), &modules).await?;
-        let pool = database::pool(database_url.as_deref()).await?;
-        auth::store::record_tiles_seen(&pool, &modules).await?;
-        if let Some(email) = bootstrap_admin_email {
-            if let Some(link) =
-                auth::admin::bootstrap(&pool, &email, &config.public_url, chrono::Utc::now())
-                    .await?
-            {
-                tracing::warn!(link = %link, "first admin setup link");
-            }
+        let (pool, link) = prepare(
+            database_url,
+            &modules,
+            &config.public_url,
+            bootstrap_admin_email,
+        )
+        .await?;
+        if let Some(link) = link {
+            tracing::warn!(link = %link, "first admin setup link");
         }
         let listener = tokio::net::TcpListener::bind(addr).await?;
         tracing::info!(%addr, environment = ?config.environment, tiles = modules.iter().map(|m| m.tiles.len()).sum::<usize>(), "serving");
@@ -1203,6 +1223,74 @@ mod tests {
     fn exit_of(args: &[&str]) -> String {
         let cli = Cli::try_parse_from(args).expect("arguments parse");
         format!("{:?}", execute(cli, Build { variant: "test" }, Vec::new()))
+    }
+
+    fn migrated_db() -> crate::testdb::TestDb {
+        let db = block_on(crate::testdb::TestDb::new());
+        block_on(database::migrate_command(Some(&db.url()), &[])).unwrap();
+        db
+    }
+
+    async fn prepared(db: &crate::testdb::TestDb, email: Option<&str>) -> sqlx::PgPool {
+        let (pool, _) = prepare(
+            Some(db.url()),
+            &[],
+            "https://club.example",
+            email.map(String::from),
+        )
+        .await
+        .unwrap();
+        pool
+    }
+
+    #[test]
+    fn start_up_with_a_bootstrap_email_creates_the_admin_and_a_setup_link() {
+        let db = migrated_db();
+        let (pool, link) = block_on(prepare(
+            Some(db.url()),
+            &[],
+            "https://club.example",
+            Some("ann@club.example".into()),
+        ))
+        .unwrap();
+        assert!(block_on(auth::store::any_admin(&pool)).unwrap());
+        assert!(
+            block_on(auth::store::find_user_id(&pool, "ann@club.example"))
+                .unwrap()
+                .is_some()
+        );
+        assert!(link.unwrap().starts_with("https://club.example/setup#"));
+    }
+
+    #[test]
+    fn start_up_without_a_bootstrap_email_creates_no_account() {
+        let db = migrated_db();
+        let pool = block_on(prepared(&db, None));
+        assert!(!block_on(auth::store::any_admin(&pool)).unwrap());
+        assert!(
+            block_on(auth::store::find_user_id(&pool, "ann@club.example"))
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn start_up_when_an_admin_exists_changes_nothing() {
+        let db = migrated_db();
+        block_on(prepared(&db, Some("ann@club.example")));
+        let (pool, link) = block_on(prepare(
+            Some(db.url()),
+            &[],
+            "https://club.example",
+            Some("bob@club.example".into()),
+        ))
+        .unwrap();
+        assert!(link.is_none());
+        assert!(
+            block_on(auth::store::find_user_id(&pool, "bob@club.example"))
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
