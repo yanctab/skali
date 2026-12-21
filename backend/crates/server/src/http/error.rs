@@ -96,6 +96,24 @@ impl ApiError {
         }
     }
 
+    /// 422: no module of the build declares the role.
+    pub fn unknown_role() -> Self {
+        ApiError {
+            status: StatusCode::UNPROCESSABLE_ENTITY,
+            reason: "unknown_role",
+            weakness: None,
+        }
+    }
+
+    /// 422: no module of the build declares the scope type.
+    pub fn unknown_scope_type() -> Self {
+        ApiError {
+            status: StatusCode::UNPROCESSABLE_ENTITY,
+            reason: "unknown_scope_type",
+            weakness: None,
+        }
+    }
+
     /// 422: a group name must be a lowercase slug.
     pub fn invalid_name() -> Self {
         ApiError {

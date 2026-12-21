@@ -399,6 +399,10 @@ pub fn declared_roles(modules: &[skali_module_api::Module]) -> Vec<ModuleRoles> 
 pub enum ScopedRoleError {
     /// There is no such user.
     NotFound,
+    /// No module of the build declares the role.
+    UnknownRole,
+    /// No module of the build declares the scope type.
+    UnknownScopeType,
     Database(sqlx::Error),
 }
 
@@ -411,11 +415,21 @@ impl From<sqlx::Error> for ScopedRoleError {
 /// An admin gives a user a scoped role. Audited.
 pub async fn assign_scoped_role(
     pool: &PgPool,
+    modules: &[skali_module_api::Module],
     actor: store::UserId,
     user: store::UserId,
     role: &super::ScopedRole,
     ip: Option<IpAddr>,
 ) -> Result<(), ScopedRoleError> {
+    if !modules.iter().any(|m| m.roles().contains(&role.role.as_str())) {
+        return Err(ScopedRoleError::UnknownRole);
+    }
+    if !modules
+        .iter()
+        .any(|m| m.scope_types.iter().any(|t| t.id == role.scope_type))
+    {
+        return Err(ScopedRoleError::UnknownScopeType);
+    }
     if store::assign_scoped_role(pool, user, role).await? != store::Change::Done {
         return Err(ScopedRoleError::NotFound);
     }

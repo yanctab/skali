@@ -286,6 +286,10 @@ fn scoped_role_response(result: Result<(), admin::ScopedRoleError>) -> Response 
     match result {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(admin::ScopedRoleError::NotFound) => StatusCode::NOT_FOUND.into_response(),
+        Err(admin::ScopedRoleError::UnknownRole) => ApiError::unknown_role().into_response(),
+        Err(admin::ScopedRoleError::UnknownScopeType) => {
+            ApiError::unknown_scope_type().into_response()
+        }
         Err(admin::ScopedRoleError::Database(error)) => {
             tracing::error!(%error, "could not change the scoped role");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -306,7 +310,8 @@ async fn assign_scoped_role(
     };
     let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
     let ip = state.config.client_ip(&headers, peer);
-    let result = admin::assign_scoped_role(&state.pool, admin.id, user, &body, Some(ip)).await;
+    let result = admin::assign_scoped_role(&state.pool, &state.modules, admin.id, user, &body, Some(ip))
+        .await;
     scoped_role_response(result)
 }
 
@@ -3372,6 +3377,38 @@ mod tests {
                 StatusCode::NO_CONTENT,
                 serde_json::json!([coach_of_u12_white()]),
                 serde_json::json!([coach_of_u12_white()])
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn assigning_a_role_or_scope_type_no_module_declares_answers_422() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (dee, dee_cookie) = dee_with_session(&state, &cookie).await;
+        let path = format!("/api/admin/users/{dee}/scoped-roles");
+        let mut unknown_role = coach_of_u12_white();
+        unknown_role["role"] = "pilot".into();
+        let mut unknown_scope = coach_of_u12_white();
+        unknown_scope["scope_type"] = "league".into();
+        let role = send_json(&state, "POST", &path, &cookie, unknown_role).await;
+        let scope = send_json(&state, "POST", &path, &cookie, unknown_scope).await;
+        let me = json_get(&state, "/api/me", &dee_cookie).await;
+        assert_eq!(
+            (
+                role.0,
+                role.1["reason"].clone(),
+                scope.0,
+                scope.1["reason"].clone(),
+                me["scoped_roles"].clone()
+            ),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                serde_json::json!("unknown_role"),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                serde_json::json!("unknown_scope_type"),
+                serde_json::json!([])
             )
         );
     }
