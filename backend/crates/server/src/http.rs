@@ -47,6 +47,21 @@ fn routes(state: AppState) -> Routes {
         .post("/api/auth/login", login, RouteRule::Public)
         .post("/api/auth/links/redeem", redeem_link, RouteRule::Public)
         .post("/api/auth/logout", logout, RouteRule::LoggedIn)
+        .get("/api/me/sessions", my_sessions, RouteRule::LoggedIn)
+}
+
+async fn my_sessions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    principal: Principal,
+) -> Response {
+    let (Principal::User(user), Some(cookie)) = (principal, session_cookie(&headers)) else {
+        return ApiError::login_required().into_response();
+    };
+    match sessions::list(&state.pool, user.id, cookie, Utc::now()).await {
+        Ok(list) => Json(list).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 async fn logout(State(state): State<AppState>, headers: HeaderMap) -> StatusCode {
@@ -278,6 +293,7 @@ mod tests {
                     RouteRule::Public
                 ),
                 ("POST".to_string(), "/api/auth/logout", RouteRule::LoggedIn),
+                ("GET".to_string(), "/api/me/sessions", RouteRule::LoggedIn),
             ]
         );
     }
@@ -657,5 +673,41 @@ mod tests {
         assert_eq!(response.status(), StatusCode::NO_CONTENT);
         let response = status_with_cookie(&state, Request::get("/api/me"), cookie).await;
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn me_sessions_lists_the_active_sessions_and_marks_the_current_one() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = session_cookie(&login_as_ann(&state).await);
+        let cookie = cookie.split(';').next().unwrap();
+        let ann = store::find_by_email(&state.pool, "ann@club.example")
+            .await
+            .unwrap()
+            .unwrap()
+            .id;
+        sessions::create(
+            &state.pool,
+            ann,
+            true,
+            Some("Phone"),
+            Some("10.0.0.7"),
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+        let response = status_with_cookie(&state, Request::get("/api/me/sessions"), cookie).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let json = body_of(response).await;
+        let list = json.as_array().unwrap();
+        assert_eq!(list.len(), 2);
+        let current: Vec<_> = list.iter().filter(|s| s["current"] == true).collect();
+        assert_eq!(current.len(), 1);
+        let other = list.iter().find(|s| s["current"] == false).unwrap();
+        assert_eq!(other["user_agent"], "Phone");
+        assert_eq!(other["ip"], "10.0.0.7");
+        assert!(other["id"].is_string());
+        assert!(other["created_at"].is_string());
+        assert!(other["last_used_at"].is_string());
     }
 }
