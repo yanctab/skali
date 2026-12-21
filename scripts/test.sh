@@ -3,6 +3,9 @@
 # built and asked to describe itself, which must list exactly its tiles.
 source "$(dirname "$0")/lib.sh"
 
+SKALI_DATABASE_URL="$(database_url)"
+export SKALI_DATABASE_URL
+
 if [[ -f "$REPO_DIR/Cargo.toml" ]]; then
     cargo test --workspace --quiet
 fi
