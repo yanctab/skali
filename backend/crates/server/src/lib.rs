@@ -152,6 +152,34 @@ enum AdminCommand {
         #[command(subcommand)]
         command: GroupsCommand,
     },
+    /// List the tiles and grant them to logged-in users or the public (needs --as)
+    Tiles {
+        /// The Postgres to use; it must be migrated already
+        #[arg(long, env = "SKALI_DATABASE_URL", global = true)]
+        database_url: Option<String>,
+        #[command(subcommand)]
+        command: TilesCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum TilesCommand {
+    /// Print every tile with its rule, state and grants
+    List,
+    /// Let all logged-in users, or the public, use a tile
+    Grant {
+        /// The tile's id
+        tile: String,
+        /// Who: logged_in, or public (only for a tile whose rule is Public)
+        kind: String,
+    },
+    /// Take a grant away from a tile
+    Revoke {
+        /// The tile's id
+        tile: String,
+        /// Which grant: logged_in or public
+        kind: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -425,6 +453,34 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
                 }
                 Err(error) => {
                     tracing::error!(%error, "the groups command failed");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Command::Admin {
+            command:
+                AdminCommand::Tiles {
+                    database_url,
+                    command,
+                },
+            acting,
+        } => {
+            let Some(acting) = acting else {
+                tracing::error!("this command needs --as <admin email>");
+                return ExitCode::FAILURE;
+            };
+            match block_on(admin_tiles(
+                database_url.as_deref(),
+                &acting,
+                command,
+                &modules,
+            )) {
+                Ok(json) => {
+                    println!("{json}");
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    tracing::error!(%error, "the tiles command failed");
                     ExitCode::FAILURE
                 }
             }
@@ -739,6 +795,58 @@ async fn admin_groups(
     Ok(serde_json::json!({ "ok": true }).to_string())
 }
 
+fn tile_grant_error(error: auth::admin::TileGrantError) -> String {
+    use auth::admin::TileGrantError;
+    match error {
+        TileGrantError::NotFound => "there is no such tile or grant".to_string(),
+        TileGrantError::TileNotPublic => {
+            "only a tile whose rule is Public can be granted to the public".to_string()
+        }
+        TileGrantError::Database(error) => error.to_string(),
+    }
+}
+
+fn grant_of(kind: &str) -> Result<auth::access::Grant, String> {
+    match kind {
+        "logged_in" => Ok(auth::access::Grant::LoggedIn),
+        "public" => Ok(auth::access::Grant::Public),
+        other => Err(format!("{other} is not a grant: use logged_in or public")),
+    }
+}
+
+/// `skali admin tiles ... --as <email>`: the same actions as the tile
+/// routes, audited the same way; the result as JSON.
+async fn admin_tiles(
+    database_url: Option<&str>,
+    acting: &str,
+    command: TilesCommand,
+    modules: &[Module],
+) -> Result<String, String> {
+    database::ensure_migrated(database_url, modules).await?;
+    let pool = database::pool(database_url).await?;
+    let admin = require_admin(&pool, acting).await?;
+    auth::store::record_tiles_seen(&pool, modules)
+        .await
+        .map_err(|error| error.to_string())?;
+    match command {
+        TilesCommand::List => {
+            let tiles = auth::admin::list_tiles(&pool, modules)
+                .await
+                .map_err(|error| error.to_string())?;
+            return serde_json::to_string_pretty(&serde_json::json!({ "tiles": tiles }))
+                .map_err(|error| error.to_string());
+        }
+        TilesCommand::Grant { tile, kind } => {
+            auth::admin::grant_tile(&pool, modules, admin.id, &tile, grant_of(&kind)?, None).await
+        }
+        TilesCommand::Revoke { tile, kind } => {
+            auth::admin::revoke_tile(&pool, admin.id, &tile, grant_of(&kind)?, None).await
+        }
+    }
+    .map_err(tile_grant_error)?;
+    Ok(serde_json::json!({ "ok": true }).to_string())
+}
+
 /// `skali admin audit --as <email>`: the audit log as JSON, for an admin.
 async fn admin_audit(
     database_url: Option<&str>,
@@ -786,6 +894,7 @@ fn serve(
     runtime.block_on(async move {
         database::ensure_migrated(database_url.as_deref(), &modules).await?;
         let pool = database::pool(database_url.as_deref()).await?;
+        auth::store::record_tiles_seen(&pool, &modules).await?;
         if let Some(email) = bootstrap_admin_email {
             if let Some(link) =
                 auth::admin::bootstrap(&pool, &email, &config.public_url, chrono::Utc::now())
@@ -1288,6 +1397,80 @@ mod tests {
                 ]
                 .map(String::from)
                 .to_vec()
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn admin_tiles_commands_act_like_the_routes_and_are_audited_and_admin_only() {
+        use skali_module_api::{Permission, Rule, Tile};
+        let (db, pool) = db_with_admin().await;
+        auth::store::create_or_get_user(&pool, "cy@club.example", None)
+            .await
+            .unwrap();
+        let modules = vec![
+            Module::new("hello")
+                .tile(Tile::new("hello").available_with("hello.read"))
+                .permissions([Permission::new("read", Rule::Public)]),
+            Module::new("board")
+                .tile(Tile::new("board").available_with("board.read"))
+                .permissions([Permission::new("read", Rule::LoggedIn)]),
+        ];
+        auth::store::record_tiles_seen(&pool, &modules)
+            .await
+            .unwrap();
+        let run = |acting: &'static str, command: TilesCommand| {
+            let url = db.url();
+            let modules = modules.clone();
+            async move { admin_tiles(Some(&url), acting, command, &modules).await }
+        };
+        let grant = |tile: &str, kind: &str| TilesCommand::Grant {
+            tile: tile.to_string(),
+            kind: kind.to_string(),
+        };
+        let granted = run("ann@club.example", grant("hello", "public")).await;
+        let refused_rule = run("ann@club.example", grant("board", "public")).await;
+        let refused_user = run("cy@club.example", TilesCommand::List).await;
+        let listed = run("ann@club.example", TilesCommand::List).await.unwrap();
+        let revoked = run(
+            "ann@club.example",
+            TilesCommand::Revoke {
+                tile: "hello".to_string(),
+                kind: "public".to_string(),
+            },
+        )
+        .await;
+        let json: serde_json::Value = serde_json::from_str(&listed).unwrap();
+        let mut actions: Vec<String> = auth::audit::list(
+            &pool,
+            &auth::audit::Filter {
+                limit: 50,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| e.action)
+        .filter(|a| a.starts_with("tile."))
+        .collect();
+        actions.reverse();
+        assert_eq!(
+            (
+                granted.is_ok(),
+                refused_rule.is_err(),
+                refused_user.is_err(),
+                json["tiles"][0]["grants"].clone(),
+                revoked.is_ok(),
+                actions,
+            ),
+            (
+                true,
+                true,
+                true,
+                serde_json::json!(["public"]),
+                true,
+                ["tile.granted", "tile.revoked"].map(String::from).to_vec()
             )
         );
     }

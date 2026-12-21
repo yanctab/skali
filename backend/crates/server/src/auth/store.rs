@@ -448,3 +448,147 @@ pub async fn remove_member(
     .await?;
     Ok(GroupChange::Done)
 }
+
+/// What is stored about one tile of the build.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TileSetting {
+    pub enabled: bool,
+    pub grants: Vec<super::access::Grant>,
+}
+
+/// Records every tile of the build that has no settings yet as turned
+/// on. Tiles that left the build keep their settings.
+pub async fn record_tiles_seen(
+    pool: &PgPool,
+    modules: &[skali_module_api::Module],
+) -> Result<(), sqlx::Error> {
+    for tile in modules.iter().flat_map(|module| &module.tiles) {
+        sqlx::query("INSERT INTO skali.tile_settings (tile_id) VALUES ($1) ON CONFLICT DO NOTHING")
+            .bind(&tile.id)
+            .execute(pool)
+            .await?;
+    }
+    Ok(())
+}
+
+/// The stored settings of every tile ever seen, by tile id.
+pub async fn load_tile_settings(
+    pool: &PgPool,
+) -> Result<std::collections::HashMap<String, TileSetting>, sqlx::Error> {
+    let rows = sqlx::query("SELECT tile_id, enabled FROM skali.tile_settings")
+        .fetch_all(pool)
+        .await?;
+    let mut settings: std::collections::HashMap<String, TileSetting> = rows
+        .iter()
+        .map(|row| {
+            (
+                row.get("tile_id"),
+                TileSetting {
+                    enabled: row.get("enabled"),
+                    grants: Vec::new(),
+                },
+            )
+        })
+        .collect();
+    let grants = sqlx::query(
+        "SELECT tile_id, grantee_kind FROM skali.tile_grants
+         WHERE grantee_kind IN ('logged_in', 'public') ORDER BY id",
+    )
+    .fetch_all(pool)
+    .await?;
+    for row in &grants {
+        let grant = match row.get::<String, _>("grantee_kind").as_str() {
+            "public" => super::access::Grant::Public,
+            _ => super::access::Grant::LoggedIn,
+        };
+        if let Some(setting) = settings.get_mut(row.get::<&str, _>("tile_id")) {
+            setting.grants.push(grant);
+        }
+    }
+    Ok(settings)
+}
+
+fn grant_kind(grant: super::access::Grant) -> &'static str {
+    match grant {
+        super::access::Grant::LoggedIn => "logged_in",
+        super::access::Grant::Public => "public",
+    }
+}
+
+/// Gives `grant` on a tile; false when the tile has no settings.
+pub async fn add_grant(
+    pool: &PgPool,
+    tile: &str,
+    grant: super::access::Grant,
+) -> Result<bool, sqlx::Error> {
+    let known = sqlx::query("SELECT 1 FROM skali.tile_settings WHERE tile_id = $1")
+        .bind(tile)
+        .fetch_optional(pool)
+        .await?
+        .is_some();
+    if known {
+        sqlx::query(
+            "INSERT INTO skali.tile_grants (tile_id, grantee_kind) VALUES ($1, $2)
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(tile)
+        .bind(grant_kind(grant))
+        .execute(pool)
+        .await?;
+    }
+    Ok(known)
+}
+
+/// Takes `grant` away from a tile; false when the tile did not have it.
+pub async fn remove_grant(
+    pool: &PgPool,
+    tile: &str,
+    grant: super::access::Grant,
+) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query(
+        "DELETE FROM skali.tile_grants WHERE tile_id = $1 AND grantee_kind = $2 AND group_id IS NULL",
+    )
+    .bind(tile)
+    .bind(grant_kind(grant))
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testdb::TestDb;
+    use skali_module_api::{Module, Tile};
+
+    async fn migrated() -> (TestDb, PgPool) {
+        let db = TestDb::new().await;
+        crate::database::migrate_command(Some(&db.url()), &[])
+            .await
+            .unwrap();
+        let pool = crate::database::pool(Some(&db.url())).await.unwrap();
+        (db, pool)
+    }
+
+    fn build(tiles: &[&str]) -> Vec<Module> {
+        vec![tiles.iter().fold(Module::new("club"), |module, id| {
+            module.tile(Tile::new(*id))
+        })]
+    }
+
+    #[tokio::test]
+    async fn a_new_tile_is_recorded_as_turned_on_and_a_tile_that_leaves_keeps_its_settings() {
+        let (_db, pool) = migrated().await;
+        record_tiles_seen(&pool, &build(&["board", "news"]))
+            .await
+            .unwrap();
+        record_tiles_seen(&pool, &build(&["news"])).await.unwrap();
+        let settings = load_tile_settings(&pool).await.unwrap();
+        let mut seen: Vec<(&str, bool)> = settings
+            .iter()
+            .map(|(id, setting)| (id.as_str(), setting.enabled))
+            .collect();
+        seen.sort();
+        assert_eq!(seen, [("board", true), ("news", true)]);
+    }
+}

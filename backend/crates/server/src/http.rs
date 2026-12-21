@@ -15,12 +15,13 @@ use chrono::Utc;
 use serde::Deserialize;
 use sqlx::PgPool;
 
-use crate::auth::admin::{self, GroupError, InviteError};
+use crate::auth::access::Grant;
+use crate::auth::admin::{self, GroupError, InviteError, TileGrantError};
 use crate::auth::audit::{self, Actor};
 use crate::auth::csrf;
 use crate::auth::extractor::session_cookie;
 use crate::auth::links::{self, Purpose};
-use crate::auth::panel::{panel_for, Panel};
+use crate::auth::panel::panel_for;
 use crate::auth::{hashing, password_rules, sessions, store, throttle, Principal};
 use crate::config::Config;
 use routes::Routes;
@@ -91,6 +92,13 @@ fn routes(state: AppState) -> Routes {
             revoke_admin,
             RouteRule::Admin,
         )
+        .post("/api/admin/tiles/{id}/grants", grant_tile, RouteRule::Admin)
+        .delete(
+            "/api/admin/tiles/{id}/grants/{kind}",
+            revoke_tile,
+            RouteRule::Admin,
+        )
+        .get("/api/admin/tiles", list_tiles, RouteRule::Admin)
         .get("/api/admin/groups", list_groups, RouteRule::Admin)
         .post("/api/admin/groups", create_group, RouteRule::Admin)
         .patch("/api/admin/groups/{name}", rename_group, RouteRule::Admin)
@@ -105,6 +113,74 @@ fn routes(state: AppState) -> Routes {
             remove_member,
             RouteRule::Admin,
         )
+}
+
+#[derive(Deserialize)]
+struct GrantBody {
+    kind: Grant,
+}
+
+fn tile_grant_response(result: Result<(), TileGrantError>, success: StatusCode) -> Response {
+    match result {
+        Ok(()) => success.into_response(),
+        Err(TileGrantError::TileNotPublic) => ApiError::tile_not_public().into_response(),
+        Err(TileGrantError::NotFound) => StatusCode::NOT_FOUND.into_response(),
+        Err(TileGrantError::Database(error)) => {
+            tracing::error!(%error, "could not change the tile grants");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn grant_tile(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Path(tile): Path<String>,
+    Json(body): Json<GrantBody>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    let result = admin::grant_tile(
+        &state.pool,
+        &state.modules,
+        admin.id,
+        &tile,
+        body.kind,
+        Some(ip),
+    )
+    .await;
+    tile_grant_response(result, StatusCode::NO_CONTENT)
+}
+
+async fn revoke_tile(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Path((tile, kind)): Path<(String, Grant)>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    let result = admin::revoke_tile(&state.pool, admin.id, &tile, kind, Some(ip)).await;
+    tile_grant_response(result, StatusCode::NO_CONTENT)
+}
+
+async fn list_tiles(State(state): State<AppState>) -> Response {
+    match admin::list_tiles(&state.pool, &state.modules).await {
+        Ok(tiles) => Json(serde_json::json!({ "tiles": tiles })).into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not list the tiles");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
 }
 
 async fn list_groups(State(state): State<AppState>) -> Response {
@@ -706,8 +782,14 @@ async fn healthz() -> Json<serde_json::Value> {
     Json(serde_json::json!({ "status": "ok" }))
 }
 
-async fn panel(State(state): State<AppState>, principal: Principal) -> Json<Panel> {
-    Json(panel_for(&principal, &state.modules))
+async fn panel(State(state): State<AppState>, principal: Principal) -> Response {
+    match store::load_tile_settings(&state.pool).await {
+        Ok(settings) => Json(panel_for(&principal, &state.modules, &settings)).into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not load the tile settings");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
 }
 
 #[cfg(test)]
@@ -868,6 +950,17 @@ mod tests {
                     "/api/admin/users/{id}/admin",
                     RouteRule::Admin
                 ),
+                (
+                    "POST".to_string(),
+                    "/api/admin/tiles/{id}/grants",
+                    RouteRule::Admin
+                ),
+                (
+                    "DELETE".to_string(),
+                    "/api/admin/tiles/{id}/grants/{kind}",
+                    RouteRule::Admin
+                ),
+                ("GET".to_string(), "/api/admin/tiles", RouteRule::Admin),
                 ("GET".to_string(), "/api/admin/groups", RouteRule::Admin),
                 ("POST".to_string(), "/api/admin/groups", RouteRule::Admin),
                 (
@@ -957,7 +1050,15 @@ mod tests {
 
     #[tokio::test]
     async fn a_visitor_sees_every_tile_as_login_required() {
-        let (status, json) = get_json("/api/panel").await;
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let (status, json) = {
+            let response = router(state)
+                .oneshot(Request::get("/api/panel").body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            (response.status(), body_of(response).await)
+        };
         assert_eq!(status, StatusCode::OK);
         assert_eq!(json["tiles"][0]["id"], "hello");
         assert_eq!(json["tiles"][0]["state"], "login_required");
@@ -968,12 +1069,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_hidden_tile_is_left_out_for_a_visitor() {
-        let (_, json) = get_json("/api/panel").await;
-        let ids: Vec<&str> = json["tiles"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|t| t["id"].as_str().unwrap())
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let ids: Vec<String> = panel_states(&state, None)
+            .await
+            .into_iter()
+            .map(|(id, _)| id)
             .collect();
         assert_eq!(ids, ["hello", "board"]);
     }
@@ -1001,6 +1102,183 @@ mod tests {
             .map(|t| t["state"].as_str().unwrap())
             .collect();
         assert_eq!(states, ["available", "available", "available"]);
+    }
+
+    async fn panel_states(state: &AppState, cookie: Option<&str>) -> Vec<(String, String)> {
+        let mut request = Request::get("/api/panel");
+        if let Some(cookie) = cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
+        let response = router(state.clone())
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        body_of(response).await["tiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| {
+                (
+                    t["id"].as_str().unwrap().to_string(),
+                    t["state"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_tile_granted_to_the_public_is_available_to_an_anonymous_visitor() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        store::add_grant(&state.pool, "hello", crate::auth::access::Grant::Public)
+            .await
+            .unwrap();
+        let panel = panel_states(&state, None).await;
+        assert_eq!(
+            panel,
+            [
+                ("hello".to_string(), "available".to_string()),
+                ("board".to_string(), "login_required".to_string())
+            ]
+        );
+    }
+
+    async fn bob_cookie(state: &AppState) -> String {
+        let user = store::create_or_get_user(&state.pool, "bob@club.example", None)
+            .await
+            .unwrap();
+        let id = sessions::create(&state.pool, user, false, None, None, Utc::now())
+            .await
+            .unwrap();
+        format!("{}={id}", sessions::COOKIE)
+    }
+
+    #[tokio::test]
+    async fn a_tile_granted_to_logged_in_users_is_available_to_them_and_login_required_for_visitors(
+    ) {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        store::add_grant(&state.pool, "board", crate::auth::access::Grant::LoggedIn)
+            .await
+            .unwrap();
+        let bob = bob_cookie(&state).await;
+        let as_bob = panel_states(&state, Some(&bob)).await;
+        let as_visitor = panel_states(&state, None).await;
+        assert_eq!(
+            (as_bob, as_visitor),
+            (
+                vec![
+                    ("hello".to_string(), "not_permitted".to_string()),
+                    ("board".to_string(), "available".to_string())
+                ],
+                vec![
+                    ("hello".to_string(), "login_required".to_string()),
+                    ("board".to_string(), "login_required".to_string())
+                ]
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_public_grant_on_a_tile_whose_rule_is_not_public_is_refused() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        let cookie = ann_cookie(&state).await;
+        let refused = send_json(
+            &state,
+            "POST",
+            "/api/admin/tiles/board/grants",
+            &cookie,
+            serde_json::json!({ "kind": "public" }),
+        )
+        .await;
+        let allowed = send_json(
+            &state,
+            "POST",
+            "/api/admin/tiles/hello/grants",
+            &cookie,
+            serde_json::json!({ "kind": "public" }),
+        )
+        .await;
+        assert_eq!(
+            (refused, allowed.0),
+            (
+                (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    serde_json::json!({ "reason": "tile_not_public" })
+                ),
+                StatusCode::NO_CONTENT
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn removing_a_grant_takes_the_tile_away_again() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        let cookie = ann_cookie(&state).await;
+        let bob = bob_cookie(&state).await;
+        let board_for_bob = |panel: Vec<(String, String)>| {
+            panel.into_iter().find(|(id, _)| id == "board").unwrap().1
+        };
+        send_json(
+            &state,
+            "POST",
+            "/api/admin/tiles/board/grants",
+            &cookie,
+            serde_json::json!({ "kind": "logged_in" }),
+        )
+        .await;
+        let granted = board_for_bob(panel_states(&state, Some(&bob)).await);
+        let removed =
+            delete_with_cookie(&state, "/api/admin/tiles/board/grants/logged_in", &cookie).await;
+        let after = board_for_bob(panel_states(&state, Some(&bob)).await);
+        assert_eq!(
+            (granted.as_str(), removed, after.as_str()),
+            ("available", StatusCode::NO_CONTENT, "not_permitted")
+        );
+    }
+
+    #[tokio::test]
+    async fn the_admin_lists_every_tile_with_its_rule_state_and_grants() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        let cookie = ann_cookie(&state).await;
+        send_json(
+            &state,
+            "POST",
+            "/api/admin/tiles/hello/grants",
+            &cookie,
+            serde_json::json!({ "kind": "public" }),
+        )
+        .await;
+        let listed = json_get(&state, "/api/admin/tiles", &cookie).await;
+        assert_eq!(
+            listed,
+            serde_json::json!({ "tiles": [
+                { "id": "hello", "module": "hello", "title": "Hello",
+                  "rule": { "kind": "public" }, "enabled": true, "grants": ["public"] },
+                { "id": "board", "module": "board", "title": "Board",
+                  "rule": { "kind": "logged_in" }, "enabled": true, "grants": [] },
+                { "id": "board-secret", "module": "board", "title": "",
+                  "rule": { "kind": "role", "role": "board" }, "enabled": true, "grants": [] },
+            ] })
+        );
     }
 
     #[tokio::test]

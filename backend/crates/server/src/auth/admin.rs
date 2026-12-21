@@ -5,6 +5,7 @@ use std::net::IpAddr;
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
+use super::access::Grant;
 use super::audit::{self, Actor};
 use super::links::{self, Purpose};
 use super::sessions;
@@ -384,6 +385,130 @@ pub async fn bootstrap(
         return Ok(None);
     }
     create(pool, email, None, public_url, now).await.map(Some)
+}
+
+/// Why a tile grant could not be changed.
+#[derive(Debug)]
+pub enum TileGrantError {
+    /// The build has no such tile, or it has no such grant.
+    NotFound,
+    /// Only a tile whose rule is Public may be granted to the public.
+    TileNotPublic,
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for TileGrantError {
+    fn from(error: sqlx::Error) -> Self {
+        TileGrantError::Database(error)
+    }
+}
+
+/// The availability rule of a tile of the build; `None` when the build
+/// has no such tile, `Some(None)` when the tile names no known rule.
+fn tile_rule<'a>(
+    modules: &'a [skali_module_api::Module],
+    tile: &str,
+) -> Option<Option<&'a skali_module_api::Rule>> {
+    modules.iter().find_map(|module| {
+        let found = module.tiles.iter().find(|t| t.id == tile)?;
+        Some(
+            found
+                .available_with
+                .as_deref()
+                .and_then(|name| module.rule_for(name)),
+        )
+    })
+}
+
+/// An admin grants a tile to all logged-in users or to the public. The
+/// public may only be granted a tile whose rule is Public. Audited.
+pub async fn grant_tile(
+    pool: &PgPool,
+    modules: &[skali_module_api::Module],
+    actor: store::UserId,
+    tile: &str,
+    grant: Grant,
+    ip: Option<IpAddr>,
+) -> Result<(), TileGrantError> {
+    let rule = tile_rule(modules, tile).ok_or(TileGrantError::NotFound)?;
+    if grant == Grant::Public && !matches!(rule, Some(skali_module_api::Rule::Public)) {
+        return Err(TileGrantError::TileNotPublic);
+    }
+    if !store::add_grant(pool, tile, grant).await? {
+        return Err(TileGrantError::NotFound);
+    }
+    audit::record(
+        pool,
+        Actor::User(actor),
+        "tile.granted",
+        Some(("tile", tile)),
+        serde_json::json!({ "grant": grant }),
+        ip,
+    )
+    .await?;
+    Ok(())
+}
+
+/// An admin takes a grant away from a tile. Audited.
+pub async fn revoke_tile(
+    pool: &PgPool,
+    actor: store::UserId,
+    tile: &str,
+    grant: Grant,
+    ip: Option<IpAddr>,
+) -> Result<(), TileGrantError> {
+    if !store::remove_grant(pool, tile, grant).await? {
+        return Err(TileGrantError::NotFound);
+    }
+    audit::record(
+        pool,
+        Actor::User(actor),
+        "tile.revoked",
+        Some(("tile", tile)),
+        serde_json::json!({ "grant": grant }),
+        ip,
+    )
+    .await?;
+    Ok(())
+}
+
+/// A tile as the admin sees it.
+#[derive(Debug, serde::Serialize)]
+pub struct TileEntry {
+    pub id: String,
+    pub module: String,
+    pub title: String,
+    /// The rule the tile's code declares for its availability.
+    pub rule: Option<skali_module_api::Rule>,
+    pub enabled: bool,
+    pub grants: Vec<Grant>,
+}
+
+/// Every tile of the build with its declared rule, state and grants.
+pub async fn list_tiles(
+    pool: &PgPool,
+    modules: &[skali_module_api::Module],
+) -> Result<Vec<TileEntry>, sqlx::Error> {
+    let settings = store::load_tile_settings(pool).await?;
+    Ok(modules
+        .iter()
+        .flat_map(|module| module.tiles.iter().map(move |tile| (module, tile)))
+        .map(|(module, tile)| {
+            let setting = settings.get(&tile.id);
+            TileEntry {
+                id: tile.id.clone(),
+                module: module.id.clone(),
+                title: tile.title.clone(),
+                rule: tile
+                    .available_with
+                    .as_deref()
+                    .and_then(|name| module.rule_for(name))
+                    .cloned(),
+                enabled: setting.is_none_or(|s| s.enabled),
+                grants: setting.map(|s| s.grants.clone()).unwrap_or_default(),
+            }
+        })
+        .collect())
 }
 
 #[cfg(test)]
