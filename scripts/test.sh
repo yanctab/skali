@@ -21,6 +21,8 @@ for variant in $(variants); do
         die "variant $variant: expected tiles [$(tr '\n' ' ' <<< "$expected")] but the program has [$(tr '\n' ' ' <<< "$actual")]"
     jq -e '[.modules[] | .migrations | type == "array" and all(.[]; has("version") and has("description") and (has("sql") | not))] | all' <<< "$described" > /dev/null ||
         die "variant $variant: every module must list migrations by version and description, without sql"
+    jq -e '[.modules[] | select(.id == "hello") | .migrations | map([.version, .description])] | all(. == [[1, "create greeting"]])' <<< "$described" > /dev/null ||
+        die "variant $variant: hello must list its migration 1, create greeting"
     echo "ok   variant $variant: $(tr '\n' ' ' <<< "$actual")"
 done
 

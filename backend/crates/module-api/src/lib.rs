@@ -5,8 +5,25 @@
 //! permissions and describe a build (`skali describe --json`).
 //!
 //! A tile depends on this crate only, never on skali's internals.
+//!
+//! # Migrations
+//!
+//! A tile keeps its schema steps as SQL files in a `migrations/` folder
+//! next to its `Cargo.toml` and embeds them at compile time with
+//! `.migrations(skali_module_api::embed_migrations!("migrations"))`. The
+//! built program contains the SQL and never reads the files at run time.
+//!
+//! The file-name convention is `<version>_<description>.sql`: the version
+//! is a positive integer (by habit four digits, `0001`), the description
+//! uses lowercase letters, digits and underscores, and underscores read
+//! as spaces. `0001_create_greeting.sql` is migration 1, "create
+//! greeting". Migrations apply in ascending version order. A file that
+//! does not follow the convention fails the build, and the message names
+//! the file.
 
 use serde::Serialize;
+
+pub use skali_module_api_macros::embed_migrations;
 
 /// Who may perform an action.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
