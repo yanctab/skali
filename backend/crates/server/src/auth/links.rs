@@ -175,4 +175,18 @@ mod tests {
         assert!(redeem(&pool, &first, Purpose::Setup, now).await.is_err());
         assert_eq!(redeem(&pool, &second, Purpose::Setup, now).await, Ok(user));
     }
+
+    #[tokio::test]
+    async fn only_the_hash_of_a_secret_is_stored() {
+        let (_db, pool, user) = setup().await;
+        let secret = issue(&pool, Purpose::Setup, user, None, Utc::now())
+            .await
+            .unwrap();
+        let stored: String = sqlx::query_scalar("SELECT secret_hash FROM skali.one_time_links")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_ne!(stored, secret);
+        assert_eq!(stored, hash_secret(&secret));
+    }
 }

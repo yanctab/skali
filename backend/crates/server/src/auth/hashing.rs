@@ -38,3 +38,21 @@ pub fn verify(password: &str, stored: Option<&str>) -> bool {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hash_is_an_argon2id_phc_string_that_verifies() {
+        let stored = hash("correct horse");
+        assert!(stored.starts_with("$argon2id$"), "{stored}");
+        assert!(verify("correct horse", Some(&stored)));
+        assert!(!verify("wrong", Some(&stored)));
+    }
+
+    #[test]
+    fn no_stored_hash_never_verifies() {
+        assert!(!verify("anything", None));
+    }
+}

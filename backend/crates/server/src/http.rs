@@ -75,8 +75,16 @@ async fn login(State(state): State<AppState>, Json(body): Json<Login>) -> Respon
     if hashing::verify(&body.password, stored) {
         StatusCode::OK.into_response()
     } else {
-        StatusCode::UNAUTHORIZED.into_response()
+        invalid_credentials()
     }
+}
+
+fn invalid_credentials() -> Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        Json(serde_json::json!({ "reason": "invalid_credentials" })),
+    )
+        .into_response()
 }
 
 #[derive(Deserialize)]
@@ -296,5 +304,35 @@ mod tests {
         )
         .await;
         assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    async fn body_of(response: axum::response::Response) -> serde_json::Value {
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null)
+    }
+
+    #[tokio::test]
+    async fn a_wrong_password_and_an_unknown_email_are_refused_alike() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let wrong = post_json(
+            &state,
+            "/api/auth/login",
+            serde_json::json!({ "email": "ann@club.example", "password": "wrong" }),
+        )
+        .await;
+        let unknown = post_json(
+            &state,
+            "/api/auth/login",
+            serde_json::json!({ "email": "bob@club.example", "password": "correct horse" }),
+        )
+        .await;
+        assert_eq!(wrong.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(unknown.status(), StatusCode::UNAUTHORIZED);
+        let expected = serde_json::json!({ "reason": "invalid_credentials" });
+        assert_eq!(body_of(wrong).await, expected);
+        assert_eq!(body_of(unknown).await, expected);
     }
 }
