@@ -82,6 +82,13 @@ pub fn panel_for(
             });
         }
     }
+    // Stable: tiles without a position keep their build order, after the positioned ones.
+    tiles.sort_by_key(|tile| {
+        settings
+            .get(&tile.id)
+            .and_then(|setting| setting.position)
+            .map_or((true, 0), |position| (false, position))
+    });
     Panel { tiles }
 }
 
@@ -198,5 +205,21 @@ mod tests {
                 ("secret", &TileState::LoginRequired)
             ]
         );
+    }
+
+    #[test]
+    fn tiles_are_ordered_by_stored_position_then_by_build_order() {
+        let modules = vec![Module::new("club")
+            .tile(Tile::new("a"))
+            .tile(Tile::new("b"))
+            .tile(Tile::new("c"))
+            .tile(Tile::new("d"))];
+        let settings = HashMap::from([
+            ("c".to_string(), setting(None, Some(1))),
+            ("d".to_string(), setting(None, Some(0))),
+        ]);
+        let panel = panel_for(&user(true), &modules, &settings);
+        let ids: Vec<&str> = panel.tiles.iter().map(|tile| tile.id.as_str()).collect();
+        assert_eq!(ids, ["d", "c", "a", "b"]);
     }
 }
