@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
+use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::Extension;
 use axum::{Json, Router};
@@ -14,6 +15,7 @@ use chrono::Utc;
 use serde::Deserialize;
 use sqlx::PgPool;
 
+use crate::auth::csrf;
 use crate::auth::extractor::session_cookie;
 use crate::auth::links::{self, Purpose};
 use crate::auth::panel::{panel_for, Panel};
@@ -37,7 +39,13 @@ pub struct AppState {
 }
 
 pub fn router(state: AppState) -> Router {
-    routes(state.clone()).into_router().with_state(state)
+    routes(state.clone())
+        .into_router()
+        .layer(middleware::from_fn_with_state(
+            state.config.clone(),
+            csrf::same_origin,
+        ))
+        .with_state(state)
 }
 
 /// Every route of the platform with the rule that says who may call it.
@@ -512,6 +520,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_router_refuses_a_post_from_another_site() {
+        let response = router(offline_state())
+            .oneshot(
+                Request::post("/api/auth/logout")
+                    .header("origin", "https://evil.example")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            body_of(response).await,
+            serde_json::json!({ "reason": "cross_site" })
+        );
+    }
+
+    #[tokio::test]
     async fn an_unknown_path_is_not_found() {
         let (status, _) = get_json("/api/nothing").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
@@ -525,6 +551,7 @@ mod tests {
         router(state.clone())
             .oneshot(
                 Request::post(path)
+                    .header("origin", state.config.public_url.as_str())
                     .header("content-type", "application/json")
                     .body(Body::from(body.to_string()))
                     .unwrap(),
@@ -804,6 +831,7 @@ mod tests {
         router(state.clone())
             .oneshot(
                 request
+                    .header("origin", state.config.public_url.as_str())
                     .header(header::COOKIE, cookie)
                     .body(Body::empty())
                     .unwrap(),
@@ -916,6 +944,7 @@ mod tests {
         router(state.clone())
             .oneshot(
                 Request::post(path)
+                    .header("origin", state.config.public_url.as_str())
                     .header("content-type", "application/json")
                     .header(header::COOKIE, cookie)
                     .body(Body::from(body.to_string()))
@@ -1024,8 +1053,9 @@ mod tests {
         email: &str,
         password: &str,
     ) -> axum::response::Response {
-        let mut request =
-            Request::post("/api/auth/login").header("content-type", "application/json");
+        let mut request = Request::post("/api/auth/login")
+            .header("origin", state.config.public_url.as_str())
+            .header("content-type", "application/json");
         if let Some(forwarded) = forwarded {
             request = request.header("x-forwarded-for", forwarded);
         }

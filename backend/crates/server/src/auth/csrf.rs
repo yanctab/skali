@@ -2,7 +2,7 @@
 //! from the deployment's own address.
 
 use axum::extract::{Request, State};
-use axum::http::header;
+use axum::http::{header, Method};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
@@ -12,6 +12,9 @@ use crate::http::ApiError;
 /// Refuses POST, PUT, PATCH and DELETE whose Origin (or, without one, the
 /// origin of its Referer) is not the scheme, host and port of the public URL.
 pub async fn same_origin(State(config): State<Config>, request: Request, next: Next) -> Response {
+    if !changes_something(request.method()) {
+        return next.run(request).await;
+    }
     let headers = request.headers();
     let claimed = match headers.get(header::ORIGIN) {
         Some(origin) => origin.to_str().ok(),
@@ -25,6 +28,10 @@ pub async fn same_origin(State(config): State<Config>, request: Request, next: N
     } else {
         ApiError::cross_site().into_response()
     }
+}
+
+fn changes_something(method: &Method) -> bool {
+    [Method::POST, Method::PUT, Method::PATCH, Method::DELETE].contains(method)
 }
 
 /// The scheme, host and port of an address.
@@ -96,10 +103,15 @@ mod tests {
 
     #[tokio::test]
     async fn a_post_without_origin_but_with_a_same_origin_referer_goes_through() {
-        let (status, _) = send(
-            Request::post("/x").header("referer", "https://club.example/settings?tab=1"),
-        )
-        .await;
+        let (status, _) =
+            send(Request::post("/x").header("referer", "https://club.example/settings?tab=1"))
+                .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_get_is_not_checked() {
+        let (status, _) = send(Request::get("/x").header("origin", "https://evil.example")).await;
         assert_eq!(status, StatusCode::OK);
     }
 }
