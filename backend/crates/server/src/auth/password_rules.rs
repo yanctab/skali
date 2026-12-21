@@ -2,6 +2,9 @@
 
 use unicode_normalization::UnicodeNormalization;
 
+/// The most common passwords of 10 or more characters, lowercase.
+const COMMON: &str = include_str!("../../data/common-passwords.txt");
+
 pub const MIN_LENGTH: usize = 10;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -16,6 +19,14 @@ pub fn check(password: &str, email: &str) -> Result<(), Weakness> {
     let password: String = password.nfc().collect();
     if password.chars().count() < MIN_LENGTH {
         return Err(Weakness::TooShort { min: MIN_LENGTH });
+    }
+    let lowered = password.to_lowercase();
+    if COMMON.lines().any(|common| common == lowered) {
+        return Err(Weakness::Common);
+    }
+    let email = email.trim().to_lowercase();
+    if lowered.contains(&email) {
+        return Err(Weakness::ContainsEmail);
     }
     Ok(())
 }
@@ -40,5 +51,35 @@ mod tests {
         // Nine characters, but 10 code points when decomposed (e + U+0301).
         let nine = "abcdefgh\u{65}\u{301}";
         assert_eq!(check(nine, EMAIL), Err(Weakness::TooShort { min: 10 }));
+    }
+
+    #[test]
+    fn a_common_password_in_other_case_is_refused() {
+        let common = include_str!("../../data/common-passwords.txt")
+            .lines()
+            .next()
+            .unwrap()
+            .to_uppercase();
+        assert_eq!(check(&common, EMAIL), Err(Weakness::Common));
+    }
+
+    #[test]
+    fn the_email_or_a_password_containing_it_is_refused() {
+        assert_eq!(
+            check("ANN@club.example", EMAIL),
+            Err(Weakness::ContainsEmail)
+        );
+        assert_eq!(
+            check("xx-Ann@Club.example-xx", EMAIL),
+            Err(Weakness::ContainsEmail)
+        );
+    }
+
+    #[test]
+    fn a_long_passphrase_of_plain_lowercase_words_passes() {
+        assert_eq!(
+            check("purple tractor quietly eats seven pears", EMAIL),
+            Ok(())
+        );
     }
 }
