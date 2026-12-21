@@ -15,7 +15,7 @@ use chrono::Utc;
 use serde::Deserialize;
 use sqlx::PgPool;
 
-use crate::auth::admin::{self, InviteError};
+use crate::auth::admin::{self, GroupError, InviteError};
 use crate::auth::audit::{self, Actor};
 use crate::auth::csrf;
 use crate::auth::extractor::session_cookie;
@@ -91,6 +91,97 @@ fn routes(state: AppState) -> Routes {
             revoke_admin,
             RouteRule::Admin,
         )
+        .get("/api/admin/groups", list_groups, RouteRule::Admin)
+        .post("/api/admin/groups", create_group, RouteRule::Admin)
+        .patch("/api/admin/groups/{name}", rename_group, RouteRule::Admin)
+        .delete("/api/admin/groups/{name}", remove_group, RouteRule::Admin)
+}
+
+async fn list_groups(State(state): State<AppState>) -> Response {
+    match store::list_groups(&state.pool).await {
+        Ok(groups) => Json(serde_json::json!({ "groups": groups })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+fn group_response(result: Result<(), GroupError>, success: StatusCode) -> Response {
+    match result {
+        Ok(()) => success.into_response(),
+        Err(GroupError::InvalidName) => ApiError::invalid_name().into_response(),
+        Err(GroupError::NameTaken) => ApiError::name_taken().into_response(),
+        Err(GroupError::NotFound) => StatusCode::NOT_FOUND.into_response(),
+        Err(GroupError::Database(error)) => {
+            tracing::error!(%error, "could not change the group");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct NewGroup {
+    name: String,
+    title: Option<String>,
+}
+
+async fn create_group(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Json(body): Json<NewGroup>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    let result = admin::create_group(
+        &state.pool,
+        admin.id,
+        &body.name,
+        body.title.as_deref(),
+        Some(ip),
+    )
+    .await;
+    group_response(result, StatusCode::CREATED)
+}
+
+#[derive(Deserialize)]
+struct GroupRename {
+    name: String,
+}
+
+async fn rename_group(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Path(name): Path<String>,
+    Json(body): Json<GroupRename>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    let result = admin::rename_group(&state.pool, admin.id, &name, &body.name, Some(ip)).await;
+    group_response(result, StatusCode::NO_CONTENT)
+}
+
+async fn remove_group(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Path(name): Path<String>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    let result = admin::remove_group(&state.pool, admin.id, &name, Some(ip)).await;
+    group_response(result, StatusCode::NO_CONTENT)
 }
 
 async fn list_users(State(state): State<AppState>) -> Response {
@@ -732,6 +823,18 @@ mod tests {
                 (
                     "DELETE".to_string(),
                     "/api/admin/users/{id}/admin",
+                    RouteRule::Admin
+                ),
+                ("GET".to_string(), "/api/admin/groups", RouteRule::Admin),
+                ("POST".to_string(), "/api/admin/groups", RouteRule::Admin),
+                (
+                    "PATCH".to_string(),
+                    "/api/admin/groups/{name}",
+                    RouteRule::Admin
+                ),
+                (
+                    "DELETE".to_string(),
+                    "/api/admin/groups/{name}",
                     RouteRule::Admin
                 ),
             ]
@@ -2278,5 +2381,113 @@ mod tests {
     ) -> (StatusCode, serde_json::Value) {
         let response = status_with_cookie(state, Request::delete(path), cookie).await;
         (response.status(), body_of(response).await)
+    }
+    async fn send_json(
+        state: &AppState,
+        method: &str,
+        path: &str,
+        cookie: &str,
+        body: serde_json::Value,
+    ) -> (StatusCode, serde_json::Value) {
+        let response = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .header("origin", state.config.public_url.as_str())
+                    .header("content-type", "application/json")
+                    .header(header::COOKIE, cookie)
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        (response.status(), body_of(response).await)
+    }
+
+    fn group_names(json: &serde_json::Value) -> Vec<String> {
+        json["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|g| g["name"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn groups_can_be_created_renamed_and_removed() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let none = json_get(&state, "/api/admin/groups", &cookie).await;
+        let created = send_json(
+            &state,
+            "POST",
+            "/api/admin/groups",
+            &cookie,
+            serde_json::json!({ "name": "board", "title": "The board" }),
+        )
+        .await;
+        let listed = json_get(&state, "/api/admin/groups", &cookie).await;
+        let renamed = send_json(
+            &state,
+            "PATCH",
+            "/api/admin/groups/board",
+            &cookie,
+            serde_json::json!({ "name": "committee" }),
+        )
+        .await;
+        let renamed_list = json_get(&state, "/api/admin/groups", &cookie).await;
+        let removed = delete_with_cookie(&state, "/api/admin/groups/committee", &cookie).await;
+        let removed_list = json_get(&state, "/api/admin/groups", &cookie).await;
+        assert_eq!(
+            (
+                group_names(&none),
+                created.0,
+                group_names(&listed),
+                renamed.0,
+                group_names(&renamed_list),
+                removed,
+                group_names(&removed_list),
+            ),
+            (
+                vec![],
+                StatusCode::CREATED,
+                vec!["board".to_string()],
+                StatusCode::NO_CONTENT,
+                vec!["committee".to_string()],
+                StatusCode::NO_CONTENT,
+                vec![],
+            )
+        );
+    }
+
+    async fn json_get(state: &AppState, path: &str, cookie: &str) -> serde_json::Value {
+        get_with_cookie(state, path, Some(cookie)).await.1
+    }
+
+    #[tokio::test]
+    async fn group_names_must_be_lowercase_slugs() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let mut answers = Vec::new();
+        for name in ["Board", "the board", ""] {
+            answers.push(
+                send_json(
+                    &state,
+                    "POST",
+                    "/api/admin/groups",
+                    &cookie,
+                    serde_json::json!({ "name": name }),
+                )
+                .await,
+            );
+        }
+        let invalid = (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            serde_json::json!({ "reason": "invalid_name" }),
+        );
+        assert_eq!(answers, vec![invalid.clone(), invalid.clone(), invalid]);
     }
 }

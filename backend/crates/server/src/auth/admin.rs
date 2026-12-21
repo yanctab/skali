@@ -213,6 +213,113 @@ pub async fn logout_everywhere(
     Ok(true)
 }
 
+/// Why a group action was refused.
+#[derive(Debug, PartialEq, Eq)]
+pub enum GroupError {
+    /// The name is not a lowercase slug.
+    InvalidName,
+    /// Another group has the name.
+    NameTaken,
+    /// There is no such group.
+    NotFound,
+    Database(String),
+}
+
+impl From<sqlx::Error> for GroupError {
+    fn from(error: sqlx::Error) -> Self {
+        GroupError::Database(error.to_string())
+    }
+}
+
+/// A lowercase slug: letters and digits, with single hyphens between.
+fn check_group_name(name: &str) -> Result<(), GroupError> {
+    let slug = !name.is_empty()
+        && name.split('-').all(|part| {
+            !part.is_empty()
+                && part
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        });
+    if slug {
+        Ok(())
+    } else {
+        Err(GroupError::InvalidName)
+    }
+}
+
+/// An admin creates a group; the title defaults to the name. Audited.
+pub async fn create_group(
+    pool: &PgPool,
+    actor: store::UserId,
+    name: &str,
+    title: Option<&str>,
+    ip: Option<IpAddr>,
+) -> Result<(), GroupError> {
+    check_group_name(name)?;
+    let title = title.unwrap_or(name);
+    if !store::create_group(pool, name, title).await? {
+        return Err(GroupError::NameTaken);
+    }
+    audit::record(
+        pool,
+        Actor::User(actor),
+        "group.created",
+        Some(("group", name)),
+        serde_json::json!({ "title": title }),
+        ip,
+    )
+    .await?;
+    Ok(())
+}
+
+/// An admin gives a group a new name. Audited.
+pub async fn rename_group(
+    pool: &PgPool,
+    actor: store::UserId,
+    name: &str,
+    new_name: &str,
+    ip: Option<IpAddr>,
+) -> Result<(), GroupError> {
+    check_group_name(new_name)?;
+    match store::rename_group(pool, name, new_name).await? {
+        store::GroupChange::Done => {}
+        store::GroupChange::NotFound => return Err(GroupError::NotFound),
+        store::GroupChange::NameTaken => return Err(GroupError::NameTaken),
+    }
+    audit::record(
+        pool,
+        Actor::User(actor),
+        "group.renamed",
+        Some(("group", new_name)),
+        serde_json::json!({ "from": name }),
+        ip,
+    )
+    .await?;
+    Ok(())
+}
+
+/// An admin removes a group and its memberships. Audited.
+pub async fn remove_group(
+    pool: &PgPool,
+    actor: store::UserId,
+    name: &str,
+    ip: Option<IpAddr>,
+) -> Result<(), GroupError> {
+    if !store::remove_group(pool, name).await? {
+        return Err(GroupError::NotFound);
+    }
+    audit::record(
+        pool,
+        Actor::User(actor),
+        "group.removed",
+        Some(("group", name)),
+        serde_json::json!({}),
+        ip,
+    )
+    .await?;
+    Ok(())
+}
+
 /// Creates the admin for `email` when no admin exists yet, through the
 /// same path as `skali admin create`; returns its setup link, or `None`
 /// when an admin already exists.

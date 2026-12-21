@@ -69,6 +69,24 @@ impl ApiError {
         }
     }
 
+    /// 409: another group already has the name.
+    pub fn name_taken() -> Self {
+        ApiError {
+            status: StatusCode::CONFLICT,
+            reason: "name_taken",
+            weakness: None,
+        }
+    }
+
+    /// 422: a group name must be a lowercase slug.
+    pub fn invalid_name() -> Self {
+        ApiError {
+            status: StatusCode::UNPROCESSABLE_ENTITY,
+            reason: "invalid_name",
+            weakness: None,
+        }
+    }
+
     /// 422: the password is refused, and why.
     pub fn weak_password(weakness: Weakness) -> Self {
         ApiError {
