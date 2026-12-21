@@ -37,6 +37,10 @@ just describe demo    show what the build contains
 just ci               lint and test, as CI does
 ```
 
+The program reads the database from `SKALI_DATABASE_URL`. `skali migrate`
+applies the pending migrations; `skali serve` refuses to start while any
+are pending; `skali describe` needs no database.
+
 ```
 curl http://127.0.0.1:8080/api/healthz
 curl http://127.0.0.1:8080/api/panel
