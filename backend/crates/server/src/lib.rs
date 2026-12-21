@@ -144,6 +144,62 @@ enum AdminCommand {
         #[command(subcommand)]
         command: UsersCommand,
     },
+    /// Manage groups and their members (needs --as)
+    Groups {
+        /// The Postgres to use; it must be migrated already
+        #[arg(long, env = "SKALI_DATABASE_URL", global = true)]
+        database_url: Option<String>,
+        #[command(subcommand)]
+        command: GroupsCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum GroupsCommand {
+    /// Print the groups with their members
+    List,
+    /// Create a group
+    Create {
+        /// The group's name, a lowercase slug
+        #[arg(long)]
+        name: String,
+        /// The group's title (default: the name)
+        #[arg(long)]
+        title: Option<String>,
+    },
+    /// Give a group a new name
+    Rename {
+        /// The group's name
+        #[arg(long)]
+        name: String,
+        /// The new name
+        #[arg(long)]
+        to: String,
+    },
+    /// Remove a group and its memberships
+    Remove {
+        /// The group's name
+        #[arg(long)]
+        name: String,
+    },
+    /// Put a user in a group
+    AddMember {
+        /// The group's name
+        #[arg(long)]
+        name: String,
+        /// The user's email
+        #[arg(long)]
+        email: String,
+    },
+    /// Take a user out of a group
+    RemoveMember {
+        /// The group's name
+        #[arg(long)]
+        name: String,
+        /// The user's email
+        #[arg(long)]
+        email: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -341,6 +397,34 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
                 }
                 Err(error) => {
                     tracing::error!(%error, "the users command failed");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Command::Admin {
+            command:
+                AdminCommand::Groups {
+                    database_url,
+                    command,
+                },
+            acting,
+        } => {
+            let Some(acting) = acting else {
+                tracing::error!("this command needs --as <admin email>");
+                return ExitCode::FAILURE;
+            };
+            match block_on(admin_groups(
+                database_url.as_deref(),
+                &acting,
+                command,
+                &modules,
+            )) {
+                Ok(json) => {
+                    println!("{json}");
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    tracing::error!(%error, "the groups command failed");
                     ExitCode::FAILURE
                 }
             }
@@ -592,6 +676,67 @@ async fn admin_users_list(
         .map_err(|error| error.to_string())?;
     serde_json::to_string_pretty(&serde_json::json!({ "users": users }))
         .map_err(|error| error.to_string())
+}
+
+fn group_error(error: auth::admin::GroupError) -> String {
+    use auth::admin::GroupError;
+    match error {
+        GroupError::InvalidName => "the name must be a lowercase slug".to_string(),
+        GroupError::Reserved => "the name admin is reserved".to_string(),
+        GroupError::NameTaken => "there is already a group with that name".to_string(),
+        GroupError::NotFound => "there is no such group or user".to_string(),
+        GroupError::Database(error) => error,
+    }
+}
+
+/// `skali admin groups ... --as <email>`: the same actions as the group
+/// routes, audited the same way; the result as JSON.
+async fn admin_groups(
+    database_url: Option<&str>,
+    acting: &str,
+    command: GroupsCommand,
+    modules: &[Module],
+) -> Result<String, String> {
+    database::ensure_migrated(database_url, modules).await?;
+    let pool = database::pool(database_url).await?;
+    let admin = require_admin(&pool, acting).await?;
+    let user_of = |email: String| {
+        let pool = pool.clone();
+        async move {
+            auth::store::find_user_id(&pool, &email)
+                .await
+                .map_err(|error| error.to_string())?
+                .ok_or_else(|| format!("{email} is not an account"))
+        }
+    };
+    match command {
+        GroupsCommand::List => {
+            let groups = auth::store::list_groups(&pool)
+                .await
+                .map_err(|error| error.to_string())?;
+            return serde_json::to_string_pretty(&serde_json::json!({ "groups": groups }))
+                .map_err(|error| error.to_string());
+        }
+        GroupsCommand::Create { name, title } => {
+            auth::admin::create_group(&pool, admin.id, &name, title.as_deref(), None).await
+        }
+        GroupsCommand::Rename { name, to } => {
+            auth::admin::rename_group(&pool, admin.id, &name, &to, None).await
+        }
+        GroupsCommand::Remove { name } => {
+            auth::admin::remove_group(&pool, admin.id, &name, None).await
+        }
+        GroupsCommand::AddMember { name, email } => {
+            let user = user_of(email).await?;
+            auth::admin::add_member(&pool, admin.id, &name, user, None).await
+        }
+        GroupsCommand::RemoveMember { name, email } => {
+            let user = user_of(email).await?;
+            auth::admin::remove_member(&pool, admin.id, &name, user, None).await
+        }
+    }
+    .map_err(group_error)?;
+    Ok(serde_json::json!({ "ok": true }).to_string())
 }
 
 /// `skali admin audit --as <email>`: the audit log as JSON, for an admin.
@@ -1035,5 +1180,121 @@ mod tests {
             ),
             (true, Some(true), true, Some(false), true, 2)
         );
+    }
+    #[tokio::test]
+    async fn admin_groups_commands_act_like_the_routes_and_are_audited_and_admin_only() {
+        let (db, pool) = db_with_admin().await;
+        auth::store::create_or_get_user(&pool, "cy@club.example", None)
+            .await
+            .unwrap();
+        let run = |acting: &'static str, command: GroupsCommand| {
+            let url = db.url();
+            async move { admin_groups(Some(&url), acting, command, &[]).await }
+        };
+        let name = || "board".to_string();
+        let created = run(
+            "ann@club.example",
+            GroupsCommand::Create {
+                name: name(),
+                title: Some("The board".to_string()),
+            },
+        )
+        .await;
+        let added = run(
+            "ann@club.example",
+            GroupsCommand::AddMember {
+                name: name(),
+                email: "Cy@club.example".to_string(),
+            },
+        )
+        .await;
+        let renamed = run(
+            "ann@club.example",
+            GroupsCommand::Rename {
+                name: name(),
+                to: "committee".to_string(),
+            },
+        )
+        .await;
+        let listed = run("ann@club.example", GroupsCommand::List).await.unwrap();
+        let refused = run("cy@club.example", GroupsCommand::List).await;
+        let reserved = run(
+            "ann@club.example",
+            GroupsCommand::Create {
+                name: "admin".to_string(),
+                title: None,
+            },
+        )
+        .await;
+        let removed_member = run(
+            "ann@club.example",
+            GroupsCommand::RemoveMember {
+                name: "committee".to_string(),
+                email: "cy@club.example".to_string(),
+            },
+        )
+        .await;
+        let removed = run(
+            "ann@club.example",
+            GroupsCommand::Remove {
+                name: "committee".to_string(),
+            },
+        )
+        .await;
+        let json: serde_json::Value = serde_json::from_str(&listed).unwrap();
+        let mut actions: Vec<String> = auth::audit::list(
+            &pool,
+            &auth::audit::Filter {
+                limit: 50,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| e.action)
+        .filter(|a| a.starts_with("group."))
+        .collect();
+        actions.reverse();
+        assert_eq!(
+            (
+                created.is_ok(),
+                added.is_ok(),
+                renamed.is_ok(),
+                json["groups"][0]["name"].clone(),
+                json["groups"][0]["members"].as_array().map(Vec::len),
+                refused.is_err(),
+                reserved.is_err(),
+                removed_member.is_ok(),
+                removed.is_ok(),
+                actions,
+            ),
+            (
+                true,
+                true,
+                true,
+                serde_json::json!("committee"),
+                Some(1),
+                true,
+                true,
+                true,
+                true,
+                [
+                    "group.created",
+                    "group.member_added",
+                    "group.renamed",
+                    "group.member_removed",
+                    "group.removed"
+                ]
+                .map(String::from)
+                .to_vec()
+            )
+        );
+    }
+
+    #[test]
+    fn the_groups_commands_without_an_acting_admin_fail() {
+        let failure = format!("{:?}", ExitCode::FAILURE);
+        assert_eq!(exit_of(&["skali", "admin", "groups", "list"]), failure);
     }
 }
