@@ -218,6 +218,8 @@ pub async fn logout_everywhere(
 pub enum GroupError {
     /// The name is not a lowercase slug.
     InvalidName,
+    /// The name is kept for the admin role.
+    Reserved,
     /// Another group has the name.
     NameTaken,
     /// There is no such group.
@@ -233,6 +235,9 @@ impl From<sqlx::Error> for GroupError {
 
 /// A lowercase slug: letters and digits, with single hyphens between.
 fn check_group_name(name: &str) -> Result<(), GroupError> {
+    if name == "admin" {
+        return Err(GroupError::Reserved);
+    }
     let slug = !name.is_empty()
         && name.split('-').all(|part| {
             !part.is_empty()

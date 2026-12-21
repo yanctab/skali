@@ -78,6 +78,15 @@ impl ApiError {
         }
     }
 
+    /// 422: the name is kept for the admin role.
+    pub fn reserved_name() -> Self {
+        ApiError {
+            status: StatusCode::UNPROCESSABLE_ENTITY,
+            reason: "reserved_name",
+            weakness: None,
+        }
+    }
+
     /// 422: a group name must be a lowercase slug.
     pub fn invalid_name() -> Self {
         ApiError {

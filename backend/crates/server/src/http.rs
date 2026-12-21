@@ -108,6 +108,7 @@ fn group_response(result: Result<(), GroupError>, success: StatusCode) -> Respon
     match result {
         Ok(()) => success.into_response(),
         Err(GroupError::InvalidName) => ApiError::invalid_name().into_response(),
+        Err(GroupError::Reserved) => ApiError::reserved_name().into_response(),
         Err(GroupError::NameTaken) => ApiError::name_taken().into_response(),
         Err(GroupError::NotFound) => StatusCode::NOT_FOUND.into_response(),
         Err(GroupError::Database(error)) => {
@@ -2489,5 +2490,40 @@ mod tests {
             serde_json::json!({ "reason": "invalid_name" }),
         );
         assert_eq!(answers, vec![invalid.clone(), invalid.clone(), invalid]);
+    }
+    #[tokio::test]
+    async fn the_name_admin_is_reserved_for_a_new_and_a_renamed_group() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        send_json(
+            &state,
+            "POST",
+            "/api/admin/groups",
+            &cookie,
+            serde_json::json!({ "name": "board" }),
+        )
+        .await;
+        let created = send_json(
+            &state,
+            "POST",
+            "/api/admin/groups",
+            &cookie,
+            serde_json::json!({ "name": "admin" }),
+        )
+        .await;
+        let renamed = send_json(
+            &state,
+            "PATCH",
+            "/api/admin/groups/board",
+            &cookie,
+            serde_json::json!({ "name": "admin" }),
+        )
+        .await;
+        let reserved = (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            serde_json::json!({ "reason": "reserved_name" }),
+        );
+        assert_eq!((created, renamed), (reserved.clone(), reserved));
     }
 }
