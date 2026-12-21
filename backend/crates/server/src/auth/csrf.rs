@@ -12,11 +12,18 @@ use crate::http::ApiError;
 /// Refuses POST, PUT, PATCH and DELETE whose Origin (or, without one, the
 /// origin of its Referer) is not the scheme, host and port of the public URL.
 pub async fn same_origin(State(config): State<Config>, request: Request, next: Next) -> Response {
-    match request.headers().get(header::ORIGIN) {
-        Some(origin) if origin.as_bytes() == origin_of(&config.public_url).as_bytes() => {
-            next.run(request).await
-        }
-        _ => ApiError::cross_site().into_response(),
+    let headers = request.headers();
+    let claimed = match headers.get(header::ORIGIN) {
+        Some(origin) => origin.to_str().ok(),
+        None => headers
+            .get(header::REFERER)
+            .and_then(|referer| referer.to_str().ok())
+            .map(origin_of),
+    };
+    if claimed == Some(origin_of(&config.public_url)) {
+        next.run(request).await
+    } else {
+        ApiError::cross_site().into_response()
     }
 }
 
@@ -79,5 +86,20 @@ mod tests {
     async fn a_post_with_neither_origin_nor_referer_answers_403() {
         let (status, _) = send(Request::post("/x")).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn a_post_with_the_deployments_own_origin_goes_through() {
+        let (status, _) = send(Request::post("/x").header("origin", "https://club.example")).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_post_without_origin_but_with_a_same_origin_referer_goes_through() {
+        let (status, _) = send(
+            Request::post("/x").header("referer", "https://club.example/settings?tab=1"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
     }
 }
