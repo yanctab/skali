@@ -54,6 +54,9 @@ enum Command {
         /// Address to listen on
         #[arg(long, env = "SKALI_ADDR", default_value = "127.0.0.1:8080")]
         addr: SocketAddr,
+        /// The Postgres to use; it must be migrated already
+        #[arg(long, env = "SKALI_DATABASE_URL")]
+        database_url: Option<String>,
     },
     /// Apply the pending migrations of the platform and of every tile
     Migrate {
@@ -110,7 +113,7 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
                 }
             }
         }
-        Command::Serve { addr } => match serve(addr, modules) {
+        Command::Serve { addr, database_url } => match serve(addr, database_url, modules) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 tracing::error!(%error, %addr, "could not serve");
@@ -128,18 +131,24 @@ fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
         .block_on(future)
 }
 
-fn serve(addr: SocketAddr, modules: Vec<Module>) -> std::io::Result<()> {
+fn serve(
+    addr: SocketAddr,
+    database_url: Option<String>,
+    modules: Vec<Module>,
+) -> Result<(), Box<dyn std::error::Error>> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
     runtime.block_on(async move {
+        database::ensure_migrated(database_url.as_deref(), &modules).await?;
         let listener = tokio::net::TcpListener::bind(addr).await?;
         tracing::info!(%addr, tiles = modules.iter().map(|m| m.tiles.len()).sum::<usize>(), "serving");
         axum::serve(listener, router(modules))
             .with_graceful_shutdown(async {
                 let _ = tokio::signal::ctrl_c().await;
             })
-            .await
+            .await?;
+        Ok(())
     })
 }
 
