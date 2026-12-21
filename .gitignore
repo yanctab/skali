@@ -14,3 +14,5 @@ dist/
 # editor and OS files
 .DS_Store
 *.swp
+# worktrees of coding-agent sessions (ywflow runs with --worktree)
+.claude/worktrees/

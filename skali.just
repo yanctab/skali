@@ -21,6 +21,10 @@ dev variant="":
 build variant *flags:
     @"{{ skali_dir }}/scripts/build.sh" {{ variant }} {{ flags }}
 
+# format the code, so that the format check in lint passes
+fmt:
+    @"{{ skali_dir }}/scripts/fmt.sh"
+
 # format check and static analysis
 lint:
     @"{{ skali_dir }}/scripts/lint.sh"

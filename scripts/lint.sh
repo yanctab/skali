@@ -3,7 +3,7 @@
 source "$(dirname "$0")/lib.sh"
 
 if [[ -f "$REPO_DIR/Cargo.toml" ]]; then
-    cargo fmt --all --check
+    cargo fmt --all --check || die "the code is not formatted: run 'just fmt'"
     cargo clippy --workspace --all-targets --quiet -- -D warnings
 fi
 
