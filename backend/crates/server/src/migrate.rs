@@ -109,23 +109,34 @@ pub async fn migrate(conn: &mut PgConnection, modules: &[Module]) -> Result<Repo
     Ok(report)
 }
 
-/// Whether any migration of the platform or of a module is not applied yet.
+/// Whether any migration of the platform or of a module is not applied
+/// yet. A database that has drifted from the build is refused, as
+/// `migrate` refuses it.
 pub async fn pending(conn: &mut PgConnection, modules: &[Module]) -> Result<bool, MigrateError> {
     let platform = platform_migrations();
-    let sets = std::iter::once((PLATFORM, platform.as_slice())).chain(
-        modules
+    let sets: Vec<(&str, &[Migration])> = std::iter::once((PLATFORM, platform.as_slice()))
+        .chain(
+            modules
+                .iter()
+                .map(|m| (m.id.as_str(), m.migrations.as_slice())),
+        )
+        .collect();
+    for (module, migrations) in &sets {
+        verify(conn, module, migrations).await?;
+    }
+    for (module, migrations) in &sets {
+        let applied =
+            applied_migrations(conn, module)
+                .await
+                .map_err(|source| MigrateError::Database {
+                    module: module.to_string(),
+                    version: None,
+                    source,
+                })?;
+        if migrations
             .iter()
-            .map(|m| (m.id.as_str(), m.migrations.as_slice())),
-    );
-    for (module, migrations) in sets {
-        let applied = applied_versions(conn, module)
-            .await
-            .map_err(|source| MigrateError {
-                module: module.to_string(),
-                version: None,
-                source,
-            })?;
-        if migrations.iter().any(|m| !applied.contains(&m.version)) {
+            .any(|m| applied.iter().all(|(version, _)| *version != m.version))
+        {
             return Ok(true);
         }
     }
@@ -463,6 +474,22 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(tables, ["team"]);
+    }
+
+    #[tokio::test]
+    async fn the_pending_check_refuses_an_applied_migration_whose_sql_changed() {
+        let db = TestDb::new().await;
+        let mut conn = db.connect().await;
+        migrate(&mut conn, &[club_with("CREATE TABLE team (id int);")])
+            .await
+            .unwrap();
+        let error = pending(&mut conn, &[club_with("CREATE TABLE team (id bigint);")])
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            &error,
+            MigrateError::ChecksumMismatch { module, version: 1 } if module == "club"
+        ));
     }
 
     #[tokio::test]
