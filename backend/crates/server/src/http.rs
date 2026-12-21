@@ -2628,4 +2628,72 @@ mod tests {
             )
         );
     }
+    #[tokio::test]
+    async fn the_group_routes_are_403_for_non_admins_and_each_action_is_audited() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (dee, dee_cookie) = dee_with_session(&state, &cookie).await;
+        let member = format!("/api/admin/groups/board/members/{dee}");
+        let calls = [
+            ("GET", "/api/admin/groups".to_string()),
+            ("POST", "/api/admin/groups".to_string()),
+            ("PATCH", "/api/admin/groups/board".to_string()),
+            ("DELETE", "/api/admin/groups/board".to_string()),
+            ("PUT", member.clone()),
+            ("DELETE", member.clone()),
+        ];
+        let mut refused = Vec::new();
+        for (method, path) in &calls {
+            let body = serde_json::json!({ "name": "other" });
+            refused.push(send_json(&state, method, path, &dee_cookie, body).await.0);
+        }
+        let none = json_get(&state, "/api/admin/audit?action=group.created", &cookie).await;
+        let body = serde_json::json!({ "name": "board" });
+        send_json(&state, "POST", "/api/admin/groups", &cookie, body).await;
+        let body = serde_json::json!({ "name": "committee" });
+        send_json(&state, "PATCH", "/api/admin/groups/board", &cookie, body).await;
+        let committee = format!("/api/admin/groups/committee/members/{dee}");
+        send_json(&state, "PUT", &committee, &cookie, serde_json::json!({})).await;
+        send_json(&state, "DELETE", &committee, &cookie, serde_json::json!({})).await;
+        send_json(
+            &state,
+            "DELETE",
+            "/api/admin/groups/committee",
+            &cookie,
+            serde_json::json!({}),
+        )
+        .await;
+        let log = json_get(&state, "/api/admin/audit?limit=5", &cookie).await;
+        let mut logged: Vec<(String, String, String)> = log["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| {
+                (
+                    e["action"].as_str().unwrap().to_string(),
+                    e["target_id"].as_str().unwrap().to_string(),
+                    e["ip"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect();
+        logged.reverse();
+        let ip = logged[0].2.clone();
+        assert_eq!(
+            (refused, none["entries"].as_array().unwrap().len(), logged),
+            (
+                vec![StatusCode::FORBIDDEN; 6],
+                0,
+                [
+                    ("group.created", "board"),
+                    ("group.renamed", "committee"),
+                    ("group.member_added", "committee"),
+                    ("group.member_removed", "committee"),
+                    ("group.removed", "committee"),
+                ]
+                .map(|(a, t)| (a.to_string(), t.to_string(), ip.clone()))
+                .to_vec()
+            )
+        );
+    }
 }
