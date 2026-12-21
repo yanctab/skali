@@ -9,5 +9,9 @@
       "Bash(touch *)",
       "Bash(cp *)"
     ]
+  },
+  "enabledPlugins": {
+    "ywflow-dev@yanctab-marketplace": false,
+    "skali-dev@yanctab-marketplace": true
   }
 }
