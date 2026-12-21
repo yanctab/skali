@@ -72,3 +72,24 @@ pub async fn set_password_hash(pool: &PgPool, user: UserId, hash: &str) -> Resul
     .await?;
     Ok(())
 }
+
+/// The user as the access rules see them.
+pub async fn load_principal(
+    pool: &PgPool,
+    user: UserId,
+) -> Result<Option<super::UserPrincipal>, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT id, email, display_name, is_admin FROM skali.users
+         WHERE id = $1 AND status = 'active'",
+    )
+    .bind(user)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(|row| super::UserPrincipal {
+        id: row.get("id"),
+        email: row.get("email"),
+        display_name: row.get("display_name"),
+        is_admin: row.get("is_admin"),
+        groups: Vec::new(),
+    }))
+}

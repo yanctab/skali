@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 
 use crate::auth::links::{self, Purpose};
-use crate::auth::{hashing, sessions, store};
+use crate::auth::{hashing, sessions, store, Principal};
 use crate::config::Config;
 use skali_module_api::{Module, Rule, Visibility};
 
@@ -55,9 +55,17 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/api/healthz", get(healthz))
         .route("/api/panel", get(panel))
+        .route("/api/me", get(me))
         .route("/api/auth/login", post(login))
         .route("/api/auth/links/redeem", post(redeem_link))
         .with_state(state)
+}
+
+async fn me(principal: Principal) -> Response {
+    match principal {
+        Principal::User(user) => Json(user).into_response(),
+        Principal::Anonymous => StatusCode::UNAUTHORIZED.into_response(),
+    }
 }
 
 #[derive(Deserialize)]
@@ -421,5 +429,34 @@ mod tests {
             .await
             .unwrap();
         assert_ne!(stored, id);
+    }
+
+    #[tokio::test]
+    async fn me_returns_the_logged_in_user() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = session_cookie(&login_as_ann(&state).await);
+        let cookie = cookie.split(';').next().unwrap();
+        let response = router(state.clone())
+            .oneshot(
+                Request::get("/api/me")
+                    .header(header::COOKIE, cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let json = body_of(response).await;
+        assert_eq!(json["email"], "ann@club.example");
+        assert_eq!(json["display_name"], "ann");
+        assert_eq!(json["is_admin"], true);
+        assert!(json["id"].is_number());
+    }
+
+    #[tokio::test]
+    async fn me_is_unauthorized_for_an_anonymous_visitor() {
+        let (status, _) = get_json("/api/me").await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
 }

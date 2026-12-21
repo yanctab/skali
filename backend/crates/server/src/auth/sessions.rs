@@ -42,3 +42,21 @@ pub async fn create(
     .await?;
     Ok(id)
 }
+
+/// Whose session the cookie value is, if it is a live one. A use of the
+/// session is recorded.
+pub async fn resolve(
+    pool: &PgPool,
+    cookie: &str,
+    now: DateTime<Utc>,
+) -> Result<Option<UserId>, sqlx::Error> {
+    sqlx::query_scalar(
+        "UPDATE skali.sessions SET last_used_at = $2
+         WHERE id_hash = $1 AND ended_at IS NULL AND expires_at > $2
+         RETURNING user_id",
+    )
+    .bind(hash_secret(cookie))
+    .bind(now)
+    .fetch_optional(pool)
+    .await
+}
