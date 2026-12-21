@@ -208,4 +208,43 @@ mod tests {
         assert_ne!(stored, secret);
         assert_eq!(stored, hash_secret(&secret));
     }
+
+    #[tokio::test]
+    async fn an_invitation_is_refused_after_7_days_but_not_before() {
+        let (_db, pool, user) = setup().await;
+        let now = Utc::now();
+        let secret = issue(&pool, Purpose::Invitation, user, None, now)
+            .await
+            .unwrap();
+        let late = now + Duration::days(7) + Duration::seconds(1);
+        assert_eq!(
+            redeem(&pool, &secret, Purpose::Invitation, late).await,
+            Err(RedeemError::Expired)
+        );
+        let in_time = now + Duration::days(6) + Duration::hours(23);
+        assert_eq!(
+            redeem(&pool, &secret, Purpose::Invitation, in_time).await,
+            Ok(user)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_newer_invitation_cancels_the_earlier_one() {
+        let (_db, pool, user) = setup().await;
+        let now = Utc::now();
+        let first = issue(&pool, Purpose::Invitation, user, None, now)
+            .await
+            .unwrap();
+        let second = issue(&pool, Purpose::Invitation, user, None, now)
+            .await
+            .unwrap();
+        assert_eq!(
+            redeem(&pool, &first, Purpose::Invitation, now).await,
+            Err(RedeemError::AlreadyUsed)
+        );
+        assert_eq!(
+            redeem(&pool, &second, Purpose::Invitation, now).await,
+            Ok(user)
+        );
+    }
 }

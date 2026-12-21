@@ -1609,4 +1609,18 @@ mod tests {
                 .unwrap();
         assert_eq!(status, "active");
     }
+
+    #[tokio::test]
+    async fn an_invitation_cannot_be_redeemed_twice() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (_, invited) = invite(&state, &cookie, "dee@club.example").await;
+        let secret = secret_of(&invited);
+        redeem(&state, &secret, "dees own passphrase").await;
+        assert_eq!(
+            redeem(&state, &secret, "another passphrase").await,
+            StatusCode::BAD_REQUEST
+        );
+    }
 }
