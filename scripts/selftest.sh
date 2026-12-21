@@ -126,6 +126,11 @@ described() {
 }
 check "the program reports its variant and exactly its tiles" described
 
+hello_scope_types() {
+    [[ "$(just describe club --json | jq -c '.modules[] | select(.id=="hello") | .scope_types')" == '[]' ]]
+}
+check "describe lists the hello module's scope types" hello_scope_types
+
 refuses "admin forwards its arguments to skali admin" "needs --as" just admin club audit
 
 refuses "new-tile refuses an id that a generic tile has" "already exists" just new-tile hello

@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use skali_module_api::{Module, PLATFORM_ID};
+use skali_module_api::{Module, Rule, ADMIN_ROLE, PLATFORM_ID};
 
 /// Returns every problem found; an empty list means the set is valid.
 pub fn validate(modules: &[Module]) -> Vec<String> {
@@ -62,6 +62,17 @@ pub fn validate(modules: &[Module]) -> Vec<String> {
             }
         }
 
+        let mut scope_type_ids = HashSet::new();
+        for scope_type in &module.scope_types {
+            if !is_scope_type_id(&scope_type.id) {
+                problems.push(format!(
+                    "{}: scope type id '{}' must be lowercase letters, digits and underscores, starting with a letter",
+                    module.id, scope_type.id
+                ));
+            }
+            scope_type_ids.insert(scope_type.id.as_str());
+        }
+
         let mut actions = HashSet::new();
         for permission in &module.permissions {
             if !is_action(&permission.action) {
@@ -69,6 +80,23 @@ pub fn validate(modules: &[Module]) -> Vec<String> {
                     "{}: action '{}' must be dot-separated lowercase words, for example 'match.read'",
                     module.id, permission.action
                 ));
+            }
+            match &permission.rule {
+                Rule::Role { role } | Rule::Scoped { role, .. } if role == ADMIN_ROLE => {
+                    problems.push(format!(
+                        "{}: action '{}' names the reserved role 'admin'",
+                        module.id, permission.action
+                    ));
+                }
+                _ => {}
+            }
+            if let Rule::Scoped { scope_type, .. } = &permission.rule {
+                if !scope_type_ids.contains(scope_type.as_str()) {
+                    problems.push(format!(
+                        "{}: action '{}' is scoped to '{}', which {} does not declare as a scope type",
+                        module.id, permission.action, scope_type, module.id
+                    ));
+                }
             }
             if !actions.insert(permission.action.as_str()) {
                 problems.push(format!(
@@ -117,6 +145,12 @@ fn is_tile_id(id: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
+fn is_scope_type_id(id: &str) -> bool {
+    let mut chars = id.chars();
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
 fn is_action(action: &str) -> bool {
     !action.is_empty()
         && action.split('.').all(|word| {
@@ -129,7 +163,7 @@ fn is_action(action: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use skali_module_api::{Migration, Permission, Rule, Tile};
+    use skali_module_api::{Migration, Permission, Rule, ScopeType, Tile};
 
     fn hello() -> Module {
         Module::new("hello")
@@ -325,6 +359,49 @@ mod tests {
             assert!(
                 problems.contains(&format!("module id '{id}' is reserved")),
                 "id {id:?}: {problems}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_scoped_rule_naming_an_undeclared_scope_type_is_refused() {
+        let module = hello().permissions([Permission::new("edit", Rule::scoped("coach", "team"))]);
+        let problems = problems_of(&[module]);
+        assert!(
+            problems.contains(
+                "hello: action 'edit' is scoped to 'team', which hello does not declare as a scope type"
+            ),
+            "{problems}"
+        );
+    }
+
+    #[test]
+    fn a_scoped_rule_naming_a_declared_scope_type_is_valid() {
+        let module = hello()
+            .scope_types([ScopeType::new("team", "Team")])
+            .permissions([Permission::new("edit", Rule::scoped("coach", "team"))]);
+        assert_eq!(validate(&[module]), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_scope_type_id_that_is_not_a_slug_is_refused() {
+        for id in ["Team", "my-team", "1st", "", "a b"] {
+            let module = hello().scope_types([ScopeType::new(id, "T")]);
+            let problems = problems_of(&[module]);
+            assert!(problems.contains("scope type id"), "id {id:?}: {problems}");
+        }
+    }
+
+    #[test]
+    fn a_rule_naming_the_role_admin_is_refused() {
+        for rule in [Rule::role("admin"), Rule::scoped("admin", "team")] {
+            let module = hello()
+                .scope_types([ScopeType::new("team", "Team")])
+                .permissions([Permission::new("edit", rule)]);
+            let problems = problems_of(&[module]);
+            assert!(
+                problems.contains("hello: action 'edit' names the reserved role 'admin'"),
+                "{problems}"
             );
         }
     }
