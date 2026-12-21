@@ -15,6 +15,7 @@ use chrono::Utc;
 use serde::Deserialize;
 use sqlx::PgPool;
 
+use crate::auth::audit::{self, Actor};
 use crate::auth::csrf;
 use crate::auth::extractor::session_cookie;
 use crate::auth::links::{self, Purpose};
@@ -187,6 +188,20 @@ async fn login(
         Utc::now(),
     )
     .await;
+    let (actor, action) = match (verified, &account) {
+        (true, Some(account)) => (Actor::User(account.id), "login.succeeded"),
+        (_, Some(account)) => (Actor::User(account.id), "login.failed"),
+        _ => (Actor::Anonymous, "login.failed"),
+    };
+    let _ = audit::record(
+        &state.pool,
+        actor,
+        action,
+        None,
+        serde_json::json!({ "email": account_key }),
+        Some(ip),
+    )
+    .await;
     if let (true, Some(account)) = (verified, &account) {
         let user_agent = headers
             .get(header::USER_AGENT)
@@ -288,6 +303,7 @@ mod tests {
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
     use skali_module_api::{Permission, Rule, Tile, Visibility};
+    use sqlx::Row;
     use tower::ServiceExt;
 
     fn modules() -> Vec<Module> {
@@ -1177,5 +1193,62 @@ mod tests {
         )
         .await;
         assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn a_successful_and_a_failed_login_each_write_an_audit_entry() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        login_from(
+            &state,
+            "203.0.113.5",
+            None,
+            "Ann@Club.example",
+            "correct horse",
+        )
+        .await;
+        login_from(&state, "203.0.113.6", None, " Bob@Club.example ", "nope").await;
+        let rows = sqlx::query(
+            "SELECT action, actor_kind, actor_user_id, details->>'email' AS email,
+                    host(ip) AS ip, at IS NOT NULL AS has_time
+             FROM skali.audit_log ORDER BY id",
+        )
+        .fetch_all(&state.pool)
+        .await
+        .unwrap();
+        let seen: Vec<(String, String, bool, String, String, bool)> = rows
+            .iter()
+            .map(|r| {
+                (
+                    r.get("action"),
+                    r.get("actor_kind"),
+                    r.get::<Option<i64>, _>("actor_user_id").is_some(),
+                    r.get("email"),
+                    r.get("ip"),
+                    r.get("has_time"),
+                )
+            })
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (
+                    "login.succeeded".into(),
+                    "user".into(),
+                    true,
+                    "ann@club.example".into(),
+                    "203.0.113.5".into(),
+                    true
+                ),
+                (
+                    "login.failed".into(),
+                    "anonymous".into(),
+                    false,
+                    "bob@club.example".into(),
+                    "203.0.113.6".into(),
+                    true
+                ),
+            ]
+        );
     }
 }

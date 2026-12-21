@@ -82,6 +82,21 @@ fn platform_migrations() -> Vec<Migration> {
                 PRIMARY KEY (kind, key)
             );",
         ),
+        Migration::new(
+            4,
+            "create the audit log",
+            "CREATE TABLE skali.audit_log (
+                id bigserial PRIMARY KEY,
+                at timestamptz NOT NULL DEFAULT now(),
+                actor_kind text NOT NULL,
+                actor_user_id bigint REFERENCES skali.users (id),
+                action text NOT NULL,
+                target_kind text,
+                target_id text,
+                details jsonb NOT NULL DEFAULT '{}',
+                ip inet
+            );",
+        ),
     ]
 }
 
@@ -452,8 +467,8 @@ mod tests {
             migrate(&mut second, &modules)
         );
         let applied = a.unwrap().applied.len() + b.unwrap().applied.len();
-        // the platform's migrations 1 to 3 and the club's migration 1
-        assert_eq!(applied, 4);
+        // the platform's migrations 1 to 4 and the club's migration 1
+        assert_eq!(applied, 5);
     }
 
     #[tokio::test]
@@ -474,6 +489,7 @@ mod tests {
                 "create users, credentials, one-time links and sessions",
             ),
             ("skali", 3, "create the login throttle counters"),
+            ("skali", 4, "create the audit log"),
             ("club", 1, "create teams"),
             ("shop", 1, "create items"),
         ]
@@ -506,7 +522,7 @@ mod tests {
                 true
             )
         );
-        assert_eq!(rows.len(), 4);
+        assert_eq!(rows.len(), 5);
     }
 
     fn club_with(sql: &str) -> Module {
