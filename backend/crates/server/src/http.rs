@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
@@ -12,6 +12,7 @@ use chrono::Utc;
 use serde::Deserialize;
 use sqlx::PgPool;
 
+use crate::auth::extractor::session_cookie;
 use crate::auth::links::{self, Purpose};
 use crate::auth::panel::{panel_for, Panel};
 use crate::auth::{hashing, sessions, store, Principal};
@@ -45,6 +46,48 @@ fn routes(state: AppState) -> Routes {
         .get("/api/me", me, RouteRule::LoggedIn)
         .post("/api/auth/login", login, RouteRule::Public)
         .post("/api/auth/links/redeem", redeem_link, RouteRule::Public)
+        .post("/api/auth/logout", logout, RouteRule::LoggedIn)
+        .get("/api/me/sessions", my_sessions, RouteRule::LoggedIn)
+        .delete("/api/me/sessions/{id}", end_my_session, RouteRule::LoggedIn)
+}
+
+async fn end_my_session(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path(handle): Path<String>,
+) -> StatusCode {
+    let Principal::User(user) = principal else {
+        return StatusCode::UNAUTHORIZED;
+    };
+    match sessions::end_own(&state.pool, user.id, &handle, Utc::now()).await {
+        Ok(true) => StatusCode::NO_CONTENT,
+        Ok(false) => StatusCode::NOT_FOUND,
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+
+async fn my_sessions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    principal: Principal,
+) -> Response {
+    let (Principal::User(user), Some(cookie)) = (principal, session_cookie(&headers)) else {
+        return ApiError::login_required().into_response();
+    };
+    match sessions::list(&state.pool, user.id, cookie, Utc::now()).await {
+        Ok(list) => Json(list).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+async fn logout(State(state): State<AppState>, headers: HeaderMap) -> StatusCode {
+    let Some(cookie) = session_cookie(&headers) else {
+        return StatusCode::UNAUTHORIZED;
+    };
+    match sessions::end(&state.pool, cookie, Utc::now()).await {
+        Ok(()) => StatusCode::NO_CONTENT,
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    }
 }
 
 async fn me(principal: Principal) -> Response {
@@ -58,6 +101,8 @@ async fn me(principal: Principal) -> Response {
 struct Login {
     email: String,
     password: String,
+    #[serde(default)]
+    stay_logged_in: bool,
 }
 
 async fn login(
@@ -74,24 +119,35 @@ async fn login(
         let user_agent = headers
             .get(header::USER_AGENT)
             .and_then(|value| value.to_str().ok());
-        let session =
-            match sessions::create(&state.pool, account.id, false, user_agent, None, Utc::now())
-                .await
-            {
-                Ok(session) => session,
-                Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-            };
+        let session = match sessions::create(
+            &state.pool,
+            account.id,
+            body.stay_logged_in,
+            user_agent,
+            None,
+            Utc::now(),
+        )
+        .await
+        {
+            Ok(session) => session,
+            Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        };
         let secure = if state.config.cookie_secure() {
             "; Secure"
         } else {
             ""
+        };
+        let max_age = if body.stay_logged_in {
+            format!("; Max-Age={}", sessions::STAY_LOGGED_IN.num_seconds())
+        } else {
+            String::new()
         };
         (
             StatusCode::OK,
             [(
                 header::SET_COOKIE,
                 format!(
-                    "{}={session}; Path=/; HttpOnly; SameSite=Lax{secure}",
+                    "{}={session}; Path=/; HttpOnly; SameSite=Lax{max_age}{secure}",
                     sessions::COOKIE
                 ),
             )],
@@ -251,6 +307,13 @@ mod tests {
                     "POST".to_string(),
                     "/api/auth/links/redeem",
                     RouteRule::Public
+                ),
+                ("POST".to_string(), "/api/auth/logout", RouteRule::LoggedIn),
+                ("GET".to_string(), "/api/me/sessions", RouteRule::LoggedIn),
+                (
+                    "DELETE".to_string(),
+                    "/api/me/sessions/{id}",
+                    RouteRule::LoggedIn
                 ),
             ]
         );
@@ -541,5 +604,178 @@ mod tests {
     async fn me_is_unauthorized_for_an_anonymous_visitor() {
         let (status, _) = get_json("/api/me").await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    fn cookie_value(set_cookie: &str) -> String {
+        set_cookie
+            .strip_prefix("skali_session=")
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string()
+    }
+
+    async fn login_with(state: &AppState, stay_logged_in: bool) -> axum::response::Response {
+        post_json(
+            state,
+            "/api/auth/login",
+            serde_json::json!({
+                "email": "ann@club.example",
+                "password": "correct horse",
+                "stay_logged_in": stay_logged_in,
+            }),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn staying_logged_in_gives_a_30_day_cookie_and_session() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = session_cookie(&login_with(&state, true).await);
+        assert!(cookie.contains("Max-Age=2592000"), "{cookie}");
+        let id = cookie_value(&cookie);
+        let now = Utc::now();
+        let day = chrono::Duration::days(1);
+        assert!(sessions::resolve(&state.pool, &id, now + day * 29)
+            .await
+            .unwrap()
+            .is_some());
+        assert!(sessions::resolve(&state.pool, &id, now + day * 31)
+            .await
+            .unwrap()
+            .is_none());
+    }
+
+    #[tokio::test]
+    async fn a_login_without_staying_gives_a_browser_session_cookie_ending_after_12_hours() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = session_cookie(&login_with(&state, false).await);
+        assert!(!cookie.contains("Max-Age"), "{cookie}");
+        assert!(!cookie.contains("Expires"), "{cookie}");
+        let id = cookie_value(&cookie);
+        let now = Utc::now();
+        let hour = chrono::Duration::hours(1);
+        assert!(sessions::resolve(&state.pool, &id, now + hour * 11)
+            .await
+            .unwrap()
+            .is_some());
+        assert!(sessions::resolve(&state.pool, &id, now + hour * 13)
+            .await
+            .unwrap()
+            .is_none());
+    }
+
+    async fn status_with_cookie(
+        state: &AppState,
+        request: axum::http::request::Builder,
+        cookie: &str,
+    ) -> axum::response::Response {
+        router(state.clone())
+            .oneshot(
+                request
+                    .header(header::COOKIE, cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn after_logout_a_copy_of_the_old_cookie_answers_401() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = session_cookie(&login_as_ann(&state).await);
+        let cookie = cookie.split(';').next().unwrap();
+        let response = status_with_cookie(&state, Request::post("/api/auth/logout"), cookie).await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let response = status_with_cookie(&state, Request::get("/api/me"), cookie).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn me_sessions_lists_the_active_sessions_and_marks_the_current_one() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = session_cookie(&login_as_ann(&state).await);
+        let cookie = cookie.split(';').next().unwrap();
+        let ann = store::find_by_email(&state.pool, "ann@club.example")
+            .await
+            .unwrap()
+            .unwrap()
+            .id;
+        sessions::create(
+            &state.pool,
+            ann,
+            true,
+            Some("Phone"),
+            Some("10.0.0.7"),
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+        let response = status_with_cookie(&state, Request::get("/api/me/sessions"), cookie).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let json = body_of(response).await;
+        let list = json.as_array().unwrap();
+        assert_eq!(list.len(), 2);
+        let current: Vec<_> = list.iter().filter(|s| s["current"] == true).collect();
+        assert_eq!(current.len(), 1);
+        let other = list.iter().find(|s| s["current"] == false).unwrap();
+        assert_eq!(other["user_agent"], "Phone");
+        assert_eq!(other["ip"], "10.0.0.7");
+        assert!(other["id"].is_string());
+        assert!(other["created_at"].is_string());
+        assert!(other["last_used_at"].is_string());
+    }
+
+    #[tokio::test]
+    async fn a_session_can_be_ended_by_its_owner_but_not_by_another_user() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let ann_cookie = session_cookie(&login_as_ann(&state).await);
+        let ann_cookie = ann_cookie.split(';').next().unwrap();
+        let ann = store::find_by_email(&state.pool, "ann@club.example")
+            .await
+            .unwrap()
+            .unwrap()
+            .id;
+        let phone = sessions::create(&state.pool, ann, false, Some("Phone"), None, Utc::now())
+            .await
+            .unwrap();
+        let phone_cookie = format!("{}={phone}", sessions::COOKIE);
+        let listed =
+            body_of(status_with_cookie(&state, Request::get("/api/me/sessions"), ann_cookie).await)
+                .await;
+        let phone_handle = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["user_agent"] == "Phone")
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let path = format!("/api/me/sessions/{phone_handle}");
+
+        let bob = store::create_or_get_user(&state.pool, "bob@club.example", None)
+            .await
+            .unwrap();
+        let bob_id = sessions::create(&state.pool, bob, false, None, None, Utc::now())
+            .await
+            .unwrap();
+        let bob_cookie = format!("{}={bob_id}", sessions::COOKIE);
+        let by_bob = status_with_cookie(&state, Request::delete(&path), &bob_cookie).await;
+        assert_eq!(by_bob.status(), StatusCode::NOT_FOUND);
+        let still = status_with_cookie(&state, Request::get("/api/me"), &phone_cookie).await;
+        assert_eq!(still.status(), StatusCode::OK);
+
+        let by_ann = status_with_cookie(&state, Request::delete(&path), ann_cookie).await;
+        assert_eq!(by_ann.status(), StatusCode::NO_CONTENT);
+        let gone = status_with_cookie(&state, Request::get("/api/me"), &phone_cookie).await;
+        assert_eq!(gone.status(), StatusCode::UNAUTHORIZED);
     }
 }
