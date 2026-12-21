@@ -12,6 +12,7 @@ use chrono::Utc;
 use serde::Deserialize;
 use sqlx::PgPool;
 
+use crate::auth::extractor::session_cookie;
 use crate::auth::links::{self, Purpose};
 use crate::auth::panel::{panel_for, Panel};
 use crate::auth::{hashing, sessions, store, Principal};
@@ -45,6 +46,17 @@ fn routes(state: AppState) -> Routes {
         .get("/api/me", me, RouteRule::LoggedIn)
         .post("/api/auth/login", login, RouteRule::Public)
         .post("/api/auth/links/redeem", redeem_link, RouteRule::Public)
+        .post("/api/auth/logout", logout, RouteRule::LoggedIn)
+}
+
+async fn logout(State(state): State<AppState>, headers: HeaderMap) -> StatusCode {
+    let Some(cookie) = session_cookie(&headers) else {
+        return StatusCode::UNAUTHORIZED;
+    };
+    match sessions::end(&state.pool, cookie, Utc::now()).await {
+        Ok(()) => StatusCode::NO_CONTENT,
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    }
 }
 
 async fn me(principal: Principal) -> Response {
@@ -76,13 +88,19 @@ async fn login(
         let user_agent = headers
             .get(header::USER_AGENT)
             .and_then(|value| value.to_str().ok());
-        let session =
-            match sessions::create(&state.pool, account.id, body.stay_logged_in, user_agent, None, Utc::now())
-                .await
-            {
-                Ok(session) => session,
-                Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-            };
+        let session = match sessions::create(
+            &state.pool,
+            account.id,
+            body.stay_logged_in,
+            user_agent,
+            None,
+            Utc::now(),
+        )
+        .await
+        {
+            Ok(session) => session,
+            Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        };
         let secure = if state.config.cookie_secure() {
             "; Secure"
         } else {
@@ -259,6 +277,7 @@ mod tests {
                     "/api/auth/links/redeem",
                     RouteRule::Public
                 ),
+                ("POST".to_string(), "/api/auth/logout", RouteRule::LoggedIn),
             ]
         );
     }
@@ -610,5 +629,33 @@ mod tests {
             .await
             .unwrap()
             .is_none());
+    }
+
+    async fn status_with_cookie(
+        state: &AppState,
+        request: axum::http::request::Builder,
+        cookie: &str,
+    ) -> axum::response::Response {
+        router(state.clone())
+            .oneshot(
+                request
+                    .header(header::COOKIE, cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn after_logout_a_copy_of_the_old_cookie_answers_401() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = session_cookie(&login_as_ann(&state).await);
+        let cookie = cookie.split(';').next().unwrap();
+        let response = status_with_cookie(&state, Request::post("/api/auth/logout"), cookie).await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let response = status_with_cookie(&state, Request::get("/api/me"), cookie).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     }
 }

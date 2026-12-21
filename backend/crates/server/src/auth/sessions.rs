@@ -63,3 +63,13 @@ pub async fn resolve(
     .fetch_optional(pool)
     .await
 }
+
+/// Ends the session the cookie value belongs to.
+pub async fn end(pool: &PgPool, cookie: &str, now: DateTime<Utc>) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE skali.sessions SET ended_at = $2 WHERE id_hash = $1 AND ended_at IS NULL")
+        .bind(hash_secret(cookie))
+        .bind(now)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
