@@ -9,6 +9,7 @@
 //! }
 //! ```
 
+mod database;
 mod describe;
 mod http;
 mod logging;
