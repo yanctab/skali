@@ -1426,6 +1426,27 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn admin_users_list_prints_each_users_groups() {
+        let (db, pool) = db_with_admin().await;
+        let cy = auth::store::create_or_get_user(&pool, "cy@club.example", None)
+            .await
+            .unwrap();
+        auth::store::create_group(&pool, "coaches", "Coaches")
+            .await
+            .unwrap();
+        auth::store::add_member(&pool, "coaches", cy).await.unwrap();
+        let printed = admin_users_list(Some(&db.url()), "ann@club.example", &[]).await;
+        let json: serde_json::Value = serde_json::from_str(&printed.unwrap()).unwrap();
+        let cy = json["users"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|u| u["email"] == "cy@club.example")
+            .unwrap();
+        assert_eq!(cy["groups"], serde_json::json!(["coaches"]));
+    }
+
     #[test]
     fn the_users_commands_without_an_acting_admin_fail() {
         let failure = format!("{:?}", ExitCode::FAILURE);
