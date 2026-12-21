@@ -13,6 +13,14 @@ pub async fn connect(url: Option<&str>) -> Result<PgConnection, String> {
     })
 }
 
+/// A pool of connections to the database at `url`, for the program that serves.
+pub async fn pool(url: Option<&str>) -> Result<sqlx::PgPool, String> {
+    let url = url.ok_or("SKALI_DATABASE_URL is not set; it must be the URL of the Postgres")?;
+    sqlx::PgPool::connect(url).await.map_err(|error| {
+        format!("could not connect to the database at SKALI_DATABASE_URL: {error}")
+    })
+}
+
 /// `skali migrate`: applies the pending migrations of the platform and
 /// of every module, and logs what it applied per module.
 pub async fn migrate_command(url: Option<&str>, modules: &[Module]) -> Result<(), String> {

@@ -15,10 +15,11 @@ const LOCK_KEY: i64 = 0x736b_616c_6931;
 
 /// The platform's own migrations. Version 1 creates the history table.
 fn platform_migrations() -> Vec<Migration> {
-    vec![Migration::new(
-        1,
-        "create the migration history",
-        "CREATE TABLE skali.migration_history (
+    vec![
+        Migration::new(
+            1,
+            "create the migration history",
+            "CREATE TABLE skali.migration_history (
             module text NOT NULL,
             version integer NOT NULL,
             description text NOT NULL,
@@ -26,7 +27,51 @@ fn platform_migrations() -> Vec<Migration> {
             applied_at timestamptz NOT NULL DEFAULT now(),
             PRIMARY KEY (module, version)
         );",
-    )]
+        ),
+        Migration::new(
+            2,
+            "create users, credentials, one-time links and sessions",
+            "CREATE TABLE skali.users (
+                id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                email text NOT NULL UNIQUE,
+                display_name text NOT NULL,
+                is_admin boolean NOT NULL DEFAULT false,
+                status text NOT NULL DEFAULT 'active',
+                created_at timestamptz NOT NULL DEFAULT now(),
+                created_by bigint REFERENCES skali.users (id),
+                updated_at timestamptz NOT NULL DEFAULT now(),
+                updated_by bigint REFERENCES skali.users (id),
+                last_login_at timestamptz
+            );
+            CREATE TABLE skali.password_credentials (
+                user_id bigint PRIMARY KEY REFERENCES skali.users (id),
+                hash text NOT NULL,
+                set_at timestamptz NOT NULL DEFAULT now()
+            );
+            CREATE TABLE skali.one_time_links (
+                id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                secret_hash text NOT NULL UNIQUE,
+                purpose text NOT NULL,
+                user_id bigint NOT NULL REFERENCES skali.users (id),
+                expires_at timestamptz NOT NULL,
+                used_at timestamptz,
+                cancelled_at timestamptz,
+                created_at timestamptz NOT NULL DEFAULT now(),
+                created_by bigint REFERENCES skali.users (id)
+            );
+            CREATE TABLE skali.sessions (
+                id_hash text PRIMARY KEY,
+                user_id bigint NOT NULL REFERENCES skali.users (id),
+                created_at timestamptz NOT NULL,
+                last_used_at timestamptz NOT NULL,
+                expires_at timestamptz NOT NULL,
+                stay_logged_in boolean NOT NULL DEFAULT false,
+                user_agent text,
+                ip text,
+                ended_at timestamptz
+            );",
+        ),
+    ]
 }
 
 /// What a run applied: module id, version and description, in order.
@@ -396,8 +441,8 @@ mod tests {
             migrate(&mut second, &modules)
         );
         let applied = a.unwrap().applied.len() + b.unwrap().applied.len();
-        // the platform's migration 1 and the club's migration 1
-        assert_eq!(applied, 2);
+        // the platform's migrations 1 and 2 and the club's migration 1
+        assert_eq!(applied, 3);
     }
 
     #[tokio::test]
@@ -412,6 +457,11 @@ mod tests {
         let report = migrate(&mut conn, &[club(), shop]).await.unwrap();
         let expected = [
             ("skali", 1, "create the migration history"),
+            (
+                "skali",
+                2,
+                "create users, credentials, one-time links and sessions",
+            ),
             ("club", 1, "create teams"),
             ("shop", 1, "create items"),
         ]
@@ -444,7 +494,7 @@ mod tests {
                 true
             )
         );
-        assert_eq!(rows.len(), 2);
+        assert_eq!(rows.len(), 3);
     }
 
     fn club_with(sql: &str) -> Module {

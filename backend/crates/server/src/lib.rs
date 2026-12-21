@@ -9,6 +9,7 @@
 //! }
 //! ```
 
+mod auth;
 mod database;
 mod describe;
 mod http;
@@ -64,11 +65,35 @@ enum Command {
         #[arg(long, env = "SKALI_DATABASE_URL")]
         database_url: Option<String>,
     },
+    /// Manage the admins
+    Admin {
+        #[command(subcommand)]
+        command: AdminCommand,
+    },
     /// Print what this build contains: variant, tiles, permissions
     Describe {
         /// Machine-readable output
         #[arg(long)]
         json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum AdminCommand {
+    /// Create an admin (or reuse the account) and print its one-time setup link
+    Create {
+        /// The admin's email
+        #[arg(long)]
+        email: String,
+        /// The admin's display name (default: the part of the email before @)
+        #[arg(long)]
+        name: Option<String>,
+        /// The Postgres to use; it must be migrated already
+        #[arg(long, env = "SKALI_DATABASE_URL")]
+        database_url: Option<String>,
+        /// The deployment's address, used to build the link
+        #[arg(long, env = "SKALI_PUBLIC_URL")]
+        public_url: Option<String>,
     },
 }
 
@@ -104,6 +129,30 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
             }
             ExitCode::SUCCESS
         }
+        Command::Admin {
+            command:
+                AdminCommand::Create {
+                    email,
+                    name,
+                    database_url,
+                    public_url,
+                },
+        } => match block_on(admin_create(
+            database_url.as_deref(),
+            public_url.as_deref(),
+            &email,
+            name.as_deref(),
+            &modules,
+        )) {
+            Ok(link) => {
+                println!("{link}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                tracing::error!(%error, "could not create the admin");
+                ExitCode::FAILURE
+            }
+        },
         Command::Migrate { database_url } => {
             match block_on(database::migrate_command(database_url.as_deref(), &modules)) {
                 Ok(()) => ExitCode::SUCCESS,
@@ -121,6 +170,22 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
             }
         },
     }
+}
+
+async fn admin_create(
+    database_url: Option<&str>,
+    public_url: Option<&str>,
+    email: &str,
+    name: Option<&str>,
+    modules: &[Module],
+) -> Result<String, String> {
+    let public_url = public_url
+        .ok_or("SKALI_PUBLIC_URL is not set; it must be the address of the deployment")?;
+    database::ensure_migrated(database_url, modules).await?;
+    let pool = database::pool(database_url).await?;
+    auth::admin::create(&pool, email, name, public_url, chrono::Utc::now())
+        .await
+        .map_err(|error| error.to_string())
 }
 
 fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
@@ -166,6 +231,39 @@ mod tests {
         // describe takes no database URL and never connects
         let success = format!("{:?}", ExitCode::SUCCESS);
         assert_eq!(exit_of(&["skali", "describe"]), success);
+    }
+
+    #[test]
+    fn admin_create_succeeds_on_a_migrated_database() {
+        let db = block_on(crate::testdb::TestDb::new());
+        block_on(database::migrate_command(Some(&db.url()), &[])).unwrap();
+        let args = [
+            "skali",
+            "admin",
+            "create",
+            "--email",
+            "ann@club.example",
+            "--database-url",
+            &db.url(),
+            "--public-url",
+            "https://club.example",
+        ];
+        assert_eq!(exit_of(&args), format!("{:?}", ExitCode::SUCCESS));
+    }
+
+    #[test]
+    fn admin_create_without_a_public_url_fails() {
+        let args = [
+            "skali",
+            "admin",
+            "create",
+            "--email",
+            "ann@club.example",
+            "--database-url",
+            "postgres://nobody@127.0.0.1:1/none",
+        ];
+        std::env::remove_var("SKALI_PUBLIC_URL");
+        assert_eq!(exit_of(&args), format!("{:?}", ExitCode::FAILURE));
     }
 
     #[test]
