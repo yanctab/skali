@@ -104,6 +104,7 @@ fn routes(state: AppState) -> Routes {
             RouteRule::Admin,
         )
         .get("/api/admin/tiles", list_tiles, RouteRule::Admin)
+        .patch("/api/admin/tiles/{id}", change_tile, RouteRule::Admin)
         .get("/api/admin/groups", list_groups, RouteRule::Admin)
         .post("/api/admin/groups", create_group, RouteRule::Admin)
         .patch("/api/admin/groups/{name}", rename_group, RouteRule::Admin)
@@ -215,6 +216,49 @@ async fn revoke_group_grant(
         Path((tile, Grant::Group(name))),
     )
     .await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TileBody {
+    enabled: Option<bool>,
+    visibility: Option<skali_module_api::Visibility>,
+    position: Option<i32>,
+}
+
+async fn change_tile(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Path(tile): Path<String>,
+    Json(body): Json<TileBody>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    let changes = [
+        body.enabled.map(store::TileChange::Enabled),
+        body.visibility.map(store::TileChange::Visibility),
+        body.position.map(store::TileChange::Position),
+    ];
+    for change in changes.into_iter().flatten() {
+        if let Err(error) = admin::change_tile(
+            &state.pool,
+            &state.modules,
+            admin.id,
+            &tile,
+            change,
+            Some(ip),
+        )
+        .await
+        {
+            return tile_grant_response(Err(error), StatusCode::NO_CONTENT);
+        }
+    }
+    StatusCode::NO_CONTENT.into_response()
 }
 
 async fn list_tiles(State(state): State<AppState>) -> Response {
@@ -1010,6 +1054,11 @@ mod tests {
                     RouteRule::Admin
                 ),
                 ("GET".to_string(), "/api/admin/tiles", RouteRule::Admin),
+                (
+                    "PATCH".to_string(),
+                    "/api/admin/tiles/{id}",
+                    RouteRule::Admin
+                ),
                 ("GET".to_string(), "/api/admin/groups", RouteRule::Admin),
                 ("POST".to_string(), "/api/admin/groups", RouteRule::Admin),
                 (
@@ -3119,6 +3168,103 @@ mod tests {
                 ]
                 .map(|(a, t)| (a.to_string(), t.to_string(), ip.clone()))
                 .to_vec()
+            )
+        );
+    }
+
+    async fn board_ids_for(state: &AppState, cookie: &str) -> Vec<String> {
+        panel_states(state, Some(cookie))
+            .await
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn patching_a_tile_turns_it_off_and_on_hides_it_orders_it_and_is_audited() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        let cookie = ann_cookie(&state).await;
+        let bob = cookie_of(&state, "bob@club.example").await;
+        let patch = |body: serde_json::Value| {
+            let (state, cookie) = (state.clone(), cookie.clone());
+            async move { send_json(&state, "PATCH", "/api/admin/tiles/board", &cookie, body).await }
+        };
+        let refused = send_json(
+            &state,
+            "PATCH",
+            "/api/admin/tiles/board",
+            &bob,
+            serde_json::json!({ "enabled": false }),
+        )
+        .await
+        .0;
+        let off = patch(serde_json::json!({ "enabled": false })).await.0;
+        let bob_off = board_ids_for(&state, &bob).await;
+        let admin_off = json_get(&state, "/api/panel", &cookie).await;
+        let on = patch(serde_json::json!({ "enabled": true })).await.0;
+        let bob_on = board_ids_for(&state, &bob).await;
+        let hidden = patch(serde_json::json!({ "visibility": "hidden" })).await.0;
+        let bob_hidden = board_ids_for(&state, &bob).await;
+        let ordered = patch(serde_json::json!({ "position": 0 })).await.0;
+        let admin_order = board_ids_for(&state, &cookie).await;
+        let unknown = send_json(
+            &state,
+            "PATCH",
+            "/api/admin/tiles/nope",
+            &cookie,
+            serde_json::json!({ "position": 0 }),
+        )
+        .await
+        .0;
+        let log = json_get(&state, "/api/admin/audit?limit=4", &cookie).await;
+        let mut actions: Vec<&str> = log["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["action"].as_str().unwrap())
+            .collect();
+        actions.reverse();
+        let admin_board_enabled = admin_off["tiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == "board")
+            .map(|t| t["enabled"].clone());
+        assert_eq!(
+            (
+                refused,
+                [off, on, hidden, ordered, unknown],
+                bob_off,
+                admin_board_enabled,
+                bob_on.contains(&"board".to_string()),
+                bob_hidden.contains(&"board".to_string()),
+                admin_order.first().cloned(),
+                actions,
+            ),
+            (
+                StatusCode::FORBIDDEN,
+                [
+                    StatusCode::NO_CONTENT,
+                    StatusCode::NO_CONTENT,
+                    StatusCode::NO_CONTENT,
+                    StatusCode::NO_CONTENT,
+                    StatusCode::NOT_FOUND
+                ],
+                vec!["hello".to_string()],
+                Some(serde_json::json!(false)),
+                true,
+                false,
+                Some("board".to_string()),
+                vec![
+                    "tile.disabled",
+                    "tile.enabled",
+                    "tile.visibility_set",
+                    "tile.position_set"
+                ],
             )
         );
     }

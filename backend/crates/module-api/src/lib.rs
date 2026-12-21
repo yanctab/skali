@@ -21,7 +21,7 @@
 //! does not follow the convention fails the build, and the message names
 //! the file.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub use skali_module_api_macros::embed_migrations;
 
@@ -73,7 +73,7 @@ impl Permission {
 }
 
 /// How a tile shows on the panel to someone who may not use it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Visibility {
     /// Shown, but not usable.

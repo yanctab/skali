@@ -472,6 +472,44 @@ pub async fn revoke_tile(
     Ok(())
 }
 
+/// An admin changes one setting of a tile: turned on or off, visibility
+/// or position. Audited.
+pub async fn change_tile(
+    pool: &PgPool,
+    modules: &[skali_module_api::Module],
+    actor: store::UserId,
+    tile: &str,
+    change: store::TileChange,
+    ip: Option<IpAddr>,
+) -> Result<(), TileGrantError> {
+    tile_rule(modules, tile).ok_or(TileGrantError::NotFound)?;
+    if !store::change_tile(pool, tile, change).await? {
+        return Err(TileGrantError::NotFound);
+    }
+    let (action, details) = match change {
+        store::TileChange::Enabled(true) => ("tile.enabled", serde_json::json!({})),
+        store::TileChange::Enabled(false) => ("tile.disabled", serde_json::json!({})),
+        store::TileChange::Visibility(visibility) => (
+            "tile.visibility_set",
+            serde_json::json!({ "visibility": visibility }),
+        ),
+        store::TileChange::Position(position) => (
+            "tile.position_set",
+            serde_json::json!({ "position": position }),
+        ),
+    };
+    audit::record(
+        pool,
+        Actor::User(actor),
+        action,
+        Some(("tile", tile)),
+        details,
+        ip,
+    )
+    .await?;
+    Ok(())
+}
+
 /// A tile as the admin sees it.
 #[derive(Debug, serde::Serialize)]
 pub struct TileEntry {

@@ -95,8 +95,8 @@ pub fn panel_for(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::auth::UserPrincipal;
     use crate::auth::access::Grant;
+    use crate::auth::UserPrincipal;
     use skali_module_api::Tile;
 
     fn modules() -> Vec<Module> {
@@ -158,10 +158,7 @@ mod tests {
         let for_bob = panel_for(&user(false), &modules(), &off());
         let for_admin = panel_for(&user(true), &modules(), &off());
         let admin_board = for_admin.tiles.iter().find(|t| t.id == "board").unwrap();
-        assert_eq!(
-            (for_bob.tiles.len(), admin_board.enabled),
-            (0, false)
-        );
+        assert_eq!((for_bob.tiles.len(), admin_board.enabled), (0, false));
     }
 
     #[test]
@@ -185,7 +182,10 @@ mod tests {
     fn a_visibility_override_replaces_what_the_tile_declares() {
         let settings = HashMap::from([
             ("board".to_string(), setting(Some(Visibility::Hidden), None)),
-            ("secret".to_string(), setting(Some(Visibility::Locked), None)),
+            (
+                "secret".to_string(),
+                setting(Some(Visibility::Locked), None),
+            ),
         ]);
         let panel = panel_for(&user(false), &modules(), &settings);
         assert_eq!(states(&panel), [("secret", &TileState::NotPermitted)]);
