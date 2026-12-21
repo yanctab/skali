@@ -45,6 +45,9 @@ pub enum MigrateError {
     },
     /// An applied migration's SQL differs from the build's.
     ChecksumMismatch { module: String, version: u32 },
+    /// The history holds a version the build does not declare for the
+    /// module: the database is newer than the build.
+    UnknownVersion { module: String, version: u32 },
 }
 
 impl fmt::Display for MigrateError {
@@ -63,6 +66,10 @@ impl fmt::Display for MigrateError {
             MigrateError::ChecksumMismatch { module, version } => write!(
                 f,
                 "migration {version} of module {module} was applied with different SQL than the build's"
+            ),
+            MigrateError::UnknownVersion { module, version } => write!(
+                f,
+                "migration {version} of module {module} is applied but the build does not declare it"
             ),
         }
     }
@@ -161,13 +168,17 @@ async fn verify(
                 source,
             })?;
     for (version, recorded) in &applied {
-        if let Some(declared) = migrations.iter().find(|m| m.version == *version) {
-            if checksum(&declared.sql) != *recorded {
-                return Err(MigrateError::ChecksumMismatch {
-                    module: module.to_string(),
-                    version: *version,
-                });
-            }
+        let Some(declared) = migrations.iter().find(|m| m.version == *version) else {
+            return Err(MigrateError::UnknownVersion {
+                module: module.to_string(),
+                version: *version,
+            });
+        };
+        if checksum(&declared.sql) != *recorded {
+            return Err(MigrateError::ChecksumMismatch {
+                module: module.to_string(),
+                version: *version,
+            });
         }
     }
     Ok(())
@@ -401,5 +412,26 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(tables, ["team"]);
+    }
+
+    #[tokio::test]
+    async fn an_applied_version_the_build_does_not_declare_is_refused() {
+        let db = TestDb::new().await;
+        let mut conn = db.connect().await;
+        let newer = Module::new("club").migrations([
+            Migration::new(1, "create teams", "CREATE TABLE team (id int);"),
+            Migration::new(2, "create games", "CREATE TABLE game (id int);"),
+        ]);
+        migrate(&mut conn, &[newer]).await.unwrap();
+        let older = Module::new("club").migrations([Migration::new(
+            1,
+            "create teams",
+            "CREATE TABLE team (id int);",
+        )]);
+        let error = migrate(&mut conn, &[older]).await.unwrap_err();
+        assert!(matches!(
+            &error,
+            MigrateError::UnknownVersion { module, version: 2 } if module == "club"
+        ));
     }
 }
