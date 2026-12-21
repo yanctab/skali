@@ -9,6 +9,7 @@ pub mod hashing;
 pub mod links;
 pub mod panel;
 pub mod password_rules;
+pub mod seed;
 pub mod sessions;
 pub mod store;
 pub mod throttle;
