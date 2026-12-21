@@ -47,6 +47,14 @@ pub async fn any_admin(pool: &PgPool) -> Result<bool, sqlx::Error> {
         .await
 }
 
+/// The id of the account for `email`, if there is one.
+pub async fn find_user_id(pool: &PgPool, email: &str) -> Result<Option<UserId>, sqlx::Error> {
+    sqlx::query_scalar("SELECT id FROM skali.users WHERE email = $1")
+        .bind(normalise_email(email))
+        .fetch_optional(pool)
+        .await
+}
+
 pub struct Account {
     pub id: UserId,
     pub password_hash: Option<String>,

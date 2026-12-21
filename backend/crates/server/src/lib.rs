@@ -84,6 +84,9 @@ enum Command {
     },
     /// Manage the admins
     Admin {
+        /// The admin acting, by email; the commands that act as an admin need it
+        #[arg(long = "as", global = true)]
+        acting: Option<String>,
         #[command(subcommand)]
         command: AdminCommand,
     },
@@ -111,6 +114,24 @@ enum AdminCommand {
         /// The deployment's address, used to build the link
         #[arg(long, env = "SKALI_PUBLIC_URL")]
         public_url: Option<String>,
+    },
+    /// Print the audit log as JSON, newest first (needs --as)
+    Audit {
+        /// Only entries done by or tried against this email
+        #[arg(long)]
+        user: Option<String>,
+        /// Only entries of this action, e.g. login.failed
+        #[arg(long)]
+        action: Option<String>,
+        /// Only entries older than this id
+        #[arg(long)]
+        before: Option<i64>,
+        /// The most entries to print
+        #[arg(long, default_value_t = 50)]
+        limit: i64,
+        /// The Postgres to use; it must be migrated already
+        #[arg(long, env = "SKALI_DATABASE_URL")]
+        database_url: Option<String>,
     },
 }
 
@@ -147,6 +168,44 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
             ExitCode::SUCCESS
         }
         Command::Admin {
+            command:
+                AdminCommand::Audit {
+                    user,
+                    action,
+                    before,
+                    limit,
+                    database_url,
+                },
+            acting,
+        } => {
+            let Some(acting) = acting else {
+                tracing::error!("this command needs --as <admin email>");
+                return ExitCode::FAILURE;
+            };
+            let filter = auth::audit::Filter {
+                user,
+                action,
+                before,
+                limit,
+            };
+            match block_on(admin_audit(
+                database_url.as_deref(),
+                &acting,
+                filter,
+                &modules,
+            )) {
+                Ok(json) => {
+                    println!("{json}");
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    tracing::error!(%error, "could not read the audit log");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Command::Admin {
+            acting: _,
             command:
                 AdminCommand::Create {
                     email,
@@ -217,6 +276,34 @@ async fn admin_create(
     let pool = database::pool(database_url).await?;
     auth::admin::create(&pool, email, name, public_url, chrono::Utc::now())
         .await
+        .map_err(|error| error.to_string())
+}
+
+/// `skali admin audit --as <email>`: the audit log as JSON, for an admin.
+async fn admin_audit(
+    database_url: Option<&str>,
+    acting: &str,
+    filter: auth::audit::Filter,
+    modules: &[Module],
+) -> Result<String, String> {
+    database::ensure_migrated(database_url, modules).await?;
+    let pool = database::pool(database_url).await?;
+    let principal = match auth::store::find_user_id(&pool, acting)
+        .await
+        .map_err(|error| error.to_string())?
+    {
+        Some(user) => auth::store::load_principal(&pool, user)
+            .await
+            .map_err(|error| error.to_string())?
+            .map_or(auth::Principal::Anonymous, auth::Principal::User),
+        None => auth::Principal::Anonymous,
+    };
+    auth::extractor::authorize(&principal, http::RouteRule::Admin)
+        .map_err(|_| format!("{acting} is not an admin"))?;
+    let entries = auth::audit::list(&pool, &filter)
+        .await
+        .map_err(|error| error.to_string())?;
+    serde_json::to_string_pretty(&serde_json::json!({ "entries": entries }))
         .map_err(|error| error.to_string())
 }
 
@@ -334,5 +421,76 @@ mod tests {
             exit_of(&["skali", "migrate", "--database-url", url]),
             failure
         );
+    }
+
+    async fn migrated_pool() -> (crate::testdb::TestDb, sqlx::PgPool) {
+        let db = crate::testdb::TestDb::new().await;
+        database::migrate_command(Some(&db.url()), &[])
+            .await
+            .unwrap();
+        let pool = database::pool(Some(&db.url())).await.unwrap();
+        (db, pool)
+    }
+
+    #[tokio::test]
+    async fn admin_audit_prints_the_entries_as_json_for_an_admin() {
+        let (db, pool) = migrated_pool().await;
+        auth::admin::create(
+            &pool,
+            "ann@club.example",
+            None,
+            "https://club.example",
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+        auth::audit::record(
+            &pool,
+            auth::audit::Actor::Anonymous,
+            "login.failed",
+            None,
+            serde_json::json!({ "email": "bob@club.example" }),
+            None,
+        )
+        .await
+        .unwrap();
+        let printed = admin_audit(
+            Some(&db.url()),
+            "Ann@Club.example",
+            auth::audit::Filter {
+                limit: 50,
+                ..Default::default()
+            },
+            &[],
+        )
+        .await
+        .unwrap();
+        let json: serde_json::Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(json["entries"][0]["action"], "login.failed");
+    }
+
+    #[tokio::test]
+    async fn admin_audit_is_refused_for_a_non_admin() {
+        let (db, pool) = migrated_pool().await;
+        auth::store::create_or_get_user(&pool, "cy@club.example", None)
+            .await
+            .unwrap();
+        let refused = admin_audit(
+            Some(&db.url()),
+            "cy@club.example",
+            auth::audit::Filter {
+                limit: 50,
+                ..Default::default()
+            },
+            &[],
+        )
+        .await;
+        assert!(refused.is_err());
+    }
+
+    #[test]
+    fn the_audit_command_without_an_acting_admin_fails() {
+        let failure = format!("{:?}", ExitCode::FAILURE);
+        assert_eq!(exit_of(&["skali", "admin", "audit"]), failure);
     }
 }
