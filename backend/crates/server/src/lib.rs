@@ -165,6 +165,24 @@ enum UsersCommand {
         #[arg(long)]
         email: String,
     },
+    /// Disable an account: it cannot log in and its sessions end
+    Disable {
+        /// The user's email
+        #[arg(long)]
+        email: String,
+    },
+    /// Enable a disabled account again
+    Enable {
+        /// The user's email
+        #[arg(long)]
+        email: String,
+    },
+    /// End every session of a user; the account stays active
+    LogoutEverywhere {
+        /// The user's email
+        #[arg(long)]
+        email: String,
+    },
 }
 
 /// Runs the skali program with the tiles of this build.
@@ -266,6 +284,27 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
                     public_url.as_deref(),
                     &acting,
                     &email,
+                    &modules,
+                )),
+                UsersCommand::Disable { email } => block_on(admin_users_change(
+                    database_url.as_deref(),
+                    &acting,
+                    &email,
+                    UserChange::Disable,
+                    &modules,
+                )),
+                UsersCommand::Enable { email } => block_on(admin_users_change(
+                    database_url.as_deref(),
+                    &acting,
+                    &email,
+                    UserChange::Enable,
+                    &modules,
+                )),
+                UsersCommand::LogoutEverywhere { email } => block_on(admin_users_change(
+                    database_url.as_deref(),
+                    &acting,
+                    &email,
+                    UserChange::LogoutEverywhere,
                     &modules,
                 )),
             };
@@ -435,6 +474,66 @@ async fn admin_users_password_link(
             .ok_or_else(not_an_account)?;
     serde_json::to_string_pretty(&serde_json::json!({ "link": link }))
         .map_err(|error| error.to_string())
+}
+
+/// What `skali admin users disable|enable|logout-everywhere` does to a user.
+#[derive(Clone, Copy)]
+enum UserChange {
+    Disable,
+    Enable,
+    LogoutEverywhere,
+}
+
+/// `skali admin users disable|enable|logout-everywhere --as <email>`:
+/// the same actions as the admin routes, audited the same way.
+async fn admin_users_change(
+    database_url: Option<&str>,
+    acting: &str,
+    email: &str,
+    change: UserChange,
+    modules: &[Module],
+) -> Result<String, String> {
+    database::ensure_migrated(database_url, modules).await?;
+    let pool = database::pool(database_url).await?;
+    let admin = require_admin(&pool, acting).await?;
+    let not_an_account = || format!("{email} is not an account");
+    let user = auth::store::find_user_id(&pool, email)
+        .await
+        .map_err(|error| error.to_string())?
+        .ok_or_else(not_an_account)?;
+    let now = chrono::Utc::now();
+    let found = match change {
+        UserChange::Disable => {
+            auth::admin::set_status(
+                &pool,
+                admin.id,
+                user,
+                auth::store::Status::Disabled,
+                None,
+                now,
+            )
+            .await
+        }
+        UserChange::Enable => {
+            auth::admin::set_status(
+                &pool,
+                admin.id,
+                user,
+                auth::store::Status::Active,
+                None,
+                now,
+            )
+            .await
+        }
+        UserChange::LogoutEverywhere => {
+            auth::admin::logout_everywhere(&pool, admin.id, user, None, now).await
+        }
+    }
+    .map_err(|error| error.to_string())?;
+    if !found {
+        return Err(not_an_account());
+    }
+    Ok(serde_json::json!({ "ok": true }).to_string())
 }
 
 /// `skali admin users list --as <email>`: the users as JSON.
@@ -781,6 +880,56 @@ mod tests {
                     .any(|e| e.details.to_string().contains(secret)),
             ),
             (true, 1, false)
+        );
+    }
+
+    #[tokio::test]
+    async fn admin_users_disable_enable_and_logout_everywhere_act_and_audit() {
+        let (db, pool) = db_with_admin().await;
+        let cy = auth::store::create_or_get_user(&pool, "cy@club.example", None)
+            .await
+            .unwrap();
+        let session = auth::sessions::create(&pool, cy, false, None, None, chrono::Utc::now())
+            .await
+            .unwrap();
+        let run = |change, acting: &'static str| {
+            let url = db.url();
+            async move { admin_users_change(Some(&url), acting, "Cy@club.example", change, &[]).await }
+        };
+        let logged_out = run(UserChange::LogoutEverywhere, "ann@club.example").await;
+        let still_live = auth::sessions::resolve(&pool, &session, chrono::Utc::now())
+            .await
+            .unwrap();
+        let disabled = run(UserChange::Disable, "ann@club.example").await;
+        let status_after_disable = auth::store::load_principal(&pool, cy).await.unwrap();
+        let enabled = run(UserChange::Enable, "ann@club.example").await;
+        let status_after_enable = auth::store::load_principal(&pool, cy).await.unwrap();
+        let refused = run(UserChange::Disable, "cy@club.example").await;
+        let actions: Vec<String> = auth::audit::list(
+            &pool,
+            &auth::audit::Filter {
+                limit: 50,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| e.action)
+        .filter(|a| a.starts_with("user."))
+        .collect();
+        assert_eq!(
+            (
+                logged_out.is_ok(),
+                still_live,
+                disabled.is_ok(),
+                status_after_disable.is_none(),
+                enabled.is_ok(),
+                status_after_enable.is_some(),
+                refused.is_err(),
+                actions.len(),
+            ),
+            (true, None, true, true, true, true, true, 3)
         );
     }
 }

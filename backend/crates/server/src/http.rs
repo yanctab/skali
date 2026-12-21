@@ -2099,4 +2099,36 @@ mod tests {
             )
         );
     }
+
+    #[tokio::test]
+    async fn the_status_routes_are_403_for_non_admins_and_each_action_is_audited() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (dee, dee_cookie) = dee_with_session(&state, &cookie).await;
+        let mut refused = Vec::new();
+        for action in ["disable", "enable", "logout-everywhere"] {
+            refused.push(admin_action(&state, &dee_cookie, dee, action).await);
+        }
+        for action in ["disable", "enable", "logout-everywhere"] {
+            admin_action(&state, &cookie, dee, action).await;
+        }
+        let actions: Vec<String> = crate::auth::audit::list(
+            &state.pool,
+            &crate::auth::audit::Filter {
+                limit: 50,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| e.action)
+        .filter(|a| a.starts_with("user.") && a != "user.created")
+        .collect();
+        assert_eq!(
+            (refused, actions.len()),
+            (vec![StatusCode::FORBIDDEN; 3], 3)
+        );
+    }
 }
