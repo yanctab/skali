@@ -10,6 +10,7 @@
 //! ```
 
 mod auth;
+mod config;
 mod database;
 mod describe;
 mod http;
@@ -26,7 +27,6 @@ use clap::{Parser, Subcommand};
 use skali_module_api::Module;
 
 pub use describe::describe;
-pub use http::router;
 pub use migrate::{migrate, pending, MigrateError, Report};
 pub use validate::validate;
 
@@ -58,6 +58,17 @@ enum Command {
         /// The Postgres to use; it must be migrated already
         #[arg(long, env = "SKALI_DATABASE_URL")]
         database_url: Option<String>,
+        /// The deployment's address, used to build links
+        #[arg(long, env = "SKALI_PUBLIC_URL")]
+        public_url: Option<String>,
+        /// development or production
+        #[arg(
+            long,
+            env = "SKALI_ENVIRONMENT",
+            value_enum,
+            default_value = "production"
+        )]
+        environment: config::Environment,
     },
     /// Apply the pending migrations of the platform and of every tile
     Migrate {
@@ -162,7 +173,12 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
                 }
             }
         }
-        Command::Serve { addr, database_url } => match serve(addr, database_url, modules) {
+        Command::Serve {
+            addr,
+            database_url,
+            public_url,
+            environment,
+        } => match serve(addr, database_url, public_url, environment, modules) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 tracing::error!(%error, %addr, "could not serve");
@@ -199,16 +215,30 @@ fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
 fn serve(
     addr: SocketAddr,
     database_url: Option<String>,
+    public_url: Option<String>,
+    environment: config::Environment,
     modules: Vec<Module>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let public_url = public_url
+        .ok_or("SKALI_PUBLIC_URL is not set; it must be the address of the deployment")?;
+    let config = config::Config {
+        public_url,
+        environment,
+    };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
     runtime.block_on(async move {
         database::ensure_migrated(database_url.as_deref(), &modules).await?;
+        let pool = database::pool(database_url.as_deref()).await?;
         let listener = tokio::net::TcpListener::bind(addr).await?;
         tracing::info!(%addr, tiles = modules.iter().map(|m| m.tiles.len()).sum::<usize>(), "serving");
-        axum::serve(listener, router(modules))
+        let state = http::AppState {
+            modules: std::sync::Arc::new(modules),
+            pool,
+            config,
+        };
+        axum::serve(listener, http::router(state))
             .with_graceful_shutdown(async {
                 let _ = tokio::signal::ctrl_c().await;
             })

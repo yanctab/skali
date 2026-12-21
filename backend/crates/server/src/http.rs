@@ -7,9 +7,17 @@
 use std::sync::Arc;
 
 use axum::extract::State;
-use axum::routing::get;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
 use axum::{Json, Router};
-use serde::Serialize;
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
+
+use crate::auth::links::{self, Purpose};
+use crate::auth::{hashing, store};
+use crate::config::Config;
 use skali_module_api::{Module, Rule, Visibility};
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -35,19 +43,67 @@ pub struct Panel {
     pub tiles: Vec<PanelTile>,
 }
 
-pub fn router(modules: Vec<Module>) -> Router {
+/// What every request handler can reach.
+#[derive(Clone)]
+pub struct AppState {
+    pub modules: Arc<Vec<Module>>,
+    pub pool: PgPool,
+    pub config: Config,
+}
+
+pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/api/healthz", get(healthz))
         .route("/api/panel", get(panel))
-        .with_state(Arc::new(modules))
+        .route("/api/auth/login", post(login))
+        .route("/api/auth/links/redeem", post(redeem_link))
+        .with_state(state)
+}
+
+#[derive(Deserialize)]
+struct Login {
+    email: String,
+    password: String,
+}
+
+async fn login(State(state): State<AppState>, Json(body): Json<Login>) -> Response {
+    let account = match store::find_by_email(&state.pool, &body.email).await {
+        Ok(account) => account,
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    let stored = account.as_ref().and_then(|a| a.password_hash.as_deref());
+    if hashing::verify(&body.password, stored) {
+        StatusCode::OK.into_response()
+    } else {
+        StatusCode::UNAUTHORIZED.into_response()
+    }
+}
+
+#[derive(Deserialize)]
+struct Redeem {
+    secret: String,
+    password: String,
+}
+
+async fn redeem_link(State(state): State<AppState>, Json(body): Json<Redeem>) -> StatusCode {
+    match links::redeem(&state.pool, &body.secret, Purpose::Setup, Utc::now()).await {
+        Ok(user) => {
+            match store::set_password_hash(&state.pool, user, &hashing::hash(&body.password)).await
+            {
+                Ok(()) => StatusCode::NO_CONTENT,
+                Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            }
+        }
+        Err(_) => StatusCode::BAD_REQUEST,
+    }
 }
 
 async fn healthz() -> Json<serde_json::Value> {
     Json(serde_json::json!({ "status": "ok" }))
 }
 
-async fn panel(State(modules): State<Arc<Vec<Module>>>) -> Json<Panel> {
-    Json(panel_for_anonymous(&modules))
+async fn panel(State(state): State<AppState>) -> Json<Panel> {
+    Json(panel_for_anonymous(&state.modules))
 }
 
 /// The panel as a visitor who is not logged in sees it.
@@ -117,8 +173,24 @@ mod tests {
         ]
     }
 
+    fn test_state(pool: PgPool) -> AppState {
+        AppState {
+            modules: Arc::new(modules()),
+            pool,
+            config: Config {
+                public_url: "http://localhost:8080".to_string(),
+                environment: crate::config::Environment::Development,
+            },
+        }
+    }
+
+    /// A state whose database is never reached.
+    fn offline_state() -> AppState {
+        test_state(PgPool::connect_lazy("postgres://nobody@127.0.0.1:1/none").unwrap())
+    }
+
     async fn get_json(path: &str) -> (StatusCode, serde_json::Value) {
-        let response = router(modules())
+        let response = router(offline_state())
             .oneshot(Request::get(path).body(Body::empty()).unwrap())
             .await
             .unwrap();
@@ -169,5 +241,60 @@ mod tests {
     async fn an_unknown_path_is_not_found() {
         let (status, _) = get_json("/api/nothing").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    async fn post_json(
+        state: &AppState,
+        path: &str,
+        body: serde_json::Value,
+    ) -> axum::response::Response {
+        router(state.clone())
+            .oneshot(
+                Request::post(path)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    }
+
+    async fn state_with_admin(db: &crate::testdb::TestDb, password: &str) -> AppState {
+        crate::database::migrate_command(Some(&db.url()), &[])
+            .await
+            .unwrap();
+        let pool = crate::database::pool(Some(&db.url())).await.unwrap();
+        let state = test_state(pool);
+        let link = crate::auth::admin::create(
+            &state.pool,
+            "ann@club.example",
+            None,
+            "http://localhost:8080",
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+        let secret = link.split_once('#').unwrap().1;
+        let response = post_json(
+            &state,
+            "/api/auth/links/redeem",
+            serde_json::json!({ "secret": secret, "password": password }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        state
+    }
+
+    #[tokio::test]
+    async fn an_admin_logs_in_after_redeeming_the_setup_link() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let response = post_json(
+            &state,
+            "/api/auth/login",
+            serde_json::json!({ "email": "  ANN@Club.example ", "password": "correct horse" }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
     }
 }
