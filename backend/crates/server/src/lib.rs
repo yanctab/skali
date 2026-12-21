@@ -837,10 +837,10 @@ async fn admin_tiles(
                 .map_err(|error| error.to_string());
         }
         TilesCommand::Grant { tile, kind } => {
-            auth::admin::grant_tile(&pool, modules, admin.id, &tile, grant_of(&kind)?, None).await
+            auth::admin::grant_tile(&pool, modules, admin.id, &tile, &grant_of(&kind)?, None).await
         }
         TilesCommand::Revoke { tile, kind } => {
-            auth::admin::revoke_tile(&pool, admin.id, &tile, grant_of(&kind)?, None).await
+            auth::admin::revoke_tile(&pool, admin.id, &tile, &grant_of(&kind)?, None).await
         }
     }
     .map_err(tile_grant_error)?;
