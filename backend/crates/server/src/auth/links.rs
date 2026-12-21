@@ -3,7 +3,7 @@
 use chrono::{DateTime, Duration, Utc};
 use rand::RngCore;
 use sha2::{Digest, Sha256};
-use sqlx::PgPool;
+use sqlx::{PgPool, Row};
 
 use super::store::UserId;
 
@@ -73,4 +73,106 @@ pub async fn issue(
     .execute(pool)
     .await?;
     Ok(secret)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum RedeemError {
+    Expired,
+    AlreadyUsed,
+    Unknown,
+    Database,
+}
+
+/// Uses up the link with this secret and returns whose it is.
+pub async fn redeem(
+    pool: &PgPool,
+    secret: &str,
+    purpose: Purpose,
+    now: DateTime<Utc>,
+) -> Result<UserId, RedeemError> {
+    let row = sqlx::query(
+        "SELECT user_id, expires_at, used_at, cancelled_at FROM skali.one_time_links
+         WHERE secret_hash = $1 AND purpose = $2",
+    )
+    .bind(hash_secret(secret))
+    .bind(purpose.name())
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| RedeemError::Database)?
+    .ok_or(RedeemError::Unknown)?;
+    if row.get::<Option<DateTime<Utc>>, _>("used_at").is_some()
+        || row
+            .get::<Option<DateTime<Utc>>, _>("cancelled_at")
+            .is_some()
+    {
+        return Err(RedeemError::AlreadyUsed);
+    }
+    if row.get::<DateTime<Utc>, _>("expires_at") <= now {
+        return Err(RedeemError::Expired);
+    }
+    let used = sqlx::query(
+        "UPDATE skali.one_time_links SET used_at = $2
+         WHERE secret_hash = $1 AND used_at IS NULL AND cancelled_at IS NULL",
+    )
+    .bind(hash_secret(secret))
+    .bind(now)
+    .execute(pool)
+    .await
+    .map_err(|_| RedeemError::Database)?;
+    if used.rows_affected() == 0 {
+        return Err(RedeemError::AlreadyUsed);
+    }
+    Ok(row.get("user_id"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testdb::TestDb;
+
+    async fn setup() -> (TestDb, PgPool, UserId) {
+        let db = TestDb::new().await;
+        crate::database::migrate_command(Some(&db.url()), &[])
+            .await
+            .unwrap();
+        let pool = crate::database::pool(Some(&db.url())).await.unwrap();
+        let user = super::super::store::create_or_get_user(&pool, "ann@club.example", None)
+            .await
+            .unwrap();
+        (db, pool, user)
+    }
+
+    #[tokio::test]
+    async fn a_link_works_once() {
+        let (_db, pool, user) = setup().await;
+        let now = Utc::now();
+        let secret = issue(&pool, Purpose::Setup, user, None, now).await.unwrap();
+        assert_eq!(redeem(&pool, &secret, Purpose::Setup, now).await, Ok(user));
+        assert_eq!(
+            redeem(&pool, &secret, Purpose::Setup, now).await,
+            Err(RedeemError::AlreadyUsed)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_setup_link_is_refused_after_24_hours() {
+        let (_db, pool, user) = setup().await;
+        let now = Utc::now();
+        let secret = issue(&pool, Purpose::Setup, user, None, now).await.unwrap();
+        let later = now + Duration::hours(24) + Duration::seconds(1);
+        assert_eq!(
+            redeem(&pool, &secret, Purpose::Setup, later).await,
+            Err(RedeemError::Expired)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_new_link_cancels_the_earlier_unused_one() {
+        let (_db, pool, user) = setup().await;
+        let now = Utc::now();
+        let first = issue(&pool, Purpose::Setup, user, None, now).await.unwrap();
+        let second = issue(&pool, Purpose::Setup, user, None, now).await.unwrap();
+        assert!(redeem(&pool, &first, Purpose::Setup, now).await.is_err());
+        assert_eq!(redeem(&pool, &second, Purpose::Setup, now).await, Ok(user));
+    }
 }
