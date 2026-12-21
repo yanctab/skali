@@ -153,4 +153,20 @@ mod tests {
         .get(0);
         assert_eq!(schema, "club");
     }
+
+    #[tokio::test]
+    async fn a_tile_table_can_hold_a_foreign_key_to_the_platform_schema() {
+        let db = TestDb::new().await;
+        let mut conn = db.connect().await;
+        let module = Module::new("club").migrations([Migration::new(
+            1,
+            "create notes",
+            "CREATE TABLE note (
+                module text NOT NULL,
+                version integer NOT NULL,
+                FOREIGN KEY (module, version) REFERENCES skali.migration_history (module, version)
+            );",
+        )]);
+        assert!(migrate(&mut conn, &[module]).await.is_ok());
+    }
 }
