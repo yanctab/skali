@@ -766,12 +766,32 @@ async fn my_sessions(
     }
 }
 
-async fn logout(State(state): State<AppState>, headers: HeaderMap) -> StatusCode {
+async fn logout(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+) -> StatusCode {
     let Some(cookie) = session_cookie(&headers) else {
         return StatusCode::UNAUTHORIZED;
     };
     match sessions::end(&state.pool, cookie, Utc::now()).await {
-        Ok(()) => StatusCode::NO_CONTENT,
+        Ok(()) => {
+            if let Principal::User(user) = principal {
+                let peer =
+                    peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+                let _ = audit::record(
+                    &state.pool,
+                    Actor::User(user.id),
+                    "session.logged_out",
+                    None,
+                    serde_json::json!({}),
+                    Some(state.config.client_ip(&headers, peer)),
+                )
+                .await;
+            }
+            StatusCode::NO_CONTENT
+        }
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
@@ -2920,6 +2940,39 @@ mod tests {
             (
                 StatusCode::BAD_REQUEST,
                 vec![("anonymous", false, false, Some("203.0.113.9"), false)]
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn logging_out_writes_an_entry_with_account_and_address() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let status = post_from(
+            &state,
+            "/api/auth/logout",
+            "203.0.113.9",
+            Some(&cookie),
+            None,
+        )
+        .await;
+        let entries = audit_entries(&state, "session.logged_out").await;
+        let seen: Vec<_> = entries
+            .iter()
+            .map(|e| {
+                (
+                    e.actor_kind.as_str(),
+                    e.actor_user_id.is_some(),
+                    e.ip.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            (status, seen),
+            (
+                StatusCode::NO_CONTENT,
+                vec![("user", true, Some("203.0.113.9"))]
             )
         );
     }
