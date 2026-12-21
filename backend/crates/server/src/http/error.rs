@@ -33,6 +33,15 @@ impl ApiError {
         }
     }
 
+    /// 403: the password given does not match.
+    pub fn invalid_credentials() -> Self {
+        ApiError {
+            status: StatusCode::FORBIDDEN,
+            reason: "invalid_credentials",
+            weakness: None,
+        }
+    }
+
     /// 422: the password is refused, and why.
     pub fn weak_password(weakness: Weakness) -> Self {
         ApiError {
