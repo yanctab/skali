@@ -1,0 +1,165 @@
+//! What skali hands a tile's handler: who is acting, the permission
+//! check, and the tile's own database.
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use axum::extract::FromRequestParts;
+use axum::http::request::Parts;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde::Serialize;
+
+pub type UserId = i64;
+
+/// A role held on one thing, such as coach of the team `u12-white`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ScopedRole {
+    pub role: String,
+    pub scope_type: String,
+    pub scope_id: String,
+}
+
+/// A logged-in user.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct User {
+    pub id: UserId,
+    pub email: String,
+    pub display_name: String,
+    pub is_admin: bool,
+    /// The names of the groups the user is in.
+    pub groups: Vec<String>,
+    pub scoped_roles: Vec<ScopedRole>,
+}
+
+/// Who is acting.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Actor {
+    /// A visitor who is not logged in.
+    Anonymous,
+    User(User),
+}
+
+impl Actor {
+    /// The logged-in user, if there is one.
+    pub fn user(&self) -> Option<&User> {
+        match self {
+            Actor::Anonymous => None,
+            Actor::User(user) => Some(user),
+        }
+    }
+}
+
+/// One thing an action is done on, such as the team `u12-white`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Scope {
+    pub scope_type: String,
+    pub scope_id: String,
+}
+
+impl Scope {
+    pub fn new(scope_type: impl Into<String>, scope_id: impl Into<String>) -> Self {
+        Scope {
+            scope_type: scope_type.into(),
+            scope_id: scope_id.into(),
+        }
+    }
+}
+
+/// Why an action was refused. As a response it is what skali itself
+/// answers: the status and `{"reason": "..."}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    /// 401: the visitor has to log in.
+    LoginRequired,
+    /// 403: logged in, but not permitted.
+    Forbidden,
+    /// 404: the tile is turned off.
+    NotFound,
+}
+
+impl Refused {
+    pub fn status(self) -> StatusCode {
+        match self {
+            Refused::LoginRequired => StatusCode::UNAUTHORIZED,
+            Refused::Forbidden => StatusCode::FORBIDDEN,
+            Refused::NotFound => StatusCode::NOT_FOUND,
+        }
+    }
+
+    pub fn reason(self) -> &'static str {
+        match self {
+            Refused::LoginRequired => "login_required",
+            Refused::Forbidden => "forbidden",
+            Refused::NotFound => "not_found",
+        }
+    }
+}
+
+impl IntoResponse for Refused {
+    fn into_response(self) -> Response {
+        let body = serde_json::json!({ "reason": self.reason() });
+        (self.status(), Json(body)).into_response()
+    }
+}
+
+/// The permission check, provided by skali. A tile uses it through
+/// [`Ctx::authorize`] and never implements it.
+pub trait Authorize: Send + Sync {
+    fn authorize<'a>(
+        &'a self,
+        action: &'a str,
+        scope: Option<&'a Scope>,
+    ) -> Pin<Box<dyn Future<Output = Result<(), Refused>> + Send + 'a>>;
+}
+
+/// The context of one request to a tile's route. Take it as a handler
+/// argument: `async fn greeting(ctx: Ctx) -> ...`.
+#[derive(Clone)]
+pub struct Ctx {
+    actor: Actor,
+    db: sqlx::PgPool,
+    checks: Arc<dyn Authorize>,
+}
+
+impl Ctx {
+    /// Made by skali for each request; a tile receives it.
+    pub fn new(actor: Actor, db: sqlx::PgPool, checks: Arc<dyn Authorize>) -> Self {
+        Ctx { actor, db, checks }
+    }
+
+    /// Who is acting.
+    pub fn actor(&self) -> &Actor {
+        &self.actor
+    }
+
+    /// The tile's own database: its tables are found by plain name.
+    pub fn db(&self) -> &sqlx::PgPool {
+        &self.db
+    }
+
+    /// Whether the actor may do another of the tile's actions, named
+    /// without the tile id (`write`), on `scope` when its rule is scoped.
+    /// The route's own permission was checked before the handler ran.
+    /// With `?` in a handler that returns `Result<_, Refused>`, a refusal
+    /// becomes the usual 401, 403 or 404.
+    pub async fn authorize(&self, action: &str, scope: Option<&Scope>) -> Result<(), Refused> {
+        self.checks.authorize(action, scope).await
+    }
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for Ctx {
+    type Rejection = StatusCode;
+
+    /// skali puts the context on every request to a tile's route. A
+    /// handler mounted any other way has none and answers 500.
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        parts
+            .extensions
+            .get::<Ctx>()
+            .cloned()
+            .ok_or(StatusCode::INTERNAL_SERVER_ERROR)
+    }
+}

@@ -23,6 +23,31 @@ pub enum Principal {
     User(UserPrincipal),
 }
 
+impl Principal {
+    /// The principal as a module sees it.
+    pub fn actor(&self) -> skali_module_api::Actor {
+        match self {
+            Principal::Anonymous => skali_module_api::Actor::Anonymous,
+            Principal::User(user) => skali_module_api::Actor::User(skali_module_api::User {
+                id: user.id,
+                email: user.email.clone(),
+                display_name: user.display_name.clone(),
+                is_admin: user.is_admin,
+                groups: user.groups.clone(),
+                scoped_roles: user
+                    .scoped_roles
+                    .iter()
+                    .map(|held| skali_module_api::ScopedRole {
+                        role: held.role.clone(),
+                        scope_type: held.scope_type.clone(),
+                        scope_id: held.scope_id.clone(),
+                    })
+                    .collect(),
+            }),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct UserPrincipal {
     pub id: store::UserId,

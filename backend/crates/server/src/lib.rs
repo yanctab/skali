@@ -1203,6 +1203,7 @@ fn serve(
             modules: std::sync::Arc::new(modules),
             pool,
             config,
+            module_pools: database::ModulePools::default(),
         };
         axum::serve(
             listener,

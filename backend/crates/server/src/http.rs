@@ -25,6 +25,7 @@ use crate::auth::panel::panel_for;
 use crate::auth::ScopedRole;
 use crate::auth::{hashing, password_rules, sessions, store, throttle, Principal};
 use crate::config::Config;
+use crate::database::ModulePools;
 use routes::Routes;
 use skali_module_api::Module;
 
@@ -40,6 +41,7 @@ pub struct AppState {
     pub modules: Arc<Vec<Module>>,
     pub pool: PgPool,
     pub config: Config,
+    pub module_pools: ModulePools,
 }
 
 pub fn router(state: AppState) -> Router {
@@ -59,11 +61,7 @@ fn routes(state: AppState) -> Routes {
     let mut routes = platform_routes(state);
     for module in modules.iter() {
         for route in &module.routes {
-            routes = routes.module(
-                &format!("/api/modules/{}{}", module.id, route.path),
-                route.handler(),
-                module.permission_name(&route.permission),
-            );
+            routes = routes.module(&module.id, &route.path, route.handler(), &route.permission);
         }
     }
     routes
@@ -1022,7 +1020,9 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
-    use skali_module_api::{Permission, Route, Rule, ScopeType, Tile, Visibility};
+    use skali_module_api::{
+        Ctx, Migration, Permission, Refused, Route, Rule, ScopeType, Tile, Visibility,
+    };
     use sqlx::Row;
     use tower::ServiceExt;
 
@@ -1060,6 +1060,7 @@ mod tests {
         AppState {
             modules: Arc::new(modules()),
             pool,
+            module_pools: ModulePools::default(),
             config: Config {
                 public_url: "http://localhost:8080".to_string(),
                 environment: crate::config::Environment::Development,
@@ -4181,6 +4182,176 @@ mod tests {
                 vec![available("games")],
                 vec![available("games"), available("games-admin")]
             )
+        );
+    }
+
+    async fn desk_whoami(ctx: Ctx) -> Json<serde_json::Value> {
+        Json(match ctx.actor().user() {
+            None => serde_json::json!({ "user": null }),
+            Some(user) => serde_json::json!({
+                "user": { "id": user.id, "email": user.email, "groups": user.groups }
+            }),
+        })
+    }
+
+    /// Allowed by the route for whoever has the `desk` tile, then asks
+    /// for a second action, which belongs to the `desk-admin` tile.
+    async fn desk_manage(ctx: Ctx) -> Result<StatusCode, Refused> {
+        ctx.authorize("manage", None).await?;
+        Ok(StatusCode::NO_CONTENT)
+    }
+
+    async fn desk_count(ctx: Ctx) -> Json<serde_json::Value> {
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM memo")
+            .fetch_one(ctx.db())
+            .await
+            .unwrap();
+        Json(serde_json::json!({ "memos": count }))
+    }
+
+    /// Whether the table named in the path is found by its plain name.
+    async fn desk_sees(ctx: Ctx, Path(table): Path<String>) -> Json<serde_json::Value> {
+        let found = sqlx::query(&format!("SELECT 1 FROM {table} LIMIT 1"))
+            .fetch_optional(ctx.db())
+            .await
+            .is_ok();
+        Json(serde_json::json!({ "found": found }))
+    }
+
+    fn desk() -> Module {
+        Module::new("desk")
+            .tile(Tile::new("desk").available_with("desk.read"))
+            .tile(Tile::new("desk-admin").available_with("desk.manage"))
+            .permissions([
+                Permission::new("read", Rule::Public).tile("desk"),
+                Permission::new("manage", Rule::LoggedIn).tile("desk-admin"),
+            ])
+            .migrations([Migration::new(
+                1,
+                "create memo",
+                "CREATE TABLE memo (id serial PRIMARY KEY, text text NOT NULL);
+                 INSERT INTO memo (text) VALUES ('one'), ('two');",
+            )])
+            .routes([
+                Route::get("/whoami", "read", desk_whoami),
+                Route::get("/manage", "read", desk_manage),
+                Route::get("/count", "read", desk_count),
+                Route::get("/sees/{table}", "read", desk_sees),
+            ])
+    }
+
+    /// Another module with a table of its own, to prove `desk` cannot
+    /// reach it by plain name.
+    fn shed() -> Module {
+        Module::new("shed").migrations([Migration::new(
+            1,
+            "create tool",
+            "CREATE TABLE tool (id serial PRIMARY KEY);",
+        )])
+    }
+
+    /// A migrated database with the admin ann and the `desk` and `shed`
+    /// modules; the `desk` tile is granted to the public.
+    async fn desk_state(db: &crate::testdb::TestDb) -> AppState {
+        let state = AppState {
+            modules: Arc::new(vec![desk(), shed()]),
+            ..state_with_admin(db, "correct horse").await
+        };
+        crate::database::migrate_command(Some(&db.url()), &state.modules)
+            .await
+            .unwrap();
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        store::add_grant(&state.pool, "desk", &crate::auth::access::Grant::Public)
+            .await
+            .unwrap();
+        state
+    }
+
+    #[tokio::test]
+    async fn a_module_handler_reads_who_is_acting_from_its_context() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = desk_state(&db).await;
+        let bob = cookie_of(&state, "bob@club.example").await;
+        make_group_with(&state, "coaches", "bob@club.example").await;
+        let bob_id = store::find_user_id(&state.pool, "bob@club.example")
+            .await
+            .unwrap()
+            .unwrap();
+        let path = "/api/modules/desk/whoami";
+        let as_visitor = get_with_cookie(&state, path, None).await.1;
+        let as_bob = get_with_cookie(&state, path, Some(&bob)).await.1;
+        assert_eq!(
+            (as_visitor, as_bob),
+            (
+                serde_json::json!({ "user": null }),
+                serde_json::json!({
+                    "user": { "id": bob_id, "email": "bob@club.example", "groups": ["coaches"] }
+                })
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_check_from_inside_a_handler_gives_the_refusals_the_guard_gives() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = desk_state(&db).await;
+        let ann = ann_cookie(&state).await;
+        let bob = cookie_of(&state, "bob@club.example").await;
+        let path = "/api/modules/desk/manage";
+        let as_visitor = get_with_cookie(&state, path, None).await;
+        let as_bob = get_with_cookie(&state, path, Some(&bob)).await;
+        let as_ann = get_with_cookie(&state, path, Some(&ann)).await.0;
+        send_json(
+            &state,
+            "PATCH",
+            "/api/admin/tiles/desk-admin",
+            &ann,
+            serde_json::json!({ "enabled": false }),
+        )
+        .await;
+        let turned_off = get_with_cookie(&state, path, Some(&bob)).await;
+        let reason = |reason: &str| serde_json::json!({ "reason": reason });
+        assert_eq!(
+            (as_visitor, as_bob, as_ann, turned_off),
+            (
+                (StatusCode::UNAUTHORIZED, reason("login_required")),
+                (StatusCode::FORBIDDEN, reason("forbidden")),
+                StatusCode::NO_CONTENT,
+                (StatusCode::NOT_FOUND, reason("not_found"))
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_module_handler_reads_its_own_table_by_plain_name() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = desk_state(&db).await;
+        let answer = get_with_cookie(&state, "/api/modules/desk/count", None).await;
+        assert_eq!(answer, (StatusCode::OK, serde_json::json!({ "memos": 2 })));
+    }
+
+    #[tokio::test]
+    async fn a_module_does_not_find_other_tables_by_plain_name() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = desk_state(&db).await;
+        let mut found = Vec::new();
+        for table in ["memo", "tool", "users", "shed.tool"] {
+            let path = format!("/api/modules/desk/sees/{table}");
+            let json = get_with_cookie(&state, &path, None).await.1;
+            found.push((table, json["found"].as_bool().unwrap()));
+        }
+        assert_eq!(
+            found,
+            [
+                ("memo", true),
+                ("tool", false),
+                ("users", false),
+                // Naming another schema on purpose still works; the rule
+                // against it is in AGENTS.md.
+                ("shed.tool", true)
+            ]
         );
     }
 }

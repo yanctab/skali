@@ -1,9 +1,51 @@
 //! What the command line does with the database: connect to the one at
 //! `SKALI_DATABASE_URL`, migrate it, or check that it is migrated.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
 use crate::migrate::{migrate, pending};
 use skali_module_api::Module;
-use sqlx::{Connection, PgConnection};
+use sqlx::postgres::PgPoolOptions;
+use sqlx::{Connection, Executor, PgConnection, PgPool};
+
+/// The most connections one module holds at a time.
+const MODULE_CONNECTIONS: u32 = 5;
+
+/// One pool per module, whose connections have the module's schema as
+/// their only search path: the module names its tables plainly and does
+/// not find another module's or the platform's by plain name. A pool is
+/// made the first time its module handles a request and connects when
+/// first used.
+#[derive(Clone, Default)]
+pub struct ModulePools(Arc<Mutex<HashMap<String, PgPool>>>);
+
+impl ModulePools {
+    /// The pool of `module`, on the same database as `platform`.
+    pub fn of(&self, platform: &PgPool, module: &str) -> PgPool {
+        let mut pools = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(pool) = pools.get(module) {
+            return pool.clone();
+        }
+        // The id is a slug (startup validation), so it is safe to quote.
+        let search_path = format!(r#"SET search_path TO "{module}""#);
+        let pool = PgPoolOptions::new()
+            .max_connections(MODULE_CONNECTIONS)
+            .after_connect(move |conn, _| {
+                let search_path = search_path.clone();
+                Box::pin(async move {
+                    conn.execute(search_path.as_str()).await?;
+                    Ok(())
+                })
+            })
+            .connect_lazy_with((*platform.connect_options()).clone());
+        pools.insert(module.to_string(), pool.clone());
+        pool
+    }
+}
 
 /// Connects to the database at `url`, which is `SKALI_DATABASE_URL`.
 pub async fn connect(url: Option<&str>) -> Result<PgConnection, String> {

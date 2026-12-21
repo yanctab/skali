@@ -15,6 +15,16 @@ pub struct ApiError {
 }
 
 impl ApiError {
+    /// The same refusal as a module sees it. Anything that is not about
+    /// logging in or a missing thing counts as not permitted.
+    pub fn refused(&self) -> skali_module_api::Refused {
+        match self.status {
+            StatusCode::UNAUTHORIZED => skali_module_api::Refused::LoginRequired,
+            StatusCode::NOT_FOUND => skali_module_api::Refused::NotFound,
+            _ => skali_module_api::Refused::Forbidden,
+        }
+    }
+
     /// 401: the visitor has to log in.
     pub fn login_required() -> Self {
         ApiError {
