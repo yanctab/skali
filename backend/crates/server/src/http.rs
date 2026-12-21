@@ -143,7 +143,10 @@ async fn make_password_link(
     )
     .await
     {
-        Ok(Some(link)) => (StatusCode::CREATED, Json(serde_json::json!({ "link": link })))
+        Ok(Some(link)) => (
+            StatusCode::CREATED,
+            Json(serde_json::json!({ "link": link })),
+        )
             .into_response(),
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(error) => {
@@ -409,7 +412,10 @@ async fn redeem_link(State(state): State<AppState>, Json(body): Json<Redeem>) ->
             } else {
                 Ok(())
             };
-            match saved.and(store::activate(&state.pool, user).await).and(ended) {
+            match saved
+                .and(store::activate(&state.pool, user).await)
+                .and(ended)
+            {
                 Ok(()) => StatusCode::NO_CONTENT,
                 Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
             }

@@ -159,6 +159,12 @@ enum UsersCommand {
     },
     /// Print the users with status, groups, scoped roles and last login
     List,
+    /// Make a one-time link for a user to set a new password
+    PasswordLink {
+        /// The user's email
+        #[arg(long)]
+        email: String,
+    },
 }
 
 /// Runs the skali program with the tiles of this build.
@@ -255,6 +261,13 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
                 UsersCommand::List => {
                     block_on(admin_users_list(database_url.as_deref(), &acting, &modules))
                 }
+                UsersCommand::PasswordLink { email } => block_on(admin_users_password_link(
+                    database_url.as_deref(),
+                    public_url.as_deref(),
+                    &acting,
+                    &email,
+                    &modules,
+                )),
             };
             match result {
                 Ok(json) => {
@@ -395,6 +408,33 @@ async fn admin_users_invite(
         &serde_json::json!({ "user": invitation.user, "link": invitation.link }),
     )
     .map_err(|error| error.to_string())
+}
+
+/// `skali admin users password-link --as <email>`: the link, as JSON.
+async fn admin_users_password_link(
+    database_url: Option<&str>,
+    public_url: Option<&str>,
+    acting: &str,
+    email: &str,
+    modules: &[Module],
+) -> Result<String, String> {
+    let public_url = public_url
+        .ok_or("SKALI_PUBLIC_URL is not set; it must be the address of the deployment")?;
+    database::ensure_migrated(database_url, modules).await?;
+    let pool = database::pool(database_url).await?;
+    let admin = require_admin(&pool, acting).await?;
+    let not_an_account = || format!("{email} is not an account");
+    let user = auth::store::find_user_id(&pool, email)
+        .await
+        .map_err(|error| error.to_string())?
+        .ok_or_else(not_an_account)?;
+    let link =
+        auth::admin::password_link(&pool, admin.id, user, public_url, None, chrono::Utc::now())
+            .await
+            .map_err(|error| error.to_string())?
+            .ok_or_else(not_an_account)?;
+    serde_json::to_string_pretty(&serde_json::json!({ "link": link }))
+        .map_err(|error| error.to_string())
 }
 
 /// `skali admin users list --as <email>`: the users as JSON.
@@ -701,6 +741,46 @@ mod tests {
             ]),
             failure,
             "invite"
+        );
+    }
+
+    #[tokio::test]
+    async fn admin_users_password_link_prints_a_link_and_audits_it_without_the_secret() {
+        let (db, pool) = db_with_admin().await;
+        auth::store::create_or_get_user(&pool, "cy@club.example", None)
+            .await
+            .unwrap();
+        let printed = admin_users_password_link(
+            Some(&db.url()),
+            Some("https://club.example"),
+            "ann@club.example",
+            "Cy@club.example",
+            &[],
+        )
+        .await
+        .unwrap();
+        let json: serde_json::Value = serde_json::from_str(&printed).unwrap();
+        let link = json["link"].as_str().unwrap().to_string();
+        let secret = link.split_once('#').unwrap().1;
+        let entries = auth::audit::list(
+            &pool,
+            &auth::audit::Filter {
+                action: Some("link.issued".to_string()),
+                limit: 10,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            (
+                link.starts_with("https://club.example/setup#"),
+                entries.len(),
+                entries
+                    .iter()
+                    .any(|e| e.details.to_string().contains(secret)),
+            ),
+            (true, 1, false)
         );
     }
 }
