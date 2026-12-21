@@ -841,7 +841,7 @@ async fn login(
             account.id,
             body.stay_logged_in,
             user_agent,
-            None,
+            Some(&ip.to_string()),
             Utc::now(),
         )
         .await
@@ -2106,6 +2106,44 @@ mod tests {
         let peer: SocketAddr = format!("{peer}:4000").parse().unwrap();
         request.extensions_mut().insert(ConnectInfo(peer));
         router(state.clone()).oneshot(request).await.unwrap()
+    }
+
+    async fn session_ip_after_login(
+        state: &AppState,
+        peer: &str,
+        forwarded: Option<&str>,
+    ) -> serde_json::Value {
+        let response =
+            login_from(state, peer, forwarded, "ann@club.example", "correct horse").await;
+        let cookie = session_cookie(&response);
+        let cookie = cookie.split(';').next().unwrap();
+        let response = status_with_cookie(state, Request::get("/api/me/sessions"), cookie).await;
+        body_of(response).await[0]["ip"].clone()
+    }
+
+    #[tokio::test]
+    async fn a_login_stores_the_client_address_on_the_session() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        assert_eq!(
+            session_ip_after_login(&state, "203.0.113.5", None).await,
+            "203.0.113.5"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_stored_address_follows_the_configured_header_and_ignores_a_spoofed_one() {
+        let db = crate::testdb::TestDb::new().await;
+        let mut state = state_with_admin(&db, "correct horse").await;
+        assert_eq!(
+            session_ip_after_login(&state, "203.0.113.5", Some("198.51.100.9")).await,
+            "203.0.113.5"
+        );
+        state.config.client_ip_header = Some("x-forwarded-for".parse().unwrap());
+        assert_eq!(
+            session_ip_after_login(&state, "203.0.113.5", Some("198.51.100.9")).await,
+            "198.51.100.9"
+        );
     }
 
     async fn fail_ann(state: &AppState, times: usize) {
