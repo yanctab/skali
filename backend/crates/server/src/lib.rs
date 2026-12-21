@@ -104,7 +104,7 @@ enum Command {
         #[command(subcommand)]
         command: AdminCommand,
     },
-    /// Print what this build contains: variant, tiles, permissions
+    /// Print what this build contains: variant, tiles, permissions, routes
     Describe {
         /// Machine-readable output
         #[arg(long)]
