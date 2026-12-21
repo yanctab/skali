@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 
 use crate::auth::links::{self, Purpose};
-use crate::auth::{hashing, store};
+use crate::auth::{hashing, sessions, store};
 use crate::config::Config;
 use skali_module_api::{Module, Rule, Visibility};
 
@@ -66,14 +66,43 @@ struct Login {
     password: String,
 }
 
-async fn login(State(state): State<AppState>, Json(body): Json<Login>) -> Response {
+async fn login(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<Login>,
+) -> Response {
     let account = match store::find_by_email(&state.pool, &body.email).await {
         Ok(account) => account,
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
     let stored = account.as_ref().and_then(|a| a.password_hash.as_deref());
-    if hashing::verify(&body.password, stored) {
-        StatusCode::OK.into_response()
+    if let (true, Some(account)) = (hashing::verify(&body.password, stored), &account) {
+        let user_agent = headers
+            .get(header::USER_AGENT)
+            .and_then(|value| value.to_str().ok());
+        let session =
+            match sessions::create(&state.pool, account.id, false, user_agent, None, Utc::now())
+                .await
+            {
+                Ok(session) => session,
+                Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+            };
+        let secure = if state.config.cookie_secure() {
+            "; Secure"
+        } else {
+            ""
+        };
+        (
+            StatusCode::OK,
+            [(
+                header::SET_COOKIE,
+                format!(
+                    "{}={session}; Path=/; HttpOnly; SameSite=Lax{secure}",
+                    sessions::COOKIE
+                ),
+            )],
+        )
+            .into_response()
     } else {
         invalid_credentials()
     }
@@ -334,5 +363,63 @@ mod tests {
         let expected = serde_json::json!({ "reason": "invalid_credentials" });
         assert_eq!(body_of(wrong).await, expected);
         assert_eq!(body_of(unknown).await, expected);
+    }
+
+    fn session_cookie(response: &axum::response::Response) -> String {
+        response
+            .headers()
+            .get(header::SET_COOKIE)
+            .expect("a Set-Cookie header")
+            .to_str()
+            .unwrap()
+            .to_string()
+    }
+
+    async fn login_as_ann(state: &AppState) -> axum::response::Response {
+        post_json(
+            state,
+            "/api/auth/login",
+            serde_json::json!({ "email": "ann@club.example", "password": "correct horse" }),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn login_sets_a_new_session_cookie_each_time() {
+        let db = crate::testdb::TestDb::new().await;
+        let mut state = state_with_admin(&db, "correct horse").await;
+        state.config.public_url = "https://club.example".to_string();
+        let first = session_cookie(&login_as_ann(&state).await);
+        let second = session_cookie(&login_as_ann(&state).await);
+        for attribute in ["skali_session=", "HttpOnly", "Secure", "SameSite=Lax"] {
+            assert!(first.contains(attribute), "{first}");
+        }
+        assert_ne!(first, second);
+    }
+
+    #[tokio::test]
+    async fn the_secure_attribute_is_dropped_for_localhost() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = session_cookie(&login_as_ann(&state).await);
+        assert!(!cookie.contains("Secure"), "{cookie}");
+    }
+
+    #[tokio::test]
+    async fn only_the_hash_of_the_session_id_is_stored() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = session_cookie(&login_as_ann(&state).await);
+        let id = cookie
+            .strip_prefix("skali_session=")
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap();
+        let stored: String = sqlx::query_scalar("SELECT id_hash FROM skali.sessions")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert_ne!(stored, id);
     }
 }
