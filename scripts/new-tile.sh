@@ -13,9 +13,10 @@ while IFS= read -r root; do
 done < <(tile_roots)
 
 tile="$REPO_DIR/tiles/$id"
-mkdir -p "$tile/backend/src" "$tile/backend/migrations"
+mkdir -p "$tile/backend/src" "$tile/backend/migrations" "$tile/backend/tests"
 touch "$tile/backend/migrations/.gitkeep"
 api="$(realpath --relative-to="$tile/backend" "$SKALI_DIR/backend/crates/module-api")"
+testing="$(realpath --relative-to="$tile/backend" "$SKALI_DIR/backend/crates/testing")"
 
 cat > "$tile/README.md" << MD
 # Tile: $id
@@ -27,7 +28,8 @@ What the tile is for, in one or two sentences.
 - Id: \`$id\`
 - Title:
 - Icon:
-- Who gets it by default: public
+- Who gets it by default: admins only, until an admin grants it; it may be granted to the
+  public (its rule is public)
 
 ## Actions and permissions
 
@@ -41,7 +43,11 @@ None.
 
 ## API
 
-None.
+Under \`/api/modules/$id\`. Refusals are 401, 403 or 404 with \`{"reason": "..."}\`.
+
+| Route | Permission | Answers |
+|---|---|---|
+| \`GET /about\` | \`$id.read\` | \`200 {"tile": "$id"}\` |
 
 ## Jobs
 
@@ -69,12 +75,17 @@ publish = false
 
 [dependencies]
 skali-module-api = { path = "$api" }
+
+[dev-dependencies]
+skali-testing = { path = "$testing" }
 TOML
 
 cat > "$tile/backend/src/lib.rs" << RUST
 //! The \`$id\` tile. See the tile spec in \`../../README.md\`.
 
-use skali_module_api::{Module, Permission, Rule, Tile};
+use skali_module_api::{Module, Permission, Route, Rule, Tile};
+
+mod api;
 
 pub fn module() -> Module {
     Module::new("$id")
@@ -86,6 +97,7 @@ pub fn module() -> Module {
                 .route("/$id"),
         )
         .permissions([Permission::new("read", Rule::Public)])
+        .routes([Route::get("/about", "read", api::about)])
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }
 
@@ -104,8 +116,49 @@ mod tests {
 }
 RUST
 
-# The template's line breaks depend on the length of the id
-rustfmt --edition 2021 "$tile/backend/src/lib.rs"
+cat > "$tile/backend/src/api.rs" << RUST
+//! The routes of the \`$id\` tile, served under \`/api/modules/$id\`.
+
+use skali_module_api::axum::Json;
+use skali_module_api::serde_json::{json, Value};
+use skali_module_api::Ctx;
+
+/// \`GET /about\`: a first route to build on. \`ctx\` gives who is acting
+/// (\`ctx.actor()\`), a further permission check (\`ctx.authorize(..)\`) and
+/// the database (\`ctx.db()\`), where this tile's tables are \`$id.<table>\`.
+pub async fn about(_ctx: Ctx) -> Json<Value> {
+    Json(json!({ "tile": "$id" }))
+}
+RUST
+
+cat > "$tile/backend/tests/routes.rs" << RUST
+//! The routes of the \`$id\` tile, called through skali's real router.
+
+use skali_testing::{json, run, TestApp};
+
+#[test]
+fn whoever_has_the_tile_reads_about() {
+    run(async {
+        let app = TestApp::new(tile_$id::module()).await;
+        let user = app.user("bob@club.example").await;
+        app.grant_to_logged_in("$id").await;
+        let answer = app.get(&user, "/about").await;
+        assert_eq!((answer.status, answer.body), (200, json!({ "tile": "$id" })));
+    });
+}
+
+#[test]
+fn a_user_without_the_tile_is_refused() {
+    run(async {
+        let app = TestApp::new(tile_$id::module()).await;
+        let user = app.user("bob@club.example").await;
+        assert_eq!(app.get(&user, "/about").await.status, 403);
+    });
+}
+RUST
+
+# The templates' line breaks depend on the length of the id
+rustfmt --edition 2021 "$tile/backend/src/lib.rs" "$tile/backend/tests/routes.rs"
 
 # A variant repo gets its workspace with its first tile
 if [[ ! -f "$REPO_DIR/Cargo.toml" ]]; then
