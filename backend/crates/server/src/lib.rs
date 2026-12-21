@@ -1225,12 +1225,22 @@ mod tests {
         format!("{:?}", execute(cli, Build { variant: "test" }, Vec::new()))
     }
 
+    fn any_admin_in(db: &crate::testdb::TestDb) -> bool {
+        block_on(async {
+            let pool = database::pool(Some(&db.url())).await.unwrap();
+            auth::store::any_admin(&pool).await.unwrap()
+        })
+    }
+
     fn migrated_db() -> crate::testdb::TestDb {
         let db = block_on(crate::testdb::TestDb::new());
         block_on(database::migrate_command(Some(&db.url()), &[])).unwrap();
         db
     }
 
+    // A pool belongs to the runtime it was made on, and every `block_on`
+    // is its own runtime: the tests below make and use a pool inside one
+    // `block_on`, never across two.
     async fn prepared(db: &crate::testdb::TestDb, email: Option<&str>) -> sqlx::PgPool {
         let (pool, _) = prepare(
             Some(db.url()),
@@ -1246,51 +1256,64 @@ mod tests {
     #[test]
     fn start_up_with_a_bootstrap_email_creates_the_admin_and_a_setup_link() {
         let db = migrated_db();
-        let (pool, link) = block_on(prepare(
-            Some(db.url()),
-            &[],
-            "https://club.example",
-            Some("ann@club.example".into()),
-        ))
-        .unwrap();
-        assert!(block_on(auth::store::any_admin(&pool)).unwrap());
-        assert!(
-            block_on(auth::store::find_user_id(&pool, "ann@club.example"))
-                .unwrap()
-                .is_some()
-        );
+        let (any_admin, ann, link) = block_on(async {
+            let (pool, link) = prepare(
+                Some(db.url()),
+                &[],
+                "https://club.example",
+                Some("ann@club.example".into()),
+            )
+            .await
+            .unwrap();
+            (
+                auth::store::any_admin(&pool).await.unwrap(),
+                auth::store::find_user_id(&pool, "ann@club.example")
+                    .await
+                    .unwrap(),
+                link,
+            )
+        });
+        assert!(any_admin);
+        assert!(ann.is_some());
         assert!(link.unwrap().starts_with("https://club.example/setup#"));
     }
 
     #[test]
     fn start_up_without_a_bootstrap_email_creates_no_account() {
         let db = migrated_db();
-        let pool = block_on(prepared(&db, None));
-        assert!(!block_on(auth::store::any_admin(&pool)).unwrap());
-        assert!(
-            block_on(auth::store::find_user_id(&pool, "ann@club.example"))
-                .unwrap()
-                .is_none()
-        );
+        let (any_admin, ann) = block_on(async {
+            let pool = prepared(&db, None).await;
+            (
+                auth::store::any_admin(&pool).await.unwrap(),
+                auth::store::find_user_id(&pool, "ann@club.example")
+                    .await
+                    .unwrap(),
+            )
+        });
+        assert!(!any_admin);
+        assert!(ann.is_none());
     }
 
     #[test]
     fn start_up_when_an_admin_exists_changes_nothing() {
         let db = migrated_db();
-        block_on(prepared(&db, Some("ann@club.example")));
-        let (pool, link) = block_on(prepare(
-            Some(db.url()),
-            &[],
-            "https://club.example",
-            Some("bob@club.example".into()),
-        ))
-        .unwrap();
+        let (link, bob) = block_on(async {
+            prepared(&db, Some("ann@club.example")).await;
+            let (pool, link) = prepare(
+                Some(db.url()),
+                &[],
+                "https://club.example",
+                Some("bob@club.example".into()),
+            )
+            .await
+            .unwrap();
+            let bob = auth::store::find_user_id(&pool, "bob@club.example")
+                .await
+                .unwrap();
+            (link, bob)
+        });
         assert!(link.is_none());
-        assert!(
-            block_on(auth::store::find_user_id(&pool, "bob@club.example"))
-                .unwrap()
-                .is_none()
-        );
+        assert!(bob.is_none());
     }
 
     #[test]
@@ -1314,8 +1337,7 @@ mod tests {
             &db.url(),
         ];
         assert_eq!(exit_of(&args), failure);
-        let pool = block_on(database::pool(Some(&db.url()))).unwrap();
-        assert!(!block_on(auth::store::any_admin(&pool)).unwrap());
+        assert!(!any_admin_in(&db));
     }
 
     #[test]
@@ -1331,8 +1353,7 @@ mod tests {
             &db.url(),
         ];
         assert_eq!(exit_of(&args), format!("{:?}", ExitCode::SUCCESS));
-        let pool = block_on(database::pool(Some(&db.url()))).unwrap();
-        assert!(block_on(auth::store::any_admin(&pool)).unwrap());
+        assert!(any_admin_in(&db));
     }
 
     #[test]
