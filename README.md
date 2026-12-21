@@ -38,6 +38,8 @@ just admin-create demo ann@club.example   create an admin on the local database 
                       the one-time setup link
 just admin demo audit --as ann@club.example   print the audit log (logins) as JSON, newest
                       first; any `skali admin` command can be run this way
+just seed demo       load example users with known passwords into the local database
+                      (development only; refused in production)
 just describe demo    show what the build contains
 just fmt              format the code
 just ci               lint and test, as CI does
