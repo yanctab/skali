@@ -90,6 +90,5 @@ pub async fn load_principal(
         email: row.get("email"),
         display_name: row.get("display_name"),
         is_admin: row.get("is_admin"),
-        groups: Vec::new(),
     }))
 }

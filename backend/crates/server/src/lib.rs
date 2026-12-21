@@ -232,7 +232,7 @@ fn serve(
         database::ensure_migrated(database_url.as_deref(), &modules).await?;
         let pool = database::pool(database_url.as_deref()).await?;
         let listener = tokio::net::TcpListener::bind(addr).await?;
-        tracing::info!(%addr, tiles = modules.iter().map(|m| m.tiles.len()).sum::<usize>(), "serving");
+        tracing::info!(%addr, environment = ?config.environment, tiles = modules.iter().map(|m| m.tiles.len()).sum::<usize>(), "serving");
         let state = http::AppState {
             modules: std::sync::Arc::new(modules),
             pool,

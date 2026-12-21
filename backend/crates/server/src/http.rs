@@ -1,8 +1,6 @@
-//! The HTTP API. For now: a health check and the panel.
+//! The HTTP API: a health check, login, the current user and the panel.
 //!
-//! There is no login yet, so every visitor is anonymous: a tile is
-//! `available` when its permission is public and `login_required`
-//! otherwise. Hidden tiles are left out for visitors who may not use them.
+//! The panel answers per visitor, see [`crate::auth::panel`].
 
 use std::sync::Arc;
 
@@ -12,36 +10,14 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use sqlx::PgPool;
 
 use crate::auth::links::{self, Purpose};
+use crate::auth::panel::{panel_for, Panel};
 use crate::auth::{hashing, sessions, store, Principal};
 use crate::config::Config;
-use skali_module_api::{Module, Rule, Visibility};
-
-#[derive(Debug, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum TileState {
-    Available,
-    LoginRequired,
-}
-
-#[derive(Debug, Serialize)]
-pub struct PanelTile {
-    pub id: String,
-    pub module: String,
-    pub title: String,
-    pub description: String,
-    pub icon: String,
-    pub route: Option<String>,
-    pub state: TileState,
-}
-
-#[derive(Debug, Serialize)]
-pub struct Panel {
-    pub tiles: Vec<PanelTile>,
-}
+use skali_module_api::Module;
 
 /// What every request handler can reach.
 #[derive(Clone)]
@@ -147,39 +123,8 @@ async fn healthz() -> Json<serde_json::Value> {
     Json(serde_json::json!({ "status": "ok" }))
 }
 
-async fn panel(State(state): State<AppState>) -> Json<Panel> {
-    Json(panel_for_anonymous(&state.modules))
-}
-
-/// The panel as a visitor who is not logged in sees it.
-pub fn panel_for_anonymous(modules: &[Module]) -> Panel {
-    let mut tiles = Vec::new();
-    for module in modules {
-        for tile in &module.tiles {
-            let public = tile
-                .available_with
-                .as_deref()
-                .and_then(|name| module.rule_for(name))
-                .is_some_and(|rule| *rule == Rule::Public);
-            if !public && tile.visibility == Visibility::Hidden {
-                continue;
-            }
-            tiles.push(PanelTile {
-                id: tile.id.clone(),
-                module: module.id.clone(),
-                title: tile.title.clone(),
-                description: tile.description.clone(),
-                icon: tile.icon.clone(),
-                route: tile.route.clone(),
-                state: if public {
-                    TileState::Available
-                } else {
-                    TileState::LoginRequired
-                },
-            });
-        }
-    }
-    Panel { tiles }
+async fn panel(State(state): State<AppState>, principal: Principal) -> Json<Panel> {
+    Json(panel_for(&principal, &state.modules))
 }
 
 #[cfg(test)]
@@ -187,7 +132,7 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
-    use skali_module_api::{Permission, Tile};
+    use skali_module_api::{Permission, Rule, Tile, Visibility};
     use tower::ServiceExt;
 
     fn modules() -> Vec<Module> {
@@ -255,17 +200,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_public_tile_is_available_to_a_visitor() {
+    async fn a_visitor_sees_every_tile_as_login_required() {
         let (status, json) = get_json("/api/panel").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(json["tiles"][0]["id"], "hello");
-        assert_eq!(json["tiles"][0]["state"], "available");
+        assert_eq!(json["tiles"][0]["state"], "login_required");
         assert_eq!(json["tiles"][0]["route"], "/hello");
-    }
-
-    #[tokio::test]
-    async fn a_tile_that_needs_login_is_shown_as_locked() {
-        let (_, json) = get_json("/api/panel").await;
         assert_eq!(json["tiles"][1]["id"], "board");
         assert_eq!(json["tiles"][1]["state"], "login_required");
     }
@@ -280,6 +220,31 @@ mod tests {
             .map(|t| t["id"].as_str().unwrap())
             .collect();
         assert_eq!(ids, ["hello", "board"]);
+    }
+
+    #[tokio::test]
+    async fn an_admin_sees_every_tile_as_available() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = session_cookie(&login_as_ann(&state).await);
+        let cookie = cookie.split(';').next().unwrap();
+        let response = router(state.clone())
+            .oneshot(
+                Request::get("/api/panel")
+                    .header(header::COOKIE, cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let json = body_of(response).await;
+        let states: Vec<&str> = json["tiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["state"].as_str().unwrap())
+            .collect();
+        assert_eq!(states, ["available", "available", "available"]);
     }
 
     #[tokio::test]
