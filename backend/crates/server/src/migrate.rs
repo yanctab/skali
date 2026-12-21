@@ -169,4 +169,13 @@ mod tests {
         )]);
         assert!(migrate(&mut conn, &[module]).await.is_ok());
     }
+
+    #[tokio::test]
+    async fn a_second_run_applies_nothing() {
+        let db = TestDb::new().await;
+        let mut conn = db.connect().await;
+        migrate(&mut conn, &[club()]).await.unwrap();
+        let report = migrate(&mut conn, &[club()]).await.unwrap();
+        assert_eq!(report, Report::default());
+    }
 }
