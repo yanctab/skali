@@ -52,7 +52,9 @@ deployment, used to build links; `SKALI_ENVIRONMENT` is `development` or
 address; when unset, forwarding headers are ignored. Requests that change
 something (POST, PUT, PATCH, DELETE) must carry an Origin (or, lacking it,
 a Referer) equal to `SKALI_PUBLIC_URL`, else they answer 403
-`{"reason":"cross_site"}`.
+`{"reason":"cross_site"}`. When `SKALI_BOOTSTRAP_ADMIN_EMAIL` is set and
+no admin exists, `skali serve` creates that admin at start and logs its
+one-time setup link (the only link ever logged).
 
 ```
 curl http://127.0.0.1:8080/api/healthz

@@ -72,6 +72,9 @@ enum Command {
         /// Header carrying the client's address behind a proxy, e.g. X-Forwarded-For
         #[arg(long, env = "SKALI_CLIENT_IP_HEADER")]
         client_ip_header: Option<axum::http::HeaderName>,
+        /// Email of the first admin, created at start when no admin exists
+        #[arg(long, env = "SKALI_BOOTSTRAP_ADMIN_EMAIL")]
+        bootstrap_admin_email: Option<String>,
     },
     /// Apply the pending migrations of the platform and of every tile
     Migrate {
@@ -182,12 +185,14 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
             public_url,
             environment,
             client_ip_header,
+            bootstrap_admin_email,
         } => match serve(
             addr,
             database_url,
             public_url,
             environment,
             client_ip_header,
+            bootstrap_admin_email,
             modules,
         ) {
             Ok(()) => ExitCode::SUCCESS,
@@ -229,6 +234,7 @@ fn serve(
     public_url: Option<String>,
     environment: config::Environment,
     client_ip_header: Option<axum::http::HeaderName>,
+    bootstrap_admin_email: Option<String>,
     modules: Vec<Module>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let public_url = public_url
@@ -244,6 +250,14 @@ fn serve(
     runtime.block_on(async move {
         database::ensure_migrated(database_url.as_deref(), &modules).await?;
         let pool = database::pool(database_url.as_deref()).await?;
+        if let Some(email) = bootstrap_admin_email {
+            if let Some(link) =
+                auth::admin::bootstrap(&pool, &email, &config.public_url, chrono::Utc::now())
+                    .await?
+            {
+                tracing::warn!(link = %link, "first admin setup link");
+            }
+        }
         let listener = tokio::net::TcpListener::bind(addr).await?;
         tracing::info!(%addr, environment = ?config.environment, tiles = modules.iter().map(|m| m.tiles.len()).sum::<usize>(), "serving");
         let state = http::AppState {
