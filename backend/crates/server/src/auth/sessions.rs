@@ -8,9 +8,12 @@ use super::store::UserId;
 
 pub const COOKIE: &str = "skali_session";
 
+/// How long a session lives when the user asked to stay logged in.
+pub const STAY_LOGGED_IN: Duration = Duration::days(30);
+
 fn lifetime(stay_logged_in: bool) -> Duration {
     if stay_logged_in {
-        Duration::days(30)
+        STAY_LOGGED_IN
     } else {
         Duration::days(1)
     }

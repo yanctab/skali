@@ -58,6 +58,8 @@ async fn me(principal: Principal) -> Response {
 struct Login {
     email: String,
     password: String,
+    #[serde(default)]
+    stay_logged_in: bool,
 }
 
 async fn login(
@@ -75,7 +77,7 @@ async fn login(
             .get(header::USER_AGENT)
             .and_then(|value| value.to_str().ok());
         let session =
-            match sessions::create(&state.pool, account.id, false, user_agent, None, Utc::now())
+            match sessions::create(&state.pool, account.id, body.stay_logged_in, user_agent, None, Utc::now())
                 .await
             {
                 Ok(session) => session,
@@ -86,12 +88,17 @@ async fn login(
         } else {
             ""
         };
+        let max_age = if body.stay_logged_in {
+            format!("; Max-Age={}", sessions::STAY_LOGGED_IN.num_seconds())
+        } else {
+            String::new()
+        };
         (
             StatusCode::OK,
             [(
                 header::SET_COOKIE,
                 format!(
-                    "{}={session}; Path=/; HttpOnly; SameSite=Lax{secure}",
+                    "{}={session}; Path=/; HttpOnly; SameSite=Lax{max_age}{secure}",
                     sessions::COOKIE
                 ),
             )],
@@ -541,5 +548,47 @@ mod tests {
     async fn me_is_unauthorized_for_an_anonymous_visitor() {
         let (status, _) = get_json("/api/me").await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    fn cookie_value(set_cookie: &str) -> String {
+        set_cookie
+            .strip_prefix("skali_session=")
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string()
+    }
+
+    async fn login_with(state: &AppState, stay_logged_in: bool) -> axum::response::Response {
+        post_json(
+            state,
+            "/api/auth/login",
+            serde_json::json!({
+                "email": "ann@club.example",
+                "password": "correct horse",
+                "stay_logged_in": stay_logged_in,
+            }),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn staying_logged_in_gives_a_30_day_cookie_and_session() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = session_cookie(&login_with(&state, true).await);
+        assert!(cookie.contains("Max-Age=2592000"), "{cookie}");
+        let id = cookie_value(&cookie);
+        let now = Utc::now();
+        let day = chrono::Duration::days(1);
+        assert!(sessions::resolve(&state.pool, &id, now + day * 29)
+            .await
+            .unwrap()
+            .is_some());
+        assert!(sessions::resolve(&state.pool, &id, now + day * 31)
+            .await
+            .unwrap()
+            .is_none());
     }
 }
