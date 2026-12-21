@@ -61,6 +61,35 @@ fn routes(state: AppState) -> Routes {
         .get("/api/me/sessions", my_sessions, RouteRule::LoggedIn)
         .delete("/api/me/sessions/{id}", end_my_session, RouteRule::LoggedIn)
         .post("/api/me/password", change_password, RouteRule::LoggedIn)
+        .get("/api/admin/audit", audit_log, RouteRule::Admin)
+}
+
+#[derive(Deserialize)]
+struct AuditQuery {
+    user: Option<String>,
+    action: Option<String>,
+    before: Option<i64>,
+    limit: Option<i64>,
+}
+
+/// Entries per page when the request names no limit, and the most it may ask for.
+const AUDIT_PAGE: i64 = 50;
+const AUDIT_MAX_PAGE: i64 = 200;
+
+async fn audit_log(
+    State(state): State<AppState>,
+    axum::extract::Query(query): axum::extract::Query<AuditQuery>,
+) -> Response {
+    let filter = audit::Filter {
+        user: query.user,
+        action: query.action,
+        before: query.before,
+        limit: query.limit.unwrap_or(AUDIT_PAGE).clamp(1, AUDIT_MAX_PAGE),
+    };
+    match audit::list(&state.pool, &filter).await {
+        Ok(entries) => Json(serde_json::json!({ "entries": entries })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 #[derive(Deserialize)]
@@ -422,6 +451,7 @@ mod tests {
                     RouteRule::LoggedIn
                 ),
                 ("POST".to_string(), "/api/me/password", RouteRule::LoggedIn),
+                ("GET".to_string(), "/api/admin/audit", RouteRule::Admin),
             ]
         );
     }
@@ -1249,6 +1279,126 @@ mod tests {
                     true
                 ),
             ]
+        );
+    }
+
+    async fn get_as_ann(state: &AppState, path: &str) -> (StatusCode, serde_json::Value) {
+        let cookie = session_cookie(&login_as_ann(state).await);
+        let cookie = cookie.split(';').next().unwrap().to_string();
+        get_with_cookie(state, path, Some(&cookie)).await
+    }
+
+    async fn get_with_cookie(
+        state: &AppState,
+        path: &str,
+        cookie: Option<&str>,
+    ) -> (StatusCode, serde_json::Value) {
+        let mut request = Request::get(path);
+        if let Some(cookie) = cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
+        let response = router(state.clone())
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        (response.status(), body_of(response).await)
+    }
+
+    fn actions(json: &serde_json::Value) -> Vec<(String, String)> {
+        json["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| {
+                (
+                    e["action"].as_str().unwrap().to_string(),
+                    e["details"]["email"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    }
+
+    /// ann succeeds (when logging in to read), bob fails, ann fails.
+    async fn state_with_some_logins() -> (crate::testdb::TestDb, AppState) {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        login_from(&state, "203.0.113.6", None, "bob@club.example", "nope").await;
+        login_from(&state, "203.0.113.5", None, "ann@club.example", "wrong").await;
+        (db, state)
+    }
+
+    #[tokio::test]
+    async fn the_audit_route_lists_entries_newest_first() {
+        let (_db, state) = state_with_some_logins().await;
+        let (status, json) = get_as_ann(&state, "/api/admin/audit").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            actions(&json),
+            [
+                (
+                    "login.succeeded".to_string(),
+                    "ann@club.example".to_string()
+                ),
+                ("login.failed".to_string(), "ann@club.example".to_string()),
+                ("login.failed".to_string(), "bob@club.example".to_string()),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_audit_route_filters_by_user() {
+        let (_db, state) = state_with_some_logins().await;
+        let (_, json) = get_as_ann(&state, "/api/admin/audit?user=Bob@club.example").await;
+        assert_eq!(
+            actions(&json),
+            [("login.failed".to_string(), "bob@club.example".to_string())]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_audit_route_filters_by_action() {
+        let (_db, state) = state_with_some_logins().await;
+        let (_, json) = get_as_ann(&state, "/api/admin/audit?action=login.succeeded").await;
+        assert_eq!(
+            actions(&json),
+            [(
+                "login.succeeded".to_string(),
+                "ann@club.example".to_string()
+            )]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_audit_route_pages_with_before_and_limit() {
+        let (_db, state) = state_with_some_logins().await;
+        let (_, first) = get_as_ann(&state, "/api/admin/audit?limit=2").await;
+        assert_eq!(first["entries"].as_array().unwrap().len(), 2);
+        let before = first["entries"][1]["id"].as_i64().unwrap();
+        let (_, second) =
+            get_as_ann(&state, &format!("/api/admin/audit?limit=2&before={before}")).await;
+        assert_eq!(
+            actions(&second),
+            [("login.failed".to_string(), "bob@club.example".to_string())]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_audit_route_answers_401_to_anonymous_and_403_to_a_non_admin() {
+        let (_db, state) = state_with_some_logins().await;
+        let user = store::create_or_get_user(&state.pool, "cy@club.example", None)
+            .await
+            .unwrap();
+        let id = sessions::create(&state.pool, user, false, None, None, Utc::now())
+            .await
+            .unwrap();
+        let cookie = format!("{}={id}", sessions::COOKIE);
+        let anonymous = get_with_cookie(&state, "/api/admin/audit", None).await.0;
+        let non_admin = get_with_cookie(&state, "/api/admin/audit", Some(&cookie))
+            .await
+            .0;
+        assert_eq!(
+            (anonymous, non_admin),
+            (StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN)
         );
     }
 }

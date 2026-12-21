@@ -10,7 +10,7 @@ publish = false
 skali-module-api = { path = "../module-api" }
 argon2 = "0.5"
 axum = "0.8"
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 clap = { version = "4", features = ["derive", "env"] }
 rand = "0.8"
 serde = { version = "1", features = ["derive"] }
