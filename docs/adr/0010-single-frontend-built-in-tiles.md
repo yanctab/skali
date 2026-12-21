@@ -6,6 +6,7 @@
   ADR 0005 (tile layout, tile UI, settings, what is in skali). See "Edits this implies" at the end.
 - Revised by: ADR 0011 (grants are the gate for tile access; the demo tile is admin-only until
   granted)
+- Revised by: ADR 0012 (the admin interface does not show a tile's job runs)
 
 ## Context
 
@@ -121,7 +122,7 @@ whoever has been given the tile.
 | | Admin interface | Tile page |
 |---|---|---|
 | Is about | skali itself | one tile |
-| Does | users and groups; which tiles are turned on; **who gets which tile**; job runs; audit log; recent problems | the tile's function and its own settings |
+| Does | users and groups; which tiles are turned on; **who gets which tile**; audit log; recent problems | the tile's function and its own settings |
 | Used by | admins | whoever has been given the tile |
 
 - The admin interface is not a tile. Admins reach it from the panel.
