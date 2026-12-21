@@ -250,4 +250,43 @@ mod tests {
             Ok(user)
         );
     }
+
+    #[tokio::test]
+    async fn a_password_link_is_refused_after_30_minutes_but_not_before() {
+        let (_db, pool, user) = setup().await;
+        let now = Utc::now();
+        let secret = issue(&pool, Purpose::Password, user, None, now)
+            .await
+            .unwrap();
+        let late = now + Duration::minutes(30) + Duration::seconds(1);
+        assert_eq!(
+            redeem(&pool, &secret, Purpose::Password, late).await,
+            Err(RedeemError::Expired)
+        );
+        let in_time = now + Duration::minutes(29);
+        assert_eq!(
+            redeem(&pool, &secret, Purpose::Password, in_time).await,
+            Ok(user)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_newer_password_link_cancels_the_earlier_one() {
+        let (_db, pool, user) = setup().await;
+        let now = Utc::now();
+        let first = issue(&pool, Purpose::Password, user, None, now)
+            .await
+            .unwrap();
+        let second = issue(&pool, Purpose::Password, user, None, now)
+            .await
+            .unwrap();
+        assert_eq!(
+            redeem(&pool, &first, Purpose::Password, now).await,
+            Err(RedeemError::AlreadyUsed)
+        );
+        assert_eq!(
+            redeem(&pool, &second, Purpose::Password, now).await,
+            Ok(user)
+        );
+    }
 }

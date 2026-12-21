@@ -390,7 +390,7 @@ struct Redeem {
 
 async fn redeem_link(State(state): State<AppState>, Json(body): Json<Redeem>) -> Response {
     let mut purpose = Purpose::Setup;
-    for candidate in [Purpose::Setup, Purpose::Invitation] {
+    for candidate in [Purpose::Setup, Purpose::Invitation, Purpose::Password] {
         if let Some(email) = links::pending_owner_email(&state.pool, &body.secret, candidate).await
         {
             if let Err(weakness) = password_rules::check(&body.password, &email) {
@@ -404,7 +404,12 @@ async fn redeem_link(State(state): State<AppState>, Json(body): Json<Redeem>) ->
         Ok(user) => {
             let saved =
                 store::set_password_hash(&state.pool, user, &hashing::hash(&body.password)).await;
-            match saved.and(store::activate(&state.pool, user).await) {
+            let ended = if purpose == Purpose::Password {
+                sessions::end_all(&state.pool, user, Utc::now()).await
+            } else {
+                Ok(())
+            };
+            match saved.and(store::activate(&state.pool, user).await).and(ended) {
                 Ok(()) => StatusCode::NO_CONTENT,
                 Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
             }
@@ -1852,6 +1857,44 @@ mod tests {
                     .any(|e| e.details.to_string().contains(&secret)),
             ),
             (StatusCode::CREATED, Some(true), 1, false)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_password_link_sets_a_new_password_once_and_ends_every_session() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (_, invited) = invite(&state, &cookie, "dee@club.example").await;
+        redeem(&state, &secret_of(&invited), "dees own passphrase").await;
+        let dee = invited["user"]["id"].as_i64().unwrap();
+        let dee_login = post_json(
+            &state,
+            "/api/auth/login",
+            serde_json::json!({ "email": "dee@club.example", "password": "dees own passphrase" }),
+        )
+        .await;
+        let dee_cookie = session_cookie(&dee_login);
+        let dee_cookie = dee_cookie.split(';').next().unwrap();
+        let (_, json) = password_link(&state, &cookie, dee).await;
+        let secret = secret_of(&json);
+        let first = redeem(&state, &secret, "a fresh purple passphrase").await;
+        let second = redeem(&state, &secret, "another purple passphrase").await;
+        let old_session = status_with_cookie(&state, Request::get("/api/me"), dee_cookie).await;
+        let relogin = post_json(
+            &state,
+            "/api/auth/login",
+            serde_json::json!({ "email": "dee@club.example", "password": "a fresh purple passphrase" }),
+        )
+        .await;
+        assert_eq!(
+            (first, second, old_session.status(), relogin.status()),
+            (
+                StatusCode::NO_CONTENT,
+                StatusCode::BAD_REQUEST,
+                StatusCode::UNAUTHORIZED,
+                StatusCode::OK
+            )
         );
     }
 }
