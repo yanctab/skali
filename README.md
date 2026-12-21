@@ -47,7 +47,9 @@ are pending; `skali describe` needs no database. `skali serve` and
 `skali admin create` also need `SKALI_PUBLIC_URL`, the address of the
 deployment, used to build links; `SKALI_ENVIRONMENT` is `development` or
 `production` (default). `just dev` sets `development` and
-`http://localhost:8080`.
+`http://localhost:8080`. Behind a proxy, set `SKALI_CLIENT_IP_HEADER`
+(for example `X-Forwarded-For`) so the login throttle sees the client's
+address; when unset, forwarding headers are ignored.
 
 ```
 curl http://127.0.0.1:8080/api/healthz

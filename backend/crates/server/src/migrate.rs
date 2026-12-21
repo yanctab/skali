@@ -71,6 +71,17 @@ fn platform_migrations() -> Vec<Migration> {
                 ended_at timestamptz
             );",
         ),
+        Migration::new(
+            3,
+            "create the login throttle counters",
+            "CREATE TABLE skali.login_throttle (
+                kind text NOT NULL,
+                key text NOT NULL,
+                failures integer NOT NULL,
+                last_failure_at timestamptz NOT NULL,
+                PRIMARY KEY (kind, key)
+            );",
+        ),
     ]
 }
 
@@ -441,8 +452,8 @@ mod tests {
             migrate(&mut second, &modules)
         );
         let applied = a.unwrap().applied.len() + b.unwrap().applied.len();
-        // the platform's migrations 1 and 2 and the club's migration 1
-        assert_eq!(applied, 3);
+        // the platform's migrations 1 to 3 and the club's migration 1
+        assert_eq!(applied, 4);
     }
 
     #[tokio::test]
@@ -462,6 +473,7 @@ mod tests {
                 2,
                 "create users, credentials, one-time links and sessions",
             ),
+            ("skali", 3, "create the login throttle counters"),
             ("club", 1, "create teams"),
             ("shop", 1, "create items"),
         ]
@@ -494,7 +506,7 @@ mod tests {
                 true
             )
         );
-        assert_eq!(rows.len(), 3);
+        assert_eq!(rows.len(), 4);
     }
 
     fn club_with(sql: &str) -> Module {

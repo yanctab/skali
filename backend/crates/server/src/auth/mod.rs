@@ -9,6 +9,7 @@ pub mod panel;
 pub mod password_rules;
 pub mod sessions;
 pub mod store;
+pub mod throttle;
 
 use serde::Serialize;
 
