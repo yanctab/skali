@@ -454,6 +454,10 @@ pub async fn remove_member(
 pub struct TileSetting {
     pub enabled: bool,
     pub grants: Vec<super::access::Grant>,
+    /// An admin's override of the tile's declared visibility.
+    pub visibility: Option<skali_module_api::Visibility>,
+    /// Where an admin put the tile on the panel; lowest first.
+    pub position: Option<i32>,
 }
 
 /// Records every tile of the build that has no settings yet as turned
@@ -475,9 +479,10 @@ pub async fn record_tiles_seen(
 pub async fn load_tile_settings(
     pool: &PgPool,
 ) -> Result<std::collections::HashMap<String, TileSetting>, sqlx::Error> {
-    let rows = sqlx::query("SELECT tile_id, enabled FROM skali.tile_settings")
-        .fetch_all(pool)
-        .await?;
+    let rows =
+        sqlx::query("SELECT tile_id, enabled, visibility, position FROM skali.tile_settings")
+            .fetch_all(pool)
+            .await?;
     let mut settings: std::collections::HashMap<String, TileSetting> = rows
         .iter()
         .map(|row| {
@@ -486,6 +491,13 @@ pub async fn load_tile_settings(
                 TileSetting {
                     enabled: row.get("enabled"),
                     grants: Vec::new(),
+                    visibility: row.get::<Option<String>, _>("visibility").map(|name| {
+                        match name.as_str() {
+                            "hidden" => skali_module_api::Visibility::Hidden,
+                            _ => skali_module_api::Visibility::Locked,
+                        }
+                    }),
+                    position: row.get("position"),
                 },
             )
         })
@@ -508,6 +520,43 @@ pub async fn load_tile_settings(
         }
     }
     Ok(settings)
+}
+
+/// One change to the settings of a tile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TileChange {
+    Enabled(bool),
+    Visibility(skali_module_api::Visibility),
+    Position(i32),
+}
+
+/// Applies `change` to a tile; false when the tile has no settings.
+pub async fn change_tile(
+    pool: &PgPool,
+    tile: &str,
+    change: TileChange,
+) -> Result<bool, sqlx::Error> {
+    let query = match change {
+        TileChange::Enabled(enabled) => {
+            sqlx::query("UPDATE skali.tile_settings SET enabled = $2 WHERE tile_id = $1")
+                .bind(tile)
+                .bind(enabled)
+        }
+        TileChange::Visibility(visibility) => {
+            sqlx::query("UPDATE skali.tile_settings SET visibility = $2 WHERE tile_id = $1")
+                .bind(tile)
+                .bind(match visibility {
+                    skali_module_api::Visibility::Hidden => "hidden",
+                    skali_module_api::Visibility::Locked => "locked",
+                })
+        }
+        TileChange::Position(position) => {
+            sqlx::query("UPDATE skali.tile_settings SET position = $2 WHERE tile_id = $1")
+                .bind(tile)
+                .bind(position)
+        }
+    };
+    Ok(query.execute(pool).await?.rows_affected() == 1)
 }
 
 /// Gives `grant` on a tile; false when the tile has no settings or the
