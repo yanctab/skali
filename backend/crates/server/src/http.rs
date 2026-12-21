@@ -264,6 +264,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_admin_only_route_answers_401_to_an_anonymous_request() {
+        let (status, json) = answer_to(RouteRule::Admin, None, offline_state()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(json, serde_json::json!({ "reason": "login_required" }));
+    }
+
+    #[tokio::test]
+    async fn an_admin_only_route_answers_403_to_a_logged_in_non_admin() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let user = store::create_or_get_user(&state.pool, "bob@club.example", None)
+            .await
+            .unwrap();
+        let id = sessions::create(&state.pool, user, false, None, None, Utc::now())
+            .await
+            .unwrap();
+        let cookie = format!("{}={id}", sessions::COOKIE);
+        let (status, json) = answer_to(RouteRule::Admin, Some(&cookie), state).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(json, serde_json::json!({ "reason": "forbidden" }));
+    }
+
+    #[tokio::test]
     async fn the_health_check_answers_ok() {
         let (status, json) = get_json("/api/healthz").await;
         assert_eq!(status, StatusCode::OK);

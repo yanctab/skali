@@ -5,6 +5,7 @@ use axum::http::header;
 use axum::http::request::Parts;
 use chrono::Utc;
 
+use super::access::{decide, Decision};
 use super::{sessions, store, Principal};
 use crate::http::{ApiError, AppState, RouteRule};
 
@@ -12,7 +13,12 @@ use crate::http::{ApiError, AppState, RouteRule};
 pub fn authorize(principal: &Principal, rule: RouteRule) -> Result<(), ApiError> {
     match (rule, principal) {
         (RouteRule::Public, _) | (RouteRule::LoggedIn, Principal::User(_)) => Ok(()),
-        _ => Err(ApiError::login_required()),
+        (RouteRule::LoggedIn, Principal::Anonymous) => Err(ApiError::login_required()),
+        (RouteRule::Admin, principal) => match decide(principal) {
+            Decision::Allow => Ok(()),
+            Decision::LoginRequired => Err(ApiError::login_required()),
+            Decision::Forbidden => Err(ApiError::forbidden()),
+        },
     }
 }
 

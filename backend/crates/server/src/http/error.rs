@@ -19,6 +19,14 @@ impl ApiError {
             reason: "login_required",
         }
     }
+
+    /// 403: logged in, but not permitted.
+    pub fn forbidden() -> Self {
+        ApiError {
+            status: StatusCode::FORBIDDEN,
+            reason: "forbidden",
+        }
+    }
 }
 
 impl IntoResponse for ApiError {
