@@ -177,6 +177,29 @@ enum TilesCommand {
         #[arg(long)]
         group: Option<String>,
     },
+    /// Turn a tile on; its data and grants were kept
+    Enable {
+        /// The tile's id
+        tile: String,
+    },
+    /// Turn a tile off for everyone but admins; its data and grants stay
+    Disable {
+        /// The tile's id
+        tile: String,
+    },
+    /// Choose whether people who may not use a tile see it locked or not at all
+    Visibility {
+        /// The tile's id
+        tile: String,
+        /// locked or hidden
+        visibility: String,
+    },
+    /// Set the place of a tile on the panel; the lowest comes first
+    Position {
+        /// The tile's id
+        tile: String,
+        position: i32,
+    },
     /// Take a grant away from a tile
     Revoke {
         /// The tile's id
@@ -855,6 +878,55 @@ async fn admin_tiles(
                 admin.id,
                 &tile,
                 &grant_of(kind, group)?,
+                None,
+            )
+            .await
+        }
+        TilesCommand::Enable { tile } => {
+            auth::admin::change_tile(
+                &pool,
+                modules,
+                admin.id,
+                &tile,
+                auth::store::TileChange::Enabled(true),
+                None,
+            )
+            .await
+        }
+        TilesCommand::Disable { tile } => {
+            auth::admin::change_tile(
+                &pool,
+                modules,
+                admin.id,
+                &tile,
+                auth::store::TileChange::Enabled(false),
+                None,
+            )
+            .await
+        }
+        TilesCommand::Visibility { tile, visibility } => {
+            let visibility = match visibility.as_str() {
+                "locked" => skali_module_api::Visibility::Locked,
+                "hidden" => skali_module_api::Visibility::Hidden,
+                other => return Err(format!("{other} is not a visibility: use locked or hidden")),
+            };
+            auth::admin::change_tile(
+                &pool,
+                modules,
+                admin.id,
+                &tile,
+                auth::store::TileChange::Visibility(visibility),
+                None,
+            )
+            .await
+        }
+        TilesCommand::Position { tile, position } => {
+            auth::admin::change_tile(
+                &pool,
+                modules,
+                admin.id,
+                &tile,
+                auth::store::TileChange::Position(position),
                 None,
             )
             .await
@@ -1560,5 +1632,87 @@ mod tests {
     fn the_groups_commands_without_an_acting_admin_fail() {
         let failure = format!("{:?}", ExitCode::FAILURE);
         assert_eq!(exit_of(&["skali", "admin", "groups", "list"]), failure);
+    }
+
+    #[tokio::test]
+    async fn admin_tiles_enable_disable_visibility_and_position_are_audited() {
+        use skali_module_api::Tile;
+        let (db, pool) = db_with_admin().await;
+        let modules = vec![Module::new("board").tile(Tile::new("board"))];
+        let url = db.url();
+        let run = |acting: &'static str, command: TilesCommand| {
+            let (url, modules) = (url.clone(), modules.clone());
+            async move { admin_tiles(Some(&url), acting, command, &modules).await }
+        };
+        let tile = || "board".to_string();
+        let ann = "ann@club.example";
+        let refused = run("cy@club.example", TilesCommand::Disable { tile: tile() }).await;
+        let results = [
+            run(ann, TilesCommand::Disable { tile: tile() }).await,
+            run(ann, TilesCommand::Enable { tile: tile() }).await,
+            run(
+                ann,
+                TilesCommand::Visibility {
+                    tile: tile(),
+                    visibility: "hidden".to_string(),
+                },
+            )
+            .await,
+            run(
+                ann,
+                TilesCommand::Position {
+                    tile: tile(),
+                    position: 3,
+                },
+            )
+            .await,
+        ];
+        let bad = run(
+            ann,
+            TilesCommand::Visibility {
+                tile: tile(),
+                visibility: "shy".to_string(),
+            },
+        )
+        .await;
+        let settings = auth::store::load_tile_settings(&pool).await.unwrap();
+        let mut actions: Vec<String> = auth::audit::list(
+            &pool,
+            &auth::audit::Filter {
+                limit: 50,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| e.action)
+        .filter(|a| a.starts_with("tile."))
+        .collect();
+        actions.reverse();
+        let setting = &settings["board"];
+        assert_eq!(
+            (
+                refused.is_err(),
+                results.iter().all(Result::is_ok),
+                bad.is_err(),
+                (setting.enabled, setting.visibility, setting.position),
+                actions,
+            ),
+            (
+                true,
+                true,
+                true,
+                (true, Some(skali_module_api::Visibility::Hidden), Some(3)),
+                [
+                    "tile.disabled",
+                    "tile.enabled",
+                    "tile.visibility_set",
+                    "tile.position_set"
+                ]
+                .map(String::from)
+                .to_vec()
+            )
+        );
     }
 }
