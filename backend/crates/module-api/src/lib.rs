@@ -166,6 +166,25 @@ impl Migration {
     }
 }
 
+/// The reserved role of administrators; no tile rule may name it.
+pub const ADMIN_ROLE: &str = "admin";
+
+/// A kind of thing a role can be held on, for example a `team`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ScopeType {
+    pub id: String,
+    pub title: String,
+}
+
+impl ScopeType {
+    pub fn new(id: impl Into<String>, title: impl Into<String>) -> Self {
+        ScopeType {
+            id: id.into(),
+            title: title.into(),
+        }
+    }
+}
+
 /// What a tile crate declares about itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Module {
@@ -176,6 +195,7 @@ pub struct Module {
     pub version: String,
     pub tiles: Vec<Tile>,
     pub permissions: Vec<Permission>,
+    pub scope_types: Vec<ScopeType>,
     pub migrations: Vec<Migration>,
 }
 
@@ -186,6 +206,7 @@ impl Module {
             version: "0.0.0".to_string(),
             tiles: Vec::new(),
             permissions: Vec::new(),
+            scope_types: Vec::new(),
             migrations: Vec::new(),
         }
     }
@@ -206,9 +227,27 @@ impl Module {
         self
     }
 
+    pub fn scope_types(mut self, scope_types: impl IntoIterator<Item = ScopeType>) -> Self {
+        self.scope_types.extend(scope_types);
+        self
+    }
+
     pub fn migrations(mut self, migrations: impl IntoIterator<Item = Migration>) -> Self {
         self.migrations.extend(migrations);
         self
+    }
+
+    /// The distinct role names the rules of this module use.
+    pub fn roles(&self) -> Vec<&str> {
+        let mut roles: Vec<&str> = Vec::new();
+        for permission in &self.permissions {
+            if let Rule::Role { role } | Rule::Scoped { role, .. } = &permission.rule {
+                if !roles.contains(&role.as_str()) {
+                    roles.push(role);
+                }
+            }
+        }
+        roles
     }
 
     /// The full name of one of this module's actions.
@@ -281,6 +320,22 @@ mod tests {
         assert_eq!(json["tiles"][0]["icon"], "calendar-days");
         assert_eq!(json["permissions"][0]["rule"]["kind"], "public");
         assert_eq!(json["permissions"][1]["rule"]["scope_type"], "team");
+    }
+
+    #[test]
+    fn a_module_declares_scope_types_and_lists_the_roles_its_rules_use() {
+        let module = Module::new("t")
+            .scope_types([ScopeType::new("team", "Team")])
+            .permissions([
+                Permission::new("a", Rule::Public),
+                Permission::new("b", Rule::role("office")),
+                Permission::new("c", Rule::scoped("coach", "team")),
+                Permission::new("d", Rule::role("office")),
+            ]);
+        let json = serde_json::to_value(&module).unwrap();
+        assert_eq!(json["scope_types"][0]["id"], "team");
+        assert_eq!(json["scope_types"][0]["title"], "Team");
+        assert_eq!(module.roles(), vec!["office", "coach"]);
     }
 
     #[test]
