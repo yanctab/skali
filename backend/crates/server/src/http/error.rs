@@ -5,10 +5,13 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 
+use crate::auth::password_rules::Weakness;
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct ApiError {
     status: StatusCode,
     reason: &'static str,
+    weakness: Option<&'static str>,
 }
 
 impl ApiError {
@@ -17,6 +20,7 @@ impl ApiError {
         ApiError {
             status: StatusCode::UNAUTHORIZED,
             reason: "login_required",
+            weakness: None,
         }
     }
 
@@ -25,16 +29,30 @@ impl ApiError {
         ApiError {
             status: StatusCode::FORBIDDEN,
             reason: "forbidden",
+            weakness: None,
+        }
+    }
+
+    /// 422: the password is refused, and why.
+    pub fn weak_password(weakness: Weakness) -> Self {
+        ApiError {
+            status: StatusCode::UNPROCESSABLE_ENTITY,
+            reason: "weak_password",
+            weakness: Some(match weakness {
+                Weakness::TooShort { .. } => "too_short",
+                Weakness::Common => "common",
+                Weakness::ContainsEmail => "contains_email",
+            }),
         }
     }
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (
-            self.status,
-            Json(serde_json::json!({ "reason": self.reason })),
-        )
-            .into_response()
+        let mut body = serde_json::json!({ "reason": self.reason });
+        if let Some(weakness) = self.weakness {
+            body["weakness"] = weakness.into();
+        }
+        (self.status, Json(body)).into_response()
     }
 }

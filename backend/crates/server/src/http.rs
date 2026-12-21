@@ -15,7 +15,7 @@ use sqlx::PgPool;
 use crate::auth::extractor::session_cookie;
 use crate::auth::links::{self, Purpose};
 use crate::auth::panel::{panel_for, Panel};
-use crate::auth::{hashing, sessions, store, Principal};
+use crate::auth::{hashing, password_rules, sessions, store, Principal};
 use crate::config::Config;
 use routes::Routes;
 use skali_module_api::Module;
@@ -172,7 +172,13 @@ struct Redeem {
     password: String,
 }
 
-async fn redeem_link(State(state): State<AppState>, Json(body): Json<Redeem>) -> StatusCode {
+async fn redeem_link(State(state): State<AppState>, Json(body): Json<Redeem>) -> Response {
+    if let Some(email) = links::pending_owner_email(&state.pool, &body.secret, Purpose::Setup).await
+    {
+        if let Err(weakness) = password_rules::check(&body.password, &email) {
+            return ApiError::weak_password(weakness).into_response();
+        }
+    }
     match links::redeem(&state.pool, &body.secret, Purpose::Setup, Utc::now()).await {
         Ok(user) => {
             match store::set_password_hash(&state.pool, user, &hashing::hash(&body.password)).await
@@ -183,6 +189,7 @@ async fn redeem_link(State(state): State<AppState>, Json(body): Json<Redeem>) ->
         }
         Err(_) => StatusCode::BAD_REQUEST,
     }
+    .into_response()
 }
 
 async fn healthz() -> Json<serde_json::Value> {
@@ -494,6 +501,51 @@ mod tests {
             .await
             .unwrap();
         serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null)
+    }
+
+    #[tokio::test]
+    async fn a_weak_password_on_redeem_is_refused_and_leaves_the_link_usable() {
+        let db = crate::testdb::TestDb::new().await;
+        crate::database::migrate_command(Some(&db.url()), &[])
+            .await
+            .unwrap();
+        let pool = crate::database::pool(Some(&db.url())).await.unwrap();
+        let state = test_state(pool);
+        let link = crate::auth::admin::create(
+            &state.pool,
+            "ann@club.example",
+            None,
+            "http://localhost:8080",
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+        let secret = link.split_once('#').unwrap().1;
+        let weak = post_json(
+            &state,
+            "/api/auth/links/redeem",
+            serde_json::json!({ "secret": secret, "password": "short" }),
+        )
+        .await;
+        assert_eq!(weak.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            body_of(weak).await,
+            serde_json::json!({ "reason": "weak_password", "weakness": "too_short" })
+        );
+        let login = post_json(
+            &state,
+            "/api/auth/login",
+            serde_json::json!({ "email": "ann@club.example", "password": "short" }),
+        )
+        .await;
+        assert_eq!(login.status(), StatusCode::UNAUTHORIZED);
+        let strong = post_json(
+            &state,
+            "/api/auth/links/redeem",
+            serde_json::json!({ "secret": secret, "password": "a strong enough one" }),
+        )
+        .await;
+        assert_eq!(strong.status(), StatusCode::NO_CONTENT);
     }
 
     #[tokio::test]
