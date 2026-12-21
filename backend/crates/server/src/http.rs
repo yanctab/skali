@@ -98,6 +98,7 @@ fn routes(state: AppState) -> Routes {
             revoke_tile,
             RouteRule::Admin,
         )
+        .get("/api/admin/tiles", list_tiles, RouteRule::Admin)
         .get("/api/admin/groups", list_groups, RouteRule::Admin)
         .post("/api/admin/groups", create_group, RouteRule::Admin)
         .patch("/api/admin/groups/{name}", rename_group, RouteRule::Admin)
@@ -170,6 +171,16 @@ async fn revoke_tile(
     let ip = state.config.client_ip(&headers, peer);
     let result = admin::revoke_tile(&state.pool, admin.id, &tile, kind, Some(ip)).await;
     tile_grant_response(result, StatusCode::NO_CONTENT)
+}
+
+async fn list_tiles(State(state): State<AppState>) -> Response {
+    match admin::list_tiles(&state.pool, &state.modules).await {
+        Ok(tiles) => Json(serde_json::json!({ "tiles": tiles })).into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not list the tiles");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
 }
 
 async fn list_groups(State(state): State<AppState>) -> Response {
@@ -949,6 +960,7 @@ mod tests {
                     "/api/admin/tiles/{id}/grants/{kind}",
                     RouteRule::Admin
                 ),
+                ("GET".to_string(), "/api/admin/tiles", RouteRule::Admin),
                 ("GET".to_string(), "/api/admin/groups", RouteRule::Admin),
                 ("POST".to_string(), "/api/admin/groups", RouteRule::Admin),
                 (
@@ -1236,6 +1248,36 @@ mod tests {
         assert_eq!(
             (granted.as_str(), removed, after.as_str()),
             ("available", StatusCode::NO_CONTENT, "not_permitted")
+        );
+    }
+
+    #[tokio::test]
+    async fn the_admin_lists_every_tile_with_its_rule_state_and_grants() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        let cookie = ann_cookie(&state).await;
+        send_json(
+            &state,
+            "POST",
+            "/api/admin/tiles/hello/grants",
+            &cookie,
+            serde_json::json!({ "kind": "public" }),
+        )
+        .await;
+        let listed = json_get(&state, "/api/admin/tiles", &cookie).await;
+        assert_eq!(
+            listed,
+            serde_json::json!({ "tiles": [
+                { "id": "hello", "module": "hello", "title": "Hello",
+                  "rule": { "kind": "public" }, "enabled": true, "grants": ["public"] },
+                { "id": "board", "module": "board", "title": "Board",
+                  "rule": { "kind": "logged_in" }, "enabled": true, "grants": [] },
+                { "id": "board-secret", "module": "board", "title": "",
+                  "rule": { "kind": "role", "role": "board" }, "enabled": true, "grants": [] },
+            ] })
         );
     }
 

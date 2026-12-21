@@ -472,6 +472,45 @@ pub async fn revoke_tile(
     Ok(())
 }
 
+/// A tile as the admin sees it.
+#[derive(Debug, serde::Serialize)]
+pub struct TileEntry {
+    pub id: String,
+    pub module: String,
+    pub title: String,
+    /// The rule the tile's code declares for its availability.
+    pub rule: Option<skali_module_api::Rule>,
+    pub enabled: bool,
+    pub grants: Vec<Grant>,
+}
+
+/// Every tile of the build with its declared rule, state and grants.
+pub async fn list_tiles(
+    pool: &PgPool,
+    modules: &[skali_module_api::Module],
+) -> Result<Vec<TileEntry>, sqlx::Error> {
+    let settings = store::load_tile_settings(pool).await?;
+    Ok(modules
+        .iter()
+        .flat_map(|module| module.tiles.iter().map(move |tile| (module, tile)))
+        .map(|(module, tile)| {
+            let setting = settings.get(&tile.id);
+            TileEntry {
+                id: tile.id.clone(),
+                module: module.id.clone(),
+                title: tile.title.clone(),
+                rule: tile
+                    .available_with
+                    .as_deref()
+                    .and_then(|name| module.rule_for(name))
+                    .cloned(),
+                enabled: setting.is_none_or(|s| s.enabled),
+                grants: setting.map(|s| s.grants.clone()).unwrap_or_default(),
+            }
+        })
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
