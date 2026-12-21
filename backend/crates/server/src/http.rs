@@ -2454,6 +2454,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_audit_route_filters_link_and_logout_actions() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        post_from(
+            &state,
+            "/api/auth/logout",
+            "203.0.113.9",
+            Some(&cookie),
+            None,
+        )
+        .await;
+        let ann = ann_cookie(&state).await;
+        let (_, redeemed) =
+            get_with_cookie(&state, "/api/admin/audit?action=link.redeemed", Some(&ann)).await;
+        let (_, logged_out) = get_with_cookie(
+            &state,
+            "/api/admin/audit?action=session.logged_out",
+            Some(&ann),
+        )
+        .await;
+        assert_eq!(
+            (
+                redeemed["entries"].as_array().unwrap().len(),
+                logged_out["entries"].as_array().unwrap().len(),
+            ),
+            (1, 1)
+        );
+    }
+
+    #[tokio::test]
     async fn the_audit_route_pages_with_before_and_limit() {
         let (_db, state) = state_with_some_logins().await;
         let (_, first) = get_as_ann(&state, "/api/admin/audit?limit=2").await;
@@ -2541,7 +2572,14 @@ mod tests {
                 .fetch_all(&state.pool)
                 .await
                 .unwrap();
-        assert!(!rows.is_empty());
+        let recorded: Vec<String> =
+            sqlx::query_scalar("SELECT DISTINCT action FROM skali.audit_log")
+                .fetch_all(&state.pool)
+                .await
+                .unwrap();
+        for action in ["link.redeemed", "session.logged_out"] {
+            assert!(recorded.iter().any(|a| a == action), "{action} missing");
+        }
         let leaked: Vec<&str> = [
             "dees own passphrase",
             "dees wrong passphrase",
