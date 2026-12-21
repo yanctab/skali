@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds a variant and serves it locally.
+# Builds a variant, brings up the local database, migrates it and serves.
 #
 #   dev.sh [variant]     (default: the repo's only variant, or demo)
 source "$(dirname "$0")/lib.sh"
@@ -15,4 +15,8 @@ if [[ -z "$variant" ]]; then
 fi
 
 "$SKALI_DIR/scripts/build.sh" "$variant"
-exec "$REPO_DIR/target/variant/$variant/debug/skali" serve
+"$SKALI_DIR/scripts/db.sh" up
+export SKALI_DATABASE_URL="${SKALI_DATABASE_URL:-$SKALI_DB_LOCAL_URL}"
+skali="$REPO_DIR/target/variant/$variant/debug/skali"
+"$skali" migrate
+exec "$skali" serve

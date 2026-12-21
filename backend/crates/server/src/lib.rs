@@ -162,6 +162,13 @@ mod tests {
     }
 
     #[test]
+    fn describe_works_without_a_database_url() {
+        // describe takes no database URL and never connects
+        let success = format!("{:?}", ExitCode::SUCCESS);
+        assert_eq!(exit_of(&["skali", "describe"]), success);
+    }
+
+    #[test]
     fn migrate_exits_non_zero_when_the_migrator_cannot_run() {
         let failure = format!("{:?}", ExitCode::FAILURE);
         let url = "postgres://nobody@127.0.0.1:1/none";
