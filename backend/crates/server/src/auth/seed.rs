@@ -53,11 +53,16 @@ pub async fn seed(pool: &PgPool, modules: &[Module]) -> Result<Seeded, sqlx::Err
     let mut accounts = Vec::new();
     for (email, name, password, group) in ACCOUNTS {
         let user = store::create_or_get_user(pool, email, Some(name)).await?;
-        if email.starts_with("admin@") {
-            store::set_admin(pool, user).await?;
+        let seeded = store::find_by_email(pool, email)
+            .await?
+            .is_some_and(|account| account.password_hash.is_some());
+        if !seeded {
+            if email.starts_with("admin@") {
+                store::set_admin(pool, user).await?;
+            }
+            store::set_password_hash(pool, user, &hashing::hash(password)).await?;
+            store::activate(pool, user).await?;
         }
-        store::set_password_hash(pool, user, &hashing::hash(password)).await?;
-        store::activate(pool, user).await?;
         if let Some(group) = group {
             store::add_member(pool, group, user).await?;
         }
@@ -169,5 +174,25 @@ mod tests {
         let seeded = seed(&pool, &[]).await.unwrap();
         assert!(!seeded.coach_scoped);
         assert!(coach(&pool).await.scoped_roles.is_empty());
+    }
+
+    #[tokio::test]
+    async fn seeding_twice_changes_nothing() {
+        let (_db, pool) = migrated_pool().await;
+        let snapshot = || async {
+            sqlx::query_scalar::<_, String>(
+                "SELECT row_to_json(t)::text FROM (
+                   SELECT u.email, u.status, u.is_admin, u.updated_at, c.hash, c.set_at
+                   FROM skali.users u LEFT JOIN skali.password_credentials c ON c.user_id = u.id
+                   ORDER BY u.email) t",
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+        };
+        seed(&pool, &[team_module()]).await.unwrap();
+        let first = snapshot().await;
+        seed(&pool, &[team_module()]).await.unwrap();
+        assert_eq!(snapshot().await, first);
     }
 }
