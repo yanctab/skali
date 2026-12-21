@@ -779,6 +779,7 @@ mod tests {
         for email in ["ann@club.example", "bob@club.example"] {
             let id = store::create_or_get_user(&pool, email, None).await.unwrap();
             store::set_admin(&pool, id).await.unwrap();
+            store::set_password_hash(&pool, id, "hash").await.unwrap();
             store::set_status(&pool, id, store::Status::Active)
                 .await
                 .unwrap();
