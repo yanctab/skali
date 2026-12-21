@@ -6,7 +6,15 @@ use axum::http::request::Parts;
 use chrono::Utc;
 
 use super::{sessions, store, Principal};
-use crate::http::AppState;
+use crate::http::{ApiError, AppState, RouteRule};
+
+/// Whether `principal` may call a route with `rule`.
+pub fn authorize(principal: &Principal, rule: RouteRule) -> Result<(), ApiError> {
+    match (rule, principal) {
+        (RouteRule::Public, _) | (RouteRule::LoggedIn, Principal::User(_)) => Ok(()),
+        _ => Err(ApiError::login_required()),
+    }
+}
 
 impl FromRequestParts<AppState> for Principal {
     type Rejection = std::convert::Infallible;
