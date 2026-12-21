@@ -97,6 +97,20 @@ fn platform_migrations() -> Vec<Migration> {
                 ip inet
             );",
         ),
+        Migration::new(
+            5,
+            "create groups and their members",
+            "CREATE TABLE skali.groups (
+                id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                name text NOT NULL UNIQUE CHECK (name <> 'admin'),
+                title text NOT NULL
+            );
+            CREATE TABLE skali.group_members (
+                group_id bigint NOT NULL REFERENCES skali.groups (id) ON DELETE CASCADE,
+                user_id bigint NOT NULL REFERENCES skali.users (id),
+                PRIMARY KEY (group_id, user_id)
+            );",
+        ),
     ]
 }
 
@@ -467,8 +481,8 @@ mod tests {
             migrate(&mut second, &modules)
         );
         let applied = a.unwrap().applied.len() + b.unwrap().applied.len();
-        // the platform's migrations 1 to 4 and the club's migration 1
-        assert_eq!(applied, 5);
+        // the platform's migrations 1 to 5 and the club's migration 1
+        assert_eq!(applied, 6);
     }
 
     #[tokio::test]
@@ -490,6 +504,7 @@ mod tests {
             ),
             ("skali", 3, "create the login throttle counters"),
             ("skali", 4, "create the audit log"),
+            ("skali", 5, "create groups and their members"),
             ("club", 1, "create teams"),
             ("shop", 1, "create items"),
         ]
@@ -522,7 +537,7 @@ mod tests {
                 true
             )
         );
-        assert_eq!(rows.len(), 5);
+        assert_eq!(rows.len(), 6);
     }
 
     fn club_with(sql: &str) -> Module {

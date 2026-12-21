@@ -77,6 +77,7 @@ mod tests {
             email: "bob@club.example".to_string(),
             display_name: "bob".to_string(),
             is_admin,
+            groups: Vec::new(),
         })
     }
 

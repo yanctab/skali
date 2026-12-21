@@ -6,7 +6,7 @@ use axum::handler::Handler;
 use axum::http::Method;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, patch, post, put};
 use axum::Router;
 
 use super::AppState;
@@ -67,6 +67,22 @@ impl Routes {
         T: 'static,
     {
         self.add(Method::DELETE, path, delete(handler), rule)
+    }
+
+    pub fn patch<H, T>(self, path: &'static str, handler: H, rule: RouteRule) -> Self
+    where
+        H: Handler<T, AppState>,
+        T: 'static,
+    {
+        self.add(Method::PATCH, path, patch(handler), rule)
+    }
+
+    pub fn put<H, T>(self, path: &'static str, handler: H, rule: RouteRule) -> Self
+    where
+        H: Handler<T, AppState>,
+        T: 'static,
+    {
+        self.add(Method::PUT, path, put(handler), rule)
     }
 
     fn add(
