@@ -214,10 +214,24 @@ ci_passes_url_and_runs_only_just_ci() {
 }
 check "CI passes SKALI_DATABASE_URL and still runs only just ci" ci_passes_url_and_runs_only_just_ci
 
-setup_installs_docker() {
-    grep -q 'docker' skali/scripts/setup.sh
+setup_installs_docker_ce_from_docker() {
+    grep -q 'https://download.docker.com/linux/' skali/scripts/setup.sh &&
+        grep -q 'apt-get install -y docker-ce docker-ce-cli containerd.io' skali/scripts/setup.sh &&
+        ! grep -q 'apt-get install -y docker.io' skali/scripts/setup.sh
 }
-check "setup installs Docker" setup_installs_docker
+check "setup installs docker-ce from Docker's own apt repository, not Ubuntu's docker.io" setup_installs_docker_ce_from_docker
+
+setup_replaces_ubuntus_docker() {
+    grep -q 'for old in docker.io ' skali/scripts/setup.sh &&
+        grep -q 'sudo apt-get remove -y "$old"' skali/scripts/setup.sh
+}
+check "setup replaces Ubuntu's docker.io with docker-ce" setup_replaces_ubuntus_docker
+
+setup_installs_gh_from_github() {
+    grep -q 'https://cli.github.com/packages' skali/scripts/setup.sh &&
+        ! grep -q 'need gh || sudo apt-get install -y gh' skali/scripts/setup.sh
+}
+check "setup installs gh from GitHub's own apt repository, upgrading Ubuntu's" setup_installs_gh_from_github
 
 setup_lets_the_user_run_docker() {
     grep -q 'usermod -aG docker' skali/scripts/setup.sh
