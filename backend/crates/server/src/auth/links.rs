@@ -11,6 +11,7 @@ use super::store::UserId;
 pub enum Purpose {
     Setup,
     Invitation,
+    Password,
 }
 
 impl Purpose {
@@ -18,6 +19,7 @@ impl Purpose {
         match self {
             Purpose::Setup => "setup",
             Purpose::Invitation => "invitation",
+            Purpose::Password => "password",
         }
     }
 
@@ -25,6 +27,7 @@ impl Purpose {
         match self {
             Purpose::Setup => Duration::hours(24),
             Purpose::Invitation => Duration::days(7),
+            Purpose::Password => Duration::minutes(30),
         }
     }
 }

@@ -65,6 +65,11 @@ fn routes(state: AppState) -> Routes {
         .get("/api/admin/audit", audit_log, RouteRule::Admin)
         .post("/api/admin/users", invite_user, RouteRule::Admin)
         .get("/api/admin/users", list_users, RouteRule::Admin)
+        .post(
+            "/api/admin/users/{id}/password-link",
+            make_password_link,
+            RouteRule::Admin,
+        )
 }
 
 async fn list_users(State(state): State<AppState>) -> Response {
@@ -111,6 +116,38 @@ async fn invite_user(
         Err(InviteError::EmailTaken) => ApiError::email_taken().into_response(),
         Err(InviteError::Database(error)) => {
             tracing::error!(%error, "could not invite the user");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn make_password_link(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Path(user): Path<store::UserId>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    match admin::password_link(
+        &state.pool,
+        admin.id,
+        user,
+        &state.config.public_url,
+        Some(ip),
+        Utc::now(),
+    )
+    .await
+    {
+        Ok(Some(link)) => (StatusCode::CREATED, Json(serde_json::json!({ "link": link })))
+            .into_response(),
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not make a password link");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -513,6 +550,11 @@ mod tests {
                 ("GET".to_string(), "/api/admin/audit", RouteRule::Admin),
                 ("POST".to_string(), "/api/admin/users", RouteRule::Admin),
                 ("GET".to_string(), "/api/admin/users", RouteRule::Admin),
+                (
+                    "POST".to_string(),
+                    "/api/admin/users/{id}/password-link",
+                    RouteRule::Admin
+                ),
             ]
         );
     }
@@ -1758,5 +1800,58 @@ mod tests {
         redeem(&state, &secret, "dees own passphrase").await;
         let logged = String::from_utf8(capture.0.lock().unwrap().clone()).unwrap();
         assert!(!logged.contains(&secret), "{logged}");
+    }
+
+    async fn password_link(
+        state: &AppState,
+        cookie: &str,
+        user: i64,
+    ) -> (StatusCode, serde_json::Value) {
+        let response = post_with_cookie(
+            state,
+            &format!("/api/admin/users/{user}/password-link"),
+            cookie,
+            serde_json::json!({}),
+        )
+        .await;
+        (response.status(), body_of(response).await)
+    }
+
+    #[tokio::test]
+    async fn a_password_link_is_returned_and_audited_without_its_secret() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (_, invited) = invite(&state, &cookie, "dee@club.example").await;
+        let id = invited["user"]["id"].as_i64().unwrap();
+        let (status, json) = password_link(&state, &cookie, id).await;
+        let secret = secret_of(&json);
+        let entries = crate::auth::audit::list(
+            &state.pool,
+            &crate::auth::audit::Filter {
+                action: Some("link.issued".to_string()),
+                limit: 10,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let password_entries: Vec<_> = entries
+            .iter()
+            .filter(|e| e.details["purpose"] == "password")
+            .collect();
+        assert_eq!(
+            (
+                status,
+                json["link"]
+                    .as_str()
+                    .map(|l| l.starts_with("http://localhost:8080/setup#")),
+                password_entries.len(),
+                password_entries
+                    .iter()
+                    .any(|e| e.details.to_string().contains(&secret)),
+            ),
+            (StatusCode::CREATED, Some(true), 1, false)
+        );
     }
 }

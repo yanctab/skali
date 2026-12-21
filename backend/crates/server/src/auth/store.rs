@@ -173,6 +173,13 @@ fn summary_of(row: &sqlx::postgres::PgRow) -> UserSummary {
     }
 }
 
+pub async fn user_exists(pool: &PgPool, user: UserId) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM skali.users WHERE id = $1)")
+        .bind(user)
+        .fetch_one(pool)
+        .await
+}
+
 /// Every account, by email.
 pub async fn list_users(pool: &PgPool) -> Result<Vec<UserSummary>, sqlx::Error> {
     let rows = sqlx::query(
