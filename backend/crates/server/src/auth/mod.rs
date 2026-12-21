@@ -6,6 +6,7 @@ pub mod extractor;
 pub mod hashing;
 pub mod links;
 pub mod panel;
+pub mod password_rules;
 pub mod sessions;
 pub mod store;
 
