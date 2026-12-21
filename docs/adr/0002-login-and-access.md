@@ -3,6 +3,8 @@
 - Status: Accepted
 - Revised by: ADR 0010 (the admin gives tiles to users and groups; the admin interface is not a
   tile; tile settings are on the tile's page)
+- Revised by: ADR 0011 (admin grants decide tile access; declared rules bound actions inside a
+  granted tile; groups are the global roles)
 - Date: 2026-12-19
 
 ## Context

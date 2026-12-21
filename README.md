@@ -17,12 +17,13 @@ An early skeleton. What works today:
   permissions (`backend/crates/module-api`);
 - build variants: `variants/<name>.toml` lists the tiles, and
   `just build <name>` builds a `skali` program with exactly those;
-- the program: `skali describe [--json]` and `skali serve`, with a
-  health check and the panel as an anonymous visitor sees it;
+- the program: `skali describe [--json]`, `skali serve` and
+  `skali admin create`, with a health check, login for an admin created
+  from the command line, and the panel as each visitor sees it;
 - the `hello` demo tile and `just new-tile <id>`;
 - the command interface, lint, tests and CI.
 
-Not there yet: login, the database, the frontend, the admin interface,
+Not there yet: groups and grants, the frontend, the admin interface,
 the first real tiles (context, svenskalag, mcp) and deployment.
 
 ## Getting started
@@ -33,6 +34,8 @@ You need [just](https://just.systems) and a Rust toolchain.
 just setup            install tools and the git hooks
 just build demo       build the demo variant
 just dev demo         build, start the local database, migrate it and serve on http://127.0.0.1:8080
+just admin-create demo ann@club.example   create an admin on the local database and print
+                      the one-time setup link
 just describe demo    show what the build contains
 just fmt              format the code
 just ci               lint and test, as CI does
@@ -40,7 +43,11 @@ just ci               lint and test, as CI does
 
 The program reads the database from `SKALI_DATABASE_URL`. `skali migrate`
 applies the pending migrations; `skali serve` refuses to start while any
-are pending; `skali describe` needs no database.
+are pending; `skali describe` needs no database. `skali serve` and
+`skali admin create` also need `SKALI_PUBLIC_URL`, the address of the
+deployment, used to build links; `SKALI_ENVIRONMENT` is `development` or
+`production` (default). `just dev` sets `development` and
+`http://localhost:8080`.
 
 ```
 curl http://127.0.0.1:8080/api/healthz

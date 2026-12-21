@@ -37,6 +37,10 @@ output="$(migrate)" ||
     die "variant $variant: migrate failed on a fresh database:
 $output"
 
+users="$(psql_db -c "SELECT count(*) FROM skali.users")"
+[[ "$users" == 0 ]] ||
+    die "variant $variant: a freshly migrated database has $users user(s); there must be no default login"
+
 history_rows() { psql_db -c "SELECT count(*) FROM skali.migration_history"; }
 before="$(history_rows)"
 output="$(migrate)" ||

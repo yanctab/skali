@@ -3,6 +3,8 @@
 - Status: Accepted
 - Revised by: ADR 0010 (tile folder layout, tile pages in skali's one frontend, tile settings on
   the tile's page, built-in tiles, admin interface is not a tile)
+- Revised by: ADR 0011 (a permission rule bounds actions inside a granted tile and never opens a
+  tile by itself; groups are the global roles)
 - Date: 2026-12-19
 
 ## Context
