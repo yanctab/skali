@@ -64,6 +64,14 @@ fn routes(state: AppState) -> Routes {
         .post("/api/me/password", change_password, RouteRule::LoggedIn)
         .get("/api/admin/audit", audit_log, RouteRule::Admin)
         .post("/api/admin/users", invite_user, RouteRule::Admin)
+        .get("/api/admin/users", list_users, RouteRule::Admin)
+}
+
+async fn list_users(State(state): State<AppState>) -> Response {
+    match store::list_users(&state.pool).await {
+        Ok(users) => Json(serde_json::json!({ "users": users })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 #[derive(Deserialize)]
@@ -276,6 +284,7 @@ async fn login(
     )
     .await;
     if let (true, Some(account)) = (verified, &account) {
+        let _ = store::record_login(&state.pool, account.id, Utc::now()).await;
         let user_agent = headers
             .get(header::USER_AGENT)
             .and_then(|value| value.to_str().ok());
@@ -503,6 +512,7 @@ mod tests {
                 ("POST".to_string(), "/api/me/password", RouteRule::LoggedIn),
                 ("GET".to_string(), "/api/admin/audit", RouteRule::Admin),
                 ("POST".to_string(), "/api/admin/users", RouteRule::Admin),
+                ("GET".to_string(), "/api/admin/users", RouteRule::Admin),
             ]
         );
     }
@@ -1633,6 +1643,82 @@ mod tests {
         assert_eq!(
             (status, json["reason"].as_str()),
             (StatusCode::CONFLICT, Some("email_taken"))
+        );
+    }
+
+    #[tokio::test]
+    async fn the_users_route_lists_status_groups_roles_and_last_login() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        invite(&state, &cookie, "dee@club.example").await;
+        let (status, json) = get_with_cookie(&state, "/api/admin/users", Some(&cookie)).await;
+        assert_eq!(status, StatusCode::OK);
+        let users = json["users"].as_array().unwrap();
+        let ann = users.iter().find(|u| u["email"] == "ann@club.example");
+        let dee = users.iter().find(|u| u["email"] == "dee@club.example");
+        let (ann, dee) = (ann.unwrap(), dee.unwrap());
+        assert_eq!(
+            (
+                ann["status"].as_str(),
+                ann["last_login_at"].is_string(),
+                dee["status"].as_str(),
+                dee["last_login_at"].is_null(),
+                dee["groups"].is_array(),
+                dee["scoped_roles"].is_array(),
+            ),
+            (Some("active"), true, Some("invited"), true, true, true)
+        );
+    }
+
+    #[tokio::test]
+    async fn the_users_routes_answer_401_to_anonymous_and_403_to_a_non_admin() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (_, invited) = invite(&state, &cookie, "dee@club.example").await;
+        redeem(&state, &secret_of(&invited), "dees own passphrase").await;
+        let login = post_json(
+            &state,
+            "/api/auth/login",
+            serde_json::json!({ "email": "dee@club.example", "password": "dees own passphrase" }),
+        )
+        .await;
+        let dee_cookie = session_cookie(&login);
+        let dee_cookie = dee_cookie.split(';').next().unwrap().to_string();
+        let get = |cookie: Option<String>| {
+            let state = state.clone();
+            async move {
+                get_with_cookie(&state, "/api/admin/users", cookie.as_deref())
+                    .await
+                    .0
+            }
+        };
+        let post = |cookie: Option<String>| {
+            let state = state.clone();
+            async move {
+                let body = serde_json::json!({ "email": "eve@club.example" });
+                match cookie {
+                    Some(cookie) => post_with_cookie(&state, "/api/admin/users", &cookie, body)
+                        .await
+                        .status(),
+                    None => post_json(&state, "/api/admin/users", body).await.status(),
+                }
+            }
+        };
+        assert_eq!(
+            (
+                get(None).await,
+                get(Some(dee_cookie.clone())).await,
+                post(None).await,
+                post(Some(dee_cookie)).await
+            ),
+            (
+                StatusCode::UNAUTHORIZED,
+                StatusCode::FORBIDDEN,
+                StatusCode::UNAUTHORIZED,
+                StatusCode::FORBIDDEN
+            )
         );
     }
 }

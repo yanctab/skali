@@ -156,14 +156,43 @@ pub async fn invite_user(
     .bind(actor)
     .fetch_optional(pool)
     .await?;
-    Ok(row.map(|row| UserSummary {
+    Ok(row.map(|row| summary_of(&row)))
+}
+
+fn summary_of(row: &sqlx::postgres::PgRow) -> UserSummary {
+    UserSummary {
         id: row.get("id"),
         email: row.get("email"),
         display_name: row.get("display_name"),
         is_admin: row.get("is_admin"),
         status: row.get("status"),
+        // Groups and scoped roles are listed once their tables exist.
         groups: Vec::new(),
         scoped_roles: Vec::new(),
         last_login_at: row.get("last_login_at"),
-    }))
+    }
+}
+
+/// Every account, by email.
+pub async fn list_users(pool: &PgPool) -> Result<Vec<UserSummary>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT id, email, display_name, is_admin, status, last_login_at
+         FROM skali.users ORDER BY email",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.iter().map(summary_of).collect())
+}
+
+pub async fn record_login(
+    pool: &PgPool,
+    user: UserId,
+    now: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE skali.users SET last_login_at = $2 WHERE id = $1")
+        .bind(user)
+        .bind(now)
+        .execute(pool)
+        .await?;
+    Ok(())
 }
