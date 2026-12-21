@@ -75,6 +75,11 @@ fn routes(state: AppState) -> Routes {
             disable_user,
             RouteRule::Admin,
         )
+        .post(
+            "/api/admin/users/{id}/enable",
+            enable_user,
+            RouteRule::Admin,
+        )
 }
 
 async fn list_users(State(state): State<AppState>) -> Response {
@@ -127,31 +132,51 @@ async fn invite_user(
 }
 
 async fn disable_user(
+    state: State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    user: Path<store::UserId>,
+) -> Response {
+    change_status(
+        state,
+        peer,
+        headers,
+        principal,
+        user,
+        store::Status::Disabled,
+    )
+    .await
+}
+
+async fn enable_user(
+    state: State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    user: Path<store::UserId>,
+) -> Response {
+    change_status(state, peer, headers, principal, user, store::Status::Active).await
+}
+
+async fn change_status(
     State(state): State<AppState>,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     principal: Principal,
     Path(user): Path<store::UserId>,
+    status: store::Status,
 ) -> Response {
     let Principal::User(admin) = principal else {
         return ApiError::login_required().into_response();
     };
     let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
     let ip = state.config.client_ip(&headers, peer);
-    match admin::set_status(
-        &state.pool,
-        admin.id,
-        user,
-        store::Status::Disabled,
-        Some(ip),
-        Utc::now(),
-    )
-    .await
-    {
+    match admin::set_status(&state.pool, admin.id, user, status, Some(ip), Utc::now()).await {
         Ok(true) => StatusCode::NO_CONTENT.into_response(),
         Ok(false) => StatusCode::NOT_FOUND.into_response(),
         Err(error) => {
-            tracing::error!(%error, "could not disable the user");
+            tracing::error!(%error, "could not change the status of the user");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -605,6 +630,11 @@ mod tests {
                 (
                     "POST".to_string(),
                     "/api/admin/users/{id}/disable",
+                    RouteRule::Admin
+                ),
+                (
+                    "POST".to_string(),
+                    "/api/admin/users/{id}/enable",
                     RouteRule::Admin
                 ),
             ]
@@ -1945,12 +1975,7 @@ mod tests {
         );
     }
 
-    async fn admin_action(
-        state: &AppState,
-        cookie: &str,
-        user: i64,
-        action: &str,
-    ) -> StatusCode {
+    async fn admin_action(state: &AppState, cookie: &str, user: i64, action: &str) -> StatusCode {
         post_with_cookie(
             state,
             &format!("/api/admin/users/{user}/{action}"),
@@ -2006,6 +2031,21 @@ mod tests {
                 StatusCode::UNAUTHORIZED,
                 Some("invalid_credentials")
             )
+        );
+    }
+
+    #[tokio::test]
+    async fn an_enabled_user_can_log_in_again() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (dee, _) = dee_with_session(&state, &cookie).await;
+        admin_action(&state, &cookie, dee, "disable").await;
+        let done = admin_action(&state, &cookie, dee, "enable").await;
+        let login = dee_login(&state).await;
+        assert_eq!(
+            (done, login.status()),
+            (StatusCode::NO_CONTENT, StatusCode::OK)
         );
     }
 }
