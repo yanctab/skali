@@ -60,6 +60,15 @@ impl ApiError {
         }
     }
 
+    /// 409: the change would leave no active admin.
+    pub fn last_admin() -> Self {
+        ApiError {
+            status: StatusCode::CONFLICT,
+            reason: "last_admin",
+            weakness: None,
+        }
+    }
+
     /// 422: the password is refused, and why.
     pub fn weak_password(weakness: Weakness) -> Self {
         ApiError {

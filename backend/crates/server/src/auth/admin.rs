@@ -126,7 +126,7 @@ pub async fn password_link(
 
 /// An admin disables or re-enables an account. Disabling ends every
 /// session of the user at once. The step is audited. False when there
-/// is no such user.
+/// is no such user, and the only active admin cannot be disabled.
 pub async fn set_status(
     pool: &PgPool,
     actor: store::UserId,
@@ -134,9 +134,10 @@ pub async fn set_status(
     status: store::Status,
     ip: Option<IpAddr>,
     now: DateTime<Utc>,
-) -> Result<bool, sqlx::Error> {
-    if !store::set_status(pool, user, status).await? {
-        return Ok(false);
+) -> Result<store::Change, sqlx::Error> {
+    let change = store::set_status(pool, user, status).await?;
+    if change != store::Change::Done {
+        return Ok(change);
     }
     if status == store::Status::Disabled {
         sessions::end_all(pool, user, now).await?;
@@ -154,7 +155,37 @@ pub async fn set_status(
         ip,
     )
     .await?;
-    Ok(true)
+    Ok(store::Change::Done)
+}
+
+/// An admin makes a user an admin, or takes it back. The step is
+/// audited. The only active admin cannot lose the flag.
+pub async fn set_admin(
+    pool: &PgPool,
+    actor: store::UserId,
+    user: store::UserId,
+    is_admin: bool,
+    ip: Option<IpAddr>,
+) -> Result<store::Change, sqlx::Error> {
+    let change = store::set_admin_flag(pool, user, is_admin).await?;
+    if change != store::Change::Done {
+        return Ok(change);
+    }
+    let action = if is_admin {
+        "user.admin_granted"
+    } else {
+        "user.admin_revoked"
+    };
+    audit::record(
+        pool,
+        Actor::User(actor),
+        action,
+        Some(("user", &user.to_string())),
+        serde_json::json!({}),
+        ip,
+    )
+    .await?;
+    Ok(store::Change::Done)
 }
 
 /// An admin ends every session of a user; the account stays active.
@@ -280,5 +311,35 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(users, 1);
+    }
+
+    #[tokio::test]
+    async fn two_concurrent_attempts_to_remove_the_last_two_admins_leave_one() {
+        let (_db, pool) = migrated().await;
+        let mut ids = Vec::new();
+        for email in ["ann@club.example", "bob@club.example"] {
+            let id = store::create_or_get_user(&pool, email, None).await.unwrap();
+            store::set_admin(&pool, id).await.unwrap();
+            store::set_status(&pool, id, store::Status::Active)
+                .await
+                .unwrap();
+            ids.push(id);
+        }
+        let mut worst = i64::MAX;
+        for _ in 0..30 {
+            for id in &ids {
+                store::set_admin(&pool, *id).await.unwrap();
+            }
+            let _ = tokio::join!(
+                set_admin(&pool, ids[0], ids[1], false, None),
+                set_admin(&pool, ids[1], ids[0], false, None),
+            );
+            let admins: i64 = sqlx::query_scalar("SELECT count(*) FROM skali.users WHERE is_admin")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            worst = worst.min(admins);
+        }
+        assert_eq!(worst, 1);
     }
 }

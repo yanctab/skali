@@ -46,6 +46,56 @@ pub async fn set_admin(pool: &PgPool, user: UserId) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
+/// What changing an account came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    Done,
+    /// There is no such account.
+    NotFound,
+    /// The account is the only active admin; nothing was changed.
+    LastAdmin,
+}
+
+/// Locks the active admins, in a fixed order so that concurrent changes
+/// queue up instead of deadlocking, and says whether `user` is the only one.
+async fn is_last_admin(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user: UserId,
+) -> Result<bool, sqlx::Error> {
+    let admins: Vec<UserId> = sqlx::query_scalar(
+        "SELECT id FROM skali.users WHERE is_admin AND status = 'active'
+         ORDER BY id FOR UPDATE",
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(admins == [user])
+}
+
+/// Sets or clears the admin flag. Clearing it on the only active admin
+/// is refused.
+pub async fn set_admin_flag(
+    pool: &PgPool,
+    user: UserId,
+    is_admin: bool,
+) -> Result<Change, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    if !is_admin && is_last_admin(&mut tx, user).await? {
+        return Ok(Change::LastAdmin);
+    }
+    let done =
+        sqlx::query("UPDATE skali.users SET is_admin = $2, updated_at = now() WHERE id = $1")
+            .bind(user)
+            .bind(is_admin)
+            .execute(&mut *tx)
+            .await?;
+    tx.commit().await?;
+    Ok(if done.rows_affected() == 1 {
+        Change::Done
+    } else {
+        Change::NotFound
+    })
+}
+
 /// An invited account becomes active once its owner has set a password.
 pub async fn activate(pool: &PgPool, user: UserId) -> Result<(), sqlx::Error> {
     sqlx::query(
@@ -74,14 +124,28 @@ impl Status {
     }
 }
 
-/// Sets the status of an account; false when there is no such account.
-pub async fn set_status(pool: &PgPool, user: UserId, status: Status) -> Result<bool, sqlx::Error> {
+/// Sets the status of an account. Disabling the only active admin is
+/// refused.
+pub async fn set_status(
+    pool: &PgPool,
+    user: UserId,
+    status: Status,
+) -> Result<Change, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    if status == Status::Disabled && is_last_admin(&mut tx, user).await? {
+        return Ok(Change::LastAdmin);
+    }
     let done = sqlx::query("UPDATE skali.users SET status = $2, updated_at = now() WHERE id = $1")
         .bind(user)
         .bind(status.as_str())
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
-    Ok(done.rows_affected() == 1)
+    tx.commit().await?;
+    Ok(if done.rows_affected() == 1 {
+        Change::Done
+    } else {
+        Change::NotFound
+    })
 }
 
 pub async fn any_admin(pool: &PgPool) -> Result<bool, sqlx::Error> {
