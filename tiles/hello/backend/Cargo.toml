@@ -6,3 +6,6 @@ publish = false
 
 [dependencies]
 skali-module-api = { path = "../../../backend/crates/module-api" }
+
+[dev-dependencies]
+skali-testing = { path = "../../../backend/crates/testing" }

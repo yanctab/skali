@@ -3,19 +3,25 @@
 The demo tile. It shows that a build of skali runs and that the panel lists its tiles. It is
 also the smallest example of what a tile is.
 
-## Tile
+## Tiles
 
-- Id: `hello`
-- Title: Hello
-- Icon: `hand`
-- Who gets it by default: admins only; it becomes public when an admin grants it to the public
-  (its rule is public, so that grant is allowed, ADR 0011)
+One module with two tiles that share one table: a tile for whoever is given it, and a tile
+for the admin's configuration (ADR 0012).
+
+| Id | Title | Icon | For | Shown to those who may not use it |
+|---|---|---|---|---|
+| `hello` | Hello | `hand` | whoever the admin grants it to; it may be granted to the public (its rule is public, ADR 0011) | as locked |
+| `hello-admin` | Hello settings | `settings` | admins; it is meant to stay without grants | not at all (hidden) |
 
 ## Actions and permissions
 
-| Action | Allows | Rule |
-|---|---|---|
-| `hello.read` | see the tile | public |
+| Action | Allows | Rule | Belongs to tile |
+|---|---|---|---|
+| `hello.read` | read the greeting | public | `hello` |
+| `hello.write` | set the greeting | logged in | `hello-admin` |
+
+`hello.write` is open to any logged-in user by rule on purpose: what keeps other users out is
+that `hello-admin` is not granted to them.
 
 ## Data
 
@@ -28,11 +34,17 @@ schema, `hello`:
 | `text` | text, required | what the greeting says |
 | `created_at` | timestamp with time zone, defaults to now | when it was added |
 
-The tile does not read or write the table yet.
+The newest row is the current greeting; setting a greeting adds a row, so earlier ones are
+kept. With no row the greeting is "Hello".
 
 ## API
 
-None.
+Under `/api/modules/hello`. Refusals are 401, 403 or 404 with `{"reason": "..."}`.
+
+| Route | Permission | Answers |
+|---|---|---|
+| `GET /greeting` | `hello.read` | `200 {"text": "..."}` |
+| `PUT /greeting` with `{"text": "..."}` | `hello.write` | `204`; `400 {"reason": "text_empty"}` or `"text_too_long"` (over 200 characters). Surrounding spaces are removed |
 
 ## Jobs
 

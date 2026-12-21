@@ -1,6 +1,9 @@
 //! The `hello` tile. See the tile spec in `../../README.md`.
 
-use skali_module_api::{Module, Permission, Rule, Tile};
+use skali_module_api::{Module, Permission, Route, Rule, Tile, Visibility};
+
+mod api;
+mod repo;
 
 pub fn module() -> Module {
     Module::new("hello")
@@ -13,7 +16,25 @@ pub fn module() -> Module {
                 .available_with("hello.read")
                 .route("/hello"),
         )
-        .permissions([Permission::new("read", Rule::Public)])
+        .tile(
+            Tile::new("hello-admin")
+                .title("Hello settings")
+                .description("Set the greeting the Hello tile shows")
+                .icon("settings")
+                .available_with("hello.write")
+                .route("/hello/admin")
+                .visibility(Visibility::Hidden),
+        )
+        .permissions([
+            Permission::new("read", Rule::Public).tile("hello"),
+            // Any logged-in user by rule: it is the grant of `hello-admin`,
+            // left to admins, that keeps others out.
+            Permission::new("write", Rule::LoggedIn).tile("hello-admin"),
+        ])
+        .routes([
+            Route::get("/greeting", "read", api::read),
+            Route::put("/greeting", "write", api::write),
+        ])
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }
 
