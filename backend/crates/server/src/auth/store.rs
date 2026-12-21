@@ -46,6 +46,18 @@ pub async fn set_admin(pool: &PgPool, user: UserId) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
+/// An invited account becomes active once its owner has set a password.
+pub async fn activate(pool: &PgPool, user: UserId) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE skali.users SET status = 'active', updated_at = now()
+         WHERE id = $1 AND status = 'invited'",
+    )
+    .bind(user)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 pub async fn any_admin(pool: &PgPool) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM skali.users WHERE is_admin)")
         .fetch_one(pool)

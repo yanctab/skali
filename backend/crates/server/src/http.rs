@@ -343,16 +343,22 @@ struct Redeem {
 }
 
 async fn redeem_link(State(state): State<AppState>, Json(body): Json<Redeem>) -> Response {
-    if let Some(email) = links::pending_owner_email(&state.pool, &body.secret, Purpose::Setup).await
-    {
-        if let Err(weakness) = password_rules::check(&body.password, &email) {
-            return ApiError::weak_password(weakness).into_response();
+    let mut purpose = Purpose::Setup;
+    for candidate in [Purpose::Setup, Purpose::Invitation] {
+        if let Some(email) = links::pending_owner_email(&state.pool, &body.secret, candidate).await
+        {
+            if let Err(weakness) = password_rules::check(&body.password, &email) {
+                return ApiError::weak_password(weakness).into_response();
+            }
+            purpose = candidate;
+            break;
         }
     }
-    match links::redeem(&state.pool, &body.secret, Purpose::Setup, Utc::now()).await {
+    match links::redeem(&state.pool, &body.secret, purpose, Utc::now()).await {
         Ok(user) => {
-            match store::set_password_hash(&state.pool, user, &hashing::hash(&body.password)).await
-            {
+            let saved =
+                store::set_password_hash(&state.pool, user, &hashing::hash(&body.password)).await;
+            match saved.and(store::activate(&state.pool, user).await) {
                 Ok(()) => StatusCode::NO_CONTENT,
                 Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
             }
@@ -1557,5 +1563,50 @@ mod tests {
                 Some(true)
             )
         );
+    }
+
+    fn secret_of(invited: &serde_json::Value) -> String {
+        invited["link"]
+            .as_str()
+            .unwrap()
+            .split_once('#')
+            .unwrap()
+            .1
+            .to_string()
+    }
+
+    async fn redeem(state: &AppState, secret: &str, password: &str) -> StatusCode {
+        post_json(
+            state,
+            "/api/auth/links/redeem",
+            serde_json::json!({ "secret": secret, "password": password }),
+        )
+        .await
+        .status()
+    }
+
+    #[tokio::test]
+    async fn redeeming_an_invitation_makes_the_user_active_and_able_to_log_in() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (_, invited) = invite(&state, &cookie, "dee@club.example").await;
+        assert_eq!(
+            redeem(&state, &secret_of(&invited), "dees own passphrase").await,
+            StatusCode::NO_CONTENT
+        );
+        let login = post_json(
+            &state,
+            "/api/auth/login",
+            serde_json::json!({ "email": "dee@club.example", "password": "dees own passphrase" }),
+        )
+        .await;
+        assert_eq!(login.status(), StatusCode::OK);
+        let status: String =
+            sqlx::query_scalar("SELECT status FROM skali.users WHERE email = 'dee@club.example'")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        assert_eq!(status, "active");
     }
 }
