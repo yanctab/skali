@@ -10,18 +10,21 @@ use super::store::UserId;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Purpose {
     Setup,
+    Invitation,
 }
 
 impl Purpose {
     fn name(self) -> &'static str {
         match self {
             Purpose::Setup => "setup",
+            Purpose::Invitation => "invitation",
         }
     }
 
     pub fn lifetime(self) -> Duration {
         match self {
             Purpose::Setup => Duration::hours(24),
+            Purpose::Invitation => Duration::days(7),
         }
     }
 }

@@ -15,6 +15,7 @@ use chrono::Utc;
 use serde::Deserialize;
 use sqlx::PgPool;
 
+use crate::auth::admin::{self, InviteError};
 use crate::auth::audit::{self, Actor};
 use crate::auth::csrf;
 use crate::auth::extractor::session_cookie;
@@ -62,6 +63,49 @@ fn routes(state: AppState) -> Routes {
         .delete("/api/me/sessions/{id}", end_my_session, RouteRule::LoggedIn)
         .post("/api/me/password", change_password, RouteRule::LoggedIn)
         .get("/api/admin/audit", audit_log, RouteRule::Admin)
+        .post("/api/admin/users", invite_user, RouteRule::Admin)
+}
+
+#[derive(Deserialize)]
+struct InviteUser {
+    email: String,
+    name: Option<String>,
+}
+
+async fn invite_user(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Json(body): Json<InviteUser>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    match admin::invite(
+        &state.pool,
+        admin.id,
+        &body.email,
+        body.name.as_deref(),
+        &state.config.public_url,
+        Some(ip),
+        Utc::now(),
+    )
+    .await
+    {
+        Ok(invitation) => (
+            StatusCode::CREATED,
+            Json(serde_json::json!({ "user": invitation.user, "link": invitation.link })),
+        )
+            .into_response(),
+        Err(InviteError::EmailTaken) => ApiError::email_taken().into_response(),
+        Err(InviteError::Database(error)) => {
+            tracing::error!(%error, "could not invite the user");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -452,6 +496,7 @@ mod tests {
                 ),
                 ("POST".to_string(), "/api/me/password", RouteRule::LoggedIn),
                 ("GET".to_string(), "/api/admin/audit", RouteRule::Admin),
+                ("POST".to_string(), "/api/admin/users", RouteRule::Admin),
             ]
         );
     }
@@ -1467,5 +1512,50 @@ mod tests {
         .filter(|needle| rows.iter().any(|row| row.contains(needle)))
         .collect();
         assert_eq!(leaked, Vec::<&str>::new());
+    }
+
+    async fn ann_cookie(state: &AppState) -> String {
+        let cookie = session_cookie(&login_as_ann(state).await);
+        cookie.split(';').next().unwrap().to_string()
+    }
+
+    async fn invite(
+        state: &AppState,
+        cookie: &str,
+        email: &str,
+    ) -> (StatusCode, serde_json::Value) {
+        let response = post_with_cookie(
+            state,
+            "/api/admin/users",
+            cookie,
+            serde_json::json!({ "email": email }),
+        )
+        .await;
+        (response.status(), body_of(response).await)
+    }
+
+    #[tokio::test]
+    async fn inviting_a_user_returns_the_user_and_a_link_and_the_status_is_invited() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (status, json) = invite(&state, &cookie, "Dee@Club.example").await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(
+            (
+                json["user"]["email"].as_str(),
+                json["user"]["display_name"].as_str(),
+                json["user"]["status"].as_str(),
+                json["link"]
+                    .as_str()
+                    .map(|l| l.starts_with("http://localhost:8080/setup#")),
+            ),
+            (
+                Some("dee@club.example"),
+                Some("Dee"),
+                Some("invited"),
+                Some(true)
+            )
+        );
     }
 }
