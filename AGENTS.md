@@ -14,6 +14,9 @@ one needs a new decision record, not a quiet exception.
 
 - `backend/crates/module-api` — the contract between skali and a tile.
   The only crate a tile depends on.
+- `backend/crates/module-api-macros` — compile-time helpers that
+  module-api re-exports (`embed_migrations!`); a tile never depends on
+  it directly.
 - `backend/crates/server` — the skali program as a library: takes the
   tiles of a build and runs them.
 - `tiles/<id>/` — one folder per generic tile: `README.md` (the tile
