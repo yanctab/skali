@@ -90,6 +90,39 @@ pub async fn invite(
     })
 }
 
+/// An admin makes a one-time link for a user to set a new password; the
+/// link is returned once. The step is audited, without the link's
+/// secret. `None` when there is no such user.
+pub async fn password_link(
+    pool: &PgPool,
+    actor: store::UserId,
+    user: store::UserId,
+    public_url: &str,
+    ip: Option<IpAddr>,
+    now: DateTime<Utc>,
+) -> Result<Option<String>, sqlx::Error> {
+    if !store::user_exists(pool, user).await? {
+        return Ok(None);
+    }
+    let secret = links::issue(pool, Purpose::Password, user, Some(actor), now).await?;
+    audit::record(
+        pool,
+        Actor::User(actor),
+        "link.issued",
+        Some(("user", &user.to_string())),
+        serde_json::json!({
+            "purpose": "password",
+            "expires_at": now + Purpose::Password.lifetime(),
+        }),
+        ip,
+    )
+    .await?;
+    Ok(Some(format!(
+        "{}/setup#{secret}",
+        public_url.trim_end_matches('/')
+    )))
+}
+
 /// Creates the admin for `email` when no admin exists yet, through the
 /// same path as `skali admin create`; returns its setup link, or `None`
 /// when an admin already exists.
