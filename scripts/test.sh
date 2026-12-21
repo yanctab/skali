@@ -24,6 +24,7 @@ for variant in $(variants); do
     jq -e '[.modules[] | select(.id == "hello") | .migrations | map([.version, .description])] | all(. == [[1, "create greeting"]])' <<< "$described" > /dev/null ||
         die "variant $variant: hello must list its migration 1, create greeting"
     echo "ok   variant $variant: $(tr '\n' ' ' <<< "$actual")"
+    "$SKALI_DIR/scripts/contract-migrations.sh" "$variant"
 done
 
 # skali also tests its own recipes from the outside, as a variant repo uses them
