@@ -227,4 +227,18 @@ mod tests {
         .unwrap();
         assert_eq!(tables, ["team"]);
     }
+
+    #[tokio::test]
+    async fn two_concurrent_runs_apply_each_migration_exactly_once() {
+        let db = TestDb::new().await;
+        let (mut first, mut second) = (db.connect().await, db.connect().await);
+        let modules = [club()];
+        let (a, b) = tokio::join!(
+            migrate(&mut first, &modules),
+            migrate(&mut second, &modules)
+        );
+        let applied = a.unwrap().applied.len() + b.unwrap().applied.len();
+        // the platform's migration 1 and the club's migration 1
+        assert_eq!(applied, 2);
+    }
 }
