@@ -63,7 +63,11 @@ pub fn panel_for(
                 Decision::LoginRequired => TileState::LoginRequired,
                 Decision::Forbidden => TileState::NotPermitted,
             };
-            if state != TileState::Available && tile.visibility == Visibility::Hidden {
+            let visibility = settings
+                .get(&tile.id)
+                .and_then(|setting| setting.visibility)
+                .unwrap_or(tile.visibility);
+            if state != TileState::Available && visibility == Visibility::Hidden {
                 continue;
             }
             tiles.push(PanelTile {
@@ -110,6 +114,8 @@ mod tests {
             TileSetting {
                 enabled: false,
                 grants: vec![Grant::LoggedIn],
+                visibility: None,
+                position: None,
             },
         )])
     }
@@ -157,5 +163,40 @@ mod tests {
         settings.get_mut("board").unwrap().enabled = true;
         let panel = panel_for(&user(false), &modules(), &settings);
         assert_eq!(states(&panel), [("board", &TileState::Available)]);
+    }
+
+    fn setting(visibility: Option<Visibility>, position: Option<i32>) -> TileSetting {
+        TileSetting {
+            enabled: true,
+            grants: Vec::new(),
+            visibility,
+            position,
+        }
+    }
+
+    #[test]
+    fn a_visibility_override_replaces_what_the_tile_declares() {
+        let settings = HashMap::from([
+            ("board".to_string(), setting(Some(Visibility::Hidden), None)),
+            ("secret".to_string(), setting(Some(Visibility::Locked), None)),
+        ]);
+        let panel = panel_for(&user(false), &modules(), &settings);
+        assert_eq!(states(&panel), [("secret", &TileState::NotPermitted)]);
+    }
+
+    #[test]
+    fn a_visitor_sees_a_locked_tile_as_login_required() {
+        let settings = HashMap::from([(
+            "secret".to_string(),
+            setting(Some(Visibility::Locked), None),
+        )]);
+        let panel = panel_for(&Principal::Anonymous, &modules(), &settings);
+        assert_eq!(
+            states(&panel),
+            [
+                ("board", &TileState::LoginRequired),
+                ("secret", &TileState::LoginRequired)
+            ]
+        );
     }
 }

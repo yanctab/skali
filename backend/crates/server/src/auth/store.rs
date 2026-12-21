@@ -454,6 +454,10 @@ pub async fn remove_member(
 pub struct TileSetting {
     pub enabled: bool,
     pub grants: Vec<super::access::Grant>,
+    /// An admin's override of the tile's declared visibility.
+    pub visibility: Option<skali_module_api::Visibility>,
+    /// Where an admin put the tile on the panel; lowest first.
+    pub position: Option<i32>,
 }
 
 /// Records every tile of the build that has no settings yet as turned
@@ -475,7 +479,7 @@ pub async fn record_tiles_seen(
 pub async fn load_tile_settings(
     pool: &PgPool,
 ) -> Result<std::collections::HashMap<String, TileSetting>, sqlx::Error> {
-    let rows = sqlx::query("SELECT tile_id, enabled FROM skali.tile_settings")
+    let rows = sqlx::query("SELECT tile_id, enabled, visibility, position FROM skali.tile_settings")
         .fetch_all(pool)
         .await?;
     let mut settings: std::collections::HashMap<String, TileSetting> = rows
@@ -486,6 +490,13 @@ pub async fn load_tile_settings(
                 TileSetting {
                     enabled: row.get("enabled"),
                     grants: Vec::new(),
+                    visibility: row
+                        .get::<Option<String>, _>("visibility")
+                        .map(|name| match name.as_str() {
+                            "hidden" => skali_module_api::Visibility::Hidden,
+                            _ => skali_module_api::Visibility::Locked,
+                        }),
+                    position: row.get("position"),
                 },
             )
         })
