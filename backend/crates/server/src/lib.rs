@@ -26,7 +26,7 @@ use skali_module_api::Module;
 
 pub use describe::describe;
 pub use http::router;
-pub use migrate::{migrate, MigrateError, Report};
+pub use migrate::{migrate, pending, MigrateError, Report};
 pub use validate::validate;
 
 /// What the build knows about itself.
@@ -55,6 +55,12 @@ enum Command {
         #[arg(long, env = "SKALI_ADDR", default_value = "127.0.0.1:8080")]
         addr: SocketAddr,
     },
+    /// Apply the pending migrations of the platform and of every tile
+    Migrate {
+        /// The Postgres to migrate
+        #[arg(long, env = "SKALI_DATABASE_URL")]
+        database_url: Option<String>,
+    },
     /// Print what this build contains: variant, tiles, permissions
     Describe {
         /// Machine-readable output
@@ -70,7 +76,10 @@ enum Command {
 pub fn run(build: Build, modules: Vec<Module>) -> ExitCode {
     let cli = Cli::parse();
     logging::init();
+    execute(cli, build, modules)
+}
 
+fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
     let problems = validate(&modules);
     if !problems.is_empty() {
         for problem in &problems {
@@ -92,6 +101,15 @@ pub fn run(build: Build, modules: Vec<Module>) -> ExitCode {
             }
             ExitCode::SUCCESS
         }
+        Command::Migrate { database_url } => {
+            match block_on(database::migrate_command(database_url.as_deref(), &modules)) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    tracing::error!(%error, "could not migrate");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         Command::Serve { addr } => match serve(addr, modules) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
@@ -100,6 +118,14 @@ pub fn run(build: Build, modules: Vec<Module>) -> ExitCode {
             }
         },
     }
+}
+
+fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a tokio runtime")
+        .block_on(future)
 }
 
 fn serve(addr: SocketAddr, modules: Vec<Module>) -> std::io::Result<()> {
@@ -115,4 +141,24 @@ fn serve(addr: SocketAddr, modules: Vec<Module>) -> std::io::Result<()> {
             })
             .await
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn exit_of(args: &[&str]) -> String {
+        let cli = Cli::try_parse_from(args).expect("arguments parse");
+        format!("{:?}", execute(cli, Build { variant: "test" }, Vec::new()))
+    }
+
+    #[test]
+    fn migrate_exits_non_zero_when_the_migrator_cannot_run() {
+        let failure = format!("{:?}", ExitCode::FAILURE);
+        let url = "postgres://nobody@127.0.0.1:1/none";
+        assert_eq!(
+            exit_of(&["skali", "migrate", "--database-url", url]),
+            failure
+        );
+    }
 }
