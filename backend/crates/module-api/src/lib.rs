@@ -70,6 +70,11 @@ impl Rule {
 pub struct Permission {
     pub action: String,
     pub rule: Rule,
+    /// The tile the action belongs to: that tile has to be granted to
+    /// the caller. A module with one tile need not name it. Not
+    /// serialized yet; `describe` does not list it.
+    #[serde(skip)]
+    pub tile: Option<String>,
 }
 
 impl Permission {
@@ -77,7 +82,15 @@ impl Permission {
         Permission {
             action: action.into(),
             rule,
+            tile: None,
         }
+    }
+
+    /// Names the tile this action belongs to. Needed when the module has
+    /// several tiles.
+    pub fn tile(mut self, tile: impl Into<String>) -> Self {
+        self.tile = Some(tile.into());
+        self
     }
 }
 
@@ -407,6 +420,20 @@ impl Module {
         format!("{}.{}", self.id, action)
     }
 
+    /// The tile an action belongs to: the one its permission names, or
+    /// the module's only tile when it names none. `None` when the
+    /// permission is not declared, names a tile the module does not
+    /// have, or names none while the module has no or several tiles.
+    pub fn tile_of(&self, full_name: &str) -> Option<&Tile> {
+        let action = full_name.strip_prefix(&self.id)?.strip_prefix('.')?;
+        let permission = self.permissions.iter().find(|p| p.action == action)?;
+        match (&permission.tile, self.tiles.as_slice()) {
+            (Some(id), tiles) => tiles.iter().find(|tile| tile.id == *id),
+            (None, [only]) => Some(only),
+            (None, _) => None,
+        }
+    }
+
     /// The rule for a permission given by its full name, if this module
     /// declares it.
     pub fn rule_for(&self, full_name: &str) -> Option<&Rule> {
@@ -436,6 +463,39 @@ mod tests {
                 Permission::new("match.read", Rule::Public),
                 Permission::new("reschedule.suggest", Rule::scoped("coach", "team")),
             ])
+    }
+
+    #[test]
+    fn an_action_belongs_to_the_tile_it_names_or_to_the_only_tile() {
+        let one = calendar();
+        let two = Module::new("games")
+            .tile(Tile::new("games"))
+            .tile(Tile::new("games-admin"))
+            .permissions([
+                Permission::new("read", Rule::LoggedIn).tile("games"),
+                Permission::new("configure", Rule::LoggedIn).tile("games-admin"),
+                Permission::new("loose", Rule::LoggedIn),
+                Permission::new("lost", Rule::LoggedIn).tile("other"),
+            ]);
+        let id = |tile: Option<&Tile>| tile.map(|tile| tile.id.clone());
+        assert_eq!(
+            (
+                id(one.tile_of("matchcalendar.match.read")),
+                id(two.tile_of("games.read")),
+                id(two.tile_of("games.configure")),
+                id(two.tile_of("games.loose")),
+                id(two.tile_of("games.lost")),
+                id(two.tile_of("games.unknown")),
+            ),
+            (
+                Some("matchcalendar".to_string()),
+                Some("games".to_string()),
+                Some("games-admin".to_string()),
+                None,
+                None,
+                None
+            )
+        );
     }
 
     #[test]

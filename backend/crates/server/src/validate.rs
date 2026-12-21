@@ -98,6 +98,19 @@ pub fn validate(modules: &[Module]) -> Vec<String> {
                     ));
                 }
             }
+            match &permission.tile {
+                Some(tile) if !module.tiles.iter().any(|candidate| candidate.id == *tile) => {
+                    problems.push(format!(
+                        "{}: action '{}' belongs to tile '{}', which {} does not have",
+                        module.id, permission.action, tile, module.id
+                    ));
+                }
+                None if module.tiles.len() > 1 => problems.push(format!(
+                    "{}: action '{}' must name the tile it belongs to, because {} has several tiles",
+                    module.id, permission.action, module.id
+                )),
+                _ => {}
+            }
             if !actions.insert(permission.action.as_str()) {
                 problems.push(format!(
                     "{}: action '{}' is declared twice",
@@ -147,7 +160,14 @@ pub fn validate(modules: &[Module]) -> Vec<String> {
                     "{}: tile '{}' is available with '{}', which {} does not declare",
                     module.id, tile.id, name, module.id
                 )),
-                Some(_) => {}
+                Some(name) => {
+                    if let Some(owner) = module.tile_of(name).filter(|owner| owner.id != tile.id) {
+                        problems.push(format!(
+                            "{}: tile '{}' is available with '{}', which belongs to tile '{}'",
+                            module.id, tile.id, name, owner.id
+                        ));
+                    }
+                }
             }
         }
     }
@@ -476,6 +496,64 @@ mod tests {
         let problems = problems_of(&[module]);
         assert!(
             problems.contains("hello: route GET greeting must have a path starting with '/'"),
+            "{problems}"
+        );
+    }
+
+    fn two_tiles(read: Permission, configure: Permission) -> Module {
+        Module::new("games")
+            .tile(Tile::new("games").available_with("games.read"))
+            .tile(Tile::new("games-admin").available_with("games.configure"))
+            .permissions([read, configure])
+    }
+
+    #[test]
+    fn a_module_with_two_tiles_whose_permissions_each_name_one_is_valid() {
+        let module = two_tiles(
+            Permission::new("read", Rule::LoggedIn).tile("games"),
+            Permission::new("configure", Rule::LoggedIn).tile("games-admin"),
+        );
+        assert_eq!(validate(&[module]), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_permission_naming_a_tile_the_module_does_not_have_is_refused() {
+        let module = hello().permissions([Permission::new("edit", Rule::LoggedIn).tile("other")]);
+        let problems = problems_of(&[module]);
+        assert!(
+            problems.contains(
+                "hello: action 'edit' belongs to tile 'other', which hello does not have"
+            ),
+            "{problems}"
+        );
+    }
+
+    #[test]
+    fn a_permission_naming_no_tile_in_a_module_with_several_tiles_is_refused() {
+        let module = two_tiles(
+            Permission::new("read", Rule::LoggedIn).tile("games"),
+            Permission::new("configure", Rule::LoggedIn),
+        );
+        let problems = problems_of(&[module]);
+        assert!(
+            problems.contains(
+                "games: action 'configure' must name the tile it belongs to, because games has several tiles"
+            ),
+            "{problems}"
+        );
+    }
+
+    #[test]
+    fn a_tile_available_with_a_permission_of_another_tile_is_refused() {
+        let module = two_tiles(
+            Permission::new("read", Rule::LoggedIn).tile("games"),
+            Permission::new("configure", Rule::LoggedIn).tile("games"),
+        );
+        let problems = problems_of(&[module]);
+        assert!(
+            problems.contains(
+                "games: tile 'games-admin' is available with 'games.configure', which belongs to tile 'games'"
+            ),
             "{problems}"
         );
     }
