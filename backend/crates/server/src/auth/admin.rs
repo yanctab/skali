@@ -1,0 +1,64 @@
+//! `skali admin create`: the way the first admin comes to exist.
+
+use chrono::{DateTime, Utc};
+use sqlx::PgPool;
+
+use super::links::{self, Purpose};
+use super::store;
+
+/// Creates (or reuses) the admin account for `email` and returns its
+/// one-time setup link. No password exists until the link is redeemed.
+pub async fn create(
+    pool: &PgPool,
+    email: &str,
+    name: Option<&str>,
+    public_url: &str,
+    now: DateTime<Utc>,
+) -> Result<String, sqlx::Error> {
+    let user = store::create_or_get_user(pool, email, name).await?;
+    store::set_admin(pool, user).await?;
+    let secret = links::issue(pool, Purpose::Setup, user, None, now).await?;
+    Ok(format!(
+        "{}/setup#{secret}",
+        public_url.trim_end_matches('/')
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testdb::TestDb;
+    use chrono::Utc;
+    use sqlx::Row;
+
+    async fn migrated() -> (TestDb, sqlx::PgPool) {
+        let db = TestDb::new().await;
+        crate::database::migrate_command(Some(&db.url()), &[])
+            .await
+            .unwrap();
+        let pool = crate::database::pool(Some(&db.url())).await.unwrap();
+        (db, pool)
+    }
+
+    #[tokio::test]
+    async fn creating_an_admin_prints_a_setup_link_and_sets_the_admin_flag() {
+        let (_db, pool) = migrated().await;
+        let link = create(
+            &pool,
+            "Ann@Club.example",
+            None,
+            "https://club.example",
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+        assert!(link.starts_with("https://club.example/setup#"), "{link}");
+        let row = sqlx::query("SELECT is_admin, email, display_name FROM skali.users")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert!(row.get::<bool, _>("is_admin"));
+        assert_eq!(row.get::<String, _>("email"), "ann@club.example");
+        assert_eq!(row.get::<String, _>("display_name"), "Ann");
+    }
+}

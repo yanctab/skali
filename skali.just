@@ -17,6 +17,10 @@ setup:
 dev variant="":
     @"{{ skali_dir }}/scripts/dev.sh" {{ variant }}
 
+# create an admin on the local database and print the one-time setup link
+admin-create variant email *flags:
+    @"{{ skali_dir }}/scripts/admin.sh" create {{ variant }} {{ email }} {{ flags }}
+
 # build the skali program for a variant (add --release for an optimized build)
 build variant *flags:
     @"{{ skali_dir }}/scripts/build.sh" {{ variant }} {{ flags }}

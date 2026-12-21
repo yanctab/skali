@@ -9,6 +9,8 @@
 //! }
 //! ```
 
+mod auth;
+mod config;
 mod database;
 mod describe;
 mod http;
@@ -25,7 +27,6 @@ use clap::{Parser, Subcommand};
 use skali_module_api::Module;
 
 pub use describe::describe;
-pub use http::router;
 pub use migrate::{migrate, pending, MigrateError, Report};
 pub use validate::validate;
 
@@ -57,6 +58,17 @@ enum Command {
         /// The Postgres to use; it must be migrated already
         #[arg(long, env = "SKALI_DATABASE_URL")]
         database_url: Option<String>,
+        /// The deployment's address, used to build links
+        #[arg(long, env = "SKALI_PUBLIC_URL")]
+        public_url: Option<String>,
+        /// development or production
+        #[arg(
+            long,
+            env = "SKALI_ENVIRONMENT",
+            value_enum,
+            default_value = "production"
+        )]
+        environment: config::Environment,
     },
     /// Apply the pending migrations of the platform and of every tile
     Migrate {
@@ -64,11 +76,35 @@ enum Command {
         #[arg(long, env = "SKALI_DATABASE_URL")]
         database_url: Option<String>,
     },
+    /// Manage the admins
+    Admin {
+        #[command(subcommand)]
+        command: AdminCommand,
+    },
     /// Print what this build contains: variant, tiles, permissions
     Describe {
         /// Machine-readable output
         #[arg(long)]
         json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum AdminCommand {
+    /// Create an admin (or reuse the account) and print its one-time setup link
+    Create {
+        /// The admin's email
+        #[arg(long)]
+        email: String,
+        /// The admin's display name (default: the part of the email before @)
+        #[arg(long)]
+        name: Option<String>,
+        /// The Postgres to use; it must be migrated already
+        #[arg(long, env = "SKALI_DATABASE_URL")]
+        database_url: Option<String>,
+        /// The deployment's address, used to build the link
+        #[arg(long, env = "SKALI_PUBLIC_URL")]
+        public_url: Option<String>,
     },
 }
 
@@ -104,6 +140,30 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
             }
             ExitCode::SUCCESS
         }
+        Command::Admin {
+            command:
+                AdminCommand::Create {
+                    email,
+                    name,
+                    database_url,
+                    public_url,
+                },
+        } => match block_on(admin_create(
+            database_url.as_deref(),
+            public_url.as_deref(),
+            &email,
+            name.as_deref(),
+            &modules,
+        )) {
+            Ok(link) => {
+                println!("{link}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                tracing::error!(%error, "could not create the admin");
+                ExitCode::FAILURE
+            }
+        },
         Command::Migrate { database_url } => {
             match block_on(database::migrate_command(database_url.as_deref(), &modules)) {
                 Ok(()) => ExitCode::SUCCESS,
@@ -113,7 +173,12 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
                 }
             }
         }
-        Command::Serve { addr, database_url } => match serve(addr, database_url, modules) {
+        Command::Serve {
+            addr,
+            database_url,
+            public_url,
+            environment,
+        } => match serve(addr, database_url, public_url, environment, modules) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 tracing::error!(%error, %addr, "could not serve");
@@ -121,6 +186,22 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
             }
         },
     }
+}
+
+async fn admin_create(
+    database_url: Option<&str>,
+    public_url: Option<&str>,
+    email: &str,
+    name: Option<&str>,
+    modules: &[Module],
+) -> Result<String, String> {
+    let public_url = public_url
+        .ok_or("SKALI_PUBLIC_URL is not set; it must be the address of the deployment")?;
+    database::ensure_migrated(database_url, modules).await?;
+    let pool = database::pool(database_url).await?;
+    auth::admin::create(&pool, email, name, public_url, chrono::Utc::now())
+        .await
+        .map_err(|error| error.to_string())
 }
 
 fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
@@ -134,16 +215,30 @@ fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
 fn serve(
     addr: SocketAddr,
     database_url: Option<String>,
+    public_url: Option<String>,
+    environment: config::Environment,
     modules: Vec<Module>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let public_url = public_url
+        .ok_or("SKALI_PUBLIC_URL is not set; it must be the address of the deployment")?;
+    let config = config::Config {
+        public_url,
+        environment,
+    };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
     runtime.block_on(async move {
         database::ensure_migrated(database_url.as_deref(), &modules).await?;
+        let pool = database::pool(database_url.as_deref()).await?;
         let listener = tokio::net::TcpListener::bind(addr).await?;
-        tracing::info!(%addr, tiles = modules.iter().map(|m| m.tiles.len()).sum::<usize>(), "serving");
-        axum::serve(listener, router(modules))
+        tracing::info!(%addr, environment = ?config.environment, tiles = modules.iter().map(|m| m.tiles.len()).sum::<usize>(), "serving");
+        let state = http::AppState {
+            modules: std::sync::Arc::new(modules),
+            pool,
+            config,
+        };
+        axum::serve(listener, http::router(state))
             .with_graceful_shutdown(async {
                 let _ = tokio::signal::ctrl_c().await;
             })
@@ -166,6 +261,39 @@ mod tests {
         // describe takes no database URL and never connects
         let success = format!("{:?}", ExitCode::SUCCESS);
         assert_eq!(exit_of(&["skali", "describe"]), success);
+    }
+
+    #[test]
+    fn admin_create_succeeds_on_a_migrated_database() {
+        let db = block_on(crate::testdb::TestDb::new());
+        block_on(database::migrate_command(Some(&db.url()), &[])).unwrap();
+        let args = [
+            "skali",
+            "admin",
+            "create",
+            "--email",
+            "ann@club.example",
+            "--database-url",
+            &db.url(),
+            "--public-url",
+            "https://club.example",
+        ];
+        assert_eq!(exit_of(&args), format!("{:?}", ExitCode::SUCCESS));
+    }
+
+    #[test]
+    fn admin_create_without_a_public_url_fails() {
+        let args = [
+            "skali",
+            "admin",
+            "create",
+            "--email",
+            "ann@club.example",
+            "--database-url",
+            "postgres://nobody@127.0.0.1:1/none",
+        ];
+        std::env::remove_var("SKALI_PUBLIC_URL");
+        assert_eq!(exit_of(&args), format!("{:?}", ExitCode::FAILURE));
     }
 
     #[test]

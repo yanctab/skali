@@ -8,7 +8,8 @@ also the smallest example of what a tile is.
 - Id: `hello`
 - Title: Hello
 - Icon: `hand`
-- Who gets it by default: public
+- Who gets it by default: admins only; it becomes public when an admin grants it to the public
+  (its rule is public, so that grant is allowed, ADR 0011)
 
 ## Actions and permissions
 

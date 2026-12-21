@@ -4,6 +4,8 @@
 - Date: 2026-12-20
 - Changes: ADR 0001 (frontends), ADR 0002 (who decides tile access), ADR 0003 (project layout),
   ADR 0005 (tile layout, tile UI, settings, what is in skali). See "Edits this implies" at the end.
+- Revised by: ADR 0011 (grants are the gate for tile access; the demo tile is admin-only until
+  granted)
 
 ## Context
 

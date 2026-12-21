@@ -53,7 +53,7 @@ unset SKALI_DIR REPO_DIR
 recipes="$(just --summary)"
 has_fixed_recipes() {
     local r
-    for r in setup dev build lint test package docs release new-tile db-up db-down fmt; do
+    for r in setup dev build lint test package docs release new-tile db-up db-down fmt admin-create; do
         tr ' ' '\n' <<< "$recipes" | grep -qx "$r" || { echo "missing recipe: $r"; return 1; }
     done
 }

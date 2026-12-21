@@ -1,0 +1,108 @@
+//! The panel as one visitor sees it.
+
+use serde::Serialize;
+use skali_module_api::{Module, Visibility};
+
+use super::access::{decide, Decision};
+use super::Principal;
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TileState {
+    Available,
+    LoginRequired,
+    NotPermitted,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PanelTile {
+    pub id: String,
+    pub module: String,
+    pub title: String,
+    pub description: String,
+    pub icon: String,
+    pub route: Option<String>,
+    pub state: TileState,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Panel {
+    pub tiles: Vec<PanelTile>,
+}
+
+/// Every tile with its state for `principal`. Hidden tiles are left out
+/// for whoever may not use them.
+pub fn panel_for(principal: &Principal, modules: &[Module]) -> Panel {
+    let decision = decide(principal);
+    let mut tiles = Vec::new();
+    for module in modules {
+        for tile in &module.tiles {
+            let state = match decision {
+                Decision::Allow => TileState::Available,
+                Decision::LoginRequired => TileState::LoginRequired,
+                Decision::Forbidden => TileState::NotPermitted,
+            };
+            if state != TileState::Available && tile.visibility == Visibility::Hidden {
+                continue;
+            }
+            tiles.push(PanelTile {
+                id: tile.id.clone(),
+                module: module.id.clone(),
+                title: tile.title.clone(),
+                description: tile.description.clone(),
+                icon: tile.icon.clone(),
+                route: tile.route.clone(),
+                state,
+            });
+        }
+    }
+    Panel { tiles }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::auth::UserPrincipal;
+    use skali_module_api::Tile;
+
+    fn modules() -> Vec<Module> {
+        vec![Module::new("board")
+            .tile(Tile::new("board"))
+            .tile(Tile::new("secret").visibility(Visibility::Hidden))]
+    }
+
+    fn user(is_admin: bool) -> Principal {
+        Principal::User(UserPrincipal {
+            id: 1,
+            email: "bob@club.example".to_string(),
+            display_name: "bob".to_string(),
+            is_admin,
+        })
+    }
+
+    fn states(panel: &Panel) -> Vec<(&str, &TileState)> {
+        panel
+            .tiles
+            .iter()
+            .map(|tile| (tile.id.as_str(), &tile.state))
+            .collect()
+    }
+
+    #[test]
+    fn a_logged_in_non_admin_sees_tiles_as_not_permitted_and_hidden_ones_left_out() {
+        let panel = panel_for(&user(false), &modules());
+        assert_eq!(states(&panel), [("board", &TileState::NotPermitted)]);
+    }
+
+    #[test]
+    fn an_admin_sees_hidden_tiles_too() {
+        let panel = panel_for(&user(true), &modules());
+        assert_eq!(
+            states(&panel),
+            [
+                ("board", &TileState::Available),
+                ("secret", &TileState::Available)
+            ]
+        );
+    }
+}

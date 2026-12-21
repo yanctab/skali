@@ -17,6 +17,8 @@ fi
 "$SKALI_DIR/scripts/build.sh" "$variant"
 "$SKALI_DIR/scripts/db.sh" up
 export SKALI_DATABASE_URL="${SKALI_DATABASE_URL:-$SKALI_DB_LOCAL_URL}"
+export SKALI_PUBLIC_URL="${SKALI_PUBLIC_URL:-http://localhost:8080}"
+export SKALI_ENVIRONMENT="${SKALI_ENVIRONMENT:-development}"
 skali="$REPO_DIR/target/variant/$variant/debug/skali"
 "$skali" migrate
 exec "$skali" serve
