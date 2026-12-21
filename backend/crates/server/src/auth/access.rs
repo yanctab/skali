@@ -53,3 +53,126 @@ pub fn decide_tile(principal: &Principal, rule: Option<&Rule>, grants: &[Grant])
         Principal::Anonymous => Decision::LoginRequired,
     }
 }
+
+/// One thing an action is done on, such as the team `u12-white`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScopeRef {
+    pub scope_type: String,
+    pub scope_id: String,
+}
+
+/// Whether `principal` may do an action declared with `rule` in a tile
+/// whose availability rule is `tile_rule` and which carries `grants`.
+/// The tile has to be granted first; then the action's own rule must hold.
+/// Admins may do everything.
+pub fn decide_action(
+    principal: &Principal,
+    rule: &Rule,
+    tile_rule: Option<&Rule>,
+    grants: &[Grant],
+    scope: Option<&ScopeRef>,
+) -> Decision {
+    match decide_tile(principal, tile_rule, grants) {
+        Decision::Allow => {}
+        refused => return refused,
+    }
+    let user = match principal {
+        Principal::User(user) if user.is_admin => return Decision::Allow,
+        Principal::User(user) => Some(user),
+        Principal::Anonymous => None,
+    };
+    let holds = |check: &dyn Fn(&super::UserPrincipal) -> bool| match user {
+        None => Decision::LoginRequired,
+        Some(user) if check(user) => Decision::Allow,
+        Some(_) => Decision::Forbidden,
+    };
+    match rule {
+        Rule::Public => Decision::Allow,
+        Rule::LoggedIn => holds(&|_| true),
+        Rule::Role { role } => holds(&|user| user.groups.contains(role)),
+        Rule::Scoped { role, scope_type } => holds(&|user| {
+            scope.is_some_and(|scope| {
+                scope.scope_type == *scope_type
+                    && user.scoped_roles.iter().any(|held| {
+                        held.role == *role
+                            && held.scope_type == scope.scope_type
+                            && held.scope_id == scope.scope_id
+                    })
+            })
+        }),
+    }
+}
+
+#[cfg(test)]
+mod action_tests {
+    use super::*;
+    use crate::auth::{ScopedRole, UserPrincipal};
+
+    fn user(is_admin: bool, groups: &[&str], coach_of: Option<&str>) -> Principal {
+        Principal::User(UserPrincipal {
+            id: 1,
+            email: "bob@club.example".to_string(),
+            display_name: "bob".to_string(),
+            is_admin,
+            groups: groups.iter().map(|g| g.to_string()).collect(),
+            scoped_roles: coach_of
+                .map(|team| ScopedRole {
+                    role: "coach".to_string(),
+                    scope_type: "team".to_string(),
+                    scope_id: team.to_string(),
+                })
+                .into_iter()
+                .collect(),
+        })
+    }
+
+    fn team(id: &str) -> ScopeRef {
+        ScopeRef {
+            scope_type: "team".to_string(),
+            scope_id: id.to_string(),
+        }
+    }
+
+    #[test]
+    fn every_rule_against_every_kind_of_visitor_with_and_without_a_grant() {
+        use Decision::{Allow as A, Forbidden as F, LoginRequired as L};
+        let public = Rule::Public;
+        let logged_in = Rule::LoggedIn;
+        let office = Rule::role("office");
+        let coach = Rule::scoped("coach", "team");
+        let on_u12 = team("u12-white");
+        let on_u14 = team("u14-red");
+
+        let visitors: Vec<(&str, Principal)> = vec![
+            ("anonymous", Principal::Anonymous),
+            ("no groups", user(false, &[], None)),
+            ("office member", user(false, &["office"], None)),
+            ("coach of u12-white", user(false, &[], Some("u12-white"))),
+            ("admin", user(true, &[], None)),
+        ];
+        // For each rule (and scope): the decision per visitor, with the
+        // tile granted to the public and to everyone logged in, and with no grant.
+        let granted = [Grant::Public, Grant::LoggedIn];
+        let cases: Vec<(&str, &Rule, Option<&ScopeRef>, [Decision; 5], [Decision; 5])> = vec![
+            ("public", &public, None, [A, A, A, A, A], [L, F, F, F, A]),
+            ("logged_in", &logged_in, None, [L, A, A, A, A], [L, F, F, F, A]),
+            ("role office", &office, None, [L, F, A, F, A], [L, F, F, F, A]),
+            ("coach on u12", &coach, Some(&on_u12), [L, F, F, A, A], [L, F, F, F, A]),
+            ("coach on u14", &coach, Some(&on_u14), [L, F, F, F, A], [L, F, F, F, A]),
+        ];
+        for (name, rule, scope, with_grant, without_grant) in cases {
+            for (i, (who, principal)) in visitors.iter().enumerate() {
+                assert_eq!(
+                    decide_action(principal, rule, Some(&Rule::Public), &granted, scope),
+                    with_grant[i],
+                    "{name} / {who} / granted"
+                );
+                assert_eq!(
+                    decide_action(principal, rule, Some(&Rule::Public), &[], scope),
+                    without_grant[i],
+                    "{name} / {who} / not granted"
+                );
+            }
+        }
+    }
+}
