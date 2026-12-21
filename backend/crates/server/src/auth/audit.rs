@@ -13,7 +13,6 @@ use super::store::UserId;
 #[derive(Debug, Clone, Copy)]
 pub enum Actor {
     User(UserId),
-    #[allow(dead_code)]
     System,
     Anonymous,
 }
