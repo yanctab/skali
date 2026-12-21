@@ -394,6 +394,47 @@ pub fn declared_roles(modules: &[skali_module_api::Module]) -> Vec<ModuleRoles> 
         .collect()
 }
 
+/// Why a scoped role could not be changed.
+#[derive(Debug)]
+pub enum ScopedRoleError {
+    /// There is no such user.
+    NotFound,
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for ScopedRoleError {
+    fn from(error: sqlx::Error) -> Self {
+        ScopedRoleError::Database(error)
+    }
+}
+
+/// An admin gives a user a scoped role. Audited.
+pub async fn assign_scoped_role(
+    pool: &PgPool,
+    actor: store::UserId,
+    user: store::UserId,
+    role: &super::ScopedRole,
+    ip: Option<IpAddr>,
+) -> Result<(), ScopedRoleError> {
+    if store::assign_scoped_role(pool, user, role).await? != store::Change::Done {
+        return Err(ScopedRoleError::NotFound);
+    }
+    audit::record(
+        pool,
+        Actor::User(actor),
+        "scoped_role.assigned",
+        Some(("user", &user.to_string())),
+        serde_json::json!({
+            "role": role.role,
+            "scope_type": role.scope_type,
+            "scope_id": role.scope_id,
+        }),
+        ip,
+    )
+    .await?;
+    Ok(())
+}
+
 /// Creates the admin for `email` when no admin exists yet, through the
 /// same path as `skali admin create`; returns its setup link, or `None`
 /// when an admin already exists.

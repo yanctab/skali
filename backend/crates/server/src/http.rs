@@ -22,6 +22,7 @@ use crate::auth::csrf;
 use crate::auth::extractor::session_cookie;
 use crate::auth::links::{self, Purpose};
 use crate::auth::panel::panel_for;
+use crate::auth::ScopedRole;
 use crate::auth::{hashing, password_rules, sessions, store, throttle, Principal};
 use crate::config::Config;
 use routes::Routes;
@@ -106,6 +107,11 @@ fn routes(state: AppState) -> Routes {
         .get("/api/admin/tiles", list_tiles, RouteRule::Admin)
         .patch("/api/admin/tiles/{id}", change_tile, RouteRule::Admin)
         .get("/api/admin/roles", list_roles, RouteRule::Admin)
+        .post(
+            "/api/admin/users/{id}/scoped-roles",
+            assign_scoped_role,
+            RouteRule::Admin,
+        )
         .get("/api/admin/groups", list_groups, RouteRule::Admin)
         .post("/api/admin/groups", create_group, RouteRule::Admin)
         .patch("/api/admin/groups/{name}", rename_group, RouteRule::Admin)
@@ -274,6 +280,34 @@ async fn list_tiles(State(state): State<AppState>) -> Response {
 
 async fn list_roles(State(state): State<AppState>) -> Response {
     Json(serde_json::json!({ "modules": admin::declared_roles(&state.modules) })).into_response()
+}
+
+fn scoped_role_response(result: Result<(), admin::ScopedRoleError>) -> Response {
+    match result {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(admin::ScopedRoleError::NotFound) => StatusCode::NOT_FOUND.into_response(),
+        Err(admin::ScopedRoleError::Database(error)) => {
+            tracing::error!(%error, "could not change the scoped role");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn assign_scoped_role(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Path(user): Path<store::UserId>,
+    Json(body): Json<ScopedRole>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    let result = admin::assign_scoped_role(&state.pool, admin.id, user, &body, Some(ip)).await;
+    scoped_role_response(result)
 }
 
 async fn list_groups(State(state): State<AppState>) -> Response {
@@ -1067,6 +1101,11 @@ mod tests {
                     RouteRule::Admin
                 ),
                 ("GET".to_string(), "/api/admin/roles", RouteRule::Admin),
+                (
+                    "POST".to_string(),
+                    "/api/admin/users/{id}/scoped-roles",
+                    RouteRule::Admin
+                ),
                 ("GET".to_string(), "/api/admin/groups", RouteRule::Admin),
                 ("POST".to_string(), "/api/admin/groups", RouteRule::Admin),
                 (
@@ -3290,6 +3329,50 @@ mod tests {
                 "scope_types": [{ "id": "team", "title": "Team" }],
                 "roles": ["board", "coach"]
             }] })
+        );
+    }
+
+    fn coach_of_u12_white() -> serde_json::Value {
+        serde_json::json!({ "role": "coach", "scope_type": "team", "scope_id": "u12-white" })
+    }
+
+    #[tokio::test]
+    async fn an_assigned_scoped_role_shows_in_me_and_in_the_admin_user_list() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (dee, dee_cookie) = dee_with_session(&state, &cookie).await;
+        let before = json_get(&state, "/api/me", &dee_cookie).await;
+        let assigned = send_json(
+            &state,
+            "POST",
+            &format!("/api/admin/users/{dee}/scoped-roles"),
+            &cookie,
+            coach_of_u12_white(),
+        )
+        .await;
+        let me = json_get(&state, "/api/me", &dee_cookie).await;
+        let users = json_get(&state, "/api/admin/users", &cookie).await;
+        let listed = users["users"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|u| u["id"] == dee)
+            .unwrap()["scoped_roles"]
+            .clone();
+        assert_eq!(
+            (
+                before["scoped_roles"].clone(),
+                assigned.0,
+                me["scoped_roles"].clone(),
+                listed
+            ),
+            (
+                serde_json::json!([]),
+                StatusCode::NO_CONTENT,
+                serde_json::json!([coach_of_u12_white()]),
+                serde_json::json!([coach_of_u12_white()])
+            )
         );
     }
 }

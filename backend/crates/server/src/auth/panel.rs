@@ -112,6 +112,7 @@ mod tests {
             display_name: "bob".to_string(),
             is_admin,
             groups: Vec::new(),
+            scoped_roles: Vec::new(),
         })
     }
 
