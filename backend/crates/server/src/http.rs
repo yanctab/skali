@@ -22,6 +22,7 @@ use crate::auth::csrf;
 use crate::auth::extractor::session_cookie;
 use crate::auth::links::{self, Purpose};
 use crate::auth::panel::panel_for;
+use crate::auth::ScopedRole;
 use crate::auth::{hashing, password_rules, sessions, store, throttle, Principal};
 use crate::config::Config;
 use routes::Routes;
@@ -105,6 +106,17 @@ fn routes(state: AppState) -> Routes {
         )
         .get("/api/admin/tiles", list_tiles, RouteRule::Admin)
         .patch("/api/admin/tiles/{id}", change_tile, RouteRule::Admin)
+        .get("/api/admin/roles", list_roles, RouteRule::Admin)
+        .post(
+            "/api/admin/users/{id}/scoped-roles",
+            assign_scoped_role,
+            RouteRule::Admin,
+        )
+        .delete(
+            "/api/admin/users/{id}/scoped-roles",
+            remove_scoped_role,
+            RouteRule::Admin,
+        )
         .get("/api/admin/groups", list_groups, RouteRule::Admin)
         .post("/api/admin/groups", create_group, RouteRule::Admin)
         .patch("/api/admin/groups/{name}", rename_group, RouteRule::Admin)
@@ -269,6 +281,61 @@ async fn list_tiles(State(state): State<AppState>) -> Response {
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
+}
+
+async fn list_roles(State(state): State<AppState>) -> Response {
+    Json(serde_json::json!({ "modules": admin::declared_roles(&state.modules) })).into_response()
+}
+
+fn scoped_role_response(result: Result<(), admin::ScopedRoleError>) -> Response {
+    match result {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(admin::ScopedRoleError::NotFound) => StatusCode::NOT_FOUND.into_response(),
+        Err(admin::ScopedRoleError::UnknownRole) => ApiError::unknown_role().into_response(),
+        Err(admin::ScopedRoleError::UnknownScopeType) => {
+            ApiError::unknown_scope_type().into_response()
+        }
+        Err(admin::ScopedRoleError::Database(error)) => {
+            tracing::error!(%error, "could not change the scoped role");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn assign_scoped_role(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Path(user): Path<store::UserId>,
+    Json(body): Json<ScopedRole>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    let result =
+        admin::assign_scoped_role(&state.pool, &state.modules, admin.id, user, &body, Some(ip))
+            .await;
+    scoped_role_response(result)
+}
+
+async fn remove_scoped_role(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Path(user): Path<store::UserId>,
+    Json(body): Json<ScopedRole>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    let result = admin::remove_scoped_role(&state.pool, admin.id, user, &body, Some(ip)).await;
+    scoped_role_response(result)
 }
 
 async fn list_groups(State(state): State<AppState>) -> Response {
@@ -885,7 +952,7 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
-    use skali_module_api::{Permission, Rule, Tile, Visibility};
+    use skali_module_api::{Permission, Rule, ScopeType, Tile, Visibility};
     use sqlx::Row;
     use tower::ServiceExt;
 
@@ -913,7 +980,9 @@ mod tests {
                 .permissions([
                     Permission::new("read", Rule::LoggedIn),
                     Permission::new("secret", Rule::role("board")),
-                ]),
+                    Permission::new("coach", Rule::scoped("coach", "team")),
+                ])
+                .scope_types([ScopeType::new("team", "Team")]),
         ]
     }
 
@@ -1057,6 +1126,17 @@ mod tests {
                 (
                     "PATCH".to_string(),
                     "/api/admin/tiles/{id}",
+                    RouteRule::Admin
+                ),
+                ("GET".to_string(), "/api/admin/roles", RouteRule::Admin),
+                (
+                    "POST".to_string(),
+                    "/api/admin/users/{id}/scoped-roles",
+                    RouteRule::Admin
+                ),
+                (
+                    "DELETE".to_string(),
+                    "/api/admin/users/{id}/scoped-roles",
                     RouteRule::Admin
                 ),
                 ("GET".to_string(), "/api/admin/groups", RouteRule::Admin),
@@ -3265,6 +3345,128 @@ mod tests {
                     "tile.visibility_set",
                     "tile.position_set"
                 ],
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn the_roles_route_lists_per_module_the_declared_scope_types_and_roles() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let listed = json_get(&state, "/api/admin/roles", &cookie).await;
+        assert_eq!(
+            listed,
+            serde_json::json!({ "modules": [{
+                "module": "board",
+                "scope_types": [{ "id": "team", "title": "Team" }],
+                "roles": ["board", "coach"]
+            }] })
+        );
+    }
+
+    fn coach_of_u12_white() -> serde_json::Value {
+        serde_json::json!({ "role": "coach", "scope_type": "team", "scope_id": "u12-white" })
+    }
+
+    #[tokio::test]
+    async fn an_assigned_scoped_role_shows_in_me_and_in_the_admin_user_list() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (dee, dee_cookie) = dee_with_session(&state, &cookie).await;
+        let before = json_get(&state, "/api/me", &dee_cookie).await;
+        let assigned = send_json(
+            &state,
+            "POST",
+            &format!("/api/admin/users/{dee}/scoped-roles"),
+            &cookie,
+            coach_of_u12_white(),
+        )
+        .await;
+        let me = json_get(&state, "/api/me", &dee_cookie).await;
+        let users = json_get(&state, "/api/admin/users", &cookie).await;
+        let listed = users["users"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|u| u["id"] == dee)
+            .unwrap()["scoped_roles"]
+            .clone();
+        assert_eq!(
+            (
+                before["scoped_roles"].clone(),
+                assigned.0,
+                me["scoped_roles"].clone(),
+                listed
+            ),
+            (
+                serde_json::json!([]),
+                StatusCode::NO_CONTENT,
+                serde_json::json!([coach_of_u12_white()]),
+                serde_json::json!([coach_of_u12_white()])
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn assigning_a_role_or_scope_type_no_module_declares_answers_422() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (dee, dee_cookie) = dee_with_session(&state, &cookie).await;
+        let path = format!("/api/admin/users/{dee}/scoped-roles");
+        let mut unknown_role = coach_of_u12_white();
+        unknown_role["role"] = "pilot".into();
+        let mut unknown_scope = coach_of_u12_white();
+        unknown_scope["scope_type"] = "league".into();
+        let role = send_json(&state, "POST", &path, &cookie, unknown_role).await;
+        let scope = send_json(&state, "POST", &path, &cookie, unknown_scope).await;
+        let me = json_get(&state, "/api/me", &dee_cookie).await;
+        assert_eq!(
+            (
+                role.0,
+                role.1["reason"].clone(),
+                scope.0,
+                scope.1["reason"].clone(),
+                me["scoped_roles"].clone()
+            ),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                serde_json::json!("unknown_role"),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                serde_json::json!("unknown_scope_type"),
+                serde_json::json!([])
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn the_same_assignment_twice_is_stored_once_and_removing_it_takes_it_away() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (dee, dee_cookie) = dee_with_session(&state, &cookie).await;
+        let path = format!("/api/admin/users/{dee}/scoped-roles");
+        for _ in 0..2 {
+            send_json(&state, "POST", &path, &cookie, coach_of_u12_white()).await;
+        }
+        let twice = json_get(&state, "/api/me", &dee_cookie).await;
+        let removed = send_json(&state, "DELETE", &path, &cookie, coach_of_u12_white()).await;
+        let after = json_get(&state, "/api/me", &dee_cookie).await;
+        let again = send_json(&state, "DELETE", &path, &cookie, coach_of_u12_white()).await;
+        assert_eq!(
+            (
+                twice["scoped_roles"].clone(),
+                removed.0,
+                after["scoped_roles"].clone(),
+                again.0
+            ),
+            (
+                serde_json::json!([coach_of_u12_white()]),
+                StatusCode::NO_CONTENT,
+                serde_json::json!([]),
+                StatusCode::NOT_FOUND
             )
         );
     }

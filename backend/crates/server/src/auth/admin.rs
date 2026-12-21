@@ -372,6 +372,113 @@ pub async fn remove_member(
     Ok(())
 }
 
+/// The scope types and role names one module of the build declares.
+#[derive(Debug, serde::Serialize)]
+pub struct ModuleRoles {
+    pub module: String,
+    pub scope_types: Vec<skali_module_api::ScopeType>,
+    pub roles: Vec<String>,
+}
+
+/// What the modules of the build declare that a scoped role can be
+/// given on; modules that declare neither are left out.
+pub fn declared_roles(modules: &[skali_module_api::Module]) -> Vec<ModuleRoles> {
+    modules
+        .iter()
+        .filter(|m| !m.scope_types.is_empty() || !m.roles().is_empty())
+        .map(|m| ModuleRoles {
+            module: m.id.clone(),
+            scope_types: m.scope_types.clone(),
+            roles: m.roles().into_iter().map(String::from).collect(),
+        })
+        .collect()
+}
+
+/// Why a scoped role could not be changed.
+#[derive(Debug)]
+pub enum ScopedRoleError {
+    /// There is no such user.
+    NotFound,
+    /// No module of the build declares the role.
+    UnknownRole,
+    /// No module of the build declares the scope type.
+    UnknownScopeType,
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for ScopedRoleError {
+    fn from(error: sqlx::Error) -> Self {
+        ScopedRoleError::Database(error)
+    }
+}
+
+/// An admin gives a user a scoped role. Audited.
+pub async fn assign_scoped_role(
+    pool: &PgPool,
+    modules: &[skali_module_api::Module],
+    actor: store::UserId,
+    user: store::UserId,
+    role: &super::ScopedRole,
+    ip: Option<IpAddr>,
+) -> Result<(), ScopedRoleError> {
+    if !modules
+        .iter()
+        .any(|m| m.roles().contains(&role.role.as_str()))
+    {
+        return Err(ScopedRoleError::UnknownRole);
+    }
+    if !modules
+        .iter()
+        .any(|m| m.scope_types.iter().any(|t| t.id == role.scope_type))
+    {
+        return Err(ScopedRoleError::UnknownScopeType);
+    }
+    if store::assign_scoped_role(pool, user, role).await? != store::Change::Done {
+        return Err(ScopedRoleError::NotFound);
+    }
+    audit::record(
+        pool,
+        Actor::User(actor),
+        "scoped_role.assigned",
+        Some(("user", &user.to_string())),
+        serde_json::json!({
+            "role": role.role,
+            "scope_type": role.scope_type,
+            "scope_id": role.scope_id,
+        }),
+        ip,
+    )
+    .await?;
+    Ok(())
+}
+
+/// An admin takes a scoped role from a user. Audited.
+pub async fn remove_scoped_role(
+    pool: &PgPool,
+    actor: store::UserId,
+    user: store::UserId,
+    role: &super::ScopedRole,
+    ip: Option<IpAddr>,
+) -> Result<(), ScopedRoleError> {
+    if store::remove_scoped_role(pool, user, role).await? != store::Change::Done {
+        return Err(ScopedRoleError::NotFound);
+    }
+    audit::record(
+        pool,
+        Actor::User(actor),
+        "scoped_role.removed",
+        Some(("user", &user.to_string())),
+        serde_json::json!({
+            "role": role.role,
+            "scope_type": role.scope_type,
+            "scope_id": role.scope_id,
+        }),
+        ip,
+    )
+    .await?;
+    Ok(())
+}
+
 /// Creates the admin for `email` when no admin exists yet, through the
 /// same path as `skali admin create`; returns its setup link, or `None`
 /// when an admin already exists.

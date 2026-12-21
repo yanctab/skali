@@ -152,6 +152,14 @@ enum AdminCommand {
         #[command(subcommand)]
         command: GroupsCommand,
     },
+    /// List the scope types and roles of the build, and give users scoped roles (needs --as)
+    Roles {
+        /// The Postgres to use; it must be migrated already
+        #[arg(long, env = "SKALI_DATABASE_URL", global = true)]
+        database_url: Option<String>,
+        #[command(subcommand)]
+        command: RolesCommand,
+    },
     /// List the tiles and grant them to logged-in users or the public (needs --as)
     Tiles {
         /// The Postgres to use; it must be migrated already
@@ -210,6 +218,36 @@ enum TilesCommand {
         /// Take the tile away from this group
         #[arg(long)]
         group: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum RolesCommand {
+    /// Print the scope types and role names each module declares
+    List,
+    /// Give a user a role on one thing, e.g. coach of team u12-white
+    Assign {
+        /// The user's email
+        #[arg(long)]
+        email: String,
+        #[arg(long)]
+        role: String,
+        #[arg(long)]
+        scope_type: String,
+        #[arg(long)]
+        scope_id: String,
+    },
+    /// Take a scoped role from a user
+    Remove {
+        /// The user's email
+        #[arg(long)]
+        email: String,
+        #[arg(long)]
+        role: String,
+        #[arg(long)]
+        scope_type: String,
+        #[arg(long)]
+        scope_id: String,
     },
 }
 
@@ -484,6 +522,34 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
                 }
                 Err(error) => {
                     tracing::error!(%error, "the groups command failed");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Command::Admin {
+            command:
+                AdminCommand::Roles {
+                    database_url,
+                    command,
+                },
+            acting,
+        } => {
+            let Some(acting) = acting else {
+                tracing::error!("this command needs --as <admin email>");
+                return ExitCode::FAILURE;
+            };
+            match block_on(admin_roles(
+                database_url.as_deref(),
+                &acting,
+                command,
+                &modules,
+            )) {
+                Ok(json) => {
+                    println!("{json}");
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    tracing::error!(%error, "the roles command failed");
                     ExitCode::FAILURE
                 }
             }
@@ -823,6 +889,74 @@ async fn admin_groups(
         }
     }
     .map_err(group_error)?;
+    Ok(serde_json::json!({ "ok": true }).to_string())
+}
+
+/// `skali admin roles ... --as <email>`: the same actions as the roles
+/// routes, audited the same way; the result as JSON.
+async fn admin_roles(
+    database_url: Option<&str>,
+    acting: &str,
+    command: RolesCommand,
+    modules: &[Module],
+) -> Result<String, String> {
+    use auth::admin::ScopedRoleError;
+    database::ensure_migrated(database_url, modules).await?;
+    let pool = database::pool(database_url).await?;
+    let admin = require_admin(&pool, acting).await?;
+    let (email, role, assign) = match command {
+        RolesCommand::List => {
+            return serde_json::to_string_pretty(
+                &serde_json::json!({ "modules": auth::admin::declared_roles(modules) }),
+            )
+            .map_err(|error| error.to_string());
+        }
+        RolesCommand::Assign {
+            email,
+            role,
+            scope_type,
+            scope_id,
+        } => (
+            email,
+            auth::ScopedRole {
+                role,
+                scope_type,
+                scope_id,
+            },
+            true,
+        ),
+        RolesCommand::Remove {
+            email,
+            role,
+            scope_type,
+            scope_id,
+        } => (
+            email,
+            auth::ScopedRole {
+                role,
+                scope_type,
+                scope_id,
+            },
+            false,
+        ),
+    };
+    let user = auth::store::find_user_id(&pool, &email)
+        .await
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| format!("{email} is not an account"))?;
+    if assign {
+        auth::admin::assign_scoped_role(&pool, modules, admin.id, user, &role, None).await
+    } else {
+        auth::admin::remove_scoped_role(&pool, admin.id, user, &role, None).await
+    }
+    .map_err(|error| match error {
+        ScopedRoleError::NotFound => "there is no such user or role".to_string(),
+        ScopedRoleError::UnknownRole => "no module of the build declares that role".to_string(),
+        ScopedRoleError::UnknownScopeType => {
+            "no module of the build declares that scope type".to_string()
+        }
+        ScopedRoleError::Database(error) => error.to_string(),
+    })?;
     Ok(serde_json::json!({ "ok": true }).to_string())
 }
 
@@ -1712,6 +1846,90 @@ mod tests {
                 ]
                 .map(String::from)
                 .to_vec()
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn admin_roles_commands_act_like_the_routes_and_are_audited_and_admin_only() {
+        use skali_module_api::{Permission, Rule, ScopeType};
+        let (db, pool) = db_with_admin().await;
+        auth::store::create_or_get_user(&pool, "cy@club.example", None)
+            .await
+            .unwrap();
+        let modules = [Module::new("board")
+            .permissions([Permission::new("coach", Rule::scoped("coach", "team"))])
+            .scope_types([ScopeType::new("team", "Team")])];
+        let run = |acting: &'static str, command: RolesCommand| {
+            let url = db.url();
+            let modules = modules.clone();
+            async move { admin_roles(Some(&url), acting, command, &modules).await }
+        };
+        let coach = |role: &str| RolesCommand::Assign {
+            email: "Cy@club.example".to_string(),
+            role: role.to_string(),
+            scope_type: "team".to_string(),
+            scope_id: "u12-white".to_string(),
+        };
+        let assigned = run("ann@club.example", coach("coach")).await;
+        let unknown = run("ann@club.example", coach("pilot")).await;
+        let refused = run("cy@club.example", RolesCommand::List).await;
+        let listed = run("ann@club.example", RolesCommand::List).await.unwrap();
+        let cy = auth::store::find_user_id(&pool, "cy@club.example")
+            .await
+            .unwrap()
+            .unwrap();
+        let held = auth::store::load_principal(&pool, cy)
+            .await
+            .unwrap()
+            .unwrap()
+            .scoped_roles
+            .len();
+        let removed = run(
+            "ann@club.example",
+            RolesCommand::Remove {
+                email: "cy@club.example".to_string(),
+                role: "coach".to_string(),
+                scope_type: "team".to_string(),
+                scope_id: "u12-white".to_string(),
+            },
+        )
+        .await;
+        let mut actions: Vec<String> = auth::audit::list(
+            &pool,
+            &auth::audit::Filter {
+                limit: 50,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| e.action)
+        .filter(|a| a.starts_with("scoped_role."))
+        .collect();
+        actions.reverse();
+        let json: serde_json::Value = serde_json::from_str(&listed).unwrap();
+        assert_eq!(
+            (
+                assigned.is_ok(),
+                unknown.is_err(),
+                refused.is_err(),
+                json["modules"][0]["roles"].clone(),
+                held,
+                removed.is_ok(),
+                actions,
+            ),
+            (
+                true,
+                true,
+                true,
+                serde_json::json!(["coach"]),
+                1,
+                true,
+                ["scoped_role.assigned", "scoped_role.removed"]
+                    .map(String::from)
+                    .to_vec()
             )
         );
     }

@@ -132,6 +132,17 @@ fn platform_migrations() -> Vec<Migration> {
             CREATE UNIQUE INDEX tile_grants_group_unique
                 ON skali.tile_grants (tile_id, group_id) WHERE group_id IS NOT NULL;",
         ),
+        Migration::new(
+            7,
+            "create scoped roles",
+            "CREATE TABLE skali.scoped_roles (
+                user_id bigint NOT NULL REFERENCES skali.users (id),
+                role text NOT NULL,
+                scope_type text NOT NULL,
+                scope_id text NOT NULL,
+                UNIQUE (user_id, role, scope_type, scope_id)
+            );",
+        ),
     ]
 }
 
@@ -502,8 +513,8 @@ mod tests {
             migrate(&mut second, &modules)
         );
         let applied = a.unwrap().applied.len() + b.unwrap().applied.len();
-        // the platform's migrations 1 to 6 and the club's migration 1
-        assert_eq!(applied, 7);
+        // the platform's migrations 1 to 7 and the club's migration 1
+        assert_eq!(applied, 8);
     }
 
     #[tokio::test]
@@ -527,6 +538,7 @@ mod tests {
             ("skali", 4, "create the audit log"),
             ("skali", 5, "create groups and their members"),
             ("skali", 6, "create tile settings and tile grants"),
+            ("skali", 7, "create scoped roles"),
             ("club", 1, "create teams"),
             ("shop", 1, "create items"),
         ]
@@ -559,7 +571,7 @@ mod tests {
                 true
             )
         );
-        assert_eq!(rows.len(), 7);
+        assert_eq!(rows.len(), 8);
     }
 
     fn club_with(sql: &str) -> Module {

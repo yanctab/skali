@@ -29,4 +29,13 @@ pub struct UserPrincipal {
     pub display_name: String,
     pub is_admin: bool,
     pub groups: Vec<String>,
+    pub scoped_roles: Vec<ScopedRole>,
+}
+
+/// A role held on one thing, such as coach of the team `u12-white`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct ScopedRole {
+    pub role: String,
+    pub scope_type: String,
+    pub scope_id: String,
 }

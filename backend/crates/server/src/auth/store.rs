@@ -217,13 +217,84 @@ pub async fn load_principal(
     .bind(user)
     .fetch_all(pool)
     .await?;
+    let scoped_roles = scoped_roles_of(pool, user).await?;
     Ok(Some(super::UserPrincipal {
         id: row.get("id"),
         email: row.get("email"),
         display_name: row.get("display_name"),
         is_admin: row.get("is_admin"),
         groups,
+        scoped_roles,
     }))
+}
+
+/// The scoped roles of a user, in a stable order.
+async fn scoped_roles_of(
+    pool: &PgPool,
+    user: UserId,
+) -> Result<Vec<super::ScopedRole>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT role, scope_type, scope_id FROM skali.scoped_roles
+         WHERE user_id = $1 ORDER BY role, scope_type, scope_id",
+    )
+    .bind(user)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|row| super::ScopedRole {
+            role: row.get("role"),
+            scope_type: row.get("scope_type"),
+            scope_id: row.get("scope_id"),
+        })
+        .collect())
+}
+
+/// Takes a scoped role from a user; NotFound when the user did not have it.
+pub async fn remove_scoped_role(
+    pool: &PgPool,
+    user: UserId,
+    role: &super::ScopedRole,
+) -> Result<Change, sqlx::Error> {
+    let removed = sqlx::query(
+        "DELETE FROM skali.scoped_roles
+         WHERE user_id = $1 AND role = $2 AND scope_type = $3 AND scope_id = $4",
+    )
+    .bind(user)
+    .bind(&role.role)
+    .bind(&role.scope_type)
+    .bind(&role.scope_id)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(if removed == 0 {
+        Change::NotFound
+    } else {
+        Change::Done
+    })
+}
+
+/// Gives a user a scoped role; giving it twice keeps one. NotFound when
+/// there is no such user.
+pub async fn assign_scoped_role(
+    pool: &PgPool,
+    user: UserId,
+    role: &super::ScopedRole,
+) -> Result<Change, sqlx::Error> {
+    if !user_exists(pool, user).await? {
+        return Ok(Change::NotFound);
+    }
+    sqlx::query(
+        "INSERT INTO skali.scoped_roles (user_id, role, scope_type, scope_id)
+         VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+    )
+    .bind(user)
+    .bind(&role.role)
+    .bind(&role.scope_type)
+    .bind(&role.scope_id)
+    .execute(pool)
+    .await?;
+    Ok(Change::Done)
 }
 
 /// An account as the admin sees it in the list of users.
@@ -235,7 +306,7 @@ pub struct UserSummary {
     pub is_admin: bool,
     pub status: String,
     pub groups: Vec<String>,
-    pub scoped_roles: Vec<String>,
+    pub scoped_roles: Vec<super::ScopedRole>,
     pub last_login_at: Option<DateTime<Utc>>,
 }
 
@@ -290,7 +361,11 @@ pub async fn list_users(pool: &PgPool) -> Result<Vec<UserSummary>, sqlx::Error> 
     )
     .fetch_all(pool)
     .await?;
-    Ok(rows.iter().map(summary_of).collect())
+    let mut users: Vec<UserSummary> = rows.iter().map(summary_of).collect();
+    for user in &mut users {
+        user.scoped_roles = scoped_roles_of(pool, user.id).await?;
+    }
+    Ok(users)
 }
 
 pub async fn record_login(
