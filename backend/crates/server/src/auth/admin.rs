@@ -481,7 +481,7 @@ pub async fn remove_scoped_role(
 
 /// Creates the admin for `email` when no admin exists yet, through the
 /// same path as `skali admin create`; returns its setup link, or `None`
-/// when an admin already exists.
+/// when an admin already exists. Audited as done by the system.
 pub async fn bootstrap(
     pool: &PgPool,
     email: &str,
@@ -491,7 +491,17 @@ pub async fn bootstrap(
     if store::any_admin(pool).await? {
         return Ok(None);
     }
-    create(pool, email, None, public_url, now).await.map(Some)
+    let link = create(pool, email, None, public_url, now).await?;
+    audit::record(
+        pool,
+        Actor::System,
+        "admin.bootstrapped",
+        Some(("user", &store::normalise_email(email))),
+        serde_json::json!({}),
+        None,
+    )
+    .await?;
+    Ok(Some(link))
 }
 
 /// Why a tile grant could not be changed.
@@ -711,6 +721,27 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(admins, 1);
+    }
+
+    #[tokio::test]
+    async fn bootstrap_with_no_admin_is_audited_as_done_by_the_system() {
+        let (_db, pool) = migrated().await;
+        bootstrap(
+            &pool,
+            "ann@club.example",
+            "https://club.example",
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+        let filter = audit::Filter {
+            action: Some("admin.bootstrapped".into()),
+            limit: 10,
+            ..Default::default()
+        };
+        let entries = audit::list(&pool, &filter).await.unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].actor_kind, "system");
     }
 
     #[tokio::test]
