@@ -183,6 +183,18 @@ enum UsersCommand {
         #[arg(long)]
         email: String,
     },
+    /// Make a user an administrator
+    MakeAdmin {
+        /// The user's email
+        #[arg(long)]
+        email: String,
+    },
+    /// Take the administrator role from a user; refused for the last admin
+    RevokeAdmin {
+        /// The user's email
+        #[arg(long)]
+        email: String,
+    },
 }
 
 /// Runs the skali program with the tiles of this build.
@@ -305,6 +317,20 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
                     &acting,
                     &email,
                     UserChange::LogoutEverywhere,
+                    &modules,
+                )),
+                UsersCommand::MakeAdmin { email } => block_on(admin_users_change(
+                    database_url.as_deref(),
+                    &acting,
+                    &email,
+                    UserChange::MakeAdmin,
+                    &modules,
+                )),
+                UsersCommand::RevokeAdmin { email } => block_on(admin_users_change(
+                    database_url.as_deref(),
+                    &acting,
+                    &email,
+                    UserChange::RevokeAdmin,
                     &modules,
                 )),
             };
@@ -478,15 +504,17 @@ async fn admin_users_password_link(
 
 const LAST_ADMIN: &str = "refused: that is the only active admin";
 
-/// What `skali admin users disable|enable|logout-everywhere` does to a user.
+/// What `skali admin users disable|enable|logout-everywhere|make-admin|revoke-admin` does to a user.
 #[derive(Clone, Copy)]
 enum UserChange {
     Disable,
     Enable,
     LogoutEverywhere,
+    MakeAdmin,
+    RevokeAdmin,
 }
 
-/// `skali admin users disable|enable|logout-everywhere --as <email>`:
+/// `skali admin users disable|enable|logout-everywhere|make-admin|revoke-admin --as <email>`:
 /// the same actions as the admin routes, audited the same way.
 async fn admin_users_change(
     database_url: Option<&str>,
@@ -527,6 +555,8 @@ async fn admin_users_change(
             )
             .await
         }
+        UserChange::MakeAdmin => auth::admin::set_admin(&pool, admin.id, user, true, None).await,
+        UserChange::RevokeAdmin => auth::admin::set_admin(&pool, admin.id, user, false, None).await,
         UserChange::LogoutEverywhere => {
             auth::admin::logout_everywhere(&pool, admin.id, user, None, now)
                 .await
@@ -942,6 +972,68 @@ mod tests {
                 actions.len(),
             ),
             (true, None, true, true, true, true, true, 3)
+        );
+    }
+
+    #[tokio::test]
+    async fn admin_users_make_and_revoke_admin_act_audit_and_guard_the_last_admin() {
+        let (db, pool) = db_with_admin().await;
+        let ann = auth::store::find_user_id(&pool, "ann@club.example")
+            .await
+            .unwrap()
+            .unwrap();
+        auth::store::activate(&pool, ann).await.unwrap();
+        let cy = auth::store::create_or_get_user(&pool, "cy@club.example", None)
+            .await
+            .unwrap();
+        let run = |change, acting: &'static str, target: &'static str| {
+            let url = db.url();
+            async move { admin_users_change(Some(&url), acting, target, change, &[]).await }
+        };
+        let made = run(UserChange::MakeAdmin, "ann@club.example", "Cy@club.example").await;
+        let cy_is_admin = auth::store::load_principal(&pool, cy)
+            .await
+            .unwrap()
+            .map(|p| p.is_admin);
+        let revoked = run(
+            UserChange::RevokeAdmin,
+            "ann@club.example",
+            "cy@club.example",
+        )
+        .await;
+        let cy_after = auth::store::load_principal(&pool, cy)
+            .await
+            .unwrap()
+            .map(|p| p.is_admin);
+        let last = run(
+            UserChange::RevokeAdmin,
+            "ann@club.example",
+            "ann@club.example",
+        )
+        .await;
+        let actions: Vec<String> = auth::audit::list(
+            &pool,
+            &auth::audit::Filter {
+                limit: 50,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| e.action)
+        .filter(|a| a.starts_with("user.admin"))
+        .collect();
+        assert_eq!(
+            (
+                made.is_ok(),
+                cy_is_admin,
+                revoked.is_ok(),
+                cy_after,
+                last.is_err(),
+                actions.len()
+            ),
+            (true, Some(true), true, Some(false), true, 2)
         );
     }
 }
