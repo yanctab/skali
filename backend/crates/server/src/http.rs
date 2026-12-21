@@ -310,8 +310,9 @@ async fn assign_scoped_role(
     };
     let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
     let ip = state.config.client_ip(&headers, peer);
-    let result = admin::assign_scoped_role(&state.pool, &state.modules, admin.id, user, &body, Some(ip))
-        .await;
+    let result =
+        admin::assign_scoped_role(&state.pool, &state.modules, admin.id, user, &body, Some(ip))
+            .await;
     scoped_role_response(result)
 }
 

@@ -421,7 +421,10 @@ pub async fn assign_scoped_role(
     role: &super::ScopedRole,
     ip: Option<IpAddr>,
 ) -> Result<(), ScopedRoleError> {
-    if !modules.iter().any(|m| m.roles().contains(&role.role.as_str())) {
+    if !modules
+        .iter()
+        .any(|m| m.roles().contains(&role.role.as_str()))
+    {
         return Err(ScopedRoleError::UnknownRole);
     }
     if !modules
