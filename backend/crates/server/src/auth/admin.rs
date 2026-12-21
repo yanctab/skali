@@ -427,11 +427,11 @@ pub async fn grant_tile(
     modules: &[skali_module_api::Module],
     actor: store::UserId,
     tile: &str,
-    grant: Grant,
+    grant: &Grant,
     ip: Option<IpAddr>,
 ) -> Result<(), TileGrantError> {
     let rule = tile_rule(modules, tile).ok_or(TileGrantError::NotFound)?;
-    if grant == Grant::Public && !matches!(rule, Some(skali_module_api::Rule::Public)) {
+    if *grant == Grant::Public && !matches!(rule, Some(skali_module_api::Rule::Public)) {
         return Err(TileGrantError::TileNotPublic);
     }
     if !store::add_grant(pool, tile, grant).await? {
@@ -454,7 +454,7 @@ pub async fn revoke_tile(
     pool: &PgPool,
     actor: store::UserId,
     tile: &str,
-    grant: Grant,
+    grant: &Grant,
     ip: Option<IpAddr>,
 ) -> Result<(), TileGrantError> {
     if !store::remove_grant(pool, tile, grant).await? {

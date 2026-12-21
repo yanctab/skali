@@ -491,14 +491,16 @@ pub async fn load_tile_settings(
         })
         .collect();
     let grants = sqlx::query(
-        "SELECT tile_id, grantee_kind FROM skali.tile_grants
-         WHERE grantee_kind IN ('logged_in', 'public') ORDER BY id",
+        "SELECT t.tile_id, t.grantee_kind, g.name AS group_name
+         FROM skali.tile_grants t LEFT JOIN skali.groups g ON g.id = t.group_id
+         ORDER BY t.id",
     )
     .fetch_all(pool)
     .await?;
     for row in &grants {
         let grant = match row.get::<String, _>("grantee_kind").as_str() {
             "public" => super::access::Grant::Public,
+            "group" => super::access::Grant::Group(row.get("group_name")),
             _ => super::access::Grant::LoggedIn,
         };
         if let Some(setting) = settings.get_mut(row.get::<&str, _>("tile_id")) {
@@ -508,50 +510,87 @@ pub async fn load_tile_settings(
     Ok(settings)
 }
 
-fn grant_kind(grant: super::access::Grant) -> &'static str {
-    match grant {
-        super::access::Grant::LoggedIn => "logged_in",
-        super::access::Grant::Public => "public",
-    }
-}
-
-/// Gives `grant` on a tile; false when the tile has no settings.
+/// Gives `grant` on a tile; false when the tile has no settings or the
+/// group does not exist.
 pub async fn add_grant(
     pool: &PgPool,
     tile: &str,
-    grant: super::access::Grant,
+    grant: &super::access::Grant,
 ) -> Result<bool, sqlx::Error> {
     let known = sqlx::query("SELECT 1 FROM skali.tile_settings WHERE tile_id = $1")
         .bind(tile)
         .fetch_optional(pool)
         .await?
         .is_some();
-    if known {
-        sqlx::query(
-            "INSERT INTO skali.tile_grants (tile_id, grantee_kind) VALUES ($1, $2)
-             ON CONFLICT DO NOTHING",
-        )
-        .bind(tile)
-        .bind(grant_kind(grant))
-        .execute(pool)
-        .await?;
+    if !known {
+        return Ok(false);
     }
-    Ok(known)
+    match grant {
+        super::access::Grant::Group(name) => {
+            sqlx::query(
+                "INSERT INTO skali.tile_grants (tile_id, grantee_kind, group_id)
+                 SELECT $1, 'group', id FROM skali.groups WHERE name = $2
+                 ON CONFLICT DO NOTHING",
+            )
+            .bind(tile)
+            .bind(name)
+            .execute(pool)
+            .await?;
+            let group_exists =
+                sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM skali.groups WHERE name = $1)")
+                    .bind(name)
+                    .fetch_one(pool)
+                    .await?;
+            Ok(group_exists)
+        }
+        flat => {
+            sqlx::query(
+                "INSERT INTO skali.tile_grants (tile_id, grantee_kind) VALUES ($1, $2)
+                 ON CONFLICT DO NOTHING",
+            )
+            .bind(tile)
+            .bind(match flat {
+                super::access::Grant::Public => "public",
+                _ => "logged_in",
+            })
+            .execute(pool)
+            .await?;
+            Ok(true)
+        }
+    }
 }
 
 /// Takes `grant` away from a tile; false when the tile did not have it.
 pub async fn remove_grant(
     pool: &PgPool,
     tile: &str,
-    grant: super::access::Grant,
+    grant: &super::access::Grant,
 ) -> Result<bool, sqlx::Error> {
-    let done = sqlx::query(
-        "DELETE FROM skali.tile_grants WHERE tile_id = $1 AND grantee_kind = $2 AND group_id IS NULL",
-    )
-    .bind(tile)
-    .bind(grant_kind(grant))
-    .execute(pool)
-    .await?;
+    let done = match grant {
+        super::access::Grant::Group(name) => {
+            sqlx::query(
+                "DELETE FROM skali.tile_grants WHERE tile_id = $1
+                 AND group_id = (SELECT id FROM skali.groups WHERE name = $2)",
+            )
+            .bind(tile)
+            .bind(name)
+            .execute(pool)
+            .await?
+        }
+        flat => {
+            sqlx::query(
+                "DELETE FROM skali.tile_grants
+                 WHERE tile_id = $1 AND grantee_kind = $2 AND group_id IS NULL",
+            )
+            .bind(tile)
+            .bind(match flat {
+                super::access::Grant::Public => "public",
+                _ => "logged_in",
+            })
+            .execute(pool)
+            .await?
+        }
+    };
     Ok(done.rows_affected() == 1)
 }
 
