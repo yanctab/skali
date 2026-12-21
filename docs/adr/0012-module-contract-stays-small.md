@@ -1,0 +1,106 @@
+# ADR 0012: The module contract stays small
+
+- Status: Accepted
+- Date: 2026-12-21
+- Changes: ADR 0005 (what the contract holds, the route prefix, which tile an action belongs
+  to), ADR 0010 (what the admin interface covers)
+
+## Context
+
+- ADR 0005 puts a full framework into the module contract from the start: settings with a
+  generated form, jobs with schedules the admin can override, a generated command line per
+  module, mail, file storage and an outgoing HTTP client. None of it is built, and no tile
+  needs it yet.
+- A tile is first of all two things: a unit on the panel that the admin turns on and gives to
+  groups, and a way to divide the code so that a custom skali can be built for each
+  organization. What a tile does inside, such as running a crawler on a schedule, is that
+  tile's own work.
+- "Tile" and "module" are used for the same thing in places, which hides a case that matters:
+  one piece of code with one set of data and two tiles, where one tile is for admins and the
+  other for a group. Example: a tile where an admin schedules a crawler that fetches a season's
+  games, and a tile where coaches see the games.
+- With several tiles in one module, the access check of ADR 0011 was built to ask whether *any*
+  tile of the module is granted. A coach who has the games tile would then pass the grant check
+  for the crawler's actions too.
+
+## Decision
+
+### 1. Words
+
+- A **tile** is what shows on the panel and what the admin configures: on or off, order,
+  visibility, who gets it.
+- A **module** is the code: one folder under `tiles/`, one crate, one database schema. It has
+  zero, one or several tiles and owns its data and its routes.
+- The folder stays `tiles/<id>/` (ADR 0010 §3); the id is the module's id.
+
+### 2. What the contract holds
+
+The contract between skali and a module is:
+
+- the descriptor: identity, tiles, permissions, scope types, migrations;
+- routes, mounted by skali, each naming the permission that guards it;
+- a context for the module's handlers with three things: who is acting, the permission check,
+  and the module's own database.
+
+Nothing else is part of the contract now.
+
+### 3. What a module brings itself, until it is reused
+
+- Settings, schedules and background work, command-line commands, mail, file storage and an
+  outgoing HTTP client are **not** in the contract. A module that needs one of them builds it
+  as part of its own code.
+- When a second module needs the same thing, it moves into skali as shared code that a module
+  chooses to use, through its own decision record. This is the rule ADR 0005 §10 already has
+  for domain helpers, now applied to these parts too.
+- How a module's background work is started and where it runs is decided when the first module
+  needs it.
+- Not changed by this record: translations (ADR 0005 §12), the MCP interface (ADR 0005 §11,
+  ADR 0006) and the generated API client (ADR 0001, ADR 0005 §7). They are built when their
+  turn comes.
+
+### 4. The admin interface does not reach into a tile
+
+- The admin interface covers skali itself: users, groups, scoped roles, the tiles (on or off,
+  order, visibility, who gets them) and the audit log. It does not show or change a tile's
+  schedules, job runs or settings.
+- A module's configuration is on a tile page (ADR 0010 §6). Configuration that only admins may
+  touch is its own tile, left without grants: only admins see and use it.
+
+### 5. An action belongs to a tile
+
+- Every permission a module declares belongs to one of the module's tiles. A module with one
+  tile needs to say nothing; a module with several names the tile per permission.
+- The grant check of ADR 0011 asks about **that** tile: the action is allowed only when the
+  tile it belongs to is turned on and granted to the caller, and the action's own rule holds.
+- An admin may do everything, as before, so an admin-only tile's page can still read what
+  another tile of the module shows.
+- In the example: "configure the crawler" and "run the crawler" belong to the crawler tile,
+  which has no grants; "read games" belongs to the games tile, granted to the coaches. A coach
+  is refused the first two whatever else they hold.
+
+### 6. Module routes are under `/api/modules/<id>`
+
+- A module's routes are mounted at `/api/modules/<id>`, not `/api/svc/<id>`.
+- The tile side stays where it is, served by the platform for every module: `/api/panel` and
+  `/api/admin/tiles`.
+
+## Consequences
+
+- Positive: the contract is small enough to build and to learn in one go, and a tile can be
+  written as soon as routes exist.
+- Positive: shared code is shaped by two real users instead of by a guess.
+- Positive: an admin-only tile and a group tile can share one module without the group
+  reaching the admin's actions.
+- Negative: the first module that needs a schedule or mail builds it alone, and moving it into
+  skali later is extra work.
+- Negative: until something is shared, two modules may solve the same need in different ways.
+- Negative: the admin has no single place that lists what runs in the background.
+
+## Edits made in other documents (2026-12-21)
+
+- ADR 0005: header line; the route prefix in §2 and §7; "job runs" removed from the admin
+  interface in §7 and §10; jobs, mail and file storage in §10 marked as shared code that comes
+  with reuse. Sections 4, 8 and 9 are left as written and are to be read as what
+  shared code may look like later, not as the contract.
+- ADR 0010: header line; "job runs" removed from the admin interface in §6.
+- `docs/vision.md`: the line about the consistent surface.

@@ -26,8 +26,8 @@ LLM age without their own IT department.
 skali is also a base that coding agents (Claude Code and others) use to build and tailor projects
 for each customer. That shapes how skali is made:
 
-- **Small, consistent surface:** one module contract (ADR 0005), one way to do permissions,
-  settings, jobs and UI, so an agent can follow the pattern instead of inventing one.
+- **Small, consistent surface:** one small module contract (ADR 0005, ADR 0012) with one way to
+  do permissions, data and routes, and shared code for what several tiles need, so an agent can follow the pattern instead of inventing one.
 - **Written for agents too:** a `CLAUDE.md`/`AGENTS.md` in skali and in the project template
   with the rules, layout and commands; the tile spec (module README) doubles as the PRD template.
 - **Self-describing:** `skali describe --json` lists modules, tiles, permissions, settings,

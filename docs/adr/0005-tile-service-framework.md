@@ -5,6 +5,9 @@
   the tile's page, built-in tiles, admin interface is not a tile)
 - Revised by: ADR 0011 (a permission rule bounds actions inside a granted tile and never opens a
   tile by itself; groups are the global roles)
+- Revised by: ADR 0012 (the contract is the descriptor, routes and a small context; settings,
+  jobs, command line, mail and files are a module's own until reused; an action belongs to a
+  tile; routes are under `/api/modules/<id>`; the admin interface does not show job runs)
 - Date: 2026-12-19
 
 ## Context
@@ -70,7 +73,7 @@ pub fn module() -> Module {
 
 ### 2. Identity
 
-- `id`: a stable slug (`matchcalendar`). Used as URL prefix (`/api/svc/<id>`), database schema
+- `id`: a stable slug (`matchcalendar`). Used as URL prefix (`/api/modules/<id>`, ADR 0012), database schema
   name, permission prefix (`<id>.<action>`), settings key, job prefix, CLI subcommand, and
   translation namespace. Never changes once deployed.
 - Version from `Cargo.toml`, shown in the admin interface.
@@ -142,7 +145,7 @@ All module code (HTTP handlers, jobs, CLI commands, MCP tools) receives the same
 
 ### 7. API and UI
 
-- `routes()` returns an Axum router mounted at `/api/svc/<id>`. Handlers take `Ctx` and typed
+- `routes()` returns an Axum router mounted at `/api/modules/<id>` (ADR 0012). Handlers take `Ctx` and typed
   input; OpenAPI is generated from the handlers (utoipa) and merged into `api/openapi.json`.
 - **Tile pages are written by hand, per tile**, in the tile's `frontend/` folder (section 13),
   using `@skali/client` and the module's OpenAPI types. They are built into skali's one frontend
@@ -151,7 +154,7 @@ All module code (HTTP handlers, jobs, CLI commands, MCP tools) receives the same
   form is rendered from the settings schema: the only generated forms in skali.
 - **The rest of the frontend** (`skali/frontend/ui`) is:
   - **Admin interface** (not a tile): users, groups and scoped roles, tiles (turned on, who
-    gets them, visibility, order), language, job runs, audit log, recent problems.
+    gets them, visibility, order), language, audit log, recent problems.
   - **Login and account pages:** login, accept invitation, password reset, account page.
   - **Panel page:** the tile grid with tile states.
 - The whole frontend uses one theme (skali's look at first; a later `brand` tile can change it,
@@ -182,9 +185,10 @@ skali stays small: structure, not domain features.
 
 - The structure: the configurable panel page hosting the tiles. A public website is outside
   skali (ADR 0010).
-- Login and access (ADR 0002), the admin interface, the module contract in this ADR, jobs,
-  mail, file storage, translations, audit.
-- The **admin interface**: configures skali (users, groups, tiles, jobs, audit log). Part of
+- Login and access (ADR 0002), the admin interface, the module contract in this ADR,
+  translations, audit; jobs, mail and file storage once more than one module needs them
+  (ADR 0012).
+- The **admin interface**: configures skali (users, groups, tiles, audit log). Part of
   the platform, not a tile.
 - **Generic tiles** in the skali repo, included per build variant (ADR 0010 §4, §5):
   - `context`: upload and manage context documents (club or company documents, writing rules),
