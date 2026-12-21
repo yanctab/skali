@@ -473,4 +473,22 @@ mod tests {
             MigrateError::Gap { module, version: 2 } if module == "club"
         ));
     }
+
+    #[tokio::test]
+    async fn a_tile_removed_from_the_build_keeps_its_schema_and_data() {
+        let db = TestDb::new().await;
+        let mut conn = db.connect().await;
+        let shop = Module::new("shop").migrations([Migration::new(
+            1,
+            "create items",
+            "CREATE TABLE item (name text); INSERT INTO item VALUES ('ball');",
+        )]);
+        migrate(&mut conn, &[club(), shop]).await.unwrap();
+        assert!(migrate(&mut conn, &[club()]).await.is_ok());
+        let items: Vec<String> = sqlx::query_scalar("SELECT name FROM shop.item")
+            .fetch_all(&mut conn)
+            .await
+            .unwrap();
+        assert_eq!(items, ["ball"]);
+    }
 }
