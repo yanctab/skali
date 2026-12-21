@@ -312,4 +312,34 @@ mod tests {
             .unwrap();
         assert_eq!(users, 1);
     }
+
+    #[tokio::test]
+    async fn two_concurrent_attempts_to_remove_the_last_two_admins_leave_one() {
+        let (_db, pool) = migrated().await;
+        let mut ids = Vec::new();
+        for email in ["ann@club.example", "bob@club.example"] {
+            let id = store::create_or_get_user(&pool, email, None).await.unwrap();
+            store::set_admin(&pool, id).await.unwrap();
+            store::set_status(&pool, id, store::Status::Active)
+                .await
+                .unwrap();
+            ids.push(id);
+        }
+        let mut worst = i64::MAX;
+        for _ in 0..30 {
+            for id in &ids {
+                store::set_admin(&pool, *id).await.unwrap();
+            }
+            let _ = tokio::join!(
+                set_admin(&pool, ids[0], ids[1], false, None),
+                set_admin(&pool, ids[1], ids[0], false, None),
+            );
+            let admins: i64 = sqlx::query_scalar("SELECT count(*) FROM skali.users WHERE is_admin")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            worst = worst.min(admins);
+        }
+        assert_eq!(worst, 1);
+    }
 }
