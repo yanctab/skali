@@ -111,6 +111,27 @@ fn platform_migrations() -> Vec<Migration> {
                 PRIMARY KEY (group_id, user_id)
             );",
         ),
+        Migration::new(
+            6,
+            "create tile settings and tile grants",
+            "CREATE TABLE skali.tile_settings (
+                tile_id text PRIMARY KEY,
+                enabled boolean NOT NULL DEFAULT true,
+                visibility text,
+                position integer,
+                first_seen_at timestamptz NOT NULL DEFAULT now()
+            );
+            CREATE TABLE skali.tile_grants (
+                id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                tile_id text NOT NULL REFERENCES skali.tile_settings (tile_id),
+                grantee_kind text NOT NULL CHECK (grantee_kind IN ('group', 'logged_in', 'public')),
+                group_id bigint REFERENCES skali.groups (id) ON DELETE CASCADE
+            );
+            CREATE UNIQUE INDEX tile_grants_kind_unique
+                ON skali.tile_grants (tile_id, grantee_kind) WHERE group_id IS NULL;
+            CREATE UNIQUE INDEX tile_grants_group_unique
+                ON skali.tile_grants (tile_id, group_id) WHERE group_id IS NOT NULL;",
+        ),
     ]
 }
 
@@ -481,8 +502,8 @@ mod tests {
             migrate(&mut second, &modules)
         );
         let applied = a.unwrap().applied.len() + b.unwrap().applied.len();
-        // the platform's migrations 1 to 5 and the club's migration 1
-        assert_eq!(applied, 6);
+        // the platform's migrations 1 to 6 and the club's migration 1
+        assert_eq!(applied, 7);
     }
 
     #[tokio::test]
@@ -505,6 +526,7 @@ mod tests {
             ("skali", 3, "create the login throttle counters"),
             ("skali", 4, "create the audit log"),
             ("skali", 5, "create groups and their members"),
+            ("skali", 6, "create tile settings and tile grants"),
             ("club", 1, "create teams"),
             ("shop", 1, "create items"),
         ]
@@ -537,7 +559,7 @@ mod tests {
                 true
             )
         );
-        assert_eq!(rows.len(), 6);
+        assert_eq!(rows.len(), 7);
     }
 
     fn club_with(sql: &str) -> Module {

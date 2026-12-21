@@ -786,6 +786,7 @@ fn serve(
     runtime.block_on(async move {
         database::ensure_migrated(database_url.as_deref(), &modules).await?;
         let pool = database::pool(database_url.as_deref()).await?;
+        auth::store::record_tiles_seen(&pool, &modules).await?;
         if let Some(email) = bootstrap_admin_email {
             if let Some(link) =
                 auth::admin::bootstrap(&pool, &email, &config.public_url, chrono::Utc::now())

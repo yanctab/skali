@@ -448,3 +448,82 @@ pub async fn remove_member(
     .await?;
     Ok(GroupChange::Done)
 }
+
+/// What is stored about one tile of the build.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TileSetting {
+    pub enabled: bool,
+}
+
+/// Records every tile of the build that has no settings yet as turned
+/// on. Tiles that left the build keep their settings.
+pub async fn record_tiles_seen(
+    pool: &PgPool,
+    modules: &[skali_module_api::Module],
+) -> Result<(), sqlx::Error> {
+    for tile in modules.iter().flat_map(|module| &module.tiles) {
+        sqlx::query("INSERT INTO skali.tile_settings (tile_id) VALUES ($1) ON CONFLICT DO NOTHING")
+            .bind(&tile.id)
+            .execute(pool)
+            .await?;
+    }
+    Ok(())
+}
+
+/// The stored settings of every tile ever seen, by tile id.
+pub async fn load_tile_settings(
+    pool: &PgPool,
+) -> Result<std::collections::HashMap<String, TileSetting>, sqlx::Error> {
+    let rows = sqlx::query("SELECT tile_id, enabled FROM skali.tile_settings")
+        .fetch_all(pool)
+        .await?;
+    Ok(rows
+        .iter()
+        .map(|row| {
+            (
+                row.get("tile_id"),
+                TileSetting {
+                    enabled: row.get("enabled"),
+                },
+            )
+        })
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testdb::TestDb;
+    use skali_module_api::{Module, Tile};
+
+    async fn migrated() -> (TestDb, PgPool) {
+        let db = TestDb::new().await;
+        crate::database::migrate_command(Some(&db.url()), &[])
+            .await
+            .unwrap();
+        let pool = crate::database::pool(Some(&db.url())).await.unwrap();
+        (db, pool)
+    }
+
+    fn build(tiles: &[&str]) -> Vec<Module> {
+        vec![tiles.iter().fold(Module::new("club"), |module, id| {
+            module.tile(Tile::new(*id))
+        })]
+    }
+
+    #[tokio::test]
+    async fn a_new_tile_is_recorded_as_turned_on_and_a_tile_that_leaves_keeps_its_settings() {
+        let (_db, pool) = migrated().await;
+        record_tiles_seen(&pool, &build(&["board", "news"]))
+            .await
+            .unwrap();
+        record_tiles_seen(&pool, &build(&["news"])).await.unwrap();
+        let settings = load_tile_settings(&pool).await.unwrap();
+        let mut seen: Vec<(&str, bool)> = settings
+            .iter()
+            .map(|(id, setting)| (id.as_str(), setting.enabled))
+            .collect();
+        seen.sort();
+        assert_eq!(seen, [("board", true), ("news", true)]);
+    }
+}
