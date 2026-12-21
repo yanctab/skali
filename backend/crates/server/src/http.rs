@@ -2,11 +2,13 @@
 //!
 //! The panel answers per visitor, see [`crate::auth::panel`].
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use axum::Extension;
 use axum::{Json, Router};
 use chrono::Utc;
 use serde::Deserialize;
@@ -15,7 +17,7 @@ use sqlx::PgPool;
 use crate::auth::extractor::session_cookie;
 use crate::auth::links::{self, Purpose};
 use crate::auth::panel::{panel_for, Panel};
-use crate::auth::{hashing, password_rules, sessions, store, Principal};
+use crate::auth::{hashing, password_rules, sessions, store, throttle, Principal};
 use crate::config::Config;
 use routes::Routes;
 use skali_module_api::Module;
@@ -153,15 +155,31 @@ struct Login {
 
 async fn login(
     State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     Json(body): Json<Login>,
 ) -> Response {
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    let account_key = store::normalise_email(&body.email);
+    if let Err(wait) = throttle::check(&state.pool, &account_key, ip, Utc::now()).await {
+        return too_many_attempts(wait);
+    }
     let account = match store::find_by_email(&state.pool, &body.email).await {
         Ok(account) => account,
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
     let stored = account.as_ref().and_then(|a| a.password_hash.as_deref());
-    if let (true, Some(account)) = (hashing::verify(&body.password, stored), &account) {
+    let verified = hashing::verify(&body.password, stored);
+    let _ = throttle::record(
+        &state.pool,
+        &account_key,
+        ip,
+        verified && account.is_some(),
+        Utc::now(),
+    )
+    .await;
+    if let (true, Some(account)) = (verified, &account) {
         let user_agent = headers
             .get(header::USER_AGENT)
             .and_then(|value| value.to_str().ok());
@@ -202,6 +220,16 @@ async fn login(
     } else {
         invalid_credentials()
     }
+}
+
+fn too_many_attempts(wait: chrono::Duration) -> Response {
+    let seconds = (wait.num_milliseconds() + 999) / 1000;
+    (
+        StatusCode::TOO_MANY_REQUESTS,
+        [(header::RETRY_AFTER, seconds.max(1).to_string())],
+        Json(serde_json::json!({ "reason": "too_many_attempts" })),
+    )
+        .into_response()
 }
 
 fn invalid_credentials() -> Response {
@@ -289,6 +317,7 @@ mod tests {
             config: Config {
                 public_url: "http://localhost:8080".to_string(),
                 environment: crate::config::Environment::Development,
+                client_ip_header: None,
             },
         }
     }
@@ -986,5 +1015,137 @@ mod tests {
         assert_eq!(kept.status(), StatusCode::OK);
         let ended = status_with_cookie(&state, Request::get("/api/me"), other).await;
         assert_eq!(ended.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    async fn login_from(
+        state: &AppState,
+        peer: &str,
+        forwarded: Option<&str>,
+        email: &str,
+        password: &str,
+    ) -> axum::response::Response {
+        let mut request =
+            Request::post("/api/auth/login").header("content-type", "application/json");
+        if let Some(forwarded) = forwarded {
+            request = request.header("x-forwarded-for", forwarded);
+        }
+        let mut request = request
+            .body(Body::from(
+                serde_json::json!({ "email": email, "password": password }).to_string(),
+            ))
+            .unwrap();
+        let peer: SocketAddr = format!("{peer}:4000").parse().unwrap();
+        request.extensions_mut().insert(ConnectInfo(peer));
+        router(state.clone()).oneshot(request).await.unwrap()
+    }
+
+    async fn fail_ann(state: &AppState, times: usize) {
+        for _ in 0..times {
+            throttle::record(
+                &state.pool,
+                "ann@club.example",
+                "203.0.113.1".parse().unwrap(),
+                false,
+                Utc::now(),
+            )
+            .await
+            .unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_login_during_a_wait_answers_429_with_retry_after_in_seconds() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        fail_ann(&state, 6).await;
+        let response = login_from(
+            &state,
+            "203.0.113.1",
+            None,
+            "ann@club.example",
+            "correct horse",
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        let retry: u64 = response.headers()[header::RETRY_AFTER]
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!((1..=4).contains(&retry));
+    }
+
+    #[tokio::test]
+    async fn a_successful_login_clears_the_account_counter() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        fail_ann(&state, 3).await;
+        let ok = login_from(
+            &state,
+            "203.0.113.1",
+            None,
+            "ann@club.example",
+            "correct horse",
+        )
+        .await;
+        assert_eq!(ok.status(), StatusCode::OK);
+        // six failures in all would make a wait, had the counter not been cleared
+        fail_ann(&state, 3).await;
+        let next = login_from(
+            &state,
+            "203.0.113.1",
+            None,
+            "ann@club.example",
+            "correct horse",
+        )
+        .await;
+        assert_eq!(next.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn two_database_connections_see_the_same_counters() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        fail_ann(&state, 6).await;
+        let other = AppState {
+            pool: crate::database::pool(Some(&db.url())).await.unwrap(),
+            ..state.clone()
+        };
+        let response = login_from(
+            &other,
+            "203.0.113.1",
+            None,
+            "ann@club.example",
+            "correct horse",
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn without_a_client_ip_header_a_spoofed_forwarded_for_changes_nothing() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        for n in 0..11 {
+            let spoofed = format!("198.51.100.{n}");
+            let response = login_from(
+                &state,
+                "203.0.113.1",
+                Some(&spoofed),
+                &format!("user{n}@club.example"),
+                "wrong",
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        }
+        let response = login_from(
+            &state,
+            "203.0.113.1",
+            Some("198.51.100.200"),
+            "ann@club.example",
+            "correct horse",
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
     }
 }

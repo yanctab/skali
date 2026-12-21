@@ -69,6 +69,9 @@ enum Command {
             default_value = "production"
         )]
         environment: config::Environment,
+        /// Header carrying the client's address behind a proxy, e.g. X-Forwarded-For
+        #[arg(long, env = "SKALI_CLIENT_IP_HEADER")]
+        client_ip_header: Option<axum::http::HeaderName>,
     },
     /// Apply the pending migrations of the platform and of every tile
     Migrate {
@@ -178,7 +181,15 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
             database_url,
             public_url,
             environment,
-        } => match serve(addr, database_url, public_url, environment, modules) {
+            client_ip_header,
+        } => match serve(
+            addr,
+            database_url,
+            public_url,
+            environment,
+            client_ip_header,
+            modules,
+        ) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 tracing::error!(%error, %addr, "could not serve");
@@ -217,6 +228,7 @@ fn serve(
     database_url: Option<String>,
     public_url: Option<String>,
     environment: config::Environment,
+    client_ip_header: Option<axum::http::HeaderName>,
     modules: Vec<Module>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let public_url = public_url
@@ -224,6 +236,7 @@ fn serve(
     let config = config::Config {
         public_url,
         environment,
+        client_ip_header,
     };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -238,7 +251,10 @@ fn serve(
             pool,
             config,
         };
-        axum::serve(listener, http::router(state))
+        axum::serve(
+            listener,
+            http::router(state).into_make_service_with_connect_info::<SocketAddr>(),
+        )
             .with_graceful_shutdown(async {
                 let _ = tokio::signal::ctrl_c().await;
             })

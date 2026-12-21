@@ -113,13 +113,23 @@ async fn count_failure(
     Ok(())
 }
 
-/// Counts a failed login against the account and the address.
+/// Counts a login against the account and the address; a success
+/// clears the account counter.
 pub async fn record(
     pool: &PgPool,
     account_key: &str,
     ip: IpAddr,
+    success: bool,
     now: DateTime<Utc>,
 ) -> Result<(), sqlx::Error> {
+    if success {
+        sqlx::query("DELETE FROM skali.login_throttle WHERE kind = $1 AND key = $2")
+            .bind(ACCOUNT)
+            .bind(account_key)
+            .execute(pool)
+            .await?;
+        return Ok(());
+    }
     count_failure(pool, ACCOUNT, account_key, &Policy::ACCOUNT, now).await?;
     count_failure(pool, ADDRESS, &ip.to_string(), &Policy::ADDRESS, now).await
 }
@@ -181,17 +191,22 @@ mod tests {
         let ip: IpAddr = "203.0.113.7".parse().unwrap();
         let now = at(0);
         for n in 0..10 {
-            record(&pool, &format!("user{n}@club.example"), ip, now)
+            record(&pool, &format!("user{n}@club.example"), ip, false, now)
                 .await
                 .unwrap();
         }
         assert_eq!(check(&pool, "fresh@club.example", ip, now).await, Ok(()));
-        record(&pool, "another@club.example", ip, now).await.unwrap();
+        record(&pool, "another@club.example", ip, false, now)
+            .await
+            .unwrap();
         assert_eq!(
             check(&pool, "fresh@club.example", ip, now).await,
             Err(Duration::seconds(1))
         );
         let elsewhere: IpAddr = "203.0.113.8".parse().unwrap();
-        assert_eq!(check(&pool, "fresh@club.example", elsewhere, now).await, Ok(()));
+        assert_eq!(
+            check(&pool, "fresh@club.example", elsewhere, now).await,
+            Ok(())
+        );
     }
 }
