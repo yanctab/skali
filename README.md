@@ -36,7 +36,7 @@ just build demo       build the demo variant
 just dev demo         build, start the local database, migrate it and serve on http://127.0.0.1:8080
 just admin-create demo ann@club.example   create an admin on the local database and print
                       the one-time setup link
-just admin demo audit --as ann@club.example   print the audit log (logins) as JSON, newest
+just admin demo audit --as ann@club.example   print the audit log (logins, logouts, link redemptions, admin actions) as JSON, newest
                       first; any `skali admin` command can be run this way
 just seed demo       load example users with known passwords into the local database
                       (development only; refused in production)
