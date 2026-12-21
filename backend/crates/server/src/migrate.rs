@@ -202,4 +202,29 @@ mod tests {
         let report = migrate(&mut conn, &[club()]).await.unwrap();
         assert_eq!(report, Report::default());
     }
+
+    #[tokio::test]
+    async fn a_failing_migration_rolls_back_only_itself_and_stops_the_run() {
+        let db = TestDb::new().await;
+        let mut conn = db.connect().await;
+        let module = Module::new("club").migrations([
+            Migration::new(1, "create teams", "CREATE TABLE team (id int);"),
+            Migration::new(
+                2,
+                "breaks halfway",
+                "CREATE TABLE half (id int); SELECT * FROM missing;",
+            ),
+            Migration::new(3, "never runs", "CREATE TABLE never (id int);"),
+        ]);
+        let error = migrate(&mut conn, &[module]).await.unwrap_err();
+        assert_eq!((error.module.as_str(), error.version), ("club", Some(2)));
+        let tables: Vec<String> = sqlx::query_scalar(
+            "SELECT table_name::text FROM information_schema.tables
+             WHERE table_schema = 'club' ORDER BY table_name",
+        )
+        .fetch_all(&mut conn)
+        .await
+        .unwrap();
+        assert_eq!(tables, ["team"]);
+    }
 }
