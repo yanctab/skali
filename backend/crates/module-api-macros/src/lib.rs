@@ -28,8 +28,13 @@ fn expand(input: &str) -> Result<String, String> {
         .ok_or("embed_migrations! takes the folder name as a string literal")?;
     let manifest = std::env::var("CARGO_MANIFEST_DIR")
         .map_err(|_| "embed_migrations! must run under cargo".to_string())?;
-    let dir = Path::new(&manifest).join(folder);
-    let entries = std::fs::read_dir(&dir)
+    expand_dir(&Path::new(&manifest).join(folder))
+}
+
+/// The code for the migrations in `dir`: a `vec!` of `Migration`s in
+/// version order.
+fn expand_dir(dir: &Path) -> Result<String, String> {
+    let entries = std::fs::read_dir(dir)
         .map_err(|e| format!("cannot read the migrations folder {}: {e}", dir.display()))?;
 
     let mut found = Vec::new();
@@ -84,4 +89,47 @@ fn parse_name(name: &str) -> Result<(u32, String), String> {
         return Err(misnamed());
     }
     Ok((version, description.replace('_', " ")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A fresh, empty folder under the system's temp folder.
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "skali-embed-migrations-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn hidden_files_in_the_migrations_folder_are_ignored() {
+        let dir = scratch("hidden");
+        std::fs::write(dir.join(".gitkeep"), "").unwrap();
+        std::fs::write(dir.join(".DS_Store"), "not sql").unwrap();
+        std::fs::write(dir.join("0001_create_team.sql"), "CREATE TABLE team ();").unwrap();
+
+        let code = expand_dir(&dir).unwrap();
+
+        assert_eq!(code.matches("Migration::new(").count(), 1, "{code}");
+        assert!(code.contains(r#"1u32, "create team""#), "{code}");
+        assert!(
+            !code.contains(".gitkeep") && !code.contains(".DS_Store"),
+            "{code}"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_folder_with_only_a_gitkeep_embeds_no_migrations() {
+        let dir = scratch("empty");
+        std::fs::write(dir.join(".gitkeep"), "").unwrap();
+
+        assert_eq!(expand_dir(&dir).unwrap(), "vec![]");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
