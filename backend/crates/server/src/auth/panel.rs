@@ -26,6 +26,8 @@ pub struct PanelTile {
     pub icon: String,
     pub route: Option<String>,
     pub state: TileState,
+    /// False when an admin turned the tile off; only admins see such tiles.
+    pub enabled: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -50,6 +52,11 @@ pub fn panel_for(
             let grants = settings
                 .get(&tile.id)
                 .map_or(&[][..], |setting| setting.grants.as_slice());
+            let enabled = settings.get(&tile.id).is_none_or(|setting| setting.enabled);
+            let is_admin = matches!(principal, Principal::User(user) if user.is_admin);
+            if !enabled && !is_admin {
+                continue;
+            }
             let decision = decide_tile(principal, rule, grants);
             let state = match decision {
                 Decision::Allow => TileState::Available,
@@ -67,6 +74,7 @@ pub fn panel_for(
                 icon: tile.icon.clone(),
                 route: tile.route.clone(),
                 state,
+                enabled,
             });
         }
     }
@@ -77,6 +85,7 @@ pub fn panel_for(
 mod tests {
     use super::*;
     use crate::auth::UserPrincipal;
+    use crate::auth::access::Grant;
     use skali_module_api::Tile;
 
     fn modules() -> Vec<Module> {
@@ -93,6 +102,16 @@ mod tests {
             is_admin,
             groups: Vec::new(),
         })
+    }
+
+    fn off() -> HashMap<String, TileSetting> {
+        HashMap::from([(
+            "board".to_string(),
+            TileSetting {
+                enabled: false,
+                grants: vec![Grant::LoggedIn],
+            },
+        )])
     }
 
     fn states(panel: &Panel) -> Vec<(&str, &TileState)> {
@@ -119,5 +138,24 @@ mod tests {
                 ("secret", &TileState::Available)
             ]
         );
+    }
+
+    #[test]
+    fn a_turned_off_tile_is_left_out_for_non_admins_and_shown_to_admins_as_not_enabled() {
+        let for_bob = panel_for(&user(false), &modules(), &off());
+        let for_admin = panel_for(&user(true), &modules(), &off());
+        let admin_board = for_admin.tiles.iter().find(|t| t.id == "board").unwrap();
+        assert_eq!(
+            (for_bob.tiles.len(), admin_board.enabled),
+            (0, false)
+        );
+    }
+
+    #[test]
+    fn a_turned_off_tile_keeps_its_grants_for_when_it_is_turned_on_again() {
+        let mut settings = off();
+        settings.get_mut("board").unwrap().enabled = true;
+        let panel = panel_for(&user(false), &modules(), &settings);
+        assert_eq!(states(&panel), [("board", &TileState::Available)]);
     }
 }
