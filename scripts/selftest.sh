@@ -98,9 +98,11 @@ check "a tile with a valid migration passes just test" just test
 tile_migration 0002_broken.sql 'CREATE TABLEE oops (id integer);'
 refuses "a tile with a broken migration fails just test and the message names the tile" "clubnews" just test
 
+rm "$mig/0002_broken.sql"
 tile_migration 0002_stray.sql 'CREATE TABLE public.stray (id integer);'
 refuses "a tile object outside the tile's schema fails just test and the message names the object" "public.stray" just test
 
+rm "$mig/0002_stray.sql"
 tile_migration 0002_link.sql 'CREATE TABLE link (id integer PRIMARY KEY, greeting integer REFERENCES hello.greeting (id));'
 refuses "a foreign key to another tile's schema fails just test and the message names the object" "hello.greeting" just test
 
