@@ -7,7 +7,6 @@ use std::sync::Arc;
 use axum::extract::State;
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
 use serde::Deserialize;
@@ -17,7 +16,14 @@ use crate::auth::links::{self, Purpose};
 use crate::auth::panel::{panel_for, Panel};
 use crate::auth::{hashing, sessions, store, Principal};
 use crate::config::Config;
+use routes::Routes;
 use skali_module_api::Module;
+
+mod error;
+mod routes;
+
+pub use error::ApiError;
+pub use routes::RouteRule;
 
 /// What every request handler can reach.
 #[derive(Clone)]
@@ -28,13 +34,17 @@ pub struct AppState {
 }
 
 pub fn router(state: AppState) -> Router {
-    Router::new()
-        .route("/api/healthz", get(healthz))
-        .route("/api/panel", get(panel))
-        .route("/api/me", get(me))
-        .route("/api/auth/login", post(login))
-        .route("/api/auth/links/redeem", post(redeem_link))
-        .with_state(state)
+    routes(state.clone()).into_router().with_state(state)
+}
+
+/// Every route of the platform with the rule that says who may call it.
+fn routes(state: AppState) -> Routes {
+    Routes::new(state)
+        .get("/api/healthz", healthz, RouteRule::Public)
+        .get("/api/panel", panel, RouteRule::Public)
+        .get("/api/me", me, RouteRule::LoggedIn)
+        .post("/api/auth/login", login, RouteRule::Public)
+        .post("/api/auth/links/redeem", redeem_link, RouteRule::Public)
 }
 
 async fn me(principal: Principal) -> Response {
@@ -190,6 +200,114 @@ mod tests {
             .unwrap();
         let json = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
         (status, json)
+    }
+
+    #[tokio::test]
+    async fn every_route_of_the_router_has_a_declared_rule() {
+        let state = offline_state();
+        let routes = routes(state.clone());
+        let declared = routes.declared().to_vec();
+        assert!(!declared.is_empty());
+        let router = routes.into_router().with_state(state);
+        for route in declared {
+            let request = Request::builder()
+                .method(route.method.clone())
+                .uri(route.path)
+                .body(Body::empty())
+                .unwrap();
+            let status = router.clone().oneshot(request).await.unwrap().status();
+            assert_ne!(
+                status,
+                StatusCode::NOT_FOUND,
+                "{} is not served",
+                route.path
+            );
+            assert_ne!(
+                status,
+                StatusCode::METHOD_NOT_ALLOWED,
+                "{} {} is not served",
+                route.method,
+                route.path
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn the_existing_routes_are_registered_with_their_rules() {
+        let routes = routes(offline_state());
+        let declared: Vec<(String, &str, RouteRule)> = routes
+            .declared()
+            .iter()
+            .map(|r| (r.method.to_string(), r.path, r.rule))
+            .collect();
+        assert_eq!(
+            declared,
+            [
+                ("GET".to_string(), "/api/healthz", RouteRule::Public),
+                ("GET".to_string(), "/api/panel", RouteRule::Public),
+                ("GET".to_string(), "/api/me", RouteRule::LoggedIn),
+                ("POST".to_string(), "/api/auth/login", RouteRule::Public),
+                (
+                    "POST".to_string(),
+                    "/api/auth/links/redeem",
+                    RouteRule::Public
+                ),
+            ]
+        );
+    }
+
+    async fn secret() -> &'static str {
+        "secret"
+    }
+
+    async fn answer_to(
+        rule: RouteRule,
+        cookie: Option<&str>,
+        state: AppState,
+    ) -> (StatusCode, serde_json::Value) {
+        let router = Routes::new(state.clone())
+            .get("/api/secret", secret, rule)
+            .into_router()
+            .with_state(state);
+        let mut request = Request::get("/api/secret");
+        if let Some(cookie) = cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
+        let response = router
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        (response.status(), body_of(response).await)
+    }
+
+    #[tokio::test]
+    async fn a_logged_in_only_route_answers_401_to_an_anonymous_request() {
+        let (status, json) = answer_to(RouteRule::LoggedIn, None, offline_state()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(json, serde_json::json!({ "reason": "login_required" }));
+    }
+
+    #[tokio::test]
+    async fn an_admin_only_route_answers_401_to_an_anonymous_request() {
+        let (status, json) = answer_to(RouteRule::Admin, None, offline_state()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(json, serde_json::json!({ "reason": "login_required" }));
+    }
+
+    #[tokio::test]
+    async fn an_admin_only_route_answers_403_to_a_logged_in_non_admin() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let user = store::create_or_get_user(&state.pool, "bob@club.example", None)
+            .await
+            .unwrap();
+        let id = sessions::create(&state.pool, user, false, None, None, Utc::now())
+            .await
+            .unwrap();
+        let cookie = format!("{}={id}", sessions::COOKIE);
+        let (status, json) = answer_to(RouteRule::Admin, Some(&cookie), state).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(json, serde_json::json!({ "reason": "forbidden" }));
     }
 
     #[tokio::test]
