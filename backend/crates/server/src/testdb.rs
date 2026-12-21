@@ -1,0 +1,77 @@
+//! A fresh, uniquely named database per test, on the Postgres at
+//! `SKALI_DATABASE_URL`. The database is dropped with the `TestDb`.
+
+use std::str::FromStr;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use sqlx::postgres::PgConnectOptions;
+use sqlx::{Connection, Executor, PgConnection};
+
+static COUNTER: AtomicU32 = AtomicU32::new(0);
+
+pub struct TestDb {
+    name: String,
+    admin: PgConnectOptions,
+    options: PgConnectOptions,
+}
+
+impl TestDb {
+    pub async fn new() -> TestDb {
+        let url = std::env::var("SKALI_DATABASE_URL")
+            .expect("SKALI_DATABASE_URL must point at a running Postgres (run `just db-up`)");
+        let admin = PgConnectOptions::from_str(&url).expect("SKALI_DATABASE_URL is a Postgres URL");
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock is after 1970")
+            .as_nanos();
+        let name = format!(
+            "skali_test_{}_{}_{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed),
+            nanos
+        );
+        let mut conn = PgConnection::connect_with(&admin)
+            .await
+            .expect("could not connect to the Postgres at SKALI_DATABASE_URL");
+        conn.execute(format!(r#"CREATE DATABASE "{name}""#).as_str())
+            .await
+            .expect("could not create the test database");
+        let options = admin.clone().database(&name);
+        TestDb {
+            name,
+            admin,
+            options,
+        }
+    }
+
+    /// A new connection to the test database.
+    pub async fn connect(&self) -> PgConnection {
+        PgConnection::connect_with(&self.options)
+            .await
+            .expect("could not connect to the test database")
+    }
+}
+
+impl Drop for TestDb {
+    fn drop(&mut self) {
+        let admin = self.admin.clone();
+        let name = self.name.clone();
+        // Drop is not async: finish the cleanup on a thread of its own.
+        let _ = std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("runtime");
+            runtime.block_on(async {
+                if let Ok(mut conn) = PgConnection::connect_with(&admin).await {
+                    let _ = conn
+                        .execute(
+                            format!(r#"DROP DATABASE IF EXISTS "{name}" WITH (FORCE)"#).as_str(),
+                        )
+                        .await;
+                }
+            });
+        })
+        .join();
+    }
+}

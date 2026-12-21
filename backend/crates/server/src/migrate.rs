@@ -1,0 +1,156 @@
+//! Applies the migrations of the platform and of every module.
+
+use std::fmt;
+
+use sha2::{Digest, Sha256};
+use skali_module_api::{Migration, Module};
+use sqlx::{Connection, Executor, PgConnection};
+
+/// The module id the platform's own migrations are recorded under, and
+/// the name of the platform schema.
+const PLATFORM: &str = "skali";
+
+/// The platform's own migrations. Version 1 creates the history table.
+fn platform_migrations() -> Vec<Migration> {
+    vec![Migration::new(
+        1,
+        "create the migration history",
+        "CREATE TABLE skali.migration_history (
+            module text NOT NULL,
+            version integer NOT NULL,
+            description text NOT NULL,
+            checksum text NOT NULL,
+            applied_at timestamptz NOT NULL DEFAULT now(),
+            PRIMARY KEY (module, version)
+        );",
+    )]
+}
+
+/// What a run applied: module id, version and description, in order.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Report {
+    pub applied: Vec<(String, u32, String)>,
+}
+
+#[derive(Debug)]
+pub struct MigrateError {
+    pub module: String,
+    pub version: Option<u32>,
+    pub source: sqlx::Error,
+}
+
+impl fmt::Display for MigrateError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.version {
+            Some(version) => write!(
+                f,
+                "migration {version} of module {} failed: {}",
+                self.module, self.source
+            ),
+            None => write!(
+                f,
+                "migrating module {} failed: {}",
+                self.module, self.source
+            ),
+        }
+    }
+}
+
+impl std::error::Error for MigrateError {}
+
+/// Applies every pending migration of the platform and then of each
+/// module, in the order given, on one connection.
+pub async fn migrate(conn: &mut PgConnection, modules: &[Module]) -> Result<Report, MigrateError> {
+    let mut report = Report::default();
+    apply(conn, PLATFORM, &platform_migrations(), &mut report).await?;
+    for module in modules {
+        apply(conn, &module.id, &module.migrations, &mut report).await?;
+    }
+    Ok(report)
+}
+
+fn checksum(sql: &str) -> String {
+    Sha256::digest(sql.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+async fn apply(
+    conn: &mut PgConnection,
+    module: &str,
+    migrations: &[Migration],
+    report: &mut Report,
+) -> Result<(), MigrateError> {
+    let fail = |version, source| MigrateError {
+        module: module.to_string(),
+        version,
+        source,
+    };
+    conn.execute(format!(r#"CREATE SCHEMA IF NOT EXISTS "{module}""#).as_str())
+        .await
+        .map_err(|e| fail(None, e))?;
+    for migration in migrations {
+        let mut tx = conn
+            .begin()
+            .await
+            .map_err(|e| fail(Some(migration.version), e))?;
+        tx.execute(format!(r#"SET LOCAL search_path TO "{module}""#).as_str())
+            .await
+            .map_err(|e| fail(Some(migration.version), e))?;
+        tx.execute(migration.sql.as_str())
+            .await
+            .map_err(|e| fail(Some(migration.version), e))?;
+        sqlx::query(
+            "INSERT INTO skali.migration_history (module, version, description, checksum)
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(module)
+        .bind(migration.version as i32)
+        .bind(&migration.description)
+        .bind(checksum(&migration.sql))
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| fail(Some(migration.version), e))?;
+        tx.commit()
+            .await
+            .map_err(|e| fail(Some(migration.version), e))?;
+        report.applied.push((
+            module.to_string(),
+            migration.version,
+            migration.description.clone(),
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testdb::TestDb;
+    use skali_module_api::{Migration, Module};
+    use sqlx::Row;
+
+    fn club() -> Module {
+        Module::new("club").migrations([Migration::new(
+            1,
+            "create teams",
+            "CREATE TABLE team (id serial PRIMARY KEY, name text NOT NULL);",
+        )])
+    }
+
+    #[tokio::test]
+    async fn a_tile_table_with_an_unqualified_name_lands_in_the_tiles_schema() {
+        let db = TestDb::new().await;
+        let mut conn = db.connect().await;
+        migrate(&mut conn, &[club()]).await.unwrap();
+        let schema: String = sqlx::query(
+            "SELECT table_schema FROM information_schema.tables WHERE table_name = 'team'",
+        )
+        .fetch_one(&mut conn)
+        .await
+        .unwrap()
+        .get(0);
+        assert_eq!(schema, "club");
+    }
+}
