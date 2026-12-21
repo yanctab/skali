@@ -49,7 +49,10 @@ deployment, used to build links; `SKALI_ENVIRONMENT` is `development` or
 `production` (default). `just dev` sets `development` and
 `http://localhost:8080`. Behind a proxy, set `SKALI_CLIENT_IP_HEADER`
 (for example `X-Forwarded-For`) so the login throttle sees the client's
-address; when unset, forwarding headers are ignored.
+address; when unset, forwarding headers are ignored. Requests that change
+something (POST, PUT, PATCH, DELETE) must carry an Origin (or, lacking it,
+a Referer) equal to `SKALI_PUBLIC_URL`, else they answer 403
+`{"reason":"cross_site"}`.
 
 ```
 curl http://127.0.0.1:8080/api/healthz

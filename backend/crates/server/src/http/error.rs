@@ -33,6 +33,15 @@ impl ApiError {
         }
     }
 
+    /// 403: a request that changes something came from another site.
+    pub fn cross_site() -> Self {
+        ApiError {
+            status: StatusCode::FORBIDDEN,
+            reason: "cross_site",
+            weakness: None,
+        }
+    }
+
     /// 403: the password given does not match.
     pub fn invalid_credentials() -> Self {
         ApiError {
