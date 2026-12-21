@@ -944,7 +944,24 @@ async fn redeem_link(
                 Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
             }
         }
-        Err(_) => StatusCode::BAD_REQUEST,
+        Err(error) => {
+            let reason = match error {
+                links::RedeemError::Expired => "expired",
+                links::RedeemError::AlreadyUsed => "used",
+                links::RedeemError::Unknown => "unknown",
+                links::RedeemError::Database => "error",
+            };
+            let _ = audit::record(
+                &state.pool,
+                Actor::Anonymous,
+                "link.refused",
+                None,
+                serde_json::json!({ "reason": reason }),
+                Some(ip),
+            )
+            .await;
+            StatusCode::BAD_REQUEST
+        }
     }
     .into_response()
 }
@@ -2866,6 +2883,43 @@ mod tests {
             (
                 StatusCode::NO_CONTENT,
                 vec![("user", true, serde_json::json!("invitation"))]
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refused_redemption_writes_an_entry_without_account_or_secret() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let status = post_from(
+            &state,
+            "/api/auth/links/redeem",
+            "203.0.113.9",
+            None,
+            Some(serde_json::json!({
+                "secret": "not-a-real-secret-0123",
+                "password": "dees own passphrase"
+            })),
+        )
+        .await;
+        let entries = audit_entries(&state, "link.refused").await;
+        let seen: Vec<_> = entries
+            .iter()
+            .map(|e| {
+                (
+                    e.actor_kind.as_str(),
+                    e.actor_user_id.is_some(),
+                    e.target_id.is_some(),
+                    e.ip.as_deref(),
+                    e.details.to_string().contains("not-a-real-secret-0123"),
+                )
+            })
+            .collect();
+        assert_eq!(
+            (status, seen),
+            (
+                StatusCode::BAD_REQUEST,
+                vec![("anonymous", false, false, Some("203.0.113.9"), false)]
             )
         );
     }
