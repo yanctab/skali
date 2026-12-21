@@ -24,6 +24,15 @@ impl ApiError {
         }
     }
 
+    /// 404: there is nothing here for this visitor.
+    pub fn not_found() -> Self {
+        ApiError {
+            status: StatusCode::NOT_FOUND,
+            reason: "not_found",
+            weakness: None,
+        }
+    }
+
     /// 403: logged in, but not permitted.
     pub fn forbidden() -> Self {
         ApiError {
