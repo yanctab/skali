@@ -1,5 +1,7 @@
 //! The accounts in the database.
 
+use chrono::{DateTime, Utc};
+use serde::Serialize;
 use sqlx::{PgPool, Row};
 
 pub type UserId = i64;
@@ -9,6 +11,12 @@ pub fn normalise_email(email: &str) -> String {
     email.trim().to_lowercase()
 }
 
+/// The given name, or the part of the email before `@`.
+fn display_name_for(email: &str, name: Option<&str>) -> String {
+    name.map(str::to_string)
+        .unwrap_or_else(|| email.trim().split('@').next().unwrap_or("").to_string())
+}
+
 /// The account for `email`, created when it does not exist yet. The
 /// display name defaults to the part of the email before `@`.
 pub async fn create_or_get_user(
@@ -16,11 +24,8 @@ pub async fn create_or_get_user(
     email: &str,
     name: Option<&str>,
 ) -> Result<UserId, sqlx::Error> {
-    let raw = email;
+    let name = display_name_for(email, name);
     let email = normalise_email(email);
-    let name = name
-        .map(str::to_string)
-        .unwrap_or_else(|| raw.trim().split('@').next().unwrap_or("").to_string());
     let row = sqlx::query(
         "INSERT INTO skali.users (email, display_name) VALUES ($1, $2)
          ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
@@ -38,6 +43,18 @@ pub async fn set_admin(pool: &PgPool, user: UserId) -> Result<(), sqlx::Error> {
         .bind(user)
         .execute(pool)
         .await?;
+    Ok(())
+}
+
+/// An invited account becomes active once its owner has set a password.
+pub async fn activate(pool: &PgPool, user: UserId) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE skali.users SET status = 'active', updated_at = now()
+         WHERE id = $1 AND status = 'invited'",
+    )
+    .bind(user)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -105,4 +122,77 @@ pub async fn load_principal(
         display_name: row.get("display_name"),
         is_admin: row.get("is_admin"),
     }))
+}
+
+/// An account as the admin sees it in the list of users.
+#[derive(Debug, Serialize)]
+pub struct UserSummary {
+    pub id: UserId,
+    pub email: String,
+    pub display_name: String,
+    pub is_admin: bool,
+    pub status: String,
+    pub groups: Vec<String>,
+    pub scoped_roles: Vec<String>,
+    pub last_login_at: Option<DateTime<Utc>>,
+}
+
+/// Creates an account in status `invited`; `None` when the email is taken.
+pub async fn invite_user(
+    pool: &PgPool,
+    email: &str,
+    name: Option<&str>,
+    actor: UserId,
+) -> Result<Option<UserSummary>, sqlx::Error> {
+    let display_name = display_name_for(email, name);
+    let row = sqlx::query(
+        "INSERT INTO skali.users (email, display_name, status, created_by)
+         VALUES ($1, $2, 'invited', $3)
+         ON CONFLICT (email) DO NOTHING
+         RETURNING id, email, display_name, is_admin, status, last_login_at",
+    )
+    .bind(normalise_email(email))
+    .bind(display_name)
+    .bind(actor)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(|row| summary_of(&row)))
+}
+
+fn summary_of(row: &sqlx::postgres::PgRow) -> UserSummary {
+    UserSummary {
+        id: row.get("id"),
+        email: row.get("email"),
+        display_name: row.get("display_name"),
+        is_admin: row.get("is_admin"),
+        status: row.get("status"),
+        // Groups and scoped roles are listed once their tables exist.
+        groups: Vec::new(),
+        scoped_roles: Vec::new(),
+        last_login_at: row.get("last_login_at"),
+    }
+}
+
+/// Every account, by email.
+pub async fn list_users(pool: &PgPool) -> Result<Vec<UserSummary>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT id, email, display_name, is_admin, status, last_login_at
+         FROM skali.users ORDER BY email",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.iter().map(summary_of).collect())
+}
+
+pub async fn record_login(
+    pool: &PgPool,
+    user: UserId,
+    now: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE skali.users SET last_login_at = $2 WHERE id = $1")
+        .bind(user)
+        .bind(now)
+        .execute(pool)
+        .await?;
+    Ok(())
 }

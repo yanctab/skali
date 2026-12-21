@@ -133,6 +133,32 @@ enum AdminCommand {
         #[arg(long, env = "SKALI_DATABASE_URL")]
         database_url: Option<String>,
     },
+    /// Invite users and list them (needs --as)
+    Users {
+        /// The Postgres to use; it must be migrated already
+        #[arg(long, env = "SKALI_DATABASE_URL", global = true)]
+        database_url: Option<String>,
+        /// The deployment's address, used to build links
+        #[arg(long, env = "SKALI_PUBLIC_URL", global = true)]
+        public_url: Option<String>,
+        #[command(subcommand)]
+        command: UsersCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum UsersCommand {
+    /// Add a user and print the one-time invitation link
+    Invite {
+        /// The user's email
+        #[arg(long)]
+        email: String,
+        /// The user's display name (default: the part of the email before @)
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Print the users with status, groups, scoped roles and last login
+    List,
 }
 
 /// Runs the skali program with the tiles of this build.
@@ -200,6 +226,43 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
                 }
                 Err(error) => {
                     tracing::error!(%error, "could not read the audit log");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Command::Admin {
+            command:
+                AdminCommand::Users {
+                    database_url,
+                    public_url,
+                    command,
+                },
+            acting,
+        } => {
+            let Some(acting) = acting else {
+                tracing::error!("this command needs --as <admin email>");
+                return ExitCode::FAILURE;
+            };
+            let result = match command {
+                UsersCommand::Invite { email, name } => block_on(admin_users_invite(
+                    database_url.as_deref(),
+                    public_url.as_deref(),
+                    &acting,
+                    &email,
+                    name.as_deref(),
+                    &modules,
+                )),
+                UsersCommand::List => {
+                    block_on(admin_users_list(database_url.as_deref(), &acting, &modules))
+                }
+            };
+            match result {
+                Ok(json) => {
+                    println!("{json}");
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    tracing::error!(%error, "the users command failed");
                     ExitCode::FAILURE
                 }
             }
@@ -279,6 +342,77 @@ async fn admin_create(
         .map_err(|error| error.to_string())
 }
 
+/// The account of `acting`, when it passes the access decision for admin
+/// routes: the same one the HTTP API makes.
+async fn require_admin(pool: &sqlx::PgPool, acting: &str) -> Result<auth::UserPrincipal, String> {
+    let principal = match auth::store::find_user_id(pool, acting)
+        .await
+        .map_err(|error| error.to_string())?
+    {
+        Some(user) => auth::store::load_principal(pool, user)
+            .await
+            .map_err(|error| error.to_string())?
+            .map_or(auth::Principal::Anonymous, auth::Principal::User),
+        None => auth::Principal::Anonymous,
+    };
+    auth::extractor::authorize(&principal, http::RouteRule::Admin)
+        .map_err(|_| format!("{acting} is not an admin"))?;
+    match principal {
+        auth::Principal::User(user) => Ok(user),
+        auth::Principal::Anonymous => Err(format!("{acting} is not an admin")),
+    }
+}
+
+/// `skali admin users invite --as <email>`: the new user and the link, as JSON.
+async fn admin_users_invite(
+    database_url: Option<&str>,
+    public_url: Option<&str>,
+    acting: &str,
+    email: &str,
+    name: Option<&str>,
+    modules: &[Module],
+) -> Result<String, String> {
+    let public_url = public_url
+        .ok_or("SKALI_PUBLIC_URL is not set; it must be the address of the deployment")?;
+    database::ensure_migrated(database_url, modules).await?;
+    let pool = database::pool(database_url).await?;
+    let admin = require_admin(&pool, acting).await?;
+    let invitation = auth::admin::invite(
+        &pool,
+        admin.id,
+        email,
+        name,
+        public_url,
+        None,
+        chrono::Utc::now(),
+    )
+    .await
+    .map_err(|error| match error {
+        auth::admin::InviteError::EmailTaken => format!("{email} is already an account"),
+        auth::admin::InviteError::Database(error) => error.to_string(),
+    })?;
+    serde_json::to_string_pretty(
+        &serde_json::json!({ "user": invitation.user, "link": invitation.link }),
+    )
+    .map_err(|error| error.to_string())
+}
+
+/// `skali admin users list --as <email>`: the users as JSON.
+async fn admin_users_list(
+    database_url: Option<&str>,
+    acting: &str,
+    modules: &[Module],
+) -> Result<String, String> {
+    database::ensure_migrated(database_url, modules).await?;
+    let pool = database::pool(database_url).await?;
+    require_admin(&pool, acting).await?;
+    let users = auth::store::list_users(&pool)
+        .await
+        .map_err(|error| error.to_string())?;
+    serde_json::to_string_pretty(&serde_json::json!({ "users": users }))
+        .map_err(|error| error.to_string())
+}
+
 /// `skali admin audit --as <email>`: the audit log as JSON, for an admin.
 async fn admin_audit(
     database_url: Option<&str>,
@@ -288,18 +422,7 @@ async fn admin_audit(
 ) -> Result<String, String> {
     database::ensure_migrated(database_url, modules).await?;
     let pool = database::pool(database_url).await?;
-    let principal = match auth::store::find_user_id(&pool, acting)
-        .await
-        .map_err(|error| error.to_string())?
-    {
-        Some(user) => auth::store::load_principal(&pool, user)
-            .await
-            .map_err(|error| error.to_string())?
-            .map_or(auth::Principal::Anonymous, auth::Principal::User),
-        None => auth::Principal::Anonymous,
-    };
-    auth::extractor::authorize(&principal, http::RouteRule::Admin)
-        .map_err(|_| format!("{acting} is not an admin"))?;
+    require_admin(&pool, acting).await?;
     let entries = auth::audit::list(&pool, &filter)
         .await
         .map_err(|error| error.to_string())?;
@@ -492,5 +615,92 @@ mod tests {
     fn the_audit_command_without_an_acting_admin_fails() {
         let failure = format!("{:?}", ExitCode::FAILURE);
         assert_eq!(exit_of(&["skali", "admin", "audit"]), failure);
+    }
+
+    async fn db_with_admin() -> (crate::testdb::TestDb, sqlx::PgPool) {
+        let (db, pool) = migrated_pool().await;
+        auth::admin::create(
+            &pool,
+            "ann@club.example",
+            None,
+            "https://club.example",
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+        (db, pool)
+    }
+
+    #[tokio::test]
+    async fn admin_users_invite_prints_the_user_and_link_and_audits_it() {
+        let (db, pool) = db_with_admin().await;
+        let printed = admin_users_invite(
+            Some(&db.url()),
+            Some("https://club.example"),
+            "ann@club.example",
+            "dee@club.example",
+            None,
+            &[],
+        )
+        .await
+        .unwrap();
+        let json: serde_json::Value = serde_json::from_str(&printed).unwrap();
+        let entries = auth::audit::list(
+            &pool,
+            &auth::audit::Filter {
+                action: Some("user.created".to_string()),
+                limit: 10,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            (
+                json["user"]["status"].as_str(),
+                json["link"]
+                    .as_str()
+                    .map(|l| l.starts_with("https://club.example/setup#")),
+                entries.len(),
+            ),
+            (Some("invited"), Some(true), 1)
+        );
+    }
+
+    #[tokio::test]
+    async fn admin_users_list_prints_the_users_for_an_admin_and_refuses_others() {
+        let (db, pool) = db_with_admin().await;
+        auth::store::create_or_get_user(&pool, "cy@club.example", None)
+            .await
+            .unwrap();
+        let printed = admin_users_list(Some(&db.url()), "ann@club.example", &[]).await;
+        let refused = admin_users_list(Some(&db.url()), "cy@club.example", &[]).await;
+        let json: serde_json::Value = serde_json::from_str(&printed.unwrap()).unwrap();
+        assert_eq!(
+            (json["users"].as_array().map(Vec::len), refused.is_err()),
+            (Some(2), true)
+        );
+    }
+
+    #[test]
+    fn the_users_commands_without_an_acting_admin_fail() {
+        let failure = format!("{:?}", ExitCode::FAILURE);
+        assert_eq!(
+            exit_of(&["skali", "admin", "users", "list"]),
+            failure,
+            "list"
+        );
+        assert_eq!(
+            exit_of(&[
+                "skali",
+                "admin",
+                "users",
+                "invite",
+                "--email",
+                "d@club.example"
+            ]),
+            failure,
+            "invite"
+        );
     }
 }

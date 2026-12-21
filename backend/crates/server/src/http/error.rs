@@ -51,6 +51,15 @@ impl ApiError {
         }
     }
 
+    /// 409: the email already belongs to an account.
+    pub fn email_taken() -> Self {
+        ApiError {
+            status: StatusCode::CONFLICT,
+            reason: "email_taken",
+            weakness: None,
+        }
+    }
+
     /// 422: the password is refused, and why.
     pub fn weak_password(weakness: Weakness) -> Self {
         ApiError {

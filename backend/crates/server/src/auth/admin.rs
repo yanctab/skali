@@ -1,8 +1,11 @@
 //! `skali admin create`: the way the first admin comes to exist.
 
+use std::net::IpAddr;
+
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
+use super::audit::{self, Actor};
 use super::links::{self, Purpose};
 use super::store;
 
@@ -22,6 +25,69 @@ pub async fn create(
         "{}/setup#{secret}",
         public_url.trim_end_matches('/')
     ))
+}
+
+/// What `invite` hands back: the new account and its one-time link.
+pub struct Invitation {
+    pub user: store::UserSummary,
+    pub link: String,
+}
+
+/// `email` is already an account.
+#[derive(Debug)]
+pub enum InviteError {
+    EmailTaken,
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for InviteError {
+    fn from(error: sqlx::Error) -> Self {
+        InviteError::Database(error)
+    }
+}
+
+/// An admin adds a user: the account is `invited` and the one-time link
+/// to set a password is returned once. Both steps are audited, without
+/// the link's secret.
+pub async fn invite(
+    pool: &PgPool,
+    actor: store::UserId,
+    email: &str,
+    name: Option<&str>,
+    public_url: &str,
+    ip: Option<IpAddr>,
+    now: DateTime<Utc>,
+) -> Result<Invitation, InviteError> {
+    let user = store::invite_user(pool, email, name, actor)
+        .await?
+        .ok_or(InviteError::EmailTaken)?;
+    let id = user.id.to_string();
+    audit::record(
+        pool,
+        Actor::User(actor),
+        "user.created",
+        Some(("user", &id)),
+        serde_json::json!({ "email": user.email, "display_name": user.display_name }),
+        ip,
+    )
+    .await?;
+    let secret = links::issue(pool, Purpose::Invitation, user.id, Some(actor), now).await?;
+    audit::record(
+        pool,
+        Actor::User(actor),
+        "link.issued",
+        Some(("user", &id)),
+        serde_json::json!({
+            "purpose": "invitation",
+            "expires_at": now + Purpose::Invitation.lifetime(),
+        }),
+        ip,
+    )
+    .await?;
+    Ok(Invitation {
+        user,
+        link: format!("{}/setup#{secret}", public_url.trim_end_matches('/')),
+    })
 }
 
 /// Creates the admin for `email` when no admin exists yet, through the

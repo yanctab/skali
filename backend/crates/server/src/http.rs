@@ -15,6 +15,7 @@ use chrono::Utc;
 use serde::Deserialize;
 use sqlx::PgPool;
 
+use crate::auth::admin::{self, InviteError};
 use crate::auth::audit::{self, Actor};
 use crate::auth::csrf;
 use crate::auth::extractor::session_cookie;
@@ -62,6 +63,57 @@ fn routes(state: AppState) -> Routes {
         .delete("/api/me/sessions/{id}", end_my_session, RouteRule::LoggedIn)
         .post("/api/me/password", change_password, RouteRule::LoggedIn)
         .get("/api/admin/audit", audit_log, RouteRule::Admin)
+        .post("/api/admin/users", invite_user, RouteRule::Admin)
+        .get("/api/admin/users", list_users, RouteRule::Admin)
+}
+
+async fn list_users(State(state): State<AppState>) -> Response {
+    match store::list_users(&state.pool).await {
+        Ok(users) => Json(serde_json::json!({ "users": users })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct InviteUser {
+    email: String,
+    name: Option<String>,
+}
+
+async fn invite_user(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Json(body): Json<InviteUser>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    match admin::invite(
+        &state.pool,
+        admin.id,
+        &body.email,
+        body.name.as_deref(),
+        &state.config.public_url,
+        Some(ip),
+        Utc::now(),
+    )
+    .await
+    {
+        Ok(invitation) => (
+            StatusCode::CREATED,
+            Json(serde_json::json!({ "user": invitation.user, "link": invitation.link })),
+        )
+            .into_response(),
+        Err(InviteError::EmailTaken) => ApiError::email_taken().into_response(),
+        Err(InviteError::Database(error)) => {
+            tracing::error!(%error, "could not invite the user");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -232,6 +284,7 @@ async fn login(
     )
     .await;
     if let (true, Some(account)) = (verified, &account) {
+        let _ = store::record_login(&state.pool, account.id, Utc::now()).await;
         let user_agent = headers
             .get(header::USER_AGENT)
             .and_then(|value| value.to_str().ok());
@@ -299,16 +352,22 @@ struct Redeem {
 }
 
 async fn redeem_link(State(state): State<AppState>, Json(body): Json<Redeem>) -> Response {
-    if let Some(email) = links::pending_owner_email(&state.pool, &body.secret, Purpose::Setup).await
-    {
-        if let Err(weakness) = password_rules::check(&body.password, &email) {
-            return ApiError::weak_password(weakness).into_response();
+    let mut purpose = Purpose::Setup;
+    for candidate in [Purpose::Setup, Purpose::Invitation] {
+        if let Some(email) = links::pending_owner_email(&state.pool, &body.secret, candidate).await
+        {
+            if let Err(weakness) = password_rules::check(&body.password, &email) {
+                return ApiError::weak_password(weakness).into_response();
+            }
+            purpose = candidate;
+            break;
         }
     }
-    match links::redeem(&state.pool, &body.secret, Purpose::Setup, Utc::now()).await {
+    match links::redeem(&state.pool, &body.secret, purpose, Utc::now()).await {
         Ok(user) => {
-            match store::set_password_hash(&state.pool, user, &hashing::hash(&body.password)).await
-            {
+            let saved =
+                store::set_password_hash(&state.pool, user, &hashing::hash(&body.password)).await;
+            match saved.and(store::activate(&state.pool, user).await) {
                 Ok(()) => StatusCode::NO_CONTENT,
                 Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
             }
@@ -452,6 +511,8 @@ mod tests {
                 ),
                 ("POST".to_string(), "/api/me/password", RouteRule::LoggedIn),
                 ("GET".to_string(), "/api/admin/audit", RouteRule::Admin),
+                ("POST".to_string(), "/api/admin/users", RouteRule::Admin),
+                ("GET".to_string(), "/api/admin/users", RouteRule::Admin),
             ]
         );
     }
@@ -1467,5 +1528,235 @@ mod tests {
         .filter(|needle| rows.iter().any(|row| row.contains(needle)))
         .collect();
         assert_eq!(leaked, Vec::<&str>::new());
+    }
+
+    async fn ann_cookie(state: &AppState) -> String {
+        let cookie = session_cookie(&login_as_ann(state).await);
+        cookie.split(';').next().unwrap().to_string()
+    }
+
+    async fn invite(
+        state: &AppState,
+        cookie: &str,
+        email: &str,
+    ) -> (StatusCode, serde_json::Value) {
+        let response = post_with_cookie(
+            state,
+            "/api/admin/users",
+            cookie,
+            serde_json::json!({ "email": email }),
+        )
+        .await;
+        (response.status(), body_of(response).await)
+    }
+
+    #[tokio::test]
+    async fn inviting_a_user_returns_the_user_and_a_link_and_the_status_is_invited() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (status, json) = invite(&state, &cookie, "Dee@Club.example").await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(
+            (
+                json["user"]["email"].as_str(),
+                json["user"]["display_name"].as_str(),
+                json["user"]["status"].as_str(),
+                json["link"]
+                    .as_str()
+                    .map(|l| l.starts_with("http://localhost:8080/setup#")),
+            ),
+            (
+                Some("dee@club.example"),
+                Some("Dee"),
+                Some("invited"),
+                Some(true)
+            )
+        );
+    }
+
+    fn secret_of(invited: &serde_json::Value) -> String {
+        invited["link"]
+            .as_str()
+            .unwrap()
+            .split_once('#')
+            .unwrap()
+            .1
+            .to_string()
+    }
+
+    async fn redeem(state: &AppState, secret: &str, password: &str) -> StatusCode {
+        post_json(
+            state,
+            "/api/auth/links/redeem",
+            serde_json::json!({ "secret": secret, "password": password }),
+        )
+        .await
+        .status()
+    }
+
+    #[tokio::test]
+    async fn redeeming_an_invitation_makes_the_user_active_and_able_to_log_in() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (_, invited) = invite(&state, &cookie, "dee@club.example").await;
+        assert_eq!(
+            redeem(&state, &secret_of(&invited), "dees own passphrase").await,
+            StatusCode::NO_CONTENT
+        );
+        let login = post_json(
+            &state,
+            "/api/auth/login",
+            serde_json::json!({ "email": "dee@club.example", "password": "dees own passphrase" }),
+        )
+        .await;
+        assert_eq!(login.status(), StatusCode::OK);
+        let status: String =
+            sqlx::query_scalar("SELECT status FROM skali.users WHERE email = 'dee@club.example'")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        assert_eq!(status, "active");
+    }
+
+    #[tokio::test]
+    async fn an_invitation_cannot_be_redeemed_twice() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (_, invited) = invite(&state, &cookie, "dee@club.example").await;
+        let secret = secret_of(&invited);
+        redeem(&state, &secret, "dees own passphrase").await;
+        assert_eq!(
+            redeem(&state, &secret, "another passphrase").await,
+            StatusCode::BAD_REQUEST
+        );
+    }
+
+    #[tokio::test]
+    async fn inviting_an_existing_email_answers_409_email_taken() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (status, json) = invite(&state, &cookie, " ANN@club.example").await;
+        assert_eq!(
+            (status, json["reason"].as_str()),
+            (StatusCode::CONFLICT, Some("email_taken"))
+        );
+    }
+
+    #[tokio::test]
+    async fn the_users_route_lists_status_groups_roles_and_last_login() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        invite(&state, &cookie, "dee@club.example").await;
+        let (status, json) = get_with_cookie(&state, "/api/admin/users", Some(&cookie)).await;
+        assert_eq!(status, StatusCode::OK);
+        let users = json["users"].as_array().unwrap();
+        let ann = users.iter().find(|u| u["email"] == "ann@club.example");
+        let dee = users.iter().find(|u| u["email"] == "dee@club.example");
+        let (ann, dee) = (ann.unwrap(), dee.unwrap());
+        assert_eq!(
+            (
+                ann["status"].as_str(),
+                ann["last_login_at"].is_string(),
+                dee["status"].as_str(),
+                dee["last_login_at"].is_null(),
+                dee["groups"].is_array(),
+                dee["scoped_roles"].is_array(),
+            ),
+            (Some("active"), true, Some("invited"), true, true, true)
+        );
+    }
+
+    #[tokio::test]
+    async fn the_users_routes_answer_401_to_anonymous_and_403_to_a_non_admin() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (_, invited) = invite(&state, &cookie, "dee@club.example").await;
+        redeem(&state, &secret_of(&invited), "dees own passphrase").await;
+        let login = post_json(
+            &state,
+            "/api/auth/login",
+            serde_json::json!({ "email": "dee@club.example", "password": "dees own passphrase" }),
+        )
+        .await;
+        let dee_cookie = session_cookie(&login);
+        let dee_cookie = dee_cookie.split(';').next().unwrap().to_string();
+        let get = |cookie: Option<String>| {
+            let state = state.clone();
+            async move {
+                get_with_cookie(&state, "/api/admin/users", cookie.as_deref())
+                    .await
+                    .0
+            }
+        };
+        let post = |cookie: Option<String>| {
+            let state = state.clone();
+            async move {
+                let body = serde_json::json!({ "email": "eve@club.example" });
+                match cookie {
+                    Some(cookie) => post_with_cookie(&state, "/api/admin/users", &cookie, body)
+                        .await
+                        .status(),
+                    None => post_json(&state, "/api/admin/users", body).await.status(),
+                }
+            }
+        };
+        assert_eq!(
+            (
+                get(None).await,
+                get(Some(dee_cookie.clone())).await,
+                post(None).await,
+                post(Some(dee_cookie)).await
+            ),
+            (
+                StatusCode::UNAUTHORIZED,
+                StatusCode::FORBIDDEN,
+                StatusCode::UNAUTHORIZED,
+                StatusCode::FORBIDDEN
+            )
+        );
+    }
+
+    #[derive(Clone, Default)]
+    struct LogCapture(Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for LogCapture {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogCapture {
+        type Writer = LogCapture;
+        fn make_writer(&'a self) -> Self::Writer {
+            self.clone()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_log_capture_during_invitation_and_redemption_holds_no_link_secret() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let capture = LogCapture::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_writer(capture.clone())
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+        let (_, invited) = invite(&state, &cookie, "dee@club.example").await;
+        let secret = secret_of(&invited);
+        redeem(&state, &secret, "dees own passphrase").await;
+        let logged = String::from_utf8(capture.0.lock().unwrap().clone()).unwrap();
+        assert!(!logged.contains(&secret), "{logged}");
     }
 }
