@@ -12,6 +12,9 @@
 mod describe;
 mod http;
 mod logging;
+mod migrate;
+#[cfg(test)]
+mod testdb;
 mod validate;
 
 use std::net::SocketAddr;
@@ -22,6 +25,7 @@ use skali_module_api::Module;
 
 pub use describe::describe;
 pub use http::router;
+pub use migrate::{migrate, MigrateError, Report};
 pub use validate::validate;
 
 /// What the build knows about itself.
