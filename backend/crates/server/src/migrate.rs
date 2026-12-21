@@ -36,24 +36,33 @@ pub struct Report {
 }
 
 #[derive(Debug)]
-pub struct MigrateError {
-    pub module: String,
-    pub version: Option<u32>,
-    pub source: sqlx::Error,
+pub enum MigrateError {
+    /// The database refused a statement.
+    Database {
+        module: String,
+        version: Option<u32>,
+        source: sqlx::Error,
+    },
+    /// An applied migration's SQL differs from the build's.
+    ChecksumMismatch { module: String, version: u32 },
 }
 
 impl fmt::Display for MigrateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.version {
-            Some(version) => write!(
+        match self {
+            MigrateError::Database {
+                module,
+                version: Some(version),
+                source,
+            } => write!(f, "migration {version} of module {module} failed: {source}"),
+            MigrateError::Database {
+                module,
+                version: None,
+                source,
+            } => write!(f, "migrating module {module} failed: {source}"),
+            MigrateError::ChecksumMismatch { module, version } => write!(
                 f,
-                "migration {version} of module {} failed: {}",
-                self.module, self.source
-            ),
-            None => write!(
-                f,
-                "migrating module {} failed: {}",
-                self.module, self.source
+                "migration {version} of module {module} was applied with different SQL than the build's"
             ),
         }
     }
@@ -67,7 +76,7 @@ impl std::error::Error for MigrateError {}
 /// A Postgres advisory lock held for the whole run lets only one run
 /// at a time apply migrations.
 pub async fn migrate(conn: &mut PgConnection, modules: &[Module]) -> Result<Report, MigrateError> {
-    let locked = |source| MigrateError {
+    let locked = |source| MigrateError::Database {
         module: PLATFORM.to_string(),
         version: None,
         source,
@@ -92,7 +101,12 @@ async fn migrate_locked(
     modules: &[Module],
 ) -> Result<Report, MigrateError> {
     let mut report = Report::default();
-    apply(conn, PLATFORM, &platform_migrations(), &mut report).await?;
+    let platform = platform_migrations();
+    verify(conn, PLATFORM, &platform).await?;
+    for module in modules {
+        verify(conn, &module.id, &module.migrations).await?;
+    }
+    apply(conn, PLATFORM, &platform, &mut report).await?;
     for module in modules {
         apply(conn, &module.id, &module.migrations, &mut report).await?;
     }
@@ -106,9 +120,13 @@ fn checksum(sql: &str) -> String {
         .collect()
 }
 
-/// The versions of a module already recorded in the history. Before the
-/// platform's first migration there is no history table, so nothing.
-async fn applied_versions(conn: &mut PgConnection, module: &str) -> Result<Vec<u32>, sqlx::Error> {
+/// The versions and checksums of a module already recorded in the
+/// history. Before the platform's first migration there is no history
+/// table, so nothing.
+async fn applied_migrations(
+    conn: &mut PgConnection,
+    module: &str,
+) -> Result<Vec<(u32, String)>, sqlx::Error> {
     let exists: bool =
         sqlx::query_scalar("SELECT to_regclass('skali.migration_history') IS NOT NULL")
             .fetch_one(&mut *conn)
@@ -116,12 +134,43 @@ async fn applied_versions(conn: &mut PgConnection, module: &str) -> Result<Vec<u
     if !exists {
         return Ok(Vec::new());
     }
-    let versions: Vec<i32> =
-        sqlx::query_scalar("SELECT version FROM skali.migration_history WHERE module = $1")
+    let rows: Vec<(i32, String)> =
+        sqlx::query_as("SELECT version, checksum FROM skali.migration_history WHERE module = $1")
             .bind(module)
             .fetch_all(&mut *conn)
             .await?;
-    Ok(versions.into_iter().map(|version| version as u32).collect())
+    Ok(rows
+        .into_iter()
+        .map(|(version, checksum)| (version as u32, checksum))
+        .collect())
+}
+
+/// Refuses a database that has drifted from the build, before anything
+/// is applied.
+async fn verify(
+    conn: &mut PgConnection,
+    module: &str,
+    migrations: &[Migration],
+) -> Result<(), MigrateError> {
+    let applied =
+        applied_migrations(conn, module)
+            .await
+            .map_err(|source| MigrateError::Database {
+                module: module.to_string(),
+                version: None,
+                source,
+            })?;
+    for (version, recorded) in &applied {
+        if let Some(declared) = migrations.iter().find(|m| m.version == *version) {
+            if checksum(&declared.sql) != *recorded {
+                return Err(MigrateError::ChecksumMismatch {
+                    module: module.to_string(),
+                    version: *version,
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 async fn apply(
@@ -130,7 +179,7 @@ async fn apply(
     migrations: &[Migration],
     report: &mut Report,
 ) -> Result<(), MigrateError> {
-    let fail = |version, source| MigrateError {
+    let fail = |version, source| MigrateError::Database {
         module: module.to_string(),
         version,
         source,
@@ -138,9 +187,12 @@ async fn apply(
     conn.execute(format!(r#"CREATE SCHEMA IF NOT EXISTS "{module}""#).as_str())
         .await
         .map_err(|e| fail(None, e))?;
-    let applied = applied_versions(conn, module)
+    let applied: Vec<u32> = applied_migrations(conn, module)
         .await
-        .map_err(|e| fail(None, e))?;
+        .map_err(|e| fail(None, e))?
+        .into_iter()
+        .map(|(version, _)| version)
+        .collect();
     for migration in migrations
         .iter()
         .filter(|migration| !applied.contains(&migration.version))
@@ -247,7 +299,10 @@ mod tests {
             Migration::new(3, "never runs", "CREATE TABLE never (id int);"),
         ]);
         let error = migrate(&mut conn, &[module]).await.unwrap_err();
-        assert_eq!((error.module.as_str(), error.version), ("club", Some(2)));
+        assert!(matches!(
+            &error,
+            MigrateError::Database { module, version: Some(2), .. } if module == "club"
+        ));
         let tables: Vec<String> = sqlx::query_scalar(
             "SELECT table_name::text FROM information_schema.tables
              WHERE table_schema = 'club' ORDER BY table_name",
@@ -317,5 +372,34 @@ mod tests {
             )
         );
         assert_eq!(rows.len(), 2);
+    }
+
+    fn club_with(sql: &str) -> Module {
+        Module::new("club").migrations([Migration::new(1, "create teams", sql)])
+    }
+
+    #[tokio::test]
+    async fn an_applied_migration_whose_sql_changed_is_refused_and_nothing_is_applied() {
+        let db = TestDb::new().await;
+        let mut conn = db.connect().await;
+        migrate(&mut conn, &[club_with("CREATE TABLE team (id int);")])
+            .await
+            .unwrap();
+        let edited = Module::new("club").migrations([
+            Migration::new(1, "create teams", "CREATE TABLE team (id bigint);"),
+            Migration::new(2, "create games", "CREATE TABLE game (id int);"),
+        ]);
+        let error = migrate(&mut conn, &[edited]).await.unwrap_err();
+        assert!(matches!(
+            &error,
+            MigrateError::ChecksumMismatch { module, version: 1 } if module == "club"
+        ));
+        let tables: Vec<String> = sqlx::query_scalar(
+            "SELECT table_name::text FROM information_schema.tables WHERE table_schema = 'club'",
+        )
+        .fetch_all(&mut conn)
+        .await
+        .unwrap();
+        assert_eq!(tables, ["team"]);
     }
 }
