@@ -4056,4 +4056,131 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
+
+    async fn games_schedule() -> StatusCode {
+        StatusCode::NO_CONTENT
+    }
+
+    /// One module, two tiles: `games` for users, `games-admin` for the
+    /// admin's configuration. Both actions are open to any logged-in
+    /// user by rule, so only the grants tell them apart.
+    fn games() -> Module {
+        Module::new("games")
+            .tile(Tile::new("games").available_with("games.read"))
+            .tile(
+                Tile::new("games-admin")
+                    .available_with("games.configure")
+                    .visibility(Visibility::Hidden),
+            )
+            .permissions([
+                Permission::new("read", Rule::LoggedIn).tile("games"),
+                Permission::new("configure", Rule::LoggedIn).tile("games-admin"),
+            ])
+            .routes([
+                Route::get("/list", "read", notes_list),
+                Route::put("/schedule", "configure", games_schedule),
+            ])
+    }
+
+    /// A migrated database with the admin ann, the `games` module, and
+    /// bob holding the `games` tile only.
+    async fn games_state(db: &crate::testdb::TestDb) -> (AppState, String) {
+        let state = AppState {
+            modules: Arc::new(vec![games()]),
+            ..state_with_admin(db, "correct horse").await
+        };
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        let bob = cookie_of(&state, "bob@club.example").await;
+        make_group_with(&state, "coaches", "bob@club.example").await;
+        store::add_grant(
+            &state.pool,
+            "games",
+            &crate::auth::access::Grant::Group("coaches".to_string()),
+        )
+        .await
+        .unwrap();
+        (state, bob)
+    }
+
+    const GAMES: &str = "/api/modules/games/list";
+    const SCHEDULE: &str = "/api/modules/games/schedule";
+
+    async fn put_schedule(state: &AppState, cookie: &str) -> StatusCode {
+        send_json(state, "PUT", SCHEDULE, cookie, serde_json::json!({}))
+            .await
+            .0
+    }
+
+    #[tokio::test]
+    async fn the_grant_of_one_tile_does_not_open_the_actions_of_another_tile_of_the_module() {
+        let db = crate::testdb::TestDb::new().await;
+        let (state, bob) = games_state(&db).await;
+        let own_tile = get_with_cookie(&state, GAMES, Some(&bob)).await.0;
+        let other_tile = send_json(&state, "PUT", SCHEDULE, &bob, serde_json::json!({})).await;
+        assert_eq!(
+            (own_tile, other_tile),
+            (
+                StatusCode::OK,
+                (
+                    StatusCode::FORBIDDEN,
+                    serde_json::json!({ "reason": "forbidden" })
+                )
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn an_admin_is_answered_on_the_routes_of_every_tile_of_a_module() {
+        let db = crate::testdb::TestDb::new().await;
+        let (state, _) = games_state(&db).await;
+        let ann = ann_cookie(&state).await;
+        let read = get_with_cookie(&state, GAMES, Some(&ann)).await.0;
+        let configured = put_schedule(&state, &ann).await;
+        assert_eq!((read, configured), (StatusCode::OK, StatusCode::NO_CONTENT));
+    }
+
+    #[tokio::test]
+    async fn turning_off_one_tile_gives_404_on_that_tiles_routes_only() {
+        let db = crate::testdb::TestDb::new().await;
+        let (state, bob) = games_state(&db).await;
+        let ann = ann_cookie(&state).await;
+        send_json(
+            &state,
+            "PATCH",
+            "/api/admin/tiles/games-admin",
+            &ann,
+            serde_json::json!({ "enabled": false }),
+        )
+        .await;
+        let off_tile = put_schedule(&state, &bob).await;
+        let on_tile = get_with_cookie(&state, GAMES, Some(&bob)).await.0;
+        let as_admin = put_schedule(&state, &ann).await;
+        assert_eq!(
+            (off_tile, on_tile, as_admin),
+            (
+                StatusCode::NOT_FOUND,
+                StatusCode::OK,
+                StatusCode::NO_CONTENT
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn the_panel_shows_each_tile_of_a_module_by_its_own_grants() {
+        let db = crate::testdb::TestDb::new().await;
+        let (state, bob) = games_state(&db).await;
+        let ann = ann_cookie(&state).await;
+        let as_bob = panel_states(&state, Some(&bob)).await;
+        let as_ann = panel_states(&state, Some(&ann)).await;
+        let available = |id: &str| (id.to_string(), "available".to_string());
+        assert_eq!(
+            (as_bob, as_ann),
+            (
+                vec![available("games")],
+                vec![available("games"), available("games-admin")]
+            )
+        );
+    }
 }

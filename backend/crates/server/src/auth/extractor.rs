@@ -24,9 +24,10 @@ pub fn authorize(principal: &Principal, rule: RouteRule) -> Result<(), ApiError>
 
 /// Whether `principal` may do the action named `full_permission_name`
 /// (such as `board.post`), on `scope` when the rule is scoped. The tile
-/// of the action's module must be granted to the principal and turned
-/// on; a tile that is turned off does not exist for non-admins. A
-/// failing database refuses the action.
+/// the action belongs to must be granted to the principal and turned
+/// on; another tile of the same module does not count. A tile that is
+/// turned off does not exist for non-admins. A failing database refuses
+/// the action.
 pub async fn authorize_action(
     state: &AppState,
     principal: &Principal,
@@ -44,32 +45,20 @@ pub async fn authorize_action(
     if matches!(principal, Principal::User(user) if user.is_admin) {
         return Ok(());
     }
-    let mut decision = Decision::Forbidden;
-    let mut any_on = module.tiles.is_empty();
-    for tile in &module.tiles {
-        let setting = settings.get(&tile.id);
-        if !setting.is_none_or(|setting| setting.enabled) {
-            continue;
-        }
-        any_on = true;
-        let tile_rule = tile
-            .available_with
-            .as_deref()
-            .and_then(|name| module.rule_for(name));
-        let grants = setting.map_or(&[][..], |setting| setting.grants.as_slice());
-        match decide_action(principal, rule, tile_rule, grants, scope) {
-            Decision::Allow => {
-                decision = Decision::Allow;
-                break;
-            }
-            Decision::LoginRequired => decision = Decision::LoginRequired,
-            Decision::Forbidden => {}
-        }
-    }
-    if !any_on {
+    // An action without a tile of its own is for admins only.
+    let tile = module
+        .tile_of(full_permission_name)
+        .ok_or_else(ApiError::forbidden)?;
+    let setting = settings.get(&tile.id);
+    if !setting.is_none_or(|setting| setting.enabled) {
         return Err(ApiError::not_found());
     }
-    match decision {
+    let tile_rule = tile
+        .available_with
+        .as_deref()
+        .and_then(|name| module.rule_for(name));
+    let grants = setting.map_or(&[][..], |setting| setting.grants.as_slice());
+    match decide_action(principal, rule, tile_rule, grants, scope) {
         Decision::Allow => Ok(()),
         Decision::LoginRequired => Err(ApiError::login_required()),
         Decision::Forbidden => Err(ApiError::forbidden()),
