@@ -372,6 +372,28 @@ pub async fn remove_member(
     Ok(())
 }
 
+/// The scope types and role names one module of the build declares.
+#[derive(Debug, serde::Serialize)]
+pub struct ModuleRoles {
+    pub module: String,
+    pub scope_types: Vec<skali_module_api::ScopeType>,
+    pub roles: Vec<String>,
+}
+
+/// What the modules of the build declare that a scoped role can be
+/// given on; modules that declare neither are left out.
+pub fn declared_roles(modules: &[skali_module_api::Module]) -> Vec<ModuleRoles> {
+    modules
+        .iter()
+        .filter(|m| !m.scope_types.is_empty() || !m.roles().is_empty())
+        .map(|m| ModuleRoles {
+            module: m.id.clone(),
+            scope_types: m.scope_types.clone(),
+            roles: m.roles().into_iter().map(String::from).collect(),
+        })
+        .collect()
+}
+
 /// Creates the admin for `email` when no admin exists yet, through the
 /// same path as `skali admin create`; returns its setup link, or `None`
 /// when an admin already exists.

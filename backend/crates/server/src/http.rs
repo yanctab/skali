@@ -105,6 +105,7 @@ fn routes(state: AppState) -> Routes {
         )
         .get("/api/admin/tiles", list_tiles, RouteRule::Admin)
         .patch("/api/admin/tiles/{id}", change_tile, RouteRule::Admin)
+        .get("/api/admin/roles", list_roles, RouteRule::Admin)
         .get("/api/admin/groups", list_groups, RouteRule::Admin)
         .post("/api/admin/groups", create_group, RouteRule::Admin)
         .patch("/api/admin/groups/{name}", rename_group, RouteRule::Admin)
@@ -269,6 +270,10 @@ async fn list_tiles(State(state): State<AppState>) -> Response {
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
+}
+
+async fn list_roles(State(state): State<AppState>) -> Response {
+    Json(serde_json::json!({ "modules": admin::declared_roles(&state.modules) })).into_response()
 }
 
 async fn list_groups(State(state): State<AppState>) -> Response {
@@ -885,7 +890,7 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
-    use skali_module_api::{Permission, Rule, Tile, Visibility};
+    use skali_module_api::{Permission, Rule, ScopeType, Tile, Visibility};
     use sqlx::Row;
     use tower::ServiceExt;
 
@@ -913,7 +918,9 @@ mod tests {
                 .permissions([
                     Permission::new("read", Rule::LoggedIn),
                     Permission::new("secret", Rule::role("board")),
-                ]),
+                    Permission::new("coach", Rule::scoped("coach", "team")),
+                ])
+                .scope_types([ScopeType::new("team", "Team")]),
         ]
     }
 
@@ -1059,6 +1066,7 @@ mod tests {
                     "/api/admin/tiles/{id}",
                     RouteRule::Admin
                 ),
+                ("GET".to_string(), "/api/admin/roles", RouteRule::Admin),
                 ("GET".to_string(), "/api/admin/groups", RouteRule::Admin),
                 ("POST".to_string(), "/api/admin/groups", RouteRule::Admin),
                 (
@@ -3266,6 +3274,22 @@ mod tests {
                     "tile.position_set"
                 ],
             )
+        );
+    }
+
+    #[tokio::test]
+    async fn the_roles_route_lists_per_module_the_declared_scope_types_and_roles() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let listed = json_get(&state, "/api/admin/roles", &cookie).await;
+        assert_eq!(
+            listed,
+            serde_json::json!({ "modules": [{
+                "module": "board",
+                "scope_types": [{ "id": "team", "title": "Team" }],
+                "roles": ["board", "coach"]
+            }] })
         );
     }
 }
