@@ -10,6 +10,9 @@ use sqlx::{Connection, Executor, PgConnection};
 /// the name of the platform schema.
 const PLATFORM: &str = "skali";
 
+/// The key of the advisory lock that serializes migration runs.
+const LOCK_KEY: i64 = 0x736b_616c_6931;
+
 /// The platform's own migrations. Version 1 creates the history table.
 fn platform_migrations() -> Vec<Migration> {
     vec![Migration::new(
@@ -60,7 +63,34 @@ impl std::error::Error for MigrateError {}
 
 /// Applies every pending migration of the platform and then of each
 /// module, in the order given, on one connection.
+///
+/// A Postgres advisory lock held for the whole run lets only one run
+/// at a time apply migrations.
 pub async fn migrate(conn: &mut PgConnection, modules: &[Module]) -> Result<Report, MigrateError> {
+    let locked = |source| MigrateError {
+        module: PLATFORM.to_string(),
+        version: None,
+        source,
+    };
+    sqlx::query("SELECT pg_advisory_lock($1)")
+        .bind(LOCK_KEY)
+        .execute(&mut *conn)
+        .await
+        .map_err(locked)?;
+    let result = migrate_locked(conn, modules).await;
+    let unlocked = sqlx::query("SELECT pg_advisory_unlock($1)")
+        .bind(LOCK_KEY)
+        .execute(&mut *conn)
+        .await;
+    let report = result?;
+    unlocked.map_err(locked)?;
+    Ok(report)
+}
+
+async fn migrate_locked(
+    conn: &mut PgConnection,
+    modules: &[Module],
+) -> Result<Report, MigrateError> {
     let mut report = Report::default();
     apply(conn, PLATFORM, &platform_migrations(), &mut report).await?;
     for module in modules {
