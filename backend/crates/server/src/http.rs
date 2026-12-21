@@ -70,6 +70,11 @@ fn routes(state: AppState) -> Routes {
             make_password_link,
             RouteRule::Admin,
         )
+        .post(
+            "/api/admin/users/{id}/disable",
+            disable_user,
+            RouteRule::Admin,
+        )
 }
 
 async fn list_users(State(state): State<AppState>) -> Response {
@@ -116,6 +121,37 @@ async fn invite_user(
         Err(InviteError::EmailTaken) => ApiError::email_taken().into_response(),
         Err(InviteError::Database(error)) => {
             tracing::error!(%error, "could not invite the user");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn disable_user(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Path(user): Path<store::UserId>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    match admin::set_status(
+        &state.pool,
+        admin.id,
+        user,
+        store::Status::Disabled,
+        Some(ip),
+        Utc::now(),
+    )
+    .await
+    {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => StatusCode::NOT_FOUND.into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not disable the user");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -564,6 +600,11 @@ mod tests {
                 (
                     "POST".to_string(),
                     "/api/admin/users/{id}/password-link",
+                    RouteRule::Admin
+                ),
+                (
+                    "POST".to_string(),
+                    "/api/admin/users/{id}/disable",
                     RouteRule::Admin
                 ),
             ]
@@ -1900,6 +1941,70 @@ mod tests {
                 StatusCode::BAD_REQUEST,
                 StatusCode::UNAUTHORIZED,
                 StatusCode::OK
+            )
+        );
+    }
+
+    async fn admin_action(
+        state: &AppState,
+        cookie: &str,
+        user: i64,
+        action: &str,
+    ) -> StatusCode {
+        post_with_cookie(
+            state,
+            &format!("/api/admin/users/{user}/{action}"),
+            cookie,
+            serde_json::json!({}),
+        )
+        .await
+        .status()
+    }
+
+    /// Dee, an active user with a live session cookie.
+    async fn dee_with_session(state: &AppState, admin_cookie: &str) -> (i64, String) {
+        let (_, invited) = invite(state, admin_cookie, "dee@club.example").await;
+        redeem(state, &secret_of(&invited), "dees own passphrase").await;
+        let login = post_json(
+            state,
+            "/api/auth/login",
+            serde_json::json!({ "email": "dee@club.example", "password": "dees own passphrase" }),
+        )
+        .await;
+        let cookie = session_cookie(&login);
+        (
+            invited["user"]["id"].as_i64().unwrap(),
+            cookie.split(';').next().unwrap().to_string(),
+        )
+    }
+
+    async fn dee_login(state: &AppState) -> axum::response::Response {
+        post_json(
+            state,
+            "/api/auth/login",
+            serde_json::json!({ "email": "dee@club.example", "password": "dees own passphrase" }),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn a_disabled_user_has_no_session_and_cannot_log_in() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (dee, dee_cookie) = dee_with_session(&state, &cookie).await;
+        let done = admin_action(&state, &cookie, dee, "disable").await;
+        let session = status_with_cookie(&state, Request::get("/api/me"), &dee_cookie).await;
+        let login = dee_login(&state).await;
+        let login_status = login.status();
+        let code = body_of(login).await["reason"].clone();
+        assert_eq!(
+            (done, session.status(), login_status, code.as_str()),
+            (
+                StatusCode::NO_CONTENT,
+                StatusCode::UNAUTHORIZED,
+                StatusCode::UNAUTHORIZED,
+                Some("invalid_credentials")
             )
         );
     }

@@ -7,6 +7,7 @@ use sqlx::PgPool;
 
 use super::audit::{self, Actor};
 use super::links::{self, Purpose};
+use super::sessions;
 use super::store;
 
 /// Creates (or reuses) the admin account for `email` and returns its
@@ -121,6 +122,39 @@ pub async fn password_link(
         "{}/setup#{secret}",
         public_url.trim_end_matches('/')
     )))
+}
+
+/// An admin disables or re-enables an account. Disabling ends every
+/// session of the user at once. The step is audited. False when there
+/// is no such user.
+pub async fn set_status(
+    pool: &PgPool,
+    actor: store::UserId,
+    user: store::UserId,
+    status: store::Status,
+    ip: Option<IpAddr>,
+    now: DateTime<Utc>,
+) -> Result<bool, sqlx::Error> {
+    if !store::set_status(pool, user, status).await? {
+        return Ok(false);
+    }
+    if status == store::Status::Disabled {
+        sessions::end_all(pool, user, now).await?;
+    }
+    let action = match status {
+        store::Status::Active => "user.enabled",
+        store::Status::Disabled => "user.disabled",
+    };
+    audit::record(
+        pool,
+        Actor::User(actor),
+        action,
+        Some(("user", &user.to_string())),
+        serde_json::json!({}),
+        ip,
+    )
+    .await?;
+    Ok(true)
 }
 
 /// Creates the admin for `email` when no admin exists yet, through the
