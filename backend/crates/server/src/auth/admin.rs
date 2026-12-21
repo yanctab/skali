@@ -24,6 +24,21 @@ pub async fn create(
     ))
 }
 
+/// Creates the admin for `email` when no admin exists yet, through the
+/// same path as `skali admin create`; returns its setup link, or `None`
+/// when an admin already exists.
+pub async fn bootstrap(
+    pool: &PgPool,
+    email: &str,
+    public_url: &str,
+    now: DateTime<Utc>,
+) -> Result<Option<String>, sqlx::Error> {
+    if store::any_admin(pool).await? {
+        return Ok(None);
+    }
+    create(pool, email, None, public_url, now).await.map(Some)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -60,5 +75,52 @@ mod tests {
         assert!(row.get::<bool, _>("is_admin"));
         assert_eq!(row.get::<String, _>("email"), "ann@club.example");
         assert_eq!(row.get::<String, _>("display_name"), "Ann");
+    }
+
+    #[tokio::test]
+    async fn bootstrap_with_no_admin_creates_one_and_returns_the_link() {
+        let (_db, pool) = migrated().await;
+        let link = bootstrap(
+            &pool,
+            "ann@club.example",
+            "https://club.example",
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+        assert!(link.unwrap().starts_with("https://club.example/setup#"));
+        let admins: i64 = sqlx::query_scalar("SELECT count(*) FROM skali.users WHERE is_admin")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(admins, 1);
+    }
+
+    #[tokio::test]
+    async fn bootstrap_with_an_admin_present_creates_nothing_and_returns_no_link() {
+        let (_db, pool) = migrated().await;
+        create(
+            &pool,
+            "ann@club.example",
+            None,
+            "https://club.example",
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+        let link = bootstrap(
+            &pool,
+            "bob@club.example",
+            "https://club.example",
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+        assert!(link.is_none());
+        let users: i64 = sqlx::query_scalar("SELECT count(*) FROM skali.users")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(users, 1);
     }
 }

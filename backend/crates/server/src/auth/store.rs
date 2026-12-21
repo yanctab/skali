@@ -41,6 +41,12 @@ pub async fn set_admin(pool: &PgPool, user: UserId) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
+pub async fn any_admin(pool: &PgPool) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM skali.users WHERE is_admin)")
+        .fetch_one(pool)
+        .await
+}
+
 pub struct Account {
     pub id: UserId,
     pub password_hash: Option<String>,
