@@ -9,6 +9,7 @@ use std::path::Path;
 ///
 /// The file-name convention is documented in `skali-module-api`. A file
 /// that does not follow it stops the build with a message naming the file.
+/// Hidden files (a `.gitkeep` that keeps an empty folder in git) are ignored.
 #[proc_macro]
 pub fn embed_migrations(input: TokenStream) -> TokenStream {
     match expand(&input.to_string()) {
@@ -39,6 +40,9 @@ fn expand(input: &str) -> Result<String, String> {
             .and_then(|n| n.to_str())
             .ok_or_else(|| format!("migration file {} has no usable name", path.display()))?
             .to_string();
+        if name.starts_with('.') {
+            continue;
+        }
         let (version, description) = parse_name(&name)?;
         found.push((version, description, path));
     }
