@@ -1401,4 +1401,71 @@ mod tests {
             (StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN)
         );
     }
+
+    #[tokio::test]
+    async fn the_audit_rows_hold_no_password_cookie_value_or_link_secret() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let link = crate::auth::admin::create(
+            &state.pool,
+            "dee@club.example",
+            None,
+            "http://localhost:8080",
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+        let secret = link.split_once('#').unwrap().1.to_string();
+        let redeemed = post_json(
+            &state,
+            "/api/auth/links/redeem",
+            serde_json::json!({ "secret": secret, "password": "dees own passphrase" }),
+        )
+        .await;
+        assert_eq!(redeemed.status(), StatusCode::NO_CONTENT);
+        let login = post_json(
+            &state,
+            "/api/auth/login",
+            serde_json::json!({ "email": "dee@club.example", "password": "dees own passphrase" }),
+        )
+        .await;
+        let cookie = session_cookie(&login);
+        let cookie = cookie.split(';').next().unwrap().to_string();
+        let session_id = cookie_value(&cookie);
+        let logout = router(state.clone())
+            .oneshot(
+                Request::post("/api/auth/logout")
+                    .header("origin", state.config.public_url.as_str())
+                    .header(header::COOKIE, &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(logout.status(), StatusCode::NO_CONTENT);
+        login_from(
+            &state,
+            "203.0.113.5",
+            None,
+            "dee@club.example",
+            "dees wrong passphrase",
+        )
+        .await;
+        let rows: Vec<String> =
+            sqlx::query_scalar("SELECT row_to_json(a)::text FROM skali.audit_log a")
+                .fetch_all(&state.pool)
+                .await
+                .unwrap();
+        assert!(!rows.is_empty());
+        let leaked: Vec<&str> = [
+            "dees own passphrase",
+            "dees wrong passphrase",
+            "correct horse",
+        ]
+        .into_iter()
+        .chain([session_id.as_str(), secret.as_str()])
+        .filter(|needle| rows.iter().any(|row| row.contains(needle)))
+        .collect();
+        assert_eq!(leaked, Vec::<&str>::new());
+    }
 }
