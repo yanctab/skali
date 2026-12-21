@@ -76,6 +76,24 @@ fn checksum(sql: &str) -> String {
         .collect()
 }
 
+/// The versions of a module already recorded in the history. Before the
+/// platform's first migration there is no history table, so nothing.
+async fn applied_versions(conn: &mut PgConnection, module: &str) -> Result<Vec<u32>, sqlx::Error> {
+    let exists: bool =
+        sqlx::query_scalar("SELECT to_regclass('skali.migration_history') IS NOT NULL")
+            .fetch_one(&mut *conn)
+            .await?;
+    if !exists {
+        return Ok(Vec::new());
+    }
+    let versions: Vec<i32> =
+        sqlx::query_scalar("SELECT version FROM skali.migration_history WHERE module = $1")
+            .bind(module)
+            .fetch_all(&mut *conn)
+            .await?;
+    Ok(versions.into_iter().map(|version| version as u32).collect())
+}
+
 async fn apply(
     conn: &mut PgConnection,
     module: &str,
@@ -90,7 +108,13 @@ async fn apply(
     conn.execute(format!(r#"CREATE SCHEMA IF NOT EXISTS "{module}""#).as_str())
         .await
         .map_err(|e| fail(None, e))?;
-    for migration in migrations {
+    let applied = applied_versions(conn, module)
+        .await
+        .map_err(|e| fail(None, e))?;
+    for migration in migrations
+        .iter()
+        .filter(|migration| !applied.contains(&migration.version))
+    {
         let mut tx = conn
             .begin()
             .await
