@@ -539,6 +539,22 @@ pub async fn add_grant(
     Ok(known)
 }
 
+/// Takes `grant` away from a tile; false when the tile did not have it.
+pub async fn remove_grant(
+    pool: &PgPool,
+    tile: &str,
+    grant: super::access::Grant,
+) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query(
+        "DELETE FROM skali.tile_grants WHERE tile_id = $1 AND grantee_kind = $2 AND group_id IS NULL",
+    )
+    .bind(tile)
+    .bind(grant_kind(grant))
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

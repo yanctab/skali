@@ -93,6 +93,11 @@ fn routes(state: AppState) -> Routes {
             RouteRule::Admin,
         )
         .post("/api/admin/tiles/{id}/grants", grant_tile, RouteRule::Admin)
+        .delete(
+            "/api/admin/tiles/{id}/grants/{kind}",
+            revoke_tile,
+            RouteRule::Admin,
+        )
         .get("/api/admin/groups", list_groups, RouteRule::Admin)
         .post("/api/admin/groups", create_group, RouteRule::Admin)
         .patch("/api/admin/groups/{name}", rename_group, RouteRule::Admin)
@@ -148,6 +153,22 @@ async fn grant_tile(
         Some(ip),
     )
     .await;
+    tile_grant_response(result, StatusCode::NO_CONTENT)
+}
+
+async fn revoke_tile(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Path((tile, kind)): Path<(String, Grant)>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    let result = admin::revoke_tile(&state.pool, admin.id, &tile, kind, Some(ip)).await;
     tile_grant_response(result, StatusCode::NO_CONTENT)
 }
 
@@ -923,6 +944,11 @@ mod tests {
                     "/api/admin/tiles/{id}/grants",
                     RouteRule::Admin
                 ),
+                (
+                    "DELETE".to_string(),
+                    "/api/admin/tiles/{id}/grants/{kind}",
+                    RouteRule::Admin
+                ),
                 ("GET".to_string(), "/api/admin/groups", RouteRule::Admin),
                 ("POST".to_string(), "/api/admin/groups", RouteRule::Admin),
                 (
@@ -1180,6 +1206,36 @@ mod tests {
                 ),
                 StatusCode::NO_CONTENT
             )
+        );
+    }
+
+    #[tokio::test]
+    async fn removing_a_grant_takes_the_tile_away_again() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        let cookie = ann_cookie(&state).await;
+        let bob = bob_cookie(&state).await;
+        let board_for_bob = |panel: Vec<(String, String)>| {
+            panel.into_iter().find(|(id, _)| id == "board").unwrap().1
+        };
+        send_json(
+            &state,
+            "POST",
+            "/api/admin/tiles/board/grants",
+            &cookie,
+            serde_json::json!({ "kind": "logged_in" }),
+        )
+        .await;
+        let granted = board_for_bob(panel_states(&state, Some(&bob)).await);
+        let removed =
+            delete_with_cookie(&state, "/api/admin/tiles/board/grants/logged_in", &cookie).await;
+        let after = board_for_bob(panel_states(&state, Some(&bob)).await);
+        assert_eq!(
+            (granted.as_str(), removed, after.as_str()),
+            ("available", StatusCode::NO_CONTENT, "not_permitted")
         );
     }
 

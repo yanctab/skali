@@ -449,6 +449,29 @@ pub async fn grant_tile(
     Ok(())
 }
 
+/// An admin takes a grant away from a tile. Audited.
+pub async fn revoke_tile(
+    pool: &PgPool,
+    actor: store::UserId,
+    tile: &str,
+    grant: Grant,
+    ip: Option<IpAddr>,
+) -> Result<(), TileGrantError> {
+    if !store::remove_grant(pool, tile, grant).await? {
+        return Err(TileGrantError::NotFound);
+    }
+    audit::record(
+        pool,
+        Actor::User(actor),
+        "tile.revoked",
+        Some(("tile", tile)),
+        serde_json::json!({ "grant": grant }),
+        ip,
+    )
+    .await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
