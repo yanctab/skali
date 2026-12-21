@@ -124,7 +124,8 @@ impl Status {
     }
 }
 
-/// Sets the status of an account. Disabling the only active admin is
+/// Sets the status of an account. Enabling an account that has no
+/// password returns it to `invited`. Disabling the only active admin is
 /// refused.
 pub async fn set_status(
     pool: &PgPool,
@@ -135,11 +136,20 @@ pub async fn set_status(
     if status == Status::Disabled && is_last_admin(&mut tx, user).await? {
         return Ok(Change::LastAdmin);
     }
-    let done = sqlx::query("UPDATE skali.users SET status = $2, updated_at = now() WHERE id = $1")
-        .bind(user)
-        .bind(status.as_str())
-        .execute(&mut *tx)
-        .await?;
+    let done = sqlx::query(
+        "UPDATE skali.users SET updated_at = now(),
+             status = CASE
+                 WHEN $2 = 'active' AND NOT EXISTS (
+                     SELECT 1 FROM skali.password_credentials WHERE user_id = $1
+                 ) THEN 'invited'
+                 ELSE $2
+             END
+         WHERE id = $1",
+    )
+    .bind(user)
+    .bind(status.as_str())
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(if done.rows_affected() == 1 {
         Change::Done

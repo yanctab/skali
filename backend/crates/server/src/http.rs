@@ -3165,6 +3165,72 @@ mod tests {
         );
     }
 
+    async fn status_of_dee(state: &AppState) -> String {
+        sqlx::query_scalar("SELECT status FROM skali.users WHERE email = 'dee@club.example'")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn enabling_an_account_with_no_password_leaves_it_invited() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (_, invited) = invite(&state, &cookie, "dee@club.example").await;
+        let dee = invited["user"]["id"].as_i64().unwrap();
+        admin_action(&state, &cookie, dee, "disable").await;
+        let done = admin_action(&state, &cookie, dee, "enable").await;
+        assert_eq!(
+            (done, status_of_dee(&state).await.as_str()),
+            (StatusCode::NO_CONTENT, "invited")
+        );
+    }
+
+    #[tokio::test]
+    async fn enabling_an_account_with_a_password_makes_it_active() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (dee, _) = dee_with_session(&state, &cookie).await;
+        admin_action(&state, &cookie, dee, "disable").await;
+        admin_action(&state, &cookie, dee, "enable").await;
+        assert_eq!(status_of_dee(&state).await, "active");
+    }
+
+    #[tokio::test]
+    async fn an_invited_account_disabled_and_enabled_can_still_set_its_password() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (_, invited) = invite(&state, &cookie, "dee@club.example").await;
+        let dee = invited["user"]["id"].as_i64().unwrap();
+        admin_action(&state, &cookie, dee, "disable").await;
+        admin_action(&state, &cookie, dee, "enable").await;
+        let redeemed = redeem(&state, &secret_of(&invited), "dees own passphrase").await;
+        let login = dee_login(&state).await;
+        assert_eq!(
+            (
+                redeemed,
+                login.status(),
+                status_of_dee(&state).await.as_str()
+            ),
+            (StatusCode::NO_CONTENT, StatusCode::OK, "active")
+        );
+    }
+
+    #[tokio::test]
+    async fn enabling_an_account_with_no_password_is_audited_as_user_enabled() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (_, invited) = invite(&state, &cookie, "dee@club.example").await;
+        let dee = invited["user"]["id"].as_i64().unwrap();
+        admin_action(&state, &cookie, dee, "disable").await;
+        admin_action(&state, &cookie, dee, "enable").await;
+        assert_eq!(audit_entries(&state, "user.enabled").await.len(), 1);
+    }
+
     #[tokio::test]
     async fn logout_everywhere_ends_the_sessions_and_keeps_the_account_active() {
         let db = crate::testdb::TestDb::new().await;

@@ -1624,6 +1624,10 @@ mod tests {
         let cy = auth::store::create_or_get_user(&pool, "cy@club.example", None)
             .await
             .unwrap();
+        auth::store::set_password_hash(&pool, cy, "hash")
+            .await
+            .unwrap();
+        auth::store::activate(&pool, cy).await.unwrap();
         let session = auth::sessions::create(&pool, cy, false, None, None, chrono::Utc::now())
             .await
             .unwrap();
@@ -1666,6 +1670,31 @@ mod tests {
             ),
             (true, None, true, true, true, true, true, 3)
         );
+    }
+
+    #[tokio::test]
+    async fn admin_users_enable_leaves_an_account_with_no_password_invited() {
+        let (db, pool) = db_with_admin().await;
+        let cy = auth::store::create_or_get_user(&pool, "cy@club.example", None)
+            .await
+            .unwrap();
+        for change in [UserChange::Disable, UserChange::Enable] {
+            admin_users_change(
+                Some(&db.url()),
+                "ann@club.example",
+                "cy@club.example",
+                change,
+                &[],
+            )
+            .await
+            .unwrap();
+        }
+        let status: String = sqlx::query_scalar("SELECT status FROM skali.users WHERE id = $1")
+            .bind(cy)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(status, "invited");
     }
 
     #[tokio::test]
