@@ -58,6 +58,32 @@ pub async fn activate(pool: &PgPool, user: UserId) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
+/// Whether an account may log in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Active,
+    Disabled,
+}
+
+impl Status {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Status::Active => "active",
+            Status::Disabled => "disabled",
+        }
+    }
+}
+
+/// Sets the status of an account; false when there is no such account.
+pub async fn set_status(pool: &PgPool, user: UserId, status: Status) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query("UPDATE skali.users SET status = $2, updated_at = now() WHERE id = $1")
+        .bind(user)
+        .bind(status.as_str())
+        .execute(pool)
+        .await?;
+    Ok(done.rows_affected() == 1)
+}
+
 pub async fn any_admin(pool: &PgPool) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM skali.users WHERE is_admin)")
         .fetch_one(pool)
