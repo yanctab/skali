@@ -153,12 +153,43 @@ mod action_tests {
         // For each rule (and scope): the decision per visitor, with the
         // tile granted to the public and to everyone logged in, and with no grant.
         let granted = [Grant::Public, Grant::LoggedIn];
-        let cases: Vec<(&str, &Rule, Option<&ScopeRef>, [Decision; 5], [Decision; 5])> = vec![
+        type Case<'a> = (
+            &'a str,
+            &'a Rule,
+            Option<&'a ScopeRef>,
+            [Decision; 5],
+            [Decision; 5],
+        );
+        let cases: Vec<Case> = vec![
             ("public", &public, None, [A, A, A, A, A], [L, F, F, F, A]),
-            ("logged_in", &logged_in, None, [L, A, A, A, A], [L, F, F, F, A]),
-            ("role office", &office, None, [L, F, A, F, A], [L, F, F, F, A]),
-            ("coach on u12", &coach, Some(&on_u12), [L, F, F, A, A], [L, F, F, F, A]),
-            ("coach on u14", &coach, Some(&on_u14), [L, F, F, F, A], [L, F, F, F, A]),
+            (
+                "logged_in",
+                &logged_in,
+                None,
+                [L, A, A, A, A],
+                [L, F, F, F, A],
+            ),
+            (
+                "role office",
+                &office,
+                None,
+                [L, F, A, F, A],
+                [L, F, F, F, A],
+            ),
+            (
+                "coach on u12",
+                &coach,
+                Some(&on_u12),
+                [L, F, F, A, A],
+                [L, F, F, F, A],
+            ),
+            (
+                "coach on u14",
+                &coach,
+                Some(&on_u14),
+                [L, F, F, F, A],
+                [L, F, F, F, A],
+            ),
         ];
         for (name, rule, scope, with_grant, without_grant) in cases {
             for (i, (who, principal)) in visitors.iter().enumerate() {
