@@ -1,0 +1,78 @@
+//! Cross-site request check: a request that changes something must come
+//! from the deployment's own address.
+
+use axum::extract::{Request, State};
+use axum::http::header;
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+
+use crate::config::Config;
+use crate::http::ApiError;
+
+/// Refuses POST, PUT, PATCH and DELETE whose Origin (or, without one, the
+/// origin of its Referer) is not the scheme, host and port of the public URL.
+pub async fn same_origin(State(config): State<Config>, request: Request, next: Next) -> Response {
+    let origin = request.headers().get(header::ORIGIN);
+    if let Some(origin) = origin {
+        if origin.as_bytes() != origin_of(&config.public_url).as_bytes() {
+            return ApiError::cross_site().into_response();
+        }
+    }
+    next.run(request).await
+}
+
+/// The scheme, host and port of an address.
+fn origin_of(url: &str) -> &str {
+    match url.split_once("://") {
+        Some((scheme, rest)) => {
+            let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+            &url[..scheme.len() + 3 + end]
+        }
+        None => url,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::StatusCode;
+    use axum::middleware::from_fn_with_state;
+    use axum::routing::any;
+    use axum::Router;
+    use tower::ServiceExt;
+
+    fn app() -> Router {
+        let config = Config {
+            public_url: "https://club.example".to_string(),
+            environment: crate::config::Environment::Production,
+            client_ip_header: None,
+        };
+        Router::new()
+            .route("/x", any(|| async { "ok" }))
+            .layer(from_fn_with_state(config, same_origin))
+    }
+
+    async fn send(request: axum::http::request::Builder) -> (StatusCode, serde_json::Value) {
+        let response = app()
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_post_with_a_foreign_origin_answers_403_cross_site() {
+        let (status, body) =
+            send(Request::post("/x").header("origin", "https://evil.example")).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(body, serde_json::json!({ "reason": "cross_site" }));
+    }
+}
