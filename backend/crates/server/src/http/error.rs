@@ -87,6 +87,15 @@ impl ApiError {
         }
     }
 
+    /// 422: only a tile whose rule is Public may be granted to the public.
+    pub fn tile_not_public() -> Self {
+        ApiError {
+            status: StatusCode::UNPROCESSABLE_ENTITY,
+            reason: "tile_not_public",
+            weakness: None,
+        }
+    }
+
     /// 422: a group name must be a lowercase slug.
     pub fn invalid_name() -> Self {
         ApiError {

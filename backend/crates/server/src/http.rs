@@ -15,7 +15,8 @@ use chrono::Utc;
 use serde::Deserialize;
 use sqlx::PgPool;
 
-use crate::auth::admin::{self, GroupError, InviteError};
+use crate::auth::access::Grant;
+use crate::auth::admin::{self, GroupError, InviteError, TileGrantError};
 use crate::auth::audit::{self, Actor};
 use crate::auth::csrf;
 use crate::auth::extractor::session_cookie;
@@ -91,6 +92,7 @@ fn routes(state: AppState) -> Routes {
             revoke_admin,
             RouteRule::Admin,
         )
+        .post("/api/admin/tiles/{id}/grants", grant_tile, RouteRule::Admin)
         .get("/api/admin/groups", list_groups, RouteRule::Admin)
         .post("/api/admin/groups", create_group, RouteRule::Admin)
         .patch("/api/admin/groups/{name}", rename_group, RouteRule::Admin)
@@ -105,6 +107,48 @@ fn routes(state: AppState) -> Routes {
             remove_member,
             RouteRule::Admin,
         )
+}
+
+#[derive(Deserialize)]
+struct GrantBody {
+    kind: Grant,
+}
+
+fn tile_grant_response(result: Result<(), TileGrantError>, success: StatusCode) -> Response {
+    match result {
+        Ok(()) => success.into_response(),
+        Err(TileGrantError::TileNotPublic) => ApiError::tile_not_public().into_response(),
+        Err(TileGrantError::NotFound) => StatusCode::NOT_FOUND.into_response(),
+        Err(TileGrantError::Database(error)) => {
+            tracing::error!(%error, "could not change the tile grants");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn grant_tile(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Path(tile): Path<String>,
+    Json(body): Json<GrantBody>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    let result = admin::grant_tile(
+        &state.pool,
+        &state.modules,
+        admin.id,
+        &tile,
+        body.kind,
+        Some(ip),
+    )
+    .await;
+    tile_grant_response(result, StatusCode::NO_CONTENT)
 }
 
 async fn list_groups(State(state): State<AppState>) -> Response {
@@ -874,6 +918,11 @@ mod tests {
                     "/api/admin/users/{id}/admin",
                     RouteRule::Admin
                 ),
+                (
+                    "POST".to_string(),
+                    "/api/admin/tiles/{id}/grants",
+                    RouteRule::Admin
+                ),
                 ("GET".to_string(), "/api/admin/groups", RouteRule::Admin),
                 ("POST".to_string(), "/api/admin/groups", RouteRule::Admin),
                 (
@@ -1094,6 +1143,42 @@ mod tests {
                     ("hello".to_string(), "login_required".to_string()),
                     ("board".to_string(), "login_required".to_string())
                 ]
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_public_grant_on_a_tile_whose_rule_is_not_public_is_refused() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        let cookie = ann_cookie(&state).await;
+        let refused = send_json(
+            &state,
+            "POST",
+            "/api/admin/tiles/board/grants",
+            &cookie,
+            serde_json::json!({ "kind": "public" }),
+        )
+        .await;
+        let allowed = send_json(
+            &state,
+            "POST",
+            "/api/admin/tiles/hello/grants",
+            &cookie,
+            serde_json::json!({ "kind": "public" }),
+        )
+        .await;
+        assert_eq!(
+            (refused, allowed.0),
+            (
+                (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    serde_json::json!({ "reason": "tile_not_public" })
+                ),
+                StatusCode::NO_CONTENT
             )
         );
     }
