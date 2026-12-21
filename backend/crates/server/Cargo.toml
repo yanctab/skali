@@ -21,6 +21,11 @@ unicode-normalization = "0.1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+tower = { version = "0.5", features = ["util"], optional = true }
+
+[features]
+# Support for testing a tile through the real router; used by skali-testing.
+testing = ["dep:tower"]
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
