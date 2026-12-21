@@ -232,6 +232,30 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn the_existing_routes_are_registered_with_their_rules() {
+        let routes = routes(offline_state());
+        let declared: Vec<(String, &str, RouteRule)> = routes
+            .declared()
+            .iter()
+            .map(|r| (r.method.to_string(), r.path, r.rule))
+            .collect();
+        assert_eq!(
+            declared,
+            [
+                ("GET".to_string(), "/api/healthz", RouteRule::Public),
+                ("GET".to_string(), "/api/panel", RouteRule::Public),
+                ("GET".to_string(), "/api/me", RouteRule::LoggedIn),
+                ("POST".to_string(), "/api/auth/login", RouteRule::Public),
+                (
+                    "POST".to_string(),
+                    "/api/auth/links/redeem",
+                    RouteRule::Public
+                ),
+            ]
+        );
+    }
+
     async fn secret() -> &'static str {
         "secret"
     }
