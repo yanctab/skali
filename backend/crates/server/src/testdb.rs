@@ -12,6 +12,7 @@ static COUNTER: AtomicU32 = AtomicU32::new(0);
 pub struct TestDb {
     name: String,
     admin: PgConnectOptions,
+    #[cfg(test)]
     options: PgConnectOptions,
     url: String,
 }
@@ -37,6 +38,7 @@ impl TestDb {
         conn.execute(format!(r#"CREATE DATABASE "{name}""#).as_str())
             .await
             .expect("could not create the test database");
+        #[cfg(test)]
         let options = admin.clone().database(&name);
         let (base, query) = url.split_once('?').unwrap_or((&url, ""));
         let base = &base[..base.rfind('/').expect("the URL names a database")];
@@ -48,6 +50,7 @@ impl TestDb {
             url,
             name,
             admin,
+            #[cfg(test)]
             options,
         }
     }
@@ -58,6 +61,7 @@ impl TestDb {
     }
 
     /// A new connection to the test database.
+    #[cfg(test)]
     pub async fn connect(&self) -> PgConnection {
         PgConnection::connect_with(&self.options)
             .await

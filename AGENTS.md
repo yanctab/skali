@@ -19,6 +19,8 @@ one needs a new decision record, not a quiet exception.
   it directly.
 - `backend/crates/server` — the skali program as a library: takes the
   tiles of a build and runs them.
+- `backend/crates/testing` — test support for tiles (`skali-testing`):
+  calls a tile's routes through the real router on a fresh database.
 - `tiles/<id>/` — one folder per generic tile: `README.md` (the tile
   spec), `backend/`, later `frontend/`.
 - `variants/<name>.toml` — the tiles built into a variant. This repo has
@@ -41,7 +43,8 @@ one needs a new decision record, not a quiet exception.
 - Nothing in this repo may name a customer: no names, domains,
   addresses or texts, in code or in docs. Examples use a neutral club.
 - A tile depends only on `skali-module-api`, never on the server crate
-  or on another tile's tables.
+  or on another tile's tables. For its tests only, it may list
+  `skali-testing` under `[dev-dependencies]`.
 - Every tile names the permission that makes it available. Access is
   denied by default.
 - Facts about a build come from `just describe <variant> --json`, not

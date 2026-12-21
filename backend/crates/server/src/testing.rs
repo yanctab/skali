@@ -1,0 +1,245 @@
+//! Support for testing a tile: its routes are called through the real
+//! router, so the access check in a test is the one a deployment runs.
+//! Tiles reach this through the `skali-testing` crate.
+
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::http::{header, Request};
+use chrono::Utc;
+use skali_module_api::Module;
+use sqlx::PgPool;
+use tower::ServiceExt;
+
+use crate::auth::access::Grant;
+use crate::auth::{sessions, store, ScopedRole};
+use crate::config::{Config, Environment};
+use crate::http::{router, AppState};
+use crate::testdb::TestDb;
+
+const PUBLIC_URL: &str = "http://localhost:8080";
+const ADMIN: &str = "admin@club.example";
+
+/// One tile running on a fresh database, which is dropped with the app.
+/// The database is the Postgres at `SKALI_DATABASE_URL` (`just test`
+/// sets it).
+pub struct TestApp {
+    state: AppState,
+    module: String,
+    _db: TestDb,
+}
+
+/// Who sends a request: made by [`TestApp::anonymous`], [`TestApp::user`]
+/// or [`TestApp::admin`].
+#[derive(Debug, Clone)]
+pub struct Caller(Option<String>);
+
+/// What a route answered.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Answer {
+    pub status: u16,
+    /// The JSON body; null when there is none.
+    pub body: serde_json::Value,
+}
+
+impl TestApp {
+    /// Creates the database, applies the platform's and the tile's
+    /// migrations and builds the router. Panics when the tile would not
+    /// pass skali's start-up validation.
+    pub async fn new(module: Module) -> TestApp {
+        let problems = crate::validate::validate(std::slice::from_ref(&module));
+        assert!(problems.is_empty(), "the tile is not valid: {problems:?}");
+        let db = TestDb::new().await;
+        let modules = vec![module];
+        crate::database::migrate_command(Some(&db.url()), &modules)
+            .await
+            .expect("the migrations apply");
+        let pool = crate::database::pool(Some(&db.url()))
+            .await
+            .expect("the test database is reachable");
+        store::record_tiles_seen(&pool, &modules)
+            .await
+            .expect("the tiles are recorded");
+        TestApp {
+            module: modules[0].id.clone(),
+            state: AppState {
+                modules: Arc::new(modules),
+                pool,
+                config: Config {
+                    public_url: PUBLIC_URL.to_string(),
+                    environment: Environment::Development,
+                    client_ip_header: None,
+                },
+            },
+            _db: db,
+        }
+    }
+
+    /// The database, to prepare or inspect the tile's data.
+    pub fn db(&self) -> &PgPool {
+        &self.state.pool
+    }
+
+    /// A visitor who is not logged in.
+    pub fn anonymous(&self) -> Caller {
+        Caller(None)
+    }
+
+    /// A logged-in user with this email, created when new. The user has
+    /// no group, role or tile until the test gives one.
+    pub async fn user(&self, email: &str) -> Caller {
+        let user = self.user_id(email).await;
+        let id = sessions::create(&self.state.pool, user, false, None, None, Utc::now())
+            .await
+            .expect("a session is created");
+        Caller(Some(format!("{}={id}", sessions::COOKIE)))
+    }
+
+    /// A logged-in administrator.
+    pub async fn admin(&self) -> Caller {
+        let user = self.user_id(ADMIN).await;
+        store::set_admin(&self.state.pool, user)
+            .await
+            .expect("the admin flag is set");
+        self.user(ADMIN).await
+    }
+
+    /// Puts the user in a group, creating either when new.
+    pub async fn join(&self, email: &str, group: &str) {
+        let user = self.user_id(email).await;
+        store::create_group(&self.state.pool, group, group)
+            .await
+            .expect("the group is created");
+        store::add_member(&self.state.pool, group, user)
+            .await
+            .expect("the member is added");
+    }
+
+    /// Gives the user a role on one thing, such as `coach` of the `team`
+    /// `u12-white`.
+    pub async fn scoped_role(&self, email: &str, role: &str, scope_type: &str, scope_id: &str) {
+        let user = self.user_id(email).await;
+        let role = ScopedRole {
+            role: role.to_string(),
+            scope_type: scope_type.to_string(),
+            scope_id: scope_id.to_string(),
+        };
+        store::assign_scoped_role(&self.state.pool, user, &role)
+            .await
+            .expect("the role is assigned");
+    }
+
+    /// Grants a tile to the members of a group, created when new.
+    pub async fn grant_to_group(&self, tile: &str, group: &str) {
+        store::create_group(&self.state.pool, group, group)
+            .await
+            .expect("the group is created");
+        self.grant(tile, Grant::Group(group.to_string())).await;
+    }
+
+    /// Grants a tile to everyone who is logged in.
+    pub async fn grant_to_logged_in(&self, tile: &str) {
+        self.grant(tile, Grant::LoggedIn).await;
+    }
+
+    /// Grants a tile to anyone, logged in or not. Unlike the admin API
+    /// this does not refuse a tile whose rule is not public; such a grant
+    /// simply opens nothing.
+    pub async fn grant_to_public(&self, tile: &str) {
+        self.grant(tile, Grant::Public).await;
+    }
+
+    /// Turns a tile off, as an admin would.
+    pub async fn turn_off(&self, tile: &str) {
+        let known = store::change_tile(&self.state.pool, tile, store::TileChange::Enabled(false))
+            .await
+            .expect("the tile is changed");
+        assert!(known, "the tile under test has no tile '{tile}'");
+    }
+
+    /// GET on a route of the tile; `path` is the path inside the tile.
+    pub async fn get(&self, caller: &Caller, path: &str) -> Answer {
+        self.request(caller, "GET", path, None).await
+    }
+
+    /// A request with a JSON body on a route of the tile, sent from the
+    /// deployment's own origin.
+    pub async fn send(
+        &self,
+        caller: &Caller,
+        method: &str,
+        path: &str,
+        body: serde_json::Value,
+    ) -> Answer {
+        self.request(caller, method, path, Some(body)).await
+    }
+
+    async fn request(
+        &self,
+        caller: &Caller,
+        method: &str,
+        path: &str,
+        body: Option<serde_json::Value>,
+    ) -> Answer {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(format!("/api/modules/{}{path}", self.module))
+            .header(header::ORIGIN, PUBLIC_URL);
+        if let Some(cookie) = &caller.0 {
+            request = request.header(header::COOKIE, cookie);
+        }
+        let request = match body {
+            Some(body) => request
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string())),
+            None => request.body(Body::empty()),
+        }
+        .expect("the request is well formed");
+        let response = router(self.state.clone())
+            .oneshot(request)
+            .await
+            .expect("the router answers");
+        let status = response.status().as_u16();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("the body is read");
+        Answer {
+            status,
+            body: serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
+        }
+    }
+
+    async fn user_id(&self, email: &str) -> store::UserId {
+        store::create_or_get_user(&self.state.pool, email, None)
+            .await
+            .expect("the user is created")
+    }
+
+    async fn grant(&self, tile: &str, grant: Grant) {
+        let known = store::add_grant(&self.state.pool, tile, &grant)
+            .await
+            .expect("the grant is stored");
+        assert!(known, "the tile under test has no tile '{tile}'");
+    }
+}
+
+/// Runs an async test to its end on a runtime of its own, so a tile's
+/// test is a plain `#[test]` and needs no runtime dependency:
+///
+/// ```ignore
+/// #[test]
+/// fn an_admin_reads_the_greeting() {
+///     skali_testing::run(async {
+///         let app = TestApp::new(module()).await;
+///         let admin = app.admin().await;
+///         assert_eq!(app.get(&admin, "/greeting").await.status, 200);
+///     });
+/// }
+/// ```
+pub fn run<F: std::future::Future>(test: F) -> F::Output {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime is built")
+        .block_on(test)
+}

@@ -16,8 +16,10 @@ mod describe;
 mod http;
 mod logging;
 mod migrate;
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 mod testdb;
+#[cfg(feature = "testing")]
+pub mod testing;
 mod validate;
 
 use std::net::SocketAddr;
