@@ -121,3 +121,23 @@ pub async fn list(
         })
         .collect()
 }
+
+/// Ends one of a user's own sessions by its handle. False when the user
+/// has no such live session.
+pub async fn end_own(
+    pool: &PgPool,
+    user: UserId,
+    handle: &str,
+    now: DateTime<Utc>,
+) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query(
+        "UPDATE skali.sessions SET ended_at = $3
+         WHERE id_hash = $1 AND user_id = $2 AND ended_at IS NULL AND expires_at > $3",
+    )
+    .bind(handle)
+    .bind(user)
+    .bind(now)
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}

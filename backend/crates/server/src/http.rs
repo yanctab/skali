@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
@@ -48,6 +48,22 @@ fn routes(state: AppState) -> Routes {
         .post("/api/auth/links/redeem", redeem_link, RouteRule::Public)
         .post("/api/auth/logout", logout, RouteRule::LoggedIn)
         .get("/api/me/sessions", my_sessions, RouteRule::LoggedIn)
+        .delete("/api/me/sessions/{id}", end_my_session, RouteRule::LoggedIn)
+}
+
+async fn end_my_session(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path(handle): Path<String>,
+) -> StatusCode {
+    let Principal::User(user) = principal else {
+        return StatusCode::UNAUTHORIZED;
+    };
+    match sessions::end_own(&state.pool, user.id, &handle, Utc::now()).await {
+        Ok(true) => StatusCode::NO_CONTENT,
+        Ok(false) => StatusCode::NOT_FOUND,
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    }
 }
 
 async fn my_sessions(
@@ -294,6 +310,11 @@ mod tests {
                 ),
                 ("POST".to_string(), "/api/auth/logout", RouteRule::LoggedIn),
                 ("GET".to_string(), "/api/me/sessions", RouteRule::LoggedIn),
+                (
+                    "DELETE".to_string(),
+                    "/api/me/sessions/{id}",
+                    RouteRule::LoggedIn
+                ),
             ]
         );
     }
@@ -709,5 +730,52 @@ mod tests {
         assert!(other["id"].is_string());
         assert!(other["created_at"].is_string());
         assert!(other["last_used_at"].is_string());
+    }
+
+    #[tokio::test]
+    async fn a_session_can_be_ended_by_its_owner_but_not_by_another_user() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let ann_cookie = session_cookie(&login_as_ann(&state).await);
+        let ann_cookie = ann_cookie.split(';').next().unwrap();
+        let ann = store::find_by_email(&state.pool, "ann@club.example")
+            .await
+            .unwrap()
+            .unwrap()
+            .id;
+        let phone = sessions::create(&state.pool, ann, false, Some("Phone"), None, Utc::now())
+            .await
+            .unwrap();
+        let phone_cookie = format!("{}={phone}", sessions::COOKIE);
+        let listed =
+            body_of(status_with_cookie(&state, Request::get("/api/me/sessions"), ann_cookie).await)
+                .await;
+        let phone_handle = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["user_agent"] == "Phone")
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let path = format!("/api/me/sessions/{phone_handle}");
+
+        let bob = store::create_or_get_user(&state.pool, "bob@club.example", None)
+            .await
+            .unwrap();
+        let bob_id = sessions::create(&state.pool, bob, false, None, None, Utc::now())
+            .await
+            .unwrap();
+        let bob_cookie = format!("{}={bob_id}", sessions::COOKIE);
+        let by_bob = status_with_cookie(&state, Request::delete(&path), &bob_cookie).await;
+        assert_eq!(by_bob.status(), StatusCode::NOT_FOUND);
+        let still = status_with_cookie(&state, Request::get("/api/me"), &phone_cookie).await;
+        assert_eq!(still.status(), StatusCode::OK);
+
+        let by_ann = status_with_cookie(&state, Request::delete(&path), ann_cookie).await;
+        assert_eq!(by_ann.status(), StatusCode::NO_CONTENT);
+        let gone = status_with_cookie(&state, Request::get("/api/me"), &phone_cookie).await;
+        assert_eq!(gone.status(), StatusCode::UNAUTHORIZED);
     }
 }
