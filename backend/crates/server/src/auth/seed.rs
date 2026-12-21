@@ -46,7 +46,7 @@ const ACCOUNTS: [(&str, &str, &str, Option<&str>); 4] = [
 const GROUPS: [(&str, &str); 2] = [("board", "Board"), ("office", "Office")];
 
 /// Creates the example users and groups; running it again changes nothing.
-pub async fn seed(pool: &PgPool, _modules: &[Module]) -> Result<Seeded, sqlx::Error> {
+pub async fn seed(pool: &PgPool, modules: &[Module]) -> Result<Seeded, sqlx::Error> {
     for (name, title) in GROUPS {
         store::create_group(pool, name, title).await?;
     }
@@ -63,9 +63,23 @@ pub async fn seed(pool: &PgPool, _modules: &[Module]) -> Result<Seeded, sqlx::Er
         }
         accounts.push((email.to_string(), password.to_string()));
     }
+    let coach_scoped = modules
+        .iter()
+        .any(|module| module.scope_types.iter().any(|scope| scope.id == "team"));
+    if coach_scoped {
+        let coach = store::find_user_id(pool, "coach@example.org")
+            .await?
+            .expect("the coach was just created");
+        let role = super::ScopedRole {
+            role: "coach".to_string(),
+            scope_type: "team".to_string(),
+            scope_id: "u12-white".to_string(),
+        };
+        store::assign_scoped_role(pool, coach, &role).await?;
+    }
     Ok(Seeded {
         accounts,
-        coach_scoped: false,
+        coach_scoped,
     })
 }
 
@@ -126,8 +140,34 @@ mod tests {
         assert!(load("member@example.org").await.groups.is_empty());
     }
 
-    #[allow(dead_code)]
-    fn unused() -> Module {
-        team_module()
+    async fn coach(pool: &PgPool) -> crate::auth::UserPrincipal {
+        let id = store::find_user_id(pool, "coach@example.org")
+            .await
+            .unwrap()
+            .unwrap();
+        store::load_principal(pool, id).await.unwrap().unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_coach_coaches_u12_white_when_a_module_declares_teams() {
+        let (_db, pool) = migrated_pool().await;
+        let seeded = seed(&pool, &[team_module()]).await.unwrap();
+        assert!(seeded.coach_scoped);
+        assert_eq!(
+            coach(&pool).await.scoped_roles,
+            [crate::auth::ScopedRole {
+                role: "coach".into(),
+                scope_type: "team".into(),
+                scope_id: "u12-white".into()
+            }]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_coach_has_no_scoped_role_when_no_module_declares_teams() {
+        let (_db, pool) = migrated_pool().await;
+        let seeded = seed(&pool, &[]).await.unwrap();
+        assert!(!seeded.coach_scoped);
+        assert!(coach(&pool).await.scoped_roles.is_empty());
     }
 }
