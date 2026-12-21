@@ -15,7 +15,7 @@ pub enum Purpose {
 }
 
 impl Purpose {
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Purpose::Setup => "setup",
             Purpose::Invitation => "invitation",

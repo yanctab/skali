@@ -899,7 +899,14 @@ struct Redeem {
     password: String,
 }
 
-async fn redeem_link(State(state): State<AppState>, Json(body): Json<Redeem>) -> Response {
+async fn redeem_link(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    Json(body): Json<Redeem>,
+) -> Response {
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
     let mut purpose = Purpose::Setup;
     for candidate in [Purpose::Setup, Purpose::Invitation, Purpose::Password] {
         if let Some(email) = links::pending_owner_email(&state.pool, &body.secret, candidate).await
@@ -913,6 +920,15 @@ async fn redeem_link(State(state): State<AppState>, Json(body): Json<Redeem>) ->
     }
     match links::redeem(&state.pool, &body.secret, purpose, Utc::now()).await {
         Ok(user) => {
+            let _ = audit::record(
+                &state.pool,
+                Actor::User(user),
+                "link.redeemed",
+                Some(("user", &user.to_string())),
+                serde_json::json!({ "purpose": purpose.name() }),
+                Some(ip),
+            )
+            .await;
             let saved =
                 store::set_password_hash(&state.pool, user, &hashing::hash(&body.password)).await;
             let ended = if purpose == Purpose::Password {
@@ -2272,7 +2288,7 @@ mod tests {
         let rows = sqlx::query(
             "SELECT action, actor_kind, actor_user_id, details->>'email' AS email,
                     host(ip) AS ip, at IS NOT NULL AS has_time
-             FROM skali.audit_log ORDER BY id",
+             FROM skali.audit_log WHERE action LIKE 'login.%' ORDER BY id",
         )
         .fetch_all(&state.pool)
         .await
@@ -2340,6 +2356,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
+            .filter(|e| e["action"].as_str().unwrap().starts_with("login."))
             .map(|e| {
                 (
                     e["action"].as_str().unwrap().to_string(),
@@ -2776,6 +2793,81 @@ mod tests {
         )
         .await;
         (response.status(), body_of(response).await)
+    }
+
+    async fn post_from(
+        state: &AppState,
+        path: &str,
+        peer: &str,
+        cookie: Option<&str>,
+        body: Option<serde_json::Value>,
+    ) -> StatusCode {
+        let mut request = Request::post(path)
+            .header("origin", state.config.public_url.as_str())
+            .header("content-type", "application/json");
+        if let Some(cookie) = cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
+        let body = body.map_or_else(Body::empty, |body| Body::from(body.to_string()));
+        let mut request = request.body(body).unwrap();
+        let peer: SocketAddr = format!("{peer}:4000").parse().unwrap();
+        request.extensions_mut().insert(ConnectInfo(peer));
+        router(state.clone())
+            .oneshot(request)
+            .await
+            .unwrap()
+            .status()
+    }
+
+    async fn audit_entries(state: &AppState, action: &str) -> Vec<crate::auth::audit::Entry> {
+        crate::auth::audit::list(
+            &state.pool,
+            &crate::auth::audit::Filter {
+                action: Some(action.to_string()),
+                limit: 10,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn redeeming_a_link_writes_an_entry_with_account_kind_and_address() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (_, invited) = invite(&state, &cookie, "dee@club.example").await;
+        let status = post_from(
+            &state,
+            "/api/auth/links/redeem",
+            "203.0.113.9",
+            None,
+            Some(serde_json::json!({
+                "secret": secret_of(&invited),
+                "password": "dees own passphrase"
+            })),
+        )
+        .await;
+        let entries = audit_entries(&state, "link.redeemed").await;
+        let seen: Vec<_> = entries
+            .iter()
+            .filter(|e| e.ip.as_deref() == Some("203.0.113.9"))
+            .map(|e| {
+                (
+                    e.actor_kind.as_str(),
+                    e.actor_user_id.is_some(),
+                    e.details["purpose"].clone(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            (status, seen),
+            (
+                StatusCode::NO_CONTENT,
+                vec![("user", true, serde_json::json!("invitation"))]
+            )
+        );
     }
 
     #[tokio::test]
