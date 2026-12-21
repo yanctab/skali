@@ -27,7 +27,6 @@ pub fn authorize(principal: &Principal, rule: RouteRule) -> Result<(), ApiError>
 /// of the action's module must be granted to the principal and turned
 /// on; a tile that is turned off does not exist for non-admins. A
 /// failing database refuses the action.
-#[allow(dead_code)] // tile routes will call it; none exist yet
 pub async fn authorize_action(
     state: &AppState,
     principal: &Principal,
