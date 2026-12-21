@@ -250,8 +250,8 @@ check "setup lets the user run Docker without sudo" setup_lets_the_user_run_dock
 # Tiles embed their migrations at compile time
 hello_embeds_with_one_call() {
     grep -q 'skali_module_api::embed_migrations!("migrations")' skali/tiles/hello/backend/src/lib.rs &&
-        [[ "$(sed -n '/^\[dependencies\]/,$p' skali/tiles/hello/backend/Cargo.toml | grep -c '=')" == 1 ]] &&
-        sed -n '/^\[dependencies\]/,$p' skali/tiles/hello/backend/Cargo.toml | grep -q '^skali-module-api = '
+        [[ "$(sed -n '/^\[dependencies\]/,/^$/p' skali/tiles/hello/backend/Cargo.toml | grep -c '=')" == 1 ]] &&
+        sed -n '/^\[dependencies\]/,/^$/p' skali/tiles/hello/backend/Cargo.toml | grep -q '^skali-module-api = '
 }
 check "hello embeds its migrations with one module-api call and depends on module-api only" hello_embeds_with_one_call
 

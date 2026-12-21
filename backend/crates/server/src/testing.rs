@@ -174,6 +174,12 @@ impl TestApp {
         self.request(caller, method, path, Some(body)).await
     }
 
+    /// The panel as the caller sees it (`GET /api/panel`).
+    pub async fn panel(&self, caller: &Caller) -> Answer {
+        self.call(caller, "GET", "/api/panel".to_string(), None)
+            .await
+    }
+
     async fn request(
         &self,
         caller: &Caller,
@@ -181,9 +187,20 @@ impl TestApp {
         path: &str,
         body: Option<serde_json::Value>,
     ) -> Answer {
+        let uri = format!("/api/modules/{}{path}", self.module);
+        self.call(caller, method, uri, body).await
+    }
+
+    async fn call(
+        &self,
+        caller: &Caller,
+        method: &str,
+        uri: String,
+        body: Option<serde_json::Value>,
+    ) -> Answer {
         let mut request = Request::builder()
             .method(method)
-            .uri(format!("/api/modules/{}{path}", self.module))
+            .uri(uri)
             .header(header::ORIGIN, PUBLIC_URL);
         if let Some(cookie) = &caller.0 {
             request = request.header(header::COOKIE, cookie);
