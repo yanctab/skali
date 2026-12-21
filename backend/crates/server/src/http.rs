@@ -80,6 +80,11 @@ fn routes(state: AppState) -> Routes {
             enable_user,
             RouteRule::Admin,
         )
+        .post(
+            "/api/admin/users/{id}/logout-everywhere",
+            logout_user_everywhere,
+            RouteRule::Admin,
+        )
 }
 
 async fn list_users(State(state): State<AppState>) -> Response {
@@ -177,6 +182,28 @@ async fn change_status(
         Ok(false) => StatusCode::NOT_FOUND.into_response(),
         Err(error) => {
             tracing::error!(%error, "could not change the status of the user");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn logout_user_everywhere(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Path(user): Path<store::UserId>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    match admin::logout_everywhere(&state.pool, admin.id, user, Some(ip), Utc::now()).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => StatusCode::NOT_FOUND.into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not log the user out");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -635,6 +662,11 @@ mod tests {
                 (
                     "POST".to_string(),
                     "/api/admin/users/{id}/enable",
+                    RouteRule::Admin
+                ),
+                (
+                    "POST".to_string(),
+                    "/api/admin/users/{id}/logout-everywhere",
                     RouteRule::Admin
                 ),
             ]
@@ -2046,6 +2078,25 @@ mod tests {
         assert_eq!(
             (done, login.status()),
             (StatusCode::NO_CONTENT, StatusCode::OK)
+        );
+    }
+
+    #[tokio::test]
+    async fn logout_everywhere_ends_the_sessions_and_keeps_the_account_active() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (dee, dee_cookie) = dee_with_session(&state, &cookie).await;
+        let done = admin_action(&state, &cookie, dee, "logout-everywhere").await;
+        let session = status_with_cookie(&state, Request::get("/api/me"), &dee_cookie).await;
+        let login = dee_login(&state).await;
+        assert_eq!(
+            (done, session.status(), login.status()),
+            (
+                StatusCode::NO_CONTENT,
+                StatusCode::UNAUTHORIZED,
+                StatusCode::OK
+            )
         );
     }
 }

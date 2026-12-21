@@ -157,6 +157,31 @@ pub async fn set_status(
     Ok(true)
 }
 
+/// An admin ends every session of a user; the account stays active.
+/// The step is audited. False when there is no such user.
+pub async fn logout_everywhere(
+    pool: &PgPool,
+    actor: store::UserId,
+    user: store::UserId,
+    ip: Option<IpAddr>,
+    now: DateTime<Utc>,
+) -> Result<bool, sqlx::Error> {
+    if !store::user_exists(pool, user).await? {
+        return Ok(false);
+    }
+    sessions::end_all(pool, user, now).await?;
+    audit::record(
+        pool,
+        Actor::User(actor),
+        "user.logged_out_everywhere",
+        Some(("user", &user.to_string())),
+        serde_json::json!({}),
+        ip,
+    )
+    .await?;
+    Ok(true)
+}
+
 /// Creates the admin for `email` when no admin exists yet, through the
 /// same path as `skali admin create`; returns its setup link, or `None`
 /// when an admin already exists.
