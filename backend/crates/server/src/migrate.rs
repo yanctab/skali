@@ -271,4 +271,51 @@ mod tests {
         // the platform's migration 1 and the club's migration 1
         assert_eq!(applied, 2);
     }
+
+    #[tokio::test]
+    async fn the_report_lists_the_applied_migrations_per_module() {
+        let db = TestDb::new().await;
+        let mut conn = db.connect().await;
+        let shop = Module::new("shop").migrations([Migration::new(
+            1,
+            "create items",
+            "CREATE TABLE item ();",
+        )]);
+        let report = migrate(&mut conn, &[club(), shop]).await.unwrap();
+        let expected = [
+            ("skali", 1, "create the migration history"),
+            ("club", 1, "create teams"),
+            ("shop", 1, "create items"),
+        ]
+        .map(|(module, version, description)| {
+            (module.to_string(), version, description.to_string())
+        });
+        assert_eq!(report.applied, expected);
+    }
+
+    #[tokio::test]
+    async fn the_history_holds_a_row_per_applied_migration() {
+        let db = TestDb::new().await;
+        let mut conn = db.connect().await;
+        migrate(&mut conn, &[club()]).await.unwrap();
+        let rows: Vec<(String, i32, String, String, bool)> = sqlx::query_as(
+            "SELECT module, version, description, checksum, applied_at <= now()
+             FROM skali.migration_history ORDER BY module",
+        )
+        .fetch_all(&mut conn)
+        .await
+        .unwrap();
+        let sql = club().migrations[0].sql.clone();
+        assert_eq!(
+            rows[0],
+            (
+                "club".to_string(),
+                1,
+                "create teams".to_string(),
+                checksum(&sql),
+                true
+            )
+        );
+        assert_eq!(rows.len(), 2);
+    }
 }
