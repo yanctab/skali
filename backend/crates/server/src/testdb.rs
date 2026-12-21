@@ -13,6 +13,7 @@ pub struct TestDb {
     name: String,
     admin: PgConnectOptions,
     options: PgConnectOptions,
+    url: String,
 }
 
 impl TestDb {
@@ -37,11 +38,23 @@ impl TestDb {
             .await
             .expect("could not create the test database");
         let options = admin.clone().database(&name);
+        let (base, query) = url.split_once('?').unwrap_or((&url, ""));
+        let base = &base[..base.rfind('/').expect("the URL names a database")];
+        let url = match query {
+            "" => format!("{base}/{name}"),
+            query => format!("{base}/{name}?{query}"),
+        };
         TestDb {
+            url,
             name,
             admin,
             options,
         }
+    }
+
+    /// The URL of the test database.
+    pub fn url(&self) -> String {
+        self.url.clone()
     }
 
     /// A new connection to the test database.

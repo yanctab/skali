@@ -147,6 +147,15 @@ uses_local_url() {
 }
 check "without SKALI_DATABASE_URL the db-up database is used" uses_local_url
 
+dev_brings_up_the_database_migrates_then_serves() {
+    local up migrate serve
+    up="$(grep -n 'db.sh" up' skali/scripts/dev.sh | head -1 | cut -d: -f1)"
+    migrate="$(grep -n 'skali" migrate' skali/scripts/dev.sh | head -1 | cut -d: -f1)"
+    serve="$(grep -n 'skali" serve' skali/scripts/dev.sh | head -1 | cut -d: -f1)"
+    [[ -n "$up" && -n "$migrate" && -n "$serve" && "$up" -lt "$migrate" && "$migrate" -lt "$serve" ]]
+}
+check "just dev brings up the database, migrates, then serves" dev_brings_up_the_database_migrates_then_serves
+
 ci_uses_same_version() {
     grep -q "image: postgres:$db_major\$" skali/.github/workflows/ci.yml
 }

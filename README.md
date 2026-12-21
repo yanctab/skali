@@ -32,11 +32,15 @@ You need [just](https://just.systems) and a Rust toolchain.
 ```
 just setup            install tools and the git hooks
 just build demo       build the demo variant
-just dev demo         build and serve it on http://127.0.0.1:8080
+just dev demo         build, start the local database, migrate it and serve on http://127.0.0.1:8080
 just describe demo    show what the build contains
 just fmt              format the code
 just ci               lint and test, as CI does
 ```
+
+The program reads the database from `SKALI_DATABASE_URL`. `skali migrate`
+applies the pending migrations; `skali serve` refuses to start while any
+are pending; `skali describe` needs no database.
 
 ```
 curl http://127.0.0.1:8080/api/healthz

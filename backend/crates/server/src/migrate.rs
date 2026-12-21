@@ -109,6 +109,29 @@ pub async fn migrate(conn: &mut PgConnection, modules: &[Module]) -> Result<Repo
     Ok(report)
 }
 
+/// Whether any migration of the platform or of a module is not applied yet.
+pub async fn pending(conn: &mut PgConnection, modules: &[Module]) -> Result<bool, MigrateError> {
+    let platform = platform_migrations();
+    let sets = std::iter::once((PLATFORM, platform.as_slice())).chain(
+        modules
+            .iter()
+            .map(|m| (m.id.as_str(), m.migrations.as_slice())),
+    );
+    for (module, migrations) in sets {
+        let applied = applied_versions(conn, module)
+            .await
+            .map_err(|source| MigrateError {
+                module: module.to_string(),
+                version: None,
+                source,
+            })?;
+        if migrations.iter().any(|m| !applied.contains(&m.version)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 async fn migrate_locked(
     conn: &mut PgConnection,
     modules: &[Module],
@@ -303,6 +326,16 @@ mod tests {
             );",
         )]);
         assert!(migrate(&mut conn, &[module]).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn migrations_are_pending_before_a_run_and_not_after() {
+        let db = TestDb::new().await;
+        let mut conn = db.connect().await;
+        let before = pending(&mut conn, &[club()]).await.unwrap();
+        migrate(&mut conn, &[club()]).await.unwrap();
+        let after = pending(&mut conn, &[club()]).await.unwrap();
+        assert_eq!((before, after), (true, false));
     }
 
     #[tokio::test]
