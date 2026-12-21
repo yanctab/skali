@@ -10,6 +10,5 @@ publish = false
 skali-module-api-macros = { path = "../module-api-macros" }
 serde = { version = "1", features = ["derive"] }
 axum = "0.8"
-
-[dev-dependencies]
 serde_json = "1"
+sqlx = { version = "0.8", default-features = false, features = ["postgres", "runtime-tokio"] }

@@ -9,7 +9,14 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::Router;
 
-use super::AppState;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use skali_module_api::{Authorize, Ctx, Refused, Scope};
+
+use super::{ApiError, AppState};
+use crate::auth::access::ScopeRef;
 use crate::auth::extractor::{authorize, authorize_action};
 use crate::auth::Principal;
 
@@ -98,18 +105,25 @@ impl Routes {
         self
     }
 
-    /// Adds a module's route at `path`, behind the check of `permission`
-    /// (a full name such as `board.post`).
+    /// Adds a route of the module `module` at `/api/modules/<id><path>`,
+    /// behind the check of its `permission` (the action's short name).
     pub fn module(
         mut self,
+        module: &str,
         path: &str,
         handler: axum::routing::MethodRouter,
-        permission: String,
+        permission: &str,
     ) -> Self {
-        let guard = middleware::from_fn_with_state((self.state.clone(), permission), action_guard);
-        self.router = self
-            .router
-            .route(path, handler.route_layer(guard).with_state(()));
+        let guarded = Guarded {
+            state: self.state.clone(),
+            module: module.to_string(),
+            permission: permission.to_string(),
+        };
+        let guard = middleware::from_fn_with_state(guarded, action_guard);
+        self.router = self.router.route(
+            &format!("/api/modules/{module}{path}"),
+            handler.route_layer(guard).with_state(()),
+        );
         self
     }
 
@@ -140,20 +154,78 @@ async fn guard(
     }
 }
 
+/// What the guard of a module's route knows.
+#[derive(Clone)]
+struct Guarded {
+    state: AppState,
+    module: String,
+    permission: String,
+}
+
 /// Lets a request through only when its principal may do the action the
-/// module's route names.
-async fn action_guard(
-    State((state, permission)): State<(AppState, String)>,
-    request: Request,
-    next: Next,
-) -> Response {
+/// module's route names, and hands the handler its context.
+async fn action_guard(State(guarded): State<Guarded>, request: Request, next: Next) -> Response {
+    let Guarded {
+        state,
+        module,
+        permission,
+    } = guarded;
     let (mut parts, body) = request.into_parts();
     let principal = match Principal::from_request_parts(&mut parts, &state).await {
         Ok(principal) => principal,
         Err(never) => match never {},
     };
-    match authorize_action(&state, &principal, &permission, None).await {
-        Ok(()) => next.run(Request::from_parts(parts, body)).await,
-        Err(error) => error.into_response(),
+    let checks = Checks {
+        state,
+        principal,
+        module,
+    };
+    if let Err(error) = checks.action(&permission, None).await {
+        return error.into_response();
+    }
+    let ctx = Ctx::new(
+        checks.principal.actor(),
+        checks.state.pool.clone(),
+        Arc::new(checks),
+    );
+    parts.extensions.insert(ctx);
+    next.run(Request::from_parts(parts, body)).await
+}
+
+/// The permission check a module's handler reaches through its context:
+/// the same one the guard runs, for the same principal.
+struct Checks {
+    state: AppState,
+    principal: Principal,
+    module: String,
+}
+
+impl Checks {
+    async fn action(&self, action: &str, scope: Option<&Scope>) -> Result<(), ApiError> {
+        let scope = scope.map(|scope| ScopeRef {
+            scope_type: scope.scope_type.clone(),
+            scope_id: scope.scope_id.clone(),
+        });
+        authorize_action(
+            &self.state,
+            &self.principal,
+            &format!("{}.{action}", self.module),
+            scope.as_ref(),
+        )
+        .await
+    }
+}
+
+impl Authorize for Checks {
+    fn authorize<'a>(
+        &'a self,
+        action: &'a str,
+        scope: Option<&'a Scope>,
+    ) -> Pin<Box<dyn Future<Output = Result<(), Refused>> + Send + 'a>> {
+        Box::pin(async move {
+            self.action(action, scope)
+                .await
+                .map_err(|error| error.refused())
+        })
     }
 }

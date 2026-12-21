@@ -1410,6 +1410,7 @@ dependencies = [
  "serde",
  "serde_json",
  "skali-module-api-macros",
+ "sqlx",
 ]
 
 [[package]]

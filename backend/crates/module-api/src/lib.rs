@@ -28,10 +28,23 @@
 //! skali mounts them under `/api/modules/<id>` and checks the permission
 //! before the handler runs. A handler is an ordinary Axum handler; Axum
 //! is re-exported as [`axum`], so a tile needs no dependency of its own.
+//!
+//! # The context
+//!
+//! A handler that takes a [`Ctx`] gets three things: who is acting
+//! ([`Ctx::actor`]), the permission check for a further action
+//! ([`Ctx::authorize`]), and the database ([`Ctx::db`]). It is skali's
+//! one pool; a tile names its tables with its schema, which is its id
+//! (`hello.greeting`). sqlx is re-exported as [`sqlx`].
 
 use serde::{Deserialize, Serialize};
 
 pub use axum;
+pub use sqlx;
+
+mod ctx;
+
+pub use ctx::{Actor, Authorize, Ctx, Refused, Scope, ScopedRole, User, UserId};
 pub use skali_module_api_macros::embed_migrations;
 
 /// Who may perform an action.
