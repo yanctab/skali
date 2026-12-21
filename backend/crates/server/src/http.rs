@@ -49,6 +49,52 @@ fn routes(state: AppState) -> Routes {
         .post("/api/auth/logout", logout, RouteRule::LoggedIn)
         .get("/api/me/sessions", my_sessions, RouteRule::LoggedIn)
         .delete("/api/me/sessions/{id}", end_my_session, RouteRule::LoggedIn)
+        .post("/api/me/password", change_password, RouteRule::LoggedIn)
+}
+
+#[derive(Deserialize)]
+struct ChangePassword {
+    current: String,
+    new: String,
+}
+
+async fn change_password(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    principal: Principal,
+    Json(body): Json<ChangePassword>,
+) -> Response {
+    let (Principal::User(user), Some(cookie)) = (principal, session_cookie(&headers)) else {
+        return ApiError::login_required().into_response();
+    };
+    let stored = match store::find_by_email(&state.pool, &user.email).await {
+        Ok(account) => account.and_then(|a| a.password_hash),
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    if !hashing::verify(&body.current, stored.as_deref()) {
+        return ApiError::invalid_credentials().into_response();
+    }
+    if let Err(weakness) = password_rules::check(&body.new, &user.email) {
+        return ApiError::weak_password(weakness).into_response();
+    }
+    let hash = hashing::hash(&body.new);
+    if store::set_password_hash(&state.pool, user.id, &hash)
+        .await
+        .is_err()
+    {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    match sessions::end_all_except(
+        &state.pool,
+        user.id,
+        &links::hash_secret(cookie),
+        Utc::now(),
+    )
+    .await
+    {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 async fn end_my_session(
@@ -322,6 +368,7 @@ mod tests {
                     "/api/me/sessions/{id}",
                     RouteRule::LoggedIn
                 ),
+                ("POST".to_string(), "/api/me/password", RouteRule::LoggedIn),
             ]
         );
     }
@@ -829,5 +876,115 @@ mod tests {
         assert_eq!(by_ann.status(), StatusCode::NO_CONTENT);
         let gone = status_with_cookie(&state, Request::get("/api/me"), &phone_cookie).await;
         assert_eq!(gone.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    async fn post_with_cookie(
+        state: &AppState,
+        path: &str,
+        cookie: &str,
+        body: serde_json::Value,
+    ) -> axum::response::Response {
+        router(state.clone())
+            .oneshot(
+                Request::post(path)
+                    .header("content-type", "application/json")
+                    .header(header::COOKIE, cookie)
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    }
+
+    async fn login_status(state: &AppState, password: &str) -> StatusCode {
+        post_json(
+            state,
+            "/api/auth/login",
+            serde_json::json!({ "email": "ann@club.example", "password": password }),
+        )
+        .await
+        .status()
+    }
+
+    #[tokio::test]
+    async fn changing_the_password_with_the_right_current_one_lets_the_new_one_log_in() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = session_cookie(&login_as_ann(&state).await);
+        let cookie = cookie.split(';').next().unwrap();
+        let response = post_with_cookie(
+            &state,
+            "/api/me/password",
+            cookie,
+            serde_json::json!({ "current": "correct horse", "new": "purple tractor quietly" }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        assert_eq!(
+            login_status(&state, "purple tractor quietly").await,
+            StatusCode::OK
+        );
+    }
+
+    #[tokio::test]
+    async fn a_wrong_current_password_answers_403_and_changes_nothing() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = session_cookie(&login_as_ann(&state).await);
+        let cookie = cookie.split(';').next().unwrap();
+        let response = post_with_cookie(
+            &state,
+            "/api/me/password",
+            cookie,
+            serde_json::json!({ "current": "not the one", "new": "purple tractor quietly" }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_eq!(body_of(response).await["reason"], "invalid_credentials");
+        assert_eq!(login_status(&state, "correct horse").await, StatusCode::OK);
+        assert_eq!(
+            login_status(&state, "purple tractor quietly").await,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[tokio::test]
+    async fn a_weak_new_password_answers_422_with_the_weakness() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = session_cookie(&login_as_ann(&state).await);
+        let cookie = cookie.split(';').next().unwrap();
+        let response = post_with_cookie(
+            &state,
+            "/api/me/password",
+            cookie,
+            serde_json::json!({ "current": "correct horse", "new": "short" }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body_of(response).await["weakness"], "too_short");
+        assert_eq!(login_status(&state, "correct horse").await, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn after_a_change_other_sessions_answer_401_and_the_current_one_works() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = session_cookie(&login_as_ann(&state).await);
+        let cookie = cookie.split(';').next().unwrap();
+        let other = session_cookie(&login_as_ann(&state).await);
+        let other = other.split(';').next().unwrap();
+        let response = post_with_cookie(
+            &state,
+            "/api/me/password",
+            cookie,
+            serde_json::json!({ "current": "correct horse", "new": "purple tractor quietly" }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let kept = status_with_cookie(&state, Request::get("/api/me"), cookie).await;
+        assert_eq!(kept.status(), StatusCode::OK);
+        let ended = status_with_cookie(&state, Request::get("/api/me"), other).await;
+        assert_eq!(ended.status(), StatusCode::UNAUTHORIZED);
     }
 }

@@ -141,3 +141,22 @@ pub async fn end_own(
     .await?;
     Ok(done.rows_affected() == 1)
 }
+
+/// Ends every live session of a user except the one with hash `keep`.
+pub async fn end_all_except(
+    pool: &PgPool,
+    user: UserId,
+    keep: &str,
+    now: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE skali.sessions SET ended_at = $3
+         WHERE user_id = $1 AND id_hash <> $2 AND ended_at IS NULL",
+    )
+    .bind(user)
+    .bind(keep)
+    .bind(now)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
