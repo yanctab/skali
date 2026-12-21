@@ -157,6 +157,35 @@ pub async fn set_status(
     Ok(true)
 }
 
+/// An admin makes a user an admin, or takes it back. The step is
+/// audited. False when there is no such user.
+pub async fn set_admin(
+    pool: &PgPool,
+    actor: store::UserId,
+    user: store::UserId,
+    is_admin: bool,
+    ip: Option<IpAddr>,
+) -> Result<bool, sqlx::Error> {
+    if !store::set_admin_flag(pool, user, is_admin).await? {
+        return Ok(false);
+    }
+    let action = if is_admin {
+        "user.admin_granted"
+    } else {
+        "user.admin_revoked"
+    };
+    audit::record(
+        pool,
+        Actor::User(actor),
+        action,
+        Some(("user", &user.to_string())),
+        serde_json::json!({}),
+        ip,
+    )
+    .await?;
+    Ok(true)
+}
+
 /// An admin ends every session of a user; the account stays active.
 /// The step is audited. False when there is no such user.
 pub async fn logout_everywhere(

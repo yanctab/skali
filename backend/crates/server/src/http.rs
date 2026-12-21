@@ -85,6 +85,12 @@ fn routes(state: AppState) -> Routes {
             logout_user_everywhere,
             RouteRule::Admin,
         )
+        .post("/api/admin/users/{id}/admin", make_admin, RouteRule::Admin)
+        .delete(
+            "/api/admin/users/{id}/admin",
+            revoke_admin,
+            RouteRule::Admin,
+        )
 }
 
 async fn list_users(State(state): State<AppState>) -> Response {
@@ -182,6 +188,49 @@ async fn change_status(
         Ok(false) => StatusCode::NOT_FOUND.into_response(),
         Err(error) => {
             tracing::error!(%error, "could not change the status of the user");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn make_admin(
+    state: State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    user: Path<store::UserId>,
+) -> Response {
+    change_admin(state, peer, headers, principal, user, true).await
+}
+
+async fn revoke_admin(
+    state: State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    user: Path<store::UserId>,
+) -> Response {
+    change_admin(state, peer, headers, principal, user, false).await
+}
+
+async fn change_admin(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Path(user): Path<store::UserId>,
+    is_admin: bool,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    match admin::set_admin(&state.pool, admin.id, user, is_admin, Some(ip)).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => StatusCode::NOT_FOUND.into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not change the admin flag of the user");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -667,6 +716,16 @@ mod tests {
                 (
                     "POST".to_string(),
                     "/api/admin/users/{id}/logout-everywhere",
+                    RouteRule::Admin
+                ),
+                (
+                    "POST".to_string(),
+                    "/api/admin/users/{id}/admin",
+                    RouteRule::Admin
+                ),
+                (
+                    "DELETE".to_string(),
+                    "/api/admin/users/{id}/admin",
                     RouteRule::Admin
                 ),
             ]
@@ -2129,6 +2188,42 @@ mod tests {
         assert_eq!(
             (refused, actions.len()),
             (vec![StatusCode::FORBIDDEN; 3], 3)
+        );
+    }
+
+    async fn delete_with_cookie(state: &AppState, path: &str, cookie: &str) -> StatusCode {
+        status_with_cookie(state, Request::delete(path), cookie)
+            .await
+            .status()
+    }
+
+    #[tokio::test]
+    async fn an_admin_can_make_a_user_admin_and_take_it_back() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (dee, dee_cookie) = dee_with_session(&state, &cookie).await;
+        let path = format!("/api/admin/users/{dee}/admin");
+        let before = status_with_cookie(&state, Request::get("/api/admin/users"), &dee_cookie)
+            .await
+            .status();
+        let made = admin_action(&state, &cookie, dee, "admin").await;
+        let as_admin = status_with_cookie(&state, Request::get("/api/admin/users"), &dee_cookie)
+            .await
+            .status();
+        let taken = delete_with_cookie(&state, &path, &cookie).await;
+        let after = status_with_cookie(&state, Request::get("/api/admin/users"), &dee_cookie)
+            .await
+            .status();
+        assert_eq!(
+            (before, made, as_admin, taken, after),
+            (
+                StatusCode::FORBIDDEN,
+                StatusCode::NO_CONTENT,
+                StatusCode::OK,
+                StatusCode::NO_CONTENT,
+                StatusCode::FORBIDDEN
+            )
         );
     }
 }

@@ -46,6 +46,21 @@ pub async fn set_admin(pool: &PgPool, user: UserId) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
+/// Sets or clears the admin flag; false when there is no such account.
+pub async fn set_admin_flag(
+    pool: &PgPool,
+    user: UserId,
+    is_admin: bool,
+) -> Result<bool, sqlx::Error> {
+    let done =
+        sqlx::query("UPDATE skali.users SET is_admin = $2, updated_at = now() WHERE id = $1")
+            .bind(user)
+            .bind(is_admin)
+            .execute(pool)
+            .await?;
+    Ok(done.rows_affected() == 1)
+}
+
 /// An invited account becomes active once its owner has set a password.
 pub async fn activate(pool: &PgPool, user: UserId) -> Result<(), sqlx::Error> {
     sqlx::query(
