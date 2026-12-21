@@ -82,6 +82,20 @@ enum Command {
         #[arg(long, env = "SKALI_DATABASE_URL")]
         database_url: Option<String>,
     },
+    /// Load example users with known passwords (development only)
+    Seed {
+        /// The Postgres to use; it must be migrated already
+        #[arg(long, env = "SKALI_DATABASE_URL")]
+        database_url: Option<String>,
+        /// development or production; seeding is refused unless development
+        #[arg(
+            long,
+            env = "SKALI_ENVIRONMENT",
+            value_enum,
+            default_value = "production"
+        )]
+        environment: config::Environment,
+    },
     /// Manage the admins
     Admin {
         /// The admin acting, by email; the commands that act as an admin need it
@@ -607,6 +621,22 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Command::Seed {
+            database_url,
+            environment,
+        } => {
+            if environment != config::Environment::Development {
+                tracing::error!("seeding is refused in production: known passwords must never reach a deployment");
+                return ExitCode::FAILURE;
+            }
+            match block_on(seed_command(database_url.as_deref(), &modules)) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    tracing::error!(%error, "could not seed");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         Command::Migrate { database_url } => {
             match block_on(database::migrate_command(database_url.as_deref(), &modules)) {
                 Ok(()) => ExitCode::SUCCESS,
@@ -639,6 +669,24 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
             }
         },
     }
+}
+
+/// `skali seed`: loads the example users and says what it did.
+async fn seed_command(database_url: Option<&str>, modules: &[Module]) -> Result<(), String> {
+    database::ensure_migrated(database_url, modules).await?;
+    let pool = database::pool(database_url).await?;
+    let seeded = auth::seed::seed(&pool, modules)
+        .await
+        .map_err(|error| error.to_string())?;
+    for (email, password) in &seeded.accounts {
+        println!("{email} {password}");
+    }
+    if !seeded.coach_scoped {
+        println!(
+            "no module in this build declares the team scope type: the coach has no scoped role"
+        );
+    }
+    Ok(())
 }
 
 async fn admin_create(
@@ -1162,6 +1210,41 @@ mod tests {
         // describe takes no database URL and never connects
         let success = format!("{:?}", ExitCode::SUCCESS);
         assert_eq!(exit_of(&["skali", "describe"]), success);
+    }
+
+    #[test]
+    fn seed_is_refused_in_production() {
+        let db = block_on(crate::testdb::TestDb::new());
+        block_on(database::migrate_command(Some(&db.url()), &[])).unwrap();
+        let failure = format!("{:?}", ExitCode::FAILURE);
+        let args = [
+            "skali",
+            "seed",
+            "--environment",
+            "production",
+            "--database-url",
+            &db.url(),
+        ];
+        assert_eq!(exit_of(&args), failure);
+        let pool = block_on(database::pool(Some(&db.url()))).unwrap();
+        assert!(!block_on(auth::store::any_admin(&pool)).unwrap());
+    }
+
+    #[test]
+    fn seed_loads_the_example_users_in_development() {
+        let db = block_on(crate::testdb::TestDb::new());
+        block_on(database::migrate_command(Some(&db.url()), &[])).unwrap();
+        let args = [
+            "skali",
+            "seed",
+            "--environment",
+            "development",
+            "--database-url",
+            &db.url(),
+        ];
+        assert_eq!(exit_of(&args), format!("{:?}", ExitCode::SUCCESS));
+        let pool = block_on(database::pool(Some(&db.url()))).unwrap();
+        assert!(block_on(auth::store::any_admin(&pool)).unwrap());
     }
 
     #[test]

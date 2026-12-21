@@ -25,6 +25,10 @@ admin-create variant email *flags:
 admin variant *args:
     @"{{ skali_dir }}/scripts/admin.sh" run {{ variant }} {{ args }}
 
+# load example users with known passwords into the local development database
+seed variant:
+    @"{{ skali_dir }}/scripts/seed.sh" {{ variant }}
+
 # build the skali program for a variant (add --release for an optimized build)
 build variant *flags:
     @"{{ skali_dir }}/scripts/build.sh" {{ variant }} {{ flags }}
