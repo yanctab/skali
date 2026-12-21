@@ -125,6 +125,9 @@ impl Tile {
     }
 }
 
+/// The reserved id of the platform's own database schema; no tile may use it.
+pub const PLATFORM_ID: &str = "skali";
+
 /// One step of a tile's database schema, as plain data. The SQL is
 /// applied by skali and never serialized, so `describe` does not print it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

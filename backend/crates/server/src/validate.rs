@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use skali_module_api::Module;
+use skali_module_api::{Module, PLATFORM_ID};
 
 /// Returns every problem found; an empty list means the set is valid.
 pub fn validate(modules: &[Module]) -> Vec<String> {
@@ -18,11 +18,48 @@ pub fn validate(modules: &[Module]) -> Vec<String> {
                 module.id
             ));
         }
+        if module.id == PLATFORM_ID || module.id == "public" || module.id.starts_with("pg_") {
+            problems.push(format!(
+                "module id '{}' is reserved; it clashes with a database schema",
+                module.id
+            ));
+        }
         if !module_ids.insert(module.id.as_str()) {
             problems.push(format!(
                 "module id '{}' is used by more than one tile crate",
                 module.id
             ));
+        }
+
+        let mut versions = HashSet::new();
+        let mut previous: Option<u32> = None;
+        for migration in &module.migrations {
+            let version = migration.version;
+            if !versions.insert(version) {
+                problems.push(format!(
+                    "{}: migration {version} is declared twice",
+                    module.id
+                ));
+            } else if let Some(before) = previous.filter(|&before| version < before) {
+                problems.push(format!(
+                    "{}: migration {version} must have a higher version than migration {before} before it",
+                    module.id
+                ));
+            }
+            previous = Some(previous.map_or(version, |before| before.max(version)));
+            if migration.sql.trim().is_empty() {
+                problems.push(format!("{}: migration {version} has no SQL", module.id));
+            }
+            let description = &migration.description;
+            if description.trim().is_empty()
+                || description.trim() != description
+                || description.contains('\n')
+            {
+                problems.push(format!(
+                    "{}: migration {version} description must be one line of text",
+                    module.id
+                ));
+            }
         }
 
         let mut actions = HashSet::new();
@@ -92,7 +129,7 @@ fn is_action(action: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use skali_module_api::{Permission, Rule, Tile};
+    use skali_module_api::{Migration, Permission, Rule, Tile};
 
     fn hello() -> Module {
         Module::new("hello")
@@ -198,5 +235,97 @@ mod tests {
             problems.contains("tile id 'hello' is used more than once"),
             "{problems}"
         );
+    }
+
+    fn with_migrations(migrations: impl IntoIterator<Item = Migration>) -> Module {
+        hello().migrations(migrations)
+    }
+
+    #[test]
+    fn a_valid_migration_list_has_no_problems() {
+        let module = with_migrations([
+            Migration::new(1, "create tables", "CREATE TABLE a ();"),
+            Migration::new(3, "add column", "ALTER TABLE a ADD b int;"),
+        ]);
+        assert_eq!(validate(&[module]), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_tile_without_migrations_is_valid() {
+        assert_eq!(validate(&[hello()]), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_duplicate_migration_version_is_refused() {
+        let module = with_migrations([
+            Migration::new(1, "first", "SELECT 1;"),
+            Migration::new(1, "second", "SELECT 2;"),
+        ]);
+        let problems = problems_of(&[module]);
+        assert!(
+            problems.contains("hello: migration 1 is declared twice"),
+            "{problems}"
+        );
+    }
+
+    #[test]
+    fn a_migration_version_not_greater_than_the_previous_is_refused() {
+        let module = with_migrations([
+            Migration::new(2, "first", "SELECT 1;"),
+            Migration::new(1, "second", "SELECT 2;"),
+        ]);
+        let problems = problems_of(&[module]);
+        assert!(
+            problems.contains(
+                "hello: migration 1 must have a higher version than migration 2 before it"
+            ),
+            "{problems}"
+        );
+    }
+
+    #[test]
+    fn an_empty_or_whitespace_migration_is_refused() {
+        for sql in ["", "  \n\t "] {
+            let problems = problems_of(&[with_migrations([Migration::new(1, "first", sql)])]);
+            assert!(
+                problems.contains("hello: migration 1 has no SQL"),
+                "sql {sql:?}: {problems}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_malformed_migration_description_is_refused() {
+        for description in ["", "   ", "two\nlines", " padded "] {
+            let problems = problems_of(&[with_migrations([Migration::new(
+                1,
+                description,
+                "SELECT 1;",
+            )])]);
+            assert!(
+                problems.contains("hello: migration 1 description must be one line of text"),
+                "description {description:?}: {problems}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_reserved_platform_id_is_refused() {
+        let problems = problems_of(&[Module::new("skali")]);
+        assert!(
+            problems.contains("module id 'skali' is reserved"),
+            "{problems}"
+        );
+    }
+
+    #[test]
+    fn ids_that_clash_with_database_schemas_are_refused() {
+        for id in ["public", "pg_catalog"] {
+            let problems = problems_of(&[Module::new(id)]);
+            assert!(
+                problems.contains(&format!("module id '{id}' is reserved")),
+                "id {id:?}: {problems}"
+            );
+        }
     }
 }
