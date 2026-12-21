@@ -25,7 +25,6 @@ use crate::auth::panel::panel_for;
 use crate::auth::ScopedRole;
 use crate::auth::{hashing, password_rules, sessions, store, throttle, Principal};
 use crate::config::Config;
-use crate::database::ModulePools;
 use routes::Routes;
 use skali_module_api::Module;
 
@@ -41,7 +40,6 @@ pub struct AppState {
     pub modules: Arc<Vec<Module>>,
     pub pool: PgPool,
     pub config: Config,
-    pub module_pools: ModulePools,
 }
 
 pub fn router(state: AppState) -> Router {
@@ -1060,7 +1058,6 @@ mod tests {
         AppState {
             modules: Arc::new(modules()),
             pool,
-            module_pools: ModulePools::default(),
             config: Config {
                 public_url: "http://localhost:8080".to_string(),
                 environment: crate::config::Environment::Development,
@@ -4202,20 +4199,11 @@ mod tests {
     }
 
     async fn desk_count(ctx: Ctx) -> Json<serde_json::Value> {
-        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM memo")
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM desk.memo")
             .fetch_one(ctx.db())
             .await
             .unwrap();
         Json(serde_json::json!({ "memos": count }))
-    }
-
-    /// Whether the table named in the path is found by its plain name.
-    async fn desk_sees(ctx: Ctx, Path(table): Path<String>) -> Json<serde_json::Value> {
-        let found = sqlx::query(&format!("SELECT 1 FROM {table} LIMIT 1"))
-            .fetch_optional(ctx.db())
-            .await
-            .is_ok();
-        Json(serde_json::json!({ "found": found }))
     }
 
     fn desk() -> Module {
@@ -4236,25 +4224,14 @@ mod tests {
                 Route::get("/whoami", "read", desk_whoami),
                 Route::get("/manage", "read", desk_manage),
                 Route::get("/count", "read", desk_count),
-                Route::get("/sees/{table}", "read", desk_sees),
             ])
     }
 
-    /// Another module with a table of its own, to prove `desk` cannot
-    /// reach it by plain name.
-    fn shed() -> Module {
-        Module::new("shed").migrations([Migration::new(
-            1,
-            "create tool",
-            "CREATE TABLE tool (id serial PRIMARY KEY);",
-        )])
-    }
-
-    /// A migrated database with the admin ann and the `desk` and `shed`
-    /// modules; the `desk` tile is granted to the public.
+    /// A migrated database with the admin ann and the `desk` module; the
+    /// `desk` tile is granted to the public.
     async fn desk_state(db: &crate::testdb::TestDb) -> AppState {
         let state = AppState {
-            modules: Arc::new(vec![desk(), shed()]),
+            modules: Arc::new(vec![desk()]),
             ..state_with_admin(db, "correct horse").await
         };
         crate::database::migrate_command(Some(&db.url()), &state.modules)
@@ -4325,33 +4302,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_module_handler_reads_its_own_table_by_plain_name() {
+    async fn a_module_handler_reads_its_own_table_through_its_context() {
         let db = crate::testdb::TestDb::new().await;
         let state = desk_state(&db).await;
         let answer = get_with_cookie(&state, "/api/modules/desk/count", None).await;
         assert_eq!(answer, (StatusCode::OK, serde_json::json!({ "memos": 2 })));
-    }
-
-    #[tokio::test]
-    async fn a_module_does_not_find_other_tables_by_plain_name() {
-        let db = crate::testdb::TestDb::new().await;
-        let state = desk_state(&db).await;
-        let mut found = Vec::new();
-        for table in ["memo", "tool", "users", "shed.tool"] {
-            let path = format!("/api/modules/desk/sees/{table}");
-            let json = get_with_cookie(&state, &path, None).await.1;
-            found.push((table, json["found"].as_bool().unwrap()));
-        }
-        assert_eq!(
-            found,
-            [
-                ("memo", true),
-                ("tool", false),
-                ("users", false),
-                // Naming another schema on purpose still works; the rule
-                // against it is in AGENTS.md.
-                ("shed.tool", true)
-            ]
-        );
     }
 }

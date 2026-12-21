@@ -185,10 +185,7 @@ async fn action_guard(State(guarded): State<Guarded>, request: Request, next: Ne
     }
     let ctx = Ctx::new(
         checks.principal.actor(),
-        checks
-            .state
-            .module_pools
-            .of(&checks.state.pool, &checks.module),
+        checks.state.pool.clone(),
         Arc::new(checks),
     );
     parts.extensions.insert(ctx);

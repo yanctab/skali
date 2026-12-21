@@ -127,7 +127,6 @@ mod tests {
         AppState {
             modules: Arc::new(modules),
             pool,
-            module_pools: crate::database::ModulePools::default(),
             config: Config {
                 public_url: "http://localhost:8080".to_string(),
                 environment: Environment::Development,

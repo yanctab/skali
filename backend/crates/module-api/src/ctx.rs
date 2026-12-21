@@ -1,5 +1,5 @@
 //! What skali hands a tile's handler: who is acting, the permission
-//! check, and the tile's own database.
+//! check, and the database.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -135,7 +135,8 @@ impl Ctx {
         &self.actor
     }
 
-    /// The tile's own database: its tables are found by plain name.
+    /// The database, on the pool skali manages for the whole program. A
+    /// tile's tables are in the schema named after its id: `hello.greeting`.
     pub fn db(&self) -> &sqlx::PgPool {
         &self.db
     }

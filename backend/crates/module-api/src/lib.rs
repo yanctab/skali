@@ -33,9 +33,9 @@
 //!
 //! A handler that takes a [`Ctx`] gets three things: who is acting
 //! ([`Ctx::actor`]), the permission check for a further action
-//! ([`Ctx::authorize`]), and the tile's own database ([`Ctx::db`]), where
-//! the tile's tables are found by their plain names. sqlx is re-exported
-//! as [`sqlx`].
+//! ([`Ctx::authorize`]), and the database ([`Ctx::db`]). It is skali's
+//! one pool; a tile names its tables with its schema, which is its id
+//! (`hello.greeting`). sqlx is re-exported as [`sqlx`].
 
 use serde::{Deserialize, Serialize};
 
