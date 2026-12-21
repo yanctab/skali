@@ -13,7 +13,8 @@ while IFS= read -r root; do
 done < <(tile_roots)
 
 tile="$REPO_DIR/tiles/$id"
-mkdir -p "$tile/backend/src"
+mkdir -p "$tile/backend/src" "$tile/backend/migrations"
+touch "$tile/backend/migrations/.gitkeep"
 api="$(realpath --relative-to="$tile/backend" "$SKALI_DIR/backend/crates/module-api")"
 
 cat > "$tile/README.md" << MD
@@ -85,6 +86,7 @@ pub fn module() -> Module {
                 .route("/$id"),
         )
         .permissions([Permission::new("read", Rule::Public)])
+        .migrations(skali_module_api::embed_migrations!("migrations"))
 }
 
 #[cfg(test)]

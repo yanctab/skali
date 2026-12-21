@@ -61,6 +61,13 @@ check "a variant repo gets the fixed recipe names by importing skali.just" has_f
 
 check "new-tile creates a customer tile" just new-tile clubnews
 check "the new tile is in the variant repo, not in skali" test -f tiles/clubnews/backend/src/lib.rs -a ! -e skali/tiles/clubnews
+check "the new tile has an empty migrations folder that git keeps" test -d tiles/clubnews/backend/migrations -a -f tiles/clubnews/backend/migrations/.gitkeep
+new_tile_embeds_its_migrations() {
+    grep -q 'skali_module_api::embed_migrations!("migrations")' tiles/clubnews/backend/src/lib.rs || return 1
+    [[ "$(sed -n '/^\[dependencies\]/,$p' tiles/clubnews/backend/Cargo.toml | grep -c '=')" == 1 ]] || return 1
+    sed -n '/^\[dependencies\]/,$p' tiles/clubnews/backend/Cargo.toml | grep -q '^skali-module-api = '
+}
+check "the new tile embeds its migrations folder and depends on module-api only" new_tile_embeds_its_migrations
 
 printf 'tiles = [\n  "hello",\n  "clubnews",\n]\n' > variants/club.toml
 
