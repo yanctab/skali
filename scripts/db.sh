@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# db.sh up|down: the local Postgres for development and tests, in Docker.
+# Safe to run again.
+source "$(dirname "$0")/lib.sh"
+
+command -v docker > /dev/null 2>&1 || die "docker is not installed; run 'just setup'"
+
+exists() {
+    [[ -n "$(docker ps -aq -f "name=^$SKALI_DB_CONTAINER\$")" ]]
+}
+
+case "${1:-}" in
+    up)
+        if local_db_running; then
+            :
+        elif exists; then
+            docker start "$SKALI_DB_CONTAINER" > /dev/null
+        else
+            docker run -d --name "$SKALI_DB_CONTAINER" \
+                -e POSTGRES_PASSWORD=skali -e POSTGRES_DB=skali \
+                -p "127.0.0.1:$SKALI_DB_PORT:5432" \
+                "postgres:$SKALI_POSTGRES_MAJOR" > /dev/null
+        fi
+        for _ in $(seq 1 30); do
+            docker exec "$SKALI_DB_CONTAINER" pg_isready -U postgres -q && break
+            sleep 1
+        done
+        echo "Postgres $SKALI_POSTGRES_MAJOR is up. To use it:"
+        echo "SKALI_DATABASE_URL=$SKALI_DB_LOCAL_URL"
+        ;;
+    down)
+        if exists; then
+            docker stop "$SKALI_DB_CONTAINER" > /dev/null
+            docker rm "$SKALI_DB_CONTAINER" > /dev/null
+        fi
+        echo "Postgres is down."
+        ;;
+    *) die "usage: db.sh up|down" ;;
+esac

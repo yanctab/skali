@@ -33,6 +33,14 @@ lint-file path:
 test:
     @"{{ skali_dir }}/scripts/test.sh"
 
+# start a local Postgres for development and tests
+db-up:
+    @"{{ skali_dir }}/scripts/db.sh" up
+
+# stop the local Postgres
+db-down:
+    @"{{ skali_dir }}/scripts/db.sh" down
+
 # what CI runs: lint, then test
 ci: lint test
 

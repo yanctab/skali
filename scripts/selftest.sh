@@ -53,7 +53,7 @@ unset SKALI_DIR REPO_DIR
 recipes="$(just --summary)"
 has_fixed_recipes() {
     local r
-    for r in setup dev build lint test package docs release new-tile; do
+    for r in setup dev build lint test package docs release new-tile db-up db-down; do
         tr ' ' '\n' <<< "$recipes" | grep -qx "$r" || { echo "missing recipe: $r"; return 1; }
     done
 }
@@ -84,6 +84,77 @@ refuses "a variant that lists an unknown tile stops the build" "tile 'nosuch' no
 rm variants/broken.toml
 
 refuses "an unknown variant is refused" "no such variant" just build nosuch
+
+# The database recipes, against a stand-in for docker (a system boundary)
+fake="$repo/.fake-docker"
+rm -rf "$fake"
+mkdir -p "$fake/bin"
+cat > "$fake/bin/docker" <<'STUB'
+#!/usr/bin/env bash
+# state: $FAKE_DOCKER/running exists while the container runs
+echo "$*" >> "$FAKE_DOCKER/calls"
+case "$1" in
+    ps) [[ -f "$FAKE_DOCKER/running" ]] && echo "abc123" || true ;;
+    run) touch "$FAKE_DOCKER/running"; echo "abc123" ;;
+    start) touch "$FAKE_DOCKER/running" ;;
+    stop|rm) rm -f "$FAKE_DOCKER/running" ;;
+esac
+STUB
+chmod +x "$fake/bin/docker"
+export FAKE_DOCKER="$fake"
+db_major="$(bash -c 'source skali/scripts/lib.sh; echo "$SKALI_POSTGRES_MAJOR"')"
+
+db_up_twice() {
+    PATH="$fake/bin:$PATH" just db-up > "$fake/first" || return 1
+    PATH="$fake/bin:$PATH" just db-up > "$fake/second" || return 1
+    grep -q 'postgres://' "$fake/first" && grep -q 'postgres://' "$fake/second" &&
+        grep -q "postgres:$db_major" "$fake/calls" &&
+        [[ "$(grep -c '^run ' "$fake/calls")" == 1 ]]
+}
+check "db-up starts Postgres, reports its URL and is safe to run twice" db_up_twice
+
+db_down() {
+    PATH="$fake/bin:$PATH" just db-down && [[ ! -f "$fake/running" ]]
+}
+check "db-down stops the local Postgres" db_down
+
+test_without_database() {
+    env -u SKALI_DATABASE_URL PATH="$fake/bin:$PATH" just test
+}
+refuses "test without any database says how to get one" "just db-up" test_without_database
+
+uses_env_url() {
+    env -u SKALI_DATABASE_URL PATH="$fake/bin:$PATH" bash -c \
+        'export SKALI_DATABASE_URL=postgres://x@h/db; source skali/scripts/lib.sh; [[ "$(database_url)" == postgres://x@h/db ]]'
+}
+check "SKALI_DATABASE_URL wins when set" uses_env_url
+
+uses_local_url() {
+    PATH="$fake/bin:$PATH" just db-up > /dev/null
+    local rc=0
+    env -u SKALI_DATABASE_URL PATH="$fake/bin:$PATH" bash -c \
+        'source skali/scripts/lib.sh; [[ "$(database_url)" == postgres://* ]]' || rc=$?
+    PATH="$fake/bin:$PATH" just db-down
+    return $rc
+}
+check "without SKALI_DATABASE_URL the db-up database is used" uses_local_url
+
+ci_uses_same_version() {
+    grep -q "image: postgres:$db_major\$" skali/.github/workflows/ci.yml
+}
+check "CI runs the same Postgres major version" ci_uses_same_version
+
+ci_passes_url_and_runs_only_just_ci() {
+    grep -q 'SKALI_DATABASE_URL:' skali/.github/workflows/ci.yml &&
+        [[ "$(grep -c '^ *- run:' skali/.github/workflows/ci.yml)" == 1 ]] &&
+        grep -q -- '- run: just ci$' skali/.github/workflows/ci.yml
+}
+check "CI passes SKALI_DATABASE_URL and still runs only just ci" ci_passes_url_and_runs_only_just_ci
+
+setup_installs_docker() {
+    grep -q 'docker' skali/scripts/setup.sh
+}
+check "setup installs Docker" setup_installs_docker
 
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) failed."

@@ -60,3 +60,28 @@ variants() {
         [[ -e "$f" ]] && basename "$f" .toml
     done
 }
+
+# The Postgres major version, defined here once. Scripts use it, and CI
+# must run the same one (the selftest checks the workflow).
+SKALI_POSTGRES_MAJOR=17
+SKALI_DB_CONTAINER=skali-postgres
+SKALI_DB_PORT=54329
+SKALI_DB_LOCAL_URL="postgres://postgres:skali@localhost:$SKALI_DB_PORT/skali"
+
+# True when the db-up container is running.
+local_db_running() {
+    command -v docker > /dev/null 2>&1 &&
+        [[ -n "$(docker ps -q -f "name=^$SKALI_DB_CONTAINER\$" 2> /dev/null)" ]]
+}
+
+# Prints the database URL for tests: SKALI_DATABASE_URL, else the db-up
+# database. Dies when neither is there.
+database_url() {
+    if [[ -n "${SKALI_DATABASE_URL:-}" ]]; then
+        echo "$SKALI_DATABASE_URL"
+    elif local_db_running; then
+        echo "$SKALI_DB_LOCAL_URL"
+    else
+        die "no database for the tests: set SKALI_DATABASE_URL, or run 'just db-up' to start a local Postgres $SKALI_POSTGRES_MAJOR"
+    fi
+}

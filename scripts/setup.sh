@@ -8,6 +8,7 @@ need() {
 }
 
 need jq || sudo apt-get install -y jq
+need docker || sudo apt-get install -y docker.io
 need gh || sudo apt-get install -y gh
 
 if ! need cargo; then
