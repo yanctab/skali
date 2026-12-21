@@ -15,6 +15,7 @@ use chrono::Utc;
 use serde::Deserialize;
 use sqlx::PgPool;
 
+use crate::auth::audit::{self, Actor};
 use crate::auth::csrf;
 use crate::auth::extractor::session_cookie;
 use crate::auth::links::{self, Purpose};
@@ -60,6 +61,35 @@ fn routes(state: AppState) -> Routes {
         .get("/api/me/sessions", my_sessions, RouteRule::LoggedIn)
         .delete("/api/me/sessions/{id}", end_my_session, RouteRule::LoggedIn)
         .post("/api/me/password", change_password, RouteRule::LoggedIn)
+        .get("/api/admin/audit", audit_log, RouteRule::Admin)
+}
+
+#[derive(Deserialize)]
+struct AuditQuery {
+    user: Option<String>,
+    action: Option<String>,
+    before: Option<i64>,
+    limit: Option<i64>,
+}
+
+/// Entries per page when the request names no limit, and the most it may ask for.
+const AUDIT_PAGE: i64 = 50;
+const AUDIT_MAX_PAGE: i64 = 200;
+
+async fn audit_log(
+    State(state): State<AppState>,
+    axum::extract::Query(query): axum::extract::Query<AuditQuery>,
+) -> Response {
+    let filter = audit::Filter {
+        user: query.user,
+        action: query.action,
+        before: query.before,
+        limit: query.limit.unwrap_or(AUDIT_PAGE).clamp(1, AUDIT_MAX_PAGE),
+    };
+    match audit::list(&state.pool, &filter).await {
+        Ok(entries) => Json(serde_json::json!({ "entries": entries })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 #[derive(Deserialize)]
@@ -187,6 +217,20 @@ async fn login(
         Utc::now(),
     )
     .await;
+    let (actor, action) = match (verified, &account) {
+        (true, Some(account)) => (Actor::User(account.id), "login.succeeded"),
+        (_, Some(account)) => (Actor::User(account.id), "login.failed"),
+        _ => (Actor::Anonymous, "login.failed"),
+    };
+    let _ = audit::record(
+        &state.pool,
+        actor,
+        action,
+        None,
+        serde_json::json!({ "email": account_key }),
+        Some(ip),
+    )
+    .await;
     if let (true, Some(account)) = (verified, &account) {
         let user_agent = headers
             .get(header::USER_AGENT)
@@ -288,6 +332,7 @@ mod tests {
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
     use skali_module_api::{Permission, Rule, Tile, Visibility};
+    use sqlx::Row;
     use tower::ServiceExt;
 
     fn modules() -> Vec<Module> {
@@ -406,6 +451,7 @@ mod tests {
                     RouteRule::LoggedIn
                 ),
                 ("POST".to_string(), "/api/me/password", RouteRule::LoggedIn),
+                ("GET".to_string(), "/api/admin/audit", RouteRule::Admin),
             ]
         );
     }
@@ -1177,5 +1223,249 @@ mod tests {
         )
         .await;
         assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn a_successful_and_a_failed_login_each_write_an_audit_entry() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        login_from(
+            &state,
+            "203.0.113.5",
+            None,
+            "Ann@Club.example",
+            "correct horse",
+        )
+        .await;
+        login_from(&state, "203.0.113.6", None, " Bob@Club.example ", "nope").await;
+        let rows = sqlx::query(
+            "SELECT action, actor_kind, actor_user_id, details->>'email' AS email,
+                    host(ip) AS ip, at IS NOT NULL AS has_time
+             FROM skali.audit_log ORDER BY id",
+        )
+        .fetch_all(&state.pool)
+        .await
+        .unwrap();
+        let seen: Vec<(String, String, bool, String, String, bool)> = rows
+            .iter()
+            .map(|r| {
+                (
+                    r.get("action"),
+                    r.get("actor_kind"),
+                    r.get::<Option<i64>, _>("actor_user_id").is_some(),
+                    r.get("email"),
+                    r.get("ip"),
+                    r.get("has_time"),
+                )
+            })
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (
+                    "login.succeeded".into(),
+                    "user".into(),
+                    true,
+                    "ann@club.example".into(),
+                    "203.0.113.5".into(),
+                    true
+                ),
+                (
+                    "login.failed".into(),
+                    "anonymous".into(),
+                    false,
+                    "bob@club.example".into(),
+                    "203.0.113.6".into(),
+                    true
+                ),
+            ]
+        );
+    }
+
+    async fn get_as_ann(state: &AppState, path: &str) -> (StatusCode, serde_json::Value) {
+        let cookie = session_cookie(&login_as_ann(state).await);
+        let cookie = cookie.split(';').next().unwrap().to_string();
+        get_with_cookie(state, path, Some(&cookie)).await
+    }
+
+    async fn get_with_cookie(
+        state: &AppState,
+        path: &str,
+        cookie: Option<&str>,
+    ) -> (StatusCode, serde_json::Value) {
+        let mut request = Request::get(path);
+        if let Some(cookie) = cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
+        let response = router(state.clone())
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        (response.status(), body_of(response).await)
+    }
+
+    fn actions(json: &serde_json::Value) -> Vec<(String, String)> {
+        json["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| {
+                (
+                    e["action"].as_str().unwrap().to_string(),
+                    e["details"]["email"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    }
+
+    /// ann succeeds (when logging in to read), bob fails, ann fails.
+    async fn state_with_some_logins() -> (crate::testdb::TestDb, AppState) {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        login_from(&state, "203.0.113.6", None, "bob@club.example", "nope").await;
+        login_from(&state, "203.0.113.5", None, "ann@club.example", "wrong").await;
+        (db, state)
+    }
+
+    #[tokio::test]
+    async fn the_audit_route_lists_entries_newest_first() {
+        let (_db, state) = state_with_some_logins().await;
+        let (status, json) = get_as_ann(&state, "/api/admin/audit").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            actions(&json),
+            [
+                (
+                    "login.succeeded".to_string(),
+                    "ann@club.example".to_string()
+                ),
+                ("login.failed".to_string(), "ann@club.example".to_string()),
+                ("login.failed".to_string(), "bob@club.example".to_string()),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_audit_route_filters_by_user() {
+        let (_db, state) = state_with_some_logins().await;
+        let (_, json) = get_as_ann(&state, "/api/admin/audit?user=Bob@club.example").await;
+        assert_eq!(
+            actions(&json),
+            [("login.failed".to_string(), "bob@club.example".to_string())]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_audit_route_filters_by_action() {
+        let (_db, state) = state_with_some_logins().await;
+        let (_, json) = get_as_ann(&state, "/api/admin/audit?action=login.succeeded").await;
+        assert_eq!(
+            actions(&json),
+            [(
+                "login.succeeded".to_string(),
+                "ann@club.example".to_string()
+            )]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_audit_route_pages_with_before_and_limit() {
+        let (_db, state) = state_with_some_logins().await;
+        let (_, first) = get_as_ann(&state, "/api/admin/audit?limit=2").await;
+        assert_eq!(first["entries"].as_array().unwrap().len(), 2);
+        let before = first["entries"][1]["id"].as_i64().unwrap();
+        let (_, second) =
+            get_as_ann(&state, &format!("/api/admin/audit?limit=2&before={before}")).await;
+        assert_eq!(
+            actions(&second),
+            [("login.failed".to_string(), "bob@club.example".to_string())]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_audit_route_answers_401_to_anonymous_and_403_to_a_non_admin() {
+        let (_db, state) = state_with_some_logins().await;
+        let user = store::create_or_get_user(&state.pool, "cy@club.example", None)
+            .await
+            .unwrap();
+        let id = sessions::create(&state.pool, user, false, None, None, Utc::now())
+            .await
+            .unwrap();
+        let cookie = format!("{}={id}", sessions::COOKIE);
+        let anonymous = get_with_cookie(&state, "/api/admin/audit", None).await.0;
+        let non_admin = get_with_cookie(&state, "/api/admin/audit", Some(&cookie))
+            .await
+            .0;
+        assert_eq!(
+            (anonymous, non_admin),
+            (StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN)
+        );
+    }
+
+    #[tokio::test]
+    async fn the_audit_rows_hold_no_password_cookie_value_or_link_secret() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let link = crate::auth::admin::create(
+            &state.pool,
+            "dee@club.example",
+            None,
+            "http://localhost:8080",
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+        let secret = link.split_once('#').unwrap().1.to_string();
+        let redeemed = post_json(
+            &state,
+            "/api/auth/links/redeem",
+            serde_json::json!({ "secret": secret, "password": "dees own passphrase" }),
+        )
+        .await;
+        assert_eq!(redeemed.status(), StatusCode::NO_CONTENT);
+        let login = post_json(
+            &state,
+            "/api/auth/login",
+            serde_json::json!({ "email": "dee@club.example", "password": "dees own passphrase" }),
+        )
+        .await;
+        let cookie = session_cookie(&login);
+        let cookie = cookie.split(';').next().unwrap().to_string();
+        let session_id = cookie_value(&cookie);
+        let logout = router(state.clone())
+            .oneshot(
+                Request::post("/api/auth/logout")
+                    .header("origin", state.config.public_url.as_str())
+                    .header(header::COOKIE, &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(logout.status(), StatusCode::NO_CONTENT);
+        login_from(
+            &state,
+            "203.0.113.5",
+            None,
+            "dee@club.example",
+            "dees wrong passphrase",
+        )
+        .await;
+        let rows: Vec<String> =
+            sqlx::query_scalar("SELECT row_to_json(a)::text FROM skali.audit_log a")
+                .fetch_all(&state.pool)
+                .await
+                .unwrap();
+        assert!(!rows.is_empty());
+        let leaked: Vec<&str> = [
+            "dees own passphrase",
+            "dees wrong passphrase",
+            "correct horse",
+        ]
+        .into_iter()
+        .chain([session_id.as_str(), secret.as_str()])
+        .filter(|needle| rows.iter().any(|row| row.contains(needle)))
+        .collect();
+        assert_eq!(leaked, Vec::<&str>::new());
     }
 }

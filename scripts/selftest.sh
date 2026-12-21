@@ -53,7 +53,7 @@ unset SKALI_DIR REPO_DIR
 recipes="$(just --summary)"
 has_fixed_recipes() {
     local r
-    for r in setup dev build lint test package docs release new-tile db-up db-down fmt admin-create; do
+    for r in setup dev build lint test package docs release new-tile db-up db-down fmt admin-create admin; do
         tr ' ' '\n' <<< "$recipes" | grep -qx "$r" || { echo "missing recipe: $r"; return 1; }
     done
 }
@@ -125,6 +125,8 @@ described() {
     [[ "$(just describe club --json | jq -c '[.variant, (.modules | map(.id) | sort)]')" == '["club",["clubnews","hello"]]' ]]
 }
 check "the program reports its variant and exactly its tiles" described
+
+refuses "admin forwards its arguments to skali admin" "needs --as" just admin club audit
 
 refuses "new-tile refuses an id that a generic tile has" "already exists" just new-tile hello
 refuses "new-tile refuses an id that is not a slug" "must be lowercase letters and digits" just new-tile Club-News

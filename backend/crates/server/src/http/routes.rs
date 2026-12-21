@@ -18,8 +18,6 @@ use crate::auth::Principal;
 pub enum RouteRule {
     Public,
     LoggedIn,
-    /// No platform route is admin-only yet; the admin slices use it.
-    #[allow(dead_code)]
     Admin,
 }
 

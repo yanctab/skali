@@ -21,6 +21,10 @@ dev variant="":
 admin-create variant email *flags:
     @"{{ skali_dir }}/scripts/admin.sh" create {{ variant }} {{ email }} {{ flags }}
 
+# run `skali admin` for a variant on the local database, e.g. just admin demo audit --as ann@club.example
+admin variant *args:
+    @"{{ skali_dir }}/scripts/admin.sh" run {{ variant }} {{ args }}
+
 # build the skali program for a variant (add --release for an optimized build)
 build variant *flags:
     @"{{ skali_dir }}/scripts/build.sh" {{ variant }} {{ flags }}

@@ -1,0 +1,111 @@
+//! The audit log: who did what, when and from where. It never holds
+//! passwords, session ids or link secrets.
+
+use std::net::IpAddr;
+
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+use sqlx::{PgPool, Row};
+
+use super::store::UserId;
+
+/// Who did the thing that is logged.
+#[derive(Debug, Clone, Copy)]
+pub enum Actor {
+    User(UserId),
+    #[allow(dead_code)]
+    System,
+    Anonymous,
+}
+
+/// Writes one entry. `action` is a dotted name such as `login.succeeded`;
+/// `target` is the kind and id of what the action was done to.
+pub async fn record(
+    pool: &PgPool,
+    actor: Actor,
+    action: &str,
+    target: Option<(&str, &str)>,
+    details: serde_json::Value,
+    ip: Option<IpAddr>,
+) -> Result<(), sqlx::Error> {
+    let (kind, user) = match actor {
+        Actor::User(id) => ("user", Some(id)),
+        Actor::System => ("system", None),
+        Actor::Anonymous => ("anonymous", None),
+    };
+    sqlx::query(
+        "INSERT INTO skali.audit_log
+             (actor_kind, actor_user_id, action, target_kind, target_id, details, ip)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::text::inet)",
+    )
+    .bind(kind)
+    .bind(user)
+    .bind(action)
+    .bind(target.map(|(kind, _)| kind))
+    .bind(target.map(|(_, id)| id))
+    .bind(details)
+    .bind(ip.map(|ip| ip.to_string()))
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// What to read from the log.
+#[derive(Debug, Default)]
+pub struct Filter {
+    /// An email: entries done by that account, or tried against it.
+    pub user: Option<String>,
+    pub action: Option<String>,
+    /// Only entries older than this id.
+    pub before: Option<i64>,
+    pub limit: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Entry {
+    pub id: i64,
+    pub at: DateTime<Utc>,
+    pub actor_kind: String,
+    pub actor_user_id: Option<UserId>,
+    pub action: String,
+    pub target_kind: Option<String>,
+    pub target_id: Option<String>,
+    pub details: serde_json::Value,
+    pub ip: Option<String>,
+}
+
+/// The entries matching `filter`, newest first.
+pub async fn list(pool: &PgPool, filter: &Filter) -> Result<Vec<Entry>, sqlx::Error> {
+    let user = filter.user.as_deref().map(super::store::normalise_email);
+    let rows = sqlx::query(
+        "SELECT a.id, a.at, a.actor_kind, a.actor_user_id, a.action, a.target_kind,
+                a.target_id, a.details, host(a.ip) AS ip
+         FROM skali.audit_log a
+         LEFT JOIN skali.users u ON u.id = a.actor_user_id
+         WHERE ($1::text IS NULL OR u.email = $1 OR a.details->>'email' = $1)
+           AND ($2::text IS NULL OR a.action = $2)
+           AND ($3::bigint IS NULL OR a.id < $3)
+         ORDER BY a.id DESC
+         LIMIT $4",
+    )
+    .bind(user)
+    .bind(&filter.action)
+    .bind(filter.before)
+    .bind(filter.limit)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|row| Entry {
+            id: row.get("id"),
+            at: row.get("at"),
+            actor_kind: row.get("actor_kind"),
+            actor_user_id: row.get("actor_user_id"),
+            action: row.get("action"),
+            target_kind: row.get("target_kind"),
+            target_id: row.get("target_id"),
+            details: row.get("details"),
+            ip: row.get("ip"),
+        })
+        .collect())
+}
