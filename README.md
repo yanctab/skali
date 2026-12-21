@@ -13,8 +13,9 @@ and the decision records in [docs/adr/](docs/adr/).
 
 An early skeleton. What works today:
 
-- the module contract: a tile is a crate that declares its id, tiles and
-  permissions (`backend/crates/module-api`);
+- the module contract: a tile is a crate that declares its id, tiles,
+  permissions and routes (`backend/crates/module-api`); skali serves the
+  routes under `/api/modules/<id>` and checks each one's permission;
 - build variants: `variants/<name>.toml` lists the tiles, and
   `just build <name>` builds a `skali` program with exactly those;
 - the program: `skali describe [--json]`, `skali serve` and

@@ -85,7 +85,7 @@ pub struct Permission {
     pub rule: Rule,
     /// The tile the action belongs to: that tile has to be granted to
     /// the caller. A module with one tile need not name it. Not
-    /// serialized yet; `describe` does not list it.
+    /// serialized here; `describe` gives the tile it resolves to.
     #[serde(skip)]
     pub tile: Option<String>,
 }
@@ -366,7 +366,7 @@ pub struct Module {
     pub permissions: Vec<Permission>,
     pub scope_types: Vec<ScopeType>,
     pub migrations: Vec<Migration>,
-    /// Not serialized yet; `describe` does not list routes.
+    /// Not serialized here; `describe` lists them with their full paths.
     #[serde(skip)]
     pub routes: Vec<Route>,
 }

@@ -2,7 +2,7 @@
 //! JSON form instead of relying on prose that can go stale.
 
 use serde::Serialize;
-use skali_module_api::Module;
+use skali_module_api::{Method, Migration, Module, Rule, ScopeType, Tile};
 
 use crate::Build;
 
@@ -14,13 +14,39 @@ pub struct Description<'a> {
     pub modules: Vec<ModuleView<'a>>,
 }
 
-/// A module as `describe` shows it: the descriptor plus the role names
-/// its rules use.
+/// A module as `describe` shows it: the descriptor, each permission with
+/// its full name and the tile it belongs to, the routes with their full
+/// paths, and the role names the rules use.
 #[derive(Debug, Serialize)]
 pub struct ModuleView<'a> {
-    #[serde(flatten)]
-    pub module: &'a Module,
+    pub id: &'a str,
+    pub version: &'a str,
+    pub tiles: &'a [Tile],
+    pub permissions: Vec<PermissionView<'a>>,
+    pub scope_types: &'a [ScopeType],
+    pub migrations: &'a [Migration],
+    pub routes: Vec<RouteView>,
     pub roles: Vec<&'a str>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PermissionView<'a> {
+    pub action: &'a str,
+    /// The full name: `<module id>.<action>`.
+    pub name: String,
+    pub rule: &'a Rule,
+    /// The tile that has to be granted for this action; none means the
+    /// action is for admins only.
+    pub tile: Option<&'a str>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RouteView {
+    pub method: Method,
+    /// The path as served: `/api/modules/<module id><path>`.
+    pub path: String,
+    /// The full name of the permission that guards the route.
+    pub permission: String,
 }
 
 pub fn describe(build: Build, modules: &[Module]) -> Description<'_> {
@@ -28,13 +54,40 @@ pub fn describe(build: Build, modules: &[Module]) -> Description<'_> {
         name: "skali",
         version: env!("CARGO_PKG_VERSION"),
         variant: build.variant,
-        modules: modules
+        modules: modules.iter().map(view).collect(),
+    }
+}
+
+fn view(module: &Module) -> ModuleView<'_> {
+    ModuleView {
+        id: &module.id,
+        version: &module.version,
+        tiles: &module.tiles,
+        permissions: module
+            .permissions
             .iter()
-            .map(|module| ModuleView {
-                module,
-                roles: module.roles(),
+            .map(|permission| {
+                let name = module.permission_name(&permission.action);
+                PermissionView {
+                    action: &permission.action,
+                    tile: module.tile_of(&name).map(|tile| tile.id.as_str()),
+                    name,
+                    rule: &permission.rule,
+                }
             })
             .collect(),
+        scope_types: &module.scope_types,
+        migrations: &module.migrations,
+        routes: module
+            .routes
+            .iter()
+            .map(|route| RouteView {
+                method: route.method,
+                path: format!("/api/modules/{}{}", module.id, route.path),
+                permission: module.permission_name(&route.permission),
+            })
+            .collect(),
+        roles: module.roles(),
     }
 }
 
@@ -46,28 +99,34 @@ pub fn as_text(description: &Description) -> String {
     if description.modules.is_empty() {
         out.push_str("no tiles in this build\n");
     }
-    for view in &description.modules {
-        let module = view.module;
+    for module in &description.modules {
         out.push_str(&format!("\n{} {}\n", module.id, module.version));
-        for tile in &module.tiles {
+        for tile in module.tiles {
             out.push_str(&format!("  tile        {} ({})\n", tile.id, tile.title));
         }
         for permission in &module.permissions {
+            let tile = match permission.tile {
+                Some(tile) => format!("tile {tile}"),
+                None => "admins only".to_string(),
+            };
+            out.push_str(&format!("  permission  {} ({tile})\n", permission.name));
+        }
+        for route in &module.routes {
             out.push_str(&format!(
-                "  permission  {}\n",
-                module.permission_name(&permission.action)
+                "  route       {} {} ({})\n",
+                route.method, route.path, route.permission
             ));
         }
-        for scope_type in &module.scope_types {
+        for scope_type in module.scope_types {
             out.push_str(&format!(
                 "  scope type  {} ({})\n",
                 scope_type.id, scope_type.title
             ));
         }
-        for role in &view.roles {
+        for role in &module.roles {
             out.push_str(&format!("  role        {role}\n"));
         }
-        for migration in &module.migrations {
+        for migration in module.migrations {
             out.push_str(&format!(
                 "  migration   {} {}\n",
                 migration.version, migration.description
@@ -80,7 +139,7 @@ pub fn as_text(description: &Description) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use skali_module_api::{Migration, Permission, Rule, ScopeType, Tile};
+    use skali_module_api::{Migration, Permission, Route, Rule, ScopeType, Tile};
 
     fn modules() -> Vec<Module> {
         vec![Module::new("hello")
@@ -161,5 +220,79 @@ mod tests {
         let text = as_text(&describe(Build { variant: "demo" }, &modules));
         assert!(text.contains("scope type  team (Team)"), "{text}");
         assert!(text.contains("role        coach"), "{text}");
+    }
+
+    async fn nothing() {}
+
+    fn games() -> Vec<Module> {
+        vec![Module::new("games")
+            .tile(Tile::new("games").available_with("games.read"))
+            .tile(Tile::new("games-admin").available_with("games.configure"))
+            .permissions([
+                Permission::new("read", Rule::LoggedIn).tile("games"),
+                Permission::new("configure", Rule::LoggedIn).tile("games-admin"),
+            ])
+            .routes([
+                Route::get("/list", "read", nothing),
+                Route::put("/schedule", "configure", nothing),
+            ])]
+    }
+
+    #[test]
+    fn the_json_lists_each_route_with_method_full_path_and_full_permission_name() {
+        let modules = games();
+        let json = serde_json::to_value(describe(Build { variant: "demo" }, &modules)).unwrap();
+        assert_eq!(
+            json["modules"][0]["routes"],
+            serde_json::json!([
+                { "method": "GET", "path": "/api/modules/games/list", "permission": "games.read" },
+                {
+                    "method": "PUT",
+                    "path": "/api/modules/games/schedule",
+                    "permission": "games.configure"
+                }
+            ])
+        );
+    }
+
+    #[test]
+    fn the_json_gives_the_tile_of_each_permission_also_when_it_was_not_named() {
+        let (one, two) = (modules(), games());
+        let tiles = |modules: &[Module]| {
+            let json = serde_json::to_value(describe(Build { variant: "demo" }, modules)).unwrap();
+            json["modules"][0]["permissions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|permission| (permission["name"].clone(), permission["tile"].clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            (tiles(&one), tiles(&two)),
+            (
+                vec![
+                    ("hello.read".into(), "hello".into()),
+                    ("hello.edit".into(), "hello".into())
+                ],
+                vec![
+                    ("games.read".into(), "games".into()),
+                    ("games.configure".into(), "games-admin".into())
+                ]
+            )
+        );
+    }
+
+    #[test]
+    fn the_text_lists_routes_and_the_tile_of_each_permission() {
+        let modules = games();
+        let text = as_text(&describe(Build { variant: "demo" }, &modules));
+        assert!(
+            text.contains("permission  games.configure (tile games-admin)"),
+            "{text}"
+        );
+        assert!(
+            text.contains("route       PUT /api/modules/games/schedule (games.configure)"),
+            "{text}"
+        );
     }
 }
