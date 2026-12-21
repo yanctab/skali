@@ -83,6 +83,22 @@ pub enum RedeemError {
     Database,
 }
 
+/// The email of whoever the link belongs to, while the link is unused,
+/// not cancelled and not expired. Nothing is changed.
+pub async fn pending_owner_email(pool: &PgPool, secret: &str, purpose: Purpose) -> Option<String> {
+    sqlx::query_scalar(
+        "SELECT u.email FROM skali.one_time_links l JOIN skali.users u ON u.id = l.user_id
+         WHERE l.secret_hash = $1 AND l.purpose = $2
+           AND l.used_at IS NULL AND l.cancelled_at IS NULL AND l.expires_at > now()",
+    )
+    .bind(hash_secret(secret))
+    .bind(purpose.name())
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten()
+}
+
 /// Uses up the link with this secret and returns whose it is.
 pub async fn redeem(
     pool: &PgPool,
