@@ -47,7 +47,7 @@ pub fn module() -> Module {
             Permission::new("reschedule.decide", Rule::role("office")),
         ])
         .scope_type(ScopeType::new("team", t!("matchcalendar.scope.team"), teams::list_for_admin))
-        .migrations(sqlx::migrate!("./migrations"))
+        .migrations(skali_module_api::embed_migrations!("migrations"))   // plain data in the descriptor
         .settings::<Settings>()
         .routes(api::router)
         .job(Job::fetch_ingest("calendar.sync", jobs::fetch_calendar, jobs::ingest_calendar)
@@ -121,7 +121,8 @@ All module code (HTTP handlers, jobs, CLI commands, MCP tools) receives the same
 ### 6. Data
 
 - Each module owns a **Postgres schema named after its id**; its migrations live in the crate
-  (`migrations/`) and run with `skali migrate`.
+  (`migrations/`), are embedded in the descriptor as plain data through the module contract
+  (`embed_migrations!`), so the tile does not call sqlx for them, and run with `skali migrate`.
 - **Migrations only go forward** (decided 2026-12-20). No "down" migrations are written; undoing
   is a new migration or a database restore (ADR 0008 §4). A migration that has been applied
   anywhere is never edited; a change is a new migration.

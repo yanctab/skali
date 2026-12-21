@@ -61,6 +61,19 @@ check "a variant repo gets the fixed recipe names by importing skali.just" has_f
 
 check "new-tile creates a customer tile" just new-tile clubnews
 check "the new tile is in the variant repo, not in skali" test -f tiles/clubnews/backend/src/lib.rs -a ! -e skali/tiles/clubnews
+check "the new tile has an empty migrations folder that git keeps" test -d tiles/clubnews/backend/migrations -a -f tiles/clubnews/backend/migrations/.gitkeep
+new_tile_embeds_its_migrations() {
+    grep -q 'skali_module_api::embed_migrations!("migrations")' tiles/clubnews/backend/src/lib.rs || return 1
+    [[ "$(sed -n '/^\[dependencies\]/,$p' tiles/clubnews/backend/Cargo.toml | grep -c '=')" == 1 ]] || return 1
+    sed -n '/^\[dependencies\]/,$p' tiles/clubnews/backend/Cargo.toml | grep -q '^skali-module-api = '
+}
+check "the new tile embeds its migrations folder and depends on module-api only" new_tile_embeds_its_migrations
+check "the new tile spec has a Data section" grep -q '^## Data$' tiles/clubnews/README.md
+adr_shows_migrations_as_data() {
+    local adr="skali/docs/adr/0005-tile-service-framework.md"
+    ! grep -q 'sqlx::migrate!' "$adr" && grep -q 'skali_module_api::embed_migrations!' "$adr"
+}
+check "ADR 0005 shows migrations through the module contract, not sqlx" adr_shows_migrations_as_data
 
 printf 'tiles = [\n  "hello",\n  "clubnews",\n]\n' > variants/club.toml
 
