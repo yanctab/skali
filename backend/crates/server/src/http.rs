@@ -112,6 +112,11 @@ fn routes(state: AppState) -> Routes {
             assign_scoped_role,
             RouteRule::Admin,
         )
+        .delete(
+            "/api/admin/users/{id}/scoped-roles",
+            remove_scoped_role,
+            RouteRule::Admin,
+        )
         .get("/api/admin/groups", list_groups, RouteRule::Admin)
         .post("/api/admin/groups", create_group, RouteRule::Admin)
         .patch("/api/admin/groups/{name}", rename_group, RouteRule::Admin)
@@ -313,6 +318,23 @@ async fn assign_scoped_role(
     let result =
         admin::assign_scoped_role(&state.pool, &state.modules, admin.id, user, &body, Some(ip))
             .await;
+    scoped_role_response(result)
+}
+
+async fn remove_scoped_role(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Path(user): Path<store::UserId>,
+    Json(body): Json<ScopedRole>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    let result = admin::remove_scoped_role(&state.pool, admin.id, user, &body, Some(ip)).await;
     scoped_role_response(result)
 }
 
@@ -1109,6 +1131,11 @@ mod tests {
                 ("GET".to_string(), "/api/admin/roles", RouteRule::Admin),
                 (
                     "POST".to_string(),
+                    "/api/admin/users/{id}/scoped-roles",
+                    RouteRule::Admin
+                ),
+                (
+                    "DELETE".to_string(),
                     "/api/admin/users/{id}/scoped-roles",
                     RouteRule::Admin
                 ),
@@ -3410,6 +3437,36 @@ mod tests {
                 StatusCode::UNPROCESSABLE_ENTITY,
                 serde_json::json!("unknown_scope_type"),
                 serde_json::json!([])
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn the_same_assignment_twice_is_stored_once_and_removing_it_takes_it_away() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (dee, dee_cookie) = dee_with_session(&state, &cookie).await;
+        let path = format!("/api/admin/users/{dee}/scoped-roles");
+        for _ in 0..2 {
+            send_json(&state, "POST", &path, &cookie, coach_of_u12_white()).await;
+        }
+        let twice = json_get(&state, "/api/me", &dee_cookie).await;
+        let removed = send_json(&state, "DELETE", &path, &cookie, coach_of_u12_white()).await;
+        let after = json_get(&state, "/api/me", &dee_cookie).await;
+        let again = send_json(&state, "DELETE", &path, &cookie, coach_of_u12_white()).await;
+        assert_eq!(
+            (
+                twice["scoped_roles"].clone(),
+                removed.0,
+                after["scoped_roles"].clone(),
+                again.0
+            ),
+            (
+                serde_json::json!([coach_of_u12_white()]),
+                StatusCode::NO_CONTENT,
+                serde_json::json!([]),
+                StatusCode::NOT_FOUND
             )
         );
     }

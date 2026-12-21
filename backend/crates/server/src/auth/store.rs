@@ -250,6 +250,30 @@ async fn scoped_roles_of(
         .collect())
 }
 
+/// Takes a scoped role from a user; NotFound when the user did not have it.
+pub async fn remove_scoped_role(
+    pool: &PgPool,
+    user: UserId,
+    role: &super::ScopedRole,
+) -> Result<Change, sqlx::Error> {
+    let removed = sqlx::query(
+        "DELETE FROM skali.scoped_roles
+         WHERE user_id = $1 AND role = $2 AND scope_type = $3 AND scope_id = $4",
+    )
+    .bind(user)
+    .bind(&role.role)
+    .bind(&role.scope_type)
+    .bind(&role.scope_id)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(if removed == 0 {
+        Change::NotFound
+    } else {
+        Change::Done
+    })
+}
+
 /// Gives a user a scoped role; giving it twice keeps one. NotFound when
 /// there is no such user.
 pub async fn assign_scoped_role(
