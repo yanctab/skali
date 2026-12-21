@@ -2604,6 +2604,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_users_route_lists_each_users_groups_by_name_and_none_as_empty() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        invite(&state, &cookie, "dee@club.example").await;
+        let dee = crate::auth::store::list_users(&state.pool)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|u| u.email == "dee@club.example")
+            .unwrap();
+        for name in ["coaches", "board"] {
+            crate::auth::store::create_group(&state.pool, name, name)
+                .await
+                .unwrap();
+            crate::auth::store::add_member(&state.pool, name, dee.id)
+                .await
+                .unwrap();
+        }
+        let (_, json) = get_with_cookie(&state, "/api/admin/users", Some(&cookie)).await;
+        let users = json["users"].as_array().unwrap();
+        let groups_of =
+            |email: &str| users.iter().find(|u| u["email"] == email).unwrap()["groups"].clone();
+        assert_eq!(
+            (groups_of("dee@club.example"), groups_of("ann@club.example")),
+            (
+                serde_json::json!(["board", "coaches"]),
+                serde_json::json!([])
+            )
+        );
+    }
+
+    #[tokio::test]
     async fn the_users_routes_answer_401_to_anonymous_and_403_to_a_non_admin() {
         let db = crate::testdb::TestDb::new().await;
         let state = state_with_admin(&db, "correct horse").await;

@@ -329,21 +329,39 @@ pub async fn invite_user(
     .bind(actor)
     .fetch_optional(pool)
     .await?;
-    Ok(row.map(|row| summary_of(&row)))
+    match row {
+        Some(row) => Ok(Some(summary_of(pool, &row).await?)),
+        None => Ok(None),
+    }
 }
 
-fn summary_of(row: &sqlx::postgres::PgRow) -> UserSummary {
-    UserSummary {
-        id: row.get("id"),
+/// The names of the groups a user is a member of, in a stable order.
+async fn groups_of(pool: &PgPool, user: UserId) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT g.name FROM skali.groups g
+         JOIN skali.group_members m ON m.group_id = g.id
+         WHERE m.user_id = $1 ORDER BY g.name",
+    )
+    .bind(user)
+    .fetch_all(pool)
+    .await
+}
+
+async fn summary_of(
+    pool: &PgPool,
+    row: &sqlx::postgres::PgRow,
+) -> Result<UserSummary, sqlx::Error> {
+    let id: UserId = row.get("id");
+    Ok(UserSummary {
+        id,
         email: row.get("email"),
         display_name: row.get("display_name"),
         is_admin: row.get("is_admin"),
         status: row.get("status"),
-        // Groups and scoped roles are listed once their tables exist.
-        groups: Vec::new(),
-        scoped_roles: Vec::new(),
+        groups: groups_of(pool, id).await?,
+        scoped_roles: scoped_roles_of(pool, id).await?,
         last_login_at: row.get("last_login_at"),
-    }
+    })
 }
 
 pub async fn user_exists(pool: &PgPool, user: UserId) -> Result<bool, sqlx::Error> {
@@ -361,9 +379,9 @@ pub async fn list_users(pool: &PgPool) -> Result<Vec<UserSummary>, sqlx::Error> 
     )
     .fetch_all(pool)
     .await?;
-    let mut users: Vec<UserSummary> = rows.iter().map(summary_of).collect();
-    for user in &mut users {
-        user.scoped_roles = scoped_roles_of(pool, user.id).await?;
+    let mut users = Vec::with_capacity(rows.len());
+    for row in &rows {
+        users.push(summary_of(pool, row).await?);
     }
     Ok(users)
 }
