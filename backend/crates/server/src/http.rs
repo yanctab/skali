@@ -52,8 +52,25 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-/// Every route of the platform with the rule that says who may call it.
+/// Every route: the platform's own, then each module's under
+/// `/api/modules/<id>`, guarded by the permission the route names.
 fn routes(state: AppState) -> Routes {
+    let modules = state.modules.clone();
+    let mut routes = platform_routes(state);
+    for module in modules.iter() {
+        for route in &module.routes {
+            routes = routes.module(
+                &format!("/api/modules/{}{}", module.id, route.path),
+                route.handler(),
+                module.permission_name(&route.permission),
+            );
+        }
+    }
+    routes
+}
+
+/// Every route of the platform with the rule that says who may call it.
+fn platform_routes(state: AppState) -> Routes {
     Routes::new(state)
         .get("/api/healthz", healthz, RouteRule::Public)
         .get("/api/panel", panel, RouteRule::Public)
@@ -1005,7 +1022,7 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
-    use skali_module_api::{Permission, Rule, ScopeType, Tile, Visibility};
+    use skali_module_api::{Permission, Route, Rule, ScopeType, Tile, Visibility};
     use sqlx::Row;
     use tower::ServiceExt;
 
@@ -3843,5 +3860,200 @@ mod tests {
                 StatusCode::NOT_FOUND
             )
         );
+    }
+
+    async fn notes_list() -> Json<serde_json::Value> {
+        Json(serde_json::json!({ "notes": [] }))
+    }
+
+    async fn notes_add() -> StatusCode {
+        StatusCode::NO_CONTENT
+    }
+
+    /// A module with routes: reading is public by rule, adding needs login.
+    fn notes() -> Module {
+        Module::new("notes")
+            .tile(Tile::new("notes").available_with("notes.read"))
+            .permissions([
+                Permission::new("read", Rule::Public),
+                Permission::new("add", Rule::LoggedIn),
+            ])
+            .routes([
+                Route::get("/list", "read", notes_list),
+                Route::post("/list", "add", notes_add),
+            ])
+    }
+
+    /// A migrated database with the admin ann and the `notes` module.
+    async fn notes_state(db: &crate::testdb::TestDb) -> AppState {
+        let state = AppState {
+            modules: Arc::new(vec![notes()]),
+            ..state_with_admin(db, "correct horse").await
+        };
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        state
+    }
+
+    async fn grant_notes(state: &AppState, grant: crate::auth::access::Grant) {
+        store::add_grant(&state.pool, "notes", &grant)
+            .await
+            .unwrap();
+    }
+
+    async fn add_note(state: &AppState, cookie: Option<&str>) -> (StatusCode, serde_json::Value) {
+        let mut request = Request::post("/api/modules/notes/list")
+            .header("origin", state.config.public_url.as_str());
+        if let Some(cookie) = cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
+        let response = router(state.clone())
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        (response.status(), body_of(response).await)
+    }
+
+    const NOTES: &str = "/api/modules/notes/list";
+
+    #[tokio::test]
+    async fn a_module_route_is_served_under_the_modules_prefix() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = notes_state(&db).await;
+        let ann = ann_cookie(&state).await;
+        let answer = get_with_cookie(&state, NOTES, Some(&ann)).await;
+        assert_eq!(answer, (StatusCode::OK, serde_json::json!({ "notes": [] })));
+    }
+
+    #[tokio::test]
+    async fn a_module_route_that_needs_login_answers_401_to_an_anonymous_request() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = notes_state(&db).await;
+        let answer = add_note(&state, None).await;
+        assert_eq!(
+            answer,
+            (
+                StatusCode::UNAUTHORIZED,
+                serde_json::json!({ "reason": "login_required" })
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_module_route_answers_403_without_the_tile_even_when_its_rule_is_logged_in() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = notes_state(&db).await;
+        let bob = cookie_of(&state, "bob@club.example").await;
+        let answer = add_note(&state, Some(&bob)).await;
+        assert_eq!(
+            answer,
+            (
+                StatusCode::FORBIDDEN,
+                serde_json::json!({ "reason": "forbidden" })
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_module_route_answers_a_user_who_was_granted_the_tile() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = notes_state(&db).await;
+        let bob = cookie_of(&state, "bob@club.example").await;
+        grant_notes(&state, crate::auth::access::Grant::LoggedIn).await;
+        let read = get_with_cookie(&state, NOTES, Some(&bob)).await.0;
+        let added = add_note(&state, Some(&bob)).await.0;
+        assert_eq!((read, added), (StatusCode::OK, StatusCode::NO_CONTENT));
+    }
+
+    #[tokio::test]
+    async fn a_module_route_answers_an_admin_without_any_grant() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = notes_state(&db).await;
+        let ann = ann_cookie(&state).await;
+        let added = add_note(&state, Some(&ann)).await.0;
+        assert_eq!(added, StatusCode::NO_CONTENT);
+    }
+
+    #[tokio::test]
+    async fn a_public_module_route_of_a_public_tile_answers_an_anonymous_request() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = notes_state(&db).await;
+        grant_notes(&state, crate::auth::access::Grant::Public).await;
+        let read = get_with_cookie(&state, NOTES, None).await.0;
+        let added = add_note(&state, None).await.0;
+        assert_eq!((read, added), (StatusCode::OK, StatusCode::UNAUTHORIZED));
+    }
+
+    #[tokio::test]
+    async fn the_routes_of_a_turned_off_tile_answer_404_to_non_admins_only() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = notes_state(&db).await;
+        let ann = ann_cookie(&state).await;
+        let bob = cookie_of(&state, "bob@club.example").await;
+        grant_notes(&state, crate::auth::access::Grant::LoggedIn).await;
+        let off = send_json(
+            &state,
+            "PATCH",
+            "/api/admin/tiles/notes",
+            &ann,
+            serde_json::json!({ "enabled": false }),
+        )
+        .await
+        .0;
+        let as_bob = get_with_cookie(&state, NOTES, Some(&bob)).await;
+        let as_visitor = get_with_cookie(&state, NOTES, None).await.0;
+        let as_ann = get_with_cookie(&state, NOTES, Some(&ann)).await.0;
+        assert_eq!(
+            (off, as_bob, as_visitor, as_ann),
+            (
+                StatusCode::NO_CONTENT,
+                (
+                    StatusCode::NOT_FOUND,
+                    serde_json::json!({ "reason": "not_found" })
+                ),
+                StatusCode::NOT_FOUND,
+                StatusCode::OK
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_module_route_refuses_a_post_from_another_site() {
+        let state = AppState {
+            modules: Arc::new(vec![notes()]),
+            ..offline_state()
+        };
+        let response = router(state)
+            .oneshot(
+                Request::post(NOTES)
+                    .header("origin", "https://evil.example")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            body_of(response).await,
+            serde_json::json!({ "reason": "cross_site" })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_module_path_that_no_module_declares_is_not_found() {
+        let state = AppState {
+            modules: Arc::new(vec![notes()]),
+            ..offline_state()
+        };
+        let response = router(state)
+            .oneshot(
+                Request::get("/api/modules/notes/other")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 }

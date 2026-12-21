@@ -20,9 +20,18 @@
 //! greeting". Migrations apply in ascending version order. A file that
 //! does not follow the convention fails the build, and the message names
 //! the file.
+//!
+//! # Routes
+//!
+//! A tile declares its routes on the descriptor, each with one of its
+//! permissions: `.routes([Route::get("/greeting", "read", greeting)])`.
+//! skali mounts them under `/api/modules/<id>` and checks the permission
+//! before the handler runs. A handler is an ordinary Axum handler; Axum
+//! is re-exported as [`axum`], so a tile needs no dependency of its own.
 
 use serde::{Deserialize, Serialize};
 
+pub use axum;
 pub use skali_module_api_macros::embed_migrations;
 
 /// Who may perform an action.
@@ -166,6 +175,140 @@ impl Migration {
     }
 }
 
+/// The HTTP method of a route.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum Method {
+    Get,
+    Post,
+    Put,
+    Patch,
+    Delete,
+}
+
+impl Method {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Method::Get => "GET",
+            Method::Post => "POST",
+            Method::Put => "PUT",
+            Method::Patch => "PATCH",
+            Method::Delete => "DELETE",
+        }
+    }
+}
+
+impl std::fmt::Display for Method {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// One route of a tile. It cannot be made without the permission that
+/// guards it; skali checks that permission before the handler runs.
+#[derive(Clone)]
+pub struct Route {
+    pub method: Method,
+    /// The path inside the tile, starting with `/`. skali serves it at
+    /// `/api/modules/<id><path>`.
+    pub path: String,
+    /// One of the tile's own actions, named without the tile id (`read`).
+    pub permission: String,
+    handler: axum::routing::MethodRouter,
+}
+
+impl Route {
+    pub fn get<H, T>(path: impl Into<String>, permission: impl Into<String>, handler: H) -> Self
+    where
+        H: axum::handler::Handler<T, ()>,
+        T: 'static,
+    {
+        Route::new(Method::Get, path, permission, axum::routing::get(handler))
+    }
+
+    pub fn post<H, T>(path: impl Into<String>, permission: impl Into<String>, handler: H) -> Self
+    where
+        H: axum::handler::Handler<T, ()>,
+        T: 'static,
+    {
+        Route::new(Method::Post, path, permission, axum::routing::post(handler))
+    }
+
+    pub fn put<H, T>(path: impl Into<String>, permission: impl Into<String>, handler: H) -> Self
+    where
+        H: axum::handler::Handler<T, ()>,
+        T: 'static,
+    {
+        Route::new(Method::Put, path, permission, axum::routing::put(handler))
+    }
+
+    pub fn patch<H, T>(path: impl Into<String>, permission: impl Into<String>, handler: H) -> Self
+    where
+        H: axum::handler::Handler<T, ()>,
+        T: 'static,
+    {
+        Route::new(
+            Method::Patch,
+            path,
+            permission,
+            axum::routing::patch(handler),
+        )
+    }
+
+    pub fn delete<H, T>(path: impl Into<String>, permission: impl Into<String>, handler: H) -> Self
+    where
+        H: axum::handler::Handler<T, ()>,
+        T: 'static,
+    {
+        Route::new(
+            Method::Delete,
+            path,
+            permission,
+            axum::routing::delete(handler),
+        )
+    }
+
+    fn new(
+        method: Method,
+        path: impl Into<String>,
+        permission: impl Into<String>,
+        handler: axum::routing::MethodRouter,
+    ) -> Self {
+        Route {
+            method,
+            path: path.into(),
+            permission: permission.into(),
+            handler,
+        }
+    }
+
+    /// The handler, for skali to mount.
+    pub fn handler(&self) -> axum::routing::MethodRouter {
+        self.handler.clone()
+    }
+}
+
+impl std::fmt::Debug for Route {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Route")
+            .field("method", &self.method)
+            .field("path", &self.path)
+            .field("permission", &self.permission)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Two routes are the same when they declare the same thing; handlers
+/// cannot be compared.
+impl PartialEq for Route {
+    fn eq(&self, other: &Self) -> bool {
+        (self.method, &self.path, &self.permission)
+            == (other.method, &other.path, &other.permission)
+    }
+}
+
+impl Eq for Route {}
+
 /// The reserved role of administrators; no tile rule may name it.
 pub const ADMIN_ROLE: &str = "admin";
 
@@ -197,6 +340,9 @@ pub struct Module {
     pub permissions: Vec<Permission>,
     pub scope_types: Vec<ScopeType>,
     pub migrations: Vec<Migration>,
+    /// Not serialized yet; `describe` does not list routes.
+    #[serde(skip)]
+    pub routes: Vec<Route>,
 }
 
 impl Module {
@@ -208,6 +354,7 @@ impl Module {
             permissions: Vec::new(),
             scope_types: Vec::new(),
             migrations: Vec::new(),
+            routes: Vec::new(),
         }
     }
 
@@ -234,6 +381,11 @@ impl Module {
 
     pub fn migrations(mut self, migrations: impl IntoIterator<Item = Migration>) -> Self {
         self.migrations.extend(migrations);
+        self
+    }
+
+    pub fn routes(mut self, routes: impl IntoIterator<Item = Route>) -> Self {
+        self.routes.extend(routes);
         self
     }
 

@@ -106,6 +106,28 @@ pub fn validate(modules: &[Module]) -> Vec<String> {
             }
         }
 
+        let mut routes = HashSet::new();
+        for route in &module.routes {
+            if !route.path.starts_with('/') {
+                problems.push(format!(
+                    "{}: route {} {} must have a path starting with '/'",
+                    module.id, route.method, route.path
+                ));
+            }
+            if !actions.contains(route.permission.as_str()) {
+                problems.push(format!(
+                    "{}: route {} {} names the permission '{}', which {} does not declare",
+                    module.id, route.method, route.path, route.permission, module.id
+                ));
+            }
+            if !routes.insert((route.method, route.path.as_str())) {
+                problems.push(format!(
+                    "{}: route {} {} is declared twice",
+                    module.id, route.method, route.path
+                ));
+            }
+        }
+
         for tile in &module.tiles {
             if !is_tile_id(&tile.id) {
                 problems.push(format!(
@@ -163,7 +185,7 @@ fn is_action(action: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use skali_module_api::{Migration, Permission, Rule, ScopeType, Tile};
+    use skali_module_api::{Migration, Permission, Route, Rule, ScopeType, Tile};
 
     fn hello() -> Module {
         Module::new("hello")
@@ -404,5 +426,57 @@ mod tests {
                 "{problems}"
             );
         }
+    }
+
+    async fn nothing() {}
+
+    #[test]
+    fn a_route_naming_a_declared_permission_is_valid() {
+        let module = hello().routes([Route::get("/greeting", "read", nothing)]);
+        assert_eq!(validate(&[module]), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_route_naming_an_undeclared_permission_is_refused() {
+        let module = hello().routes([Route::get("/greeting", "write", nothing)]);
+        let problems = problems_of(&[module]);
+        assert!(
+            problems.contains(
+                "hello: route GET /greeting names the permission 'write', which hello does not declare"
+            ),
+            "{problems}"
+        );
+    }
+
+    #[test]
+    fn two_routes_with_the_same_method_and_path_are_refused() {
+        let module = hello().routes([
+            Route::get("/greeting", "read", nothing),
+            Route::get("/greeting", "read", nothing),
+        ]);
+        let problems = problems_of(&[module]);
+        assert!(
+            problems.contains("hello: route GET /greeting is declared twice"),
+            "{problems}"
+        );
+    }
+
+    #[test]
+    fn the_same_path_with_two_methods_is_valid() {
+        let module = hello().routes([
+            Route::get("/greeting", "read", nothing),
+            Route::put("/greeting", "read", nothing),
+        ]);
+        assert_eq!(validate(&[module]), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_route_path_that_does_not_start_with_a_slash_is_refused() {
+        let module = hello().routes([Route::get("greeting", "read", nothing)]);
+        let problems = problems_of(&[module]);
+        assert!(
+            problems.contains("hello: route GET greeting must have a path starting with '/'"),
+            "{problems}"
+        );
     }
 }

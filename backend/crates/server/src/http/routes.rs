@@ -10,7 +10,7 @@ use axum::routing::{delete, get, patch, post, put};
 use axum::Router;
 
 use super::AppState;
-use crate::auth::extractor::authorize;
+use crate::auth::extractor::{authorize, authorize_action};
 use crate::auth::Principal;
 
 /// Who may call a route.
@@ -98,6 +98,21 @@ impl Routes {
         self
     }
 
+    /// Adds a module's route at `path`, behind the check of `permission`
+    /// (a full name such as `board.post`).
+    pub fn module(
+        mut self,
+        path: &str,
+        handler: axum::routing::MethodRouter,
+        permission: String,
+    ) -> Self {
+        let guard = middleware::from_fn_with_state((self.state.clone(), permission), action_guard);
+        self.router = self
+            .router
+            .route(path, handler.route_layer(guard).with_state(()));
+        self
+    }
+
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn declared(&self) -> &[Declared] {
         &self.declared
@@ -120,6 +135,24 @@ async fn guard(
         Err(never) => match never {},
     };
     match authorize(&principal, rule) {
+        Ok(()) => next.run(Request::from_parts(parts, body)).await,
+        Err(error) => error.into_response(),
+    }
+}
+
+/// Lets a request through only when its principal may do the action the
+/// module's route names.
+async fn action_guard(
+    State((state, permission)): State<(AppState, String)>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let (mut parts, body) = request.into_parts();
+    let principal = match Principal::from_request_parts(&mut parts, &state).await {
+        Ok(principal) => principal,
+        Err(never) => match never {},
+    };
+    match authorize_action(&state, &principal, &permission, None).await {
         Ok(()) => next.run(Request::from_parts(parts, body)).await,
         Err(error) => error.into_response(),
     }
