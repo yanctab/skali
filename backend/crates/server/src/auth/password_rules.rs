@@ -82,4 +82,11 @@ mod tests {
             Ok(())
         );
     }
+
+    #[test]
+    fn the_bundled_list_has_its_mit_notice_in_notice() {
+        let notice = include_str!("../../../../../NOTICE");
+        assert!(notice.contains("SecLists") && notice.contains("MIT License"));
+        assert!(COMMON.lines().count() > 0);
+    }
 }
