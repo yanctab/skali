@@ -8,6 +8,7 @@ need() {
 }
 
 need jq || sudo apt-get install -y jq
+need psql || sudo apt-get install -y postgresql-client
 need docker || sudo apt-get install -y docker.io
 # Run Docker without sudo; the group takes effect at the next login
 if ! id -nG "$USER" | tr ' ' '\n' | grep -qx docker; then

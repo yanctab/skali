@@ -80,6 +80,39 @@ printf 'tiles = [\n  "hello",\n  "clubnews",\n]\n' > variants/club.toml
 check "a freshly created tile passes lint" just lint
 check "the variant builds with a generic tile and its own tile, and tests pass" just test
 
+# The migrations-apply contract test, through the variant program. A new
+# file in a folder is not noticed by cargo, so the tile is touched to rebuild.
+mig="tiles/clubnews/backend/migrations"
+tile_migration() { # tile_migration <file name> <sql>
+    printf '%s\n' "$2" > "$mig/$1"
+    touch tiles/clubnews/backend/src/lib.rs
+}
+drop_tile_migrations() {
+    rm -f "$mig"/*.sql
+    touch tiles/clubnews/backend/src/lib.rs
+}
+
+tile_migration 0001_create_member.sql 'CREATE TABLE member (id integer PRIMARY KEY, name text NOT NULL);'
+check "a tile with a valid migration passes just test" just test
+
+tile_migration 0002_broken.sql 'CREATE TABLEE oops (id integer);'
+refuses "a tile with a broken migration fails just test and the message names the tile" "clubnews" just test
+
+rm "$mig/0002_broken.sql"
+tile_migration 0002_stray.sql 'CREATE TABLE public.stray (id integer);'
+refuses "a tile object outside the tile's schema fails just test and the message names the object" "public.stray" just test
+
+rm "$mig/0002_stray.sql"
+tile_migration 0002_link.sql 'CREATE TABLE link (id integer PRIMARY KEY, greeting integer REFERENCES hello.greeting (id));'
+refuses "a foreign key to another tile's schema fails just test and the message names the object" "hello.greeting" just test
+
+drop_tile_migrations
+
+setup_installs_psql() {
+    grep -q 'need psql || sudo apt-get install -y postgresql-client' skali/scripts/setup.sh
+}
+check "setup installs psql" setup_installs_psql
+
 fmt_fixes_formatting() {
     printf 'pub fn   badly_formatted( ) -> u8 { 1 }\n' > tiles/clubnews/backend/src/extra.rs
     printf 'pub mod extra;\n' >> tiles/clubnews/backend/src/lib.rs
