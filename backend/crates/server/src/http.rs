@@ -20,7 +20,7 @@ use crate::auth::audit::{self, Actor};
 use crate::auth::csrf;
 use crate::auth::extractor::session_cookie;
 use crate::auth::links::{self, Purpose};
-use crate::auth::panel::{panel_for, Panel};
+use crate::auth::panel::panel_for;
 use crate::auth::{hashing, password_rules, sessions, store, throttle, Principal};
 use crate::config::Config;
 use routes::Routes;
@@ -706,8 +706,14 @@ async fn healthz() -> Json<serde_json::Value> {
     Json(serde_json::json!({ "status": "ok" }))
 }
 
-async fn panel(State(state): State<AppState>, principal: Principal) -> Json<Panel> {
-    Json(panel_for(&principal, &state.modules))
+async fn panel(State(state): State<AppState>, principal: Principal) -> Response {
+    match store::load_tile_settings(&state.pool).await {
+        Ok(settings) => Json(panel_for(&principal, &state.modules, &settings)).into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not load the tile settings");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
 }
 
 #[cfg(test)]
@@ -957,7 +963,15 @@ mod tests {
 
     #[tokio::test]
     async fn a_visitor_sees_every_tile_as_login_required() {
-        let (status, json) = get_json("/api/panel").await;
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let (status, json) = {
+            let response = router(state)
+                .oneshot(Request::get("/api/panel").body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            (response.status(), body_of(response).await)
+        };
         assert_eq!(status, StatusCode::OK);
         assert_eq!(json["tiles"][0]["id"], "hello");
         assert_eq!(json["tiles"][0]["state"], "login_required");
@@ -968,12 +982,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_hidden_tile_is_left_out_for_a_visitor() {
-        let (_, json) = get_json("/api/panel").await;
-        let ids: Vec<&str> = json["tiles"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|t| t["id"].as_str().unwrap())
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let ids: Vec<String> = panel_states(&state, None)
+            .await
+            .into_iter()
+            .map(|(id, _)| id)
             .collect();
         assert_eq!(ids, ["hello", "board"]);
     }
@@ -1001,6 +1015,87 @@ mod tests {
             .map(|t| t["state"].as_str().unwrap())
             .collect();
         assert_eq!(states, ["available", "available", "available"]);
+    }
+
+    async fn panel_states(state: &AppState, cookie: Option<&str>) -> Vec<(String, String)> {
+        let mut request = Request::get("/api/panel");
+        if let Some(cookie) = cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
+        let response = router(state.clone())
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        body_of(response).await["tiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| {
+                (
+                    t["id"].as_str().unwrap().to_string(),
+                    t["state"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_tile_granted_to_the_public_is_available_to_an_anonymous_visitor() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        store::add_grant(&state.pool, "hello", crate::auth::access::Grant::Public)
+            .await
+            .unwrap();
+        let panel = panel_states(&state, None).await;
+        assert_eq!(
+            panel,
+            [
+                ("hello".to_string(), "available".to_string()),
+                ("board".to_string(), "login_required".to_string())
+            ]
+        );
+    }
+
+    async fn bob_cookie(state: &AppState) -> String {
+        let user = store::create_or_get_user(&state.pool, "bob@club.example", None)
+            .await
+            .unwrap();
+        let id = sessions::create(&state.pool, user, false, None, None, Utc::now())
+            .await
+            .unwrap();
+        format!("{}={id}", sessions::COOKIE)
+    }
+
+    #[tokio::test]
+    async fn a_tile_granted_to_logged_in_users_is_available_to_them_and_login_required_for_visitors(
+    ) {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        store::add_grant(&state.pool, "board", crate::auth::access::Grant::LoggedIn)
+            .await
+            .unwrap();
+        let bob = bob_cookie(&state).await;
+        let as_bob = panel_states(&state, Some(&bob)).await;
+        let as_visitor = panel_states(&state, None).await;
+        assert_eq!(
+            (as_bob, as_visitor),
+            (
+                vec![
+                    ("hello".to_string(), "not_permitted".to_string()),
+                    ("board".to_string(), "available".to_string())
+                ],
+                vec![
+                    ("hello".to_string(), "login_required".to_string()),
+                    ("board".to_string(), "login_required".to_string())
+                ]
+            )
+        );
     }
 
     #[tokio::test]

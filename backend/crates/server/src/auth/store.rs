@@ -453,6 +453,7 @@ pub async fn remove_member(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TileSetting {
     pub enabled: bool,
+    pub grants: Vec<super::access::Grant>,
 }
 
 /// Records every tile of the build that has no settings yet as turned
@@ -477,17 +478,65 @@ pub async fn load_tile_settings(
     let rows = sqlx::query("SELECT tile_id, enabled FROM skali.tile_settings")
         .fetch_all(pool)
         .await?;
-    Ok(rows
+    let mut settings: std::collections::HashMap<String, TileSetting> = rows
         .iter()
         .map(|row| {
             (
                 row.get("tile_id"),
                 TileSetting {
                     enabled: row.get("enabled"),
+                    grants: Vec::new(),
                 },
             )
         })
-        .collect())
+        .collect();
+    let grants = sqlx::query(
+        "SELECT tile_id, grantee_kind FROM skali.tile_grants
+         WHERE grantee_kind IN ('logged_in', 'public') ORDER BY id",
+    )
+    .fetch_all(pool)
+    .await?;
+    for row in &grants {
+        let grant = match row.get::<String, _>("grantee_kind").as_str() {
+            "public" => super::access::Grant::Public,
+            _ => super::access::Grant::LoggedIn,
+        };
+        if let Some(setting) = settings.get_mut(row.get::<&str, _>("tile_id")) {
+            setting.grants.push(grant);
+        }
+    }
+    Ok(settings)
+}
+
+fn grant_kind(grant: super::access::Grant) -> &'static str {
+    match grant {
+        super::access::Grant::LoggedIn => "logged_in",
+        super::access::Grant::Public => "public",
+    }
+}
+
+/// Gives `grant` on a tile; false when the tile has no settings.
+pub async fn add_grant(
+    pool: &PgPool,
+    tile: &str,
+    grant: super::access::Grant,
+) -> Result<bool, sqlx::Error> {
+    let known = sqlx::query("SELECT 1 FROM skali.tile_settings WHERE tile_id = $1")
+        .bind(tile)
+        .fetch_optional(pool)
+        .await?
+        .is_some();
+    if known {
+        sqlx::query(
+            "INSERT INTO skali.tile_grants (tile_id, grantee_kind) VALUES ($1, $2)
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(tile)
+        .bind(grant_kind(grant))
+        .execute(pool)
+        .await?;
+    }
+    Ok(known)
 }
 
 #[cfg(test)]

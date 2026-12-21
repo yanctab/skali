@@ -3,7 +3,10 @@
 use serde::Serialize;
 use skali_module_api::{Module, Visibility};
 
-use super::access::{decide, Decision};
+use std::collections::HashMap;
+
+use super::access::{decide_tile, Decision};
+use super::store::TileSetting;
 use super::Principal;
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -32,11 +35,22 @@ pub struct Panel {
 
 /// Every tile with its state for `principal`. Hidden tiles are left out
 /// for whoever may not use them.
-pub fn panel_for(principal: &Principal, modules: &[Module]) -> Panel {
-    let decision = decide(principal);
+pub fn panel_for(
+    principal: &Principal,
+    modules: &[Module],
+    settings: &HashMap<String, TileSetting>,
+) -> Panel {
     let mut tiles = Vec::new();
     for module in modules {
         for tile in &module.tiles {
+            let rule = tile
+                .available_with
+                .as_deref()
+                .and_then(|name| module.rule_for(name));
+            let grants = settings
+                .get(&tile.id)
+                .map_or(&[][..], |setting| setting.grants.as_slice());
+            let decision = decide_tile(principal, rule, grants);
             let state = match decision {
                 Decision::Allow => TileState::Available,
                 Decision::LoginRequired => TileState::LoginRequired,
@@ -91,13 +105,13 @@ mod tests {
 
     #[test]
     fn a_logged_in_non_admin_sees_tiles_as_not_permitted_and_hidden_ones_left_out() {
-        let panel = panel_for(&user(false), &modules());
+        let panel = panel_for(&user(false), &modules(), &HashMap::new());
         assert_eq!(states(&panel), [("board", &TileState::NotPermitted)]);
     }
 
     #[test]
     fn an_admin_sees_hidden_tiles_too() {
-        let panel = panel_for(&user(true), &modules());
+        let panel = panel_for(&user(true), &modules(), &HashMap::new());
         assert_eq!(
             states(&panel),
             [
