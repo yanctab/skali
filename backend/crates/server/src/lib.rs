@@ -476,6 +476,8 @@ async fn admin_users_password_link(
         .map_err(|error| error.to_string())
 }
 
+const LAST_ADMIN: &str = "refused: that is the only active admin";
+
 /// What `skali admin users disable|enable|logout-everywhere` does to a user.
 #[derive(Clone, Copy)]
 enum UserChange {
@@ -502,7 +504,7 @@ async fn admin_users_change(
         .map_err(|error| error.to_string())?
         .ok_or_else(not_an_account)?;
     let now = chrono::Utc::now();
-    let found = match change {
+    let outcome = match change {
         UserChange::Disable => {
             auth::admin::set_status(
                 &pool,
@@ -526,12 +528,22 @@ async fn admin_users_change(
             .await
         }
         UserChange::LogoutEverywhere => {
-            auth::admin::logout_everywhere(&pool, admin.id, user, None, now).await
+            auth::admin::logout_everywhere(&pool, admin.id, user, None, now)
+                .await
+                .map(|found| {
+                    if found {
+                        auth::store::Change::Done
+                    } else {
+                        auth::store::Change::NotFound
+                    }
+                })
         }
     }
     .map_err(|error| error.to_string())?;
-    if !found {
-        return Err(not_an_account());
+    match outcome {
+        auth::store::Change::Done => {}
+        auth::store::Change::NotFound => return Err(not_an_account()),
+        auth::store::Change::LastAdmin => return Err(LAST_ADMIN.to_string()),
     }
     Ok(serde_json::json!({ "ok": true }).to_string())
 }

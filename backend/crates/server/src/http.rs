@@ -184,8 +184,7 @@ async fn change_status(
     let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
     let ip = state.config.client_ip(&headers, peer);
     match admin::set_status(&state.pool, admin.id, user, status, Some(ip), Utc::now()).await {
-        Ok(true) => StatusCode::NO_CONTENT.into_response(),
-        Ok(false) => StatusCode::NOT_FOUND.into_response(),
+        Ok(change) => change_response(change),
         Err(error) => {
             tracing::error!(%error, "could not change the status of the user");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -227,12 +226,19 @@ async fn change_admin(
     let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
     let ip = state.config.client_ip(&headers, peer);
     match admin::set_admin(&state.pool, admin.id, user, is_admin, Some(ip)).await {
-        Ok(true) => StatusCode::NO_CONTENT.into_response(),
-        Ok(false) => StatusCode::NOT_FOUND.into_response(),
+        Ok(change) => change_response(change),
         Err(error) => {
             tracing::error!(%error, "could not change the admin flag of the user");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
+    }
+}
+
+fn change_response(change: store::Change) -> Response {
+    match change {
+        store::Change::Done => StatusCode::NO_CONTENT.into_response(),
+        store::Change::NotFound => StatusCode::NOT_FOUND.into_response(),
+        store::Change::LastAdmin => ApiError::last_admin().into_response(),
     }
 }
 
@@ -2225,5 +2231,52 @@ mod tests {
                 StatusCode::FORBIDDEN
             )
         );
+    }
+
+    #[tokio::test]
+    async fn the_only_active_admin_cannot_be_demoted_or_disabled() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let ann = store::find_user_id(&state.pool, "ann@club.example")
+            .await
+            .unwrap()
+            .unwrap();
+        let revoke =
+            delete_with_cookie_body(&state, &format!("/api/admin/users/{ann}/admin"), &cookie)
+                .await;
+        let disable = post_with_cookie(
+            &state,
+            &format!("/api/admin/users/{ann}/disable"),
+            &cookie,
+            serde_json::json!({}),
+        )
+        .await;
+        let disable_status = disable.status();
+        let disable_body = body_of(disable).await;
+        let still_admin = status_with_cookie(&state, Request::get("/api/admin/users"), &cookie)
+            .await
+            .status();
+        assert_eq!(
+            (revoke, disable_status, disable_body, still_admin),
+            (
+                (
+                    StatusCode::CONFLICT,
+                    serde_json::json!({ "reason": "last_admin" })
+                ),
+                StatusCode::CONFLICT,
+                serde_json::json!({ "reason": "last_admin" }),
+                StatusCode::OK
+            )
+        );
+    }
+
+    async fn delete_with_cookie_body(
+        state: &AppState,
+        path: &str,
+        cookie: &str,
+    ) -> (StatusCode, serde_json::Value) {
+        let response = status_with_cookie(state, Request::delete(path), cookie).await;
+        (response.status(), body_of(response).await)
     }
 }

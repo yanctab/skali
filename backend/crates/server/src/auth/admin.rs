@@ -126,7 +126,7 @@ pub async fn password_link(
 
 /// An admin disables or re-enables an account. Disabling ends every
 /// session of the user at once. The step is audited. False when there
-/// is no such user.
+/// is no such user, and the only active admin cannot be disabled.
 pub async fn set_status(
     pool: &PgPool,
     actor: store::UserId,
@@ -134,9 +134,10 @@ pub async fn set_status(
     status: store::Status,
     ip: Option<IpAddr>,
     now: DateTime<Utc>,
-) -> Result<bool, sqlx::Error> {
-    if !store::set_status(pool, user, status).await? {
-        return Ok(false);
+) -> Result<store::Change, sqlx::Error> {
+    let change = store::set_status(pool, user, status).await?;
+    if change != store::Change::Done {
+        return Ok(change);
     }
     if status == store::Status::Disabled {
         sessions::end_all(pool, user, now).await?;
@@ -154,20 +155,21 @@ pub async fn set_status(
         ip,
     )
     .await?;
-    Ok(true)
+    Ok(store::Change::Done)
 }
 
 /// An admin makes a user an admin, or takes it back. The step is
-/// audited. False when there is no such user.
+/// audited. The only active admin cannot lose the flag.
 pub async fn set_admin(
     pool: &PgPool,
     actor: store::UserId,
     user: store::UserId,
     is_admin: bool,
     ip: Option<IpAddr>,
-) -> Result<bool, sqlx::Error> {
-    if !store::set_admin_flag(pool, user, is_admin).await? {
-        return Ok(false);
+) -> Result<store::Change, sqlx::Error> {
+    let change = store::set_admin_flag(pool, user, is_admin).await?;
+    if change != store::Change::Done {
+        return Ok(change);
     }
     let action = if is_admin {
         "user.admin_granted"
@@ -183,7 +185,7 @@ pub async fn set_admin(
         ip,
     )
     .await?;
-    Ok(true)
+    Ok(store::Change::Done)
 }
 
 /// An admin ends every session of a user; the account stays active.
