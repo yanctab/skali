@@ -1623,4 +1623,16 @@ mod tests {
             StatusCode::BAD_REQUEST
         );
     }
+
+    #[tokio::test]
+    async fn inviting_an_existing_email_answers_409_email_taken() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (status, json) = invite(&state, &cookie, " ANN@club.example").await;
+        assert_eq!(
+            (status, json["reason"].as_str()),
+            (StatusCode::CONFLICT, Some("email_taken"))
+        );
+    }
 }
