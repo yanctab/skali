@@ -166,19 +166,27 @@ enum AdminCommand {
 enum TilesCommand {
     /// Print every tile with its rule, state and grants
     List,
-    /// Let all logged-in users, or the public, use a tile
+    /// Let a group, all logged-in users, or the public use a tile
     Grant {
         /// The tile's id
         tile: String,
         /// Who: logged_in, or public (only for a tile whose rule is Public)
-        kind: String,
+        #[arg(required_unless_present = "group", conflicts_with = "group")]
+        kind: Option<String>,
+        /// Give the tile to the members of this group
+        #[arg(long)]
+        group: Option<String>,
     },
     /// Take a grant away from a tile
     Revoke {
         /// The tile's id
         tile: String,
         /// Which grant: logged_in or public
-        kind: String,
+        #[arg(required_unless_present = "group", conflicts_with = "group")]
+        kind: Option<String>,
+        /// Take the tile away from this group
+        #[arg(long)]
+        group: Option<String>,
     },
 }
 
@@ -806,11 +814,15 @@ fn tile_grant_error(error: auth::admin::TileGrantError) -> String {
     }
 }
 
-fn grant_of(kind: &str) -> Result<auth::access::Grant, String> {
-    match kind {
-        "logged_in" => Ok(auth::access::Grant::LoggedIn),
-        "public" => Ok(auth::access::Grant::Public),
-        other => Err(format!("{other} is not a grant: use logged_in or public")),
+fn grant_of(kind: Option<String>, group: Option<String>) -> Result<auth::access::Grant, String> {
+    match (kind.as_deref(), group) {
+        (_, Some(group)) => Ok(auth::access::Grant::Group(group)),
+        (Some("logged_in"), None) => Ok(auth::access::Grant::LoggedIn),
+        (Some("public"), None) => Ok(auth::access::Grant::Public),
+        (other, None) => {
+            let other = other.unwrap_or_default();
+            Err(format!("{other} is not a grant: use logged_in or public"))
+        }
     }
 }
 
@@ -836,11 +848,19 @@ async fn admin_tiles(
             return serde_json::to_string_pretty(&serde_json::json!({ "tiles": tiles }))
                 .map_err(|error| error.to_string());
         }
-        TilesCommand::Grant { tile, kind } => {
-            auth::admin::grant_tile(&pool, modules, admin.id, &tile, &grant_of(&kind)?, None).await
+        TilesCommand::Grant { tile, kind, group } => {
+            auth::admin::grant_tile(
+                &pool,
+                modules,
+                admin.id,
+                &tile,
+                &grant_of(kind, group)?,
+                None,
+            )
+            .await
         }
-        TilesCommand::Revoke { tile, kind } => {
-            auth::admin::revoke_tile(&pool, admin.id, &tile, &grant_of(&kind)?, None).await
+        TilesCommand::Revoke { tile, kind, group } => {
+            auth::admin::revoke_tile(&pool, admin.id, &tile, &grant_of(kind, group)?, None).await
         }
     }
     .map_err(tile_grant_error)?;
@@ -1426,7 +1446,8 @@ mod tests {
         };
         let grant = |tile: &str, kind: &str| TilesCommand::Grant {
             tile: tile.to_string(),
-            kind: kind.to_string(),
+            kind: Some(kind.to_string()),
+            group: None,
         };
         let granted = run("ann@club.example", grant("hello", "public")).await;
         let refused_rule = run("ann@club.example", grant("board", "public")).await;
@@ -1436,7 +1457,8 @@ mod tests {
             "ann@club.example",
             TilesCommand::Revoke {
                 tile: "hello".to_string(),
-                kind: "public".to_string(),
+                kind: Some("public".to_string()),
+                group: None,
             },
         )
         .await;
@@ -1471,6 +1493,65 @@ mod tests {
                 serde_json::json!(["public"]),
                 true,
                 ["tile.granted", "tile.revoked"].map(String::from).to_vec()
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn admin_tiles_grant_and_revoke_take_a_group() {
+        use skali_module_api::{Permission, Rule, Tile};
+        let (db, pool) = db_with_admin().await;
+        auth::store::create_group(&pool, "board", "Board")
+            .await
+            .unwrap();
+        let modules = vec![Module::new("board")
+            .tile(Tile::new("board").available_with("board.read"))
+            .permissions([Permission::new("read", Rule::LoggedIn)])];
+        let url = db.url();
+        let run = |command: TilesCommand| {
+            let (url, modules) = (url.clone(), modules.clone());
+            async move { admin_tiles(Some(&url), "ann@club.example", command, &modules).await }
+        };
+        let tile = || "board".to_string();
+        let granted = run(TilesCommand::Grant {
+            tile: tile(),
+            kind: None,
+            group: Some("board".to_string()),
+        })
+        .await;
+        let listed = run(TilesCommand::List).await.unwrap();
+        let revoked = run(TilesCommand::Revoke {
+            tile: tile(),
+            kind: None,
+            group: Some("board".to_string()),
+        })
+        .await;
+        let json: serde_json::Value = serde_json::from_str(&listed).unwrap();
+        let actions: Vec<String> = auth::audit::list(
+            &pool,
+            &auth::audit::Filter {
+                limit: 50,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| e.action)
+        .filter(|a| a.starts_with("tile."))
+        .collect();
+        assert_eq!(
+            (
+                granted.is_ok(),
+                json["tiles"][0]["grants"].clone(),
+                revoked.is_ok(),
+                actions
+            ),
+            (
+                true,
+                serde_json::json!([{ "group": "board" }]),
+                true,
+                ["tile.revoked", "tile.granted"].map(String::from).to_vec()
             )
         );
     }

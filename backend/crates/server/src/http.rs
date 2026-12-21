@@ -1255,7 +1255,10 @@ mod tests {
 
     async fn make_group_with(state: &AppState, name: &str, email: &str) {
         store::create_group(&state.pool, name, name).await.unwrap();
-        let user = store::find_user_id(&state.pool, email).await.unwrap().unwrap();
+        let user = store::find_user_id(&state.pool, email)
+            .await
+            .unwrap()
+            .unwrap();
         store::add_member(&state.pool, name, user).await.unwrap();
     }
 
