@@ -9,6 +9,11 @@ need() {
 
 need jq || sudo apt-get install -y jq
 need docker || sudo apt-get install -y docker.io
+# Run Docker without sudo; the group takes effect at the next login
+if ! id -nG "$USER" | tr ' ' '\n' | grep -qx docker; then
+    sudo usermod -aG docker "$USER"
+    echo "added $USER to the docker group: log out and in again (or run 'newgrp docker') before 'just db-up'"
+fi
 need gh || sudo apt-get install -y gh
 
 if ! need cargo; then

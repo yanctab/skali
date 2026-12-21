@@ -34,6 +34,7 @@ just setup            install tools and the git hooks
 just build demo       build the demo variant
 just dev demo         build and serve it on http://127.0.0.1:8080
 just describe demo    show what the build contains
+just fmt              format the code
 just ci               lint and test, as CI does
 ```
 

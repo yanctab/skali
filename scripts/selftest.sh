@@ -53,7 +53,7 @@ unset SKALI_DIR REPO_DIR
 recipes="$(just --summary)"
 has_fixed_recipes() {
     local r
-    for r in setup dev build lint test package docs release new-tile db-up db-down; do
+    for r in setup dev build lint test package docs release new-tile db-up db-down fmt; do
         tr ' ' '\n' <<< "$recipes" | grep -qx "$r" || { echo "missing recipe: $r"; return 1; }
     done
 }
@@ -66,6 +66,14 @@ printf 'tiles = [\n  "hello",\n  "clubnews",\n]\n' > variants/club.toml
 
 check "a freshly created tile passes lint" just lint
 check "the variant builds with a generic tile and its own tile, and tests pass" just test
+
+fmt_fixes_formatting() {
+    printf 'pub fn   badly_formatted( ) -> u8 { 1 }\n' > tiles/clubnews/backend/src/extra.rs
+    printf 'pub mod extra;\n' >> tiles/clubnews/backend/src/lib.rs
+    ! just lint > /dev/null 2>&1 || { echo "lint passed on a misformatted file"; return 1; }
+    just fmt && just lint
+}
+check "fmt formats the code so that lint passes" fmt_fixes_formatting
 
 described() {
     [[ "$(just describe club --json | jq -c '[.variant, (.modules | map(.id) | sort)]')" == '["club",["clubnews","hello"]]' ]]
@@ -155,6 +163,11 @@ setup_installs_docker() {
     grep -q 'docker' skali/scripts/setup.sh
 }
 check "setup installs Docker" setup_installs_docker
+
+setup_lets_the_user_run_docker() {
+    grep -q 'usermod -aG docker' skali/scripts/setup.sh
+}
+check "setup lets the user run Docker without sudo" setup_lets_the_user_run_docker
 
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) failed."
