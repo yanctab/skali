@@ -7,15 +7,57 @@ need() {
     command -v "$1" > /dev/null 2>&1
 }
 
+installed() { # installed <package>: the apt package is installed
+    dpkg-query -W -f='${Status}' "$1" 2> /dev/null | grep -q 'install ok installed'
+}
+
+# add_apt_repo <name> <key file> <key url> <repo>: an apt repository
+# signed by its own key in /etc/apt/keyrings. The key file's extension
+# tells apt the key's format: .asc armored, .gpg binary.
+add_apt_repo() {
+    local name="$1" key="/etc/apt/keyrings/$2" key_url="$3" repo="$4"
+    sudo install -m 0755 -d /etc/apt/keyrings
+    curl -fsSL "$key_url" | sudo tee "$key" > /dev/null
+    sudo chmod a+r "$key"
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=$key] $repo" |
+        sudo tee "/etc/apt/sources.list.d/$name.list" > /dev/null
+    sudo apt-get update -q
+}
+
 need jq || sudo apt-get install -y jq
 need psql || sudo apt-get install -y postgresql-client
-need docker || sudo apt-get install -y docker.io
+
+# Docker from Docker's own apt repository (docker-ce), not Ubuntu's docker.io
+if ! installed docker-ce; then
+    # Ubuntu's packages conflict with docker-ce; images and volumes in
+    # /var/lib/docker are kept
+    for old in docker.io docker-doc docker-compose docker-compose-v2 podman-docker; do
+        if installed "$old"; then
+            sudo apt-get remove -y "$old"
+        fi
+    done
+    # shellcheck disable=SC1091
+    distro="$(. /etc/os-release && echo "$ID")"
+    # shellcheck disable=SC1091
+    codename="$(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")"
+    add_apt_repo docker docker.asc "https://download.docker.com/linux/$distro/gpg" \
+        "https://download.docker.com/linux/$distro $codename stable"
+    sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+fi
 # Run Docker without sudo; the group takes effect at the next login
 if ! id -nG "$USER" | tr ' ' '\n' | grep -qx docker; then
     sudo usermod -aG docker "$USER"
     echo "added $USER to the docker group: log out and in again (or run 'newgrp docker') before 'just db-up'"
 fi
-need gh || sudo apt-get install -y gh
+
+# gh from GitHub's own apt repository: Ubuntu's is too old for GitHub's
+# API (it still asks for Projects classic, which GitHub refuses)
+if [[ ! -f /etc/apt/sources.list.d/github-cli.list ]]; then
+    add_apt_repo github-cli githubcli-archive-keyring.gpg \
+        https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+        "https://cli.github.com/packages stable main"
+    sudo apt-get install -y gh
+fi
 
 if ! need cargo; then
     curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
