@@ -1,0 +1,47 @@
+import type { Panel, PanelTile, TileState } from "@skali/client";
+import { describe, expect, test } from "vitest";
+import { panelCards, type Session } from "./cards";
+
+function tile(id: string, state: TileState, overrides: Partial<PanelTile> = {}): PanelTile {
+  return {
+    id,
+    module: id,
+    title: id,
+    description: "",
+    icon: "hand",
+    route: `/${id}`,
+    state,
+    enabled: true,
+    ...overrides,
+  };
+}
+
+function cards(panel: Panel, session: Session = null) {
+  return panelCards({ panel, session, options: {} });
+}
+
+const visitor: Session = null;
+const member: Session = { email: "kim@club.example" };
+
+describe.each([
+  ["a visitor", visitor],
+  ["a member", member],
+])("for %s", (_, session) => {
+  test("an available card opens the tile's route", () => {
+    const [card] = cards({ tiles: [tile("news", "available")] }, session);
+
+    expect(card).toMatchObject({ clickable: true, target: "/news" });
+  });
+
+  test("a login-required card leads to login and back to the tile's route", () => {
+    const [card] = cards({ tiles: [tile("news", "login_required")] }, session);
+
+    expect(card).toMatchObject({ clickable: true, target: "/login?next=%2Fnews" });
+  });
+
+  test("a not-permitted card is shown but cannot be opened", () => {
+    const [card] = cards({ tiles: [tile("news", "not_permitted")] }, session);
+
+    expect(card).toMatchObject({ label: "news", clickable: false, target: null });
+  });
+});
