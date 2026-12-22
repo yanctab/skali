@@ -60,8 +60,9 @@ client handles what is the same for every page:
 - No two tiles declare the same page route, and none declares `/login`, `/setup` or
   `/account`, which are the shell's.
 
-A lint rule for section 3 and a build check for this section come in later work. Until then
-the shell mounts the pages whose route is declared and leaves the others out.
+`just lint` checks section 3; in a test file a tile frontend may also import `vitest`.
+`just test` checks this section for every variant, against `describe --json`. `just build` does
+not check, so the shell mounts the pages whose route is declared and leaves the others out.
 
 ### 5. How pages get into a build
 
