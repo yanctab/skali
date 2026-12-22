@@ -16,9 +16,12 @@ function tile(id: string, enabled: boolean): PanelTile {
   };
 }
 
+const texts = { name: null, label: null, heading: null, description: null, show_welcome: true };
+
 test("the preview drops switched-off tiles and the sections left empty", () => {
   const panel = {
     admin: true,
+    ...texts,
     sections: [
       { id: null, title: null, tiles: [tile("old", false)] },
       { id: 1, title: "AI", tiles: [tile("chat", true), tile("draft", false)] },
@@ -29,6 +32,7 @@ test("the preview drops switched-off tiles and the sections left empty", () => {
 
   expect(preview(panel)).toEqual({
     admin: true,
+    ...texts,
     sections: [{ id: 1, title: "AI", tiles: [tile("chat", true)] }],
   });
 });

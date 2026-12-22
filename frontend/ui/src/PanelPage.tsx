@@ -10,7 +10,7 @@ import { Icon } from "./Icon";
 import { preview } from "./preview";
 import { AddSection, SectionHeading } from "./SectionManager";
 import { useSession } from "./session";
-import { theme } from "./theme";
+import { useSiteName } from "./siteName";
 import { TilePanel } from "./TilePanel";
 
 /** The words for a card's state; a tile that can be used has none. */
@@ -70,8 +70,43 @@ function GridCard({ card, selected, onSelect }: GridCardProps) {
   );
 }
 
+/** The panel until the server has answered. */
+const unanswered: Panel = {
+  admin: false,
+  name: null,
+  label: null,
+  heading: null,
+  description: null,
+  show_welcome: true,
+  sections: [],
+};
+
+/** The welcome section above the tiles; only the texts that are set are shown. */
+function Welcome({ panel }: { panel: Panel }) {
+  const { label, heading, description } = panel;
+  return (
+    <div className="mb-11 wrap-anywhere">
+      {label !== null && (
+        <p className="mb-3 text-sm font-semibold tracking-[0.18em] text-accent uppercase last:mb-0">
+          {label}
+        </p>
+      )}
+      {heading !== null && (
+        <h1 className="max-w-[15em] text-[clamp(2.5rem,6.4vw,4.5rem)] leading-none tracking-[-0.035em] text-balance">
+          {heading}
+        </h1>
+      )}
+      {description !== null && (
+        <p className="mt-5.5 max-w-2xl text-[clamp(1.125rem,2vw,1.25rem)] leading-normal text-on-hero/84 first:mt-0">
+          {description}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function PanelPage() {
-  const [panel, setPanel] = useState<Panel>({ admin: false, sections: [] });
+  const [panel, setPanel] = useState<Panel>(unanswered);
   const [failed, setFailed] = useState(false);
   // Page state only, so that the edit view is off after every page load
   const [edit, setEdit] = useState(false);
@@ -81,6 +116,7 @@ export function PanelPage() {
   const [changes, setChanges] = useState(0);
 
   const { user } = useSession();
+  const { name } = useSiteName();
 
   // Asked again at login and logout: the tiles' states depend on who asks.
   // And after a change in the edit view
@@ -124,6 +160,9 @@ export function PanelPage() {
   const columns = opened === null ? "sm:grid-cols-2 lg:grid-cols-3" : "md:grid-cols-2";
   // The sections with a heading, which can change places with each other
   const headed = groups.filter((group) => group.id !== null);
+  // With the section off, or none of its texts set, there is no space for it
+  const welcomed =
+    panel.show_welcome && (panel.label ?? panel.heading ?? panel.description) !== null;
 
   function switchEdit(on: boolean) {
     setEdit(on);
@@ -132,9 +171,12 @@ export function PanelPage() {
 
   return (
     // It reaches at least the bottom of the window, under the 4rem of the menu bar
-    <div className="surface-dark hero-glow min-h-[calc(100dvh-4rem)] px-4 pt-12 pb-20 sm:px-6">
+    <div
+      className={`surface-dark hero-glow min-h-[calc(100dvh-4rem)] px-4 pb-20 sm:px-6 ${welcomed ? "pt-[clamp(2.75rem,8vw,6.5rem)]" : "pt-12"}`}
+    >
       <div className="mx-auto max-w-6xl">
-        <h1 className="sr-only">{theme.name}</h1>
+        {/* The visible heading takes its place */}
+        {!(welcomed && panel.heading !== null) && <h1 className="sr-only">{name}</h1>}
         {panel.admin && (
           <div className="mb-5 flex justify-end">
             <EditSwitch on={edit} onChange={switchEdit} />
@@ -146,6 +188,7 @@ export function PanelPage() {
             out.
           </p>
         )}
+        {welcomed && <Welcome panel={panel} />}
         <div className="flex items-start gap-6">
           <div className="flex min-w-0 flex-1 flex-col gap-11">
             {groups.map((group) => (

@@ -17,9 +17,11 @@ function tile(id: string, state: TileState, overrides: Partial<PanelTile> = {}):
   };
 }
 
+const texts = { name: null, label: null, heading: null, description: null, show_welcome: true };
+
 /** A panel whose tiles are all in the leading group. */
 function unsectioned(...tiles: PanelTile[]): Panel {
-  return { admin: false, sections: [{ id: null, title: null, tiles }] };
+  return { admin: false, ...texts, sections: [{ id: null, title: null, tiles }] };
 }
 
 function cards(panel: Panel, session: Session = null) {
@@ -83,6 +85,7 @@ test("each section of the server is a group, the leading one unnamed", () => {
   const ai = [tile("chat", "not_permitted", { section: 1 })];
   const panel = {
     admin: false,
+    ...texts,
     sections: [
       { id: null, title: null, tiles: leading },
       { id: 1, title: "AI", tiles: ai },

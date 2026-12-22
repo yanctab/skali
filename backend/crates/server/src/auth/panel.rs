@@ -6,7 +6,7 @@ use skali_module_api::{Module, Visibility};
 use std::collections::HashMap;
 
 use super::access::{decide_tile, Decision};
-use super::store::{Section, TileSetting};
+use super::store::{PanelTexts, Section, TileSetting};
 use super::Principal;
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -45,6 +45,26 @@ pub struct PanelSection {
 pub struct Panel {
     pub admin: bool,
     pub sections: Vec<PanelSection>,
+}
+
+/// What `GET /api/panel` answers: the tiles and the panel's texts.
+#[derive(Debug, Serialize)]
+pub struct PanelAnswer {
+    #[serde(flatten)]
+    panel: Panel,
+    #[serde(flatten)]
+    texts: PanelTexts,
+}
+
+/// The panel with its texts. While the welcome section is off, only an admin
+/// gets the section's texts; everyone gets the name.
+pub fn with_texts(panel: Panel, mut texts: PanelTexts) -> PanelAnswer {
+    if !texts.show_welcome && !panel.admin {
+        texts.label = None;
+        texts.heading = None;
+        texts.description = None;
+    }
+    PanelAnswer { panel, texts }
 }
 
 /// Every tile with its state for `principal`, grouped by section. Hidden

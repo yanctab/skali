@@ -31,7 +31,6 @@ export const theme = {
 
 /** Puts the theme on the document, where the styles read it. */
 export function applyTheme(root: HTMLElement) {
-  document.title = theme.name;
   document.querySelector<HTMLLinkElement>("link[rel=icon]")!.href = theme.logo;
   root.style.setProperty("--theme-primary", theme.colors.primary);
   root.style.setProperty("--theme-on-primary", theme.colors.onPrimary);

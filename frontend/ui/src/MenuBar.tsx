@@ -22,6 +22,8 @@ export type MenuAction =
   | { label: string; onSelect: () => void };
 
 interface MenuBarProps {
+  /** The name beside the logo; null while it is not known. */
+  name: string | null;
   entries: MenuEntry[];
   /** A link back, shown beside the name. */
   back?: MenuEntry;
@@ -29,7 +31,7 @@ interface MenuBarProps {
 }
 
 const item =
-  "flex cursor-pointer items-center gap-2 rounded-full px-3 py-2 text-on-hero/85 no-underline hover:bg-on-hero/10 hover:text-on-hero";
+  "flex cursor-pointer items-center gap-2 rounded-full px-3 py-2 whitespace-nowrap text-on-hero/85 no-underline hover:bg-on-hero/10 hover:text-on-hero";
 
 const entryItem = `${item} aria-[current=page]:font-bold aria-[current=page]:text-on-hero [&[aria-current=page]>svg]:text-accent`;
 
@@ -37,7 +39,7 @@ const entryItem = `${item} aria-[current=page]:font-bold aria-[current=page]:tex
  * The bar at the top of every page. Below Tailwind's `lg` the entries and the
  * plain actions are behind a button and open as one list under the bar.
  */
-export function MenuBar({ entries, back, actions }: MenuBarProps) {
+export function MenuBar({ name, entries, back, actions }: MenuBarProps) {
   const listId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
   // The address the list was opened at, so that going elsewhere closes it
@@ -68,9 +70,12 @@ export function MenuBar({ entries, back, actions }: MenuBarProps) {
   return (
     <header className="surface-dark sticky top-0 z-20 h-16 border-b border-on-hero/20 px-4 sm:px-6">
       <div className="mx-auto flex h-full max-w-6xl items-center gap-2">
-        <Link to="/" className="flex items-center gap-3 text-on-hero no-underline">
+        {/* A long name is cut off rather than push the bar wider or taller */}
+        <Link to="/" className="flex min-w-0 items-center gap-3 text-on-hero no-underline">
           <img src={theme.logo} alt="" className="size-8" />
-          <span className="font-display text-lg font-extrabold">{theme.name}</span>
+          <span title={name ?? undefined} className="truncate font-display text-lg font-extrabold">
+            {name}
+          </span>
         </Link>
         {back && (
           <Link to={back.target} className={`ml-2 ${item}`}>

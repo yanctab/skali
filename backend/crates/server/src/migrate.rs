@@ -154,6 +154,19 @@ fn platform_migrations() -> Vec<Migration> {
             ALTER TABLE skali.tile_settings ADD COLUMN section_id bigint
                 REFERENCES skali.sections (id) ON DELETE SET NULL;",
         ),
+        Migration::new(
+            9,
+            "create panel texts",
+            "CREATE TABLE skali.panel (
+                only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),
+                name text,
+                label text,
+                heading text,
+                description text,
+                show_welcome boolean NOT NULL DEFAULT true
+            );
+            INSERT INTO skali.panel DEFAULT VALUES;",
+        ),
     ]
 }
 
@@ -525,7 +538,7 @@ mod tests {
         );
         let applied = a.unwrap().applied.len() + b.unwrap().applied.len();
         // the platform's migrations 1 to 8 and the club's migration 1
-        assert_eq!(applied, 9);
+        assert_eq!(applied, 10);
     }
 
     #[tokio::test]
@@ -551,6 +564,7 @@ mod tests {
             ("skali", 6, "create tile settings and tile grants"),
             ("skali", 7, "create scoped roles"),
             ("skali", 8, "create panel sections"),
+            ("skali", 9, "create panel texts"),
             ("club", 1, "create teams"),
             ("shop", 1, "create items"),
         ]
@@ -583,7 +597,7 @@ mod tests {
                 true
             )
         );
-        assert_eq!(rows.len(), 9);
+        assert_eq!(rows.len(), 10);
     }
 
     fn club_with(sql: &str) -> Module {

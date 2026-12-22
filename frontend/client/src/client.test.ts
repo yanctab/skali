@@ -13,7 +13,8 @@ test("panel fetches /api/panel and returns its sections", async () => {
     enabled: true,
     section: null,
   };
-  const answer = { admin: false, sections: [{ id: null, title: null, tiles: [tile] }] };
+  const texts = { name: null, label: null, heading: null, description: null, show_welcome: true };
+  const answer = { admin: false, ...texts, sections: [{ id: null, title: null, tiles: [tile] }] };
   const fakeFetch: typeof fetch = async (input) =>
     input === "/api/panel" ? Response.json(answer) : new Response(null, { status: 404 });
 
@@ -89,7 +90,15 @@ test("writes go through the same-origin helper, reads are plain requests", async
   const inits: Record<string, RequestInit | undefined> = {};
   const fakeFetch: typeof fetch = async (input, init) => {
     inits[`${init?.method ?? "GET"} ${String(input)}`] = init;
-    return Response.json({ admin: false, sections: [] });
+    return Response.json({
+      admin: false,
+      name: null,
+      label: null,
+      heading: null,
+      description: null,
+      show_welcome: true,
+      sections: [],
+    });
   };
   const client = createClient(fakeFetch);
 

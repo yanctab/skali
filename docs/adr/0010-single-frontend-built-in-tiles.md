@@ -12,6 +12,8 @@
 - Revised: 2026-12-22 (§5: the order of the first tiles; the crawler is part of the `context`
   module)
 - Revised: 2026-12-22 (§5: the theme file also holds fonts)
+- Revised: 2026-12-22 (§5 and Consequences: an admin can set the panel's name and welcome
+  section)
 
 ## Context
 
@@ -116,10 +118,14 @@ After step 1, skali gets only what a real tile needs. The tiles of step 3:
 | crawler (a second tile of the `context` module) | configure a crawler for a club's Svenskalag site: the site address and which parts to fetch; fetch now; see the latest runs. The pages become Markdown in the context library, marked with their source URL |
 | `mcp` | the MCP endpoint at `/mcp` (ADR 0006), inside the skali program. The page shows the address to paste into an LLM client and the user's connections; its settings are on/off, anonymous access and the server description |
 
-- **Branding comes later** (decided 2026-12-20). The frontend looks like skali at first. It is
-  kept in mind in two ways: the frontend takes name, logo, colours and fonts from one theme file
-  with skali's defaults (never hardcoded in pages; fonts in the theme file since 2026-12-22), and a later `brand` tile can set those values and
-  serve the design language (logo, colours, fonts, tone of voice) over MCP.
+- **Branding comes later** (decided 2026-12-20), except the name and the welcome text (revised
+  2026-12-22). An admin can set the name shown in the menu bar and the browser tab, and the
+  label, heading and short description of an optional welcome section on the panel; they are
+  stored by the platform and shown to everyone, visitors included. The look is still skali's at
+  first. The frontend takes name, logo, colours and fonts from one theme file with skali's
+  defaults (never hardcoded in pages; fonts in the theme file since 2026-12-22), and the name an
+  admin set goes before the theme's. Logo, colours and fonts still come with the `brand` tile,
+  which also serves the design language (logo, colours, fonts, tone of voice) over MCP.
 - The first crawler is specific to **Svenskalag**. What it shares with other kinds of crawlers
   (a general web crawler, other services) is pulled out into common code when the second one is
   written, not before.
@@ -168,8 +174,8 @@ After step 1, skali gets only what a real tile needs. The tiles of step 3:
 - Negative: a different set of tiles means a different build and image per variant.
 - Negative: a tile that should be a separate service or a finished app has to wait for the
   deferred ADR.
-- Negative: skali's frontend is the only look. At first it cannot be branded at all; later an
-  organization can set colours and logo, not a different design.
+- Negative: skali's frontend is the only look. At first an organization can set only its name
+  and the panel's welcome section; later colours and logo, not a different design.
 
 ## Edits made in other documents (2026-12-20)
 
