@@ -3890,6 +3890,7 @@ mod tests {
         }
         let empty_new = send("POST", sections.clone(), json!({ "title": "" })).await;
         let empty_rename = send("PATCH", section.clone(), json!({ "title": "" })).await;
+        let blank_new = send("POST", sections.clone(), json!({ "title": " \t " })).await;
 
         let tile_sections = |listed: serde_json::Value| -> Vec<serde_json::Value> {
             let tiles = listed["tiles"].as_array().unwrap();
@@ -3930,7 +3931,7 @@ mod tests {
                 cleared_positions,
                 refused,
                 unknown,
-                [empty_new, empty_rename],
+                [empty_new, empty_rename, blank_new],
                 before,
                 after,
                 left,
@@ -3941,13 +3942,13 @@ mod tests {
                 [StatusCode::NO_CONTENT; 7],
                 json!({ "sections": [
                     { "id": other, "title": "AI", "position": 1 },
-                    { "id": id, "title": " AI ", "position": 5 },
+                    { "id": id, "title": "AI", "position": 5 },
                 ] }),
                 [None, Some(7), Some(1)],
                 [None; 3],
                 vec![StatusCode::FORBIDDEN; 4],
                 vec![StatusCode::NOT_FOUND; 5],
-                [empty.clone(), empty],
+                [empty.clone(), empty.clone(), empty],
                 vec![json!(null), json!(id), json!(other)],
                 vec![json!(null), json!(null), json!(other)],
                 json!({ "sections": [{ "id": other, "title": "AI", "position": 1 }] }),

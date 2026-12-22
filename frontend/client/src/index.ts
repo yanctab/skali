@@ -198,9 +198,10 @@ export function createClient(
     return (await response.json()) as User;
   }
 
-  const sectionPath = (id: number) => `/api/admin/sections/${id}`;
+  const sectionPath = (id: number) => `/api/admin/sections/${encodeURIComponent(id)}`;
 
-  const modulePath = (moduleId: string, path: string) => `/api/modules/${moduleId}${path}`;
+  const modulePath = (moduleId: string, path: string) =>
+    `/api/modules/${encodeURIComponent(moduleId)}${path}`;
 
   return {
     panel: () => get<Panel>("/api/panel"),
@@ -225,6 +226,7 @@ export function createClient(
     updateSection: (id, change) => write(sectionPath(id), change, refused, "PATCH"),
     deleteSection: (id) => write(sectionPath(id), undefined, refused, "DELETE"),
     listAdminTiles: async () => (await get<{ tiles: AdminTile[] }>("/api/admin/tiles")).tiles,
-    changeTile: (id, change) => write(`/api/admin/tiles/${id}`, change, refused, "PATCH"),
+    changeTile: (id, change) =>
+      write(`/api/admin/tiles/${encodeURIComponent(id)}`, change, refused, "PATCH"),
   };
 }

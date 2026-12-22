@@ -1,7 +1,6 @@
 import type { Panel } from "@skali/client";
 import { Card, PageLayout } from "@skali/kit";
-import { DynamicIcon } from "lucide-react/dynamic";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { panelCards, type Card as PanelCard, type CardState } from "./cards";
 import { client } from "./client";
@@ -18,6 +17,14 @@ const statuses: Record<CardState, string> = {
   switched_off: "Switched off",
 };
 
+// Loaded with the first card: it brings the table of all icons
+const DynamicIcon = lazy(() =>
+  import("lucide-react/dynamic").then((module) => ({ default: module.DynamicIcon })),
+);
+
+/** Holds an icon's place while it loads. */
+const noIcon = () => <span className="block size-8" />;
+
 interface GridCardProps {
   card: PanelCard;
   selected: boolean;
@@ -27,13 +34,10 @@ interface GridCardProps {
 function GridCard({ card, selected, onSelect }: GridCardProps) {
   const drawn = (
     <Card
-      // Holds the icon's place while it loads
       icon={
-        <DynamicIcon
-          name={card.icon}
-          size={32}
-          fallback={() => <span className="block size-8" />}
-        />
+        <Suspense fallback={noIcon()}>
+          <DynamicIcon name={card.icon} size={32} fallback={noIcon} />
+        </Suspense>
       }
       title={card.label}
       status={statuses[card.state]}

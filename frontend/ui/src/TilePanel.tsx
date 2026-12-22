@@ -2,7 +2,6 @@
 // change is saved at once, and `onChanged` then has the panel fetched again.
 
 import {
-  ApiError,
   type AdminTile,
   type Grant,
   type PanelSection,
@@ -12,18 +11,7 @@ import {
 import { Button, FormField, Message } from "@skali/kit";
 import { useEffect, useState } from "react";
 import { client } from "./client";
-
-/** Why the server refused a change, as far as it says. */
-function refusal(error: unknown): string {
-  if (!(error instanceof ApiError)) {
-    return "Could not change the tile. Try again.";
-  }
-  // A tile or a section that is gone is refused without a reason
-  if (error.status === 404) {
-    return "That tile or section no longer exists.";
-  }
-  return `The server refused the change: ${error.reason ?? error.status}.`;
-}
+import { tileRefusal } from "./tileRefusals";
 
 function grantName(grant: Grant): string {
   if (grant === "logged_in") {
@@ -115,14 +103,34 @@ export function TilePanel({
         if (current) {
           setTile(tiles.find((entry) => entry.id === id) ?? null);
           setFailed(false);
+          setWaiting(false);
         }
       },
-      () => current && setFailed(true),
+      () => {
+        if (current) {
+          setFailed(true);
+          setWaiting(false);
+        }
+      },
     );
     return () => {
       current = false;
     };
   }, [id, changes]);
+
+  // On a narrow screen the panel lies over the grid, and Escape closes it
+  useEffect(() => {
+    function close(event: KeyboardEvent) {
+      // In a dialog, Escape is the dialog's
+      const inDialog = event.target instanceof Element && event.target.closest("dialog");
+      // Narrower than Tailwind's `sm`
+      if (event.key === "Escape" && !inDialog && window.matchMedia("(width < 40rem)").matches) {
+        onClose();
+      }
+    }
+    document.addEventListener("keydown", close);
+    return () => document.removeEventListener("keydown", close);
+  }, [onClose]);
 
   async function change(make: () => Promise<void>) {
     setMessage(null);
@@ -130,15 +138,26 @@ export function TilePanel({
     try {
       await make();
     } catch (error) {
-      setMessage(refusal(error));
+      setMessage(tileRefusal(error));
     } finally {
-      setWaiting(false);
-      // After a refusal too: what is shown may be why
+      // After a refusal too: what is shown may be why. The controls stay
+      // disabled until the tile has been fetched again
       onChanged();
     }
   }
 
-  const set = (wanted: TileChange) => void change(() => client.changeTile(id, wanted));
+  function set(wanted: TileChange) {
+    // Shown at once; the fetch that follows has the last word
+    setTile(
+      (shown) =>
+        shown && {
+          ...shown,
+          ...wanted,
+          visibility_overridden: wanted.visibility !== undefined || shown.visibility_overridden,
+        },
+    );
+    void change(() => client.changeTile(id, wanted));
+  }
 
   return (
     // On a narrow screen it lies over the grid, else it stands beside it

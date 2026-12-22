@@ -604,13 +604,15 @@ impl From<sqlx::Error> for SectionError {
     }
 }
 
-/// An admin adds a section at the end of the panel. Audited.
+/// An admin adds a section at the end of the panel. The title is stored
+/// trimmed. Audited.
 pub async fn create_section(
     pool: &PgPool,
     actor: store::UserId,
     title: &str,
     ip: Option<IpAddr>,
 ) -> Result<store::Section, SectionError> {
+    let title = title.trim();
     if title.is_empty() {
         return Err(SectionError::EmptyTitle);
     }
@@ -638,7 +640,7 @@ pub async fn change_section(
     ip: Option<IpAddr>,
 ) -> Result<(), SectionError> {
     let target = id.to_string();
-    if let Some(title) = title {
+    if let Some(title) = title.map(str::trim) {
         if title.is_empty() {
             return Err(SectionError::EmptyTitle);
         }

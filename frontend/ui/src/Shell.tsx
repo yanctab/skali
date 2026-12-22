@@ -15,8 +15,9 @@ export function Shell() {
   const toLogin = onSetup ? "/login" : loginAddress(pathname + search + hash);
 
   async function leave() {
-    await logout();
+    // The page is left first: one that needs a login would else send to login
     navigate("/");
+    await logout();
   }
 
   return (
