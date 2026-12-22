@@ -3,6 +3,7 @@
 
 export { Button } from "./Button";
 export { Card } from "./Card";
+export { ConfirmDialog } from "./ConfirmDialog";
 export { FormField } from "./FormField";
 export { Message } from "./Message";
 export { PageLayout } from "./PageLayout";

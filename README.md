@@ -26,8 +26,8 @@ An early skeleton. What works today:
 - the `hello` demo tile, and `just new-tile <id>`, which creates a tile with a backend and one
   page;
 - a first frontend: the panel as cards under section headings in the browser, with an edit
-  switch for admins that shows switched-off tiles too
-  ([ADR 0015](docs/adr/0015-panel-editor.md)), login
+  switch for admins that shows switched-off tiles too and lets them add, rename, move and
+  delete sections ([ADR 0015](docs/adr/0015-panel-editor.md)), login
   and logout, a page at `/setup` where an invitation, setup or reset
   link sets a password, an account page at `/account` with the password
   change, and a not found page (`frontend/client`, `frontend/kit`,
