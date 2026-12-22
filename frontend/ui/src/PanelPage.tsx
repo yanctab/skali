@@ -1,21 +1,31 @@
 import type { Panel } from "@skali/client";
 import { Card, Message, PageLayout } from "@skali/kit";
+import { ArrowRight, Lock, LogIn, PowerOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { panelCards, type Card as PanelCard, type CardState } from "./cards";
+import { panelCards, type Card as PanelCard, type CardSign, type CardState } from "./cards";
 import { client } from "./client";
 import { EditSwitch } from "./EditSwitch";
 import { Icon } from "./Icon";
 import { preview } from "./preview";
 import { AddSection, SectionHeading } from "./SectionManager";
 import { useSession } from "./session";
+import { theme } from "./theme";
 import { TilePanel } from "./TilePanel";
 
-const statuses: Record<CardState, string> = {
-  available: "Available",
-  login_required: "Needs login",
+/** The words for a card's state; a tile that can be used has none. */
+const statuses: Record<CardState, string | undefined> = {
+  available: undefined,
+  login_required: "Log in to open",
   not_permitted: "Not permitted",
   switched_off: "Switched off",
+};
+
+const signs: Record<CardSign, typeof Lock> = {
+  open: ArrowRight,
+  login: LogIn,
+  locked: Lock,
+  off: PowerOff,
 };
 
 interface GridCardProps {
@@ -25,10 +35,13 @@ interface GridCardProps {
 }
 
 function GridCard({ card, selected, onSelect }: GridCardProps) {
+  const Sign = card.sign && signs[card.sign];
   const drawn = (
     <Card
-      icon={card.icon && <Icon name={card.icon} size={32} />}
+      icon={card.icon && <Icon name={card.icon} size={18} />}
       title={card.label}
+      description={card.description}
+      sign={Sign && <Sign size={18} />}
       status={statuses[card.state]}
       disabled={card.greyedOut}
       switchedOff={card.state === "switched_off"}
@@ -41,7 +54,8 @@ function GridCard({ card, selected, onSelect }: GridCardProps) {
         type="button"
         aria-pressed={selected}
         onClick={onSelect}
-        className="block h-full w-full cursor-pointer text-left"
+        // The focus ring of a selected card goes around the ring of the selection
+        className="block h-full w-full cursor-pointer rounded-2xl text-left aria-pressed:focus-visible:outline-offset-8"
       >
         {drawn}
       </button>
@@ -50,7 +64,7 @@ function GridCard({ card, selected, onSelect }: GridCardProps) {
   return card.target === null ? (
     drawn
   ) : (
-    <Link to={card.target} className="block h-full text-text no-underline">
+    <Link to={card.target} className="block h-full rounded-2xl no-underline">
       {drawn}
     </Link>
   );
@@ -107,8 +121,7 @@ export function PanelPage() {
   // The cards of its section, which it can change places with
   const beside = groups.find((group) => group.cards.some((card) => card.id === opened))?.cards;
   // With the property panel beside it, the grid has less room
-  const columns =
-    opened === null ? "sm:grid-cols-2 lg:grid-cols-4" : "md:grid-cols-2 lg:grid-cols-3";
+  const columns = opened === null ? "sm:grid-cols-2 lg:grid-cols-3" : "md:grid-cols-2";
   // The sections with a heading, which can change places with each other
   const headed = groups.filter((group) => group.id !== null);
 
@@ -118,65 +131,73 @@ export function PanelPage() {
   }
 
   return (
-    <PageLayout
-      title="Panel"
-      actions={panel.admin && <EditSwitch on={edit} onChange={switchEdit} />}
-    >
-      {panel.admin && !editing && (
-        <p className="mb-4 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
-          This is your view as an admin, not what every member sees. Switched-off tiles are left
-          out.
-        </p>
-      )}
-      <div className="flex items-start gap-6">
-        <div className="flex min-w-0 flex-1 flex-col gap-6">
-          {groups.map((group) => (
-            <section key={group.id}>
-              {editing && group.id !== null ? (
-                <SectionHeading
-                  id={group.id}
-                  title={group.name!}
-                  first={group === headed[0]}
-                  last={group === headed[headed.length - 1]}
-                  onChanged={changed}
-                />
-              ) : (
-                group.name !== null && <h2 className="mb-2 text-lg font-semibold">{group.name}</h2>
-              )}
-              {group.cards.length === 0 && (
-                // Only an admin in edit view sees an empty section: the preview leaves it out
-                <p className="text-sm text-text/60">No tiles yet</p>
-              )}
-              <ul className={`grid grid-cols-1 gap-3 ${columns}`}>
-                {group.cards.map((card) => (
-                  <li key={card.id}>
-                    <GridCard
-                      card={card}
-                      selected={card.id === selected}
-                      onSelect={() => setSelected(card.id)}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-          {editing && <AddSection onChanged={changed} />}
-        </div>
-        {opened !== null && (
-          <TilePanel
-            // Another tile starts without the last one's messages
-            key={opened}
-            id={opened}
-            sections={panel.sections}
-            // A tile the panel does not show has no neighbours: both are true
-            first={(beside?.[0]?.id ?? opened) === opened}
-            last={(beside?.[beside.length - 1]?.id ?? opened) === opened}
-            changes={changes}
-            onChanged={changed}
-            onClose={() => setSelected(null)}
-          />
+    // It reaches at least the bottom of the window, under the 4rem of the menu bar
+    <div className="surface-dark hero-glow min-h-[calc(100dvh-4rem)] px-4 pt-12 pb-20 sm:px-6">
+      <div className="mx-auto max-w-6xl">
+        <h1 className="sr-only">{theme.name}</h1>
+        {panel.admin && (
+          <div className="mb-5 flex justify-end">
+            <EditSwitch on={edit} onChange={switchEdit} />
+          </div>
         )}
+        {panel.admin && !editing && (
+          <p className="mb-5 rounded-2xl border border-on-hero/20 bg-on-hero/5 px-4 py-3 text-sm">
+            This is your view as an admin, not what every member sees. Switched-off tiles are left
+            out.
+          </p>
+        )}
+        <div className="flex items-start gap-6">
+          <div className="flex min-w-0 flex-1 flex-col gap-11">
+            {groups.map((group) => (
+              <section key={group.id}>
+                {editing && group.id !== null ? (
+                  <SectionHeading
+                    id={group.id}
+                    title={group.name!}
+                    first={group === headed[0]}
+                    last={group === headed[headed.length - 1]}
+                    onChanged={changed}
+                  />
+                ) : (
+                  group.name !== null && (
+                    <h2 className="mb-3.5 font-body text-[1.1875rem] font-bold">{group.name}</h2>
+                  )
+                )}
+                {group.cards.length === 0 && (
+                  // Only an admin in edit view sees an empty section: the preview leaves it out
+                  <p className="text-sm text-on-hero/77">No tiles yet</p>
+                )}
+                <ul className={`grid grid-cols-1 gap-3 ${columns}`}>
+                  {group.cards.map((card) => (
+                    <li key={card.id}>
+                      <GridCard
+                        card={card}
+                        selected={card.id === selected}
+                        onSelect={() => setSelected(card.id)}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+            {editing && <AddSection onChanged={changed} />}
+          </div>
+          {opened !== null && (
+            <TilePanel
+              // Another tile starts without the last one's messages
+              key={opened}
+              id={opened}
+              sections={panel.sections}
+              // A tile the panel does not show has no neighbours: both are true
+              first={(beside?.[0]?.id ?? opened) === opened}
+              last={(beside?.[beside.length - 1]?.id ?? opened) === opened}
+              changes={changes}
+              onChanged={changed}
+              onClose={() => setSelected(null)}
+            />
+          )}
+        </div>
       </div>
-    </PageLayout>
+    </div>
   );
 }
