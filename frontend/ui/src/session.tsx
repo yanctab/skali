@@ -10,6 +10,8 @@ interface Session {
   user: User | null;
   /** True once the server has answered that nobody is logged in. */
   visitor: boolean;
+  /** Asks the server again who is logged in. */
+  refresh(): Promise<void>;
   login(email: string, password: string): Promise<void>;
   logout(): Promise<void>;
 }
@@ -40,7 +42,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     await ask();
   }
 
-  return <SessionContext value={{ user, visitor, login, logout }}>{children}</SessionContext>;
+  return (
+    <SessionContext value={{ user, visitor, refresh: ask, login, logout }}>
+      {children}
+    </SessionContext>
+  );
 }
 
 export function useSession(): Session {
