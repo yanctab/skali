@@ -11,7 +11,7 @@ if [[ -f "$REPO_DIR/Cargo.toml" ]]; then
 fi
 
 frontend_install
-pnpm --dir "$REPO_DIR" --recursive --silent run test
+pnpm --dir "$REPO_DIR" --recursive run test
 
 for variant in $(variants); do
     "$SKALI_DIR/scripts/build.sh" "$variant" --quiet > /dev/null
