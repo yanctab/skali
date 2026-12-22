@@ -30,7 +30,8 @@ An early skeleton. What works today:
 - tile pages: a tile's `frontend/` folder gives pages for the routes its backend
   declares, built into the variants that list the tile
   ([ADR 0014](docs/adr/0014-tile-frontend-contract.md)); `hello` has its greeting
-  page at `/hello`;
+  page at `/hello`. The build checks that contract: `just test` refuses pages and
+  declared routes that do not match, `just lint` a forbidden import;
 - the command interface, lint, tests and CI.
 
 Not there yet: groups and grants; the admin interface, the first real tiles
@@ -55,9 +56,10 @@ just seed demo       load example users with known passwords into the local data
 just describe demo    show what the build contains
 just fmt              format the code, the frontend with Prettier
 just lint             format check and static analysis; for the frontend Prettier,
-                      ESLint and the type check
+                      ESLint (which keeps tile frontends to their imports) and the type check
 just lint-file <path> fast check of one file
-just test             all tests, and every variant built and checked
+just test             all tests, and every variant built and checked, its tiles'
+                      pages against the declared routes too
 just test hello       the tests of one tile or crate (--rust, --frontend and
                       --no-variants narrow a run too)
 just selftest         test the recipes the way a variant repo uses them (skali only)
