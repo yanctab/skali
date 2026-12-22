@@ -28,7 +28,7 @@ What the tile is for, in one or two sentences.
 
 - Id: \`$id\`
 - Title:
-- Icon:
+- Icon: (optional)
 - Who gets it by default: admins only, until an admin grants it; it may be granted to the
   public (its rule is public)
 
