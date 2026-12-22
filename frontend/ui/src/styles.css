@@ -1,0 +1,21 @@
+@import "tailwindcss";
+
+/* The colours come from theme.ts */
+@theme inline {
+  --color-primary: var(--theme-primary);
+  --color-on-primary: var(--theme-on-primary);
+  --color-background: var(--theme-background);
+  --color-text: var(--theme-text);
+}
+
+body {
+  @apply bg-background text-text;
+}
+
+a {
+  @apply text-primary underline;
+}
+
+h1 {
+  @apply text-xl font-semibold;
+}

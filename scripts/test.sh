@@ -10,6 +10,9 @@ if [[ -f "$REPO_DIR/Cargo.toml" ]]; then
     cargo test --workspace --quiet
 fi
 
+frontend_install
+pnpm --dir "$REPO_DIR" --recursive run test
+
 for variant in $(variants); do
     "$SKALI_DIR/scripts/build.sh" "$variant" --quiet > /dev/null
     described="$("$REPO_DIR/target/variant/$variant/debug/skali" describe --json)"

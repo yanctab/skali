@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Revised by: ADR 0010 (one frontend, skali's own; the public site is outside skali)
+- Revised by: ADR 0013 (the client's types are hand-written for now)
 - Date: 2026-12-19
 
 ## Context

@@ -42,7 +42,7 @@ refuses() {
 # A fresh copy of skali's files (tracked and new, never build output),
 # keeping the scratch repo's own target/ for speed
 mkdir -p "$repo"
-rm -rf "$repo/skali" "$repo/tiles" "$repo/variants" "$repo/Cargo.toml" "$repo/.skali"
+rm -rf "$repo/skali" "$repo/tiles" "$repo/variants" "$repo/Cargo.toml" "$repo/.skali" "$repo/pnpm-lock.yaml"
 mkdir -p "$repo/skali" "$repo/variants"
 (cd "$skali" && git ls-files -co --exclude-standard -z | xargs -0 cp --parents -t "$repo/skali")
 printf "import 'skali/skali.just'\n" > "$repo/justfile"

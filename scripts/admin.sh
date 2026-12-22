@@ -15,7 +15,7 @@ case "$action" in
         shift 3
         "$SKALI_DIR/scripts/build.sh" "$variant" --quiet > /dev/null
         export SKALI_DATABASE_URL="${SKALI_DATABASE_URL:-$SKALI_DB_LOCAL_URL}"
-        export SKALI_PUBLIC_URL="${SKALI_PUBLIC_URL:-http://localhost:8080}"
+        export SKALI_PUBLIC_URL="${SKALI_PUBLIC_URL:-$SKALI_DEV_URL}"
         exec "$REPO_DIR/target/variant/$variant/debug/skali" admin create --email "$email" "$@"
         ;;
     run)
@@ -24,7 +24,7 @@ case "$action" in
         shift 2
         "$SKALI_DIR/scripts/build.sh" "$variant" --quiet > /dev/null
         export SKALI_DATABASE_URL="${SKALI_DATABASE_URL:-$SKALI_DB_LOCAL_URL}"
-        export SKALI_PUBLIC_URL="${SKALI_PUBLIC_URL:-http://localhost:8080}"
+        export SKALI_PUBLIC_URL="${SKALI_PUBLIC_URL:-$SKALI_DEV_URL}"
         exec "$REPO_DIR/target/variant/$variant/debug/skali" admin "$@"
         ;;
     *)
