@@ -160,10 +160,11 @@ export function TilePanel({
   }
 
   return (
-    // On a narrow screen it lies over the grid, else it stands beside it
+    // On a narrow screen it lies over the grid, else it stands beside it; both
+    // times below the menu bar, which is 4rem high
     <aside
       aria-label="Tile properties"
-      className="fixed inset-y-0 right-0 z-10 flex w-72 shrink-0 flex-col gap-4 overflow-y-auto border border-text/15 bg-surface p-4 shadow-lg sm:sticky sm:top-4 sm:max-h-[calc(100vh-2rem)] sm:rounded-lg sm:shadow-none"
+      className="fixed top-16 right-0 bottom-0 z-10 flex w-72 shrink-0 flex-col gap-4 overflow-y-auto border border-text/15 bg-surface p-4 shadow-lg sm:sticky sm:top-20 sm:max-h-[calc(100vh-6rem)] sm:rounded-lg sm:shadow-none"
     >
       <div className="flex items-start justify-between gap-2">
         <h2 className="min-w-0 text-lg font-semibold break-words">{tile?.title ?? id}</h2>

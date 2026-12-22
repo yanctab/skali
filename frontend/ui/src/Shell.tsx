@@ -1,10 +1,8 @@
-import { Button, Menu } from "@skali/kit";
-import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router";
+import { Outlet, useLocation, useMatch, useNavigate } from "react-router";
 import { adminMenu } from "./adminSections";
-import { Icon } from "./Icon";
+import { MenuBar, type MenuAction } from "./MenuBar";
 import { loginAddress } from "./returnAddress";
 import { useSession } from "./session";
-import { theme } from "./theme";
 
 export function Shell() {
   const { user, visitor, logout } = useSession();
@@ -24,38 +22,25 @@ export function Shell() {
     await logout();
   }
 
+  const entries = sections.map(({ label, icon, path }) => ({ label, icon, target: path }));
+  // Not on the panel, nor beside an entry that leads there. Nor before the
+  // server has said who is logged in: an admin would see it come and go
+  const known = user !== null || visitor;
+  const hasPanel = pathname === "/" || entries.some(({ target }) => target === "/");
+  const back = known && !hasPanel ? { label: "Panel", target: "/" } : undefined;
+
+  const actions: MenuAction[] = [];
+  if (user) {
+    actions.push({ label: "Account", target: "/account" }, { label: "Log out", onSelect: leave });
+  }
+  if (visitor && !onLogin) {
+    actions.push({ label: "Log in", target: toLogin, highlighted: true });
+  }
+
   return (
     <>
-      <header className="flex items-center gap-3 bg-primary px-4 py-3 text-on-primary">
-        <img src={theme.logo} alt="" className="size-8" />
-        <span className="text-lg font-semibold">{theme.name}</span>
-        {user && (
-          <div className="ml-auto flex items-center gap-4">
-            <Link to="/account" className="text-on-primary">
-              Account
-            </Link>
-            <Button variant="outline" onClick={leave}>
-              Log out
-            </Button>
-          </div>
-        )}
-        {visitor && !onLogin && (
-          <Link to={toLogin} className="ml-auto text-on-primary">
-            Log in
-          </Link>
-        )}
-      </header>
-      {sections.length > 0 && (
-        <Menu label="Admin">
-          {sections.map(({ id, label, icon, path }) => (
-            <NavLink key={id} to={path}>
-              <Icon name={icon} size={18} />
-              {label}
-            </NavLink>
-          ))}
-        </Menu>
-      )}
-      <main className="p-4">
+      <MenuBar entries={entries} back={back} actions={actions} />
+      <main className="px-4 py-4 sm:px-6">
         <Outlet />
       </main>
     </>

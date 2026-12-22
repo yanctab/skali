@@ -1,0 +1,142 @@
+// The one menu bar: the logo and name, the link back, the entries and the
+// actions. It knows nothing about the session; what it shows is given to it.
+
+import { buttonClass } from "@skali/kit";
+import type { IconName } from "lucide-react/dynamic";
+import { useEffect, useId, useRef, useState } from "react";
+import { Link, NavLink, useLocation } from "react-router";
+import { Icon } from "./Icon";
+import { theme } from "./theme";
+
+export interface MenuEntry {
+  label: string;
+  target: string;
+  /** A Lucide icon. */
+  icon?: IconName;
+}
+
+export type MenuAction =
+  /** A highlighted one is a button that stays in the bar on a narrow screen. */
+  | { label: string; target: string; highlighted?: boolean }
+  | { label: string; onSelect: () => void };
+
+interface MenuBarProps {
+  entries: MenuEntry[];
+  /** A link back, shown beside the name. */
+  back?: MenuEntry;
+  actions: MenuAction[];
+}
+
+const item =
+  "flex cursor-pointer items-center gap-2 rounded-full px-3 py-2 text-on-hero/85 no-underline hover:bg-on-hero/10 hover:text-on-hero";
+
+const entryItem = `${item} aria-[current=page]:font-bold aria-[current=page]:text-on-hero [&[aria-current=page]>svg]:text-accent`;
+
+/**
+ * The bar at the top of every page. Below Tailwind's `lg` the entries and the
+ * plain actions are behind a button and open as one list under the bar.
+ */
+export function MenuBar({ entries, back, actions }: MenuBarProps) {
+  const listId = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
+  // The address the list was opened at, so that going elsewhere closes it
+  const { key } = useLocation();
+  const [openedAt, setOpenedAt] = useState<string | null>(null);
+  const open = openedAt === key;
+
+  const highlighted = actions.filter((action) => "target" in action && action.highlighted);
+  const plain = actions.filter((action) => !highlighted.includes(action));
+  const folds = entries.length > 0 || plain.length > 0;
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    function close(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        // The list is on top: what is under it does not close as well
+        event.stopPropagation();
+        setOpenedAt(null);
+        toggle.current?.focus();
+      }
+    }
+    document.addEventListener("keydown", close, true);
+    return () => document.removeEventListener("keydown", close, true);
+  }, [open]);
+
+  return (
+    <header className="surface-dark sticky top-0 z-20 h-16 border-b border-on-hero/20 px-4 sm:px-6">
+      <div className="mx-auto flex h-full max-w-6xl items-center gap-2">
+        <Link to="/" className="flex items-center gap-3 text-on-hero no-underline">
+          <img src={theme.logo} alt="" className="size-8" />
+          <span className="font-display text-lg font-extrabold">{theme.name}</span>
+        </Link>
+        {back && (
+          <Link to={back.target} className={`ml-2 ${item}`}>
+            {back.label}
+          </Link>
+        )}
+        {folds && (
+          <>
+            <button
+              ref={toggle}
+              type="button"
+              aria-expanded={open}
+              aria-controls={listId}
+              aria-label={open ? "Close menu" : "Open menu"}
+              onClick={() => setOpenedAt(open ? null : key)}
+              className={`ml-auto lg:hidden ${item}`}
+            >
+              <Icon name={open ? "x" : "menu"} size={24} />
+            </button>
+            <div
+              id={listId}
+              className={`${open ? "flex" : "hidden"} surface-dark absolute inset-x-0 top-full max-h-[calc(100dvh-4rem)] flex-col gap-1 overflow-y-auto border-b border-on-hero/20 px-4 py-2 sm:px-6 lg:static lg:ml-4 lg:flex lg:flex-1 lg:flex-row lg:items-center lg:overflow-visible lg:border-0 lg:p-0`}
+            >
+              {entries.length > 0 && (
+                <nav aria-label="Main menu" className="flex flex-col gap-1 lg:flex-row">
+                  {entries.map(({ label, target, icon }) => (
+                    <NavLink key={target} to={target} className={entryItem}>
+                      {icon && <Icon name={icon} size={18} />}
+                      {label}
+                    </NavLink>
+                  ))}
+                </nav>
+              )}
+              <div className="flex flex-col gap-1 lg:ml-auto lg:flex-row">
+                {plain.map((action) =>
+                  "target" in action ? (
+                    <NavLink key={action.label} to={action.target} className={entryItem}>
+                      {action.label}
+                    </NavLink>
+                  ) : (
+                    <button
+                      key={action.label}
+                      type="button"
+                      onClick={action.onSelect}
+                      className={item}
+                    >
+                      {action.label}
+                    </button>
+                  ),
+                )}
+              </div>
+            </div>
+          </>
+        )}
+        {highlighted.map(
+          (action) =>
+            "target" in action && (
+              <Link
+                key={action.label}
+                to={action.target}
+                className={`${folds ? "" : "ml-auto"} ${buttonClass("accent")} no-underline`}
+              >
+                {action.label}
+              </Link>
+            ),
+        )}
+      </div>
+    </header>
+  );
+}

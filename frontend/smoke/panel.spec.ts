@@ -15,7 +15,7 @@ test("the seeded admin logs in, sees the Hello tile and opens Users", async ({ p
   await expect(page.getByRole("link", { name: /^Hello\s*Available$/ })).toBeVisible();
 
   await page
-    .getByRole("navigation", { name: "Admin" })
+    .getByRole("navigation", { name: "Main menu" })
     .getByRole("link", { name: "Users" })
     .click();
   // The list, not the page: the email has to come from the server
