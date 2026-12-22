@@ -61,6 +61,8 @@ export interface Client {
   panel(): Promise<Panel>;
   /** Reads from a module: `path` is the route's, under `/api/modules/<id>`. */
   readModule<T>(moduleId: string, path: string): Promise<T>;
+  /** Writes to a module; `path` as for `readModule`. */
+  writeModule(moduleId: string, method: "POST" | "PUT", path: string, body: unknown): Promise<void>;
   /** The logged-in user, or null for a visitor. */
   me(): Promise<User | null>;
   /** Starts a session that stays logged in (ADR 0002). */
@@ -106,9 +108,14 @@ export function createClient(
   // Every write goes through here. The browser sends the Origin header of a
   // same-origin write, which the server checks against its public URL, so
   // there is no CSRF token.
-  async function write(path: string, body?: unknown, refusal = refused): Promise<void> {
+  async function write(
+    path: string,
+    body?: unknown,
+    refusal = refused,
+    method = "POST",
+  ): Promise<void> {
     const response = await fetch(path, {
-      method: "POST",
+      method,
       mode: "same-origin",
       credentials: "same-origin",
       ...(body !== undefined && {
@@ -132,9 +139,13 @@ export function createClient(
     return (await response.json()) as User;
   }
 
+  const modulePath = (moduleId: string, path: string) => `/api/modules/${moduleId}${path}`;
+
   return {
     panel: () => get<Panel>("/api/panel"),
-    readModule: <T>(moduleId: string, path: string) => get<T>(`/api/modules/${moduleId}${path}`),
+    readModule: <T>(moduleId: string, path: string) => get<T>(modulePath(moduleId, path)),
+    writeModule: (moduleId, method, path, body) =>
+      write(modulePath(moduleId, path), body, refused, method),
     me,
     async login(email, password) {
       await write("/api/auth/login", { email, password, stay_logged_in: true });
