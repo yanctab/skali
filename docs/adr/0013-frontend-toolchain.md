@@ -37,7 +37,7 @@ the first work that needs them is done.
 - `frontend/client` is `@skali/client`: plain TypeScript, takes its fetch function as a
   dependency (ADR 0001).
 - `frontend/ui` is the panel app, the one frontend (ADR 0001).
-- `frontend/kit` will be `@skali/kit`, the shared UI kit: `frontend/ui` is taken.
+- `frontend/kit` is `@skali/kit`, the shared UI kit: `frontend/ui` is taken.
 - A tile's pages are in `tiles/<id>/frontend` (ADR 0010).
 - `frontend/lint` holds ESLint, Prettier and their configuration, shared by all frontend
   packages, and the TypeScript settings they extend (`base.tsconfig.json`).

@@ -1,21 +1,28 @@
 @import "tailwindcss";
 
+/* The UI kit's classes are outside this folder */
+@source "../../kit/src";
+
 /* The colours come from theme.ts */
 @theme inline {
   --color-primary: var(--theme-primary);
   --color-on-primary: var(--theme-on-primary);
   --color-background: var(--theme-background);
   --color-text: var(--theme-text);
+  --color-surface: var(--theme-surface);
 }
 
-body {
-  @apply bg-background text-text;
-}
+/* In the base layer, so that a class on an element wins */
+@layer base {
+  body {
+    @apply bg-background text-text;
+  }
 
-a {
-  @apply text-primary underline;
-}
+  a {
+    @apply text-primary underline;
+  }
 
-h1 {
-  @apply text-xl font-semibold;
+  h1 {
+    @apply text-xl font-semibold;
+  }
 }
