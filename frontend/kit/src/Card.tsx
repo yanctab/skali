@@ -23,7 +23,7 @@ export function Card({
   // The content fades, not the border: the selection of a switched-off card stays clear
   const faded = switchedOff ? "opacity-50 grayscale" : disabled ? "opacity-60" : "";
   const border = selected
-    ? "border-primary ring-2 ring-primary"
+    ? "border-primary ring-2 ring-primary ring-offset-2 ring-offset-background"
     : `border-text/15 ${disabled && !switchedOff ? "" : "hover:border-primary"}`;
   // Spans only, so that a card may be put in a button
   return (

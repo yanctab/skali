@@ -118,6 +118,10 @@ export function PanelPage() {
         {groups.map((group) => (
           <section key={group.id}>
             {group.name !== null && <h2 className="mb-2 text-lg font-semibold">{group.name}</h2>}
+            {group.cards.length === 0 && (
+              // Only an admin in edit view sees an empty section: the preview leaves it out
+              <p className="text-sm text-text/60">No tiles yet</p>
+            )}
             <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {group.cards.map((card) => (
                 <li key={card.id}>

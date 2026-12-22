@@ -130,7 +130,8 @@ fn group(mut tiles: Vec<PanelTile>, sections: &[Section], is_admin: bool) -> Vec
             groups.push(group);
         }
     }
-    // What is left is in no section, or in one added after `sections` was read.
+    // What is left is in no section, or in one removed after the tile settings
+    // were read and before `sections` was.
     if !tiles.is_empty() {
         for tile in &mut tiles {
             tile.section = None;
