@@ -20,7 +20,7 @@ if ((${#frontend[@]})); then
             for project in "${projects[@]}"; do
                 "$SKALI_LINT_DIR/node_modules/.bin/tsc" --noEmit -p "$project"
             done
-        elif [[ -n "$(find "$folder" -name node_modules -prune -o -name '*.ts*' -print)" ]]; then
+        elif [[ -n "$(find "$folder" -name node_modules -prune -o \( -name '*.ts' -o -name '*.tsx' \) -print)" ]]; then
             die "$folder has no tsconfig.json, so its types cannot be checked"
         fi
     done

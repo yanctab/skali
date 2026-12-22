@@ -1,5 +1,5 @@
 {
-  "extends": "../lint/tsconfig.base.json",
+  "extends": "../lint/base.tsconfig.json",
   "compilerOptions": {
     "types": ["vite/client"]
   },
