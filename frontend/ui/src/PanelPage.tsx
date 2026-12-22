@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { panelCards, type Card as PanelCard } from "./cards";
 import { client } from "./client";
+import { useSession } from "./session";
 
 const statuses: Record<TileState, string> = {
   available: "Available",
@@ -41,15 +42,29 @@ export function PanelPage() {
   const [panel, setPanel] = useState<Panel>({ tiles: [] });
   const [failed, setFailed] = useState(false);
 
+  const { user } = useSession();
+
+  // Asked again at login and logout: the tiles' states depend on who asks
   useEffect(() => {
-    client.panel().then(setPanel, () => setFailed(true));
-  }, []);
+    let current = true;
+    client.panel().then(
+      (answer) => {
+        if (current) {
+          setPanel(answer);
+          setFailed(false);
+        }
+      },
+      () => current && setFailed(true),
+    );
+    return () => {
+      current = false;
+    };
+  }, [user?.id]);
 
   if (failed) {
     return <p role="alert">The panel could not be loaded.</p>;
   }
-  // No login in the frontend yet, so whoever looks is a visitor
-  const groups = panelCards({ panel, session: null, options: {} });
+  const groups = panelCards({ panel, session: user, options: {} });
   return (
     <PageLayout title="Panel">
       {groups.map((group) => (

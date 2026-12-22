@@ -9,6 +9,7 @@ interface Session {
   /** Null for a visitor, and until the server has answered. */
   user: User | null;
   login(email: string, password: string): Promise<void>;
+  logout(): Promise<void>;
 }
 
 const SessionContext = createContext<Session | null>(null);
@@ -16,16 +17,25 @@ const SessionContext = createContext<Session | null>(null);
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
 
+  // When the server cannot be asked, what is shown stays
+  const ask = () => client.me().then(setUser, () => {});
+
   useEffect(() => {
-    // When the server cannot be asked, the visitor stays a visitor
-    client.me().then(setUser, () => {});
+    void ask();
   }, []);
 
   async function login(email: string, password: string) {
     setUser(await client.login(email, password));
   }
 
-  return <SessionContext value={{ user, login }}>{children}</SessionContext>;
+  // A logout can fail because the session had already ended, so the server
+  // is asked who is logged in now
+  async function logout() {
+    await client.logout().catch(() => {});
+    await ask();
+  }
+
+  return <SessionContext value={{ user, login, logout }}>{children}</SessionContext>;
 }
 
 export function useSession(): Session {
