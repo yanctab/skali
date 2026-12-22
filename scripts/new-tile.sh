@@ -13,10 +13,11 @@ while IFS= read -r root; do
 done < <(tile_roots)
 
 tile="$REPO_DIR/tiles/$id"
-mkdir -p "$tile/backend/src" "$tile/backend/migrations" "$tile/backend/tests"
+mkdir -p "$tile/backend/src" "$tile/backend/migrations" "$tile/backend/tests" "$tile/frontend/src"
 touch "$tile/backend/migrations/.gitkeep"
 api="$(realpath --relative-to="$tile/backend" "$SKALI_DIR/backend/crates/module-api")"
 testing="$(realpath --relative-to="$tile/backend" "$SKALI_DIR/backend/crates/testing")"
+tsconfig="$(realpath --relative-to="$tile/frontend" "$SKALI_LINT_DIR/base.tsconfig.json")"
 
 cat > "$tile/README.md" << MD
 # Tile: $id
@@ -59,7 +60,11 @@ None.
 
 ## Pages
 
-None.
+In \`frontend/\` (ADR 0014).
+
+| Route | Tile | Page |
+|---|---|---|
+| \`/$id\` | \`$id\` | what \`GET /about\` answers |
 
 ## MCP
 
@@ -156,6 +161,54 @@ fn a_user_without_the_tile_is_refused() {
     });
 }
 RUST
+
+# React and its types as the kit has them, so that the versions are named once
+jq --arg name "@skali/tile-$id" '{
+    name: $name,
+    private: true,
+    type: "module",
+    dependencies: {"@skali/client": "workspace:*", "@skali/kit": "workspace:*"},
+    peerDependencies: .peerDependencies,
+    devDependencies: (.devDependencies | {"@types/react", react})
+}' "$SKALI_DIR/frontend/kit/package.json" > "$tile/frontend/package.json"
+
+cat > "$tile/frontend/tsconfig.json" << JSON
+{
+  "extends": "$tsconfig",
+  "include": ["src"]
+}
+JSON
+
+cat > "$tile/frontend/src/index.ts" << TS
+import type { TilePages } from "@skali/kit";
+import { AboutPage } from "./AboutPage";
+
+export const pages: TilePages = {
+  "/$id": AboutPage,
+};
+TS
+
+cat > "$tile/frontend/src/AboutPage.tsx" << TSX
+import { Message, PageLayout, type TilePageProps } from "@skali/kit";
+import { useEffect, useState } from "react";
+
+/** A first page to build on: what \`GET /about\` answers. */
+export function AboutPage({ client, moduleId }: TilePageProps) {
+  const [about, setAbout] = useState<{ tile: string } | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    client.readModule<{ tile: string }>(moduleId, "/about").then(setAbout, () => setFailed(true));
+  }, [client, moduleId]);
+
+  return (
+    <PageLayout title="$id">
+      {failed && <Message>The page could not be loaded.</Message>}
+      {about && <p>This is the {about.tile} tile.</p>}
+    </PageLayout>
+  );
+}
+TSX
 
 # The templates' line breaks depend on the length of the id
 rustfmt --edition 2021 "$tile/backend/src/lib.rs" "$tile/backend/tests/routes.rs"

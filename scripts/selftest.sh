@@ -91,6 +91,13 @@ printf 'tiles = [\n  "hello",\n  "clubnews",\n]\n' > variants/club.toml
 check "a freshly created tile passes lint" just lint
 check "the variant builds with a generic tile and its own tile, and tests pass, the new tile's own included" just test
 check "describe lists the new tile's route with its permission" new_tile_route_is_described
+new_tile_page_is_built() {
+    just build club --quiet > /dev/null || return 1
+    grep -q 'tiles/clubnews/frontend/src/index' .skali/pages/club.ts &&
+        grep -rq '/about' target/variant/club/frontend/assets ||
+        { echo "the new tile's page is not in the built frontend"; return 1; }
+}
+check "a variant tile with a frontend folder builds" new_tile_page_is_built
 
 one_target_only() {
     local out
