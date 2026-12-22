@@ -664,8 +664,12 @@ pub async fn change_tile(
                 .bind(tile)
                 .bind(position)
         }
+        // A position is one within a section, so a new section clears it.
         TileChange::Section(section) => sqlx::query(
-            "UPDATE skali.tile_settings SET section_id = $2 WHERE tile_id = $1
+            "UPDATE skali.tile_settings SET section_id = $2,
+                 position = CASE WHEN section_id IS NOT DISTINCT FROM $2
+                     THEN position END
+             WHERE tile_id = $1
              AND ($2 IS NULL OR EXISTS (SELECT 1 FROM skali.sections WHERE id = $2))",
         )
         .bind(tile)
@@ -757,13 +761,19 @@ pub async fn position_section(pool: &PgPool, id: i64, position: i32) -> Result<b
     Ok(done.rows_affected() == 1)
 }
 
-/// Deletes a section, leaving its tiles with none; false when there is
-/// no such section.
+/// Deletes a section, leaving its tiles with none and no position;
+/// false when there is no such section.
 pub async fn remove_section(pool: &PgPool, id: i64) -> Result<bool, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("UPDATE skali.tile_settings SET position = NULL WHERE section_id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     let done = sqlx::query("DELETE FROM skali.sections WHERE id = $1")
         .bind(id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     Ok(done.rows_affected() == 1)
 }
 

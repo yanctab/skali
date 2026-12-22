@@ -3843,6 +3843,8 @@ mod tests {
         let ordered = send("PATCH", tile("board"), json!({ "position": 7 })).await;
         let settings = store::load_tile_settings(&state.pool).await.unwrap();
         let positions = ["hello", "board", "board-secret"].map(|t| settings[t].position);
+        // A new section, or none when its section goes, clears the position
+        let regrouped = send("PATCH", tile("board-secret"), json!({ "section": other })).await;
 
         let mut refused = Vec::new();
         for (method, path) in [
@@ -3875,6 +3877,8 @@ mod tests {
         let deleted = send("DELETE", section.clone(), json!({})).await;
         let after = tile_sections(json_get(&state, "/api/admin/tiles", &cookie).await);
         let left = json_get(&state, &sections, &cookie).await;
+        let settings = store::load_tile_settings(&state.pool).await.unwrap();
+        let cleared_positions = ["hello", "board", "board-secret"].map(|t| settings[t].position);
 
         let log = json_get(&state, "/api/admin/audit?limit=50", &cookie).await;
         let mut actions: Vec<&str> = log["entries"]
@@ -3890,9 +3894,18 @@ mod tests {
         assert_eq!(
             (
                 [created.0, second.0],
-                [renamed.0, moved.0, set.0, cleared.0, ordered.0, deleted.0],
+                [
+                    renamed.0,
+                    moved.0,
+                    set.0,
+                    cleared.0,
+                    ordered.0,
+                    regrouped.0,
+                    deleted.0
+                ],
                 listed,
                 positions,
+                cleared_positions,
                 refused,
                 unknown,
                 [empty_new, empty_rename],
@@ -3903,17 +3916,18 @@ mod tests {
             ),
             (
                 [StatusCode::CREATED; 2],
-                [StatusCode::NO_CONTENT; 6],
+                [StatusCode::NO_CONTENT; 7],
                 json!({ "sections": [
                     { "id": other, "title": "AI", "position": 1 },
                     { "id": id, "title": " AI ", "position": 5 },
                 ] }),
                 [None, Some(7), Some(1)],
+                [None; 3],
                 vec![StatusCode::FORBIDDEN; 4],
                 vec![StatusCode::NOT_FOUND; 5],
                 [empty.clone(), empty],
-                vec![json!(null), json!(id), json!(id)],
-                vec![json!(null); 3],
+                vec![json!(null), json!(id), json!(other)],
+                vec![json!(null), json!(null), json!(other)],
                 json!({ "sections": [{ "id": other, "title": "AI", "position": 1 }] }),
                 vec![
                     "section.created",
@@ -3925,6 +3939,7 @@ mod tests {
                     "tile.section_set",
                     "tile.section_set",
                     "tile.position_set",
+                    "tile.section_set",
                     "section.removed",
                 ],
             )
