@@ -32,4 +32,8 @@ describe("user query", () => {
       name: queryUsers(users, { search: "dAHL" }),
     }).toEqual({ email: [bo], name: [cy] });
   });
+
+  it("keeps only the users with the status of the filter", () => {
+    expect(queryUsers(users, { search: "", status: "invited" })).toEqual([bo]);
+  });
 });
