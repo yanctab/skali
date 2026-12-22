@@ -59,6 +59,8 @@ async function failure(response: Response): Promise<Error> {
 export interface Client {
   /** Every tile the visitor may see, with its state. */
   panel(): Promise<Panel>;
+  /** Reads from a module: `path` is the route's, under `/api/modules/<id>`. */
+  readModule<T>(moduleId: string, path: string): Promise<T>;
   /** The logged-in user, or null for a visitor. */
   me(): Promise<User | null>;
   /** Starts a session that stays logged in (ADR 0002). */
@@ -126,6 +128,7 @@ export function createClient(
 
   return {
     panel: () => get<Panel>("/api/panel"),
+    readModule: <T>(moduleId: string, path: string) => get<T>(`/api/modules/${moduleId}${path}`),
     me,
     async login(email, password) {
       await write("/api/auth/login", { email, password, stay_logged_in: true });
