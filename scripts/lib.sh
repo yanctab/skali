@@ -81,6 +81,29 @@ frontend_install() {
     pnpm --dir "$REPO_DIR" install --loglevel=warn --config.confirmModulesPurge=false >&2
 }
 
+# The frontend folders of the repo being worked on: its packages, and the
+# pages of its tiles.
+frontend_folders() {
+    local folder
+    for folder in "$REPO_DIR"/frontend/* "$REPO_DIR"/tiles/*/frontend; do
+        [[ -d "$folder" ]] && echo "$folder"
+    done
+    return 0
+}
+
+# ESLint, Prettier and the type checker, and their configuration.
+SKALI_LINT_DIR="$SKALI_DIR/frontend/lint"
+
+# Runs the frontend's Prettier or ESLint with the shared configuration.
+frontend_prettier() {
+    "$SKALI_LINT_DIR/node_modules/.bin/prettier" --config "$SKALI_LINT_DIR/prettier.json" "$@"
+}
+
+frontend_eslint() {
+    "$SKALI_LINT_DIR/node_modules/.bin/eslint" --config "$SKALI_LINT_DIR/eslint.config.js" \
+        --max-warnings 0 "$@"
+}
+
 # True when the db-up container is running.
 local_db_running() {
     command -v docker > /dev/null 2>&1 &&
