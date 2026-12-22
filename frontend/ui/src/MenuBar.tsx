@@ -2,6 +2,7 @@
 // actions. It knows nothing about the session; what it shows is given to it.
 
 import { buttonClass } from "@skali/kit";
+import { Menu, X } from "lucide-react";
 import type { IconName } from "lucide-react/dynamic";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router";
@@ -87,7 +88,8 @@ export function MenuBar({ entries, back, actions }: MenuBarProps) {
               onClick={() => setOpenedAt(open ? null : key)}
               className={`ml-auto lg:hidden ${item}`}
             >
-              <Icon name={open ? "x" : "menu"} size={24} />
+              {/* Not by name: the button is not to be blank while an icon loads */}
+              {open ? <X size={24} /> : <Menu size={24} />}
             </button>
             <div
               id={listId}
