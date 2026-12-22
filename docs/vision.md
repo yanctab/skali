@@ -55,9 +55,9 @@ for each customer. That shapes how skali is made:
 
 ## First users
 
-- A sports club: its Svenskalag pages and documents as context for any LLM;
-  later panel tools for coaches and the office, board workflow. The club site itself is outside
-  skali.
+- A sports club: first a panel tool for coaches and the office (likely the match calendar, ADR 0010
+  §5); then its Svenskalag pages and documents as context for any LLM; later board workflow. The
+  club site itself is outside skali.
 - The author's company: brand material and company documents in the context tile, used from
   any LLM over MCP (switching LLM vendor without moving the content); time registration per
   customer/project; possibly LLM help with bookkeeping (assist only: prepare and suggest, the existing accounting
