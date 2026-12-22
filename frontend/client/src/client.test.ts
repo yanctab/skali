@@ -461,6 +461,20 @@ test.each<[string, (client: Client) => Promise<void>, string, string, unknown]>(
     "/api/admin/groups/board",
     undefined,
   ],
+  [
+    "addMember",
+    (client) => client.addMember("board", 7),
+    "PUT",
+    "/api/admin/groups/board/members/7",
+    undefined,
+  ],
+  [
+    "removeMember",
+    (client) => client.removeMember("board", 7),
+    "DELETE",
+    "/api/admin/groups/board/members/7",
+    undefined,
+  ],
 ])("%s goes through the same-origin helper", async (_, ask, method, path, body) => {
   const sent: unknown[] = [];
   const fakeFetch: typeof fetch = async (input, init) => {
