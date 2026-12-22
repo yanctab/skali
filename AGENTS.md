@@ -42,6 +42,10 @@ one needs a new decision record, not a quiet exception.
 - Use just recipes for everything. `just --list` shows them, and
   `just --dump --dump-format json` gives the list to tools. Never call
   cargo, npm, pnpm, sqlx, helm or docker compose directly.
+- While working, run `just test <target>` (a tile or a crate, for
+  example `just test hello`); run `just test` before a pull request. CI
+  also runs `just selftest`, which tests the recipes the way a variant
+  repo uses them; run it when you change a recipe or a script.
 - Recipes are thin: logic goes in a script or in the skali program.
   Recipe arguments are positional (`just build demo`); further options
   are flags handed to the script.

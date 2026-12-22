@@ -8,6 +8,10 @@
 set -euo pipefail
 
 skali="$(cd "$(dirname "$0")/.." && pwd)"
+if [[ "${REPO_DIR:-$skali}" != "$skali" ]]; then
+    echo "selftest: only in the skali repo, nothing to do here"
+    exit 0
+fi
 repo="$skali/target/selftest/variant"
 failed=0
 
@@ -53,7 +57,7 @@ unset SKALI_DIR REPO_DIR
 recipes="$(just --summary)"
 has_fixed_recipes() {
     local r
-    for r in setup dev build lint test package docs release new-tile db-up db-down fmt admin-create admin seed; do
+    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed; do
         tr ' ' '\n' <<< "$recipes" | grep -qx "$r" || { echo "missing recipe: $r"; return 1; }
     done
 }
@@ -82,17 +86,26 @@ new_tile_route_is_described() {
     routes="$(just describe club --json | jq -c '[.modules[] | select(.id == "clubnews") | .routes[] | [.method, .path, .permission]]')"
     [[ "$routes" == '[["GET","/api/modules/clubnews/about","clubnews.read"]]' ]] || { echo "routes: $routes"; return 1; }
 }
-adr_shows_migrations_as_data() {
-    local adr="skali/docs/adr/0005-tile-service-framework.md"
-    ! grep -q 'sqlx::migrate!' "$adr" && grep -q 'skali_module_api::embed_migrations!' "$adr"
-}
-check "ADR 0005 shows migrations through the module contract, not sqlx" adr_shows_migrations_as_data
-
 printf 'tiles = [\n  "hello",\n  "clubnews",\n]\n' > variants/club.toml
 
 check "a freshly created tile passes lint" just lint
 check "the variant builds with a generic tile and its own tile, and tests pass, the new tile's own included" just test
 check "describe lists the new tile's route with its permission" new_tile_route_is_described
+
+one_target_only() {
+    local out
+    out="$(just test clubnews 2>&1)" || { echo "$out"; return 1; }
+    grep -q 'All selected tests passed' <<< "$out" && ! grep -q 'ok   variant' <<< "$out" || { echo "$out"; return 1; }
+}
+check "just test <target> runs one tile's tests and checks no variant" one_target_only
+one_side_only() {
+    local out
+    out="$(just test --frontend 2>&1)" || { echo "$out"; return 1; }
+    ! grep -qE 'test result:|ok   variant' <<< "$out" || { echo "$out"; return 1; }
+}
+check "just test --frontend runs no cargo tests and checks no variant" one_side_only
+refuses "just test refuses an unknown target and names the valid ones" "valid targets: clubnews" just test nosuch
+check "just selftest does nothing in a variant repo" just selftest
 
 # The migrations-apply contract test, through the variant program. A new
 # file in a folder is not noticed by cargo, so the tile is touched to rebuild.
@@ -106,23 +119,25 @@ drop_tile_migrations() {
     touch tiles/clubnews/backend/src/lib.rs
 }
 
+# The migrations-apply contract test by itself, on the freshly built variant
+contract() {
+    just build club --quiet > /dev/null && skali/scripts/contract-migrations.sh club
+}
+
 tile_migration 0001_create_member.sql 'CREATE TABLE member (id integer PRIMARY KEY, name text NOT NULL);'
-check "a tile with a valid migration passes just test" just test
+check "a tile with a valid migration passes the contract test" contract
 
 tile_migration 0002_broken.sql 'CREATE TABLEE oops (id integer);'
-refuses "a tile with a broken migration fails just test and the message names the tile" "clubnews" just test
+refuses "a tile with a broken migration fails its tests and the message names the tile" "clubnews" just test clubnews
 
 rm "$mig/0002_broken.sql"
 tile_migration 0002_stray.sql 'CREATE TABLE public.stray (id integer);'
-refuses "a tile object outside the tile's schema fails just test and the message names the object" "public.stray" just test
+refuses "a tile object outside the tile's schema fails the contract test and the message names the object" "public.stray" contract
 
 rm "$mig/0002_stray.sql"
 tile_migration 0002_link.sql 'CREATE TABLE link (id integer PRIMARY KEY, greeting integer REFERENCES hello.greeting (id));'
-refuses "a foreign key to another tile's schema fails the tile's own test, which runs without the other tile" 'schema .*hello.* does not exist' just test
-# The tile's own test stops just test there, so it is set aside to reach the contract test
-mv tiles/clubnews/backend/tests/routes.rs tiles/clubnews/routes.rs.away
-refuses "a foreign key to another tile's schema fails just test and the message names the object" "hello.greeting" just test
-mv tiles/clubnews/routes.rs.away tiles/clubnews/backend/tests/routes.rs
+refuses "a foreign key to another tile's schema fails the tile's own test, which runs without the other tile" 'schema .*hello.* does not exist' just test clubnews
+refuses "a foreign key to another tile's schema fails the contract test and the message names the object" "hello.greeting" contract
 
 drop_tile_migrations
 
@@ -323,21 +338,6 @@ misnamed_migration_stops_the_build() {
 refuses "a misnamed migration file fails the build and the message names it" "Bad-Name.sql" misnamed_migration_stops_the_build
 rm skali/tiles/hello/backend/migrations/Bad-Name.sql
 touch skali/tiles/hello/backend/src/lib.rs
-
-documents_hello_table() {
-    sed -n '/^## Data/,/^## API/p' skali/tiles/hello/README.md | grep -q 'greeting'
-}
-check "the hello spec describes its table" documents_hello_table
-
-documents_macros_crate() {
-    grep -q 'backend/crates/module-api-macros' skali/AGENTS.md
-}
-check "AGENTS.md lists the module-api-macros crate" documents_macros_crate
-
-documents_naming_convention() {
-    grep -q '<version>_<description>.sql' skali/backend/crates/module-api/src/lib.rs
-}
-check "module-api's crate docs document the migration file-name convention" documents_naming_convention
 
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) failed."

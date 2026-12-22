@@ -61,6 +61,16 @@ variants() {
     done
 }
 
+# What `just test <target>` accepts: the repo's own tiles and crates, by folder name.
+test_targets() {
+    local folder
+    for folder in "$REPO_DIR"/tiles/* "$REPO_DIR"/backend/crates/*; do
+        if [[ -f "$folder/Cargo.toml" || -f "$folder/backend/Cargo.toml" || -f "$folder/frontend/package.json" ]]; then
+            basename "$folder"
+        fi
+    done
+}
+
 # The Postgres major version, defined here once. Scripts use it, and CI
 # must run the same one (the selftest checks the workflow).
 SKALI_POSTGRES_MAJOR=17

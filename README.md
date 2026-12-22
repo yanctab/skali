@@ -51,7 +51,11 @@ just fmt              format the code, the frontend with Prettier
 just lint             format check and static analysis; for the frontend Prettier,
                       ESLint and the type check
 just lint-file <path> fast check of one file
-just ci               lint and test, as CI does
+just test             all tests, and every variant built and checked
+just test hello       the tests of one tile or crate (--rust, --frontend and
+                      --no-variants narrow a run too)
+just selftest         test the recipes the way a variant repo uses them (skali only)
+just ci               lint, test and selftest, as CI does
 ```
 
 The program reads the database from `SKALI_DATABASE_URL`. `skali migrate`

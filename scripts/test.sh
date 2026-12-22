@@ -1,17 +1,71 @@
 #!/usr/bin/env bash
-# Runs the tests: the crates' own tests, then every variant of the repo is
-# built and asked to describe itself, which must list exactly its tiles.
+# Runs the tests: the crates' own tests, the frontend's, then every variant of
+# the repo is built and asked to describe itself, which must list exactly its
+# tiles.
+#
+#   test.sh [target] [--rust | --frontend] [--no-variants]
+#
+# A target (a tile or a crate) runs only its tests, and no variant checks.
+# --rust and --frontend run one side's tests. The variant checks go with the
+# Rust side, so --frontend leaves them out, as does --no-variants.
 source "$(dirname "$0")/lib.sh"
 
-SKALI_DATABASE_URL="$(database_url)"
-export SKALI_DATABASE_URL
+usage="usage: just test [target] [--rust | --frontend] [--no-variants]"
+target=""
+run_rust=true
+run_frontend=true
+check_variants=true
+while (($#)); do
+    case "$1" in
+        --rust) run_frontend=false ;;
+        --frontend) run_rust=false check_variants=false ;;
+        --no-variants) check_variants=false ;;
+        -*) die "unknown option '$1': $usage" ;;
+        *)
+            [[ -z "$target" ]] || die "only one target at a time: $usage"
+            target="$1"
+            ;;
+    esac
+    shift
+done
+$run_rust || $run_frontend || die "--rust and --frontend exclude each other: $usage"
 
-if [[ -f "$REPO_DIR/Cargo.toml" ]]; then
-    cargo test --workspace --quiet
+cargo_scope=(--workspace)
+frontend_scope=(--dir "$REPO_DIR" --recursive)
+if [[ -n "$target" ]]; then
+    targets="$(test_targets)"
+    grep -qx -- "$target" <<< "$targets" ||
+        die "unknown target '$target'; valid targets: $(tr '\n' ' ' <<< "$targets")"
+    check_variants=false
+    if [[ -d "$REPO_DIR/tiles/$target" ]]; then
+        cargo_scope=(-p "tile-$target")
+        [[ -f "$REPO_DIR/tiles/$target/backend/Cargo.toml" ]] || cargo_scope=()
+        frontend_scope=(--dir "$REPO_DIR/tiles/$target/frontend")
+        [[ -f "$REPO_DIR/tiles/$target/frontend/package.json" ]] || run_frontend=false
+    else
+        cargo_scope=(-p "skali-$target")
+        run_frontend=false
+    fi
 fi
 
-frontend_install
-pnpm --dir "$REPO_DIR" --recursive run test
+# The crates' tests and the variant checks need the database
+if $run_rust; then
+    SKALI_DATABASE_URL="$(database_url)"
+    export SKALI_DATABASE_URL
+    if [[ -f "$REPO_DIR/Cargo.toml" ]] && ((${#cargo_scope[@]})); then
+        cargo test "${cargo_scope[@]}" --quiet
+    fi
+fi
+
+if $run_frontend; then
+    frontend_install
+    pnpm "${frontend_scope[@]}" run test
+fi
+
+if ! $check_variants; then
+    echo "All selected tests passed."
+    exit 0
+fi
 
 for variant in $(variants); do
     "$SKALI_DIR/scripts/build.sh" "$variant" --quiet > /dev/null
@@ -29,10 +83,5 @@ for variant in $(variants); do
     echo "ok   variant $variant: $(tr '\n' ' ' <<< "$actual")"
     "$SKALI_DIR/scripts/contract-migrations.sh" "$variant"
 done
-
-# skali also tests its own recipes from the outside, as a variant repo uses them
-if [[ "$REPO_DIR" == "$SKALI_DIR" && -x "$SKALI_DIR/scripts/selftest.sh" ]]; then
-    "$SKALI_DIR/scripts/selftest.sh"
-fi
 
 echo "All tests passed."
