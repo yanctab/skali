@@ -84,6 +84,13 @@ if ! need pnpm; then
     need pnpm || echo "add $HOME/.local/bin to your PATH (or log in again) to use pnpm"
 fi
 
+# The browser of the smoke test (skali only) and the system packages it needs;
+# Playwright installs those with sudo
+if [[ "$REPO_DIR" == "$SKALI_DIR" ]]; then
+    PATH="$HOME/.local/bin:$PATH" frontend_install
+    "$SKALI_DIR/frontend/smoke/node_modules/.bin/playwright" install --with-deps --only-shell chromium
+fi
+
 # Commit rules are enforced for everyone, people and agents alike
 git -C "$REPO_DIR" config core.hooksPath "$(realpath --relative-to="$REPO_DIR" "$SKALI_DIR/scripts/git-hooks")"
 echo "git hooks installed from scripts/git-hooks"

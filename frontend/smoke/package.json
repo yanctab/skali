@@ -1,0 +1,12 @@
+{
+  "name": "@skali/smoke",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "smoke": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^22.0.0"
+  }
+}

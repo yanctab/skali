@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs the tests: the crates' own tests, the frontend's, then every variant of
 # the repo is built and asked to describe itself, which must list exactly its
-# tiles, and its page registry must hold exactly their pages.
+# tiles, and its page registry must hold exactly their pages. In the skali
+# repo the browser smoke test (smoke.sh) ends a full run.
 #
 #   test.sh [target] [--rust | --frontend] [--no-variants]
 #
@@ -90,5 +91,10 @@ for variant in $(variants); do
     "$SKALI_DIR/scripts/contract-migrations.sh" "$variant"
     "$SKALI_DIR/scripts/contract-pages.sh" "$variant"
 done
+
+# The browser smoke test, only in skali and only on a full run
+if [[ "$REPO_DIR" == "$SKALI_DIR" ]] && $run_rust && $run_frontend; then
+    "$SKALI_DIR/scripts/smoke.sh"
+fi
 
 echo "All tests passed."
