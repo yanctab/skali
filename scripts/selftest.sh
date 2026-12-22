@@ -64,11 +64,24 @@ check "the new tile is in the variant repo, not in skali" test -f tiles/clubnews
 check "the new tile has an empty migrations folder that git keeps" test -d tiles/clubnews/backend/migrations -a -f tiles/clubnews/backend/migrations/.gitkeep
 new_tile_embeds_its_migrations() {
     grep -q 'skali_module_api::embed_migrations!("migrations")' tiles/clubnews/backend/src/lib.rs || return 1
-    [[ "$(sed -n '/^\[dependencies\]/,$p' tiles/clubnews/backend/Cargo.toml | grep -c '=')" == 1 ]] || return 1
-    sed -n '/^\[dependencies\]/,$p' tiles/clubnews/backend/Cargo.toml | grep -q '^skali-module-api = '
+    [[ "$(sed -n '/^\[dependencies\]/,/^$/p' tiles/clubnews/backend/Cargo.toml | grep -c '=')" == 1 ]] || return 1
+    sed -n '/^\[dependencies\]/,/^$/p' tiles/clubnews/backend/Cargo.toml | grep -q '^skali-module-api = '
 }
 check "the new tile embeds its migrations folder and depends on module-api only" new_tile_embeds_its_migrations
 check "the new tile spec has a Data section" grep -q '^## Data$' tiles/clubnews/README.md
+new_tile_has_a_route_and_a_test() {
+    grep -q 'Route::get("/about", "read", api::about)' tiles/clubnews/backend/src/lib.rs || return 1
+    grep -q 'TestApp::new(tile_clubnews::module())' tiles/clubnews/backend/tests/routes.rs || return 1
+    [[ "$(sed -n '/^\[dev-dependencies\]/,$p' tiles/clubnews/backend/Cargo.toml | grep -c '=')" == 1 ]] || return 1
+    sed -n '/^\[dev-dependencies\]/,$p' tiles/clubnews/backend/Cargo.toml | grep -q '^skali-testing = '
+}
+check "the new tile has a route with a permission and a test that uses skali-testing only" new_tile_has_a_route_and_a_test
+check "the new tile spec lists its route" grep -q 'GET /about' tiles/clubnews/README.md
+new_tile_route_is_described() {
+    local routes
+    routes="$(just describe club --json | jq -c '[.modules[] | select(.id == "clubnews") | .routes[] | [.method, .path, .permission]]')"
+    [[ "$routes" == '[["GET","/api/modules/clubnews/about","clubnews.read"]]' ]] || { echo "routes: $routes"; return 1; }
+}
 adr_shows_migrations_as_data() {
     local adr="skali/docs/adr/0005-tile-service-framework.md"
     ! grep -q 'sqlx::migrate!' "$adr" && grep -q 'skali_module_api::embed_migrations!' "$adr"
@@ -78,7 +91,8 @@ check "ADR 0005 shows migrations through the module contract, not sqlx" adr_show
 printf 'tiles = [\n  "hello",\n  "clubnews",\n]\n' > variants/club.toml
 
 check "a freshly created tile passes lint" just lint
-check "the variant builds with a generic tile and its own tile, and tests pass" just test
+check "the variant builds with a generic tile and its own tile, and tests pass, the new tile's own included" just test
+check "describe lists the new tile's route with its permission" new_tile_route_is_described
 
 # The migrations-apply contract test, through the variant program. A new
 # file in a folder is not noticed by cargo, so the tile is touched to rebuild.
@@ -104,7 +118,11 @@ refuses "a tile object outside the tile's schema fails just test and the message
 
 rm "$mig/0002_stray.sql"
 tile_migration 0002_link.sql 'CREATE TABLE link (id integer PRIMARY KEY, greeting integer REFERENCES hello.greeting (id));'
+refuses "a foreign key to another tile's schema fails the tile's own test, which runs without the other tile" 'schema .*hello.* does not exist' just test
+# The tile's own test stops just test there, so it is set aside to reach the contract test
+mv tiles/clubnews/backend/tests/routes.rs tiles/clubnews/routes.rs.away
 refuses "a foreign key to another tile's schema fails just test and the message names the object" "hello.greeting" just test
+mv tiles/clubnews/routes.rs.away tiles/clubnews/backend/tests/routes.rs
 
 drop_tile_migrations
 
