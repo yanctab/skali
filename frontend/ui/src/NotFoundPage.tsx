@@ -1,10 +1,10 @@
+import { PageLayout } from "@skali/kit";
 import { Link } from "react-router";
 
 export function NotFoundPage() {
   return (
-    <>
-      <h1>Page not found</h1>
+    <PageLayout title="Page not found">
       <Link to="/">Back to the panel</Link>
-    </>
+    </PageLayout>
   );
 }

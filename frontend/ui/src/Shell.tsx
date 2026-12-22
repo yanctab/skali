@@ -40,7 +40,7 @@ export function Shell() {
   return (
     <>
       <MenuBar entries={entries} back={back} actions={actions} />
-      <main className="px-4 py-4 sm:px-6">
+      <main>
         <Outlet />
       </main>
     </>
