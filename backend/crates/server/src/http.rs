@@ -1114,10 +1114,17 @@ async fn healthz() -> Json<serde_json::Value> {
 }
 
 async fn panel(State(state): State<AppState>, principal: Principal) -> Response {
-    match store::load_tile_settings(&state.pool).await {
-        Ok(settings) => Json(panel_for(&principal, &state.modules, &[], &settings)).into_response(),
+    let loaded = async {
+        let settings = store::load_tile_settings(&state.pool).await?;
+        let sections = store::list_sections(&state.pool).await?;
+        Ok::<_, sqlx::Error>((settings, sections))
+    };
+    match loaded.await {
+        Ok((settings, sections)) => {
+            Json(panel_for(&principal, &state.modules, &sections, &settings)).into_response()
+        }
         Err(error) => {
-            tracing::error!(%error, "could not load the tile settings");
+            tracing::error!(%error, "could not load the panel");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -3947,6 +3954,46 @@ mod tests {
                     "section.removed",
                 ],
             )
+        );
+    }
+
+    #[tokio::test]
+    async fn the_panel_answers_a_non_admin_with_sections_and_their_tiles() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        let cookie = ann_cookie(&state).await;
+        let bob = cookie_of(&state, "bob@club.example").await;
+        let mut sections = Vec::new();
+        for title in ["AI", "Admin"] {
+            let body = serde_json::json!({ "title": title });
+            let (_, section) =
+                send_json(&state, "POST", "/api/admin/sections", &cookie, body).await;
+            sections.push(section["id"].as_i64().unwrap());
+        }
+        // Admin holds only a switched-off tile, so bob sees nothing under it
+        for (tile, body) in [
+            ("board", serde_json::json!({ "section": sections[0] })),
+            (
+                "hello",
+                serde_json::json!({ "section": sections[1], "enabled": false }),
+            ),
+        ] {
+            let path = format!("/api/admin/tiles/{tile}");
+            send_json(&state, "PATCH", &path, &cookie, body).await;
+        }
+        let panel = json_get(&state, "/api/panel", &bob).await;
+        assert_eq!(
+            panel,
+            serde_json::json!({ "admin": false, "sections": [
+                { "id": sections[0], "title": "AI", "tiles": [
+                    { "id": "board", "module": "board", "title": "Board", "description": "",
+                      "icon": "square", "route": null, "state": "not_permitted",
+                      "enabled": true, "section": sections[0] }
+                ] }
+            ] })
         );
     }
 
