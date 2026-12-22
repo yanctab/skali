@@ -1,6 +1,11 @@
 /** Stands for skali's own origin: the address is only compared with it. */
 const here = "http://skali.invalid";
 
+/** The login address that leads back to `next` once logged in. */
+export function loginAddress(next: string): string {
+  return `/login?next=${encodeURIComponent(next)}`;
+}
+
 /**
  * Where to go after login: the `next` of the login address when it is an
  * address inside skali, else the panel. Anyone can write that link, so it is
