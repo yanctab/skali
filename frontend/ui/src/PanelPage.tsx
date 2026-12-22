@@ -67,15 +67,20 @@ export function PanelPage() {
   const groups = panelCards({ panel, session: user, options: {} });
   return (
     <PageLayout title="Panel">
-      {groups.map((group) => (
-        <ul key={group.id} className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {group.cards.map((card) => (
-            <li key={card.id}>
-              <GridCard card={card} />
-            </li>
-          ))}
-        </ul>
-      ))}
+      <div className="flex flex-col gap-6">
+        {groups.map((group) => (
+          <section key={group.id}>
+            {group.name !== null && <h2 className="mb-2 text-lg font-semibold">{group.name}</h2>}
+            <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {group.cards.map((card) => (
+                <li key={card.id}>
+                  <GridCard card={card} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
     </PageLayout>
   );
 }
