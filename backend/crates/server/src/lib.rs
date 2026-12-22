@@ -226,7 +226,7 @@ enum TilesCommand {
         /// locked or hidden
         visibility: String,
     },
-    /// Set the place of a tile on the panel; the lowest comes first
+    /// Set the order of a tile within its section; the lowest comes first
     Position {
         /// The tile's id
         tile: String,
