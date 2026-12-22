@@ -8,6 +8,10 @@
 set -euo pipefail
 
 skali="$(cd "$(dirname "$0")/.." && pwd)"
+if [[ "${REPO_DIR:-$skali}" != "$skali" ]]; then
+    echo "selftest: only in the skali repo, nothing to do here"
+    exit 0
+fi
 repo="$skali/target/selftest/variant"
 failed=0
 

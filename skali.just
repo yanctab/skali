@@ -49,6 +49,10 @@ lint-file path:
 test:
     @"{{ skali_dir }}/scripts/test.sh"
 
+# test skali's recipes the way a variant repo uses them (skali only)
+selftest:
+    @"{{ skali_dir }}/scripts/selftest.sh"
+
 # start a local Postgres for development and tests
 db-up:
     @"{{ skali_dir }}/scripts/db.sh" up
@@ -57,8 +61,8 @@ db-up:
 db-down:
     @"{{ skali_dir }}/scripts/db.sh" down
 
-# what CI runs: lint, then test
-ci: lint test
+# what CI runs: lint, then test, then selftest
+ci: lint test selftest
 
 # create the folder for a new tile
 new-tile id:

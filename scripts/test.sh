@@ -30,9 +30,4 @@ for variant in $(variants); do
     "$SKALI_DIR/scripts/contract-migrations.sh" "$variant"
 done
 
-# skali also tests its own recipes from the outside, as a variant repo uses them
-if [[ "$REPO_DIR" == "$SKALI_DIR" && -x "$SKALI_DIR/scripts/selftest.sh" ]]; then
-    "$SKALI_DIR/scripts/selftest.sh"
-fi
-
 echo "All tests passed."
