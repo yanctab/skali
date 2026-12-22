@@ -227,3 +227,24 @@ test("a refused read says that it is not permitted", async () => {
 
   expect(times).toBe(1);
 });
+
+test("a module write goes through the same-origin helper, a module read does not need it", async () => {
+  const inits: Record<string, RequestInit | undefined> = {};
+  const fakeFetch: typeof fetch = async (input, init) => {
+    inits[`${init?.method ?? "GET"} ${String(input)}`] = init;
+    return Response.json({ text: "Hello" });
+  };
+  const client = createClient(fakeFetch);
+
+  await client.writeModule("hello", "PUT", "/greeting", { text: "Welcome" });
+  await client.readModule("hello", "/greeting");
+
+  expect(inits).toEqual({
+    "PUT /api/modules/hello/greeting": expect.objectContaining({
+      mode: "same-origin",
+      credentials: "same-origin",
+      body: JSON.stringify({ text: "Welcome" }),
+    }),
+    "GET /api/modules/hello/greeting": undefined,
+  });
+});
