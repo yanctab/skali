@@ -139,3 +139,17 @@ fn the_panel_shows_hello_admin_to_admins_only() {
         );
     });
 }
+
+#[test]
+fn the_admin_page_s_read_is_refused_without_the_admin_tile() {
+    run(async {
+        let (app, bob) = app_with_bob().await;
+        let admin = app.admin().await;
+        let as_bob = app.get(&bob, "/admin/greeting").await;
+        let as_admin = app.get(&admin, "/admin/greeting").await;
+        assert_eq!(
+            (refused(as_bob), as_admin.status),
+            ((403, json!("forbidden")), 200)
+        );
+    });
+}

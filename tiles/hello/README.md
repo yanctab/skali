@@ -44,6 +44,7 @@ Under `/api/modules/hello`. Refusals are 401, 403 or 404 with `{"reason": "..."}
 | Route | Permission | Answers |
 |---|---|---|
 | `GET /greeting` | `hello.read` | `200 {"text": "..."}` |
+| `GET /admin/greeting` | `hello.write` | as `GET /greeting`; the settings page reads it, so that it is refused to whoever may not set the greeting |
 | `PUT /greeting` with `{"text": "..."}` | `hello.write` | `204`; `400 {"reason": "text_empty"}` or `"text_too_long"` (over 200 characters). Surrounding spaces are removed |
 
 ## Jobs

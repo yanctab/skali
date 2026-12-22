@@ -34,6 +34,9 @@ pub fn module() -> Module {
         .routes([
             Route::get("/greeting", "read", api::read),
             Route::put("/greeting", "write", api::write),
+            // What the admin page reads: refused to those who may not write,
+            // so that the page is refused as a whole (ADR 0014).
+            Route::get("/admin/greeting", "write", api::read),
         ])
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }
