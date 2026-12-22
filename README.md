@@ -30,7 +30,8 @@ An early skeleton. What works today:
   delete sections; a tile selected there opens a property panel that switches it on or off,
   puts it in a section, moves it up or down there, makes it locked or hidden and shows its
   permission and grants
-  ([ADR 0015](docs/adr/0015-panel-editor.md)), login
+  ([ADR 0015](docs/adr/0015-panel-editor.md)); the panel's name and an optional welcome
+  section above the tiles, set with `skali admin panel` and shown to everyone; login
   and logout, a page at `/setup` where an invitation, setup or reset
   link sets a password, an account page at `/account` with the password
   change, and a not found page (`frontend/client`, `frontend/kit`,
@@ -61,6 +62,10 @@ just admin-create demo ann@club.example   create an admin on the local database 
                       the one-time setup link
 just admin demo audit --as ann@club.example   print the audit log (logins, logouts, link redemptions, admin actions) as JSON, newest
                       first; any `skali admin` command can be run this way
+just admin demo panel set --name "Example Club" --heading "Welcome" --as ann@club.example
+                      set the panel's name and the texts of its welcome section (--label,
+                      --heading, --description; --show-welcome true|false); `panel show`
+                      prints them and `panel clear <text>` removes one
 just seed demo       load example users with known passwords into the local database
                       (development only; refused in production)
 just describe demo    show what the build contains
