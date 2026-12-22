@@ -343,3 +343,13 @@ test.each<[string, TileChange]>([
 
   expect(sent).toEqual([["/api/admin/tiles/hello", "PATCH", "same-origin", "same-origin", change]]);
 });
+
+test("listUsers calls GET /api/admin/users and returns the users", async () => {
+  const user = { ...ann, status: "active", last_login_at: null };
+  const fakeFetch: typeof fetch = async (input, init) =>
+    !init?.method && input === "/api/admin/users"
+      ? Response.json({ users: [user] })
+      : new Response(null, { status: 404 });
+
+  expect(await createClient(fakeFetch).listUsers()).toEqual([user]);
+});

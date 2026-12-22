@@ -76,6 +76,15 @@ export interface User {
   scoped_roles: { role: string; scope_type: string; scope_id: string }[];
 }
 
+export type UserStatus = "invited" | "active" | "disabled";
+
+/** An account as admins list them. */
+export interface UserSummary extends User {
+  status: UserStatus;
+  /** An ISO 8601 time; null for someone who never logged in. */
+  last_login_at: string | null;
+}
+
 /** A refusal a page can explain to the visitor. */
 export class ApiError extends Error {
   constructor(
@@ -131,6 +140,8 @@ export interface Client {
   /** Every tile of the build, the switched-off ones too. For admins, as is the one below. */
   listAdminTiles(): Promise<AdminTile[]>;
   changeTile(id: string, change: TileChange): Promise<void>;
+  /** Every account, by email. For admins. */
+  listUsers(): Promise<UserSummary[]>;
 }
 
 /**
@@ -228,5 +239,6 @@ export function createClient(
     listAdminTiles: async () => (await get<{ tiles: AdminTile[] }>("/api/admin/tiles")).tiles,
     changeTile: (id, change) =>
       write(`/api/admin/tiles/${encodeURIComponent(id)}`, change, refused, "PATCH"),
+    listUsers: async () => (await get<{ users: UserSummary[] }>("/api/admin/users")).users,
   };
 }
