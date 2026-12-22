@@ -353,3 +353,26 @@ test("listUsers calls GET /api/admin/users and returns the users", async () => {
 
   expect(await createClient(fakeFetch).listUsers()).toEqual([user]);
 });
+
+test("inviteUser posts the email and name through the same-origin helper and returns the user and the link", async () => {
+  const answer = {
+    user: { ...ann, status: "invited", last_login_at: null },
+    link: "https://club.example/setup#s3cret",
+  };
+  const sent: unknown[] = [];
+  const fakeFetch: typeof fetch = async (input, init) => {
+    sent.push([input, init?.method, init?.mode, init?.credentials, JSON.parse(String(init?.body))]);
+    return Response.json(answer, { status: 201 });
+  };
+
+  const invitation = await createClient(fakeFetch).inviteUser({
+    email: "ann@club.example",
+    name: "Ann",
+  });
+
+  const body = { email: "ann@club.example", name: "Ann" };
+  expect({ invitation, sent }).toEqual({
+    invitation: answer,
+    sent: [["/api/admin/users", "POST", "same-origin", "same-origin", body]],
+  });
+});
