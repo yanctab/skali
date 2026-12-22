@@ -16,7 +16,7 @@ use serde::Deserialize;
 use sqlx::PgPool;
 
 use crate::auth::access::Grant;
-use crate::auth::admin::{self, GroupError, InviteError, TileGrantError};
+use crate::auth::admin::{self, GroupError, InviteError, SectionError, TileGrantError};
 use crate::auth::audit::{self, Actor};
 use crate::auth::csrf;
 use crate::auth::extractor::session_cookie;
@@ -119,6 +119,10 @@ fn platform_routes(state: AppState) -> Routes {
         )
         .get("/api/admin/tiles", list_tiles, RouteRule::Admin)
         .patch("/api/admin/tiles/{id}", change_tile, RouteRule::Admin)
+        .get("/api/admin/sections", list_sections, RouteRule::Admin)
+        .post("/api/admin/sections", create_section, RouteRule::Admin)
+        .patch("/api/admin/sections/{id}", change_section, RouteRule::Admin)
+        .delete("/api/admin/sections/{id}", remove_section, RouteRule::Admin)
         .get("/api/admin/roles", list_roles, RouteRule::Admin)
         .post(
             "/api/admin/users/{id}/scoped-roles",
@@ -249,6 +253,14 @@ struct TileBody {
     enabled: Option<bool>,
     visibility: Option<skali_module_api::Visibility>,
     position: Option<i32>,
+    /// Absent leaves the section alone; `null` takes the tile out of it.
+    #[serde(default, deserialize_with = "present")]
+    section: Option<Option<i64>>,
+}
+
+/// Keeps a `null` that was sent apart from a field that was not.
+fn present<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Option<Option<i64>>, D::Error> {
+    Option::deserialize(value).map(Some)
 }
 
 async fn change_tile(
@@ -264,7 +276,10 @@ async fn change_tile(
     };
     let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
     let ip = state.config.client_ip(&headers, peer);
+    // The section goes first: an unknown one changes nothing, and a
+    // position is one within the new section.
     let changes = [
+        body.section.map(store::TileChange::Section),
         body.enabled.map(store::TileChange::Enabled),
         body.visibility.map(store::TileChange::Visibility),
         body.position.map(store::TileChange::Position),
@@ -293,6 +308,95 @@ async fn list_tiles(State(state): State<AppState>) -> Response {
             tracing::error!(%error, "could not list the tiles");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
+    }
+}
+
+fn section_error(error: SectionError) -> Response {
+    match error {
+        SectionError::EmptyTitle => ApiError::empty_title().into_response(),
+        SectionError::NotFound => ApiError::not_found().into_response(),
+        SectionError::Database(error) => {
+            tracing::error!(%error, "could not change the sections");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn list_sections(State(state): State<AppState>) -> Response {
+    match store::list_sections(&state.pool).await {
+        Ok(sections) => Json(serde_json::json!({ "sections": sections })).into_response(),
+        Err(error) => section_error(error.into()),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewSection {
+    title: String,
+}
+
+async fn create_section(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Json(body): Json<NewSection>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    match admin::create_section(&state.pool, admin.id, &body.title, Some(ip)).await {
+        Ok(section) => (StatusCode::CREATED, Json(section)).into_response(),
+        Err(error) => section_error(error),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SectionBody {
+    title: Option<String>,
+    position: Option<i32>,
+}
+
+async fn change_section(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Path(id): Path<i64>,
+    Json(body): Json<SectionBody>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    let title = body.title.as_deref();
+    let result =
+        admin::change_section(&state.pool, admin.id, id, title, body.position, Some(ip)).await;
+    match result {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => section_error(error),
+    }
+}
+
+async fn remove_section(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Path(id): Path<i64>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    match admin::remove_section(&state.pool, admin.id, id, Some(ip)).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => section_error(error),
     }
 }
 
@@ -1019,6 +1123,7 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
+    use serde_json::json;
     use skali_module_api::{
         Ctx, Migration, Permission, Refused, Route, Rule, ScopeType, Tile, Visibility,
     };
@@ -1195,6 +1300,18 @@ mod tests {
                 (
                     "PATCH".to_string(),
                     "/api/admin/tiles/{id}",
+                    RouteRule::Admin
+                ),
+                ("GET".to_string(), "/api/admin/sections", RouteRule::Admin),
+                ("POST".to_string(), "/api/admin/sections", RouteRule::Admin),
+                (
+                    "PATCH".to_string(),
+                    "/api/admin/sections/{id}",
+                    RouteRule::Admin
+                ),
+                (
+                    "DELETE".to_string(),
+                    "/api/admin/sections/{id}",
                     RouteRule::Admin
                 ),
                 ("GET".to_string(), "/api/admin/roles", RouteRule::Admin),
@@ -1618,11 +1735,14 @@ mod tests {
             listed,
             serde_json::json!({ "tiles": [
                 { "id": "hello", "module": "hello", "title": "Hello",
-                  "rule": { "kind": "public" }, "enabled": true, "grants": ["public"] },
+                  "rule": { "kind": "public" }, "enabled": true, "grants": ["public"],
+                  "section": null },
                 { "id": "board", "module": "board", "title": "Board",
-                  "rule": { "kind": "logged_in" }, "enabled": true, "grants": [] },
+                  "rule": { "kind": "logged_in" }, "enabled": true, "grants": [],
+                  "section": null },
                 { "id": "board-secret", "module": "board", "title": "",
-                  "rule": { "kind": "role", "role": "board" }, "enabled": true, "grants": [] },
+                  "rule": { "kind": "role", "role": "board" }, "enabled": true, "grants": [],
+                  "section": null },
             ] })
         );
     }
@@ -3686,6 +3806,126 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn an_admin_shapes_the_panel_into_sections_and_every_change_is_audited() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        let cookie = ann_cookie(&state).await;
+        let bob = cookie_of(&state, "bob@club.example").await;
+        let send = |method: &'static str, path: String, body: serde_json::Value| {
+            let (state, cookie) = (state.clone(), cookie.clone());
+            async move { send_json(&state, method, &path, &cookie, body).await }
+        };
+        let sections = "/api/admin/sections".to_string();
+        let tile = |id: &str| format!("/api/admin/tiles/{id}");
+
+        let created = send("POST", sections.clone(), json!({ "title": "Admin" })).await;
+        let second = send("POST", sections.clone(), json!({ "title": "AI" })).await;
+        let id = created.1["id"].as_i64().unwrap();
+        let other = second.1["id"].as_i64().unwrap();
+        let section = format!("{sections}/{id}");
+        let renamed = send("PATCH", section.clone(), json!({ "title": " AI " })).await;
+        let moved = send("PATCH", section.clone(), json!({ "position": 5 })).await;
+        let listed = json_get(&state, &sections, &cookie).await;
+
+        let set = send("PATCH", tile("hello"), json!({ "section": id })).await;
+        let cleared = send("PATCH", tile("hello"), json!({ "section": null })).await;
+        send("PATCH", tile("board"), json!({ "section": id })).await;
+        send("PATCH", tile("board-secret"), json!({ "section": id })).await;
+        let ordered = send("PATCH", tile("board"), json!({ "position": 7 })).await;
+        let settings = store::load_tile_settings(&state.pool).await.unwrap();
+        let positions = ["hello", "board", "board-secret"].map(|t| settings[t].position);
+
+        let mut refused = Vec::new();
+        for (method, path) in [
+            ("GET", &sections),
+            ("POST", &sections),
+            ("PATCH", &section),
+            ("DELETE", &section),
+        ] {
+            let body = json!({ "title": "Mine" });
+            refused.push(send_json(&state, method, path, &bob, body).await.0);
+        }
+        let mut unknown = Vec::new();
+        for (method, path, body) in [
+            ("PATCH", format!("{sections}/999"), json!({ "title": "X" })),
+            ("PATCH", format!("{sections}/999"), json!({ "position": 1 })),
+            ("DELETE", format!("{sections}/999"), json!({})),
+            ("PATCH", tile("board"), json!({ "section": 999 })),
+            ("PATCH", tile("nope"), json!({ "section": id })),
+        ] {
+            unknown.push(send(method, path, body).await.0);
+        }
+        let empty_new = send("POST", sections.clone(), json!({ "title": "" })).await;
+        let empty_rename = send("PATCH", section.clone(), json!({ "title": "" })).await;
+
+        let tile_sections = |listed: serde_json::Value| -> Vec<serde_json::Value> {
+            let tiles = listed["tiles"].as_array().unwrap();
+            tiles.iter().map(|t| t["section"].clone()).collect()
+        };
+        let before = tile_sections(json_get(&state, "/api/admin/tiles", &cookie).await);
+        let deleted = send("DELETE", section.clone(), json!({})).await;
+        let after = tile_sections(json_get(&state, "/api/admin/tiles", &cookie).await);
+        let left = json_get(&state, &sections, &cookie).await;
+
+        let log = json_get(&state, "/api/admin/audit?limit=50", &cookie).await;
+        let mut actions: Vec<&str> = log["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["action"].as_str().unwrap())
+            .filter(|a| a.starts_with("section.") || a.starts_with("tile."))
+            .collect();
+        actions.reverse();
+
+        let empty = (StatusCode::BAD_REQUEST, json!({ "reason": "empty_title" }));
+        assert_eq!(
+            (
+                [created.0, second.0],
+                [renamed.0, moved.0, set.0, cleared.0, ordered.0, deleted.0],
+                listed,
+                positions,
+                refused,
+                unknown,
+                [empty_new, empty_rename],
+                before,
+                after,
+                left,
+                actions,
+            ),
+            (
+                [StatusCode::CREATED; 2],
+                [StatusCode::NO_CONTENT; 6],
+                json!({ "sections": [
+                    { "id": other, "title": "AI", "position": 1 },
+                    { "id": id, "title": " AI ", "position": 5 },
+                ] }),
+                [None, Some(7), Some(1)],
+                vec![StatusCode::FORBIDDEN; 4],
+                vec![StatusCode::NOT_FOUND; 5],
+                [empty.clone(), empty],
+                vec![json!(null), json!(id), json!(id)],
+                vec![json!(null); 3],
+                json!({ "sections": [{ "id": other, "title": "AI", "position": 1 }] }),
+                vec![
+                    "section.created",
+                    "section.created",
+                    "section.renamed",
+                    "section.position_set",
+                    "tile.section_set",
+                    "tile.section_set",
+                    "tile.section_set",
+                    "tile.section_set",
+                    "tile.position_set",
+                    "section.removed",
+                ],
+            )
+        );
+    }
+
     async fn board_ids_for(state: &AppState, cookie: &str) -> Vec<String> {
         panel_states(state, Some(cookie))
             .await
@@ -3723,7 +3963,8 @@ mod tests {
         let bob_on = board_ids_for(&state, &bob).await;
         let hidden = patch(serde_json::json!({ "visibility": "hidden" })).await.0;
         let bob_hidden = board_ids_for(&state, &bob).await;
-        let ordered = patch(serde_json::json!({ "position": 0 })).await.0;
+        // Below the 0 that the first move gives the first tile of the build
+        let ordered = patch(serde_json::json!({ "position": -1 })).await.0;
         let admin_order = board_ids_for(&state, &cookie).await;
         let unknown = send_json(
             &state,

@@ -34,6 +34,15 @@ impl ApiError {
         }
     }
 
+    /// 400: a section needs a title.
+    pub fn empty_title() -> Self {
+        ApiError {
+            status: StatusCode::BAD_REQUEST,
+            reason: "empty_title",
+            weakness: None,
+        }
+    }
+
     /// 401: the visitor has to log in.
     pub fn login_required() -> Self {
         ApiError {

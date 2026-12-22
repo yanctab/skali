@@ -589,8 +589,113 @@ pub async fn revoke_tile(
     Ok(())
 }
 
-/// An admin changes one setting of a tile: turned on or off, visibility
-/// or position. Audited.
+/// Why a section could not be changed.
+#[derive(Debug)]
+pub enum SectionError {
+    EmptyTitle,
+    /// There is no such section.
+    NotFound,
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for SectionError {
+    fn from(error: sqlx::Error) -> Self {
+        SectionError::Database(error)
+    }
+}
+
+/// An admin adds a section at the end of the panel. Audited.
+pub async fn create_section(
+    pool: &PgPool,
+    actor: store::UserId,
+    title: &str,
+    ip: Option<IpAddr>,
+) -> Result<store::Section, SectionError> {
+    if title.is_empty() {
+        return Err(SectionError::EmptyTitle);
+    }
+    let section = store::create_section(pool, title).await?;
+    audit::record(
+        pool,
+        Actor::User(actor),
+        "section.created",
+        Some(("section", &section.id.to_string())),
+        serde_json::json!({ "title": title }),
+        ip,
+    )
+    .await?;
+    Ok(section)
+}
+
+/// An admin renames a section, moves it, or both. Each is audited. An
+/// empty title is refused before anything changes.
+pub async fn change_section(
+    pool: &PgPool,
+    actor: store::UserId,
+    id: i64,
+    title: Option<&str>,
+    position: Option<i32>,
+    ip: Option<IpAddr>,
+) -> Result<(), SectionError> {
+    let target = id.to_string();
+    if let Some(title) = title {
+        if title.is_empty() {
+            return Err(SectionError::EmptyTitle);
+        }
+        if !store::rename_section(pool, id, title).await? {
+            return Err(SectionError::NotFound);
+        }
+        audit::record(
+            pool,
+            Actor::User(actor),
+            "section.renamed",
+            Some(("section", &target)),
+            serde_json::json!({ "title": title }),
+            ip,
+        )
+        .await?;
+    }
+    if let Some(position) = position {
+        if !store::position_section(pool, id, position).await? {
+            return Err(SectionError::NotFound);
+        }
+        audit::record(
+            pool,
+            Actor::User(actor),
+            "section.position_set",
+            Some(("section", &target)),
+            serde_json::json!({ "position": position }),
+            ip,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// An admin deletes a section; its tiles stay, with no section. Audited.
+pub async fn remove_section(
+    pool: &PgPool,
+    actor: store::UserId,
+    id: i64,
+    ip: Option<IpAddr>,
+) -> Result<(), SectionError> {
+    if !store::remove_section(pool, id).await? {
+        return Err(SectionError::NotFound);
+    }
+    audit::record(
+        pool,
+        Actor::User(actor),
+        "section.removed",
+        Some(("section", &id.to_string())),
+        serde_json::json!({}),
+        ip,
+    )
+    .await?;
+    Ok(())
+}
+
+/// An admin changes one setting of a tile: turned on or off, visibility,
+/// position or section. Audited.
 pub async fn change_tile(
     pool: &PgPool,
     modules: &[skali_module_api::Module],
@@ -600,6 +705,14 @@ pub async fn change_tile(
     ip: Option<IpAddr>,
 ) -> Result<(), TileGrantError> {
     tile_rule(modules, tile).ok_or(TileGrantError::NotFound)?;
+    if matches!(change, store::TileChange::Position(_)) {
+        let build: Vec<&str> = modules
+            .iter()
+            .flat_map(|module| &module.tiles)
+            .map(|tile| tile.id.as_str())
+            .collect();
+        store::fill_positions(pool, &build, tile).await?;
+    }
     if !store::change_tile(pool, tile, change).await? {
         return Err(TileGrantError::NotFound);
     }
@@ -613,6 +726,10 @@ pub async fn change_tile(
         store::TileChange::Position(position) => (
             "tile.position_set",
             serde_json::json!({ "position": position }),
+        ),
+        store::TileChange::Section(section) => (
+            "tile.section_set",
+            serde_json::json!({ "section": section }),
         ),
     };
     audit::record(
@@ -637,6 +754,7 @@ pub struct TileEntry {
     pub rule: Option<skali_module_api::Rule>,
     pub enabled: bool,
     pub grants: Vec<Grant>,
+    pub section: Option<i64>,
 }
 
 /// Every tile of the build with its declared rule, state and grants.
@@ -661,6 +779,7 @@ pub async fn list_tiles(
                     .cloned(),
                 enabled: setting.is_none_or(|s| s.enabled),
                 grants: setting.map(|s| s.grants.clone()).unwrap_or_default(),
+                section: setting.and_then(|s| s.section),
             }
         })
         .collect())
