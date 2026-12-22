@@ -32,7 +32,7 @@ mod error;
 mod routes;
 
 pub use error::ApiError;
-pub use routes::RouteRule;
+pub use routes::{Declared, RouteRule};
 
 /// What every request handler can reach.
 #[derive(Clone)]
@@ -56,7 +56,7 @@ pub fn router(state: AppState) -> Router {
 /// `/api/modules/<id>`, guarded by the permission the route names.
 fn routes(state: AppState) -> Routes {
     let modules = state.modules.clone();
-    let mut routes = platform_routes(state);
+    let mut routes = platform_routes(Routes::new(state));
     for module in modules.iter() {
         for route in &module.routes {
             routes = routes.module(&module.id, &route.path, route.handler(), &route.permission);
@@ -65,9 +65,14 @@ fn routes(state: AppState) -> Routes {
     routes
 }
 
+/// The platform's own routes and their rules, for `describe`.
+pub fn platform_route_list() -> Vec<Declared> {
+    platform_routes(Routes::listing()).declared().to_vec()
+}
+
 /// Every route of the platform with the rule that says who may call it.
-fn platform_routes(state: AppState) -> Routes {
-    Routes::new(state)
+fn platform_routes(routes: Routes) -> Routes {
+    routes
         .get("/api/healthz", healthz, RouteRule::Public)
         .get("/api/panel", panel, RouteRule::Public)
         .get("/api/me", me, RouteRule::LoggedIn)
