@@ -9,6 +9,7 @@ import { EditSwitch } from "./EditSwitch";
 import { preview } from "./preview";
 import { AddSection, SectionHeading } from "./SectionManager";
 import { useSession } from "./session";
+import { TilePanel } from "./TilePanel";
 
 const statuses: Record<CardState, string> = {
   available: "Available",
@@ -104,6 +105,11 @@ export function PanelPage() {
   });
 
   const changed = () => setChanges((count) => count + 1);
+  // The tile whose properties are shown
+  const opened = editing ? selected : null;
+  // With the property panel beside it, the grid has less room
+  const columns =
+    opened === null ? "sm:grid-cols-2 lg:grid-cols-4" : "md:grid-cols-2 lg:grid-cols-3";
   // The sections with a heading, which can change places with each other
   const headed = groups.filter((group) => group.id !== null);
 
@@ -123,38 +129,51 @@ export function PanelPage() {
           out.
         </p>
       )}
-      <div className="flex flex-col gap-6">
-        {groups.map((group) => (
-          <section key={group.id}>
-            {editing && group.id !== null ? (
-              <SectionHeading
-                id={group.id}
-                title={group.name!}
-                first={group === headed[0]}
-                last={group === headed[headed.length - 1]}
-                onChanged={changed}
-              />
-            ) : (
-              group.name !== null && <h2 className="mb-2 text-lg font-semibold">{group.name}</h2>
-            )}
-            {group.cards.length === 0 && (
-              // Only an admin in edit view sees an empty section: the preview leaves it out
-              <p className="text-sm text-text/60">No tiles yet</p>
-            )}
-            <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {group.cards.map((card) => (
-                <li key={card.id}>
-                  <GridCard
-                    card={card}
-                    selected={card.id === selected}
-                    onSelect={() => setSelected(card.id)}
-                  />
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
-        {editing && <AddSection onChanged={changed} />}
+      <div className="flex items-start gap-6">
+        <div className="flex min-w-0 flex-1 flex-col gap-6">
+          {groups.map((group) => (
+            <section key={group.id}>
+              {editing && group.id !== null ? (
+                <SectionHeading
+                  id={group.id}
+                  title={group.name!}
+                  first={group === headed[0]}
+                  last={group === headed[headed.length - 1]}
+                  onChanged={changed}
+                />
+              ) : (
+                group.name !== null && <h2 className="mb-2 text-lg font-semibold">{group.name}</h2>
+              )}
+              {group.cards.length === 0 && (
+                // Only an admin in edit view sees an empty section: the preview leaves it out
+                <p className="text-sm text-text/60">No tiles yet</p>
+              )}
+              <ul className={`grid grid-cols-1 gap-3 ${columns}`}>
+                {group.cards.map((card) => (
+                  <li key={card.id}>
+                    <GridCard
+                      card={card}
+                      selected={card.id === selected}
+                      onSelect={() => setSelected(card.id)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+          {editing && <AddSection onChanged={changed} />}
+        </div>
+        {opened !== null && (
+          <TilePanel
+            // Another tile starts without the last one's messages
+            key={opened}
+            id={opened}
+            sections={panel.sections}
+            changes={changes}
+            onChanged={changed}
+            onClose={() => setSelected(null)}
+          />
+        )}
       </div>
     </PageLayout>
   );
