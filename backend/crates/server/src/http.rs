@@ -940,15 +940,13 @@ async fn redeem_link(
 ) -> Response {
     let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
     let ip = state.config.client_ip(&headers, peer);
-    let mut purpose = Purpose::Setup;
-    for candidate in [Purpose::Setup, Purpose::Invitation, Purpose::Password] {
-        if let Some(email) = links::pending_owner_email(&state.pool, &body.secret, candidate).await
-        {
-            if let Err(weakness) = password_rules::check(&body.password, &email) {
-                return ApiError::weak_password(weakness).into_response();
-            }
-            purpose = candidate;
-            break;
+    // An unknown secret has no purpose; redeeming it as any answers Unknown
+    let purpose = links::purpose_of(&state.pool, &body.secret)
+        .await
+        .unwrap_or(Purpose::Setup);
+    if let Some(email) = links::pending_owner_email(&state.pool, &body.secret, purpose).await {
+        if let Err(weakness) = password_rules::check(&body.password, &email) {
+            return ApiError::weak_password(weakness).into_response();
         }
     }
     match links::redeem(&state.pool, &body.secret, purpose, Utc::now()).await {
@@ -993,6 +991,9 @@ async fn redeem_link(
                 Some(ip),
             )
             .await;
+            if error != links::RedeemError::Database {
+                return ApiError::link_refused(reason).into_response();
+            }
             StatusCode::BAD_REQUEST
         }
     }
@@ -2709,6 +2710,50 @@ mod tests {
             redeem(&state, &secret, "another passphrase").await,
             StatusCode::BAD_REQUEST
         );
+    }
+
+    #[tokio::test]
+    async fn a_refused_link_answers_400_with_why() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let user = store::create_or_get_user(&state.pool, "dee@club.example", None)
+            .await
+            .unwrap();
+        let mut answers = Vec::new();
+        for purpose in [Purpose::Setup, Purpose::Invitation, Purpose::Password] {
+            let long_ago = Utc::now() - purpose.lifetime() - chrono::Duration::minutes(1);
+            let expired = links::issue(&state.pool, purpose, user, None, long_ago)
+                .await
+                .unwrap();
+            answers.push(redeem_answer(&state, &expired).await);
+            let used = links::issue(&state.pool, purpose, user, None, Utc::now())
+                .await
+                .unwrap();
+            redeem(&state, &used, "dees own passphrase").await;
+            answers.push(redeem_answer(&state, &used).await);
+        }
+        answers.push(redeem_answer(&state, "not-a-real-secret").await);
+        let refused = |reason: &str| {
+            (
+                StatusCode::BAD_REQUEST,
+                serde_json::json!({ "reason": reason }),
+            )
+        };
+        let mut expected: Vec<_> = (0..3)
+            .flat_map(|_| [refused("expired"), refused("used")])
+            .collect();
+        expected.push(refused("unknown"));
+        assert_eq!(answers, expected);
+    }
+
+    async fn redeem_answer(state: &AppState, secret: &str) -> (StatusCode, serde_json::Value) {
+        let response = post_json(
+            state,
+            "/api/auth/links/redeem",
+            serde_json::json!({ "secret": secret, "password": "dees own passphrase" }),
+        )
+        .await;
+        (response.status(), body_of(response).await)
     }
 
     #[tokio::test]

@@ -25,6 +25,15 @@ impl ApiError {
         }
     }
 
+    /// 400: the one-time link no longer works: expired, used or unknown.
+    pub fn link_refused(reason: &'static str) -> Self {
+        ApiError {
+            status: StatusCode::BAD_REQUEST,
+            reason,
+            weakness: None,
+        }
+    }
+
     /// 401: the visitor has to log in.
     pub fn login_required() -> Self {
         ApiError {
