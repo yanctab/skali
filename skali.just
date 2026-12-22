@@ -45,9 +45,9 @@ lint:
 lint-file path:
     @"{{ skali_dir }}/scripts/lint-file.sh" "{{ path }}"
 
-# run the tests, and build every variant and check what it contains
-test:
-    @"{{ skali_dir }}/scripts/test.sh"
+# run all tests and check every variant, or one tile's or crate's tests (just test hello)
+test *args:
+    @"{{ skali_dir }}/scripts/test.sh" {{ args }}
 
 # test skali's recipes the way a variant repo uses them (skali only)
 selftest:
