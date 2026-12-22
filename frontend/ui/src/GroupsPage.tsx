@@ -1,7 +1,8 @@
-import type { Group } from "@skali/client";
+import type { Group, UserSummary } from "@skali/client";
 import { Button, ConfirmDialog, FormField, Message, PageLayout, TextInput } from "@skali/kit";
 import { useEffect, useState, type FormEvent } from "react";
 import { client } from "./client";
+import { groupMembers, nonMembers } from "./groupMembers";
 import { groupRefusal } from "./groupRefusals";
 import { useSession } from "./session";
 
@@ -74,7 +75,82 @@ function CreateGroup({ onChanged }: { onChanged: () => Promise<void> }) {
   );
 }
 
-function GroupItem({ group, onChanged }: { group: Group; onChanged: () => Promise<void> }) {
+interface GroupProps {
+  group: Group;
+  /** Every account, to show members as people and to choose new ones from. */
+  users: UserSummary[];
+  onChanged: () => Promise<void>;
+}
+
+/** Who is in the group, with adding and removing. */
+function Members({ group, users, onChanged }: GroupProps) {
+  const { message, waiting, change } = useChange(onChanged);
+  const members = groupMembers(group, users);
+  const others = nonMembers(group, users);
+
+  async function add(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const user = Number(new FormData(event.currentTarget).get("user"));
+    await change(() => client.addMember(group.name, user), "Could not add the member. Try again.");
+  }
+
+  return (
+    <details>
+      <summary className="cursor-pointer font-semibold">Members</summary>
+      <div className="mt-3 flex flex-col gap-3">
+        {members.length === 0 && <p>No members yet.</p>}
+        <ul aria-label={`Members of ${group.name}`} className="flex flex-col gap-2">
+          {members.map((user) => (
+            <li key={user.id} className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p>{user.display_name}</p>
+                <p className="text-sm text-text/70">{user.email}</p>
+              </div>
+              <Button
+                variant="outline"
+                aria-label={`Remove ${user.email}`}
+                disabled={waiting}
+                onClick={() =>
+                  void change(
+                    () => client.removeMember(group.name, user.id),
+                    "Could not remove the member. Try again.",
+                  )
+                }
+              >
+                Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
+        {others.length > 0 && (
+          <form onSubmit={add} className="flex flex-col gap-2 sm:flex-row sm:items-end">
+            <FormField label="Add a member">
+              <select
+                name="user"
+                required
+                defaultValue=""
+                className="min-w-0 rounded-md border border-text/30 bg-surface px-3 py-2"
+              >
+                <option value="">Choose a user</option>
+                {others.map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.display_name} ({user.email})
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <Button type="submit" disabled={waiting}>
+              Add
+            </Button>
+          </form>
+        )}
+        {message && <Message>{message}</Message>}
+      </div>
+    </details>
+  );
+}
+
+function GroupItem({ group, users, onChanged }: GroupProps) {
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const { message, waiting, change } = useChange(onChanged);
@@ -129,6 +205,7 @@ function GroupItem({ group, onChanged }: { group: Group; onChanged: () => Promis
         </form>
       )}
       {message && <Message>{message}</Message>}
+      <Members group={group} users={users} onChanged={onChanged} />
       {deleting && (
         <ConfirmDialog
           confirmLabel="Delete group"
@@ -150,13 +227,15 @@ function GroupItem({ group, onChanged }: { group: Group; onChanged: () => Promis
 
 export function GroupsPage() {
   const { refresh } = useSession();
-  // Null until the server has answered
-  const [groups, setGroups] = useState<Group[] | null>(null);
+  // Null until the server has answered. Kept together: a group's members are
+  // told apart by both, and one without the other would show none
+  const [answer, setAnswer] = useState<{ groups: Group[]; users: UserSummary[] } | null>(null);
   const [failed, setFailed] = useState(false);
 
   async function load() {
     try {
-      setGroups(await client.listGroups());
+      const [groups, users] = await Promise.all([client.listGroups(), client.listUsers()]);
+      setAnswer({ groups, users });
       setFailed(false);
     } catch {
       setFailed(true);
@@ -176,10 +255,10 @@ export function GroupsPage() {
     <PageLayout title="Groups">
       <CreateGroup onChanged={reload} />
       {failed && <Message>The groups could not be loaded.</Message>}
-      {groups?.length === 0 && <p>No groups yet.</p>}
+      {answer?.groups.length === 0 && <p>No groups yet.</p>}
       <ul aria-label="Groups" className="flex flex-col gap-3">
-        {groups?.map((group) => (
-          <GroupItem key={group.name} group={group} onChanged={reload} />
+        {answer?.groups.map((group) => (
+          <GroupItem key={group.name} group={group} users={answer.users} onChanged={reload} />
         ))}
       </ul>
     </PageLayout>
