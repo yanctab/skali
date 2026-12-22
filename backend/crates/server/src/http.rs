@@ -1746,19 +1746,30 @@ mod tests {
             serde_json::json!({ "kind": "public" }),
         )
         .await;
+        send_json(
+            &state,
+            "PATCH",
+            "/api/admin/tiles/board",
+            &cookie,
+            serde_json::json!({ "visibility": "hidden", "position": 5 }),
+        )
+        .await;
         let listed = json_get(&state, "/api/admin/tiles", &cookie).await;
         assert_eq!(
             listed,
             serde_json::json!({ "tiles": [
                 { "id": "hello", "module": "hello", "title": "Hello",
                   "rule": { "kind": "public" }, "enabled": true, "grants": ["public"],
-                  "section": null },
+                  "section": null, "position": 0, "visibility": "locked",
+                  "visibility_overridden": false, "permission": "hello.read" },
                 { "id": "board", "module": "board", "title": "Board",
                   "rule": { "kind": "logged_in" }, "enabled": true, "grants": [],
-                  "section": null },
+                  "section": null, "position": 5, "visibility": "hidden",
+                  "visibility_overridden": true, "permission": "board.read" },
                 { "id": "board-secret", "module": "board", "title": "",
                   "rule": { "kind": "role", "role": "board" }, "enabled": true, "grants": [],
-                  "section": null },
+                  "section": null, "position": 2, "visibility": "hidden",
+                  "visibility_overridden": false, "permission": "board.secret" },
             ] })
         );
     }

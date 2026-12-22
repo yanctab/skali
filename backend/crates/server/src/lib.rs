@@ -1932,7 +1932,7 @@ mod tests {
                 granted.is_ok(),
                 refused_rule.is_err(),
                 refused_user.is_err(),
-                json["tiles"][0]["grants"].clone(),
+                json["tiles"][0].clone(),
                 revoked.is_ok(),
                 actions,
             ),
@@ -1940,7 +1940,12 @@ mod tests {
                 true,
                 true,
                 true,
-                serde_json::json!(["public"]),
+                serde_json::json!({
+                    "id": "hello", "module": "hello", "title": "",
+                    "rule": { "kind": "public" }, "enabled": true, "grants": ["public"],
+                    "section": null, "position": null, "visibility": "locked",
+                    "visibility_overridden": false, "permission": "hello.read"
+                }),
                 true,
                 ["tile.granted", "tile.revoked"].map(String::from).to_vec()
             )
