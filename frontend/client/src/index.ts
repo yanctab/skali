@@ -70,11 +70,27 @@ export interface Client {
   changePassword(current: string, password: string): Promise<void>;
 }
 
-export function createClient(fetch: typeof globalThis.fetch): Client {
+/**
+ * `onSessionEnded` is called when a request is refused because there is no
+ * session any more. A failed login, `me` and `logout` do not count.
+ */
+export function createClient(
+  fetch: typeof globalThis.fetch,
+  onSessionEnded: () => void = () => {},
+): Client {
+  async function refused(response: Response): Promise<Error> {
+    const error = await failure(response);
+    // A failed login is a 401 too, but says nothing about a session
+    if (response.status === 401 && (error as ApiError).reason !== "invalid_credentials") {
+      onSessionEnded();
+    }
+    return error;
+  }
+
   async function get<T>(path: string): Promise<T> {
     const response = await fetch(path);
     if (!response.ok) {
-      throw await failure(response);
+      throw await refused(response);
     }
     return (await response.json()) as T;
   }
@@ -82,7 +98,7 @@ export function createClient(fetch: typeof globalThis.fetch): Client {
   // Every write goes through here. The browser sends the Origin header of a
   // same-origin write, which the server checks against its public URL, so
   // there is no CSRF token.
-  async function write(path: string, body?: unknown): Promise<void> {
+  async function write(path: string, body?: unknown, refusal = refused): Promise<void> {
     const response = await fetch(path, {
       method: "POST",
       mode: "same-origin",
@@ -93,7 +109,7 @@ export function createClient(fetch: typeof globalThis.fetch): Client {
       }),
     });
     if (!response.ok) {
-      throw await failure(response);
+      throw await refusal(response);
     }
   }
 
@@ -119,7 +135,8 @@ export function createClient(fetch: typeof globalThis.fetch): Client {
       }
       return user;
     },
-    logout: () => write("/api/auth/logout"),
+    // Logging out of an ended session is not a reason to log in again
+    logout: () => write("/api/auth/logout", undefined, failure),
     redeemLink: (secret, password) => write("/api/auth/links/redeem", { secret, password }),
     changePassword: (current, password) => write("/api/me/password", { current, new: password }),
   };
