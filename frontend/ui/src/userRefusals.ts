@@ -2,6 +2,8 @@
 
 import { ApiError } from "@skali/client";
 
+export const userGone = "That user no longer exists.";
+
 /** By the server's reason. */
 const refusals: Record<string, string> = {
   email_taken: "There is already an account with that email.",
@@ -15,7 +17,7 @@ export function userRefusal(error: unknown, otherwise: string): string {
   const refused = error instanceof ApiError ? error : null;
   // A user who is gone is refused without a reason
   if (refused?.status === 404) {
-    return "That user no longer exists.";
+    return userGone;
   }
   const reason = refused?.reason;
   if (!reason) {

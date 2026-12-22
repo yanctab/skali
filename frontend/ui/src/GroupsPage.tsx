@@ -4,11 +4,18 @@ import { useEffect, useState, type FormEvent } from "react";
 import { client } from "./client";
 import { grantedTiles } from "./grantedTiles";
 import { groupMembers, nonMembers } from "./groupMembers";
+import { Reveal } from "./Reveal";
 import { useSession } from "./session";
-import { useGroupChange } from "./useGroupChange";
+import { useGroupChange, type Lists } from "./useGroupChange";
 
-function CreateGroup({ onChanged }: { onChanged: () => Promise<void> }) {
-  const { message, waiting, change } = useGroupChange(onChanged);
+interface ChangeProps {
+  onChanged: () => Promise<Lists | undefined>;
+  /** Told what no longer exists, which only the page can go on showing. */
+  onGone: (message: string | null) => void;
+}
+
+function CreateGroup({ onChanged, onGone }: ChangeProps) {
+  const { message, waiting, change } = useGroupChange(onChanged, onGone);
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -48,23 +55,25 @@ function CreateGroup({ onChanged }: { onChanged: () => Promise<void> }) {
   );
 }
 
-interface GroupProps {
+interface GroupProps extends ChangeProps {
   group: Group;
   /** Every account, to show members as people and to choose new ones from. */
   users: UserSummary[];
-  onChanged: () => Promise<void>;
 }
 
 /** Who is in the group, with adding and removing. */
-function Members({ group, users, onChanged }: GroupProps) {
-  const { message, waiting, change } = useGroupChange(onChanged);
+function Members({ group, users, onChanged, onGone }: GroupProps) {
+  const { message, waiting, change } = useGroupChange(onChanged, onGone);
   const members = groupMembers(group, users);
   const others = nonMembers(group, users);
 
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const user = Number(new FormData(event.currentTarget).get("user"));
-    await change(() => client.addMember(group.name, user), "Could not add the member. Try again.");
+    await change(() => client.addMember(group.name, user), "Could not add the member. Try again.", {
+      userId: user,
+      groupName: group.name,
+    });
   }
 
   return (
@@ -87,6 +96,7 @@ function Members({ group, users, onChanged }: GroupProps) {
                   void change(
                     () => client.removeMember(group.name, user.id),
                     "Could not remove the member. Try again.",
+                    { userId: user.id, groupName: group.name },
                   )
                 }
               >
@@ -145,10 +155,16 @@ function GrantedTiles({ group, tiles }: { group: Group; tiles: AdminTile[] }) {
   );
 }
 
-function GroupItem({ group, users, tiles, onChanged }: GroupProps & { tiles: AdminTile[] }) {
+function GroupItem({
+  group,
+  users,
+  tiles,
+  onChanged,
+  onGone,
+}: GroupProps & { tiles: AdminTile[] }) {
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const { message, waiting, change } = useGroupChange(onChanged);
+  const { message, waiting, change } = useGroupChange(onChanged, onGone);
   const count = group.members.length;
 
   async function rename(event: FormEvent<HTMLFormElement>) {
@@ -200,7 +216,7 @@ function GroupItem({ group, users, tiles, onChanged }: GroupProps & { tiles: Adm
         </form>
       )}
       {message && <Message>{message}</Message>}
-      <Members group={group} users={users} onChanged={onChanged} />
+      <Members group={group} users={users} onChanged={onChanged} onGone={onGone} />
       <GrantedTiles group={group} tiles={tiles} />
       {deleting && (
         <ConfirmDialog
@@ -231,6 +247,7 @@ export function GroupsPage() {
     tiles: AdminTile[];
   } | null>(null);
   const [failed, setFailed] = useState(false);
+  const [gone, setGone] = useState<string | null>(null);
 
   async function load() {
     try {
@@ -241,6 +258,7 @@ export function GroupsPage() {
       ]);
       setAnswer({ groups, users, tiles });
       setFailed(false);
+      return { groups, users, tiles };
     } catch {
       setFailed(true);
     }
@@ -252,13 +270,19 @@ export function GroupsPage() {
 
   // The admin may be in the group, so who is logged in is asked too
   async function reload() {
-    await Promise.all([load(), refresh()]);
+    const [lists] = await Promise.all([load(), refresh()]);
+    return lists;
   }
 
   return (
     <PageLayout title="Groups">
-      <CreateGroup onChanged={reload} />
+      <CreateGroup onChanged={reload} onGone={setGone} />
       {failed && <Message>The groups could not be loaded.</Message>}
+      {gone && (
+        <Reveal>
+          <Message>{gone}</Message>
+        </Reveal>
+      )}
       {answer?.groups.length === 0 && <p>No groups yet.</p>}
       <ul aria-label="Groups" className="flex flex-col gap-3">
         {answer?.groups.map((group) => (
@@ -268,6 +292,7 @@ export function GroupsPage() {
             users={answer.users}
             tiles={answer.tiles}
             onChanged={reload}
+            onGone={setGone}
           />
         ))}
       </ul>

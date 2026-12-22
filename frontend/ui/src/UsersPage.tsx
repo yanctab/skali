@@ -1,13 +1,15 @@
-import type { Group, UserStatus, UserSummary } from "@skali/client";
+import { ApiError, type Group, type UserStatus, type UserSummary } from "@skali/client";
 import { Button, ConfirmDialog, FormField, Message, PageLayout, TextInput } from "@skali/kit";
 import { useEffect, useState } from "react";
 import { client } from "./client";
 import { InviteForm } from "./InviteForm";
+import { Reveal } from "./Reveal";
 import { useSession } from "./session";
 import { SetupLink } from "./SetupLink";
+import type { Lists } from "./useGroupChange";
 import { UserGroups } from "./UserGroups";
 import { queryUsers } from "./userQuery";
-import { userRefusal } from "./userRefusals";
+import { userGone, userRefusal } from "./userRefusals";
 
 const statuses: Record<UserStatus, string> = {
   invited: "Invited",
@@ -23,8 +25,15 @@ interface Change {
   confirm?: { question: string; label: string };
 }
 
+interface UserProps {
+  user: UserSummary;
+  onChanged: () => Promise<Lists | undefined>;
+  /** Told what no longer exists, which only the page can go on showing. */
+  onGone: (message: string | null) => void;
+}
+
 /** What can be done with one account; `onChanged` follows each change, refused or not. */
-function UserActions({ user, onChanged }: { user: UserSummary; onChanged: () => Promise<void> }) {
+function UserActions({ user, onChanged, onGone }: UserProps) {
   const { user: me } = useSession();
   const [link, setLink] = useState<string>();
   const [asking, setAsking] = useState<Change>();
@@ -33,24 +42,30 @@ function UserActions({ user, onChanged }: { user: UserSummary; onChanged: () => 
 
   async function attempt(call: () => Promise<void>, failed: string) {
     setMessage(null);
+    onGone(null);
     setWaiting(true);
     try {
       await call();
     } catch (error) {
-      setMessage(userRefusal(error, failed));
+      // The reload has taken this row away
+      if (error instanceof ApiError && error.status === 404) {
+        onGone(userGone);
+      } else {
+        setMessage(userRefusal(error, failed));
+      }
     } finally {
       setWaiting(false);
     }
   }
 
-  const makeLink = () =>
-    attempt(
-      async () => setLink((await client.passwordLink(user.id)).link),
-      "Could not make a password link. Try again.",
-    );
-
   // The buttons wait for the list too, so that they never offer what was just done
   const make = ({ call, failed }: Change) => attempt(() => call().finally(onChanged), failed);
+
+  const makeLink = () =>
+    make({
+      call: async () => setLink((await client.passwordLink(user.id)).link),
+      failed: "Could not make a password link. Try again.",
+    });
 
   const action = (label: string, change: Change) => (
     <Button
@@ -130,13 +145,7 @@ function UserActions({ user, onChanged }: { user: UserSummary; onChanged: () => 
   );
 }
 
-interface UserItemProps {
-  user: UserSummary;
-  groups: Group[];
-  onChanged: () => Promise<void>;
-}
-
-function UserItem({ user, groups, onChanged }: UserItemProps) {
+function UserItem({ user, groups, onChanged, onGone }: UserProps & { groups: Group[] }) {
   const facts = [
     ["Status", statuses[user.status]],
     ["Admin", user.is_admin ? "Yes" : "No"],
@@ -159,9 +168,9 @@ function UserItem({ user, groups, onChanged }: UserItemProps) {
           </div>
         ))}
       </dl>
-      <UserActions user={user} onChanged={onChanged} />
+      <UserActions user={user} onChanged={onChanged} onGone={onGone} />
       <div className="mt-3">
-        <UserGroups user={user} groups={groups} onChanged={onChanged} />
+        <UserGroups user={user} groups={groups} onChanged={onChanged} onGone={onGone} />
       </div>
     </li>
   );
@@ -173,6 +182,7 @@ export function UsersPage() {
   // added to are told from both
   const [answer, setAnswer] = useState<{ users: UserSummary[]; groups: Group[] } | null>(null);
   const [failed, setFailed] = useState(false);
+  const [gone, setGone] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<UserStatus>();
 
@@ -181,6 +191,7 @@ export function UsersPage() {
       const [users, groups] = await Promise.all([client.listUsers(), client.listGroups()]);
       setAnswer({ users, groups });
       setFailed(false);
+      return { users, groups };
     } catch {
       setFailed(true);
     }
@@ -192,7 +203,8 @@ export function UsersPage() {
 
   // A change can be to the admin's own account, so who is logged in is asked too
   async function reload() {
-    await Promise.all([load(), refresh()]);
+    const [lists] = await Promise.all([load(), refresh()]);
+    return lists;
   }
 
   const shown = answer && queryUsers(answer.users, { search, status });
@@ -220,10 +232,21 @@ export function UsersPage() {
         </FormField>
       </div>
       {failed && <Message>The users could not be loaded.</Message>}
+      {gone && (
+        <Reveal>
+          <Message>{gone}</Message>
+        </Reveal>
+      )}
       {shown?.length === 0 && <p>No users match.</p>}
       <ul aria-label="Users" className="flex flex-col gap-3">
         {shown?.map((user) => (
-          <UserItem key={user.id} user={user} groups={answer?.groups ?? []} onChanged={reload} />
+          <UserItem
+            key={user.id}
+            user={user}
+            groups={answer?.groups ?? []}
+            onChanged={reload}
+            onGone={setGone}
+          />
         ))}
       </ul>
     </PageLayout>
