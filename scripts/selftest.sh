@@ -110,23 +110,25 @@ drop_tile_migrations() {
     touch tiles/clubnews/backend/src/lib.rs
 }
 
+# The migrations-apply contract test by itself, on the freshly built variant
+contract() {
+    just build club --quiet > /dev/null && skali/scripts/contract-migrations.sh club
+}
+
 tile_migration 0001_create_member.sql 'CREATE TABLE member (id integer PRIMARY KEY, name text NOT NULL);'
-check "a tile with a valid migration passes just test" just test
+check "a tile with a valid migration passes the contract test" contract
 
 tile_migration 0002_broken.sql 'CREATE TABLEE oops (id integer);'
-refuses "a tile with a broken migration fails just test and the message names the tile" "clubnews" just test
+refuses "a tile with a broken migration fails its tests and the message names the tile" "clubnews" just test clubnews
 
 rm "$mig/0002_broken.sql"
 tile_migration 0002_stray.sql 'CREATE TABLE public.stray (id integer);'
-refuses "a tile object outside the tile's schema fails just test and the message names the object" "public.stray" just test
+refuses "a tile object outside the tile's schema fails the contract test and the message names the object" "public.stray" contract
 
 rm "$mig/0002_stray.sql"
 tile_migration 0002_link.sql 'CREATE TABLE link (id integer PRIMARY KEY, greeting integer REFERENCES hello.greeting (id));'
-refuses "a foreign key to another tile's schema fails the tile's own test, which runs without the other tile" 'schema .*hello.* does not exist' just test
-# The tile's own test stops just test there, so it is set aside to reach the contract test
-mv tiles/clubnews/backend/tests/routes.rs tiles/clubnews/routes.rs.away
-refuses "a foreign key to another tile's schema fails just test and the message names the object" "hello.greeting" just test
-mv tiles/clubnews/routes.rs.away tiles/clubnews/backend/tests/routes.rs
+refuses "a foreign key to another tile's schema fails the tile's own test, which runs without the other tile" 'schema .*hello.* does not exist' just test clubnews
+refuses "a foreign key to another tile's schema fails the contract test and the message names the object" "hello.greeting" contract
 
 drop_tile_migrations
 
