@@ -152,3 +152,17 @@ test("redeeming a link posts the secret and the new password", async () => {
     ["POST", "/api/auth/links/redeem", { secret: "s3cret", password: "a long passphrase" }],
   ]);
 });
+
+test("changing the password posts the current and the new one", async () => {
+  const sent: unknown[] = [];
+  const fakeFetch: typeof fetch = async (input, init) => {
+    sent.push([init?.method, input, JSON.parse(String(init?.body))]);
+    return new Response(null, { status: 204 });
+  };
+
+  await createClient(fakeFetch).changePassword("the old passphrase", "a new passphrase");
+
+  expect(sent).toEqual([
+    ["POST", "/api/me/password", { current: "the old passphrase", new: "a new passphrase" }],
+  ]);
+});

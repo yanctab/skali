@@ -66,6 +66,8 @@ export interface Client {
   logout(): Promise<void>;
   /** Sets a password with the secret of an invitation, setup or reset link. */
   redeemLink(secret: string, password: string): Promise<void>;
+  /** Changes the logged-in user's password; this session stays logged in. */
+  changePassword(current: string, password: string): Promise<void>;
 }
 
 export function createClient(fetch: typeof globalThis.fetch): Client {
@@ -119,5 +121,6 @@ export function createClient(fetch: typeof globalThis.fetch): Client {
     },
     logout: () => write("/api/auth/logout"),
     redeemLink: (secret, password) => write("/api/auth/links/redeem", { secret, password }),
+    changePassword: (current, password) => write("/api/me/password", { current, new: password }),
   };
 }
