@@ -5,7 +5,7 @@ import { useSession } from "./session";
 import { theme } from "./theme";
 
 export function Shell() {
-  const { user, logout } = useSession();
+  const { user, visitor, logout } = useSession();
   const navigate = useNavigate();
 
   const { pathname, search, hash } = useLocation();
@@ -39,7 +39,7 @@ export function Shell() {
             </Button>
           </div>
         )}
-        {!user && !onLogin && (
+        {visitor && !onLogin && (
           <Link to={toLogin} className="ml-auto text-on-primary">
             Log in
           </Link>

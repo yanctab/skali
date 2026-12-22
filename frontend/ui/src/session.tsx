@@ -8,6 +8,8 @@ import { client } from "./client";
 interface Session {
   /** Null for a visitor, and until the server has answered. */
   user: User | null;
+  /** True once the server has answered that nobody is logged in. */
+  visitor: boolean;
   login(email: string, password: string): Promise<void>;
   logout(): Promise<void>;
 }
@@ -15,7 +17,10 @@ interface Session {
 const SessionContext = createContext<Session | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  // Undefined until the server has answered
+  const [answer, setUser] = useState<User | null>();
+  const user = answer ?? null;
+  const visitor = answer === null;
 
   // When the server cannot be asked, what is shown stays
   const ask = () => client.me().then(setUser, () => {});
@@ -35,7 +40,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     await ask();
   }
 
-  return <SessionContext value={{ user, login, logout }}>{children}</SessionContext>;
+  return <SessionContext value={{ user, visitor, login, logout }}>{children}</SessionContext>;
 }
 
 export function useSession(): Session {
