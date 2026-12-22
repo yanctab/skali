@@ -1,10 +1,11 @@
-import type { UserStatus, UserSummary } from "@skali/client";
+import type { Group, UserStatus, UserSummary } from "@skali/client";
 import { Button, ConfirmDialog, FormField, Message, PageLayout, TextInput } from "@skali/kit";
 import { useEffect, useState } from "react";
 import { client } from "./client";
 import { InviteForm } from "./InviteForm";
 import { useSession } from "./session";
 import { SetupLink } from "./SetupLink";
+import { UserGroups } from "./UserGroups";
 import { queryUsers } from "./userQuery";
 import { userRefusal } from "./userRefusals";
 
@@ -121,7 +122,13 @@ function UserActions({ user, onChanged }: { user: UserSummary; onChanged: () => 
   );
 }
 
-function UserItem({ user, onChanged }: { user: UserSummary; onChanged: () => Promise<void> }) {
+interface UserItemProps {
+  user: UserSummary;
+  groups: Group[];
+  onChanged: () => Promise<void>;
+}
+
+function UserItem({ user, groups, onChanged }: UserItemProps) {
   const facts = [
     ["Status", statuses[user.status]],
     ["Admin", user.is_admin ? "Yes" : "No"],
@@ -145,21 +152,26 @@ function UserItem({ user, onChanged }: { user: UserSummary; onChanged: () => Pro
         ))}
       </dl>
       <UserActions user={user} onChanged={onChanged} />
+      <div className="mt-3">
+        <UserGroups user={user} groups={groups} onChanged={onChanged} />
+      </div>
     </li>
   );
 }
 
 export function UsersPage() {
   const { refresh } = useSession();
-  // Null until the server has answered
-  const [users, setUsers] = useState<UserSummary[] | null>(null);
+  // Null until the server has answered. Kept together: the groups a user can be
+  // added to are told from both
+  const [answer, setAnswer] = useState<{ users: UserSummary[]; groups: Group[] } | null>(null);
   const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<UserStatus>();
 
   async function load() {
     try {
-      setUsers(await client.listUsers());
+      const [users, groups] = await Promise.all([client.listUsers(), client.listGroups()]);
+      setAnswer({ users, groups });
       setFailed(false);
     } catch {
       setFailed(true);
@@ -175,7 +187,7 @@ export function UsersPage() {
     await Promise.all([load(), refresh()]);
   }
 
-  const shown = users && queryUsers(users, { search, status });
+  const shown = answer && queryUsers(answer.users, { search, status });
 
   return (
     <PageLayout title="Users">
@@ -203,7 +215,7 @@ export function UsersPage() {
       {shown?.length === 0 && <p>No users match.</p>}
       <ul aria-label="Users" className="flex flex-col gap-3">
         {shown?.map((user) => (
-          <UserItem key={user.id} user={user} onChanged={reload} />
+          <UserItem key={user.id} user={user} groups={answer?.groups ?? []} onChanged={reload} />
         ))}
       </ul>
     </PageLayout>
