@@ -1,5 +1,5 @@
 import { Button } from "@skali/kit";
-import { Outlet, useNavigate } from "react-router";
+import { Link, Outlet, useNavigate } from "react-router";
 import { useSession } from "./session";
 import { theme } from "./theme";
 
@@ -19,6 +19,11 @@ export function Shell() {
         <span className="text-lg font-semibold">{theme.name}</span>
         {user && (
           <div className="ml-auto flex items-center gap-4">
+            {user.is_admin && (
+              <Link to="/admin" className="text-on-primary">
+                Admin
+              </Link>
+            )}
             <Button variant="outline" onClick={leave}>
               Log out
             </Button>
