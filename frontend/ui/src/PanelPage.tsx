@@ -1,5 +1,5 @@
 import type { Panel } from "@skali/client";
-import { Card, PageLayout } from "@skali/kit";
+import { Card, Message, PageLayout } from "@skali/kit";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { panelCards, type Card as PanelCard, type CardState } from "./cards";
@@ -87,7 +87,11 @@ export function PanelPage() {
   }, [user?.id, changes]);
 
   if (failed) {
-    return <p role="alert">The panel could not be loaded.</p>;
+    return (
+      <PageLayout title="Panel">
+        <Message>The panel could not be loaded.</Message>
+      </PageLayout>
+    );
   }
   // The server says who is an admin; for anyone else there is nothing to edit
   const editing = panel.admin && edit;
