@@ -393,3 +393,16 @@ test("passwordLink posts through the same-origin helper and returns the link", a
     sent: [[path, "POST", "same-origin", "same-origin", undefined]],
   });
 });
+
+test("a taken email is the one error type with the reason email_taken", async () => {
+  const client = createClient(async () =>
+    Response.json({ reason: "email_taken" }, { status: 409 }),
+  );
+
+  const error = await client
+    .inviteUser({ email: "ann@club.example" })
+    .catch((error: unknown) => error);
+
+  expect(error).toBeInstanceOf(ApiError);
+  expect(error).toMatchObject({ status: 409, reason: "email_taken" });
+});

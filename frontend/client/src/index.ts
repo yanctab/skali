@@ -106,7 +106,7 @@ export class ApiError extends Error {
 }
 
 /** The statuses that say something about what was asked. */
-const refusals = new Set([400, 401, 403, 404, 422, 429]);
+const refusals = new Set([400, 401, 403, 404, 409, 422, 429]);
 
 async function failure(response: Response): Promise<Error> {
   if (!refusals.has(response.status)) {
@@ -150,7 +150,7 @@ export interface Client {
   listUsers(): Promise<UserSummary[]>;
   /** Adds an account; a name left out is taken from the email. For admins. */
   inviteUser(invite: { email: string; name?: string }): Promise<Invitation>;
-  /** A new one-time link to set the user's password; older ones stop working. For admins. */
+  /** A new one-time link to set the user's password; an earlier one stops working. For admins. */
   passwordLink(id: number): Promise<{ link: string }>;
 }
 
