@@ -27,7 +27,7 @@ interface GridCardProps {
 function GridCard({ card, selected, onSelect }: GridCardProps) {
   const drawn = (
     <Card
-      icon={<Icon name={card.icon} size={32} />}
+      icon={card.icon && <Icon name={card.icon} size={32} />}
       title={card.label}
       status={statuses[card.state]}
       disabled={card.greyedOut}

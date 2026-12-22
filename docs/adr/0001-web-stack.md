@@ -3,6 +3,7 @@
 - Status: Accepted
 - Revised by: ADR 0010 (one frontend, skali's own; the public site is outside skali)
 - Revised by: ADR 0013 (the client's types are hand-written for now)
+- Revised: 2026-12-22 (tile metadata and icons: the icon is optional)
 - Date: 2026-12-19
 
 ## Context
@@ -92,12 +93,14 @@ Each module declares its tile; the panel API returns it, filtered by the user's 
 
 - `id`, `title`, `description`, the page it opens, the permission that makes it available
   (ADR 0005 §3), sort order.
-- `icon`: a **semantic icon name** from the Lucide icon set (for example `"database"`,
+- `icon`, optional: a **semantic icon name** from the Lucide icon set (for example `"database"`,
   `"terminal"`, `"calendar"`). Lucide is already used in that prototype (`lucide-react`) and has
   packages for most frameworks. The backend sends only the name; each frontend decides how to
   draw it, so the design stays in the frontend.
 - Optional `icon_url` for a custom icon that the module ships as an asset (served by the backend),
-  for cases where no Lucide icon fits. Frontends fall back to a default icon when a name is unknown.
+  for cases where no Lucide icon fits.
+- A tile that names no icon has none. A frontend draws nothing for a missing or unknown name
+  (revised 2026-12-22).
 
 ## Consequences
 

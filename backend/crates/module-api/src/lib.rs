@@ -126,8 +126,8 @@ pub struct Tile {
     pub id: String,
     pub title: String,
     pub description: String,
-    /// A Lucide icon name, for example `calendar-days`.
-    pub icon: String,
+    /// A Lucide icon name, for example `calendar-days`; none by default.
+    pub icon: Option<String>,
     /// Full name of the permission that makes the tile usable.
     pub available_with: Option<String>,
     /// The page the tile opens.
@@ -141,7 +141,7 @@ impl Tile {
             id: id.into(),
             title: String::new(),
             description: String::new(),
-            icon: "square".to_string(),
+            icon: None,
             available_with: None,
             route: None,
             visibility: Visibility::default(),
@@ -159,7 +159,7 @@ impl Tile {
     }
 
     pub fn icon(mut self, icon: impl Into<String>) -> Self {
-        self.icon = icon.into();
+        self.icon = Some(icon.into());
         self
     }
 

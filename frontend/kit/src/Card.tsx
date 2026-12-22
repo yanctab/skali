@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 
 interface CardProps {
-  icon: ReactNode;
+  /** Left out, or empty, the card starts with its title. */
+  icon?: ReactNode;
   title: string;
   status: string;
   /** Shown faded: there is nothing to open. */
@@ -32,7 +33,7 @@ export function Card({
         switchedOff ? "border-dashed bg-text/5" : "bg-surface"
       }`}
     >
-      <span className={`shrink-0 text-primary ${faded}`}>{icon}</span>
+      {icon && <span className={`shrink-0 text-primary ${faded}`}>{icon}</span>}
       <span className={`flex min-w-0 flex-col ${faded}`}>
         <span className="font-semibold break-words">{title}</span>
         <span className="text-sm text-text/70">{status}</span>

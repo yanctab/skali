@@ -10,6 +10,7 @@
   tile; routes are under `/api/modules/<id>`; the admin interface does not show job runs)
 - Revised by: ADR 0015 (§7: a tile's on/off, visibility and order are edited on the panel's edit
   view; the panel has sections)
+- Revised: 2026-12-22 (§3: a tile's icon is optional)
 - Date: 2026-12-19
 
 ## Context
@@ -85,9 +86,9 @@ pub fn module() -> Module {
 ### 3. Tiles
 
 - A module has zero, one or several tiles (a background-only module has none).
-- Tile: id, title and description (translation keys), Lucide icon, the permission that makes it
-  *available*, the page it opens (section 7), default visibility when not permitted (`Locked` or
-  `Hidden`, ADR 0002), default sort order.
+- Tile: id, title and description (translation keys), an optional Lucide icon (revised
+  2026-12-22), the permission that makes it *available*, the page it opens (section 7), default
+  visibility when not permitted (`Locked` or `Hidden`, ADR 0002), default sort order.
 - Admin overrides per deployment: enabled, visibility, order, and optionally title/icon.
 - The panel API computes the state per visitor: available, login required, no permission,
   hidden.

@@ -4002,7 +4002,7 @@ mod tests {
             serde_json::json!({ "admin": false, "sections": [
                 { "id": sections[0], "title": "AI", "tiles": [
                     { "id": "board", "module": "board", "title": "Board", "description": "",
-                      "icon": "square", "route": null, "state": "not_permitted",
+                      "icon": null, "route": null, "state": "not_permitted",
                       "enabled": true, "section": sections[0] }
                 ] }
             ] })

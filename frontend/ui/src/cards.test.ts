@@ -52,15 +52,16 @@ describe.each([
   });
 });
 
-test("an unknown icon name gives the fallback icon", () => {
+test("a missing or unknown icon name gives no icon, and a known one is kept", () => {
   const icons = cards(
     unsectioned(
       tile("news", "available", { icon: "calendar-days" }),
       tile("chat", "available", { icon: "no-such-icon" }),
+      tile("files", "available", { icon: null }),
     ),
   ).map((card) => card.icon);
 
-  expect(icons).toEqual(["calendar-days", "square"]);
+  expect(icons).toEqual(["calendar-days", null, null]);
 });
 
 test("cards keep the server's order", () => {

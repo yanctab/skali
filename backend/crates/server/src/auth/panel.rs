@@ -23,7 +23,7 @@ pub struct PanelTile {
     pub module: String,
     pub title: String,
     pub description: String,
-    pub icon: String,
+    pub icon: Option<String>,
     pub route: Option<String>,
     pub state: TileState,
     /// False when an admin turned the tile off; only admins see such tiles.

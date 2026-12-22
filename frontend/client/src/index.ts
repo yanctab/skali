@@ -8,7 +8,7 @@ export interface PanelTile {
   module: string;
   title: string;
   description: string;
-  icon: string;
+  icon: string | null;
   route: string | null;
   state: TileState;
   enabled: boolean;
