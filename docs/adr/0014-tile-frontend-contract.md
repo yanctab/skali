@@ -2,6 +2,7 @@
 
 - Status: Proposed (the developer approves it in the pull request that adds it)
 - Date: 2026-12-22
+- Revised: 2026-12-22 (§2: a page may call another module's API)
 - Changes: ADR 0010 (how a tile's pages reach the build)
 
 ## Context
@@ -33,7 +34,7 @@
 
 | Prop | What it is |
 |---|---|
-| `moduleId` | the module; requests go to `/api/modules/<module id>` |
+| `moduleId` | the page's own module; its routes are under `/api/modules/<module id>` |
 | `tileId` | the tile whose route the page is; `hello-admin`, for example, is a tile of the module `hello` |
 | `params` | the route's parameters |
 | `client` | the client of `@skali/client`, made by the shell |
@@ -44,6 +45,16 @@ client handles what is the same for every page:
 - a 401 sends the visitor to login, and back afterwards;
 - a 403 on a read replaces the page with the not permitted page;
 - a 403 on a write, and every other refusal, is the page's to show.
+
+**A page may call another module's API**, by giving the client that module's id. The server checks
+what the user may do, not which page asks:
+
+- The user needs the permission of the route that is called, so the tile it belongs to must be
+  granted to them too (ADR 0012 §5). A refused read replaces the whole page, as above.
+- The other module may be missing from the build. Its routes then answer 404, and the page must
+  handle that.
+- This is for data the user may see anyway. When the server itself needs another module's data,
+  ADR 0012 §7 applies.
 
 ### 3. What a tile frontend may import
 
