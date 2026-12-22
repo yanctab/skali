@@ -89,6 +89,20 @@ pub enum RedeemError {
     Database,
 }
 
+/// What the link with this secret is for, whether or not it still works.
+pub async fn purpose_of(pool: &PgPool, secret: &str) -> Option<Purpose> {
+    let name: String =
+        sqlx::query_scalar("SELECT purpose FROM skali.one_time_links WHERE secret_hash = $1")
+            .bind(hash_secret(secret))
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten()?;
+    [Purpose::Setup, Purpose::Invitation, Purpose::Password]
+        .into_iter()
+        .find(|purpose| purpose.name() == name)
+}
+
 /// The email of whoever the link belongs to, while the link is unused,
 /// not cancelled and not expired. Nothing is changed.
 pub async fn pending_owner_email(pool: &PgPool, secret: &str, purpose: Purpose) -> Option<String> {
