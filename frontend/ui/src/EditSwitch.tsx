@@ -1,6 +1,6 @@
 // The admin's switch for the edit view of the panel. A button, not a checkbox:
-// a browser may restore a checkbox's state on reload. It is drawn for the dark
-// band of the page frame.
+// a browser may restore a checkbox's state on reload. It is drawn for a dark
+// surface.
 
 interface EditSwitchProps {
   on: boolean;
