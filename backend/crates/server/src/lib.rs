@@ -184,6 +184,14 @@ enum AdminCommand {
         #[command(subcommand)]
         command: TilesCommand,
     },
+    /// Manage the sections that group the tiles on the panel (needs --as)
+    Sections {
+        /// The Postgres to use; it must be migrated already
+        #[arg(long, env = "SKALI_DATABASE_URL", global = true)]
+        database_url: Option<String>,
+        #[command(subcommand)]
+        command: SectionsCommand,
+    },
 }
 
 #[derive(Subcommand)]
@@ -224,6 +232,17 @@ enum TilesCommand {
         tile: String,
         position: i32,
     },
+    /// Put a tile in a section, or take it out with --none
+    Section {
+        /// The tile's id
+        tile: String,
+        /// The section's id, as `sections list` prints it
+        #[arg(required_unless_present = "none", conflicts_with = "none")]
+        id: Option<i64>,
+        /// Leave the tile with no section
+        #[arg(long)]
+        none: bool,
+    },
     /// Take a grant away from a tile
     Revoke {
         /// The tile's id
@@ -234,6 +253,35 @@ enum TilesCommand {
         /// Take the tile away from this group
         #[arg(long)]
         group: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum SectionsCommand {
+    /// Print every section, in panel order
+    List,
+    /// Add a section at the end of the panel and print it
+    Create {
+        /// The heading shown on the panel
+        title: String,
+    },
+    /// Give a section another title
+    Rename {
+        /// The section's id
+        id: i64,
+        /// The new title
+        title: String,
+    },
+    /// Set the place of a section on the panel; the lowest comes first
+    Position {
+        /// The section's id
+        id: i64,
+        position: i32,
+    },
+    /// Delete a section; its tiles stay, with no section
+    Remove {
+        /// The section's id
+        id: i64,
     },
 }
 
@@ -594,6 +642,34 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
                 }
                 Err(error) => {
                     tracing::error!(%error, "the tiles command failed");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Command::Admin {
+            command:
+                AdminCommand::Sections {
+                    database_url,
+                    command,
+                },
+            acting,
+        } => {
+            let Some(acting) = acting else {
+                tracing::error!("this command needs --as <admin email>");
+                return ExitCode::FAILURE;
+            };
+            match block_on(admin_sections(
+                database_url.as_deref(),
+                &acting,
+                command,
+                &modules,
+            )) {
+                Ok(json) => {
+                    println!("{json}");
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    tracing::error!(%error, "the sections command failed");
                     ExitCode::FAILURE
                 }
             }
@@ -1013,7 +1089,7 @@ async fn admin_roles(
 fn tile_grant_error(error: auth::admin::TileGrantError) -> String {
     use auth::admin::TileGrantError;
     match error {
-        TileGrantError::NotFound => "there is no such tile or grant".to_string(),
+        TileGrantError::NotFound => "there is no such tile, section or grant".to_string(),
         TileGrantError::TileNotPublic => {
             "only a tile whose rule is Public can be granted to the public".to_string()
         }
@@ -1115,11 +1191,71 @@ async fn admin_tiles(
             )
             .await
         }
+        // clap allows exactly one of an id and --none.
+        TilesCommand::Section { tile, id, none: _ } => {
+            auth::admin::change_tile(
+                &pool,
+                modules,
+                admin.id,
+                &tile,
+                auth::store::TileChange::Section(id),
+                None,
+            )
+            .await
+        }
         TilesCommand::Revoke { tile, kind, group } => {
             auth::admin::revoke_tile(&pool, admin.id, &tile, &grant_of(kind, group)?, None).await
         }
     }
     .map_err(tile_grant_error)?;
+    Ok(serde_json::json!({ "ok": true }).to_string())
+}
+
+fn section_error(error: auth::admin::SectionError) -> String {
+    use auth::admin::SectionError;
+    match error {
+        SectionError::EmptyTitle => "the title must not be empty".to_string(),
+        SectionError::NotFound => "there is no such section".to_string(),
+        SectionError::Database(error) => error.to_string(),
+    }
+}
+
+/// `skali admin sections ... --as <email>`: the same actions as the
+/// section routes, audited the same way; the result as JSON.
+async fn admin_sections(
+    database_url: Option<&str>,
+    acting: &str,
+    command: SectionsCommand,
+    modules: &[Module],
+) -> Result<String, String> {
+    database::ensure_migrated(database_url, modules).await?;
+    let pool = database::pool(database_url).await?;
+    let admin = require_admin(&pool, acting).await?;
+    match command {
+        SectionsCommand::List => {
+            let sections = auth::store::list_sections(&pool)
+                .await
+                .map_err(|error| error.to_string())?;
+            return serde_json::to_string_pretty(&serde_json::json!({ "sections": sections }))
+                .map_err(|error| error.to_string());
+        }
+        SectionsCommand::Create { title } => {
+            let section = auth::admin::create_section(&pool, admin.id, &title, None)
+                .await
+                .map_err(section_error)?;
+            return serde_json::to_string_pretty(&section).map_err(|error| error.to_string());
+        }
+        SectionsCommand::Rename { id, title } => {
+            auth::admin::change_section(&pool, admin.id, id, Some(&title), None, None).await
+        }
+        SectionsCommand::Position { id, position } => {
+            auth::admin::change_section(&pool, admin.id, id, None, Some(position), None).await
+        }
+        SectionsCommand::Remove { id } => {
+            auth::admin::remove_section(&pool, admin.id, id, None).await
+        }
+    }
+    .map_err(section_error)?;
     Ok(serde_json::json!({ "ok": true }).to_string())
 }
 
@@ -2095,6 +2231,143 @@ mod tests {
                 ]
                 .map(String::from)
                 .to_vec()
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn admin_section_commands_act_like_the_routes_and_are_audited_and_admin_only() {
+        use skali_module_api::Tile;
+        let (db, pool) = db_with_admin().await;
+        auth::store::create_or_get_user(&pool, "cy@club.example", None)
+            .await
+            .unwrap();
+        let modules = vec![Module::new("board").tile(Tile::new("board"))];
+        let url = db.url();
+        let sections = |acting: &'static str, command: SectionsCommand| {
+            let (url, modules) = (url.clone(), modules.clone());
+            async move { admin_sections(Some(&url), acting, command, &modules).await }
+        };
+        let section_of = |acting: &'static str, id: Option<i64>| {
+            let (url, modules) = (url.clone(), modules.clone());
+            let command = TilesCommand::Section {
+                tile: "board".to_string(),
+                id,
+                none: id.is_none(),
+            };
+            async move { admin_tiles(Some(&url), acting, command, &modules).await }
+        };
+        let ann = "ann@club.example";
+        let cy = "cy@club.example";
+        let create = |title: &str| SectionsCommand::Create {
+            title: title.to_string(),
+        };
+        let json = |printed: Result<String, String>| -> serde_json::Value {
+            serde_json::from_str(&printed.unwrap()).unwrap()
+        };
+
+        let id = json(sections(ann, create("Admin")).await)["id"]
+            .as_i64()
+            .unwrap();
+        let other = json(sections(ann, create("Tools")).await)["id"]
+            .as_i64()
+            .unwrap();
+        let rename = |title: &str| SectionsCommand::Rename {
+            id,
+            title: title.to_string(),
+        };
+        let renamed = sections(ann, rename("AI")).await;
+        let moved = sections(ann, SectionsCommand::Position { id, position: 5 }).await;
+        let listed = json(sections(ann, SectionsCommand::List).await);
+        let cleared = section_of(ann, None).await;
+        let set = section_of(ann, Some(id)).await;
+        let placed = auth::store::load_tile_settings(&pool).await.unwrap()["board"].section;
+
+        let refused = [
+            sections(cy, SectionsCommand::List).await,
+            sections(cy, create("Mine")).await,
+            sections(cy, rename("Mine")).await,
+            sections(cy, SectionsCommand::Position { id, position: 0 }).await,
+            sections(cy, SectionsCommand::Remove { id }).await,
+            section_of(cy, Some(other)).await,
+        ];
+
+        let removed = sections(ann, SectionsCommand::Remove { id }).await;
+        let left = json(sections(ann, SectionsCommand::List).await);
+        let after = auth::store::load_tile_settings(&pool).await.unwrap()["board"].section;
+
+        let mut log: Vec<(String, Option<String>, serde_json::Value)> = auth::audit::list(
+            &pool,
+            &auth::audit::Filter {
+                limit: 50,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.action.starts_with("section.") || e.action.starts_with("tile."))
+        .map(|e| (e.action, e.target_id, e.details))
+        .collect();
+        log.reverse();
+
+        let entry = |action: &str, target: String, details: serde_json::Value| {
+            (action.to_string(), Some(target), details)
+        };
+        let board = || "board".to_string();
+        assert_eq!(
+            (
+                [renamed, moved, cleared, set, removed].map(|r| r.is_ok()),
+                refused.map(|r| r.is_err()),
+                listed,
+                [placed, after],
+                left,
+                log,
+            ),
+            (
+                [true; 5],
+                [true; 6],
+                serde_json::json!({ "sections": [
+                    { "id": other, "title": "Tools", "position": 1 },
+                    { "id": id, "title": "AI", "position": 5 },
+                ] }),
+                [Some(id), None],
+                serde_json::json!({ "sections": [
+                    { "id": other, "title": "Tools", "position": 1 },
+                ] }),
+                vec![
+                    entry(
+                        "section.created",
+                        id.to_string(),
+                        serde_json::json!({ "title": "Admin" })
+                    ),
+                    entry(
+                        "section.created",
+                        other.to_string(),
+                        serde_json::json!({ "title": "Tools" })
+                    ),
+                    entry(
+                        "section.renamed",
+                        id.to_string(),
+                        serde_json::json!({ "title": "AI" })
+                    ),
+                    entry(
+                        "section.position_set",
+                        id.to_string(),
+                        serde_json::json!({ "position": 5 })
+                    ),
+                    entry(
+                        "tile.section_set",
+                        board(),
+                        serde_json::json!({ "section": null })
+                    ),
+                    entry(
+                        "tile.section_set",
+                        board(),
+                        serde_json::json!({ "section": id })
+                    ),
+                    entry("section.removed", id.to_string(), serde_json::json!({})),
+                ],
             )
         );
     }
