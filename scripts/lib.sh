@@ -53,6 +53,16 @@ variant_tiles() {
     done
 }
 
+# The tiles of a variant as a build takes them: each listed once. Both the
+# program's and the page registry's generator use it, so they refuse alike.
+build_tiles() {
+    local tiles
+    # set -e does not reach into a nested substitution
+    tiles="$(variant_tiles "$1")" || exit 1
+    [[ "$(sort <<< "$tiles" | uniq -d)" == "" ]] || die "variants/$1.toml lists a tile more than once"
+    echo "$tiles"
+}
+
 # The variants of this repo, one name per line.
 variants() {
     local f

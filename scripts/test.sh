@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the tests: the crates' own tests, the frontend's, then every variant of
 # the repo is built and asked to describe itself, which must list exactly its
-# tiles.
+# tiles, and its page registry must hold exactly their pages.
 #
 #   test.sh [target] [--rust | --frontend] [--no-variants]
 #
@@ -59,7 +59,7 @@ fi
 
 if $run_frontend; then
     frontend_install
-    pnpm "${frontend_scope[@]}" run test
+    pnpm "${frontend_scope[@]}" run --if-present test
 fi
 
 if ! $check_variants; then
@@ -80,6 +80,12 @@ for variant in $(variants); do
         die "variant $variant: every module must list migrations by version and description, without sql"
     jq -e '[.modules[] | select(.id == "hello") | .migrations | map([.version, .description])] | all(. == [[1, "create greeting"]])' <<< "$described" > /dev/null ||
         die "variant $variant: hello must list its migration 1, create greeting"
+    with_pages="$(for id in $expected; do
+        if [[ -d "$(find_tile "$id")/frontend" ]]; then echo "$id"; fi
+    done)"
+    registered="$(sed -n 's/^import { pages as pages_\([a-z0-9]*\) } .*/\1/p' "$REPO_DIR/.skali/pages/$variant.ts" | sort)"
+    [[ "$with_pages" == "$registered" ]] ||
+        die "variant $variant: expected the pages of [$(tr '\n' ' ' <<< "$with_pages")] but the registry has [$(tr '\n' ' ' <<< "$registered")]"
     echo "ok   variant $variant: $(tr '\n' ' ' <<< "$actual")"
     "$SKALI_DIR/scripts/contract-migrations.sh" "$variant"
 done

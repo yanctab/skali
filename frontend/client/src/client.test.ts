@@ -203,3 +203,27 @@ test.each<[string, Response, (client: Client) => Promise<unknown>]>([
 ])("%s says nothing about the session", async (_, response, ask) => {
   expect(await ended(response, ask)).toBe(0);
 });
+
+test("a module read fetches the path under the module and returns its answer", async () => {
+  const fakeFetch: typeof fetch = async (input) =>
+    input === "/api/modules/hello/greeting"
+      ? Response.json({ text: "Hello" })
+      : new Response(null, { status: 404 });
+
+  const answer = await createClient(fakeFetch).readModule("hello", "/greeting");
+
+  expect(answer).toEqual({ text: "Hello" });
+});
+
+test("a refused read says that it is not permitted", async () => {
+  let times = 0;
+  const client = createClient(
+    async () => Response.json({ reason: "forbidden" }, { status: 403 }),
+    () => {},
+    () => times++,
+  );
+
+  await client.readModule("hello", "/greeting").catch(() => {});
+
+  expect(times).toBe(1);
+});

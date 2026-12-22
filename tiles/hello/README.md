@@ -56,7 +56,11 @@ None.
 
 ## Pages
 
-None.
+In `frontend/` (ADR 0014).
+
+| Route | Tile | Page |
+|---|---|---|
+| `/hello` | `hello` | the current greeting |
 
 ## MCP
 

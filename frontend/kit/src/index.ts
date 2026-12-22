@@ -7,3 +7,4 @@ export { FormField } from "./FormField";
 export { Message } from "./Message";
 export { PageLayout } from "./PageLayout";
 export { TextInput } from "./TextInput";
+export type { TilePageProps, TilePages } from "./pages";

@@ -18,6 +18,8 @@ profile=debug
 [[ " $* " == *" --release "* ]] && profile=release
 echo "built: target/variant/$variant/$profile/skali"
 
+pages="$("$SKALI_DIR/scripts/variant-pages.sh" "$variant" "$REPO_DIR/target/variant/$variant/$profile/skali")"
+
 frontend_install
 vite_flags=()
 [[ " $* " == *" --quiet "* ]] && vite_flags=(--logLevel warn)
@@ -25,6 +27,6 @@ vite_flags=()
     cd "$SKALI_DIR/frontend/ui"
     # to stderr: tsc reports type errors on stdout, which callers discard
     node_modules/.bin/tsc --noEmit >&2
-    node_modules/.bin/vite build --outDir "$REPO_DIR/target/variant/$variant/frontend" --emptyOutDir "${vite_flags[@]}"
+    SKALI_PAGES="$pages" node_modules/.bin/vite build --outDir "$REPO_DIR/target/variant/$variant/frontend" --emptyOutDir "${vite_flags[@]}"
 )
 echo "built: target/variant/$variant/frontend"

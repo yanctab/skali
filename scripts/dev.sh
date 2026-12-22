@@ -26,7 +26,7 @@ frontend_install
 
 "$skali" serve &
 backend=$!
-(cd "$SKALI_DIR/frontend/ui" && exec node_modules/.bin/vite) &
+(cd "$SKALI_DIR/frontend/ui" && SKALI_PAGES="$REPO_DIR/.skali/pages/$variant.ts" exec node_modules/.bin/vite) &
 frontend=$!
 
 # Neither is left running: when one stops, or on Ctrl-C, both are stopped

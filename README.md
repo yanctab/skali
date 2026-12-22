@@ -27,10 +27,13 @@ An early skeleton. What works today:
   link sets a password, an account page at `/account` with the password
   change, and a not found page (`frontend/client`, `frontend/kit`,
   `frontend/ui`);
+- tile pages: a tile's `frontend/` folder gives pages for the routes its backend
+  declares, built into the variants that list the tile
+  ([ADR 0014](docs/adr/0014-tile-frontend-contract.md)); `hello` has its greeting
+  page at `/hello`;
 - the command interface, lint, tests and CI.
 
-Not there yet: groups and grants; in the frontend the
-tiles' own pages; the admin interface, the first real tiles
+Not there yet: groups and grants; the admin interface, the first real tiles
 (context, svenskalag, mcp) and deployment.
 
 ## Getting started
@@ -86,7 +89,7 @@ curl http://127.0.0.1:8080/api/panel
 
 ```
 variants/demo.toml          tiles = ["hello"]
-tiles/hello/                the tile: README.md (spec) + backend/
+tiles/hello/                the tile: README.md (spec) + backend/ + frontend/
 frontend/client             @skali/client, how the frontend talks to the server
 frontend/kit                @skali/kit, the UI parts that pages share
 frontend/ui                 the panel app
@@ -97,7 +100,8 @@ backend/crates/server       the skali program as a library
 `just build demo` reads the variant file, finds each tile, generates a
 small `main` under `.skali/` that hands the tiles to the server library,
 and builds it. A tile that is not listed is not in the program at all.
-The frontend is built next to it, into `target/variant/demo/frontend`.
+The frontend is built next to it, into `target/variant/demo/frontend`, with the pages of the
+variant's tiles, listed in `.skali/pages/demo.ts`.
 
 A variant repo works the same way, with skali as a submodule:
 
