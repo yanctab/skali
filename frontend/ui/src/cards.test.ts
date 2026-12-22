@@ -17,7 +17,7 @@ function tile(id: string, state: TileState, overrides: Partial<PanelTile> = {}):
 }
 
 function cards(panel: Panel, session: Session = null) {
-  return panelCards({ panel, session, options: {} });
+  return panelCards({ panel, session, options: {} }).flatMap((group) => group.cards);
 }
 
 const visitor: Session = null;
@@ -55,4 +55,20 @@ test("an unknown icon name gives the fallback icon", () => {
   }).map((card) => card.icon);
 
   expect(icons).toEqual(["calendar-days", "square"]);
+});
+
+test("cards keep the server's order", () => {
+  const ids = cards({
+    tiles: [tile("b", "not_permitted"), tile("c", "available"), tile("a", "login_required")],
+  }).map((card) => card.id);
+
+  expect(ids).toEqual(["b", "c", "a"]);
+});
+
+test("one unnamed group holds all cards", () => {
+  const panel = { tiles: [tile("news", "available"), tile("chat", "not_permitted")] };
+
+  const groups = panelCards({ panel, session: null, options: {} });
+
+  expect(groups).toEqual([{ name: null, cards: cards(panel) }]);
 });

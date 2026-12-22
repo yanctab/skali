@@ -27,6 +27,12 @@ function icon(name: string): IconName {
   return icons.has(name) ? (name as IconName) : "square";
 }
 
+export interface CardGroup {
+  /** Null for the group without a heading, the only one so far. */
+  name: string | null;
+  cards: Card[];
+}
+
 function target({ state, route }: PanelTile): string | null {
   if (route === null || state === "not_permitted") {
     return null;
@@ -46,6 +52,13 @@ function card(tile: PanelTile): Card {
   };
 }
 
-export function panelCards({ panel }: { panel: Panel; session: Session; options: CardOptions }) {
-  return panel.tiles.map(card);
+/** The groups of cards to draw, in the server's order. */
+export function panelCards({
+  panel,
+}: {
+  panel: Panel;
+  session: Session;
+  options: CardOptions;
+}): CardGroup[] {
+  return [{ name: null, cards: panel.tiles.map(card) }];
 }
