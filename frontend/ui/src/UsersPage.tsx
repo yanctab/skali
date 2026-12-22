@@ -1,8 +1,9 @@
 import type { UserStatus, UserSummary } from "@skali/client";
-import { Button, FormField, Message, PageLayout, TextInput } from "@skali/kit";
+import { Button, ConfirmDialog, FormField, Message, PageLayout, TextInput } from "@skali/kit";
 import { useEffect, useState } from "react";
 import { client } from "./client";
 import { InviteForm } from "./InviteForm";
+import { useSession } from "./session";
 import { SetupLink } from "./SetupLink";
 import { queryUsers } from "./userQuery";
 import { userRefusal } from "./userRefusals";
@@ -13,23 +14,51 @@ const statuses: Record<UserStatus, string> = {
   disabled: "Disabled",
 };
 
-/** What can be done with one account. */
-function UserActions({ user }: { user: UserSummary }) {
+interface Change {
+  call: () => Promise<void>;
+  /** Shown if the server gives no account of a failure. */
+  failed: string;
+  /** Asked first, when the change is not to be made by one click. */
+  confirm?: { question: string; label: string };
+}
+
+/** What can be done with one account; `onChanged` follows each change, refused or not. */
+function UserActions({ user, onChanged }: { user: UserSummary; onChanged: () => Promise<void> }) {
   const [link, setLink] = useState<string>();
+  const [asking, setAsking] = useState<Change>();
   const [message, setMessage] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
 
-  async function makeLink() {
+  async function attempt(call: () => Promise<void>, failed: string) {
     setMessage(null);
     setWaiting(true);
     try {
-      setLink((await client.passwordLink(user.id)).link);
+      await call();
     } catch (error) {
-      setMessage(userRefusal(error, "Could not make a password link. Try again."));
+      setMessage(userRefusal(error, failed));
     } finally {
       setWaiting(false);
     }
   }
+
+  const makeLink = () =>
+    attempt(
+      async () => setLink((await client.passwordLink(user.id)).link),
+      "Could not make a password link. Try again.",
+    );
+
+  // The buttons wait for the list too, so that they never offer what was just done
+  const make = ({ call, failed }: Change) => attempt(() => call().finally(onChanged), failed);
+
+  const action = (label: string, change: Change) => (
+    <Button
+      variant="outline"
+      disabled={waiting}
+      onClick={() => (change.confirm ? setAsking(change) : void make(change))}
+    >
+      {label}
+    </Button>
+  );
 
   return (
     <div className="mt-3 flex flex-col gap-3">
@@ -37,14 +66,62 @@ function UserActions({ user }: { user: UserSummary }) {
         <Button variant="outline" disabled={waiting} onClick={() => void makeLink()}>
           Password link
         </Button>
+        {user.status === "disabled"
+          ? action("Re-enable", {
+              call: () => client.enableUser(user.id),
+              failed: "Could not re-enable the user. Try again.",
+            })
+          : action("Disable", {
+              call: () => client.disableUser(user.id),
+              failed: "Could not disable the user. Try again.",
+              confirm: {
+                question: `Disable ${user.email}? They are logged out and can no longer log in.`,
+                label: "Disable",
+              },
+            })}
+        {/* Only an active account can have a session */}
+        {user.status === "active" &&
+          action("Log out everywhere", {
+            call: () => client.logoutEverywhere(user.id),
+            failed: "Could not log the user out. Try again.",
+            confirm: {
+              question: `Log ${user.email} out everywhere? Every session of theirs ends.`,
+              label: "Log out",
+            },
+          })}
+        {user.is_admin
+          ? action("Unmake admin", {
+              call: () => client.unmakeAdmin(user.id),
+              failed: "Could not take the admin flag from the user. Try again.",
+            })
+          : action("Make admin", {
+              call: () => client.makeAdmin(user.id),
+              failed: "Could not make the user an admin. Try again.",
+              confirm: {
+                question: `Make ${user.email} an admin? Admins can manage all users and settings.`,
+                label: "Make admin",
+              },
+            })}
       </div>
       {message && <Message>{message}</Message>}
       {link && <SetupLink email={user.email} link={link} />}
+      {asking?.confirm && (
+        <ConfirmDialog
+          confirmLabel={asking.confirm.label}
+          onCancel={() => setAsking(undefined)}
+          onConfirm={() => {
+            setAsking(undefined);
+            void make(asking);
+          }}
+        >
+          {asking.confirm.question}
+        </ConfirmDialog>
+      )}
     </div>
   );
 }
 
-function UserItem({ user }: { user: UserSummary }) {
+function UserItem({ user, onChanged }: { user: UserSummary; onChanged: () => Promise<void> }) {
   const facts = [
     ["Status", statuses[user.status]],
     ["Admin", user.is_admin ? "Yes" : "No"],
@@ -67,12 +144,13 @@ function UserItem({ user }: { user: UserSummary }) {
           </div>
         ))}
       </dl>
-      <UserActions user={user} />
+      <UserActions user={user} onChanged={onChanged} />
     </li>
   );
 }
 
 export function UsersPage() {
+  const { refresh } = useSession();
   // Null until the server has answered
   const [users, setUsers] = useState<UserSummary[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -91,6 +169,11 @@ export function UsersPage() {
   useEffect(() => {
     void load();
   }, []);
+
+  // A change can be to the admin's own account, so who is logged in is asked too
+  async function reload() {
+    await Promise.all([load(), refresh()]);
+  }
 
   const shown = users && queryUsers(users, { search, status });
 
@@ -120,7 +203,7 @@ export function UsersPage() {
       {shown?.length === 0 && <p>No users match.</p>}
       <ul aria-label="Users" className="flex flex-col gap-3">
         {shown?.map((user) => (
-          <UserItem key={user.id} user={user} />
+          <UserItem key={user.id} user={user} onChanged={reload} />
         ))}
       </ul>
     </PageLayout>

@@ -152,6 +152,14 @@ export interface Client {
   inviteUser(invite: { email: string; name?: string }): Promise<Invitation>;
   /** A new one-time link to set the user's password; an earlier one stops working. For admins. */
   passwordLink(id: number): Promise<{ link: string }>;
+  /** Shuts the account out and ends its sessions. For admins, as are the four below. */
+  disableUser(id: number): Promise<void>;
+  enableUser(id: number): Promise<void>;
+  /** Ends every session of the user. */
+  logoutEverywhere(id: number): Promise<void>;
+  makeAdmin(id: number): Promise<void>;
+  /** Refused with `last_admin` if it would leave no active admin. */
+  unmakeAdmin(id: number): Promise<void>;
 }
 
 /**
@@ -262,5 +270,10 @@ export function createClient(
       (await (await send("/api/admin/users", invite)).json()) as Invitation,
     passwordLink: async (id) =>
       (await (await send(`${userPath(id)}/password-link`)).json()) as { link: string },
+    disableUser: (id) => write(`${userPath(id)}/disable`),
+    enableUser: (id) => write(`${userPath(id)}/enable`),
+    logoutEverywhere: (id) => write(`${userPath(id)}/logout-everywhere`),
+    makeAdmin: (id) => write(`${userPath(id)}/admin`),
+    unmakeAdmin: (id) => write(`${userPath(id)}/admin`, undefined, refused, "DELETE"),
   };
 }

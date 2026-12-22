@@ -5,6 +5,7 @@ import { ApiError } from "@skali/client";
 /** By the server's reason. */
 const refusals: Record<string, string> = {
   email_taken: "There is already an account with that email.",
+  last_admin: "This is the last active admin. Make another user an admin first.",
   forbidden: "You are no longer allowed to manage users.",
   cross_site: "The server does not accept changes from this address.",
 };
