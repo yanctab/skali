@@ -33,7 +33,8 @@ An early skeleton. What works today:
   ([ADR 0014](docs/adr/0014-tile-frontend-contract.md)); `hello` has its greeting
   page at `/hello`. The build checks that contract: `just test` refuses pages and
   declared routes that do not match, `just lint` a forbidden import;
-- the command interface, lint, tests and CI.
+- the command interface, lint, tests and CI, with one browser smoke test of the whole stack
+  (`frontend/smoke`).
 
 Not there yet: groups and grants; the admin interface, the first real tiles
 (context, svenskalag, mcp) and deployment.
@@ -41,7 +42,7 @@ Not there yet: groups and grants; the admin interface, the first real tiles
 ## Getting started
 
 You need [just](https://just.systems); `just setup` installs the rest,
-the Rust toolchain, Node and pnpm among it.
+the Rust toolchain, Node, pnpm and the smoke test's browser among it.
 
 ```
 just setup            install tools, the git hooks and the Claude Code plugins
@@ -60,7 +61,8 @@ just lint             format check and static analysis; for the frontend Prettie
                       ESLint (which keeps tile frontends to their imports) and the type check
 just lint-file <path> fast check of one file
 just test             all tests, and every variant built and checked, its tiles'
-                      pages against the declared routes too
+                      pages against the declared routes too; in skali a full run ends with
+                      the browser smoke test, on a database of its own
 just test hello       the tests of one tile or crate (--rust, --frontend and
                       --no-variants narrow a run too)
 just selftest         test the recipes the way a variant repo uses them (skali only)
@@ -97,6 +99,7 @@ frontend/client             @skali/client, how the frontend talks to the server
 frontend/kit                @skali/kit, the UI parts that pages share
 frontend/ui                 the panel app
 frontend/lint               ESLint and Prettier, and their configuration
+frontend/smoke              the browser smoke test (Playwright)
 backend/crates/server       the skali program as a library
 ```
 
