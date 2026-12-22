@@ -23,6 +23,14 @@ export interface PanelSection {
   tiles: PanelTile[];
 }
 
+/** A panel heading, as admins list them. */
+export interface Section {
+  id: number;
+  title: string;
+  /** Sections are shown from the lowest position up. */
+  position: number;
+}
+
 export interface Panel {
   admin: boolean;
   sections: PanelSection[];
@@ -82,6 +90,13 @@ export interface Client {
   redeemLink(secret: string, password: string): Promise<void>;
   /** Changes the logged-in user's password; this session stays logged in. */
   changePassword(current: string, password: string): Promise<void>;
+  /** Every section in panel order, the empty ones too. For admins. */
+  listSections(): Promise<Section[]>;
+  /** Adds a section after the last one. For admins, as are the two below. */
+  createSection(section: { title: string }): Promise<void>;
+  updateSection(id: number, change: { title?: string; position?: number }): Promise<void>;
+  /** Removes the heading; its tiles go back to the leading group. */
+  deleteSection(id: number): Promise<void>;
 }
 
 /**
@@ -149,6 +164,8 @@ export function createClient(
     return (await response.json()) as User;
   }
 
+  const sectionPath = (id: number) => `/api/admin/sections/${id}`;
+
   const modulePath = (moduleId: string, path: string) => `/api/modules/${moduleId}${path}`;
 
   return {
@@ -169,5 +186,9 @@ export function createClient(
     logout: () => write("/api/auth/logout", undefined, failure),
     redeemLink: (secret, password) => write("/api/auth/links/redeem", { secret, password }),
     changePassword: (current, password) => write("/api/me/password", { current, new: password }),
+    listSections: async () => (await get<{ sections: Section[] }>("/api/admin/sections")).sections,
+    createSection: (section) => write("/api/admin/sections", section),
+    updateSection: (id, change) => write(sectionPath(id), change, refused, "PATCH"),
+    deleteSection: (id) => write(sectionPath(id), undefined, refused, "DELETE"),
   };
 }

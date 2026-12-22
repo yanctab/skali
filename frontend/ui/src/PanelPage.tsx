@@ -7,6 +7,7 @@ import { panelCards, type Card as PanelCard, type CardState } from "./cards";
 import { client } from "./client";
 import { EditSwitch } from "./EditSwitch";
 import { preview } from "./preview";
+import { AddSection, SectionHeading } from "./SectionManager";
 import { useSession } from "./session";
 
 const statuses: Record<CardState, string> = {
@@ -68,9 +69,13 @@ export function PanelPage() {
   const [edit, setEdit] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
 
+  // Counts the changes made here: the panel is fetched again after each
+  const [changes, setChanges] = useState(0);
+
   const { user } = useSession();
 
-  // Asked again at login and logout: the tiles' states depend on who asks
+  // Asked again at login and logout: the tiles' states depend on who asks.
+  // And after a change in the edit view
   useEffect(() => {
     let current = true;
     client.panel().then(
@@ -85,7 +90,7 @@ export function PanelPage() {
     return () => {
       current = false;
     };
-  }, [user?.id]);
+  }, [user?.id, changes]);
 
   if (failed) {
     return <p role="alert">The panel could not be loaded.</p>;
@@ -97,6 +102,10 @@ export function PanelPage() {
     session: user,
     options: { edit: editing },
   });
+
+  const changed = () => setChanges((count) => count + 1);
+  // The sections with a heading, which can change places with each other
+  const headed = groups.filter((group) => group.id !== null);
 
   function switchEdit(on: boolean) {
     setEdit(on);
@@ -117,7 +126,17 @@ export function PanelPage() {
       <div className="flex flex-col gap-6">
         {groups.map((group) => (
           <section key={group.id}>
-            {group.name !== null && <h2 className="mb-2 text-lg font-semibold">{group.name}</h2>}
+            {editing && group.id !== null ? (
+              <SectionHeading
+                id={group.id}
+                title={group.name!}
+                first={group === headed[0]}
+                last={group === headed[headed.length - 1]}
+                onChanged={changed}
+              />
+            ) : (
+              group.name !== null && <h2 className="mb-2 text-lg font-semibold">{group.name}</h2>
+            )}
             {group.cards.length === 0 && (
               // Only an admin in edit view sees an empty section: the preview leaves it out
               <p className="text-sm text-text/60">No tiles yet</p>
@@ -135,6 +154,7 @@ export function PanelPage() {
             </ul>
           </section>
         ))}
+        {editing && <AddSection onChanged={changed} />}
       </div>
     </PageLayout>
   );

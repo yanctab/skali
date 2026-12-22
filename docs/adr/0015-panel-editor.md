@@ -1,6 +1,6 @@
 # ADR 0015: The panel editor
 
-- Status: Proposed (the developer approves it in the pull request that adds it)
+- Status: Accepted
 - Date: 2026-12-22
 - Changes: ADR 0010 §6 and ADR 0005 §7 (where an admin edits a tile's settings)
 

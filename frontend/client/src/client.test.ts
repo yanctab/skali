@@ -250,3 +250,58 @@ test("a module write goes through the same-origin helper, a module read does not
     "GET /api/modules/hello/greeting": undefined,
   });
 });
+
+test("listing the sections returns them", async () => {
+  const sections = [{ id: 3, title: "Admin", position: 0 }];
+  const fakeFetch: typeof fetch = async (input) =>
+    input === "/api/admin/sections"
+      ? Response.json({ sections })
+      : new Response(null, { status: 404 });
+
+  expect(await createClient(fakeFetch).listSections()).toEqual(sections);
+});
+
+test.each<[string, (client: Client) => Promise<void>, string, string, unknown]>([
+  [
+    "creating",
+    (client) => client.createSection({ title: "AI" }),
+    "POST",
+    "/api/admin/sections",
+    { title: "AI" },
+  ],
+  [
+    "updating",
+    (client) => client.updateSection(3, { title: "AI", position: 2 }),
+    "PATCH",
+    "/api/admin/sections/3",
+    { title: "AI", position: 2 },
+  ],
+  ["deleting", (client) => client.deleteSection(3), "DELETE", "/api/admin/sections/3", undefined],
+])("%s a section goes through the same-origin helper", async (_, ask, method, path, body) => {
+  const sent: unknown[] = [];
+  const fakeFetch: typeof fetch = async (input, init) => {
+    sent.push([
+      input,
+      init?.method,
+      init?.mode,
+      init?.credentials,
+      init?.body && JSON.parse(String(init.body)),
+    ]);
+    return new Response(null, { status: 204 });
+  };
+
+  await ask(createClient(fakeFetch));
+
+  expect(sent).toEqual([[path, method, "same-origin", "same-origin", body]]);
+});
+
+test("a refused section change is the one error type with the server's reason", async () => {
+  const client = createClient(async () =>
+    Response.json({ reason: "empty_title" }, { status: 400 }),
+  );
+
+  const error = await client.createSection({ title: "" }).catch((error: unknown) => error);
+
+  expect(error).toBeInstanceOf(ApiError);
+  expect(error).toMatchObject({ status: 400, reason: "empty_title" });
+});
