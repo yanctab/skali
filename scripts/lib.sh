@@ -72,6 +72,12 @@ SKALI_DB_LOCAL_URL="postgres://postgres:skali@localhost:$SKALI_DB_PORT/skali"
 SKALI_NODE_MAJOR=22
 SKALI_PNPM_MAJOR=10
 
+# Installs what the frontend packages of the repo need.
+frontend_install() {
+    "$SKALI_DIR/scripts/workspace.sh"
+    pnpm --dir "$REPO_DIR" install --loglevel=warn --config.confirmModulesPurge=false
+}
+
 # True when the db-up container is running.
 local_db_running() {
     command -v docker > /dev/null 2>&1 &&
