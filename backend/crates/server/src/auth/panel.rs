@@ -6,7 +6,7 @@ use skali_module_api::{Module, Visibility};
 use std::collections::HashMap;
 
 use super::access::{decide_tile, Decision};
-use super::store::TileSetting;
+use super::store::{Section, TileSetting};
 use super::Principal;
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -28,20 +28,35 @@ pub struct PanelTile {
     pub state: TileState,
     /// False when an admin turned the tile off; only admins see such tiles.
     pub enabled: bool,
+    /// The section an admin put the tile in.
+    pub section: Option<i64>,
+}
+
+/// One group of tiles. The leading group, of the tiles in no section, has
+/// neither an id nor a title.
+#[derive(Debug, Serialize)]
+pub struct PanelSection {
+    pub id: Option<i64>,
+    pub title: Option<String>,
+    pub tiles: Vec<PanelTile>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct Panel {
-    pub tiles: Vec<PanelTile>,
+    pub admin: bool,
+    pub sections: Vec<PanelSection>,
 }
 
-/// Every tile with its state for `principal`. Hidden tiles are left out
-/// for whoever may not use them.
+/// Every tile with its state for `principal`, grouped by section. Hidden
+/// tiles are left out for whoever may not use them, and empty sections for
+/// whoever is not an admin.
 pub fn panel_for(
     principal: &Principal,
     modules: &[Module],
+    sections: &[Section],
     settings: &HashMap<String, TileSetting>,
 ) -> Panel {
+    let is_admin = matches!(principal, Principal::User(user) if user.is_admin);
     let mut tiles = Vec::new();
     for module in modules {
         for tile in &module.tiles {
@@ -53,7 +68,6 @@ pub fn panel_for(
                 .get(&tile.id)
                 .map_or(&[][..], |setting| setting.grants.as_slice());
             let enabled = settings.get(&tile.id).is_none_or(|setting| setting.enabled);
-            let is_admin = matches!(principal, Principal::User(user) if user.is_admin);
             if !enabled && !is_admin {
                 continue;
             }
@@ -79,6 +93,7 @@ pub fn panel_for(
                 route: tile.route.clone(),
                 state,
                 enabled,
+                section: settings.get(&tile.id).and_then(|setting| setting.section),
             });
         }
     }
@@ -89,7 +104,45 @@ pub fn panel_for(
             .and_then(|setting| setting.position)
             .map_or((true, 0), |position| (false, position))
     });
-    Panel { tiles }
+    Panel {
+        admin: is_admin,
+        sections: group(tiles, sections, is_admin),
+    }
+}
+
+/// The leading group, when it has tiles, then the sections in their order.
+/// Tiles keep the order they come in.
+fn group(mut tiles: Vec<PanelTile>, sections: &[Section], is_admin: bool) -> Vec<PanelSection> {
+    let mut ordered: Vec<&Section> = sections.iter().collect();
+    ordered.sort_by_key(|section| (section.position, section.id));
+    let mut groups = Vec::new();
+    for section in ordered {
+        let (members, rest) = tiles
+            .into_iter()
+            .partition(|tile| tile.section == Some(section.id));
+        tiles = rest;
+        let group = PanelSection {
+            id: Some(section.id),
+            title: Some(section.title.clone()),
+            tiles: members,
+        };
+        if is_admin || !group.tiles.is_empty() {
+            groups.push(group);
+        }
+    }
+    // What is left is in no section, or in one added after `sections` was read.
+    if !tiles.is_empty() {
+        for tile in &mut tiles {
+            tile.section = None;
+        }
+        let leading = PanelSection {
+            id: None,
+            title: None,
+            tiles,
+        };
+        groups.insert(0, leading);
+    }
+    groups
 }
 
 #[cfg(test)]
@@ -129,23 +182,25 @@ mod tests {
         )])
     }
 
+    fn tiles(panel: &Panel) -> impl Iterator<Item = &PanelTile> {
+        panel.sections.iter().flat_map(|section| &section.tiles)
+    }
+
     fn states(panel: &Panel) -> Vec<(&str, &TileState)> {
-        panel
-            .tiles
-            .iter()
+        tiles(panel)
             .map(|tile| (tile.id.as_str(), &tile.state))
             .collect()
     }
 
     #[test]
     fn a_logged_in_non_admin_sees_tiles_as_not_permitted_and_hidden_ones_left_out() {
-        let panel = panel_for(&user(false), &modules(), &HashMap::new());
+        let panel = panel_for(&user(false), &modules(), &[], &HashMap::new());
         assert_eq!(states(&panel), [("board", &TileState::NotPermitted)]);
     }
 
     #[test]
     fn an_admin_sees_hidden_tiles_too() {
-        let panel = panel_for(&user(true), &modules(), &HashMap::new());
+        let panel = panel_for(&user(true), &modules(), &[], &HashMap::new());
         assert_eq!(
             states(&panel),
             [
@@ -157,17 +212,17 @@ mod tests {
 
     #[test]
     fn a_turned_off_tile_is_left_out_for_non_admins_and_shown_to_admins_as_not_enabled() {
-        let for_bob = panel_for(&user(false), &modules(), &off());
-        let for_admin = panel_for(&user(true), &modules(), &off());
-        let admin_board = for_admin.tiles.iter().find(|t| t.id == "board").unwrap();
-        assert_eq!((for_bob.tiles.len(), admin_board.enabled), (0, false));
+        let for_bob = panel_for(&user(false), &modules(), &[], &off());
+        let for_admin = panel_for(&user(true), &modules(), &[], &off());
+        let admin_board = tiles(&for_admin).find(|t| t.id == "board").unwrap();
+        assert_eq!((tiles(&for_bob).count(), admin_board.enabled), (0, false));
     }
 
     #[test]
     fn a_turned_off_tile_keeps_its_grants_for_when_it_is_turned_on_again() {
         let mut settings = off();
         settings.get_mut("board").unwrap().enabled = true;
-        let panel = panel_for(&user(false), &modules(), &settings);
+        let panel = panel_for(&user(false), &modules(), &[], &settings);
         assert_eq!(states(&panel), [("board", &TileState::Available)]);
     }
 
@@ -190,7 +245,7 @@ mod tests {
                 setting(Some(Visibility::Locked), None),
             ),
         ]);
-        let panel = panel_for(&user(false), &modules(), &settings);
+        let panel = panel_for(&user(false), &modules(), &[], &settings);
         assert_eq!(states(&panel), [("secret", &TileState::NotPermitted)]);
     }
 
@@ -200,7 +255,7 @@ mod tests {
             "secret".to_string(),
             setting(Some(Visibility::Locked), None),
         )]);
-        let panel = panel_for(&Principal::Anonymous, &modules(), &settings);
+        let panel = panel_for(&Principal::Anonymous, &modules(), &[], &settings);
         assert_eq!(
             states(&panel),
             [
@@ -221,8 +276,78 @@ mod tests {
             ("c".to_string(), setting(None, Some(1))),
             ("d".to_string(), setting(None, Some(0))),
         ]);
-        let panel = panel_for(&user(true), &modules, &settings);
-        let ids: Vec<&str> = panel.tiles.iter().map(|tile| tile.id.as_str()).collect();
+        let panel = panel_for(&user(true), &modules, &[], &settings);
+        let ids: Vec<&str> = tiles(&panel).map(|tile| tile.id.as_str()).collect();
         assert_eq!(ids, ["d", "c", "a", "b"]);
+    }
+
+    fn section(id: i64, title: &str, position: i32) -> Section {
+        Section {
+            id,
+            title: title.to_string(),
+            position,
+        }
+    }
+
+    fn in_section(section: i64, position: Option<i32>) -> TileSetting {
+        TileSetting {
+            section: Some(section),
+            ..setting(None, position)
+        }
+    }
+
+    type Group<'a> = (Option<i64>, Option<&'a str>, Vec<&'a str>);
+
+    fn groups(panel: &Panel) -> Vec<Group<'_>> {
+        panel
+            .sections
+            .iter()
+            .map(|section| {
+                let ids = section.tiles.iter().map(|tile| tile.id.as_str()).collect();
+                (section.id, section.title.as_deref(), ids)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn tiles_without_a_section_lead_and_sections_and_tiles_follow_position_then_build_order() {
+        let modules = vec![Module::new("club")
+            .tile(Tile::new("a"))
+            .tile(Tile::new("b"))
+            .tile(Tile::new("c"))
+            .tile(Tile::new("d"))
+            .tile(Tile::new("e"))];
+        let sections = [section(1, "AI", 1), section(2, "Admin", 0)];
+        let settings = HashMap::from([
+            ("a".to_string(), in_section(1, None)),
+            ("b".to_string(), in_section(2, None)),
+            ("d".to_string(), in_section(1, Some(0))),
+            ("e".to_string(), in_section(2, None)),
+        ]);
+        let panel = panel_for(&user(true), &modules, &sections, &settings);
+        assert_eq!(
+            groups(&panel),
+            [
+                (None, None, vec!["c"]),
+                (Some(2), Some("Admin"), vec!["b", "e"]),
+                (Some(1), Some("AI"), vec!["d", "a"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn empty_sections_are_dropped_for_a_non_admin_and_kept_for_an_admin() {
+        let sections = [section(1, "AI", 0)];
+        let titles = |is_admin| {
+            panel_for(&user(is_admin), &modules(), &sections, &HashMap::new())
+                .sections
+                .into_iter()
+                .map(|section| section.title)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            (titles(false), titles(true)),
+            (vec![None], vec![None, Some("AI".to_string())])
+        );
     }
 }

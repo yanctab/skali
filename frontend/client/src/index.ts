@@ -12,10 +12,20 @@ export interface PanelTile {
   route: string | null;
   state: TileState;
   enabled: boolean;
+  /** The id of the section the tile is in, if any. */
+  section: number | null;
+}
+
+/** The leading section, of the tiles in none, has neither id nor title. */
+export interface PanelSection {
+  id: number | null;
+  title: string | null;
+  tiles: PanelTile[];
 }
 
 export interface Panel {
-  tiles: PanelTile[];
+  admin: boolean;
+  sections: PanelSection[];
 }
 
 export interface User {

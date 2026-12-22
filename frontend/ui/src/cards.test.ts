@@ -12,8 +12,14 @@ function tile(id: string, state: TileState, overrides: Partial<PanelTile> = {}):
     route: `/${id}`,
     state,
     enabled: true,
+    section: null,
     ...overrides,
   };
+}
+
+/** A panel whose tiles are all in the leading group. */
+function unsectioned(...tiles: PanelTile[]): Panel {
+  return { admin: false, sections: [{ id: null, title: null, tiles }] };
 }
 
 function cards(panel: Panel, session: Session = null) {
@@ -28,47 +34,58 @@ describe.each([
   ["a member", member],
 ])("for %s", (_, session) => {
   test("an available card opens the tile's route", () => {
-    const [card] = cards({ tiles: [tile("news", "available")] }, session);
+    const [card] = cards(unsectioned(tile("news", "available")), session);
 
     expect(card).toMatchObject({ clickable: true, target: "/news" });
   });
 
   test("a login-required card leads to login and back to the tile's route", () => {
-    const [card] = cards({ tiles: [tile("news", "login_required")] }, session);
+    const [card] = cards(unsectioned(tile("news", "login_required")), session);
 
     expect(card).toMatchObject({ clickable: true, target: "/login?next=%2Fnews" });
   });
 
   test("a not-permitted card is shown but cannot be opened", () => {
-    const [card] = cards({ tiles: [tile("news", "not_permitted")] }, session);
+    const [card] = cards(unsectioned(tile("news", "not_permitted")), session);
 
     expect(card).toMatchObject({ label: "news", clickable: false, target: null });
   });
 });
 
 test("an unknown icon name gives the fallback icon", () => {
-  const icons = cards({
-    tiles: [
+  const icons = cards(
+    unsectioned(
       tile("news", "available", { icon: "calendar-days" }),
       tile("chat", "available", { icon: "no-such-icon" }),
-    ],
-  }).map((card) => card.icon);
+    ),
+  ).map((card) => card.icon);
 
   expect(icons).toEqual(["calendar-days", "square"]);
 });
 
 test("cards keep the server's order", () => {
-  const ids = cards({
-    tiles: [tile("b", "not_permitted"), tile("c", "available"), tile("a", "login_required")],
-  }).map((card) => card.id);
+  const ids = cards(
+    unsectioned(tile("b", "not_permitted"), tile("c", "available"), tile("a", "login_required")),
+  ).map((card) => card.id);
 
   expect(ids).toEqual(["b", "c", "a"]);
 });
 
-test("one unnamed group holds all cards", () => {
-  const panel = { tiles: [tile("news", "available"), tile("chat", "not_permitted")] };
+test("each section of the server is a group, the leading one unnamed", () => {
+  const leading = [tile("news", "available")];
+  const ai = [tile("chat", "not_permitted", { section: 1 })];
+  const panel = {
+    admin: false,
+    sections: [
+      { id: null, title: null, tiles: leading },
+      { id: 1, title: "AI", tiles: ai },
+    ],
+  };
 
   const groups = panelCards({ panel, session: null, options: {} });
 
-  expect(groups).toEqual([{ name: null, cards: cards(panel) }]);
+  expect(groups).toEqual([
+    { id: null, name: null, cards: cards(unsectioned(...leading)) },
+    { id: 1, name: "AI", cards: cards(unsectioned(...ai)) },
+  ]);
 });

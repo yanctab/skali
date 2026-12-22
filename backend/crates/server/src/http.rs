@@ -1114,10 +1114,17 @@ async fn healthz() -> Json<serde_json::Value> {
 }
 
 async fn panel(State(state): State<AppState>, principal: Principal) -> Response {
-    match store::load_tile_settings(&state.pool).await {
-        Ok(settings) => Json(panel_for(&principal, &state.modules, &settings)).into_response(),
+    let loaded = async {
+        let settings = store::load_tile_settings(&state.pool).await?;
+        let sections = store::list_sections(&state.pool).await?;
+        Ok::<_, sqlx::Error>((settings, sections))
+    };
+    match loaded.await {
+        Ok((settings, sections)) => {
+            Json(panel_for(&principal, &state.modules, &sections, &settings)).into_response()
+        }
         Err(error) => {
-            tracing::error!(%error, "could not load the tile settings");
+            tracing::error!(%error, "could not load the panel");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -1429,11 +1436,12 @@ mod tests {
             (response.status(), body_of(response).await)
         };
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(json["tiles"][0]["id"], "hello");
-        assert_eq!(json["tiles"][0]["state"], "login_required");
-        assert_eq!(json["tiles"][0]["route"], "/hello");
-        assert_eq!(json["tiles"][1]["id"], "board");
-        assert_eq!(json["tiles"][1]["state"], "login_required");
+        let tiles = &json["sections"][0]["tiles"];
+        assert_eq!(tiles[0]["id"], "hello");
+        assert_eq!(tiles[0]["state"], "login_required");
+        assert_eq!(tiles[0]["route"], "/hello");
+        assert_eq!(tiles[1]["id"], "board");
+        assert_eq!(tiles[1]["state"], "login_required");
     }
 
     #[tokio::test]
@@ -1464,13 +1472,19 @@ mod tests {
             .await
             .unwrap();
         let json = body_of(response).await;
-        let states: Vec<&str> = json["tiles"]
-            .as_array()
-            .unwrap()
-            .iter()
+        let states: Vec<&str> = panel_tiles(&json)
             .map(|t| t["state"].as_str().unwrap())
             .collect();
         assert_eq!(states, ["available", "available", "available"]);
+    }
+
+    /// The tiles of a panel answer, across its sections.
+    fn panel_tiles(panel: &serde_json::Value) -> impl Iterator<Item = &serde_json::Value> {
+        panel["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|section| section["tiles"].as_array().unwrap())
     }
 
     async fn panel_states(state: &AppState, cookie: Option<&str>) -> Vec<(String, String)> {
@@ -1482,10 +1496,7 @@ mod tests {
             .oneshot(request.body(Body::empty()).unwrap())
             .await
             .unwrap();
-        body_of(response).await["tiles"]
-            .as_array()
-            .unwrap()
-            .iter()
+        panel_tiles(&body_of(response).await)
             .map(|t| {
                 (
                     t["id"].as_str().unwrap().to_string(),
@@ -3946,6 +3957,46 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn the_panel_answers_a_non_admin_with_sections_and_their_tiles() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        let cookie = ann_cookie(&state).await;
+        let bob = cookie_of(&state, "bob@club.example").await;
+        let mut sections = Vec::new();
+        for title in ["AI", "Admin"] {
+            let body = serde_json::json!({ "title": title });
+            let (_, section) =
+                send_json(&state, "POST", "/api/admin/sections", &cookie, body).await;
+            sections.push(section["id"].as_i64().unwrap());
+        }
+        // Admin holds only a switched-off tile, so bob sees nothing under it
+        for (tile, body) in [
+            ("board", serde_json::json!({ "section": sections[0] })),
+            (
+                "hello",
+                serde_json::json!({ "section": sections[1], "enabled": false }),
+            ),
+        ] {
+            let path = format!("/api/admin/tiles/{tile}");
+            send_json(&state, "PATCH", &path, &cookie, body).await;
+        }
+        let panel = json_get(&state, "/api/panel", &bob).await;
+        assert_eq!(
+            panel,
+            serde_json::json!({ "admin": false, "sections": [
+                { "id": sections[0], "title": "AI", "tiles": [
+                    { "id": "board", "module": "board", "title": "Board", "description": "",
+                      "icon": "square", "route": null, "state": "not_permitted",
+                      "enabled": true, "section": sections[0] }
+                ] }
+            ] })
+        );
+    }
+
     async fn board_ids_for(state: &AppState, cookie: &str) -> Vec<String> {
         panel_states(state, Some(cookie))
             .await
@@ -4003,10 +4054,7 @@ mod tests {
             .map(|e| e["action"].as_str().unwrap())
             .collect();
         actions.reverse();
-        let admin_board_enabled = admin_off["tiles"]
-            .as_array()
-            .unwrap()
-            .iter()
+        let admin_board_enabled = panel_tiles(&admin_off)
             .find(|t| t["id"] == "board")
             .map(|t| t["enabled"].clone());
         assert_eq!(

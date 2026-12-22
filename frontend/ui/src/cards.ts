@@ -29,7 +29,9 @@ function icon(name: string): IconName {
 }
 
 export interface CardGroup {
-  /** Null for the group without a heading, the only one so far. */
+  /** The section's id; titles need not be unique. */
+  id: number | null;
+  /** Null for the group without a heading. */
   name: string | null;
   cards: Card[];
 }
@@ -61,5 +63,9 @@ export function panelCards({
   session: Session;
   options: CardOptions;
 }): CardGroup[] {
-  return [{ name: null, cards: panel.tiles.map(card) }];
+  return panel.sections.map(({ id, title, tiles }) => ({
+    id,
+    name: title,
+    cards: tiles.map(card),
+  }));
 }
