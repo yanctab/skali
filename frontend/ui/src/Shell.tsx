@@ -1,5 +1,7 @@
-import { Button } from "@skali/kit";
-import { Link, Outlet, useLocation, useMatch, useNavigate } from "react-router";
+import { Button, Menu } from "@skali/kit";
+import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router";
+import { adminMenu } from "./adminSections";
+import { Icon } from "./Icon";
 import { loginAddress } from "./returnAddress";
 import { useSession } from "./session";
 import { theme } from "./theme";
@@ -14,6 +16,8 @@ export function Shell() {
   const onSetup = useMatch("/setup") !== null;
   const toLogin = onSetup ? "/login" : loginAddress(pathname + search + hash);
 
+  const sections = adminMenu(user?.is_admin ? "admin" : user ? "member" : "anonymous");
+
   async function leave() {
     // The page is left first: one that needs a login would else send to login
     navigate("/");
@@ -27,11 +31,6 @@ export function Shell() {
         <span className="text-lg font-semibold">{theme.name}</span>
         {user && (
           <div className="ml-auto flex items-center gap-4">
-            {user.is_admin && (
-              <Link to="/admin" className="text-on-primary">
-                Admin
-              </Link>
-            )}
             <Link to="/account" className="text-on-primary">
               Account
             </Link>
@@ -46,6 +45,16 @@ export function Shell() {
           </Link>
         )}
       </header>
+      {sections.length > 0 && (
+        <Menu label="Admin">
+          {sections.map(({ id, label, icon, path }) => (
+            <NavLink key={id} to={path}>
+              <Icon name={icon} size={18} />
+              {label}
+            </NavLink>
+          ))}
+        </Menu>
+      )}
       <main className="p-4">
         <Outlet />
       </main>
