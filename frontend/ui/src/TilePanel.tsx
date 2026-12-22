@@ -118,6 +118,20 @@ export function TilePanel({
     };
   }, [id, changes]);
 
+  // On a narrow screen the panel lies over the grid, and Escape closes it
+  useEffect(() => {
+    function close(event: KeyboardEvent) {
+      // In a dialog, Escape is the dialog's
+      const inDialog = event.target instanceof Element && event.target.closest("dialog");
+      // Narrower than Tailwind's `sm`
+      if (event.key === "Escape" && !inDialog && window.matchMedia("(width < 40rem)").matches) {
+        onClose();
+      }
+    }
+    document.addEventListener("keydown", close);
+    return () => document.removeEventListener("keydown", close);
+  }, [onClose]);
+
   async function change(make: () => Promise<void>) {
     setMessage(null);
     setWaiting(true);
