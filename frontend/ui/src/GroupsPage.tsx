@@ -4,39 +4,11 @@ import { useEffect, useState, type FormEvent } from "react";
 import { client } from "./client";
 import { grantedTiles } from "./grantedTiles";
 import { groupMembers, nonMembers } from "./groupMembers";
-import { groupRefusal } from "./groupRefusals";
 import { useSession } from "./session";
-
-/** Makes changes; `onChanged` follows each one, refused or not. */
-function useChange(onChanged: () => Promise<void>) {
-  const [message, setMessage] = useState<string | null>(null);
-  const [waiting, setWaiting] = useState(false);
-
-  /**
-   * False when the change was refused or failed. `failed` is shown if the
-   * server gives no account of that.
-   */
-  async function change(call: () => Promise<void>, failed: string): Promise<boolean> {
-    setMessage(null);
-    setWaiting(true);
-    try {
-      await call();
-      return true;
-    } catch (error) {
-      setMessage(groupRefusal(error, failed));
-      return false;
-    } finally {
-      // The buttons wait for the list too, so that they never offer what was just done
-      await onChanged();
-      setWaiting(false);
-    }
-  }
-
-  return { message, waiting, change };
-}
+import { useGroupChange } from "./useGroupChange";
 
 function CreateGroup({ onChanged }: { onChanged: () => Promise<void> }) {
-  const { message, waiting, change } = useChange(onChanged);
+  const { message, waiting, change } = useGroupChange(onChanged);
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -85,7 +57,7 @@ interface GroupProps {
 
 /** Who is in the group, with adding and removing. */
 function Members({ group, users, onChanged }: GroupProps) {
-  const { message, waiting, change } = useChange(onChanged);
+  const { message, waiting, change } = useGroupChange(onChanged);
   const members = groupMembers(group, users);
   const others = nonMembers(group, users);
 
@@ -173,7 +145,7 @@ function GrantedTiles({ group, tiles }: { group: Group; tiles: AdminTile[] }) {
 function GroupItem({ group, users, tiles, onChanged }: GroupProps & { tiles: AdminTile[] }) {
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const { message, waiting, change } = useChange(onChanged);
+  const { message, waiting, change } = useGroupChange(onChanged);
   const count = group.members.length;
 
   async function rename(event: FormEvent<HTMLFormElement>) {
