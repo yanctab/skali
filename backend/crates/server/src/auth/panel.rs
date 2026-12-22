@@ -120,6 +120,7 @@ mod tests {
         HashMap::from([(
             "board".to_string(),
             TileSetting {
+                section: None,
                 enabled: false,
                 grants: vec![Grant::LoggedIn],
                 visibility: None,
@@ -172,6 +173,7 @@ mod tests {
 
     fn setting(visibility: Option<Visibility>, position: Option<i32>) -> TileSetting {
         TileSetting {
+            section: None,
             enabled: true,
             grants: Vec::new(),
             visibility,

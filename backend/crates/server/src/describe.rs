@@ -4,6 +4,7 @@
 use serde::Serialize;
 use skali_module_api::{Method, Migration, Module, Rule, ScopeType, Tile};
 
+use crate::http::{platform_route_list, RouteRule};
 use crate::Build;
 
 #[derive(Debug, Serialize)]
@@ -12,6 +13,16 @@ pub struct Description<'a> {
     pub version: &'static str,
     pub variant: &'static str,
     pub modules: Vec<ModuleView<'a>>,
+    /// The platform's own routes; a module's are listed with the module.
+    pub routes: Vec<PlatformRouteView>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PlatformRouteView {
+    pub method: String,
+    pub path: &'static str,
+    /// Who may call the route.
+    pub rule: RouteRule,
 }
 
 /// A module as `describe` shows it: the descriptor, each permission with
@@ -55,6 +66,14 @@ pub fn describe(build: Build, modules: &[Module]) -> Description<'_> {
         version: env!("CARGO_PKG_VERSION"),
         variant: build.variant,
         modules: modules.iter().map(view).collect(),
+        routes: platform_route_list()
+            .into_iter()
+            .map(|route| PlatformRouteView {
+                method: route.method.to_string(),
+                path: route.path,
+                rule: route.rule,
+            })
+            .collect(),
     }
 }
 

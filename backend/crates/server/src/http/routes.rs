@@ -21,15 +21,16 @@ use crate::auth::extractor::{authorize, authorize_action};
 use crate::auth::Principal;
 
 /// Who may call a route.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum RouteRule {
     Public,
     LoggedIn,
     Admin,
 }
 
-/// A registered route and its rule, kept for the contract test.
-#[cfg_attr(not(test), allow(dead_code))]
+/// A registered route and its rule, kept for `describe` and the contract
+/// test.
 #[derive(Debug, Clone)]
 pub struct Declared {
     pub method: Method,
@@ -38,7 +39,8 @@ pub struct Declared {
 }
 
 pub struct Routes {
-    state: AppState,
+    /// None when the routes are only listed: then none is served.
+    state: Option<AppState>,
     router: Router<AppState>,
     declared: Vec<Declared>,
 }
@@ -46,7 +48,15 @@ pub struct Routes {
 impl Routes {
     pub fn new(state: AppState) -> Self {
         Routes {
-            state,
+            state: Some(state),
+            ..Routes::listing()
+        }
+    }
+
+    /// Routes that are declared but never served, so they need no state.
+    pub fn listing() -> Self {
+        Routes {
+            state: None,
             router: Router::new(),
             declared: Vec::new(),
         }
@@ -99,8 +109,10 @@ impl Routes {
         handler: axum::routing::MethodRouter<AppState>,
         rule: RouteRule,
     ) -> Self {
-        let guard = middleware::from_fn_with_state((self.state.clone(), rule), guard);
-        self.router = self.router.route(path, handler.route_layer(guard));
+        if let Some(state) = &self.state {
+            let guard = middleware::from_fn_with_state((state.clone(), rule), guard);
+            self.router = self.router.route(path, handler.route_layer(guard));
+        }
         self.declared.push(Declared { method, path, rule });
         self
     }
@@ -114,8 +126,11 @@ impl Routes {
         handler: axum::routing::MethodRouter,
         permission: &str,
     ) -> Self {
+        let Some(state) = self.state.clone() else {
+            return self;
+        };
         let guarded = Guarded {
-            state: self.state.clone(),
+            state,
             module: module.to_string(),
             permission: permission.to_string(),
         };
@@ -127,7 +142,6 @@ impl Routes {
         self
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn declared(&self) -> &[Declared] {
         &self.declared
     }

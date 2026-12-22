@@ -143,6 +143,17 @@ fn platform_migrations() -> Vec<Migration> {
                 UNIQUE (user_id, role, scope_type, scope_id)
             );",
         ),
+        Migration::new(
+            8,
+            "create panel sections",
+            "CREATE TABLE skali.sections (
+                id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                title text NOT NULL CHECK (title <> ''),
+                position integer NOT NULL
+            );
+            ALTER TABLE skali.tile_settings ADD COLUMN section_id bigint
+                REFERENCES skali.sections (id) ON DELETE SET NULL;",
+        ),
     ]
 }
 
@@ -513,8 +524,8 @@ mod tests {
             migrate(&mut second, &modules)
         );
         let applied = a.unwrap().applied.len() + b.unwrap().applied.len();
-        // the platform's migrations 1 to 7 and the club's migration 1
-        assert_eq!(applied, 8);
+        // the platform's migrations 1 to 8 and the club's migration 1
+        assert_eq!(applied, 9);
     }
 
     #[tokio::test]
@@ -539,6 +550,7 @@ mod tests {
             ("skali", 5, "create groups and their members"),
             ("skali", 6, "create tile settings and tile grants"),
             ("skali", 7, "create scoped roles"),
+            ("skali", 8, "create panel sections"),
             ("club", 1, "create teams"),
             ("shop", 1, "create items"),
         ]
@@ -571,7 +583,7 @@ mod tests {
                 true
             )
         );
-        assert_eq!(rows.len(), 8);
+        assert_eq!(rows.len(), 9);
     }
 
     fn club_with(sql: &str) -> Module {
