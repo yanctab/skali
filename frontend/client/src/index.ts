@@ -167,13 +167,15 @@ export interface Client {
   makeAdmin(id: number): Promise<void>;
   /** Refused with `last_admin` if it would leave no active admin. */
   unmakeAdmin(id: number): Promise<void>;
-  /** Every group, by name. For admins, as are the three below. */
+  /** Every group, by name. For admins, as are the five below. */
   listGroups(): Promise<Group[]>;
   /** A title left out is the name. */
   createGroup(group: { name: string; title?: string }): Promise<void>;
   /** Changes the name only. */
   renameGroup(name: string, newName: string): Promise<void>;
   deleteGroup(name: string): Promise<void>;
+  addMember(groupName: string, userId: number): Promise<void>;
+  removeMember(groupName: string, userId: number): Promise<void>;
 }
 
 /**
@@ -253,6 +255,9 @@ export function createClient(
 
   const groupPath = (name: string) => `/api/admin/groups/${encodeURIComponent(name)}`;
 
+  const memberPath = (name: string, userId: number) =>
+    `${groupPath(name)}/members/${encodeURIComponent(userId)}`;
+
   const modulePath = (moduleId: string, path: string) =>
     `/api/modules/${encodeURIComponent(moduleId)}${path}`;
 
@@ -295,5 +300,7 @@ export function createClient(
     createGroup: (group) => write("/api/admin/groups", group),
     renameGroup: (name, newName) => write(groupPath(name), { name: newName }, refused, "PATCH"),
     deleteGroup: (name) => write(groupPath(name), undefined, refused, "DELETE"),
+    addMember: (name, userId) => write(memberPath(name, userId), undefined, refused, "PUT"),
+    removeMember: (name, userId) => write(memberPath(name, userId), undefined, refused, "DELETE"),
   };
 }
