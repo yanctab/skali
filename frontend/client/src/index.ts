@@ -150,6 +150,8 @@ export interface Client {
   listUsers(): Promise<UserSummary[]>;
   /** Adds an account; a name left out is taken from the email. For admins. */
   inviteUser(invite: { email: string; name?: string }): Promise<Invitation>;
+  /** A new one-time link to set the user's password; older ones stop working. For admins. */
+  passwordLink(id: number): Promise<{ link: string }>;
 }
 
 /**
@@ -223,6 +225,8 @@ export function createClient(
     return (await response.json()) as User;
   }
 
+  const userPath = (id: number) => `/api/admin/users/${encodeURIComponent(id)}`;
+
   const sectionPath = (id: number) => `/api/admin/sections/${encodeURIComponent(id)}`;
 
   const modulePath = (moduleId: string, path: string) =>
@@ -256,5 +260,7 @@ export function createClient(
     listUsers: async () => (await get<{ users: UserSummary[] }>("/api/admin/users")).users,
     inviteUser: async (invite) =>
       (await (await send("/api/admin/users", invite)).json()) as Invitation,
+    passwordLink: async (id) =>
+      (await (await send(`${userPath(id)}/password-link`)).json()) as { link: string },
   };
 }

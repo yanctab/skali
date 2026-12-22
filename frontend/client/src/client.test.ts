@@ -376,3 +376,20 @@ test("inviteUser posts the email and name through the same-origin helper and ret
     sent: [["/api/admin/users", "POST", "same-origin", "same-origin", body]],
   });
 });
+
+test("passwordLink posts through the same-origin helper and returns the link", async () => {
+  const answer = { link: "https://club.example/setup#s3cret" };
+  const sent: unknown[] = [];
+  const fakeFetch: typeof fetch = async (input, init) => {
+    sent.push([input, init?.method, init?.mode, init?.credentials, init?.body]);
+    return Response.json(answer, { status: 201 });
+  };
+
+  const made = await createClient(fakeFetch).passwordLink(1);
+
+  const path = "/api/admin/users/1/password-link";
+  expect({ made, sent }).toEqual({
+    made: answer,
+    sent: [[path, "POST", "same-origin", "same-origin", undefined]],
+  });
+});
