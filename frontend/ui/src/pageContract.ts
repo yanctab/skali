@@ -13,9 +13,28 @@ export interface RegisteredPages {
   pages: Record<string, unknown>;
 }
 
+/** The shell's own page routes. */
+const SHELL_ROUTES = ["/login", "/setup", "/account"];
+
+/** Page routes that a tile may not declare: taken by another tile or by the shell. */
+function clashes(described: DescribedModule[]): string[] {
+  const owners = new Map<string, string>();
+  return described
+    .flatMap(({ tiles }) => tiles)
+    .flatMap(({ id, route }) => {
+      if (!route) return [];
+      if (SHELL_ROUTES.includes(route)) {
+        return [`tile '${id}' declares the page route '${route}', which is the shell's`];
+      }
+      const owner = owners.get(route);
+      owners.set(route, id);
+      return owner ? [`tiles '${owner}' and '${id}' both declare the page route '${route}'`] : [];
+    });
+}
+
 /** What is wrong, one line each; nothing when pages and routes match. */
 export function pageProblems(described: DescribedModule[], registry: RegisteredPages[]): string[] {
-  return registry.flatMap(({ moduleId, pages }) => {
+  const mismatches = registry.flatMap(({ moduleId, pages }) => {
     const declared = described
       .filter(({ id }) => id === moduleId)
       .flatMap(({ tiles }) => tiles.flatMap(({ route }) => route ?? []));
@@ -33,4 +52,5 @@ export function pageProblems(described: DescribedModule[], registry: RegisteredP
       );
     return [...undeclared, ...missing];
   });
+  return [...clashes(described), ...mismatches];
 }

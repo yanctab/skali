@@ -36,4 +36,22 @@ describe("page contract", () => {
     const problems = pageProblems([{ id: "news", tiles: [{ id: "news", route: "/news" }] }], []);
     expect(problems).toEqual([]);
   });
+
+  it("refuses a page route that two tiles declare", () => {
+    const problems = pageProblems(
+      [
+        { id: "news", tiles: [{ id: "news", route: "/news" }] },
+        { id: "blog", tiles: [{ id: "blog", route: "/news" }] },
+      ],
+      [],
+    );
+    expect(problems).toEqual(["tiles 'news' and 'blog' both declare the page route '/news'"]);
+  });
+
+  it.each(["/login", "/setup", "/account"])("refuses a tile that declares %s", (route) => {
+    const problems = pageProblems([{ id: "news", tiles: [{ id: "news", route }] }], []);
+    expect(problems).toEqual([
+      `tile 'news' declares the page route '${route}', which is the shell's`,
+    ]);
+  });
 });
