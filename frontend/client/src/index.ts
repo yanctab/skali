@@ -85,6 +85,12 @@ export interface UserSummary extends User {
   last_login_at: string | null;
 }
 
+/** A new account and the one-time link to set its password. */
+export interface Invitation {
+  user: UserSummary;
+  link: string;
+}
+
 /** A refusal a page can explain to the visitor. */
 export class ApiError extends Error {
   constructor(
@@ -100,7 +106,7 @@ export class ApiError extends Error {
 }
 
 /** The statuses that say something about what was asked. */
-const refusals = new Set([400, 401, 403, 404, 422, 429]);
+const refusals = new Set([400, 401, 403, 404, 409, 422, 429]);
 
 async function failure(response: Response): Promise<Error> {
   if (!refusals.has(response.status)) {
@@ -142,6 +148,10 @@ export interface Client {
   changeTile(id: string, change: TileChange): Promise<void>;
   /** Every account, by email. For admins. */
   listUsers(): Promise<UserSummary[]>;
+  /** Adds an account; a name left out is taken from the email. For admins. */
+  inviteUser(invite: { email: string; name?: string }): Promise<Invitation>;
+  /** A new one-time link to set the user's password; an earlier one stops working. For admins. */
+  passwordLink(id: number): Promise<{ link: string }>;
 }
 
 /**
@@ -178,12 +188,12 @@ export function createClient(
   // Every write goes through here. The browser sends the Origin header of a
   // same-origin write, which the server checks against its public URL, so
   // there is no CSRF token.
-  async function write(
+  async function send(
     path: string,
     body?: unknown,
     refusal = refused,
     method = "POST",
-  ): Promise<void> {
+  ): Promise<Response> {
     const response = await fetch(path, {
       method,
       mode: "same-origin",
@@ -196,6 +206,12 @@ export function createClient(
     if (!response.ok) {
       throw await refusal(response);
     }
+    return response;
+  }
+
+  /** A write whose answer says nothing more. */
+  async function write(...request: Parameters<typeof send>): Promise<void> {
+    await send(...request);
   }
 
   async function me(): Promise<User | null> {
@@ -208,6 +224,8 @@ export function createClient(
     }
     return (await response.json()) as User;
   }
+
+  const userPath = (id: number) => `/api/admin/users/${encodeURIComponent(id)}`;
 
   const sectionPath = (id: number) => `/api/admin/sections/${encodeURIComponent(id)}`;
 
@@ -240,5 +258,9 @@ export function createClient(
     changeTile: (id, change) =>
       write(`/api/admin/tiles/${encodeURIComponent(id)}`, change, refused, "PATCH"),
     listUsers: async () => (await get<{ users: UserSummary[] }>("/api/admin/users")).users,
+    inviteUser: async (invite) =>
+      (await (await send("/api/admin/users", invite)).json()) as Invitation,
+    passwordLink: async (id) =>
+      (await (await send(`${userPath(id)}/password-link`)).json()) as { link: string },
   };
 }
