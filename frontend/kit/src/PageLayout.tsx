@@ -10,7 +10,7 @@ interface PageLayoutProps {
 /** A page: its heading over its content, centred on a wide screen. */
 export function PageLayout({ title, actions, children }: PageLayoutProps) {
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="mx-auto max-w-6xl">
       <div className="mb-4 flex items-center justify-between gap-4">
         <h1 className="text-xl font-semibold">{title}</h1>
         {actions}
