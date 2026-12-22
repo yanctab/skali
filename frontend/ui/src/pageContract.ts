@@ -16,14 +16,21 @@ export interface RegisteredPages {
 /** What is wrong, one line each; nothing when pages and routes match. */
 export function pageProblems(described: DescribedModule[], registry: RegisteredPages[]): string[] {
   return registry.flatMap(({ moduleId, pages }) => {
-    const declared = new Set(
-      described.find(({ id }) => id === moduleId)?.tiles.flatMap(({ route }) => route ?? []),
-    );
-    return Object.keys(pages)
-      .filter((route) => !declared.has(route))
+    const declared = described
+      .filter(({ id }) => id === moduleId)
+      .flatMap(({ tiles }) => tiles.flatMap(({ route }) => route ?? []));
+    const exported = Object.keys(pages);
+    const undeclared = exported
+      .filter((route) => !declared.includes(route))
       .map(
         (route) =>
           `tile '${moduleId}' exports a page for '${route}', a route its backend does not declare`,
       );
+    const missing = declared
+      .filter((route) => !exported.includes(route))
+      .map(
+        (route) => `tile '${moduleId}' has no page for '${route}', a route its backend declares`,
+      );
+    return [...undeclared, ...missing];
   });
 }

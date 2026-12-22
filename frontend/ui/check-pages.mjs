@@ -6,7 +6,7 @@
 /* global console */
 import { readFileSync } from "node:fs";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, URL } from "node:url";
 import { runnerImport } from "vite";
 
 const load = async (file) =>
