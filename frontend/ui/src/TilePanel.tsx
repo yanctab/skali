@@ -37,17 +37,71 @@ const visibilities: [Visibility, string][] = [
   ["hidden", "Hidden"],
 ];
 
+/** Moves a tile one step up (-1) or down (1) within its section. */
+async function move(id: string, step: -1 | 1): Promise<void> {
+  // Both are asked for now: what is on screen may be from before the last move
+  const [panel, tiles] = await Promise.all([client.panel(), client.listAdminTiles()]);
+  // The neighbour is the one the panel shows: it leaves out what is hidden from the admin
+  const shown = panel.sections.find((section) => section.tiles.some((tile) => tile.id === id));
+  const neighbour = shown?.tiles[shown.tiles.findIndex((tile) => tile.id === id) + step];
+  const section = tiles.find((tile) => tile.id === id)?.section;
+  // In build order, as the admin list has them
+  const members = tiles.filter((tile) => tile.section === section);
+  // Without any position, the server numbers them in build order on the first change
+  const unplaced = members.every((tile) => tile.position === null);
+  const placed = members.map((tile, place) => ({
+    id: tile.id,
+    position: unplaced ? place : tile.position,
+  }));
+  // The panel's order: by position, those without one last, else in build order
+  const order = [...placed].sort(
+    (a, b) => (a.position ?? Infinity) - (b.position ?? Infinity) || 0,
+  );
+  const from = order.findIndex((tile) => tile.id === id);
+  const to = order.findIndex((tile) => tile.id === neighbour?.id);
+  const moved = order[from];
+  const other = order[to];
+  if (moved === undefined || other === undefined) {
+    return;
+  }
+  if (moved.position !== null && other.position !== null && moved.position !== other.position) {
+    await client.changeTile(moved.id, { position: other.position });
+    await client.changeTile(other.id, { position: moved.position });
+    return;
+  }
+  // Two positions cannot be swapped when one is missing or they are equal: all are numbered anew
+  order[from] = other;
+  order[to] = moved;
+  for (const [position, tile] of order.entries()) {
+    if (tile.position !== position) {
+      await client.changeTile(tile.id, { position });
+    }
+  }
+}
+
 interface TilePanelProps {
   id: string;
   /** The panel's sections; the leading one, without an id, is "no section". */
   sections: PanelSection[];
+  /** No tile is above this one in its section. */
+  first: boolean;
+  /** No tile is below this one in its section. */
+  last: boolean;
   /** Grows with every change in the edit view: the tile is fetched again. */
   changes: number;
   onChanged: () => void;
   onClose: () => void;
 }
 
-export function TilePanel({ id, sections, changes, onChanged, onClose }: TilePanelProps) {
+export function TilePanel({
+  id,
+  sections,
+  first,
+  last,
+  changes,
+  onChanged,
+  onClose,
+}: TilePanelProps) {
   // Undefined until the server has answered
   const [tile, setTile] = useState<AdminTile | null>();
   const [failed, setFailed] = useState(false);
@@ -70,11 +124,11 @@ export function TilePanel({ id, sections, changes, onChanged, onClose }: TilePan
     };
   }, [id, changes]);
 
-  async function change(wanted: TileChange) {
+  async function change(make: () => Promise<void>) {
     setMessage(null);
     setWaiting(true);
     try {
-      await client.changeTile(id, wanted);
+      await make();
     } catch (error) {
       setMessage(refusal(error));
     } finally {
@@ -83,6 +137,8 @@ export function TilePanel({ id, sections, changes, onChanged, onClose }: TilePan
       onChanged();
     }
   }
+
+  const set = (wanted: TileChange) => void change(() => client.changeTile(id, wanted));
 
   return (
     // On a narrow screen it lies over the grid, else it stands beside it
@@ -107,7 +163,7 @@ export function TilePanel({ id, sections, changes, onChanged, onClose }: TilePan
               role="switch"
               checked={tile.enabled}
               disabled={waiting}
-              onChange={(event) => void change({ enabled: event.target.checked })}
+              onChange={(event) => set({ enabled: event.target.checked })}
               className="size-4 accent-primary"
             />
             Switched on
@@ -118,7 +174,7 @@ export function TilePanel({ id, sections, changes, onChanged, onClose }: TilePan
               disabled={waiting}
               onChange={(event) => {
                 const { value } = event.target;
-                void change({ section: value === "" ? null : Number(value) });
+                set({ section: value === "" ? null : Number(value) });
               }}
               className="rounded-md border border-text/30 bg-surface px-3 py-2"
             >
@@ -133,6 +189,22 @@ export function TilePanel({ id, sections, changes, onChanged, onClose }: TilePan
               )}
             </select>
           </FormField>
+          <div role="group" aria-label="Order in the section" className="flex gap-2">
+            <Button
+              variant="outline"
+              disabled={waiting || first}
+              onClick={() => void change(() => move(id, -1))}
+            >
+              Move up
+            </Button>
+            <Button
+              variant="outline"
+              disabled={waiting || last}
+              onClick={() => void change(() => move(id, 1))}
+            >
+              Move down
+            </Button>
+          </div>
           <fieldset disabled={waiting}>
             <legend className="font-semibold">Without access</legend>
             <div className="flex gap-4">
@@ -142,7 +214,7 @@ export function TilePanel({ id, sections, changes, onChanged, onClose }: TilePan
                     type="radio"
                     name="visibility"
                     checked={tile.visibility === visibility}
-                    onChange={() => void change({ visibility })}
+                    onChange={() => set({ visibility })}
                     className="accent-primary"
                   />
                   {label}
