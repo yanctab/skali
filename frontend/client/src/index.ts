@@ -18,21 +18,103 @@ export interface Panel {
   tiles: PanelTile[];
 }
 
+export interface User {
+  id: number;
+  email: string;
+  display_name: string;
+  is_admin: boolean;
+  groups: string[];
+  scoped_roles: { role: string; scope_type: string; scope_id: string }[];
+}
+
+/** A refusal a page can explain to the visitor. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    /** The server's code for why, when it gives one. */
+    readonly reason: string | null,
+    /** Why a password was refused: the code that comes with `weak_password`. */
+    readonly weakness: string | null = null,
+  ) {
+    super(`${status} ${reason ?? "without a reason"}`);
+    this.name = "ApiError";
+  }
+}
+
+/** The statuses that say something about what was asked. */
+const refusals = new Set([400, 401, 403, 404, 422, 429]);
+
+async function failure(response: Response): Promise<Error> {
+  if (!refusals.has(response.status)) {
+    return new Error(`the server answered ${response.status}`);
+  }
+  // Not every refusal has a JSON body
+  const body = (await response.json().catch(() => null)) as {
+    reason?: string;
+    weakness?: string;
+  } | null;
+  return new ApiError(response.status, body?.reason ?? null, body?.weakness ?? null);
+}
+
 export interface Client {
   /** Every tile the visitor may see, with its state. */
   panel(): Promise<Panel>;
+  /** The logged-in user, or null for a visitor. */
+  me(): Promise<User | null>;
+  /** Starts a session that stays logged in (ADR 0002). */
+  login(email: string, password: string): Promise<User>;
+  logout(): Promise<void>;
 }
 
 export function createClient(fetch: typeof globalThis.fetch): Client {
   async function get<T>(path: string): Promise<T> {
     const response = await fetch(path);
     if (!response.ok) {
-      throw new Error(`GET ${path} answered ${response.status}`);
+      throw await failure(response);
     }
     return (await response.json()) as T;
   }
 
+  // Every write goes through here. The browser sends the Origin header of a
+  // same-origin write, which the server checks against its public URL, so
+  // there is no CSRF token.
+  async function write(path: string, body?: unknown): Promise<void> {
+    const response = await fetch(path, {
+      method: "POST",
+      mode: "same-origin",
+      credentials: "same-origin",
+      ...(body !== undefined && {
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    });
+    if (!response.ok) {
+      throw await failure(response);
+    }
+  }
+
+  async function me(): Promise<User | null> {
+    const response = await fetch("/api/me");
+    if (response.status === 401) {
+      return null;
+    }
+    if (!response.ok) {
+      throw await failure(response);
+    }
+    return (await response.json()) as User;
+  }
+
   return {
     panel: () => get<Panel>("/api/panel"),
+    me,
+    async login(email, password) {
+      await write("/api/auth/login", { email, password, stay_logged_in: true });
+      const user = await me();
+      if (user === null) {
+        throw new Error("logged in, but the session was not kept");
+      }
+      return user;
+    },
+    logout: () => write("/api/auth/logout"),
   };
 }

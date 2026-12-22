@@ -3,7 +3,7 @@
 import type { Panel, PanelTile, TileState } from "@skali/client";
 import { iconNames, type IconName } from "lucide-react/dynamic";
 
-/** Who looks at the panel. There is no login in the frontend yet, so only visitors. */
+/** Who looks at the panel; null for a visitor. */
 export type Session = { email: string } | null;
 
 /** Nothing to choose yet. */

@@ -11,6 +11,7 @@ export const theme = {
     background: "#f6f7f9",
     text: "#1c2430",
     surface: "#ffffff",
+    danger: "#b3261e",
   },
 };
 
@@ -23,4 +24,5 @@ export function applyTheme(root: HTMLElement) {
   root.style.setProperty("--theme-background", theme.colors.background);
   root.style.setProperty("--theme-text", theme.colors.text);
   root.style.setProperty("--theme-surface", theme.colors.surface);
+  root.style.setProperty("--theme-danger", theme.colors.danger);
 }

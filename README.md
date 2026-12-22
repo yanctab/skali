@@ -22,12 +22,13 @@ An early skeleton. What works today:
   `skali admin create`, with a health check, login for an admin created
   from the command line, and the panel as each visitor sees it;
 - the `hello` demo tile and `just new-tile <id>`;
-- a first frontend: the panel as a grid of cards in the browser, and a
-  not found page (`frontend/client`, `frontend/kit`, `frontend/ui`);
+- a first frontend: the panel as a grid of cards in the browser, login
+  and logout, and a not found page (`frontend/client`, `frontend/kit`,
+  `frontend/ui`);
 - the command interface, lint, tests and CI.
 
-Not there yet: groups and grants; in the frontend login
-and the tiles' own pages; the admin interface, the first real tiles
+Not there yet: groups and grants; in the frontend the
+tiles' own pages; the admin interface, the first real tiles
 (context, svenskalag, mcp) and deployment.
 
 ## Getting started

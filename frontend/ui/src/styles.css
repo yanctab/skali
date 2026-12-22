@@ -10,6 +10,7 @@
   --color-background: var(--theme-background);
   --color-text: var(--theme-text);
   --color-surface: var(--theme-surface);
+  --color-danger: var(--theme-danger);
 }
 
 /* In the base layer, so that a class on an element wins */
