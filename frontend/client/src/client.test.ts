@@ -138,3 +138,17 @@ test("another failure is a generic error", async () => {
   expect(error).toBeInstanceOf(Error);
   expect(error).not.toBeInstanceOf(ApiError);
 });
+
+test("redeeming a link posts the secret and the new password", async () => {
+  const sent: unknown[] = [];
+  const fakeFetch: typeof fetch = async (input, init) => {
+    sent.push([init?.method, input, JSON.parse(String(init?.body))]);
+    return new Response(null, { status: 204 });
+  };
+
+  await createClient(fakeFetch).redeemLink("s3cret", "a long passphrase");
+
+  expect(sent).toEqual([
+    ["POST", "/api/auth/links/redeem", { secret: "s3cret", password: "a long passphrase" }],
+  ]);
+});

@@ -64,6 +64,8 @@ export interface Client {
   /** Starts a session that stays logged in (ADR 0002). */
   login(email: string, password: string): Promise<User>;
   logout(): Promise<void>;
+  /** Sets a password with the secret of an invitation, setup or reset link. */
+  redeemLink(secret: string, password: string): Promise<void>;
 }
 
 export function createClient(fetch: typeof globalThis.fetch): Client {
@@ -116,5 +118,6 @@ export function createClient(fetch: typeof globalThis.fetch): Client {
       return user;
     },
     logout: () => write("/api/auth/logout"),
+    redeemLink: (secret, password) => write("/api/auth/links/redeem", { secret, password }),
   };
 }
