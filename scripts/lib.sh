@@ -57,7 +57,8 @@ variant_tiles() {
 # program's and the page registry's generator use it, so they refuse alike.
 build_tiles() {
     local tiles
-    tiles="$(variant_tiles "$1")"
+    # set -e does not reach into a nested substitution
+    tiles="$(variant_tiles "$1")" || exit 1
     [[ "$(sort <<< "$tiles" | uniq -d)" == "" ]] || die "variants/$1.toml lists a tile more than once"
     echo "$tiles"
 }
