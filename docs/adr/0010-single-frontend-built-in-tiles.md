@@ -7,6 +7,8 @@
 - Revised by: ADR 0011 (grants are the gate for tile access; the demo tile is admin-only until
   granted)
 - Revised by: ADR 0012 (the admin interface does not show a tile's job runs)
+- Revised by: ADR 0015 (§6: a tile's on/off, section, order and visibility are edited on the
+  panel)
 - Revised: 2026-12-22 (§5: the order of the first tiles; the crawler is part of the `context`
   module)
 
@@ -143,6 +145,8 @@ After step 1, skali gets only what a real tile needs. The tiles of step 3:
 | Used by | admins | whoever has been given the tile |
 
 - The admin interface is not a tile. Admins reach it from the panel.
+- Turning a tile on or off, and its section, order and visibility, are edited on the panel's
+  edit view, not in the admin interface (ADR 0015).
 - **Tile settings live on the tile's page**, not in the admin interface. Example: the admin
   gives the `svenskalag` tile to a user; that user then sets the address and schedule on the
   tile's page.
