@@ -19,6 +19,8 @@ export type CardState = TileState | "switched_off";
 export interface Card {
   id: string;
   label: string;
+  /** Empty when the tile has none. */
+  description: string;
   state: CardState;
   /** A Lucide icon that exists; null when the card has none. */
   icon: IconName | null;
@@ -58,6 +60,7 @@ function card(tile: PanelTile, { edit }: CardOptions): Card {
   return {
     id: tile.id,
     label: tile.title,
+    description: tile.description,
     state,
     icon: icon(tile.icon),
     target: to,
