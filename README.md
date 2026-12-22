@@ -27,7 +27,9 @@ An early skeleton. What works today:
   page;
 - a first frontend: the panel as cards under section headings in the browser, with an edit
   switch for admins that shows switched-off tiles too and lets them add, rename, move and
-  delete sections ([ADR 0015](docs/adr/0015-panel-editor.md)), login
+  delete sections; a tile selected there opens a property panel that switches it on or off,
+  puts it in a section, makes it locked or hidden and shows its permission and grants
+  ([ADR 0015](docs/adr/0015-panel-editor.md)), login
   and logout, a page at `/setup` where an invitation, setup or reset
   link sets a password, an account page at `/account` with the password
   change, and a not found page (`frontend/client`, `frontend/kit`,

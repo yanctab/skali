@@ -31,6 +31,37 @@ export interface Section {
   position: number;
 }
 
+/** How a tile shows to someone who may not use it. */
+export type Visibility = "locked" | "hidden";
+
+/** Who was let use a tile: a group's members, all logged-in users or anyone. */
+export type Grant = { group: string } | "logged_in" | "public";
+
+/** A tile of the build as admins list them. */
+export interface AdminTile {
+  id: string;
+  module: string;
+  title: string;
+  enabled: boolean;
+  grants: Grant[];
+  section: number | null;
+  /** The order within the section; null until a tile there is moved. */
+  position: number | null;
+  /** The admin's override, or else the tile's default. */
+  visibility: Visibility;
+  visibility_overridden: boolean;
+  /** The permission that makes the tile available. */
+  permission: string | null;
+}
+
+/** What is left out stays as it is; a null section takes the tile out of its section. */
+export interface TileChange {
+  enabled?: boolean;
+  visibility?: Visibility;
+  section?: number | null;
+  position?: number;
+}
+
 export interface Panel {
   admin: boolean;
   sections: PanelSection[];
@@ -97,6 +128,9 @@ export interface Client {
   updateSection(id: number, change: { title?: string; position?: number }): Promise<void>;
   /** Removes the heading; its tiles go back to the leading group. */
   deleteSection(id: number): Promise<void>;
+  /** Every tile of the build, the switched-off ones too. For admins, as is the one below. */
+  listAdminTiles(): Promise<AdminTile[]>;
+  changeTile(id: string, change: TileChange): Promise<void>;
 }
 
 /**
@@ -190,5 +224,7 @@ export function createClient(
     createSection: (section) => write("/api/admin/sections", section),
     updateSection: (id, change) => write(sectionPath(id), change, refused, "PATCH"),
     deleteSection: (id) => write(sectionPath(id), undefined, refused, "DELETE"),
+    listAdminTiles: async () => (await get<{ tiles: AdminTile[] }>("/api/admin/tiles")).tiles,
+    changeTile: (id, change) => write(`/api/admin/tiles/${id}`, change, refused, "PATCH"),
   };
 }
