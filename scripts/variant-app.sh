@@ -11,8 +11,7 @@ variant="${1:-}"
 [[ -n "$variant" ]] || die "usage: variant-app.sh <variant>"
 [[ "$variant" =~ ^[a-z][a-z0-9-]*$ ]] || die "variant name '$variant' must be lowercase letters, digits and hyphens"
 
-tiles="$(variant_tiles "$variant")"
-[[ "$(sort <<< "$tiles" | uniq -d)" == "" ]] || die "variants/$variant.toml lists a tile more than once"
+tiles="$(build_tiles "$variant")"
 
 app="$REPO_DIR/.skali/app/$variant"
 mkdir -p "$app/src"

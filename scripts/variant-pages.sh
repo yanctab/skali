@@ -13,8 +13,7 @@ variant="${1:-}"
 program="${2:-}"
 [[ -n "$variant" && -n "$program" ]] || die "usage: variant-pages.sh <variant> <program>"
 
-tiles="$(variant_tiles "$variant")"
-[[ "$(sort <<< "$tiles" | uniq -d)" == "" ]] || die "variants/$variant.toml lists a tile more than once"
+tiles="$(build_tiles "$variant")"
 
 described="$("$program" describe --json)"
 file="$REPO_DIR/.skali/pages/$variant.ts"
