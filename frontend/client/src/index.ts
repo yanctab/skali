@@ -46,9 +46,14 @@ export function createClient(fetch: typeof globalThis.fetch): Client {
     return (await response.json()) as T;
   }
 
-  async function post(path: string, body?: unknown): Promise<void> {
+  // Every write goes through here. The browser sends the Origin header of a
+  // same-origin write, which the server checks against its public URL, so
+  // there is no CSRF token.
+  async function write(path: string, body?: unknown): Promise<void> {
     const response = await fetch(path, {
       method: "POST",
+      mode: "same-origin",
+      credentials: "same-origin",
       ...(body !== undefined && {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -74,13 +79,13 @@ export function createClient(fetch: typeof globalThis.fetch): Client {
     panel: () => get<Panel>("/api/panel"),
     me,
     async login(email, password) {
-      await post("/api/auth/login", { email, password, stay_logged_in: true });
+      await write("/api/auth/login", { email, password, stay_logged_in: true });
       const user = await me();
       if (user === null) {
         throw new Error("logged in, but the session was not kept");
       }
       return user;
     },
-    logout: () => post("/api/auth/logout"),
+    logout: () => write("/api/auth/logout"),
   };
 }

@@ -82,3 +82,24 @@ test("me returns null for a visitor", async () => {
 
   expect(await createClient(visitor).me()).toBeNull();
 });
+
+test("writes go through the same-origin helper, reads are plain requests", async () => {
+  const inits: Record<string, RequestInit | undefined> = {};
+  const fakeFetch: typeof fetch = async (input, init) => {
+    inits[`${init?.method ?? "GET"} ${String(input)}`] = init;
+    return Response.json({ tiles: [] });
+  };
+  const client = createClient(fakeFetch);
+
+  await client.login("ann@club.example", "a long passphrase");
+  await client.logout();
+  await client.panel();
+
+  const sameOrigin = { mode: "same-origin", credentials: "same-origin" };
+  expect(inits).toEqual({
+    "POST /api/auth/login": expect.objectContaining(sameOrigin),
+    "POST /api/auth/logout": expect.objectContaining(sameOrigin),
+    "GET /api/me": undefined,
+    "GET /api/panel": undefined,
+  });
+});
