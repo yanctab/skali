@@ -29,7 +29,7 @@ admin variant *args:
 seed variant:
     @"{{ skali_dir }}/scripts/seed.sh" {{ variant }}
 
-# build the skali program for a variant (add --release for an optimized build)
+# build the skali program and the frontend for a variant (add --release for an optimized build)
 build variant *flags:
     @"{{ skali_dir }}/scripts/build.sh" {{ variant }} {{ flags }}
 

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Builds the skali program for one variant.
+# Builds the skali program and the frontend for one variant.
 #
 #   build.sh <variant> [--release]
 #
-# The program ends up at target/variant/<variant>/{debug,release}/skali.
+# The program ends up at target/variant/<variant>/{debug,release}/skali, the
+# frontend's static files at target/variant/<variant>/frontend.
 source "$(dirname "$0")/lib.sh"
 
 variant="${1:-}"
@@ -16,3 +17,14 @@ cargo build --manifest-path "$app/Cargo.toml" --target-dir "$REPO_DIR/target/var
 profile=debug
 [[ " $* " == *" --release "* ]] && profile=release
 echo "built: target/variant/$variant/$profile/skali"
+
+frontend_install
+vite_flags=()
+[[ " $* " == *" --quiet "* ]] && vite_flags=(--logLevel warn)
+(
+    cd "$SKALI_DIR/frontend/ui"
+    # to stderr: tsc reports type errors on stdout, which callers discard
+    node_modules/.bin/tsc --noEmit >&2
+    node_modules/.bin/vite build --outDir "$REPO_DIR/target/variant/$variant/frontend" --emptyOutDir "${vite_flags[@]}"
+)
+echo "built: target/variant/$variant/frontend"

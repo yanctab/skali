@@ -78,7 +78,7 @@ SKALI_PNPM_MAJOR=10
 # Installs what the frontend packages of the repo need.
 frontend_install() {
     "$SKALI_DIR/scripts/workspace.sh"
-    pnpm --dir "$REPO_DIR" install --loglevel=warn --config.confirmModulesPurge=false
+    pnpm --dir "$REPO_DIR" install --loglevel=warn --config.confirmModulesPurge=false >&2
 }
 
 # True when the db-up container is running.
