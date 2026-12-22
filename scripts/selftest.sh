@@ -57,7 +57,7 @@ unset SKALI_DIR REPO_DIR
 recipes="$(just --summary)"
 has_fixed_recipes() {
     local r
-    for r in setup dev build lint test package docs release new-tile db-up db-down fmt admin-create admin seed; do
+    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed; do
         tr ' ' '\n' <<< "$recipes" | grep -qx "$r" || { echo "missing recipe: $r"; return 1; }
     done
 }
@@ -91,6 +91,21 @@ printf 'tiles = [\n  "hello",\n  "clubnews",\n]\n' > variants/club.toml
 check "a freshly created tile passes lint" just lint
 check "the variant builds with a generic tile and its own tile, and tests pass, the new tile's own included" just test
 check "describe lists the new tile's route with its permission" new_tile_route_is_described
+
+one_target_only() {
+    local out
+    out="$(just test clubnews 2>&1)" || { echo "$out"; return 1; }
+    grep -q 'All selected tests passed' <<< "$out" && ! grep -q 'ok   variant' <<< "$out" || { echo "$out"; return 1; }
+}
+check "just test <target> runs one tile's tests and checks no variant" one_target_only
+one_side_only() {
+    local out
+    out="$(just test --frontend 2>&1)" || { echo "$out"; return 1; }
+    ! grep -qE 'test result:|ok   variant' <<< "$out" || { echo "$out"; return 1; }
+}
+check "just test --frontend runs no cargo tests and checks no variant" one_side_only
+refuses "just test refuses an unknown target and names the valid ones" "valid targets: clubnews" just test nosuch
+check "just selftest does nothing in a variant repo" just selftest
 
 # The migrations-apply contract test, through the variant program. A new
 # file in a folder is not noticed by cargo, so the tile is touched to rebuild.
