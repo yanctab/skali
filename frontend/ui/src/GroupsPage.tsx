@@ -1,7 +1,8 @@
-import type { Group, UserSummary } from "@skali/client";
+import type { AdminTile, Group, UserSummary } from "@skali/client";
 import { Button, ConfirmDialog, FormField, Message, PageLayout, TextInput } from "@skali/kit";
 import { useEffect, useState, type FormEvent } from "react";
 import { client } from "./client";
+import { grantedTiles } from "./grantedTiles";
 import { groupMembers, nonMembers } from "./groupMembers";
 import { groupRefusal } from "./groupRefusals";
 import { useSession } from "./session";
@@ -150,7 +151,26 @@ function Members({ group, users, onChanged }: GroupProps) {
   );
 }
 
-function GroupItem({ group, users, onChanged }: GroupProps) {
+/** What the group has been let use; grants are not edited here. */
+function GrantedTiles({ group, tiles }: { group: Group; tiles: AdminTile[] }) {
+  const granted = grantedTiles(tiles, group.name);
+
+  return (
+    <details>
+      <summary className="cursor-pointer font-semibold">Tiles</summary>
+      <div className="mt-3">
+        {granted.length === 0 && <p>No tiles are granted to this group.</p>}
+        <ul aria-label={`Tiles granted to ${group.name}`} className="flex flex-col gap-1">
+          {granted.map((tile) => (
+            <li key={tile.id}>{tile.title}</li>
+          ))}
+        </ul>
+      </div>
+    </details>
+  );
+}
+
+function GroupItem({ group, users, tiles, onChanged }: GroupProps & { tiles: AdminTile[] }) {
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const { message, waiting, change } = useChange(onChanged);
@@ -206,6 +226,7 @@ function GroupItem({ group, users, onChanged }: GroupProps) {
       )}
       {message && <Message>{message}</Message>}
       <Members group={group} users={users} onChanged={onChanged} />
+      <GrantedTiles group={group} tiles={tiles} />
       {deleting && (
         <ConfirmDialog
           confirmLabel="Delete group"
@@ -227,15 +248,23 @@ function GroupItem({ group, users, onChanged }: GroupProps) {
 
 export function GroupsPage() {
   const { refresh } = useSession();
-  // Null until the server has answered. Kept together: a group's members are
-  // told apart by both, and one without the other would show none
-  const [answer, setAnswer] = useState<{ groups: Group[]; users: UserSummary[] } | null>(null);
+  // Null until the server has answered. Kept together: a group's members and
+  // tiles are told from the other two, and without them it would show none
+  const [answer, setAnswer] = useState<{
+    groups: Group[];
+    users: UserSummary[];
+    tiles: AdminTile[];
+  } | null>(null);
   const [failed, setFailed] = useState(false);
 
   async function load() {
     try {
-      const [groups, users] = await Promise.all([client.listGroups(), client.listUsers()]);
-      setAnswer({ groups, users });
+      const [groups, users, tiles] = await Promise.all([
+        client.listGroups(),
+        client.listUsers(),
+        client.listAdminTiles(),
+      ]);
+      setAnswer({ groups, users, tiles });
       setFailed(false);
     } catch {
       setFailed(true);
@@ -258,7 +287,13 @@ export function GroupsPage() {
       {answer?.groups.length === 0 && <p>No groups yet.</p>}
       <ul aria-label="Groups" className="flex flex-col gap-3">
         {answer?.groups.map((group) => (
-          <GroupItem key={group.name} group={group} users={answer.users} onChanged={reload} />
+          <GroupItem
+            key={group.name}
+            group={group}
+            users={answer.users}
+            tiles={answer.tiles}
+            onChanged={reload}
+          />
         ))}
       </ul>
     </PageLayout>
