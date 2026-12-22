@@ -68,6 +68,10 @@ SKALI_DB_CONTAINER=skali-postgres
 SKALI_DB_PORT=54329
 SKALI_DB_LOCAL_URL="postgres://postgres:skali@localhost:$SKALI_DB_PORT/skali"
 
+# The Node and pnpm major versions of the frontend. CI must run the same.
+SKALI_NODE_MAJOR=22
+SKALI_PNPM_MAJOR=10
+
 # True when the db-up container is running.
 local_db_running() {
     command -v docker > /dev/null 2>&1 &&

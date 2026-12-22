@@ -66,6 +66,24 @@ if ! need cargo; then
 fi
 rustup component add rustfmt clippy
 
+# Node from NodeSource's apt repository: Ubuntu's can be too old for Vite
+# and Vitest, which need 22.12 or later
+node_new_enough() {
+    need node && node -e 'const [major, minor] = process.versions.node.split(".").map(Number);
+        process.exit(major > 22 || (major === 22 && minor >= 12) ? 0 : 1)'
+}
+if ! node_new_enough; then
+    add_apt_repo nodesource nodesource.asc https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
+        "https://deb.nodesource.com/node_$SKALI_NODE_MAJOR.x nodistro main"
+    sudo apt-get install -y nodejs
+fi
+# pnpm into the user's own ~/.local, so it needs no sudo
+if ! need pnpm; then
+    need npm || sudo apt-get install -y npm
+    npm install --global --prefix "$HOME/.local" "pnpm@$SKALI_PNPM_MAJOR"
+    need pnpm || echo "add $HOME/.local/bin to your PATH (or log in again) to use pnpm"
+fi
+
 # Commit rules are enforced for everyone, people and agents alike
 git -C "$REPO_DIR" config core.hooksPath "$(realpath --relative-to="$REPO_DIR" "$SKALI_DIR/scripts/git-hooks")"
 echo "git hooks installed from scripts/git-hooks"
