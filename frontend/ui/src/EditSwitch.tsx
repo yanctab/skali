@@ -1,5 +1,6 @@
 // The admin's switch for the edit view of the panel. A button, not a checkbox:
-// a browser may restore a checkbox's state on reload.
+// a browser may restore a checkbox's state on reload. It is drawn for the dark
+// band of the page frame.
 
 interface EditSwitchProps {
   on: boolean;
@@ -18,9 +19,9 @@ export function EditSwitch({ on, onChange }: EditSwitchProps) {
       Edit
       <span
         aria-hidden
-        className={`flex h-6 w-11 rounded-full p-0.5 ${on ? "justify-end bg-primary" : "bg-text/25"}`}
+        className={`flex h-6 w-11 rounded-full p-0.5 ${on ? "justify-end bg-accent" : "bg-on-hero/30"}`}
       >
-        <span className="size-5 rounded-full bg-surface" />
+        <span className={`size-5 rounded-full ${on ? "bg-on-accent" : "bg-on-hero"}`} />
       </span>
     </button>
   );
