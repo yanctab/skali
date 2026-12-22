@@ -184,6 +184,14 @@ enum AdminCommand {
         #[command(subcommand)]
         command: TilesCommand,
     },
+    /// Set the panel's name and welcome section (needs --as)
+    Panel {
+        /// The Postgres to use; it must be migrated already
+        #[arg(long, env = "SKALI_DATABASE_URL", global = true)]
+        database_url: Option<String>,
+        #[command(subcommand)]
+        command: PanelCommand,
+    },
     /// Manage the sections that group the tiles on the panel (needs --as)
     Sections {
         /// The Postgres to use; it must be migrated already
@@ -253,6 +261,36 @@ enum TilesCommand {
         /// Take the tile away from this group
         #[arg(long)]
         group: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum PanelCommand {
+    /// Print the panel's texts and whether the welcome section is shown
+    Show,
+    /// Set one or more of the panel's texts, or show or hide the welcome section
+    #[command(group = clap::ArgGroup::new("change").required(true).multiple(true))]
+    Set {
+        /// The name in the menu bar and the browser tab
+        #[arg(long, group = "change")]
+        name: Option<String>,
+        /// The small text above the heading
+        #[arg(long, group = "change")]
+        label: Option<String>,
+        /// The heading of the welcome section
+        #[arg(long, group = "change")]
+        heading: Option<String>,
+        /// The short text under the heading
+        #[arg(long, group = "change")]
+        description: Option<String>,
+        /// Show or hide the welcome section; its texts are kept
+        #[arg(long, group = "change", value_name = "true|false")]
+        show_welcome: Option<bool>,
+    },
+    /// Remove one of the panel's texts
+    Clear {
+        /// Which text
+        text: auth::store::PanelText,
     },
 }
 
@@ -642,6 +680,34 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
                 }
                 Err(error) => {
                     tracing::error!(%error, "the tiles command failed");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Command::Admin {
+            command:
+                AdminCommand::Panel {
+                    database_url,
+                    command,
+                },
+            acting,
+        } => {
+            let Some(acting) = acting else {
+                tracing::error!("this command needs --as <admin email>");
+                return ExitCode::FAILURE;
+            };
+            match block_on(admin_panel(
+                database_url.as_deref(),
+                &acting,
+                command,
+                &modules,
+            )) {
+                Ok(json) => {
+                    println!("{json}");
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    tracing::error!(%error, "the panel command failed");
                     ExitCode::FAILURE
                 }
             }
@@ -1208,6 +1274,65 @@ async fn admin_tiles(
         }
     }
     .map_err(tile_grant_error)?;
+    Ok(serde_json::json!({ "ok": true }).to_string())
+}
+
+/// `skali admin panel ... --as <email>`: the same change as the panel route,
+/// audited the same way; the result as JSON.
+async fn admin_panel(
+    database_url: Option<&str>,
+    acting: &str,
+    command: PanelCommand,
+    modules: &[Module],
+) -> Result<String, String> {
+    use auth::admin::{PanelChange, PanelError};
+    use auth::store::PanelText;
+
+    database::ensure_migrated(database_url, modules).await?;
+    let pool = database::pool(database_url).await?;
+    let admin = require_admin(&pool, acting).await?;
+    let change = match command {
+        PanelCommand::Show => {
+            let texts = auth::store::load_panel_texts(&pool)
+                .await
+                .map_err(|error| error.to_string())?;
+            return serde_json::to_string_pretty(&texts).map_err(|error| error.to_string());
+        }
+        PanelCommand::Set {
+            name,
+            label,
+            heading,
+            description,
+            show_welcome,
+        } => PanelChange {
+            name,
+            label,
+            heading,
+            description,
+            show_welcome,
+        },
+        PanelCommand::Clear { text } => {
+            let mut change = PanelChange::default();
+            let cleared = match text {
+                PanelText::Name => &mut change.name,
+                PanelText::Label => &mut change.label,
+                PanelText::Heading => &mut change.heading,
+                PanelText::Description => &mut change.description,
+            };
+            *cleared = Some(String::new());
+            change
+        }
+    };
+    auth::admin::change_panel_texts(&pool, admin.id, &change, None)
+        .await
+        .map_err(|error| match error {
+            PanelError::TooLong(text) => format!(
+                "the {} may have at most {} characters",
+                format!("{text:?}").to_lowercase(),
+                text.limit()
+            ),
+            PanelError::Database(error) => error.to_string(),
+        })?;
     Ok(serde_json::json!({ "ok": true }).to_string())
 }
 
