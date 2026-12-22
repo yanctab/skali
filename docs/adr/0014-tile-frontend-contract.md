@@ -1,6 +1,6 @@
 # ADR 0014: The tile frontend contract
 
-- Status: Proposed (the developer approves it in the pull request that adds it)
+- Status: Accepted
 - Date: 2026-12-22
 - Revised: 2026-12-22 (§2: a page may call another module's API)
 - Changes: ADR 0010 (how a tile's pages reach the build)
