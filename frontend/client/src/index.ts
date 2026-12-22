@@ -18,9 +18,23 @@ export interface Panel {
   tiles: PanelTile[];
 }
 
+export interface User {
+  id: number;
+  email: string;
+  display_name: string;
+  is_admin: boolean;
+  groups: string[];
+  scoped_roles: { role: string; scope_type: string; scope_id: string }[];
+}
+
 export interface Client {
   /** Every tile the visitor may see, with its state. */
   panel(): Promise<Panel>;
+  /** The logged-in user, or null for a visitor. */
+  me(): Promise<User | null>;
+  /** Starts a session that stays logged in (ADR 0002). */
+  login(email: string, password: string): Promise<User>;
+  logout(): Promise<void>;
 }
 
 export function createClient(fetch: typeof globalThis.fetch): Client {
@@ -32,7 +46,41 @@ export function createClient(fetch: typeof globalThis.fetch): Client {
     return (await response.json()) as T;
   }
 
+  async function post(path: string, body?: unknown): Promise<void> {
+    const response = await fetch(path, {
+      method: "POST",
+      ...(body !== undefined && {
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    });
+    if (!response.ok) {
+      throw new Error(`POST ${path} answered ${response.status}`);
+    }
+  }
+
+  async function me(): Promise<User | null> {
+    const response = await fetch("/api/me");
+    if (response.status === 401) {
+      return null;
+    }
+    if (!response.ok) {
+      throw new Error(`GET /api/me answered ${response.status}`);
+    }
+    return (await response.json()) as User;
+  }
+
   return {
     panel: () => get<Panel>("/api/panel"),
+    me,
+    async login(email, password) {
+      await post("/api/auth/login", { email, password, stay_logged_in: true });
+      const user = await me();
+      if (user === null) {
+        throw new Error("logged in, but the session was not kept");
+      }
+      return user;
+    },
+    logout: () => post("/api/auth/logout"),
   };
 }

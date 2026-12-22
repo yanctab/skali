@@ -19,3 +19,66 @@ test("panel fetches /api/panel and returns its tiles", async () => {
 
   expect(panel.tiles).toEqual([tile]);
 });
+
+const ann = {
+  id: 1,
+  email: "ann@club.example",
+  display_name: "Ann",
+  is_admin: false,
+  groups: [],
+  scoped_roles: [],
+};
+
+/** A server that knows one user, noting the calls it gets. */
+function server() {
+  const calls: string[] = [];
+  const bodies: unknown[] = [];
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const call = `${init?.method ?? "GET"} ${String(input)}`;
+    calls.push(call);
+    if (init?.body) {
+      bodies.push(JSON.parse(String(init.body)));
+    }
+    switch (call) {
+      case "GET /api/me":
+        return Response.json(ann);
+      case "POST /api/auth/login":
+        return new Response(null, { status: 200 });
+      case "POST /api/auth/logout":
+        return new Response(null, { status: 204 });
+      default:
+        return new Response(null, { status: 404 });
+    }
+  };
+  return { client: createClient(fakeFetch), calls, bodies };
+}
+
+test("login posts the credentials and returns the user from /api/me", async () => {
+  const { client, calls, bodies } = server();
+
+  const user = await client.login("ann@club.example", "a long passphrase");
+
+  expect({ user, calls, bodies }).toEqual({
+    user: ann,
+    calls: ["POST /api/auth/login", "GET /api/me"],
+    bodies: [{ email: "ann@club.example", password: "a long passphrase", stay_logged_in: true }],
+  });
+});
+
+test("logout posts to /api/auth/logout", async () => {
+  const { client, calls } = server();
+
+  await client.logout();
+
+  expect(calls).toEqual(["POST /api/auth/logout"]);
+});
+
+test("me returns the user", async () => {
+  expect(await server().client.me()).toEqual(ann);
+});
+
+test("me returns null for a visitor", async () => {
+  const visitor: typeof fetch = async () => new Response(null, { status: 401 });
+
+  expect(await createClient(visitor).me()).toBeNull();
+});
