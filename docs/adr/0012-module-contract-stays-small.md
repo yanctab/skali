@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-21
+- Revised: 2026-12-22 (§7: when to use one module and when several)
 - Changes: ADR 0005 (what the contract holds, the route prefix, which tile an action belongs
   to), ADR 0010 (what the admin interface covers)
 
@@ -84,6 +85,22 @@ Nothing else is part of the contract now.
 - The tile side stays where it is, served by the platform for every module: `/api/panel` and
   `/api/admin/tiles`.
 
+### 7. One module per feature, split on the second user
+
+*Added 2026-12-22.*
+
+- Start with **one module per feature**. When the feature needs configuration that only admins
+  may touch, that is a second tile in the same module (§4, §5), not a second module. The
+  `hello` module shows the pattern.
+- **Split a module** when a second, separate feature needs its data. Example: importing games
+  and showing the schedule are two tiles of one module; a later referee tool that needs the
+  games is its own module.
+- A module still never reads another module's tables. When the first split happens, the second
+  module calls functions that the owner of the data offers. How a module declares that it needs
+  another one is decided then, in its own decision record.
+- Permissions are checked by the server on every request, never only by hiding things in the
+  UI. A route that shows another module's data needs a permission strict enough for that data.
+
 ## Consequences
 
 - Positive: the contract is small enough to build and to learn in one go, and a tile can be
@@ -95,6 +112,8 @@ Nothing else is part of the contract now.
   skali later is extra work.
 - Negative: until something is shared, two modules may solve the same need in different ways.
 - Negative: the admin has no single place that lists what runs in the background.
+- Negative: splitting a module later means moving its tables; accepted, because guessing the
+  boundaries early costs more.
 
 ## Edits made in other documents (2026-12-21)
 

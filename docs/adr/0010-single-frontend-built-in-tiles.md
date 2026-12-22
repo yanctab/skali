@@ -7,6 +7,8 @@
 - Revised by: ADR 0011 (grants are the gate for tile access; the demo tile is admin-only until
   granted)
 - Revised by: ADR 0012 (the admin interface does not show a tile's job runs)
+- Revised: 2026-12-22 (§5: the order of the first tiles; the crawler is part of the `context`
+  module)
 
 ## Context
 
@@ -96,19 +98,34 @@ tiles/
 A tile page is the **interface of that tile**, including its own configuration. It is used by
 whoever has been given the tile.
 
+**Order** (revised 2026-12-22):
+
+1. The base: the panel configured in the browser, and users and groups.
+2. One real tile that needs no LLM. The match calendar is the likely first: coaches ask to move
+   a game, the office decides, and both follow the state of the request.
+3. Context and MCP, after a throwaway prototype has shown how LLM clients use them.
+
+After step 1, skali gets only what a real tile needs. The tiles of step 3:
+
 | Tile | What its page is for |
 |---|---|
 | `context` | upload documents, review the converted Markdown, set kind, visibility and "allowed for LLM" (ADR 0006 §4) |
-| `svenskalag` | configure a crawler for a club's Svenskalag site: the site address, which parts to fetch, how often; see the latest runs. The pages become Markdown in the context library, marked with their source URL |
+| crawler (a second tile of the `context` module) | configure a crawler for a club's Svenskalag site: the site address and which parts to fetch; fetch now; see the latest runs. The pages become Markdown in the context library, marked with their source URL |
 | `mcp` | the MCP endpoint at `/mcp` (ADR 0006), inside the skali program. The page shows the address to paste into an LLM client and the user's connections; its settings are on/off, anonymous access and the server description |
 
 - **Branding comes later** (decided 2026-12-20). The frontend looks like skali at first. It is
   kept in mind in two ways: the frontend takes name, logo and colours from one theme file with
   skali's defaults (never hardcoded in pages), and a later `brand` tile can set those values and
   serve the design language (logo, colours, fonts, tone of voice) over MCP.
-- The first crawler is specific to **Svenskalag**. Other kinds of crawlers (a general web
-  crawler, other services) become their own tiles later; what they share is pulled out into
-  common code when the second one is written, not before.
+- The first crawler is specific to **Svenskalag**. What it shares with other kinds of crawlers
+  (a general web crawler, other services) is pulled out into common code when the second one is
+  written, not before.
+- The crawler is in the `context` module, not a module of its own (revised 2026-12-22): it
+  writes to the context library, and a module does not touch another module's tables. It is
+  split out if a second feature needs its data (ADR 0012 §7). Where other documents say "the
+  `svenskalag` tile", read this tile.
+- The crawler starts with a "fetch now" button. The pages change a few times a year, so a
+  schedule is added only when it is needed (revised 2026-12-22).
 - The crawler follows `robots.txt`, identifies itself, waits between requests and only stores a
   page again when its text changed. It never stores player names and collects no contact
   details.

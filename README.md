@@ -21,6 +21,8 @@ An early skeleton. What works today:
 - the program: `skali describe [--json]`, `skali serve` and
   `skali admin create`, with a health check, login for an admin created
   from the command line, and the panel as each visitor sees it;
+- groups and grants, through the admin API and `skali admin`: who is in
+  which group and which groups get which tile;
 - the `hello` demo tile, and `just new-tile <id>`, which creates a tile with a backend and one
   page;
 - a first frontend: the panel as a grid of cards in the browser, login
@@ -36,8 +38,9 @@ An early skeleton. What works today:
 - the command interface, lint, tests and CI, with one browser smoke test of the whole stack
   (`frontend/smoke`).
 
-Not there yet: groups and grants; the admin interface, the first real tiles
-(context, svenskalag, mcp) and deployment.
+Not there yet: the admin interface in the browser, the first real tile,
+context and MCP, and deployment. The order is in
+[ADR 0010](docs/adr/0010-single-frontend-built-in-tiles.md), section 5.
 
 ## Getting started
 
