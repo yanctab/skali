@@ -1,6 +1,6 @@
 # ADR 0013: Frontend toolchain
 
-- Status: Proposed (the developer approves it in the pull request that adds it)
+- Status: Accepted
 - Date: 2026-12-22
 - Changes: ADR 0001 (the client's types are hand-written for now)
 
