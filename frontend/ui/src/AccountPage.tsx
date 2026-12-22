@@ -1,6 +1,7 @@
 import { Button, FormField, Message, PageLayout, TextInput } from "@skali/kit";
 import { useState, type FormEvent } from "react";
 import { client } from "./client";
+import { changeRefusal } from "./passwordRefusals";
 
 /** Where a member changes their password. */
 export function AccountPage() {
@@ -19,8 +20,8 @@ export function AccountPage() {
       await client.changePassword(String(form.get("current")), String(form.get("password")));
       element.reset();
       setDone(true);
-    } catch {
-      setMessage("Could not change the password. Try again.");
+    } catch (error) {
+      setMessage(changeRefusal(error));
     }
     setWaiting(false);
   }
