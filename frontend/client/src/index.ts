@@ -75,10 +75,13 @@ export interface Client {
 /**
  * `onSessionEnded` is called when a request is refused because there is no
  * session any more. A failed login, `me` and `logout` do not count.
+ * `onNotPermitted` is called when a read is refused because the user may not
+ * see it; a refused write is left to the page that made it.
  */
 export function createClient(
   fetch: typeof globalThis.fetch,
   onSessionEnded: () => void = () => {},
+  onNotPermitted: () => void = () => {},
 ): Client {
   async function refused(response: Response): Promise<Error> {
     const error = await failure(response);
@@ -92,6 +95,9 @@ export function createClient(
   async function get<T>(path: string): Promise<T> {
     const response = await fetch(path);
     if (!response.ok) {
+      if (response.status === 403) {
+        onNotPermitted();
+      }
       throw await refused(response);
     }
     return (await response.json()) as T;

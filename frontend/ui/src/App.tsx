@@ -27,7 +27,7 @@ export function App() {
             <Route path="/setup" element={<SetupPage />} />
             <Route path="/account" element={<AccountPage />} />
             {tilePages.map(({ route, ...page }) => (
-              <Route key={route} path={route} element={<TilePage key={route} {...page} />} />
+              <Route key={route} path={route} element={<TilePage {...page} />} />
             ))}
             <Route path="*" element={<NotFoundPage />} />
           </Route>

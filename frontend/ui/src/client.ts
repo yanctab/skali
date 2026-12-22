@@ -7,4 +7,11 @@ function logInAgain() {
   window.location.replace(`/login?next=${encodeURIComponent(pathname + search + hash)}`);
 }
 
-export const client = createClient(window.fetch.bind(window), logInAgain);
+const fetch = window.fetch.bind(window);
+
+export const client = createClient(fetch, logInAgain);
+
+/** The client of one tile page, which hears of a read it may not make. */
+export function pageClient(onNotPermitted: () => void) {
+  return createClient(fetch, logInAgain, onNotPermitted);
+}

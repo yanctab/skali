@@ -214,3 +214,16 @@ test("a module read fetches the path under the module and returns its answer", a
 
   expect(answer).toEqual({ text: "Hello" });
 });
+
+test("a refused read says that it is not permitted", async () => {
+  let times = 0;
+  const client = createClient(
+    async () => Response.json({ reason: "forbidden" }, { status: 403 }),
+    () => {},
+    () => times++,
+  );
+
+  await client.readModule("hello", "/greeting").catch(() => {});
+
+  expect(times).toBe(1);
+});
