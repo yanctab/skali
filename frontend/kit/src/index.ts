@@ -4,5 +4,6 @@
 export { Button } from "./Button";
 export { Card } from "./Card";
 export { FormField } from "./FormField";
+export { Message } from "./Message";
 export { PageLayout } from "./PageLayout";
 export { TextInput } from "./TextInput";
