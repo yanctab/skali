@@ -709,6 +709,69 @@ pub struct Section {
     pub position: i32,
 }
 
+/// The panel's own texts, `None` when unset, and whether the welcome
+/// section is shown.
+#[derive(Debug, Serialize)]
+pub struct PanelTexts {
+    pub name: Option<String>,
+    pub label: Option<String>,
+    pub heading: Option<String>,
+    pub description: Option<String>,
+    pub show_welcome: bool,
+}
+
+/// One of the panel's texts.
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+pub enum PanelText {
+    Name,
+    Label,
+    Heading,
+    Description,
+}
+
+pub async fn load_panel_texts(pool: &PgPool) -> Result<PanelTexts, sqlx::Error> {
+    let row =
+        sqlx::query("SELECT name, label, heading, description, show_welcome FROM skali.panel")
+            .fetch_one(pool)
+            .await?;
+    Ok(PanelTexts {
+        name: row.get("name"),
+        label: row.get("label"),
+        heading: row.get("heading"),
+        description: row.get("description"),
+        show_welcome: row.get("show_welcome"),
+    })
+}
+
+/// Stores one of the panel's texts; false when it already was that.
+pub async fn set_panel_text(
+    pool: &PgPool,
+    text: PanelText,
+    value: Option<&str>,
+) -> Result<bool, sqlx::Error> {
+    let statement = match text {
+        PanelText::Name => "UPDATE skali.panel SET name = $1 WHERE name IS DISTINCT FROM $1",
+        PanelText::Label => "UPDATE skali.panel SET label = $1 WHERE label IS DISTINCT FROM $1",
+        PanelText::Heading => {
+            "UPDATE skali.panel SET heading = $1 WHERE heading IS DISTINCT FROM $1"
+        }
+        PanelText::Description => {
+            "UPDATE skali.panel SET description = $1 WHERE description IS DISTINCT FROM $1"
+        }
+    };
+    let done = sqlx::query(statement).bind(value).execute(pool).await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// Turns the welcome section on or off; false when it already was.
+pub async fn set_welcome_shown(pool: &PgPool, shown: bool) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query("UPDATE skali.panel SET show_welcome = $1 WHERE show_welcome <> $1")
+        .bind(shown)
+        .execute(pool)
+        .await?;
+    Ok(done.rows_affected() > 0)
+}
+
 /// Every section, in panel order.
 pub async fn list_sections(pool: &PgPool) -> Result<Vec<Section>, sqlx::Error> {
     let rows = sqlx::query("SELECT id, title, position FROM skali.sections ORDER BY position, id")

@@ -3,6 +3,7 @@
 use std::net::IpAddr;
 
 use chrono::{DateTime, Utc};
+use serde::Deserialize;
 use sqlx::PgPool;
 
 use super::access::Grant;
@@ -586,6 +587,108 @@ pub async fn revoke_tile(
         ip,
     )
     .await?;
+    Ok(())
+}
+
+/// A change of the panel's texts. What is left out stays as it is, and an
+/// empty text clears the value.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PanelChange {
+    pub name: Option<String>,
+    pub label: Option<String>,
+    pub heading: Option<String>,
+    pub description: Option<String>,
+    pub show_welcome: Option<bool>,
+}
+
+/// Why the panel's texts could not be changed.
+#[derive(Debug)]
+pub enum PanelError {
+    /// The text has more characters than its limit.
+    TooLong(store::PanelText),
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for PanelError {
+    fn from(error: sqlx::Error) -> Self {
+        PanelError::Database(error)
+    }
+}
+
+impl store::PanelText {
+    /// The most characters the text may have.
+    pub fn limit(self) -> usize {
+        match self {
+            Self::Name | Self::Label => 40,
+            Self::Heading => 80,
+            Self::Description => 300,
+        }
+    }
+}
+
+/// The text as it is stored: each line break one space, no spaces around it,
+/// and `None` when nothing is left.
+fn clean_panel_text(text: &str) -> Option<String> {
+    let text = text.replace("\r\n", "\n").replace(
+        [
+            '\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}',
+        ],
+        " ",
+    );
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_string())
+}
+
+/// An admin changes the panel's texts, or turns the welcome section on or
+/// off. Every text is checked before any is saved, and each value that
+/// really changes is audited.
+pub async fn change_panel_texts(
+    pool: &PgPool,
+    actor: store::UserId,
+    change: &PanelChange,
+    ip: Option<IpAddr>,
+) -> Result<(), PanelError> {
+    use store::PanelText::{Description, Heading, Label, Name};
+    let mut texts = Vec::new();
+    for (text, given, action, key) in [
+        (Name, &change.name, "panel.name_set", "name"),
+        (Label, &change.label, "panel.label_set", "label"),
+        (Heading, &change.heading, "panel.heading_set", "heading"),
+        (
+            Description,
+            &change.description,
+            "panel.description_set",
+            "description",
+        ),
+    ] {
+        let Some(given) = given else { continue };
+        let value = clean_panel_text(given);
+        if value
+            .as_ref()
+            .is_some_and(|v| v.chars().count() > text.limit())
+        {
+            return Err(PanelError::TooLong(text));
+        }
+        texts.push((text, value, action, key));
+    }
+    for (text, value, action, key) in texts {
+        if store::set_panel_text(pool, text, value.as_deref()).await? {
+            let detail = serde_json::json!({ key: value });
+            audit::record(pool, Actor::User(actor), action, None, detail, ip).await?;
+        }
+    }
+    if let Some(shown) = change.show_welcome {
+        if store::set_welcome_shown(pool, shown).await? {
+            let action = if shown {
+                "panel.welcome_shown"
+            } else {
+                "panel.welcome_hidden"
+            };
+            let detail = serde_json::json!({});
+            audit::record(pool, Actor::User(actor), action, None, detail, ip).await?;
+        }
+    }
     Ok(())
 }
 

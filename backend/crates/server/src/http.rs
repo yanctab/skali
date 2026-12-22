@@ -16,12 +16,15 @@ use serde::Deserialize;
 use sqlx::PgPool;
 
 use crate::auth::access::Grant;
-use crate::auth::admin::{self, GroupError, InviteError, SectionError, TileGrantError};
+use crate::auth::admin::{
+    self, GroupError, InviteError, PanelChange, PanelError, SectionError, TileGrantError,
+};
 use crate::auth::audit::{self, Actor};
 use crate::auth::csrf;
 use crate::auth::extractor::session_cookie;
 use crate::auth::links::{self, Purpose};
-use crate::auth::panel::panel_for;
+use crate::auth::panel::{panel_for, with_texts};
+use crate::auth::store::PanelText;
 use crate::auth::ScopedRole;
 use crate::auth::{hashing, password_rules, sessions, store, throttle, Principal};
 use crate::config::Config;
@@ -124,6 +127,7 @@ fn platform_routes(routes: Routes) -> Routes {
         )
         .get("/api/admin/tiles", list_tiles, RouteRule::Admin)
         .patch("/api/admin/tiles/{id}", change_tile, RouteRule::Admin)
+        .patch("/api/admin/panel", change_panel, RouteRule::Admin)
         .get("/api/admin/sections", list_sections, RouteRule::Admin)
         .post("/api/admin/sections", create_section, RouteRule::Admin)
         .patch("/api/admin/sections/{id}", change_section, RouteRule::Admin)
@@ -402,6 +406,34 @@ async fn remove_section(
     match admin::remove_section(&state.pool, admin.id, id, Some(ip)).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => section_error(error),
+    }
+}
+
+async fn change_panel(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Json(body): Json<PanelChange>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    match admin::change_panel_texts(&state.pool, admin.id, &body, Some(ip)).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(PanelError::TooLong(text)) => ApiError::too_long(match text {
+            PanelText::Name => "name_too_long",
+            PanelText::Label => "label_too_long",
+            PanelText::Heading => "heading_too_long",
+            PanelText::Description => "description_too_long",
+        })
+        .into_response(),
+        Err(PanelError::Database(error)) => {
+            tracing::error!(%error, "could not change the panel's texts");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
     }
 }
 
@@ -1117,11 +1149,13 @@ async fn panel(State(state): State<AppState>, principal: Principal) -> Response 
     let loaded = async {
         let settings = store::load_tile_settings(&state.pool).await?;
         let sections = store::list_sections(&state.pool).await?;
-        Ok::<_, sqlx::Error>((settings, sections))
+        let texts = store::load_panel_texts(&state.pool).await?;
+        Ok::<_, sqlx::Error>((settings, sections, texts))
     };
     match loaded.await {
-        Ok((settings, sections)) => {
-            Json(panel_for(&principal, &state.modules, &sections, &settings)).into_response()
+        Ok((settings, sections, texts)) => {
+            let panel = panel_for(&principal, &state.modules, &sections, &settings);
+            Json(with_texts(panel, texts)).into_response()
         }
         Err(error) => {
             tracing::error!(%error, "could not load the panel");
@@ -1314,6 +1348,7 @@ mod tests {
                     "/api/admin/tiles/{id}",
                     RouteRule::Admin
                 ),
+                ("PATCH".to_string(), "/api/admin/panel", RouteRule::Admin),
                 ("GET".to_string(), "/api/admin/sections", RouteRule::Admin),
                 ("POST".to_string(), "/api/admin/sections", RouteRule::Admin),
                 (
@@ -3970,6 +4005,63 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_admin_sets_the_panel_texts_and_visitors_see_them_while_the_section_is_on() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let bob = cookie_of(&state, "bob@club.example").await;
+        let patch = |cookie: String, body: serde_json::Value| {
+            let state = state.clone();
+            async move {
+                send_json(&state, "PATCH", "/api/admin/panel", &cookie, body)
+                    .await
+                    .0
+            }
+        };
+        let texts = |panel: serde_json::Value| {
+            ["name", "label", "heading", "description", "show_welcome"]
+                .map(|field| panel[field].clone())
+        };
+        let visitor = || async { get_with_cookie(&state, "/api/panel", None).await.1 };
+
+        let body = json!({ "name": "Club", "label": "Members", "heading": "Welcome",
+            "description": "Dates and documents." });
+        let set = patch(cookie.clone(), body).await;
+        let refused = patch(bob.clone(), json!({ "name": "Mine" })).await;
+        let shown = texts(visitor().await);
+        let off = patch(cookie.clone(), json!({ "show_welcome": false })).await;
+        let visitor_off = texts(visitor().await);
+        let admin_off = texts(json_get(&state, "/api/panel", &cookie).await);
+
+        let all = |show: bool| {
+            [
+                json!("Club"),
+                json!("Members"),
+                json!("Welcome"),
+                json!("Dates and documents."),
+                json!(show),
+            ]
+        };
+        assert_eq!(
+            (set, refused, shown, off, visitor_off, admin_off),
+            (
+                StatusCode::NO_CONTENT,
+                StatusCode::FORBIDDEN,
+                all(true),
+                StatusCode::NO_CONTENT,
+                [
+                    json!("Club"),
+                    json!(null),
+                    json!(null),
+                    json!(null),
+                    json!(false)
+                ],
+                all(false),
+            )
+        );
+    }
+
+    #[tokio::test]
     async fn the_panel_answers_a_non_admin_with_sections_and_their_tiles() {
         let db = crate::testdb::TestDb::new().await;
         let state = state_with_admin(&db, "correct horse").await;
@@ -3999,7 +4091,8 @@ mod tests {
         let panel = json_get(&state, "/api/panel", &bob).await;
         assert_eq!(
             panel,
-            serde_json::json!({ "admin": false, "sections": [
+            serde_json::json!({ "admin": false, "name": null, "label": null, "heading": null,
+            "description": null, "show_welcome": true, "sections": [
                 { "id": sections[0], "title": "AI", "tiles": [
                     { "id": "board", "module": "board", "title": "Board", "description": "",
                       "icon": null, "route": null, "state": "not_permitted",
