@@ -2,7 +2,6 @@
 // change is saved at once, and `onChanged` then has the panel fetched again.
 
 import {
-  ApiError,
   type AdminTile,
   type Grant,
   type PanelSection,
@@ -12,18 +11,7 @@ import {
 import { Button, FormField, Message } from "@skali/kit";
 import { useEffect, useState } from "react";
 import { client } from "./client";
-
-/** Why the server refused a change, as far as it says. */
-function refusal(error: unknown): string {
-  if (!(error instanceof ApiError)) {
-    return "Could not change the tile. Try again.";
-  }
-  // A tile or a section that is gone is refused without a reason
-  if (error.status === 404) {
-    return "That tile or section no longer exists.";
-  }
-  return `The server refused the change: ${error.reason ?? error.status}.`;
-}
+import { tileRefusal } from "./tileRefusals";
 
 function grantName(grant: Grant): string {
   if (grant === "logged_in") {
@@ -130,7 +118,7 @@ export function TilePanel({
     try {
       await make();
     } catch (error) {
-      setMessage(refusal(error));
+      setMessage(tileRefusal(error));
     } finally {
       setWaiting(false);
       // After a refusal too: what is shown may be why
