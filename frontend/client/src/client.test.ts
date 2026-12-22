@@ -430,3 +430,11 @@ test.each<[string, (client: Client) => Promise<void>, string, string]>([
   expect(sent).toEqual([[path, method, "same-origin", "same-origin", undefined]]);
 });
 
+test("unmaking the last admin is the one error type with the reason last_admin", async () => {
+  const client = createClient(async () => Response.json({ reason: "last_admin" }, { status: 409 }));
+
+  const error = await client.unmakeAdmin(1).catch((error: unknown) => error);
+
+  expect(error).toBeInstanceOf(ApiError);
+  expect(error).toMatchObject({ status: 409, reason: "last_admin" });
+});
