@@ -1,4 +1,4 @@
-import { BrowserRouter, Route, Routes } from "react-router";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { modules } from "virtual:skali-pages";
 import { AccountPage } from "./AccountPage";
 import { AdminOnly } from "./AdminOnly";
@@ -39,6 +39,8 @@ export function App() {
                 }
               />
             ))}
+            {/* The bare admin address opens the first admin page */}
+            <Route path="/admin" element={<Navigate to="/admin/users" replace />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/setup" element={<SetupPage />} />
             <Route path="/account" element={<AccountPage />} />
