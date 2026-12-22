@@ -438,3 +438,48 @@ test("unmaking the last admin is the one error type with the reason last_admin",
   expect(error).toBeInstanceOf(ApiError);
   expect(error).toMatchObject({ status: 409, reason: "last_admin" });
 });
+
+test.each<[string, (client: Client) => Promise<void>, string, string, unknown]>([
+  [
+    "createGroup",
+    (client) => client.createGroup({ name: "board", title: "Board" }),
+    "POST",
+    "/api/admin/groups",
+    { name: "board", title: "Board" },
+  ],
+  [
+    "renameGroup",
+    (client) => client.renameGroup("board", "committee"),
+    "PATCH",
+    "/api/admin/groups/board",
+    { name: "committee" },
+  ],
+  [
+    "deleteGroup",
+    (client) => client.deleteGroup("board"),
+    "DELETE",
+    "/api/admin/groups/board",
+    undefined,
+  ],
+])("%s goes through the same-origin helper", async (_, ask, method, path, body) => {
+  const sent: unknown[] = [];
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const json = init?.body === undefined ? undefined : JSON.parse(String(init.body));
+    sent.push([input, init?.method, init?.mode, init?.credentials, json]);
+    return new Response(null, { status: 204 });
+  };
+
+  await ask(createClient(fakeFetch));
+
+  expect(sent).toEqual([[path, method, "same-origin", "same-origin", body]]);
+});
+
+test("listGroups calls GET /api/admin/groups and returns the groups", async () => {
+  const groups = [{ name: "board", title: "Board", members: [1] }];
+  const fakeFetch: typeof fetch = async (input, init) =>
+    input === "/api/admin/groups" && !init?.method
+      ? Response.json({ groups })
+      : new Response(null, { status: 404 });
+
+  expect(await createClient(fakeFetch).listGroups()).toEqual(groups);
+});
