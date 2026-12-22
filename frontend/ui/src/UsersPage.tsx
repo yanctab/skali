@@ -1,9 +1,83 @@
-import { PageLayout } from "@skali/kit";
+import type { UserStatus, UserSummary } from "@skali/client";
+import { FormField, Message, PageLayout, TextInput } from "@skali/kit";
+import { useEffect, useState } from "react";
+import { client } from "./client";
+import { queryUsers } from "./userQuery";
+
+const statuses: Record<UserStatus, string> = {
+  invited: "Invited",
+  active: "Active",
+  disabled: "Disabled",
+};
+
+function UserItem({ user }: { user: UserSummary }) {
+  const facts = [
+    ["Status", statuses[user.status]],
+    ["Admin", user.is_admin ? "Yes" : "No"],
+    ["Groups", user.groups.join(", ") || "None"],
+    [
+      "Last login",
+      user.last_login_at === null ? "Never" : new Date(user.last_login_at).toLocaleString(),
+    ],
+  ];
+  return (
+    <li className="rounded-lg border border-text/15 bg-surface p-4 break-words">
+      <p className="font-semibold">{user.display_name}</p>
+      <p>{user.email}</p>
+      {/* One under the other on a phone, beside each other where there is room */}
+      <dl className="mt-2 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
+        {facts.map(([name, value]) => (
+          <div key={name} className="flex gap-2 sm:flex-col sm:gap-0">
+            <dt className="text-text/70">{name}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </li>
+  );
+}
 
 export function UsersPage() {
+  // Null until the server has answered
+  const [users, setUsers] = useState<UserSummary[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState<UserStatus>();
+
+  useEffect(() => {
+    client.listUsers().then(setUsers, () => setFailed(true));
+  }, []);
+
+  const shown = users && queryUsers(users, { search, status });
+
   return (
     <PageLayout title="Users">
-      <p>Nothing here yet.</p>
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+        <FormField label="Search by email or name">
+          <TextInput type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </FormField>
+        <FormField label="Status">
+          <select
+            value={status ?? ""}
+            onChange={(e) => setStatus((e.target.value || undefined) as UserStatus | undefined)}
+            className="rounded-md border border-text/30 bg-surface px-3 py-2"
+          >
+            <option value="">All statuses</option>
+            {Object.entries(statuses).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </FormField>
+      </div>
+      {failed && <Message>The users could not be loaded.</Message>}
+      {shown?.length === 0 && <p>No users match.</p>}
+      <ul aria-label="Users" className="flex flex-col gap-3">
+        {shown?.map((user) => (
+          <UserItem key={user.id} user={user} />
+        ))}
+      </ul>
     </PageLayout>
   );
 }
