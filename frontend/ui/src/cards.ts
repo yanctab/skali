@@ -20,8 +20,8 @@ export interface Card {
   id: string;
   label: string;
   state: CardState;
-  /** A Lucide icon that exists. */
-  icon: IconName;
+  /** A Lucide icon that exists; null when the card has none. */
+  icon: IconName | null;
   /** Where the card leads; null when it leads nowhere. */
   target: string | null;
   clickable: boolean;
@@ -32,9 +32,9 @@ export interface Card {
 
 const icons = new Set<string>(iconNames);
 
-/** The tile's icon, or the server's default one when Lucide has no such name. */
-function icon(name: string): IconName {
-  return icons.has(name) ? (name as IconName) : "square";
+/** The tile's icon; null when it names none, or one Lucide does not have. */
+function icon(name: string | null): IconName | null {
+  return name !== null && icons.has(name) ? (name as IconName) : null;
 }
 
 export interface CardGroup {
