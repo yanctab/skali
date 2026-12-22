@@ -134,7 +134,10 @@ function GrantedTiles({ group, tiles }: { group: Group; tiles: AdminTile[] }) {
         {granted.length === 0 && <p>No tiles are granted to this group.</p>}
         <ul aria-label={`Tiles granted to ${group.name}`} className="flex flex-col gap-1">
           {granted.map((tile) => (
-            <li key={tile.id}>{tile.title}</li>
+            <li key={tile.id} className="flex flex-wrap items-baseline gap-2">
+              <span>{tile.title}</span>
+              {!tile.enabled && <span className="text-sm text-text/70">Switched off</span>}
+            </li>
           ))}
         </ul>
       </div>
