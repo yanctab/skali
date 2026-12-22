@@ -265,6 +265,35 @@ setup_lets_the_user_run_docker() {
 }
 check "setup lets the user run Docker without sudo" setup_lets_the_user_run_docker
 
+# The Claude Code plugins the repo enables, installed by setup
+plugins_installs_what_the_repo_enables() {
+    local bin="$PWD/.fake-bin" log="$PWD/.claude-calls"
+    mkdir -p "$bin"
+    : > "$log"
+    printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n' "$log" > "$bin/claude"
+    chmod +x "$bin/claude"
+    (cd skali && PATH="$bin:$PATH" scripts/plugins.sh) > /dev/null || return 1
+    grep -qx 'plugin marketplace add anthropics/claude-plugins-official' "$log" &&
+        grep -qx 'plugin marketplace add yanctab/yanctab-claude-marketplace' "$log" &&
+        grep -qx 'plugin install frontend-design@claude-plugins-official --scope project' "$log" &&
+        grep -qx 'plugin install skali-dev@yanctab-marketplace --scope project' "$log" &&
+        ! grep -q 'ywflow-dev' "$log" || { cat "$log"; return 1; }
+}
+check "plugins.sh adds the marketplaces and installs exactly the plugins .claude/settings.json enables" plugins_installs_what_the_repo_enables
+plugins_refuses_an_unknown_marketplace() {
+    mkdir -p .claude
+    printf '{"enabledPlugins": {"thing@elsewhere": true}}\n' > .claude/settings.json
+    PATH="$PWD/.fake-bin:$PATH" skali/scripts/plugins.sh
+}
+refuses "plugins.sh refuses a plugin from a marketplace it has no source for" "elsewhere" plugins_refuses_an_unknown_marketplace
+rm -rf .claude .fake-bin .claude-calls
+setup_installs_the_plugins() {
+    grep -q 'scripts/plugins.sh' skali/scripts/setup.sh &&
+        grep -q 'script: "just setup"' skali/ywflow.yaml &&
+        ! grep -q 'apt install' skali/ywflow.yaml
+}
+check "just setup installs the plugins, and ywflow setup runs just setup" setup_installs_the_plugins
+
 # Tiles embed their migrations at compile time
 hello_embeds_with_one_call() {
     grep -q 'skali_module_api::embed_migrations!("migrations")' skali/tiles/hello/backend/src/lib.rs &&

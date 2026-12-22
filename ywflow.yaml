@@ -11,10 +11,12 @@ context:
 cli:
   command: claude
 
+# `ywflow setup` runs the repo's own setup: the tools, the git hooks and
+# the Claude Code plugins that .claude/settings.json enables.
 setup:
-  install-plugin:
-    script: "claude plugin install skali-dev@yanctab-marketplace && sudo apt install -y gh"
-    description: "Install the skali-dev@yanctab-marketplace Claude plugin"
+  setup:
+    script: "just setup"
+    description: "Install the tools, the git hooks and the Claude Code plugins of this repo"
 
 workflow:
   session:
