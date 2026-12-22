@@ -22,19 +22,25 @@ An early skeleton. What works today:
   `skali admin create`, with a health check, login for an admin created
   from the command line, and the panel as each visitor sees it;
 - the `hello` demo tile and `just new-tile <id>`;
+- a first frontend: a page in the browser that lists the titles of the
+  panel's tiles, and a not found page (`frontend/client`,
+  `frontend/ui`);
 - the command interface, lint, tests and CI.
 
-Not there yet: groups and grants, the frontend, the admin interface,
-the first real tiles (context, svenskalag, mcp) and deployment.
+Not there yet: groups and grants; in the frontend the tile cards, login
+and the tiles' own pages; the admin interface, the first real tiles
+(context, svenskalag, mcp) and deployment.
 
 ## Getting started
 
-You need [just](https://just.systems) and a Rust toolchain.
+You need [just](https://just.systems); `just setup` installs the rest,
+the Rust toolchain, Node and pnpm among it.
 
 ```
 just setup            install tools, the git hooks and the Claude Code plugins
-just build demo       build the demo variant
-just dev demo         build, start the local database, migrate it and serve on http://127.0.0.1:8080
+just build demo       build the demo variant: the program and the frontend
+just dev demo         build, start the local database, migrate it and serve: open
+                      http://localhost:5173 (the program itself is on 127.0.0.1:8080)
 just admin-create demo ann@club.example   create an admin on the local database and print
                       the one-time setup link
 just admin demo audit --as ann@club.example   print the audit log (logins, logouts, link redemptions, admin actions) as JSON, newest
@@ -52,7 +58,8 @@ are pending; `skali describe` needs no database. `skali serve` and
 `skali admin create` also need `SKALI_PUBLIC_URL`, the address of the
 deployment, used to build links; `SKALI_ENVIRONMENT` is `development` or
 `production` (default). `just dev` sets `development` and
-`http://localhost:8080`. Behind a proxy, set `SKALI_CLIENT_IP_HEADER`
+`http://localhost:5173`, the frontend dev server, which passes `/api` on
+to the program. Behind a proxy, set `SKALI_CLIENT_IP_HEADER`
 (for example `X-Forwarded-For`) so the login throttle sees the client's
 address; when unset, forwarding headers are ignored. Requests that change
 something (POST, PUT, PATCH, DELETE) must carry an Origin (or, lacking it,
@@ -71,12 +78,15 @@ curl http://127.0.0.1:8080/api/panel
 ```
 variants/demo.toml          tiles = ["hello"]
 tiles/hello/                the tile: README.md (spec) + backend/
+frontend/client             @skali/client, how the frontend talks to the server
+frontend/ui                 the panel app
 backend/crates/server       the skali program as a library
 ```
 
 `just build demo` reads the variant file, finds each tile, generates a
 small `main` under `.skali/` that hands the tiles to the server library,
 and builds it. A tile that is not listed is not in the program at all.
+The frontend is built next to it, into `target/variant/demo/frontend`.
 
 A variant repo works the same way, with skali as a submodule:
 
@@ -86,6 +96,10 @@ variants/<name>.toml    generic tiles from skali/tiles/ plus the repo's own
 tiles/<id>/             tiles that exist only for this customer
 justfile                import 'skali/skali.just'
 ```
+
+The pnpm workspace is the repo being built: a generator writes its
+`pnpm-workspace.yaml`, which a variant repo adds to `.gitignore` next to
+`target/`, `.skali/` and `node_modules/`; it commits `pnpm-lock.yaml`.
 
 A tile id may exist in only one of the two places; a clash stops the
 build.

@@ -23,6 +23,11 @@ one needs a new decision record, not a quiet exception.
   calls a tile's routes through the real router on a fresh database.
 - `tiles/<id>/` — one folder per generic tile: `README.md` (the tile
   spec), `backend/`, later `frontend/`.
+- `frontend/client` — `@skali/client`, plain TypeScript: the only way
+  the frontend talks to the server.
+- `frontend/ui` — the panel app, skali's one frontend. Name, logo and
+  colours are in `src/theme.ts`. The shared UI kit will be
+  `frontend/kit` (`@skali/kit`).
 - `variants/<name>.toml` — the tiles built into a variant. This repo has
   only `demo`.
 - `skali.just` — the recipes every skali repo has; a variant repo
@@ -36,7 +41,7 @@ one needs a new decision record, not a quiet exception.
 
 - Use just recipes for everything. `just --list` shows them, and
   `just --dump --dump-format json` gives the list to tools. Never call
-  cargo, npm, sqlx, helm or docker compose directly.
+  cargo, npm, pnpm, sqlx, helm or docker compose directly.
 - Recipes are thin: logic goes in a script or in the skali program.
   Recipe arguments are positional (`just build demo`); further options
   are flags handed to the script.
