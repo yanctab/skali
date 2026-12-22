@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { ApiError, createClient, type Client } from "./index";
 
-test("panel fetches /api/panel and returns its tiles", async () => {
+test("panel fetches /api/panel and returns its sections", async () => {
   const tile = {
     id: "hello",
     module: "hello",
@@ -11,13 +11,15 @@ test("panel fetches /api/panel and returns its tiles", async () => {
     route: "/hello",
     state: "available",
     enabled: true,
+    section: null,
   };
+  const answer = { admin: false, sections: [{ id: null, title: null, tiles: [tile] }] };
   const fakeFetch: typeof fetch = async (input) =>
-    input === "/api/panel" ? Response.json({ tiles: [tile] }) : new Response(null, { status: 404 });
+    input === "/api/panel" ? Response.json(answer) : new Response(null, { status: 404 });
 
   const panel = await createClient(fakeFetch).panel();
 
-  expect(panel.tiles).toEqual([tile]);
+  expect(panel).toEqual(answer);
 });
 
 const ann = {
@@ -87,7 +89,7 @@ test("writes go through the same-origin helper, reads are plain requests", async
   const inits: Record<string, RequestInit | undefined> = {};
   const fakeFetch: typeof fetch = async (input, init) => {
     inits[`${init?.method ?? "GET"} ${String(input)}`] = init;
-    return Response.json({ tiles: [] });
+    return Response.json({ admin: false, sections: [] });
   };
   const client = createClient(fakeFetch);
 

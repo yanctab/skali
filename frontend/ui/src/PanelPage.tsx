@@ -39,7 +39,7 @@ function GridCard({ card }: { card: PanelCard }) {
 }
 
 export function PanelPage() {
-  const [panel, setPanel] = useState<Panel>({ tiles: [] });
+  const [panel, setPanel] = useState<Panel>({ admin: false, sections: [] });
   const [failed, setFailed] = useState(false);
 
   const { user } = useSession();
@@ -68,7 +68,7 @@ export function PanelPage() {
   return (
     <PageLayout title="Panel">
       {groups.map((group) => (
-        <ul key={group.name} className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <ul key={group.id} className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {group.cards.map((card) => (
             <li key={card.id}>
               <GridCard card={card} />
