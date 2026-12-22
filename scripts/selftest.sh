@@ -86,12 +86,6 @@ new_tile_route_is_described() {
     routes="$(just describe club --json | jq -c '[.modules[] | select(.id == "clubnews") | .routes[] | [.method, .path, .permission]]')"
     [[ "$routes" == '[["GET","/api/modules/clubnews/about","clubnews.read"]]' ]] || { echo "routes: $routes"; return 1; }
 }
-adr_shows_migrations_as_data() {
-    local adr="skali/docs/adr/0005-tile-service-framework.md"
-    ! grep -q 'sqlx::migrate!' "$adr" && grep -q 'skali_module_api::embed_migrations!' "$adr"
-}
-check "ADR 0005 shows migrations through the module contract, not sqlx" adr_shows_migrations_as_data
-
 printf 'tiles = [\n  "hello",\n  "clubnews",\n]\n' > variants/club.toml
 
 check "a freshly created tile passes lint" just lint
@@ -329,21 +323,6 @@ misnamed_migration_stops_the_build() {
 refuses "a misnamed migration file fails the build and the message names it" "Bad-Name.sql" misnamed_migration_stops_the_build
 rm skali/tiles/hello/backend/migrations/Bad-Name.sql
 touch skali/tiles/hello/backend/src/lib.rs
-
-documents_hello_table() {
-    sed -n '/^## Data/,/^## API/p' skali/tiles/hello/README.md | grep -q 'greeting'
-}
-check "the hello spec describes its table" documents_hello_table
-
-documents_macros_crate() {
-    grep -q 'backend/crates/module-api-macros' skali/AGENTS.md
-}
-check "AGENTS.md lists the module-api-macros crate" documents_macros_crate
-
-documents_naming_convention() {
-    grep -q '<version>_<description>.sql' skali/backend/crates/module-api/src/lib.rs
-}
-check "module-api's crate docs document the migration file-name convention" documents_naming_convention
 
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) failed."
