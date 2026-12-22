@@ -406,3 +406,27 @@ test("a taken email is the one error type with the reason email_taken", async ()
   expect(error).toBeInstanceOf(ApiError);
   expect(error).toMatchObject({ status: 409, reason: "email_taken" });
 });
+
+test.each<[string, (client: Client) => Promise<void>, string, string]>([
+  ["disableUser", (client) => client.disableUser(7), "POST", "/api/admin/users/7/disable"],
+  ["enableUser", (client) => client.enableUser(7), "POST", "/api/admin/users/7/enable"],
+  [
+    "logoutEverywhere",
+    (client) => client.logoutEverywhere(7),
+    "POST",
+    "/api/admin/users/7/logout-everywhere",
+  ],
+  ["makeAdmin", (client) => client.makeAdmin(7), "POST", "/api/admin/users/7/admin"],
+  ["unmakeAdmin", (client) => client.unmakeAdmin(7), "DELETE", "/api/admin/users/7/admin"],
+])("%s goes through the same-origin helper", async (_, ask, method, path) => {
+  const sent: unknown[] = [];
+  const fakeFetch: typeof fetch = async (input, init) => {
+    sent.push([input, init?.method, init?.mode, init?.credentials, init?.body]);
+    return new Response(null, { status: 204 });
+  };
+
+  await ask(createClient(fakeFetch));
+
+  expect(sent).toEqual([[path, method, "same-origin", "same-origin", undefined]]);
+});
+
