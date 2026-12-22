@@ -1,0 +1,4 @@
+{
+  "extends": "../lint/base.tsconfig.json",
+  "include": ["src"]
+}

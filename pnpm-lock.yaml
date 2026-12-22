@@ -15,6 +15,18 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@22.20.8)(vite@8.4.5(@types/node@22.20.8)(jiti@2.7.0))
 
+  frontend/kit:
+    devDependencies:
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      typescript:
+        specifier: ~5.9.3
+        version: 5.9.3
+
   frontend/lint:
     devDependencies:
       '@eslint/js':
@@ -38,6 +50,9 @@ importers:
       '@skali/client':
         specifier: workspace:*
         version: link:../client
+      '@skali/kit':
+        specifier: workspace:*
+        version: link:../kit
       lucide-react:
         specifier: ^1.95.0
         version: 1.95.0(@types/react@19.3.4)(react@19.3.1)

@@ -22,12 +22,11 @@ An early skeleton. What works today:
   `skali admin create`, with a health check, login for an admin created
   from the command line, and the panel as each visitor sees it;
 - the `hello` demo tile and `just new-tile <id>`;
-- a first frontend: a page in the browser that lists the titles of the
-  panel's tiles, and a not found page (`frontend/client`,
-  `frontend/ui`);
+- a first frontend: the panel as a grid of cards in the browser, and a
+  not found page (`frontend/client`, `frontend/kit`, `frontend/ui`);
 - the command interface, lint, tests and CI.
 
-Not there yet: groups and grants; in the frontend the tile cards, login
+Not there yet: groups and grants; in the frontend login
 and the tiles' own pages; the admin interface, the first real tiles
 (context, svenskalag, mcp) and deployment.
 
@@ -82,6 +81,7 @@ curl http://127.0.0.1:8080/api/panel
 variants/demo.toml          tiles = ["hello"]
 tiles/hello/                the tile: README.md (spec) + backend/
 frontend/client             @skali/client, how the frontend talks to the server
+frontend/kit                @skali/kit, the UI parts that pages share
 frontend/ui                 the panel app
 frontend/lint               ESLint and Prettier, and their configuration
 backend/crates/server       the skali program as a library
