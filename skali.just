@@ -9,7 +9,7 @@ skali_dir := source_directory()
 export SKALI_DIR := skali_dir
 export REPO_DIR := justfile_directory()
 
-# install the tools needed to work on this repo, and the git hooks
+# install the tools needed to work on this repo, the git hooks and the Claude Code plugins
 setup:
     @"{{ skali_dir }}/scripts/setup.sh"
 

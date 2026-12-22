@@ -69,3 +69,10 @@ rustup component add rustfmt clippy
 # Commit rules are enforced for everyone, people and agents alike
 git -C "$REPO_DIR" config core.hooksPath "$(realpath --relative-to="$REPO_DIR" "$SKALI_DIR/scripts/git-hooks")"
 echo "git hooks installed from scripts/git-hooks"
+
+# The Claude Code plugins the repo enables (.claude/settings.json)
+if need claude; then
+    "$SKALI_DIR/scripts/plugins.sh"
+else
+    echo "claude (Claude Code) is not installed: its plugins were skipped; install it and run 'just setup' again"
+fi

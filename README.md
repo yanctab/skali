@@ -32,7 +32,7 @@ the first real tiles (context, svenskalag, mcp) and deployment.
 You need [just](https://just.systems) and a Rust toolchain.
 
 ```
-just setup            install tools and the git hooks
+just setup            install tools, the git hooks and the Claude Code plugins
 just build demo       build the demo variant
 just dev demo         build, start the local database, migrate it and serve on http://127.0.0.1:8080
 just admin-create demo ann@club.example   create an admin on the local database and print
