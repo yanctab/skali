@@ -103,9 +103,15 @@ export function TilePanel({
         if (current) {
           setTile(tiles.find((entry) => entry.id === id) ?? null);
           setFailed(false);
+          setWaiting(false);
         }
       },
-      () => current && setFailed(true),
+      () => {
+        if (current) {
+          setFailed(true);
+          setWaiting(false);
+        }
+      },
     );
     return () => {
       current = false;
@@ -120,13 +126,24 @@ export function TilePanel({
     } catch (error) {
       setMessage(tileRefusal(error));
     } finally {
-      setWaiting(false);
-      // After a refusal too: what is shown may be why
+      // After a refusal too: what is shown may be why. The controls stay
+      // disabled until the tile has been fetched again
       onChanged();
     }
   }
 
-  const set = (wanted: TileChange) => void change(() => client.changeTile(id, wanted));
+  function set(wanted: TileChange) {
+    // Shown at once; the fetch that follows has the last word
+    setTile(
+      (shown) =>
+        shown && {
+          ...shown,
+          ...wanted,
+          visibility_overridden: wanted.visibility !== undefined || shown.visibility_overridden,
+        },
+    );
+    void change(() => client.changeTile(id, wanted));
+  }
 
   return (
     // On a narrow screen it lies over the grid, else it stands beside it
