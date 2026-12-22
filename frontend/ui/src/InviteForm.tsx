@@ -1,14 +1,11 @@
-import type { Invitation } from "@skali/client";
 import { Button, FormField, Message, TextInput } from "@skali/kit";
 import { useState, type FormEvent } from "react";
 import { client } from "./client";
-import { SetupLink } from "./SetupLink";
+import type { NewLink } from "./SetupLink";
 import { userRefusal } from "./userRefusals";
 
-/** Invites a user and shows the new account's link; `onInvited` follows each invite. */
-export function InviteForm({ onInvited }: { onInvited: () => void }) {
-  // Kept until the next invite succeeds, so that a refused one does not lose it
-  const [invitation, setInvitation] = useState<Invitation>();
+/** Invites a user; `onInvited` follows each invite, with the new account's link. */
+export function InviteForm({ onInvited }: { onInvited: (link: NewLink) => void }) {
   const [message, setMessage] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
 
@@ -22,9 +19,9 @@ export function InviteForm({ onInvited }: { onInvited: () => void }) {
     setMessage(null);
     setWaiting(true);
     try {
-      setInvitation(await client.inviteUser({ email, name }));
+      const { user, link } = await client.inviteUser({ email, name });
       element.reset();
-      onInvited();
+      onInvited({ userId: user.id, email: user.email, link });
     } catch (error) {
       setMessage(userRefusal(error, "Could not invite the user. Try again."));
     } finally {
@@ -49,7 +46,6 @@ export function InviteForm({ onInvited }: { onInvited: () => void }) {
         </Button>
       </form>
       {message && <Message>{message}</Message>}
-      {invitation && <SetupLink email={invitation.user.email} link={invitation.link} />}
     </section>
   );
 }

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { groupMembers } from "./groupMembers";
+import { groupMembers, missingFromMembership } from "./groupMembers";
 
 const user = (id: number, email: string) => ({
   id,
@@ -21,4 +21,20 @@ test("members are joined to users by id, and ids with no matching user are left 
   const board = { name: "board", title: "Board", members: [3, 1, 99] };
 
   expect(groupMembers(board, [ann, bo, cy])).toEqual([ann, cy]);
+});
+
+test("a membership change tells which of the user and the group has been deleted", () => {
+  const ann = user(1, "ann@club.example");
+  const board = { name: "board", title: "Board", members: [] };
+
+  expect(missingFromMembership(1, "board", [ann], [board])).toBeNull();
+  expect(missingFromMembership(2, "board", [ann], [board])).toBe("user");
+  expect(missingFromMembership(1, "coaches", [ann], [board])).toBe("group");
+});
+
+test("a membership change calls no user deleted when the users could not be read", () => {
+  const board = { name: "board", title: "Board", members: [] };
+
+  expect(missingFromMembership(1, "board", null, [board])).toBeNull();
+  expect(missingFromMembership(1, "coaches", null, [board])).toBe("group");
 });

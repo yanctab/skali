@@ -2,6 +2,8 @@
 
 import { ApiError } from "@skali/client";
 
+export const groupGone = "That group no longer exists.";
+
 /** By the server's reason. */
 const refusals: Record<string, string> = {
   invalid_name:
@@ -17,7 +19,7 @@ export function groupRefusal(error: unknown, otherwise: string): string {
   const refused = error instanceof ApiError ? error : null;
   // A group that is gone is refused without a reason
   if (refused?.status === 404) {
-    return "That group no longer exists.";
+    return groupGone;
   }
   const reason = refused?.reason;
   if (!reason) {

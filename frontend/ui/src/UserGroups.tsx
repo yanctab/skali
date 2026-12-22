@@ -2,18 +2,19 @@ import type { Group, UserSummary } from "@skali/client";
 import { Button, FormField, Message } from "@skali/kit";
 import type { FormEvent } from "react";
 import { client } from "./client";
-import { useGroupChange } from "./useGroupChange";
+import { useGroupChange, type Lists } from "./useGroupChange";
 
 interface UserGroupsProps {
   user: UserSummary;
   /** Every group, to title the user's own and to choose new ones from. */
   groups: Group[];
-  onChanged: () => Promise<void>;
+  onChanged: () => Promise<Lists | undefined>;
+  onGone: (message: string | null) => void;
 }
 
 /** The groups one account is in, with adding and removing. */
-export function UserGroups({ user, groups, onChanged }: UserGroupsProps) {
-  const { message, waiting, change } = useGroupChange(onChanged);
+export function UserGroups({ user, groups, onChanged, onGone }: UserGroupsProps) {
+  const { message, waiting, change } = useGroupChange(onChanged, onGone);
   const own = groups.filter((group) => user.groups.includes(group.name));
   const others = groups.filter((group) => !user.groups.includes(group.name));
 
@@ -21,7 +22,12 @@ export function UserGroups({ user, groups, onChanged }: UserGroupsProps) {
     event.preventDefault();
     const element = event.currentTarget;
     const name = String(new FormData(element).get("group"));
-    if (await change(() => client.addMember(name, user.id), "Could not add the user. Try again.")) {
+    const added = await change(
+      () => client.addMember(name, user.id),
+      "Could not add the user. Try again.",
+      { userId: user.id, groupName: name },
+    );
+    if (added) {
       element.reset();
     }
   }
@@ -43,6 +49,7 @@ export function UserGroups({ user, groups, onChanged }: UserGroupsProps) {
                   void change(
                     () => client.removeMember(group.name, user.id),
                     "Could not remove the user. Try again.",
+                    { userId: user.id, groupName: group.name },
                   )
                 }
               >

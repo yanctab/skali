@@ -4,11 +4,18 @@ import { useEffect, useState, type FormEvent } from "react";
 import { client } from "./client";
 import { grantedTiles } from "./grantedTiles";
 import { groupMembers, nonMembers } from "./groupMembers";
+import { Reveal } from "./Reveal";
 import { useSession } from "./session";
-import { useGroupChange } from "./useGroupChange";
+import { useGroupChange, type Lists } from "./useGroupChange";
 
-function CreateGroup({ onChanged }: { onChanged: () => Promise<void> }) {
-  const { message, waiting, change } = useGroupChange(onChanged);
+interface ChangeProps {
+  onChanged: () => Promise<Lists | undefined>;
+  /** Told what no longer exists, which only the page can go on showing. */
+  onGone: (message: string | null) => void;
+}
+
+function CreateGroup({ onChanged, onGone }: ChangeProps) {
+  const { message, waiting, change } = useGroupChange(onChanged, onGone);
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -48,32 +55,38 @@ function CreateGroup({ onChanged }: { onChanged: () => Promise<void> }) {
   );
 }
 
-interface GroupProps {
+interface GroupProps extends ChangeProps {
   group: Group;
-  /** Every account, to show members as people and to choose new ones from. */
-  users: UserSummary[];
-  onChanged: () => Promise<void>;
+  /**
+   * Every account, to show members as people and to choose new ones from.
+   * Null if they could not be loaded.
+   */
+  users: UserSummary[] | null;
 }
 
 /** Who is in the group, with adding and removing. */
-function Members({ group, users, onChanged }: GroupProps) {
-  const { message, waiting, change } = useGroupChange(onChanged);
-  const members = groupMembers(group, users);
-  const others = nonMembers(group, users);
+function Members({ group, users, onChanged, onGone }: GroupProps) {
+  const { message, waiting, change } = useGroupChange(onChanged, onGone);
+  const members = users && groupMembers(group, users);
+  const others = users ? nonMembers(group, users) : [];
 
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const user = Number(new FormData(event.currentTarget).get("user"));
-    await change(() => client.addMember(group.name, user), "Could not add the member. Try again.");
+    await change(() => client.addMember(group.name, user), "Could not add the member. Try again.", {
+      userId: user,
+      groupName: group.name,
+    });
   }
 
   return (
     <details>
       <summary className="cursor-pointer font-semibold">Members</summary>
       <div className="mt-3 flex flex-col gap-3">
-        {members.length === 0 && <p>No members yet.</p>}
+        {!members && <Message>The users could not be loaded.</Message>}
+        {members?.length === 0 && <p>No members yet.</p>}
         <ul aria-label={`Members of ${group.name}`} className="flex flex-col gap-2">
-          {members.map((user) => (
+          {members?.map((user) => (
             <li key={user.id} className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <p>{user.display_name}</p>
@@ -87,6 +100,7 @@ function Members({ group, users, onChanged }: GroupProps) {
                   void change(
                     () => client.removeMember(group.name, user.id),
                     "Could not remove the member. Try again.",
+                    { userId: user.id, groupName: group.name },
                   )
                 }
               >
@@ -124,17 +138,21 @@ function Members({ group, users, onChanged }: GroupProps) {
 }
 
 /** What the group has been let use; grants are not edited here. */
-function GrantedTiles({ group, tiles }: { group: Group; tiles: AdminTile[] }) {
-  const granted = grantedTiles(tiles, group.name);
+function GrantedTiles({ group, tiles }: { group: Group; tiles: AdminTile[] | null }) {
+  const granted = tiles && grantedTiles(tiles, group.name);
 
   return (
     <details>
       <summary className="cursor-pointer font-semibold">Tiles</summary>
       <div className="mt-3">
-        {granted.length === 0 && <p>No tiles are granted to this group.</p>}
+        {!granted && <Message>The tiles could not be loaded.</Message>}
+        {granted?.length === 0 && <p>No tiles are granted to this group.</p>}
         <ul aria-label={`Tiles granted to ${group.name}`} className="flex flex-col gap-1">
-          {granted.map((tile) => (
-            <li key={tile.id}>{tile.title}</li>
+          {granted?.map((tile) => (
+            <li key={tile.id} className="flex flex-wrap items-baseline gap-2">
+              <span>{tile.title}</span>
+              {!tile.enabled && <span className="text-sm text-text/70">Switched off</span>}
+            </li>
           ))}
         </ul>
       </div>
@@ -142,10 +160,16 @@ function GrantedTiles({ group, tiles }: { group: Group; tiles: AdminTile[] }) {
   );
 }
 
-function GroupItem({ group, users, tiles, onChanged }: GroupProps & { tiles: AdminTile[] }) {
+function GroupItem({
+  group,
+  users,
+  tiles,
+  onChanged,
+  onGone,
+}: GroupProps & { tiles: AdminTile[] | null }) {
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const { message, waiting, change } = useGroupChange(onChanged);
+  const { message, waiting, change } = useGroupChange(onChanged, onGone);
   const count = group.members.length;
 
   async function rename(event: FormEvent<HTMLFormElement>) {
@@ -197,7 +221,7 @@ function GroupItem({ group, users, tiles, onChanged }: GroupProps & { tiles: Adm
         </form>
       )}
       {message && <Message>{message}</Message>}
-      <Members group={group} users={users} onChanged={onChanged} />
+      <Members group={group} users={users} onChanged={onChanged} onGone={onGone} />
       <GrantedTiles group={group} tiles={tiles} />
       {deleting && (
         <ConfirmDialog
@@ -221,23 +245,27 @@ function GroupItem({ group, users, tiles, onChanged }: GroupProps & { tiles: Adm
 export function GroupsPage() {
   const { refresh } = useSession();
   // Null until the server has answered. Kept together: a group's members and
-  // tiles are told from the other two, and without them it would show none
+  // tiles are told from the other two, and before those it would show none.
+  // Either of the two is null if it could not be loaded
   const [answer, setAnswer] = useState<{
     groups: Group[];
-    users: UserSummary[];
-    tiles: AdminTile[];
+    users: UserSummary[] | null;
+    tiles: AdminTile[] | null;
   } | null>(null);
   const [failed, setFailed] = useState(false);
+  const [gone, setGone] = useState<string | null>(null);
 
   async function load() {
+    // The list needs only the groups: the other two fail on their own
     try {
       const [groups, users, tiles] = await Promise.all([
         client.listGroups(),
-        client.listUsers(),
-        client.listAdminTiles(),
+        client.listUsers().catch(() => null),
+        client.listAdminTiles().catch(() => null),
       ]);
       setAnswer({ groups, users, tiles });
       setFailed(false);
+      return { groups, users, tiles };
     } catch {
       setFailed(true);
     }
@@ -249,13 +277,19 @@ export function GroupsPage() {
 
   // The admin may be in the group, so who is logged in is asked too
   async function reload() {
-    await Promise.all([load(), refresh()]);
+    const [lists] = await Promise.all([load(), refresh()]);
+    return lists;
   }
 
   return (
     <PageLayout title="Groups">
-      <CreateGroup onChanged={reload} />
+      <CreateGroup onChanged={reload} onGone={setGone} />
       {failed && <Message>The groups could not be loaded.</Message>}
+      {gone && (
+        <Reveal>
+          <Message>{gone}</Message>
+        </Reveal>
+      )}
       {answer?.groups.length === 0 && <p>No groups yet.</p>}
       <ul aria-label="Groups" className="flex flex-col gap-3">
         {answer?.groups.map((group) => (
@@ -265,6 +299,7 @@ export function GroupsPage() {
             users={answer.users}
             tiles={answer.tiles}
             onChanged={reload}
+            onGone={setGone}
           />
         ))}
       </ul>
