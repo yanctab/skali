@@ -5,7 +5,7 @@ import { client } from "./client";
 import { InviteForm } from "./InviteForm";
 import { Reveal } from "./Reveal";
 import { useSession } from "./session";
-import { SetupLink } from "./SetupLink";
+import { SetupLink, type NewLink } from "./SetupLink";
 import type { Lists } from "./useGroupChange";
 import { UserGroups } from "./UserGroups";
 import { queryUsers } from "./userQuery";
@@ -30,12 +30,13 @@ interface UserProps {
   onChanged: () => Promise<Lists | undefined>;
   /** Told what no longer exists, which only the page can go on showing. */
   onGone: (message: string | null) => void;
+  /** A new link, for the page to show: a search or filter can hide this row. */
+  onLink: (link: NewLink) => void;
 }
 
 /** What can be done with one account; `onChanged` follows each change, refused or not. */
-function UserActions({ user, onChanged, onGone }: UserProps) {
+function UserActions({ user, onChanged, onGone, onLink }: UserProps) {
   const { user: me } = useSession();
-  const [link, setLink] = useState<string>();
   const [asking, setAsking] = useState<Change>();
   const [message, setMessage] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
@@ -63,7 +64,10 @@ function UserActions({ user, onChanged, onGone }: UserProps) {
 
   const makeLink = () =>
     make({
-      call: async () => setLink((await client.passwordLink(user.id)).link),
+      call: async () => {
+        const { link } = await client.passwordLink(user.id);
+        onLink({ userId: user.id, email: user.email, link });
+      },
       failed: "Could not make a password link. Try again.",
     });
 
@@ -128,7 +132,6 @@ function UserActions({ user, onChanged, onGone }: UserProps) {
             })}
       </div>
       {message && <Message>{message}</Message>}
-      {link && <SetupLink email={user.email} link={link} />}
       {asking?.confirm && (
         <ConfirmDialog
           confirmLabel={asking.confirm.label}
@@ -145,7 +148,8 @@ function UserActions({ user, onChanged, onGone }: UserProps) {
   );
 }
 
-function UserItem({ user, groups, onChanged, onGone }: UserProps & { groups: Group[] }) {
+function UserItem({ groups, ...props }: UserProps & { groups: Group[] }) {
+  const { user, onChanged, onGone } = props;
   const facts = [
     ["Status", statuses[user.status]],
     ["Admin", user.is_admin ? "Yes" : "No"],
@@ -168,7 +172,7 @@ function UserItem({ user, groups, onChanged, onGone }: UserProps & { groups: Gro
           </div>
         ))}
       </dl>
-      <UserActions user={user} onChanged={onChanged} onGone={onGone} />
+      <UserActions {...props} />
       <div className="mt-3">
         <UserGroups user={user} groups={groups} onChanged={onChanged} onGone={onGone} />
       </div>
@@ -183,6 +187,8 @@ export function UsersPage() {
   const [answer, setAnswer] = useState<{ users: UserSummary[]; groups: Group[] } | null>(null);
   const [failed, setFailed] = useState(false);
   const [gone, setGone] = useState<string | null>(null);
+  // Each until dismissed
+  const [links, setLinks] = useState<NewLink[]>([]);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<UserStatus>();
 
@@ -207,11 +213,21 @@ export function UsersPage() {
     return lists;
   }
 
+  // A user's earlier link has stopped working
+  function showLink(link: NewLink) {
+    setLinks((kept) => [...kept.filter(({ userId }) => userId !== link.userId), link]);
+  }
+
   const shown = answer && queryUsers(answer.users, { search, status });
 
   return (
     <PageLayout title="Users">
-      <InviteForm onInvited={() => void load()} />
+      <InviteForm
+        onInvited={(link) => {
+          showLink(link);
+          void load();
+        }}
+      />
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end">
         <FormField label="Search by email or name">
           <TextInput type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -237,6 +253,19 @@ export function UsersPage() {
           <Message>{gone}</Message>
         </Reveal>
       )}
+      {links.length > 0 && (
+        <div className="mb-4 flex flex-col gap-3">
+          {links.map((link) => (
+            <SetupLink
+              // A newer link is a new one to show
+              key={link.link}
+              email={link.email}
+              link={link.link}
+              onDismiss={() => setLinks((kept) => kept.filter((other) => other !== link))}
+            />
+          ))}
+        </div>
+      )}
       {shown?.length === 0 && <p>No users match.</p>}
       <ul aria-label="Users" className="flex flex-col gap-3">
         {shown?.map((user) => (
@@ -246,6 +275,7 @@ export function UsersPage() {
             groups={answer?.groups ?? []}
             onChanged={reload}
             onGone={setGone}
+            onLink={showLink}
           />
         ))}
       </ul>
