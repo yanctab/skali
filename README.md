@@ -21,7 +21,8 @@ An early skeleton. What works today:
 - the program: `skali describe [--json]`, `skali serve` and
   `skali admin create`, with a health check, login for an admin created
   from the command line, and the panel as each visitor sees it;
-- the `hello` demo tile and `just new-tile <id>`;
+- the `hello` demo tile, and `just new-tile <id>`, which creates a tile with a backend and one
+  page;
 - a first frontend: the panel as a grid of cards in the browser, login
   and logout, a page at `/setup` where an invitation, setup or reset
   link sets a password, an account page at `/account` with the password
