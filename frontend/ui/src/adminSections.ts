@@ -26,6 +26,11 @@ export const adminSections: AdminSection[] = [
 ];
 
 /** The menu entries, in order. Only an admin has any. */
-export function adminMenu(viewer: Viewer): AdminSection[] {
-  return viewer === "admin" ? adminSections : [];
+export function adminMenu(viewer: Viewer, sections = adminSections): AdminSection[] {
+  return viewer === "admin" ? sections : [];
+}
+
+/** The pages to mount. All but the panel, at "/", are for admins only. */
+export function adminRoutes(sections = adminSections) {
+  return sections.map(({ path, page }) => ({ path, page, adminOnly: path !== "/" }));
 }
