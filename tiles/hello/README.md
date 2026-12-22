@@ -62,6 +62,7 @@ In `frontend/` (ADR 0014).
 | Route | Tile | Page |
 |---|---|---|
 | `/hello` | `hello` | the current greeting |
+| `/hello/admin` | `hello-admin` | a form that changes the greeting and shows why a change is refused |
 
 ## MCP
 
