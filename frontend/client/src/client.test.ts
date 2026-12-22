@@ -483,3 +483,19 @@ test("listGroups calls GET /api/admin/groups and returns the groups", async () =
 
   expect(await createClient(fakeFetch).listGroups()).toEqual(groups);
 });
+
+test.each([
+  [409, "name_taken"],
+  [422, "invalid_name"],
+  [422, "reserved_name"],
+])(
+  "a group name refused with %i %s is the one error type with that reason",
+  async (status, reason) => {
+    const client = createClient(async () => Response.json({ reason }, { status }));
+
+    const error = await client.createGroup({ name: "board" }).catch((error: unknown) => error);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status, reason });
+  },
+);
