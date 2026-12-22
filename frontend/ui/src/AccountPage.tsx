@@ -1,10 +1,14 @@
 import { Button, FormField, Message, PageLayout, TextInput } from "@skali/kit";
 import { useState, type FormEvent } from "react";
+import { Navigate } from "react-router";
 import { client } from "./client";
 import { changeRefusal } from "./passwordRefusals";
+import { loginAddress } from "./returnAddress";
+import { useSession } from "./session";
 
 /** Where a member changes their password. */
 export function AccountPage() {
+  const { user, visitor } = useSession();
   const [done, setDone] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
@@ -24,6 +28,14 @@ export function AccountPage() {
       setMessage(changeRefusal(error));
     }
     setWaiting(false);
+  }
+
+  if (visitor) {
+    return <Navigate to={loginAddress("/account")} replace />;
+  }
+  // No form before the server has said that someone is logged in
+  if (user === null) {
+    return null;
   }
 
   return (
