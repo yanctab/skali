@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ApiError, createClient } from "./index";
+import { ApiError, createClient, type Client } from "./index";
 
 test("panel fetches /api/panel and returns its tiles", async () => {
   const tile = {
@@ -151,4 +151,55 @@ test("redeeming a link posts the secret and the new password", async () => {
   expect(sent).toEqual([
     ["POST", "/api/auth/links/redeem", { secret: "s3cret", password: "a long passphrase" }],
   ]);
+});
+
+test("changing the password posts the current and the new one", async () => {
+  const sent: unknown[] = [];
+  const fakeFetch: typeof fetch = async (input, init) => {
+    sent.push([init?.method, input, JSON.parse(String(init?.body))]);
+    return new Response(null, { status: 204 });
+  };
+
+  await createClient(fakeFetch).changePassword("the old passphrase", "a new passphrase");
+
+  expect(sent).toEqual([
+    ["POST", "/api/me/password", { current: "the old passphrase", new: "a new passphrase" }],
+  ]);
+});
+
+/** How often the client says the session has ended while `ask` is refused. */
+async function ended(response: Response, ask: (client: Client) => Promise<unknown>) {
+  let times = 0;
+  const client = createClient(
+    async () => response.clone(),
+    () => times++,
+  );
+  await ask(client).catch(() => {});
+  return times;
+}
+
+const noSession = Response.json({ reason: "login_required" }, { status: 401 });
+
+test.each<[string, (client: Client) => Promise<unknown>]>([
+  ["read", (client) => client.panel()],
+  ["write", (client) => client.changePassword("the old passphrase", "a new passphrase")],
+])("a 401 to a %s says that the session has ended", async (_, ask) => {
+  expect(await ended(noSession, ask)).toBe(1);
+});
+
+test.each<[string, Response, (client: Client) => Promise<unknown>]>([
+  [
+    "a failed login",
+    Response.json({ reason: "invalid_credentials" }, { status: 401 }),
+    (client) => client.login("ann@club.example", "wrong"),
+  ],
+  [
+    "a wrong current password",
+    Response.json({ reason: "invalid_credentials" }, { status: 403 }),
+    (client) => client.changePassword("wrong", "a new passphrase"),
+  ],
+  ["a visitor asking who they are", noSession, (client) => client.me()],
+  ["a logout", noSession, (client) => client.logout()],
+])("%s says nothing about the session", async (_, response, ask) => {
+  expect(await ended(response, ask)).toBe(0);
 });
