@@ -91,9 +91,9 @@ export function SectionHeading({ id, title, first, last, onChanged }: SectionHea
   }
 
   return (
-    <div className="mb-2 flex flex-col gap-2">
+    <div className="mb-3.5 flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="min-w-0 text-lg font-semibold break-words">{title}</h2>
+        <h2 className="min-w-0 font-body text-[1.1875rem] font-bold break-words">{title}</h2>
         <div role="group" aria-label={`Section ${title}`} className="flex flex-wrap gap-2 text-sm">
           <Button variant="outline" disabled={waiting} onClick={() => setRenaming(true)}>
             Rename
@@ -122,7 +122,8 @@ export function SectionHeading({ id, title, first, last, onChanged }: SectionHea
           <FormField label="Section title">
             <TextInput name="title" defaultValue={title} autoFocus />
           </FormField>
-          <Button type="submit" disabled={waiting}>
+          {/* Accent: the primary colour is too weak on the dark panel */}
+          <Button variant="accent" type="submit" disabled={waiting}>
             Save
           </Button>
           <Button variant="outline" onClick={() => setRenaming(false)}>
@@ -167,7 +168,7 @@ export function AddSection({ onChanged }: { onChanged: () => void }) {
         <FormField label="New section">
           <TextInput name="title" />
         </FormField>
-        <Button type="submit" disabled={waiting}>
+        <Button variant="accent" type="submit" disabled={waiting}>
           Add section
         </Button>
       </div>

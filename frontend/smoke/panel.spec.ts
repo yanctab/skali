@@ -12,7 +12,11 @@ test("the seeded admin logs in, sees the Hello tile and opens Users", async ({ p
 
   // The Hello tile is public: only a logged-in panel says the login worked
   await expect(page.getByRole("button", { name: "Log out" })).toBeVisible();
-  await expect(page.getByRole("link", { name: /^Hello\s*Available$/ })).toBeVisible();
+  // Not "Hello settings", which the admin sees too
+  await expect(page.getByRole("link", { name: /^Hello(?! settings)/ })).toHaveAttribute(
+    "href",
+    "/hello",
+  );
 
   await page
     .getByRole("navigation", { name: "Main menu" })

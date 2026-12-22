@@ -64,6 +64,12 @@ test("a missing or unknown icon name gives no icon, and a known one is kept", ()
   expect(icons).toEqual(["calendar-days", null, null]);
 });
 
+test("a card carries the tile's description", () => {
+  const [card] = cards(unsectioned(tile("news", "available", { description: "What is new" })));
+
+  expect(card.description).toBe("What is new");
+});
+
 test("cards keep the server's order", () => {
   const ids = cards(
     unsectioned(tile("b", "not_permitted"), tile("c", "available"), tile("a", "login_required")),

@@ -4,40 +4,77 @@ interface CardProps {
   /** Left out, or empty, the card starts with its title. */
   icon?: ReactNode;
   title: string;
-  status: string;
-  /** Shown faded: there is nothing to open. */
+  /** Left out, or empty, nothing takes its place. */
+  description?: string;
+  /** A small picture at the end of the title's row. The words are in `status`. */
+  sign?: ReactNode;
+  status?: string;
+  /** Shown faded and without a fill: there is nothing to open. */
   disabled?: boolean;
   /** Turned off: shown grey with a dashed border. It can still be selected. */
   switchedOff?: boolean;
   selected?: boolean;
 }
 
-/** One card of a grid. To make it lead somewhere, put it in a link. */
+// In a link or a button the card answers to the pointer. The link's hover, not
+// the card's own: a lifted card would slip from under the pointer at its edge
+const interactive =
+  "motion-safe:transition-[translate,background-color] motion-safe:in-[a:hover,button:hover]:-translate-y-0.5 in-[a:hover,button:hover]:bg-on-hero/13";
+
+/**
+ * One see-through card of a grid on a dark surface. To make it lead somewhere,
+ * put it in a link or a button.
+ */
 export function Card({
   icon,
   title,
+  description,
+  sign,
   status,
   disabled = false,
   switchedOff = false,
   selected = false,
 }: CardProps) {
-  // The content fades, not the border: the selection of a switched-off card stays clear
-  const faded = switchedOff ? "opacity-50 grayscale" : disabled ? "opacity-60" : "";
-  const border = selected
-    ? "border-primary ring-2 ring-primary ring-offset-2 ring-offset-background"
-    : `border-text/15 ${disabled && !switchedOff ? "" : "hover:border-primary"}`;
+  // Faded by the text's colour, not by opacity: it has to stay readable, also
+  // on the lighter fill of a card under the pointer
+  const faded = disabled || switchedOff;
+  const look = switchedOff
+    ? "border-dashed border-on-hero/40"
+    : disabled
+      ? "border-on-hero/14"
+      : "border-on-hero/18 bg-on-hero/7";
+  const colour = faded ? "text-on-hero/66 in-[button:hover]:text-on-hero/85" : "text-on-hero";
+  const mark = faded ? "" : "text-accent";
   // Spans only, so that a card may be put in a button
   return (
     <span
-      className={`flex h-full items-center gap-3 rounded-lg border p-4 ${border} ${
-        switchedOff ? "border-dashed bg-text/5" : "bg-surface"
+      className={`flex h-full flex-col rounded-2xl border p-5 ${look} ${colour} ${interactive} ${
+        selected ? "outline-3 outline-offset-2 outline-accent" : ""
       }`}
     >
-      {icon && <span className={`shrink-0 text-primary ${faded}`}>{icon}</span>}
-      <span className={`flex min-w-0 flex-col ${faded}`}>
-        <span className="font-semibold break-words">{title}</span>
-        <span className="text-sm text-text/70">{status}</span>
+      <span className="flex items-center gap-2">
+        {icon && (
+          <span aria-hidden className={`shrink-0 ${mark}`}>
+            {icon}
+          </span>
+        )}
+        <span className="min-w-0 flex-1 text-[1.0625rem] leading-snug font-semibold break-words">
+          {title}
+        </span>
+        {sign && (
+          <span aria-hidden className={`shrink-0 ${mark}`}>
+            {sign}
+          </span>
+        )}
       </span>
+      {description && (
+        <span
+          className={`mt-1.5 text-[0.9375rem] leading-snug break-words ${faded ? "" : "text-on-hero/77"}`}
+        >
+          {description}
+        </span>
+      )}
+      {status && <span className="mt-auto pt-2.5 text-sm font-semibold">{status}</span>}
     </span>
   );
 }

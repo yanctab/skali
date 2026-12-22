@@ -25,7 +25,7 @@ export function ConfirmDialog({ confirmLabel, onConfirm, onCancel, children }: C
     <dialog
       ref={dialog}
       onCancel={onCancel}
-      className="m-auto max-w-sm rounded-lg border border-text/15 bg-surface p-4 text-text backdrop:bg-text/40"
+      className="m-auto max-w-sm rounded-lg surface-light border border-text/15 p-4 backdrop:bg-text/40"
     >
       <p className="mb-4">{children}</p>
       <div className="flex justify-end gap-2">
