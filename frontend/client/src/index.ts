@@ -67,6 +67,13 @@ export interface Panel {
   sections: PanelSection[];
 }
 
+export interface Group {
+  name: string;
+  title: string;
+  /** The ids of the users in it. */
+  members: number[];
+}
+
 export interface User {
   id: number;
   email: string;
@@ -160,6 +167,13 @@ export interface Client {
   makeAdmin(id: number): Promise<void>;
   /** Refused with `last_admin` if it would leave no active admin. */
   unmakeAdmin(id: number): Promise<void>;
+  /** Every group, by name. For admins, as are the three below. */
+  listGroups(): Promise<Group[]>;
+  /** A title left out is the name. */
+  createGroup(group: { name: string; title?: string }): Promise<void>;
+  /** Changes the name only. */
+  renameGroup(name: string, newName: string): Promise<void>;
+  deleteGroup(name: string): Promise<void>;
 }
 
 /**
@@ -237,6 +251,8 @@ export function createClient(
 
   const sectionPath = (id: number) => `/api/admin/sections/${encodeURIComponent(id)}`;
 
+  const groupPath = (name: string) => `/api/admin/groups/${encodeURIComponent(name)}`;
+
   const modulePath = (moduleId: string, path: string) =>
     `/api/modules/${encodeURIComponent(moduleId)}${path}`;
 
@@ -275,5 +291,9 @@ export function createClient(
     logoutEverywhere: (id) => write(`${userPath(id)}/logout-everywhere`),
     makeAdmin: (id) => write(`${userPath(id)}/admin`),
     unmakeAdmin: (id) => write(`${userPath(id)}/admin`, undefined, refused, "DELETE"),
+    listGroups: async () => (await get<{ groups: Group[] }>("/api/admin/groups")).groups,
+    createGroup: (group) => write("/api/admin/groups", group),
+    renameGroup: (name, newName) => write(groupPath(name), { name: newName }, refused, "PATCH"),
+    deleteGroup: (name) => write(groupPath(name), undefined, refused, "DELETE"),
   };
 }
