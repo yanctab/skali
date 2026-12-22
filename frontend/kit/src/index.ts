@@ -4,6 +4,7 @@
 export { Button } from "./Button";
 export { Card } from "./Card";
 export { ConfirmDialog } from "./ConfirmDialog";
+export { CopyField } from "./CopyField";
 export { FormField } from "./FormField";
 export { Menu } from "./Menu";
 export { Message } from "./Message";

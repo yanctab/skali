@@ -2,6 +2,7 @@ import type { UserStatus, UserSummary } from "@skali/client";
 import { FormField, Message, PageLayout, TextInput } from "@skali/kit";
 import { useEffect, useState } from "react";
 import { client } from "./client";
+import { InviteForm } from "./InviteForm";
 import { queryUsers } from "./userQuery";
 
 const statuses: Record<UserStatus, string> = {
@@ -44,14 +45,24 @@ export function UsersPage() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<UserStatus>();
 
+  async function load() {
+    try {
+      setUsers(await client.listUsers());
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }
+
   useEffect(() => {
-    client.listUsers().then(setUsers, () => setFailed(true));
+    void load();
   }, []);
 
   const shown = users && queryUsers(users, { search, status });
 
   return (
     <PageLayout title="Users">
+      <InviteForm onInvited={() => void load()} />
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end">
         <FormField label="Search by email or name">
           <TextInput type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
