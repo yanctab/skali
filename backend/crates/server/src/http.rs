@@ -1115,7 +1115,7 @@ async fn healthz() -> Json<serde_json::Value> {
 
 async fn panel(State(state): State<AppState>, principal: Principal) -> Response {
     match store::load_tile_settings(&state.pool).await {
-        Ok(settings) => Json(panel_for(&principal, &state.modules, &settings)).into_response(),
+        Ok(settings) => Json(panel_for(&principal, &state.modules, &[], &settings)).into_response(),
         Err(error) => {
             tracing::error!(%error, "could not load the tile settings");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -1429,11 +1429,12 @@ mod tests {
             (response.status(), body_of(response).await)
         };
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(json["tiles"][0]["id"], "hello");
-        assert_eq!(json["tiles"][0]["state"], "login_required");
-        assert_eq!(json["tiles"][0]["route"], "/hello");
-        assert_eq!(json["tiles"][1]["id"], "board");
-        assert_eq!(json["tiles"][1]["state"], "login_required");
+        let tiles = &json["sections"][0]["tiles"];
+        assert_eq!(tiles[0]["id"], "hello");
+        assert_eq!(tiles[0]["state"], "login_required");
+        assert_eq!(tiles[0]["route"], "/hello");
+        assert_eq!(tiles[1]["id"], "board");
+        assert_eq!(tiles[1]["state"], "login_required");
     }
 
     #[tokio::test]
@@ -1464,13 +1465,19 @@ mod tests {
             .await
             .unwrap();
         let json = body_of(response).await;
-        let states: Vec<&str> = json["tiles"]
-            .as_array()
-            .unwrap()
-            .iter()
+        let states: Vec<&str> = panel_tiles(&json)
             .map(|t| t["state"].as_str().unwrap())
             .collect();
         assert_eq!(states, ["available", "available", "available"]);
+    }
+
+    /// The tiles of a panel answer, across its sections.
+    fn panel_tiles(panel: &serde_json::Value) -> impl Iterator<Item = &serde_json::Value> {
+        panel["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|section| section["tiles"].as_array().unwrap())
     }
 
     async fn panel_states(state: &AppState, cookie: Option<&str>) -> Vec<(String, String)> {
@@ -1482,10 +1489,7 @@ mod tests {
             .oneshot(request.body(Body::empty()).unwrap())
             .await
             .unwrap();
-        body_of(response).await["tiles"]
-            .as_array()
-            .unwrap()
-            .iter()
+        panel_tiles(&body_of(response).await)
             .map(|t| {
                 (
                     t["id"].as_str().unwrap().to_string(),
@@ -4003,10 +4007,7 @@ mod tests {
             .map(|e| e["action"].as_str().unwrap())
             .collect();
         actions.reverse();
-        let admin_board_enabled = admin_off["tiles"]
-            .as_array()
-            .unwrap()
-            .iter()
+        let admin_board_enabled = panel_tiles(&admin_off)
             .find(|t| t["id"] == "board")
             .map(|t| t["enabled"].clone());
         assert_eq!(

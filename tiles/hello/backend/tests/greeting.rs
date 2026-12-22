@@ -121,10 +121,11 @@ fn the_panel_shows_hello_admin_to_admins_only() {
         let (app, bob) = app_with_bob().await;
         let admin = app.admin().await;
         let ids = |answer: Answer| {
-            answer.body["tiles"]
+            answer.body["sections"]
                 .as_array()
                 .unwrap()
                 .iter()
+                .flat_map(|section| section["tiles"].as_array().unwrap())
                 .map(|tile| tile["id"].as_str().unwrap().to_string())
                 .collect::<Vec<_>>()
         };
