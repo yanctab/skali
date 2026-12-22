@@ -25,6 +25,7 @@ interface Change {
 
 /** What can be done with one account; `onChanged` follows each change, refused or not. */
 function UserActions({ user, onChanged }: { user: UserSummary; onChanged: () => Promise<void> }) {
+  const { user: me } = useSession();
   const [link, setLink] = useState<string>();
   const [asking, setAsking] = useState<Change>();
   const [message, setMessage] = useState<string | null>(null);
@@ -94,6 +95,13 @@ function UserActions({ user, onChanged }: { user: UserSummary; onChanged: () => 
           ? action("Unmake admin", {
               call: () => client.unmakeAdmin(user.id),
               failed: "Could not take the admin flag from the user. Try again.",
+              // With one's own flag, the admin pages go
+              ...(user.id === me?.id && {
+                confirm: {
+                  question: "Remove your own admin flag? You will lose the admin pages.",
+                  label: "Remove my admin flag",
+                },
+              }),
             })
           : action("Make admin", {
               call: () => client.makeAdmin(user.id),
