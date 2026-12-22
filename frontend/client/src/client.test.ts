@@ -13,9 +13,7 @@ test("panel fetches /api/panel and returns its tiles", async () => {
     enabled: true,
   };
   const fakeFetch: typeof fetch = async (input) =>
-    input === "/api/panel"
-      ? Response.json({ tiles: [tile] })
-      : new Response(null, { status: 404 });
+    input === "/api/panel" ? Response.json({ tiles: [tile] }) : new Response(null, { status: 404 });
 
   const panel = await createClient(fakeFetch).panel();
 

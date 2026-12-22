@@ -48,7 +48,10 @@ just admin demo audit --as ann@club.example   print the audit log (logins, logou
 just seed demo       load example users with known passwords into the local database
                       (development only; refused in production)
 just describe demo    show what the build contains
-just fmt              format the code
+just fmt              format the code, the frontend with Prettier
+just lint             format check and static analysis; for the frontend Prettier,
+                      ESLint and the type check
+just lint-file <path> fast check of one file
 just ci               lint and test, as CI does
 ```
 
@@ -80,6 +83,7 @@ variants/demo.toml          tiles = ["hello"]
 tiles/hello/                the tile: README.md (spec) + backend/
 frontend/client             @skali/client, how the frontend talks to the server
 frontend/ui                 the panel app
+frontend/lint               ESLint and Prettier, and their configuration
 backend/crates/server       the skali program as a library
 ```
 

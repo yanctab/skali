@@ -6,4 +6,11 @@ if [[ -f "$REPO_DIR/Cargo.toml" ]]; then
     cargo fmt --all
 fi
 
+mapfile -t frontend < <(frontend_folders)
+if ((${#frontend[@]})); then
+    frontend_install
+    cd "$REPO_DIR"
+    frontend_prettier --log-level warn --write "${frontend[@]}"
+fi
+
 echo "Formatted."

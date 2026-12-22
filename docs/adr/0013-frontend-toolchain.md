@@ -29,8 +29,8 @@
 | Browser smoke test | Playwright |
 
 `just setup` installs Node and pnpm; the major versions are in `scripts/lib.sh`, and CI uses
-the same ones. Icons, lint, format and the smoke test are chosen here and added when the first
-work that needs them is done.
+the same ones. Icons, the import-boundary rule and the smoke test are chosen here and added when
+the first work that needs them is done.
 
 ### 2. Folders and packages
 
@@ -39,6 +39,10 @@ work that needs them is done.
 - `frontend/ui` is the panel app, the one frontend (ADR 0001).
 - `frontend/kit` will be `@skali/kit`, the shared UI kit: `frontend/ui` is taken.
 - A tile's pages are in `tiles/<id>/frontend` (ADR 0010).
+- `frontend/lint` holds ESLint, Prettier and their configuration, shared by all frontend
+  packages, and the TypeScript settings they extend (`base.tsconfig.json`).
+- `just lint` and `just fmt` cover the frontend folders of the repo being built: `frontend/*`
+  and `tiles/*/frontend`. A folder with TypeScript files needs a `tsconfig.json`.
 
 ### 3. The workspace is the repo being built
 

@@ -7,6 +7,25 @@ if [[ -f "$REPO_DIR/Cargo.toml" ]]; then
     cargo clippy --workspace --all-targets --quiet -- -D warnings
 fi
 
+mapfile -t frontend < <(frontend_folders)
+if ((${#frontend[@]})); then
+    frontend_install
+    cd "$REPO_DIR"
+    frontend_prettier --check "${frontend[@]}" ||
+        die "the frontend is not formatted: run 'just fmt'"
+    frontend_eslint --no-error-on-unmatched-pattern "${frontend[@]}"
+    for folder in "${frontend[@]}"; do
+        projects=("$folder"/tsconfig*.json)
+        if [[ -f "${projects[0]}" ]]; then
+            for project in "${projects[@]}"; do
+                "$SKALI_LINT_DIR/node_modules/.bin/tsc" --noEmit -p "$project"
+            done
+        elif [[ -n "$(find "$folder" -name node_modules -prune -o \( -name '*.ts' -o -name '*.tsx' \) -print)" ]]; then
+            die "$folder has no tsconfig.json, so its types cannot be checked"
+        fi
+    done
+fi
+
 while IFS= read -r script; do
     bash -n "$script"
 done < <(find "$REPO_DIR/scripts" -name '*.sh' -type f 2> /dev/null | sort)
