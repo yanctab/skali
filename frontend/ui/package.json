@@ -6,6 +6,8 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@fontsource-variable/figtree": "^5.2.0",
+    "@fontsource/schibsted-grotesk": "^5.2.0",
     "@skali/client": "workspace:*",
     "@skali/kit": "workspace:*",
     "lucide-react": "^1.95.0",

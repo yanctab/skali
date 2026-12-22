@@ -3,7 +3,7 @@
 /* The UI kit's classes are outside this folder */
 @source "../../kit/src";
 
-/* The colours come from theme.ts */
+/* The colours and fonts come from theme.ts */
 @theme inline {
   --color-primary: var(--theme-primary);
   --color-on-primary: var(--theme-on-primary);
@@ -11,19 +11,57 @@
   --color-text: var(--theme-text);
   --color-surface: var(--theme-surface);
   --color-danger: var(--theme-danger);
+  --color-hero: var(--theme-hero);
+  --color-on-hero: var(--theme-on-hero);
+  --color-accent: var(--theme-accent);
+  --color-on-accent: var(--theme-on-accent);
+  --font-display: var(--theme-font-display);
+  --font-body: var(--theme-font-body);
 }
 
 /* In the base layer, so that a class on an element wins */
 @layer base {
+  :root {
+    --focus-color: var(--theme-primary);
+  }
+
+  /* What is scrolled to stays clear of the sticky menu bar */
+  html {
+    scroll-padding-top: 5rem;
+  }
+
   body {
-    @apply bg-background text-text;
+    @apply bg-background font-body text-text;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus-color);
+    outline-offset: 3px;
   }
 
   a {
     @apply text-primary underline;
   }
 
+  h1,
+  h2 {
+    @apply font-display font-extrabold;
+  }
+
   h1 {
-    @apply text-xl font-semibold;
+    @apply text-xl;
+  }
+}
+
+/* A surface sets its background, text colour and focus colour together */
+@layer components {
+  .surface-dark {
+    @apply bg-hero text-on-hero;
+    --focus-color: var(--theme-accent);
+  }
+
+  .surface-light {
+    @apply bg-surface text-text;
+    --focus-color: var(--theme-primary);
   }
 }

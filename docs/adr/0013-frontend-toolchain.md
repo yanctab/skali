@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-22
 - Changes: ADR 0001 (the client's types are hand-written for now)
+- Revised: 2026-12-22 (§1: fonts)
 
 ## Context
 
@@ -24,6 +25,7 @@
 | Router | React Router |
 | CSS | Tailwind, as in the prototype ADR 0001 mentions |
 | Icons | Lucide |
+| Fonts | npm packages built into the frontend |
 | Unit tests | Vitest |
 | Lint and format | ESLint with the TypeScript rules and an import-boundary rule; Prettier |
 | Browser smoke test | Playwright |
@@ -31,6 +33,9 @@
 `just setup` installs Node and pnpm; the major versions are in `scripts/lib.sh`, and CI uses
 the same ones. Icons, the import-boundary rule and the smoke test are chosen here and added when
 the first work that needs them is done.
+
+Fonts are served by skali with the rest of the frontend, never fetched from a third party
+(revised 2026-12-22): opening a page tells no other host about its reader.
 
 ### 2. Folders and packages
 

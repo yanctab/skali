@@ -25,8 +25,8 @@ one needs a new decision record, not a quiet exception.
   spec), `backend/`, later `frontend/`.
 - `frontend/client` — `@skali/client`, plain TypeScript: the only way
   the frontend talks to the server.
-- `frontend/ui` — the panel app, skali's one frontend. Name, logo and
-  colours are in `src/theme.ts`. The shared UI kit will be
+- `frontend/ui` — the panel app, skali's one frontend. Name, logo,
+  colours and fonts are in `src/theme.ts`. The shared UI kit is
   `frontend/kit` (`@skali/kit`).
 - `variants/<name>.toml` — the tiles built into a variant. This repo has
   only `demo`.
