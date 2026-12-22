@@ -45,3 +45,14 @@ describe.each([
     expect(card).toMatchObject({ label: "news", clickable: false, target: null });
   });
 });
+
+test("an unknown icon name gives the fallback icon", () => {
+  const icons = cards({
+    tiles: [
+      tile("news", "available", { icon: "calendar-days" }),
+      tile("chat", "available", { icon: "no-such-icon" }),
+    ],
+  }).map((card) => card.icon);
+
+  expect(icons).toEqual(["calendar-days", "square"]);
+});
