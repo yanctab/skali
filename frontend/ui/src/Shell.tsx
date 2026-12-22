@@ -1,11 +1,18 @@
 import { Button } from "@skali/kit";
-import { Link, Outlet, useNavigate } from "react-router";
+import { Link, Outlet, useLocation, useMatch, useNavigate } from "react-router";
+import { loginAddress } from "./returnAddress";
 import { useSession } from "./session";
 import { theme } from "./theme";
 
 export function Shell() {
-  const { user, logout } = useSession();
+  const { user, visitor, logout } = useSession();
   const navigate = useNavigate();
+
+  const { pathname, search, hash } = useLocation();
+  const onLogin = useMatch("/login") !== null;
+  // The fragment there is a one-time secret, which must not be copied
+  const onSetup = useMatch("/setup") !== null;
+  const toLogin = onSetup ? "/login" : loginAddress(pathname + search + hash);
 
   async function leave() {
     await logout();
@@ -31,6 +38,11 @@ export function Shell() {
               Log out
             </Button>
           </div>
+        )}
+        {visitor && !onLogin && (
+          <Link to={toLogin} className="ml-auto text-on-primary">
+            Log in
+          </Link>
         )}
       </header>
       <main className="p-4">

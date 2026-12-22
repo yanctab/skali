@@ -2,6 +2,7 @@
 
 import type { Panel, PanelTile, TileState } from "@skali/client";
 import { iconNames, type IconName } from "lucide-react/dynamic";
+import { loginAddress } from "./returnAddress";
 
 /** Who looks at the panel; null for a visitor. */
 export type Session = { email: string } | null;
@@ -37,7 +38,7 @@ function target({ state, route }: PanelTile): string | null {
   if (route === null || state === "not_permitted") {
     return null;
   }
-  return state === "available" ? route : `/login?next=${encodeURIComponent(route)}`;
+  return state === "available" ? route : loginAddress(route);
 }
 
 function card(tile: PanelTile): Card {
