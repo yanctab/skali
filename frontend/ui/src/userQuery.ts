@@ -7,12 +7,13 @@ export interface UserQuery {
   status?: UserStatus;
 }
 
-/** The users that match. */
+/** The users that match, by email and then id. */
 export function queryUsers(users: UserSummary[], { search, status }: UserQuery): UserSummary[] {
   const wanted = search.trim().toLowerCase();
-  return users.filter(
+  const matching = users.filter(
     (user) =>
       (status === undefined || user.status === status) &&
       [user.email, user.display_name].some((text) => text.toLowerCase().includes(wanted)),
   );
+  return matching.sort((a, b) => a.email.localeCompare(b.email) || a.id - b.id);
 }

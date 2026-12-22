@@ -36,4 +36,13 @@ describe("user query", () => {
   it("keeps only the users with the status of the filter", () => {
     expect(queryUsers(users, { search: "", status: "invited" })).toEqual([bo]);
   });
+
+  it("sorts by email then id, however the users came", () => {
+    // The server has unique emails; the id settles a tie all the same
+    const twin = { ...ann, id: 4 };
+    expect({
+      one: queryUsers([cy, twin, bo, ann], { search: "" }),
+      other: queryUsers([ann, bo, twin, cy], { search: "" }),
+    }).toEqual({ one: [ann, twin, bo, cy], other: [ann, twin, bo, cy] });
+  });
 });
