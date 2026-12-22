@@ -24,6 +24,9 @@ export function Shell() {
                 Admin
               </Link>
             )}
+            <Link to="/account" className="text-on-primary">
+              Account
+            </Link>
             <Button variant="outline" onClick={leave}>
               Log out
             </Button>
