@@ -27,6 +27,35 @@ export interface User {
   scoped_roles: { role: string; scope_type: string; scope_id: string }[];
 }
 
+/** A refusal a page can explain to the visitor. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    /** The server's code for why, when it gives one. */
+    readonly reason: string | null,
+    /** Why a password was refused: the code that comes with `weak_password`. */
+    readonly weakness: string | null = null,
+  ) {
+    super(`${status} ${reason ?? "without a reason"}`);
+    this.name = "ApiError";
+  }
+}
+
+/** The statuses that say something about what was asked. */
+const refusals = new Set([400, 401, 403, 404, 422, 429]);
+
+async function failure(response: Response): Promise<Error> {
+  if (!refusals.has(response.status)) {
+    return new Error(`the server answered ${response.status}`);
+  }
+  // Not every refusal has a JSON body
+  const body = (await response.json().catch(() => null)) as {
+    reason?: string;
+    weakness?: string;
+  } | null;
+  return new ApiError(response.status, body?.reason ?? null, body?.weakness ?? null);
+}
+
 export interface Client {
   /** Every tile the visitor may see, with its state. */
   panel(): Promise<Panel>;
@@ -41,7 +70,7 @@ export function createClient(fetch: typeof globalThis.fetch): Client {
   async function get<T>(path: string): Promise<T> {
     const response = await fetch(path);
     if (!response.ok) {
-      throw new Error(`GET ${path} answered ${response.status}`);
+      throw await failure(response);
     }
     return (await response.json()) as T;
   }
@@ -60,7 +89,7 @@ export function createClient(fetch: typeof globalThis.fetch): Client {
       }),
     });
     if (!response.ok) {
-      throw new Error(`POST ${path} answered ${response.status}`);
+      throw await failure(response);
     }
   }
 
@@ -70,7 +99,7 @@ export function createClient(fetch: typeof globalThis.fetch): Client {
       return null;
     }
     if (!response.ok) {
-      throw new Error(`GET /api/me answered ${response.status}`);
+      throw await failure(response);
     }
     return (await response.json()) as User;
   }

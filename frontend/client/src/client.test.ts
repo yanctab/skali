@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { createClient } from "./index";
+import { ApiError, createClient } from "./index";
 
 test("panel fetches /api/panel and returns its tiles", async () => {
   const tile = {
@@ -102,4 +102,39 @@ test("writes go through the same-origin helper, reads are plain requests", async
     "GET /api/me": undefined,
     "GET /api/panel": undefined,
   });
+});
+
+/** The error a login gets when the server answers with `response`. */
+async function refusal(response: Response): Promise<unknown> {
+  const client = createClient(async () => response);
+  return client.login("ann@club.example", "a long passphrase").catch((error: unknown) => error);
+}
+
+test.each([
+  [400, "expired"],
+  [401, "invalid_credentials"],
+  [403, "cross_site"],
+  [404, "not_found"],
+  [422, "weak_password"],
+  [429, "too_many_attempts"],
+])("a %i becomes the one error type with its reason", async (status, reason) => {
+  const error = await refusal(Response.json({ reason }, { status }));
+
+  expect(error).toBeInstanceOf(ApiError);
+  expect(error).toMatchObject({ status, reason });
+});
+
+test("a refused password keeps its weakness", async () => {
+  const body = { reason: "weak_password", weakness: "too_short" };
+
+  const error = await refusal(Response.json(body, { status: 422 }));
+
+  expect(error).toMatchObject({ weakness: "too_short" });
+});
+
+test("another failure is a generic error", async () => {
+  const error = await refusal(new Response(null, { status: 500 }));
+
+  expect(error).toBeInstanceOf(Error);
+  expect(error).not.toBeInstanceOf(ApiError);
 });
