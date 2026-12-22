@@ -1,6 +1,7 @@
 import { BrowserRouter, Route, Routes } from "react-router";
 import { modules } from "virtual:skali-pages";
 import { AccountPage } from "./AccountPage";
+import { AdminOnly } from "./AdminOnly";
 import { adminRoutes } from "./adminSections";
 import { LoginPage } from "./LoginPage";
 import { NotFoundPage } from "./NotFoundPage";
@@ -22,8 +23,21 @@ export function App() {
       <BrowserRouter>
         <Routes>
           <Route element={<Shell />}>
-            {adminRoutes().map(({ path, page: Page }) => (
-              <Route key={path} path={path} element={<Page />} />
+            {adminRoutes().map(({ path, page: Page, adminOnly }) => (
+              <Route
+                key={path}
+                path={path}
+                element={
+                  adminOnly ? (
+                    // One per address, so that each asks the server anew
+                    <AdminOnly key={path}>
+                      <Page />
+                    </AdminOnly>
+                  ) : (
+                    <Page />
+                  )
+                }
+              />
             ))}
             <Route path="/login" element={<LoginPage />} />
             <Route path="/setup" element={<SetupPage />} />
