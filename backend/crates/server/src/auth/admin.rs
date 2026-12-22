@@ -755,9 +755,16 @@ pub struct TileEntry {
     pub enabled: bool,
     pub grants: Vec<Grant>,
     pub section: Option<i64>,
+    /// The order within the section; none until a tile there is moved.
+    pub position: Option<i32>,
+    /// The admin's override, or else what the tile's code declares.
+    pub visibility: skali_module_api::Visibility,
+    pub visibility_overridden: bool,
+    /// The permission that makes the tile available.
+    pub permission: Option<String>,
 }
 
-/// Every tile of the build with its declared rule, state and grants.
+/// Every tile of the build with its declared rule, settings and grants.
 pub async fn list_tiles(
     pool: &PgPool,
     modules: &[skali_module_api::Module],
@@ -768,6 +775,7 @@ pub async fn list_tiles(
         .flat_map(|module| module.tiles.iter().map(move |tile| (module, tile)))
         .map(|(module, tile)| {
             let setting = settings.get(&tile.id);
+            let visibility = setting.and_then(|s| s.visibility);
             TileEntry {
                 id: tile.id.clone(),
                 module: module.id.clone(),
@@ -780,6 +788,10 @@ pub async fn list_tiles(
                 enabled: setting.is_none_or(|s| s.enabled),
                 grants: setting.map(|s| s.grants.clone()).unwrap_or_default(),
                 section: setting.and_then(|s| s.section),
+                position: setting.and_then(|s| s.position),
+                visibility: visibility.unwrap_or(tile.visibility),
+                visibility_overridden: visibility.is_some(),
+                permission: tile.available_with.clone(),
             }
         })
         .collect())
