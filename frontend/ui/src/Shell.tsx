@@ -3,10 +3,12 @@ import { adminMenu } from "./adminSections";
 import { MenuBar, type MenuAction } from "./MenuBar";
 import { loginAddress } from "./returnAddress";
 import { useSession } from "./session";
+import { useSiteName } from "./siteName";
 
 export function Shell() {
   const { user, visitor, logout } = useSession();
   const navigate = useNavigate();
+  const { name } = useSiteName();
 
   const { pathname, search, hash } = useLocation();
   const onLogin = useMatch("/login") !== null;
@@ -39,7 +41,7 @@ export function Shell() {
 
   return (
     <>
-      <MenuBar entries={entries} back={back} actions={actions} />
+      <MenuBar name={name} entries={entries} back={back} actions={actions} />
       <main>
         <Outlet />
       </main>

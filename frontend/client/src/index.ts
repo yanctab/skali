@@ -64,6 +64,13 @@ export interface TileChange {
 
 export interface Panel {
   admin: boolean;
+  /** The panel's texts, each null when unset. */
+  name: string | null;
+  label: string | null;
+  heading: string | null;
+  description: string | null;
+  /** Off hides the welcome section; then only an admin gets its texts. */
+  show_welcome: boolean;
   sections: PanelSection[];
 }
 
