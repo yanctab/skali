@@ -68,8 +68,9 @@ what the user may do, not which page asks:
 - Every key of `pages` is a declared page route, and every declared page route has a page.
 - A tile without a `frontend/` folder is skipped. A backend-only tile that declares a page
   route opens the not found page; this is accepted.
-- No two tiles declare the same page route, and none declares `/login`, `/setup` or
-  `/account`, which are the shell's.
+- No two tiles declare the same page route, and none declares `/login`, `/setup`,
+  `/account`, `/admin` or a route under `/admin/`, which are the shell's. (`/admin` was
+  added when the admin pages came, PRD #122.)
 
 `just lint` checks section 3; in a test file a tile frontend may also import `vitest`.
 `just test` checks this section for every variant, against `describe --json`. `just build` does

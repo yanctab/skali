@@ -48,10 +48,19 @@ describe("page contract", () => {
     expect(problems).toEqual(["tiles 'news' and 'blog' both declare the page route '/news'"]);
   });
 
-  it.each(["/login", "/setup", "/account"])("refuses a tile that declares %s", (route) => {
-    const problems = pageProblems([{ id: "news", tiles: [{ id: "news", route }] }], []);
-    expect(problems).toEqual([
-      `tile 'news' declares the page route '${route}', which is the shell's`,
-    ]);
+  it.each(["/login", "/setup", "/account", "/admin", "/admin/users", "/admin/reports/2026"])(
+    "refuses a tile that declares %s",
+    (route) => {
+      const problems = pageProblems([{ id: "news", tiles: [{ id: "news", route }] }], []);
+      expect(problems).toEqual([
+        `tile 'news' declares the page route '${route}', which is the shell's`,
+      ]);
+    },
+  );
+
+  it("allows a route that only starts with the letters of /admin", () => {
+    expect(
+      pageProblems([{ id: "news", tiles: [{ id: "news", route: "/administration" }] }], []),
+    ).toEqual([]);
   });
 });

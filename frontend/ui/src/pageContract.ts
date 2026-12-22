@@ -15,6 +15,14 @@ export interface RegisteredPages {
 
 /** The shell's own page routes. */
 const SHELL_ROUTES = ["/login", "/setup", "/account"];
+/** The admin pages' address: it and every route under it are the shell's. */
+const ADMIN_ROUTE = "/admin";
+
+function isShells(route: string): boolean {
+  return (
+    SHELL_ROUTES.includes(route) || route === ADMIN_ROUTE || route.startsWith(`${ADMIN_ROUTE}/`)
+  );
+}
 
 /** Page routes that a tile may not declare: taken by another tile or by the shell. */
 function clashes(described: DescribedModule[]): string[] {
@@ -23,7 +31,7 @@ function clashes(described: DescribedModule[]): string[] {
     .flatMap(({ tiles }) => tiles)
     .flatMap(({ id, route }) => {
       if (!route) return [];
-      if (SHELL_ROUTES.includes(route)) {
+      if (isShells(route)) {
         return [`tile '${id}' declares the page route '${route}', which is the shell's`];
       }
       const owner = owners.get(route);
