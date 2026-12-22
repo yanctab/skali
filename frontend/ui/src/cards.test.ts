@@ -23,7 +23,7 @@ function unsectioned(...tiles: PanelTile[]): Panel {
 }
 
 function cards(panel: Panel, session: Session = null) {
-  return panelCards({ panel, session, options: {} }).flatMap((group) => group.cards);
+  return panelCards({ panel, session, options: { edit: false } }).flatMap((group) => group.cards);
 }
 
 const visitor: Session = null;
@@ -82,10 +82,24 @@ test("each section of the server is a group, the leading one unnamed", () => {
     ],
   };
 
-  const groups = panelCards({ panel, session: null, options: {} });
+  const groups = panelCards({ panel, session: null, options: { edit: false } });
 
   expect(groups).toEqual([
     { id: null, name: null, cards: cards(unsectioned(...leading)) },
     { id: 1, name: "AI", cards: cards(unsectioned(...ai)) },
   ]);
+});
+
+test("in edit view a switched-off card is greyed out, selectable and not openable", () => {
+  const panel = unsectioned(tile("news", "available", { enabled: false }));
+
+  const [group] = panelCards({ panel, session: member, options: { edit: true } });
+
+  expect(group.cards[0]).toMatchObject({
+    state: "switched_off",
+    greyedOut: true,
+    selectable: true,
+    clickable: false,
+    target: null,
+  });
 });

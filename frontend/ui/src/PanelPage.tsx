@@ -1,19 +1,28 @@
-import type { Panel, TileState } from "@skali/client";
+import type { Panel } from "@skali/client";
 import { Card, PageLayout } from "@skali/kit";
 import { DynamicIcon } from "lucide-react/dynamic";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { panelCards, type Card as PanelCard } from "./cards";
+import { panelCards, type Card as PanelCard, type CardState } from "./cards";
 import { client } from "./client";
+import { EditSwitch } from "./EditSwitch";
+import { preview } from "./preview";
 import { useSession } from "./session";
 
-const statuses: Record<TileState, string> = {
+const statuses: Record<CardState, string> = {
   available: "Available",
   login_required: "Needs login",
   not_permitted: "Not permitted",
+  switched_off: "Switched off",
 };
 
-function GridCard({ card }: { card: PanelCard }) {
+interface GridCardProps {
+  card: PanelCard;
+  selected: boolean;
+  onSelect: () => void;
+}
+
+function GridCard({ card, selected, onSelect }: GridCardProps) {
   const drawn = (
     <Card
       // Holds the icon's place while it loads
@@ -26,9 +35,23 @@ function GridCard({ card }: { card: PanelCard }) {
       }
       title={card.label}
       status={statuses[card.state]}
-      disabled={!card.clickable}
+      disabled={card.greyedOut}
+      switchedOff={card.state === "switched_off"}
+      selected={selected}
     />
   );
+  if (card.selectable) {
+    return (
+      <button
+        type="button"
+        aria-pressed={selected}
+        onClick={onSelect}
+        className="block h-full w-full cursor-pointer text-left"
+      >
+        {drawn}
+      </button>
+    );
+  }
   return card.target === null ? (
     drawn
   ) : (
@@ -41,6 +64,9 @@ function GridCard({ card }: { card: PanelCard }) {
 export function PanelPage() {
   const [panel, setPanel] = useState<Panel>({ admin: false, sections: [] });
   const [failed, setFailed] = useState(false);
+  // Page state only, so that the edit view is off after every page load
+  const [edit, setEdit] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
 
   const { user } = useSession();
 
@@ -64,17 +90,46 @@ export function PanelPage() {
   if (failed) {
     return <p role="alert">The panel could not be loaded.</p>;
   }
-  const groups = panelCards({ panel, session: user, options: {} });
+  // The server says who is an admin; for anyone else there is nothing to edit
+  const editing = panel.admin && edit;
+  const groups = panelCards({
+    panel: editing ? panel : preview(panel),
+    session: user,
+    options: { edit: editing },
+  });
+
+  function switchEdit(on: boolean) {
+    setEdit(on);
+    setSelected(null);
+  }
+
   return (
-    <PageLayout title="Panel">
+    <PageLayout
+      title="Panel"
+      actions={panel.admin && <EditSwitch on={edit} onChange={switchEdit} />}
+    >
+      {panel.admin && !editing && (
+        <p className="mb-4 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
+          This is your view as an admin, not what every member sees. Switched-off tiles are left
+          out.
+        </p>
+      )}
       <div className="flex flex-col gap-6">
         {groups.map((group) => (
           <section key={group.id}>
             {group.name !== null && <h2 className="mb-2 text-lg font-semibold">{group.name}</h2>}
+            {group.cards.length === 0 && (
+              // Only an admin in edit view sees an empty section: the preview leaves it out
+              <p className="text-sm text-text/60">No tiles yet</p>
+            )}
             <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {group.cards.map((card) => (
                 <li key={card.id}>
-                  <GridCard card={card} />
+                  <GridCard
+                    card={card}
+                    selected={card.id === selected}
+                    onSelect={() => setSelected(card.id)}
+                  />
                 </li>
               ))}
             </ul>

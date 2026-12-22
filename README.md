@@ -25,7 +25,9 @@ An early skeleton. What works today:
   which group and which groups get which tile;
 - the `hello` demo tile, and `just new-tile <id>`, which creates a tile with a backend and one
   page;
-- a first frontend: the panel as cards under section headings in the browser, login
+- a first frontend: the panel as cards under section headings in the browser, with an edit
+  switch for admins that shows switched-off tiles too
+  ([ADR 0015](docs/adr/0015-panel-editor.md)), login
   and logout, a page at `/setup` where an invitation, setup or reset
   link sets a password, an account page at `/account` with the password
   change, and a not found page (`frontend/client`, `frontend/kit`,

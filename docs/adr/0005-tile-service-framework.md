@@ -8,6 +8,8 @@
 - Revised by: ADR 0012 (the contract is the descriptor, routes and a small context; settings,
   jobs, command line, mail and files are a module's own until reused; an action belongs to a
   tile; routes are under `/api/modules/<id>`; the admin interface does not show job runs)
+- Revised by: ADR 0015 (§7: a tile's on/off, visibility and order are edited on the panel's edit
+  view; the panel has sections)
 - Date: 2026-12-19
 
 ## Context
@@ -154,7 +156,8 @@ All module code (HTTP handlers, jobs, CLI commands, MCP tools) receives the same
   form is rendered from the settings schema: the only generated forms in skali.
 - **The rest of the frontend** (`skali/frontend/ui`) is:
   - **Admin interface** (not a tile): users, groups and scoped roles, tiles (turned on, who
-    gets them, visibility, order), language, audit log, recent problems.
+    gets them, visibility, order), language, audit log, recent problems. Turned on, visibility
+    and order are edited on the panel's edit view instead (ADR 0015).
   - **Login and account pages:** login, accept invitation, password reset, account page.
   - **Panel page:** the tile grid with tile states.
 - The whole frontend uses one theme (skali's look at first; a later `brand` tile can change it,
