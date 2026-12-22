@@ -31,7 +31,7 @@ interface MenuBarProps {
 }
 
 const item =
-  "flex cursor-pointer items-center gap-2 rounded-full px-3 py-2 text-on-hero/85 no-underline hover:bg-on-hero/10 hover:text-on-hero";
+  "flex cursor-pointer items-center gap-2 rounded-full px-3 py-2 whitespace-nowrap text-on-hero/85 no-underline hover:bg-on-hero/10 hover:text-on-hero";
 
 const entryItem = `${item} aria-[current=page]:font-bold aria-[current=page]:text-on-hero [&[aria-current=page]>svg]:text-accent`;
 
