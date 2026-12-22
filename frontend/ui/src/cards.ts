@@ -1,7 +1,8 @@
 // What the panel's grid draws, from what the server says about the visitor.
 
 import type { Panel, PanelTile, TileState } from "@skali/client";
-import { iconNames, type IconName } from "lucide-react/dynamic";
+import type { IconName } from "lucide-react/dynamic";
+import { iconNames } from "virtual:skali-icon-names";
 import { loginAddress } from "./returnAddress";
 
 /** Who looks at the panel; null for a visitor. */
