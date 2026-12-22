@@ -24,8 +24,9 @@ An early skeleton. What works today:
 - the `hello` demo tile and `just new-tile <id>`;
 - a first frontend: the panel as a grid of cards in the browser, login
   and logout, a page at `/setup` where an invitation, setup or reset
-  link sets a password, and a not found page (`frontend/client`,
-  `frontend/kit`, `frontend/ui`);
+  link sets a password, an account page at `/account` with the password
+  change, and a not found page (`frontend/client`, `frontend/kit`,
+  `frontend/ui`);
 - the command interface, lint, tests and CI.
 
 Not there yet: groups and grants; in the frontend the
