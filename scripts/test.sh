@@ -88,6 +88,7 @@ for variant in $(variants); do
         die "variant $variant: expected the pages of [$(tr '\n' ' ' <<< "$with_pages")] but the registry has [$(tr '\n' ' ' <<< "$registered")]"
     echo "ok   variant $variant: $(tr '\n' ' ' <<< "$actual")"
     "$SKALI_DIR/scripts/contract-migrations.sh" "$variant"
+    "$SKALI_DIR/scripts/contract-pages.sh" "$variant"
 done
 
 echo "All tests passed."
