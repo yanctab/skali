@@ -107,6 +107,8 @@ export function PanelPage() {
   const changed = () => setChanges((count) => count + 1);
   // The tile whose properties are shown
   const opened = editing ? selected : null;
+  // The cards of its section, which it can change places with
+  const beside = groups.find((group) => group.cards.some((card) => card.id === opened))?.cards;
   // With the property panel beside it, the grid has less room
   const columns =
     opened === null ? "sm:grid-cols-2 lg:grid-cols-4" : "md:grid-cols-2 lg:grid-cols-3";
@@ -169,6 +171,9 @@ export function PanelPage() {
             key={opened}
             id={opened}
             sections={panel.sections}
+            // A tile the panel does not show has no neighbours: both are true
+            first={(beside?.[0]?.id ?? opened) === opened}
+            last={(beside?.[beside.length - 1]?.id ?? opened) === opened}
             changes={changes}
             onChanged={changed}
             onClose={() => setSelected(null)}
