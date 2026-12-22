@@ -6,7 +6,8 @@ import { userGone } from "./userRefusals";
 
 /** What a page has after reading anew. */
 export interface Lists {
-  users: UserSummary[];
+  /** Null if they could not be read. */
+  users: UserSummary[] | null;
   groups: Group[];
 }
 

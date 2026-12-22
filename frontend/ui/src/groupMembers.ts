@@ -17,10 +17,11 @@ export function nonMembers(group: Group, users: UserSummary[]): UserSummary[] {
 export function missingFromMembership(
   userId: number,
   groupName: string,
-  users: UserSummary[],
+  /** Null if they could not be read, which says nothing about the user. */
+  users: UserSummary[] | null,
   groups: Group[],
 ): "user" | "group" | null {
-  if (!users.some((user) => user.id === userId)) {
+  if (users && !users.some((user) => user.id === userId)) {
     return "user";
   }
   return groups.some((group) => group.name === groupName) ? null : "group";

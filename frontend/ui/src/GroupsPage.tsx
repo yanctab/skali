@@ -57,15 +57,18 @@ function CreateGroup({ onChanged, onGone }: ChangeProps) {
 
 interface GroupProps extends ChangeProps {
   group: Group;
-  /** Every account, to show members as people and to choose new ones from. */
-  users: UserSummary[];
+  /**
+   * Every account, to show members as people and to choose new ones from.
+   * Null if they could not be loaded.
+   */
+  users: UserSummary[] | null;
 }
 
 /** Who is in the group, with adding and removing. */
 function Members({ group, users, onChanged, onGone }: GroupProps) {
   const { message, waiting, change } = useGroupChange(onChanged, onGone);
-  const members = groupMembers(group, users);
-  const others = nonMembers(group, users);
+  const members = users && groupMembers(group, users);
+  const others = users ? nonMembers(group, users) : [];
 
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -80,9 +83,10 @@ function Members({ group, users, onChanged, onGone }: GroupProps) {
     <details>
       <summary className="cursor-pointer font-semibold">Members</summary>
       <div className="mt-3 flex flex-col gap-3">
-        {members.length === 0 && <p>No members yet.</p>}
+        {!members && <Message>The users could not be loaded.</Message>}
+        {members?.length === 0 && <p>No members yet.</p>}
         <ul aria-label={`Members of ${group.name}`} className="flex flex-col gap-2">
-          {members.map((user) => (
+          {members?.map((user) => (
             <li key={user.id} className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <p>{user.display_name}</p>
@@ -134,16 +138,17 @@ function Members({ group, users, onChanged, onGone }: GroupProps) {
 }
 
 /** What the group has been let use; grants are not edited here. */
-function GrantedTiles({ group, tiles }: { group: Group; tiles: AdminTile[] }) {
-  const granted = grantedTiles(tiles, group.name);
+function GrantedTiles({ group, tiles }: { group: Group; tiles: AdminTile[] | null }) {
+  const granted = tiles && grantedTiles(tiles, group.name);
 
   return (
     <details>
       <summary className="cursor-pointer font-semibold">Tiles</summary>
       <div className="mt-3">
-        {granted.length === 0 && <p>No tiles are granted to this group.</p>}
+        {!granted && <Message>The tiles could not be loaded.</Message>}
+        {granted?.length === 0 && <p>No tiles are granted to this group.</p>}
         <ul aria-label={`Tiles granted to ${group.name}`} className="flex flex-col gap-1">
-          {granted.map((tile) => (
+          {granted?.map((tile) => (
             <li key={tile.id} className="flex flex-wrap items-baseline gap-2">
               <span>{tile.title}</span>
               {!tile.enabled && <span className="text-sm text-text/70">Switched off</span>}
@@ -161,7 +166,7 @@ function GroupItem({
   tiles,
   onChanged,
   onGone,
-}: GroupProps & { tiles: AdminTile[] }) {
+}: GroupProps & { tiles: AdminTile[] | null }) {
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const { message, waiting, change } = useGroupChange(onChanged, onGone);
@@ -240,21 +245,23 @@ function GroupItem({
 export function GroupsPage() {
   const { refresh } = useSession();
   // Null until the server has answered. Kept together: a group's members and
-  // tiles are told from the other two, and without them it would show none
+  // tiles are told from the other two, and before those it would show none.
+  // Either of the two is null if it could not be loaded
   const [answer, setAnswer] = useState<{
     groups: Group[];
-    users: UserSummary[];
-    tiles: AdminTile[];
+    users: UserSummary[] | null;
+    tiles: AdminTile[] | null;
   } | null>(null);
   const [failed, setFailed] = useState(false);
   const [gone, setGone] = useState<string | null>(null);
 
   async function load() {
+    // The list needs only the groups: the other two fail on their own
     try {
       const [groups, users, tiles] = await Promise.all([
         client.listGroups(),
-        client.listUsers(),
-        client.listAdminTiles(),
+        client.listUsers().catch(() => null),
+        client.listAdminTiles().catch(() => null),
       ]);
       setAnswer({ groups, users, tiles });
       setFailed(false);

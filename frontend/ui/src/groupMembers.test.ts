@@ -31,3 +31,10 @@ test("a membership change tells which of the user and the group has been deleted
   expect(missingFromMembership(2, "board", [ann], [board])).toBe("user");
   expect(missingFromMembership(1, "coaches", [ann], [board])).toBe("group");
 });
+
+test("a membership change calls no user deleted when the users could not be read", () => {
+  const board = { name: "board", title: "Board", members: [] };
+
+  expect(missingFromMembership(1, "board", null, [board])).toBeNull();
+  expect(missingFromMembership(1, "coaches", null, [board])).toBe("group");
+});
