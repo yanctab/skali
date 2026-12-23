@@ -30,6 +30,13 @@ pub async fn put_source(ctx: Ctx, source: Result<Json<Source>, JsonRejection>) -
     if repo::save(ctx.db(), &source).await.is_err() {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
+    if ctx
+        .audit("context.source.updated", None, json!({}))
+        .await
+        .is_err()
+    {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
     Json(source).into_response()
 }
 

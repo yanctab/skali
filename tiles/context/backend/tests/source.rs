@@ -1,6 +1,7 @@
 //! The source routes, called through skali's real router.
 
 use skali_module_api::serde_json::Value;
+use skali_module_api::sqlx;
 use skali_testing::{json, run, TestApp};
 
 const SOURCE: &str = "/admin/source";
@@ -192,5 +193,22 @@ fn spaces_around_values_and_blank_lines_are_removed() {
         source["sections"][0]["patterns"] = json!(["/p12", "/p12/*", "  "]);
         let saved = app.send(&admin, "PUT", SOURCE, source).await;
         assert_eq!(saved.body, edited());
+    });
+}
+
+#[test]
+fn saving_the_source_is_audited() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let admin = app.admin().await;
+        app.send(&admin, "PUT", SOURCE, edited()).await;
+        let audited: Vec<String> = sqlx::query_scalar(
+            "SELECT u.email || ' ' || a.action FROM skali.audit_log a
+             JOIN skali.users u ON u.id = a.actor_user_id",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        assert_eq!(audited, ["admin@club.example context.source.updated"]);
     });
 }
