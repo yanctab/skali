@@ -293,3 +293,12 @@ fn run(row: PgRow) -> Result<Run, sqlx::Error> {
         error: row.try_get("error")?,
     })
 }
+
+/// Takes the lock on syncing a season until the transaction ends; false when
+/// another has it.
+pub async fn lock_sync(db: &mut PgConnection, season_id: i64) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended('games.sync', $1))")
+        .bind(season_id)
+        .fetch_one(db)
+        .await
+}

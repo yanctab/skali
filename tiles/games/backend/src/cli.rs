@@ -103,6 +103,7 @@ fn sync_refused(error: SyncSeasonError) -> String {
         SyncSeasonError::Sync(SyncError::NoSource) => {
             "that season has no source: set it with `games seasons set-source`".to_string()
         }
+        SyncSeasonError::Sync(SyncError::AlreadyRunning) => "a sync is already running".to_string(),
         SyncSeasonError::Sync(SyncError::Database) => "could not sync the season".to_string(),
         SyncSeasonError::NotAudited => {
             "the sync is logged, but the audit log could not be written".to_string()

@@ -319,3 +319,41 @@ fn games_that_cannot_all_be_written_are_none_of_them_changed() {
         );
     });
 }
+
+#[test]
+fn a_second_sync_of_a_season_is_refused_while_one_runs_and_another_season_is_not() {
+    run(async {
+        let app = TestApp::new(crate::module()).await;
+        let db = app.db();
+        let autumn = season(db, Half::Autumn).await;
+        let spring = season(db, Half::Spring).await;
+        let by = By {
+            trigger: Trigger::Cli,
+            actor: None,
+            confirmed: false,
+        };
+        // The others are started while the first is reading its feed
+        let feed = async {
+            let unread = async { panic!("the second sync does not read its feed") };
+            let second = sync(db, &autumn, unread, by, on(9, 1)).await;
+            assert!(
+                matches!(second, Err(SyncError::AlreadyRunning)),
+                "{second:?}"
+            );
+            let other = synced(db, &spring, calendar(&[]), on(1, 1)).await;
+            assert_eq!(other.result, Outcome::Ok);
+            Ok(calendar(&[]))
+        };
+        let first = sync(db, &autumn, feed, by, on(9, 1)).await.unwrap();
+        // And one after it is over is let in
+        let later = synced(db, &autumn, calendar(&[]), on(9, 1)).await;
+        let runs: i64 = skali_module_api::sqlx::query_scalar("SELECT count(*) FROM games.run")
+            .fetch_one(db)
+            .await
+            .unwrap();
+        assert_eq!(
+            (first.result, later.result, runs),
+            (Outcome::Ok, Outcome::Ok, 3)
+        );
+    });
+}

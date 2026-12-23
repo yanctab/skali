@@ -174,6 +174,8 @@ pub fn changes(stored: Vec<Stored>, feed: &Games) -> Changes {
 #[derive(Debug)]
 pub enum SyncError {
     NoSource,
+    /// Another sync of the season is running.
+    AlreadyRunning,
     /// The log could not be written, or the database could not be reached.
     /// No game has changed.
     Database,
@@ -181,6 +183,9 @@ pub enum SyncError {
 
 /// Brings the stored games of a season up to date with its source, and
 /// writes the run to the log. `feed` gives the feed, or why it cannot be had.
+///
+/// One sync of a season runs at a time: a second one is refused, reads no
+/// feed and leaves no run.
 ///
 /// The games change in one transaction, together with the run that says so.
 /// A run that changes none is written once that transaction is undone.
@@ -193,7 +198,15 @@ pub async fn sync(
 ) -> Result<Run, SyncError> {
     let source = season.source.as_ref().ok_or(SyncError::NoSource)?;
     let not_written = |_: sqlx::Error| SyncError::Database;
-    let transaction = db.begin().await.map_err(not_written)?;
+    // Taken before the feed is read, and gone with the transaction, however
+    // that ends
+    let mut transaction = db.begin().await.map_err(not_written)?;
+    if !repo::lock_sync(&mut transaction, season.id)
+        .await
+        .map_err(not_written)?
+    {
+        return Err(SyncError::AlreadyRunning);
+    }
     let (outcome, counts, error) = match apply(transaction, season, source, feed, by, now).await {
         Ok(run) => return Ok(run),
         Err(Undone::Stopped(counts, why)) => (Outcome::Stopped, counts, why),
