@@ -45,12 +45,15 @@ const hints: Record<Part, string> = {
 const parts = Object.keys(labels) as Part[];
 
 /** Why the server refused the colours, by its reason. */
-const refusals: Record<string, string> = Object.fromEntries(
-  parts.flatMap((part) => [
-    [`invalid_colour_${part}`, `${labels[part]}: write the colour as # and six hex digits.`],
-    [`low_contrast_${part}`, `${labels[part]}: text on this colour would be hard to read.`],
-  ]),
-);
+export const refusals: Record<string, string> = {
+  ...Object.fromEntries(
+    parts.flatMap((part) => [
+      [`invalid_colour_${part}`, `${labels[part]}: write the colour as # and six hex digits.`],
+      [`low_contrast_${part}`, `${labels[part]}: text on this colour would be hard to read.`],
+    ]),
+  ),
+  low_contrast_accent_on_hero: `${labels.accent} and ${labels.hero}: text in the accent colour would be hard to read on the dark surface.`,
+};
 
 // The Card and the Panel answer to the pointer in a link or a button. The
 // sample's buttons lead nowhere

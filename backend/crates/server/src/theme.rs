@@ -101,6 +101,8 @@ pub enum ThemeError {
     InvalidColour(Part),
     /// The text on the colour would be below [`MIN_CONTRAST`].
     LowContrast(Part),
+    /// The accent as text on the hero would be below [`MIN_CONTRAST`].
+    AccentOnHero,
     /// An image background while no background image is stored.
     NoBackgroundImage,
     Database(sqlx::Error),
@@ -127,6 +129,10 @@ const TEXT_COLOURS: [&str; 2] = ["#ffffff", "#1d130d"];
 
 /// The text colour of the page, which `page` is the background of, see `theme.ts`.
 const PAGE_TEXT: &str = "#1c2430";
+
+/// skali's default hero and accent, see `theme.ts`.
+const DEFAULT_HERO: &str = "#10344e";
+const DEFAULT_ACCENT: &str = "#ff9f6e";
 
 /// The relative luminance of a `#rrggbb` colour, as WCAG defines it.
 fn luminance(colour: &str) -> f64 {
@@ -165,6 +171,28 @@ fn check(part: Part, colour: &str) -> Result<String, ThemeError> {
     Ok(colour)
 }
 
+/// The accent is also text on the hero. Whichever of the two is not given is the
+/// stored one, or else skali's default. A change of neither is not checked.
+async fn check_accent_on_hero(
+    pool: &PgPool,
+    hero: Option<&str>,
+    accent: Option<&str>,
+) -> Result<(), ThemeError> {
+    if hero.is_none() && accent.is_none() {
+        return Ok(());
+    }
+    let stored: (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT hero, accent FROM skali.theme")
+            .fetch_one(pool)
+            .await?;
+    let hero = hero.or(stored.0.as_deref()).unwrap_or(DEFAULT_HERO);
+    let accent = accent.or(stored.1.as_deref()).unwrap_or(DEFAULT_ACCENT);
+    if contrast(accent, hero) < MIN_CONTRAST {
+        return Err(ThemeError::AccentOnHero);
+    }
+    Ok(())
+}
+
 /// Everything is checked before anything is saved.
 pub async fn change(
     pool: &PgPool,
@@ -186,6 +214,7 @@ pub async fn change(
         page: colour(Part::Page, &change.page)?,
         background: change.background,
     };
+    check_accent_on_hero(pool, checked.hero.as_deref(), checked.accent.as_deref()).await?;
     if matches!(change.background, Some(Background::Image))
         && images::url(pool, ImageKind::Background).await?.is_none()
     {
