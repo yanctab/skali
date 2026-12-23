@@ -66,6 +66,25 @@ export interface AdminTile {
   permission: string | null;
 }
 
+/** Why a user has a tile: their own grant, a group's by name, or one for more people. */
+export type TileReason = "direct" | { group: string } | "logged_in" | "public";
+
+/** A tile some grant gives a user. */
+export interface UserTile {
+  id: string;
+  module: string;
+  title: string;
+  /** False while the tile is switched off, when nobody can use it. */
+  enabled: boolean;
+  reasons: TileReason[];
+}
+
+export interface UserTileList {
+  /** An admin may use every tile that is switched on, listed or not. */
+  admin: boolean;
+  tiles: UserTile[];
+}
+
 /** What is left out stays as it is; a null section takes the tile out of its section. */
 export interface TileChange {
   enabled?: boolean;
@@ -209,6 +228,8 @@ export interface Client {
   revokeTile(id: string, grant: Grant): Promise<void>;
   /** Every account, by email. For admins. */
   listUsers(): Promise<UserSummary[]>;
+  /** The tiles the grants give one user, and why. For admins. */
+  userTiles(id: number): Promise<UserTileList>;
   /** Adds an account; a name left out is taken from the email. For admins. */
   inviteUser(invite: { email: string; name?: string }): Promise<Invitation>;
   /** A new one-time link to set the user's password; an earlier one stops working. For admins. */
@@ -367,6 +388,7 @@ export function createClient(
       ),
     revokeTile: (id, grant) => write(grantPath(id, grant), undefined, refused, "DELETE"),
     listUsers: async () => (await get<{ users: UserSummary[] }>("/api/admin/users")).users,
+    userTiles: (id) => get<UserTileList>(`${userPath(id)}/tiles`),
     inviteUser: async (invite) =>
       (await (await send("/api/admin/users", invite)).json()) as Invitation,
     passwordLink: async (id) =>

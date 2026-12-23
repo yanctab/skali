@@ -528,6 +528,19 @@ test.each<[string, (client: Client) => Promise<void>, string, string, unknown]>(
   expect(sent).toEqual([[path, method, "same-origin", "same-origin", body]]);
 });
 
+test("userTiles calls GET /api/admin/users/{id}/tiles and returns the answer", async () => {
+  const answer = {
+    admin: false,
+    tiles: [{ id: "hello", module: "hello", title: "Hello", enabled: true, reasons: ["direct"] }],
+  };
+  const fakeFetch: typeof fetch = async (input, init) =>
+    input === "/api/admin/users/7/tiles" && !init?.method
+      ? Response.json(answer)
+      : new Response(null, { status: 404 });
+
+  expect(await createClient(fakeFetch).userTiles(7)).toEqual(answer);
+});
+
 test("listGroups calls GET /api/admin/groups and returns the groups", async () => {
   const groups = [{ name: "board", title: "Board", members: [1] }];
   const fakeFetch: typeof fetch = async (input, init) =>
