@@ -113,6 +113,19 @@ async fn count_failure(
     Ok(())
 }
 
+/// Removes the counter of an account.
+pub(super) async fn forget_account<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    account_key: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM skali.login_throttle WHERE kind = $1 AND key = $2")
+        .bind(ACCOUNT)
+        .bind(account_key)
+        .execute(executor)
+        .await?;
+    Ok(())
+}
+
 /// Counts a login against the account and the address; a success
 /// clears the account counter.
 pub async fn record(
@@ -123,12 +136,7 @@ pub async fn record(
     now: DateTime<Utc>,
 ) -> Result<(), sqlx::Error> {
     if success {
-        sqlx::query("DELETE FROM skali.login_throttle WHERE kind = $1 AND key = $2")
-            .bind(ACCOUNT)
-            .bind(account_key)
-            .execute(pool)
-            .await?;
-        return Ok(());
+        return forget_account(pool, account_key).await;
     }
     count_failure(pool, ACCOUNT, account_key, &Policy::ACCOUNT, now).await?;
     count_failure(pool, ADDRESS, &ip.to_string(), &Policy::ADDRESS, now).await

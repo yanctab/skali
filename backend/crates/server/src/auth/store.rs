@@ -39,10 +39,13 @@ pub async fn create_or_get_user(
 }
 
 pub async fn set_admin(pool: &PgPool, user: UserId) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE skali.users SET is_admin = true, updated_at = now() WHERE id = $1")
-        .bind(user)
-        .execute(pool)
-        .await?;
+    sqlx::query(
+        "UPDATE skali.users SET is_admin = true, updated_at = now()
+         WHERE id = $1 AND status <> 'deleted'",
+    )
+    .bind(user)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -71,6 +74,61 @@ async fn is_last_admin(
     Ok(admins == [user])
 }
 
+/// What deleting an account came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Erasure {
+    Done,
+    /// There is no such account, or it is already deleted.
+    NotFound,
+    /// The account is the only active admin; nothing was changed.
+    LastAdmin,
+    /// The account is the actor's own; nothing was changed.
+    OwnAccount,
+}
+
+/// Deletes an account as ADR 0016 says: the row stays, without personal
+/// data, and everything else that is about the person goes. Every table
+/// that holds user data is handled here, inside the caller's transaction.
+pub async fn erase_account(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    actor: UserId,
+    user: UserId,
+) -> Result<Erasure, sqlx::Error> {
+    if actor == user {
+        return Ok(Erasure::OwnAccount);
+    }
+    let last_admin = is_last_admin(tx, user).await?;
+    // Locking the row makes a second deletion, and every write that
+    // checks the status, wait for this one.
+    let email: Option<String> = sqlx::query_scalar(
+        "SELECT email FROM skali.users WHERE id = $1 AND status <> 'deleted' FOR UPDATE",
+    )
+    .bind(user)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(email) = email else {
+        return Ok(Erasure::NotFound);
+    };
+    if last_admin {
+        return Ok(Erasure::LastAdmin);
+    }
+    for statement in [
+        "UPDATE skali.users SET status = 'deleted', deleted_at = now(), updated_at = now(),
+             email = NULL, display_name = NULL, is_admin = false, last_login_at = NULL
+         WHERE id = $1",
+        "DELETE FROM skali.password_credentials WHERE user_id = $1",
+        "DELETE FROM skali.sessions WHERE user_id = $1",
+        "DELETE FROM skali.one_time_links WHERE user_id = $1",
+        "DELETE FROM skali.group_members WHERE user_id = $1",
+        "DELETE FROM skali.scoped_roles WHERE user_id = $1",
+    ] {
+        sqlx::query(statement).bind(user).execute(&mut **tx).await?;
+    }
+    super::throttle::forget_account(&mut **tx, &email).await?;
+    super::audit::erase_user(tx, user, &email).await?;
+    Ok(Erasure::Done)
+}
+
 /// Sets or clears the admin flag. Clearing it on the only active admin
 /// is refused.
 pub async fn set_admin_flag(
@@ -82,12 +140,14 @@ pub async fn set_admin_flag(
     if !is_admin && is_last_admin(&mut tx, user).await? {
         return Ok(Change::LastAdmin);
     }
-    let done =
-        sqlx::query("UPDATE skali.users SET is_admin = $2, updated_at = now() WHERE id = $1")
-            .bind(user)
-            .bind(is_admin)
-            .execute(&mut *tx)
-            .await?;
+    let done = sqlx::query(
+        "UPDATE skali.users SET is_admin = $2, updated_at = now()
+             WHERE id = $1 AND status <> 'deleted'",
+    )
+    .bind(user)
+    .bind(is_admin)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(if done.rows_affected() == 1 {
         Change::Done
@@ -144,7 +204,7 @@ pub async fn set_status(
                  ) THEN 'invited'
                  ELSE $2
              END
-         WHERE id = $1",
+         WHERE id = $1 AND status <> 'deleted'",
     )
     .bind(user)
     .bind(status.as_str())
@@ -194,7 +254,8 @@ pub async fn find_by_email(pool: &PgPool, email: &str) -> Result<Option<Account>
 
 pub async fn set_password_hash(pool: &PgPool, user: UserId, hash: &str) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO skali.password_credentials (user_id, hash) VALUES ($1, $2)
+        "INSERT INTO skali.password_credentials (user_id, hash)
+         SELECT id, $2 FROM skali.users WHERE id = $1 AND status <> 'deleted' FOR SHARE
          ON CONFLICT (user_id) DO UPDATE SET hash = EXCLUDED.hash, set_at = now()",
     )
     .bind(user)
@@ -296,7 +357,9 @@ pub async fn assign_scoped_role(
     }
     sqlx::query(
         "INSERT INTO skali.scoped_roles (user_id, role, scope_type, scope_id)
-         VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+         SELECT id, $2, $3, $4 FROM skali.users
+         WHERE id = $1 AND status <> 'deleted' FOR SHARE
+         ON CONFLICT DO NOTHING",
     )
     .bind(user)
     .bind(&role.role)
@@ -375,17 +438,19 @@ async fn summary_of(
 }
 
 pub async fn user_exists(pool: &PgPool, user: UserId) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM skali.users WHERE id = $1)")
-        .bind(user)
-        .fetch_one(pool)
-        .await
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM skali.users WHERE id = $1 AND status <> 'deleted')",
+    )
+    .bind(user)
+    .fetch_one(pool)
+    .await
 }
 
 /// Every account, by email.
 pub async fn list_users(pool: &PgPool) -> Result<Vec<UserSummary>, sqlx::Error> {
     let rows = sqlx::query(
         "SELECT id, email, display_name, is_admin, status, last_login_at
-         FROM skali.users ORDER BY email",
+         FROM skali.users WHERE status <> 'deleted' ORDER BY email",
     )
     .fetch_all(pool)
     .await?;
@@ -401,7 +466,7 @@ pub async fn record_login(
     user: UserId,
     now: DateTime<Utc>,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE skali.users SET last_login_at = $2 WHERE id = $1")
+    sqlx::query("UPDATE skali.users SET last_login_at = $2 WHERE id = $1 AND status <> 'deleted'")
         .bind(user)
         .bind(now)
         .execute(pool)
@@ -501,7 +566,8 @@ pub async fn add_member(
     let done = sqlx::query(
         "INSERT INTO skali.group_members (group_id, user_id)
          SELECT g.id, u.id FROM skali.groups g, skali.users u
-         WHERE g.name = $1 AND u.id = $2
+         WHERE g.name = $1 AND u.id = $2 AND u.status <> 'deleted'
+         FOR SHARE OF u
          ON CONFLICT DO NOTHING",
     )
     .bind(group)
@@ -513,7 +579,7 @@ pub async fn add_member(
     }
     let known: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM skali.groups WHERE name = $1)
-            AND EXISTS (SELECT 1 FROM skali.users WHERE id = $2)",
+            AND EXISTS (SELECT 1 FROM skali.users WHERE id = $2 AND status <> 'deleted')",
     )
     .bind(group)
     .bind(user)

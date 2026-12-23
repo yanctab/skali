@@ -33,7 +33,8 @@ pub async fn create(
     sqlx::query(
         "INSERT INTO skali.sessions
             (id_hash, user_id, created_at, last_used_at, expires_at, stay_logged_in, user_agent, ip)
-         VALUES ($1, $2, $3, $3, $4, $5, $6, $7)",
+         SELECT $1, id, $3, $3, $4, $5, $6, $7 FROM skali.users
+         WHERE id = $2 AND status <> 'deleted' FOR SHARE",
     )
     .bind(hash_secret(&id))
     .bind(user)

@@ -190,6 +190,33 @@ pub async fn set_admin(
     Ok(store::Change::Done)
 }
 
+/// An admin deletes an account: it is anonymised for good (ADR 0016).
+/// The erasure and its audit entry are one transaction. The only active
+/// admin cannot be deleted, and no admin their own account.
+pub async fn delete_user(
+    pool: &PgPool,
+    actor: store::UserId,
+    user: store::UserId,
+    ip: Option<IpAddr>,
+) -> Result<store::Erasure, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let erasure = store::erase_account(&mut tx, actor, user).await?;
+    if erasure != store::Erasure::Done {
+        return Ok(erasure);
+    }
+    audit::record(
+        &mut *tx,
+        Actor::User(actor),
+        "user.deleted",
+        Some(("user", &user.to_string())),
+        serde_json::json!({}),
+        ip,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(erasure)
+}
+
 /// An admin ends every session of a user; the account stays active.
 /// The step is audited. False when there is no such user.
 pub async fn logout_everywhere(
@@ -1037,5 +1064,43 @@ mod tests {
             worst = worst.min(admins);
         }
         assert_eq!(worst, 1);
+    }
+
+    #[tokio::test]
+    async fn two_admins_deleting_each_other_at_once_leave_one() {
+        let (_db, pool) = migrated().await;
+        let mut outcomes = Vec::new();
+        for round in 0..30 {
+            // A deletion is permanent, so each round has a fresh pair;
+            // the survivor of the last one steps down.
+            sqlx::query("UPDATE skali.users SET is_admin = false")
+                .execute(&pool)
+                .await
+                .unwrap();
+            let mut ids = Vec::new();
+            for name in ["ann", "bob"] {
+                let email = format!("{name}{round}@club.example");
+                let id = store::create_or_get_user(&pool, &email, None)
+                    .await
+                    .unwrap();
+                store::set_admin(&pool, id).await.unwrap();
+                ids.push(id);
+            }
+            let (first, second) = tokio::join!(
+                delete_user(&pool, ids[0], ids[1], None),
+                delete_user(&pool, ids[1], ids[0], None),
+            );
+            let admins: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM skali.users WHERE is_admin AND status = 'active'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            let mut pair = [first.unwrap(), second.unwrap()];
+            pair.sort_by_key(|outcome| *outcome != store::Erasure::Done);
+            outcomes.push((admins, pair));
+        }
+        let one_each = (1, [store::Erasure::Done, store::Erasure::LastAdmin]);
+        assert_eq!(outcomes, vec![one_each; 30]);
     }
 }
