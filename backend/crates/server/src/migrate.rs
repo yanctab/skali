@@ -203,6 +203,16 @@ fn platform_migrations() -> Vec<Migration> {
             );
             INSERT INTO skali.theme DEFAULT VALUES;",
         ),
+        Migration::new(
+            13,
+            "drop the stored panel layout",
+            "ALTER TABLE skali.tile_settings
+                DROP COLUMN section_id,
+                DROP COLUMN visibility,
+                DROP COLUMN position;
+            DROP TABLE skali.sections;
+            DROP TABLE skali.panel;",
+        ),
     ]
 }
 
@@ -573,8 +583,8 @@ mod tests {
             migrate(&mut second, &modules)
         );
         let applied = a.unwrap().applied.len() + b.unwrap().applied.len();
-        // the platform's migrations 1 to 12 and the club's migration 1
-        assert_eq!(applied, 13);
+        // the platform's migrations 1 to 13 and the club's migration 1
+        assert_eq!(applied, 14);
     }
 
     #[tokio::test]
@@ -604,6 +614,7 @@ mod tests {
             ("skali", 10, "let an account be anonymised"),
             ("skali", 11, "let a tile be granted to one user"),
             ("skali", 12, "create the theme"),
+            ("skali", 13, "drop the stored panel layout"),
             ("club", 1, "create teams"),
             ("shop", 1, "create items"),
         ]
@@ -636,7 +647,7 @@ mod tests {
                 true
             )
         );
-        assert_eq!(rows.len(), 13);
+        assert_eq!(rows.len(), 14);
     }
 
     fn club_with(sql: &str) -> Module {
