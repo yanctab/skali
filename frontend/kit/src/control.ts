@@ -7,7 +7,7 @@ export const focusRing =
 
 // Neither hover, on a disabled or an invalid control: the error stays in sight
 export const hoverBorder =
-  "[@media(hover:hover)]:not-disabled:not-aria-disabled:not-aria-invalid:not-user-invalid:hover:border-primary";
+  "not-disabled:not-aria-disabled:not-aria-invalid:not-user-invalid:hover:border-primary";
 
 export const invalidBorder = "aria-invalid:border-danger user-invalid:border-danger";
 

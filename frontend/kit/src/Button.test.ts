@@ -21,13 +21,13 @@ describe("buttonClass", () => {
         expect(classes).toContain(sizes[size]);
         // Something answers the pointer also without motion
         expect(classes).toContainEqual(
-          expect.stringMatching(/^\[@media\(hover:hover\)\]:.*hover:(bg|shadow)-/),
+          expect.stringMatching(/(^|:)hover:(after:)?(bg|shadow|opacity)-/),
         );
         for (const name of classes) {
           // Movement: not for those who asked for none
           if (/(translate|scale)-/.test(name)) expect(name).toMatch(/^motion-safe:/);
-          // A touch screen keeps the hover on what was tapped
-          if (/hover:(?!hover\))/.test(name)) expect(name).toContain("[@media(hover:hover)]:");
+          // Hover through the guarded variant, not a selector of its own
+          expect(name).not.toMatch(/\[[^\]]*:hover|\(hover:/);
         }
       }
     }

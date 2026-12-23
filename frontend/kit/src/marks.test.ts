@@ -30,9 +30,8 @@ describe("the text marks and light surfaces", () => {
       expect(all, name).toContainEqual(expect.stringMatching(/hover.*:(bg|shadow)-/));
       for (const one of all) {
         if (/(translate|scale)-/.test(one)) expect(one, name).toMatch(/^motion-safe:/);
-        // Hover as a variant, not the media query itself
-        if (/hover(?!:hover\))[\]:),]/.test(one))
-          expect(one, name).toContain("[@media(hover:hover)]:");
+        // Hover through the guarded variants, not a selector of its own
+        expect(one, name).not.toMatch(/\[[^\]]*hover/);
       }
     }
     for (const name of ["ArrowLink", "Panel"] as const) {

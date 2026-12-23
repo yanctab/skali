@@ -4,8 +4,8 @@ import type { ReactNode } from "react";
 // the pointer at its edge. Pressed, it is not lifted, and so settles back
 const lift = [
   "text-left transition-[translate,box-shadow] duration-(--motion-duration) ease-(--motion-ease)",
-  "motion-safe:[@media(hover:hover)]:in-[a:hover:not(:active),button:hover:not(:active)]:-translate-y-(--motion-lift)",
-  "[@media(hover:hover)]:in-[a:hover,button:hover]:shadow-xl",
+  "motion-safe:not-in-[a:active,button:active]:link-hover:-translate-y-(--motion-lift)",
+  "link-hover:shadow-xl",
 ].join(" ");
 
 interface PanelProps {

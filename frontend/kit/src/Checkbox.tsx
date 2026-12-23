@@ -15,7 +15,7 @@ const box = [
   focusRing,
   hoverBorder,
   // Ticked, the border is primary already, so the hover goes a shade further
-  "[@media(hover:hover)]:not-disabled:not-aria-disabled:not-aria-invalid:not-user-invalid:checked:hover:border-primary-hover",
+  "not-disabled:not-aria-disabled:not-aria-invalid:not-user-invalid:checked:hover:border-primary-hover",
   invalidBorder,
 ].join(" ");
 

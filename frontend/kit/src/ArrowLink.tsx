@@ -5,12 +5,12 @@ const link = [
   "group/arrow -mx-1.5 inline-flex w-fit items-center gap-1.5 rounded-md px-1.5 font-semibold text-primary-ink",
   "underline decoration-current/40 underline-offset-4",
   "transition-[background-color,text-decoration-color,text-underline-offset] duration-(--motion-duration) ease-(--motion-ease)",
-  "[@media(hover:hover)]:hover:bg-primary-tint [@media(hover:hover)]:hover:underline-offset-6",
-  "[@media(hover:hover)]:hover:decoration-current",
+  "hover:bg-primary-tint hover:underline-offset-6",
+  "hover:decoration-current",
 ].join(" ");
 
 const arrow =
-  "size-4 shrink-0 transition-[translate] duration-(--motion-duration) ease-(--motion-ease) motion-safe:[@media(hover:hover)]:group-[&:hover]/arrow:translate-x-1";
+  "size-4 shrink-0 transition-[translate] duration-(--motion-duration) ease-(--motion-ease) motion-safe:group-hover/arrow:translate-x-1";
 
 /**
  * A link that stands on its own and leads on, such as to all of a list of which
