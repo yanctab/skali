@@ -1,7 +1,11 @@
 //! Sync now through skali's real router, the calendar coming from the test
 //! server.
 
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::Duration;
+
 use skali_module_api::serde_json::Value;
+use skali_module_api::sqlx;
 use skali_testing::{json, run, Caller, TestApp};
 
 use crate::fetch::tests::{calendar_answer, Server};
@@ -84,5 +88,127 @@ fn a_user_with_games_sync_syncs_a_season_and_is_told_the_counts() {
                 json!(["ok", 2, 0, 0, 0])
             )
         );
+    });
+}
+
+#[test]
+fn a_run_is_answered_with_200_however_it_ended_and_confirming_runs_a_stopped_one_through() {
+    run(async {
+        let feed = Arc::new(Mutex::new(calendar_answer(&calendar(&["a", "b", "c"]))));
+        let served = feed.clone();
+        let server = Server::start(move |_| served.lock().unwrap().clone()).await;
+        let (app, user) = app_with_season(&server.address).await;
+        let id = season_id(&app, &user, "HT-98").await;
+        sync_now(&app, &user, id, false).await;
+        *feed.lock().unwrap() = calendar_answer(&calendar(&["a"]));
+        let (stopped_status, stopped) = sync_now(&app, &user, id, false).await;
+        let (confirmed_status, confirmed) = sync_now(&app, &user, id, true).await;
+        *feed.lock().unwrap() = calendar_answer(b"<html>Log in</html>");
+        let (failed_status, failed) = sync_now(&app, &user, id, false).await;
+        assert_eq!(
+            (
+                (stopped_status, ended(&stopped), &stopped["trigger"]),
+                (confirmed_status, ended(&confirmed)),
+                (failed_status, ended(&failed), &failed["error"]),
+            ),
+            (
+                (200, json!(["stopped", 0, 0, 0, 2]), &json!("manual")),
+                (200, json!(["ok", 0, 0, 0, 2])),
+                (
+                    200,
+                    json!(["failed", 0, 0, 0, 0]),
+                    &json!("the feed is not a calendar, or it is cut off")
+                ),
+            )
+        );
+    });
+}
+
+#[test]
+fn a_season_without_a_source_and_an_unknown_one_are_refused_with_a_reason() {
+    run(async {
+        let (app, user) = app_with_season("https://calendar.example/feed.ics").await;
+        let add = ["seasons", "add", "--half", "spring", "--year", "2098"];
+        app.command(ADMIN, &add).await.unwrap();
+        let without = season_id(&app, &user, "VT-98").await;
+        let without = sync_now(&app, &user, without, false).await;
+        let unknown = sync_now(&app, &user, 999, false).await;
+        assert_eq!(
+            (without, unknown),
+            (
+                (400, json!({ "reason": "no_source" })),
+                (404, json!({ "reason": "season_unknown" }))
+            )
+        );
+    });
+}
+
+/// A server that answers once `release` is sent to, so that a sync is held
+/// in its fetch.
+async fn held_server() -> (Server, mpsc::Sender<()>) {
+    let (release, released) = mpsc::channel();
+    let released = Mutex::new(released);
+    let server = Server::start(move |_| {
+        // Ends also when the sender is gone
+        let _ = released.lock().unwrap().recv();
+        calendar_answer(&calendar(&["a"]))
+    })
+    .await;
+    (server, release)
+}
+
+/// Returns once the server has been asked for the calendar.
+async fn asked(server: &Server) {
+    while server.requests().is_empty() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[test]
+fn a_second_sync_while_one_fetches_is_answered_409() {
+    run(async {
+        let (server, release) = held_server().await;
+        let (app, user) = app_with_season(&server.address).await;
+        let id = season_id(&app, &user, "HT-98").await;
+        let (first, second) = tokio::join!(sync_now(&app, &user, id, false), async {
+            asked(&server).await;
+            let second = sync_now(&app, &user, id, false).await;
+            release.send(()).unwrap();
+            second
+        });
+        assert_eq!(
+            (first.0, second),
+            (200, (409, json!({ "reason": "sync_running" })))
+        );
+    });
+}
+
+/// A closed page drops the request: the sync goes on, is logged and audited.
+#[test]
+fn a_sync_runs_to_its_end_when_the_request_is_dropped() {
+    run(async {
+        let (server, release) = held_server().await;
+        let (app, user) = app_with_season(&server.address).await;
+        let id = season_id(&app, &user, "HT-98").await;
+        tokio::select! {
+            answer = sync_now(&app, &user, id, false) => panic!("answered {answer:?}"),
+            () = asked(&server) => {}
+        }
+        release.send(()).unwrap();
+        let done = "SELECT count(*) FROM games.run r
+             JOIN skali.audit_log a ON a.details->>'run' = r.id::text
+             WHERE r.result = 'ok'";
+        let mut logged = 0;
+        for _ in 0..500 {
+            logged = sqlx::query_scalar::<_, i64>(done)
+                .fetch_one(app.db())
+                .await
+                .unwrap();
+            if logged > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(logged, 1);
     });
 }

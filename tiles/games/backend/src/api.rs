@@ -378,10 +378,22 @@ pub async fn sync_now(ctx: Ctx, Path(id): Path<i64>, Json(asked): Json<SyncNow>)
     let Some(season) = seasons.into_iter().find(|season| season.id == id) else {
         return refused(StatusCode::NOT_FOUND, "season_unknown");
     };
-    let feed = fetched(&season);
-    match sync_season(&ctx, &season, Trigger::Manual, feed, asked.confirm).await {
-        Ok(run) => Json(run).into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    // A task of its own: a closed page drops the request, and the sync must
+    // still come to its end, logged and audited
+    let done = tokio::spawn(async move {
+        let feed = fetched(&season);
+        sync_season(&ctx, &season, Trigger::Manual, feed, asked.confirm).await
+    });
+    match done.await {
+        // Also a run that failed or stopped: the body says how it ended
+        Ok(Ok(run)) => Json(run).into_response(),
+        Ok(Err(SyncSeasonError::Sync(SyncError::AlreadyRunning))) => {
+            refused(StatusCode::CONFLICT, "sync_running")
+        }
+        Ok(Err(SyncSeasonError::Sync(SyncError::NoSource))) => {
+            refused(StatusCode::BAD_REQUEST, "no_source")
+        }
+        _ => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
 

@@ -45,6 +45,8 @@ impl Server {
     /// Answers each request with what `respond` makes of its path.
     pub async fn start(respond: impl Fn(&str) -> Vec<u8> + Send + Sync + 'static) -> Server {
         let key = PrivatePkcs8KeyDer::from(CERTIFICATE.key_pair.serialize_der());
+        // Ring, as reqwest uses; rustls marks it as without post-quantum keys
+        #[allow(deprecated)]
         let provider = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());
         let config = ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()

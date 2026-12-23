@@ -348,7 +348,7 @@ fn a_feed_that_cannot_be_read_and_a_season_without_a_source_are_refused_clearly(
                 sync("HT-99", FEED).await,
             ),
             (
-                "the file is not a calendar, or it is cut off".into(),
+                "the feed is not a calendar, or it is cut off".into(),
                 "could not read the file: entity not found".into(),
                 "could not read the file: entity not found".into(),
                 "that season has no source: set it with `games seasons set-source`".into(),

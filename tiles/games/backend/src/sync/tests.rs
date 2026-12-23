@@ -290,7 +290,7 @@ fn a_feed_that_cannot_be_parsed_is_logged_as_failed_and_changes_nothing() {
             (
                 Outcome::Failed,
                 counts(0, 0, 0, 0),
-                Some("the file is not a calendar, or it is cut off"),
+                Some("the feed is not a calendar, or it is cut off"),
                 before
             )
         );

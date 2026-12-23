@@ -158,9 +158,9 @@ impl fmt::Display for FeedError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             FeedError::Unreadable(ical::Unreadable::NotACalendar) => {
-                "the file is not a calendar, or it is cut off"
+                "the feed is not a calendar, or it is cut off"
             }
-            FeedError::Unreadable(ical::Unreadable::NotUtf8) => "the file is not UTF-8 text",
+            FeedError::Unreadable(ical::Unreadable::NotUtf8) => "the feed is not UTF-8 text",
             FeedError::TimezoneUnknown => {
                 "the season's timezone is not known: set its source again"
             }
