@@ -30,7 +30,7 @@ pub struct PlatformRouteView {
 
 /// A module as `describe` shows it: the descriptor, each permission with
 /// its full name and the tile it belongs to, the routes with their full
-/// paths, the commands as they are typed, and the role names the rules use.
+/// paths, the commands as they are typed, the MCP tools, and the role names the rules use.
 #[derive(Debug, Serialize)]
 pub struct ModuleView<'a> {
     pub id: &'a str,
@@ -41,6 +41,7 @@ pub struct ModuleView<'a> {
     pub migrations: &'a [Migration],
     pub routes: Vec<RouteView>,
     pub commands: Vec<CommandView>,
+    pub tools: Vec<ToolView<'a>>,
     pub roles: Vec<&'a str>,
 }
 
@@ -70,6 +71,15 @@ pub struct CommandView {
     pub command: String,
     /// The full name of the permission that guards the command.
     pub permission: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ToolView<'a> {
+    pub name: &'a str,
+    pub description: &'a str,
+    /// The full name of the permission that guards the tool.
+    pub permission: String,
+    pub read_only: bool,
 }
 
 pub fn describe(build: Build, modules: &[Module], panel: PanelLayout) -> Description<'_> {
@@ -133,6 +143,16 @@ fn view(module: &Module) -> ModuleView<'_> {
                     })
             })
             .collect(),
+        tools: module
+            .tools
+            .iter()
+            .map(|tool| ToolView {
+                name: &tool.name,
+                description: &tool.description,
+                permission: module.permission_name(&tool.permission),
+                read_only: tool.read_only,
+            })
+            .collect(),
         roles: module.roles(),
     }
 }
@@ -181,6 +201,13 @@ pub fn as_text(description: &Description) -> String {
             out.push_str(&format!(
                 "  command     {} ({})\n",
                 command.command, command.permission
+            ));
+        }
+        for tool in &module.tools {
+            let read_only = if tool.read_only { ", read-only" } else { "" };
+            out.push_str(&format!(
+                "  tool        {} ({}{read_only}): {}\n",
+                tool.name, tool.permission, tool.description
             ));
         }
         for scope_type in module.scope_types {
@@ -235,7 +262,9 @@ fn panel_as_text(out: &mut String, panel: &PanelLayout, file: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use skali_module_api::{clap, Command, Migration, Permission, Route, Rule, ScopeType, Tile};
+    use skali_module_api::{
+        clap, Command, Migration, Permission, Route, Rule, ScopeType, Tile, Tool,
+    };
 
     fn build(variant: &'static str) -> Build {
         Build {
@@ -437,6 +466,44 @@ mod tests {
         let text = as_text(&describe(build("demo"), &modules, layout()));
         assert!(
             text.contains("command     games seasons add (games.configure)"),
+            "{text}"
+        );
+    }
+
+    fn with_a_tool() -> Vec<Module> {
+        let tool = Tool::new(
+            "list_games",
+            "Lists the games",
+            serde_json::json!({ "type": "object" }),
+            "read",
+            |_, _| async { Ok(serde_json::Value::Null) },
+        );
+        games()
+            .into_iter()
+            .map(|module| module.tools([tool.clone().read_only()]))
+            .collect()
+    }
+
+    #[test]
+    fn the_json_and_the_text_list_each_tool() {
+        let modules = with_a_tool();
+        let description = describe(build("demo"), &modules, layout());
+        let text = as_text(&description);
+        let json = serde_json::to_value(description).unwrap();
+        assert_eq!(
+            (
+                json["modules"][0]["tools"].clone(),
+                text.contains("tool        list_games (games.read, read-only): Lists the games\n")
+            ),
+            (
+                serde_json::json!([{
+                    "name": "list_games",
+                    "description": "Lists the games",
+                    "permission": "games.read",
+                    "read_only": true
+                }]),
+                true
+            ),
             "{text}"
         );
     }

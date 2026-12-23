@@ -26,6 +26,8 @@ pub struct Tool {
     pub input_schema: Value,
     /// One of the module's own actions, named without the module id.
     pub permission: String,
+    /// The MCP read-only annotation: the tool changes nothing.
+    pub read_only: bool,
     handler: Arc<Handler>,
 }
 
@@ -47,8 +49,15 @@ impl Tool {
             description: description.into(),
             input_schema,
             permission: permission.into(),
+            read_only: false,
             handler: Arc::new(move |ctx, args| Box::pin(handler(ctx, args))),
         }
+    }
+
+    /// Marks the tool as one that changes nothing.
+    pub fn read_only(mut self) -> Self {
+        self.read_only = true;
+        self
     }
 
     /// Runs the handler, for skali to call once the permission holds.
@@ -75,11 +84,13 @@ impl PartialEq for Tool {
             &self.description,
             &self.input_schema,
             &self.permission,
+            self.read_only,
         ) == (
             &other.name,
             &other.description,
             &other.input_schema,
             &other.permission,
+            other.read_only,
         )
     }
 }
