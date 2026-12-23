@@ -95,6 +95,7 @@ fn platform_routes(routes: Routes) -> Routes {
         .get("/api/admin/audit", audit_log, RouteRule::Admin)
         .post("/api/admin/users", invite_user, RouteRule::Admin)
         .get("/api/admin/users", list_users, RouteRule::Admin)
+        .get("/api/admin/users/{id}/tiles", user_tiles, RouteRule::Admin)
         .delete("/api/admin/users/{id}", delete_user, RouteRule::Admin)
         .post(
             "/api/admin/users/{id}/password-link",
@@ -712,6 +713,17 @@ async fn list_users(State(state): State<AppState>) -> Response {
     match store::list_users(&state.pool).await {
         Ok(users) => Json(serde_json::json!({ "users": users })).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+async fn user_tiles(State(state): State<AppState>, Path(user): Path<store::UserId>) -> Response {
+    match admin::user_tiles(&state.pool, &state.modules, user).await {
+        Ok(Some(tiles)) => Json(tiles).into_response(),
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not list the user's tiles");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
     }
 }
 
@@ -1419,6 +1431,11 @@ mod tests {
                 ("POST".to_string(), "/api/admin/users", RouteRule::Admin),
                 ("GET".to_string(), "/api/admin/users", RouteRule::Admin),
                 (
+                    "GET".to_string(),
+                    "/api/admin/users/{id}/tiles",
+                    RouteRule::Admin
+                ),
+                (
                     "DELETE".to_string(),
                     "/api/admin/users/{id}",
                     RouteRule::Admin
@@ -2006,6 +2023,43 @@ mod tests {
                 grant_board_to_user(&state, &cookie, bob).await,
             ),
             (StatusCode::NOT_FOUND, StatusCode::NOT_FOUND)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_users_tiles_are_listed_with_every_reason_they_have_them() {
+        use crate::auth::access::Grant;
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        let cookie = ann_cookie(&state).await;
+        cookie_of(&state, "bob@club.example").await;
+        let bob = id_of(&state, "bob@club.example").await;
+        make_group_with(&state, "staff", "bob@club.example").await;
+        // hello's rule is public and board's is not, so board's public grant
+        // gives nobody anything
+        for (tile, grant) in [
+            ("hello", Grant::User(bob)),
+            ("hello", Grant::Group("staff".to_string())),
+            ("hello", Grant::LoggedIn),
+            ("hello", Grant::Public),
+            ("board", Grant::Public),
+        ] {
+            store::add_grant(&state.pool, tile, &grant).await.unwrap();
+        }
+        let listed = json_get(&state, &format!("/api/admin/users/{bob}/tiles"), &cookie).await;
+        let unknown = get_with_cookie(&state, "/api/admin/users/999/tiles", Some(&cookie)).await;
+        assert_eq!(
+            (listed, unknown.0),
+            (
+                serde_json::json!({ "admin": false, "tiles": [
+                    { "id": "hello", "module": "hello", "title": "Hello", "enabled": true,
+                      "reasons": ["direct", { "group": "staff" }, "logged_in", "public"] },
+                ] }),
+                StatusCode::NOT_FOUND
+            )
         );
     }
 

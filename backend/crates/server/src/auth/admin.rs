@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use sqlx::PgPool;
 
-use super::access::Grant;
+use super::access::{tile_reasons, Grant, Reason};
 use super::audit::{self, Actor};
 use super::links::{self, Purpose};
 use super::sessions;
@@ -927,6 +927,52 @@ pub async fn list_tiles(
             }
         })
         .collect())
+}
+
+/// The tiles the grants give one user.
+#[derive(Debug, serde::Serialize)]
+pub struct UserTiles {
+    /// An admin may use every tile that is switched on, with or without one.
+    pub admin: bool,
+    pub tiles: Vec<UserTile>,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct UserTile {
+    pub id: String,
+    pub module: String,
+    pub title: String,
+    /// False while the tile is switched off, when nobody can use it.
+    pub enabled: bool,
+    pub reasons: Vec<Reason>,
+}
+
+/// Each tile of the build the user has a grant for, and why; `None` when
+/// there is no such user. The account's status is not looked at.
+pub async fn user_tiles(
+    pool: &PgPool,
+    modules: &[skali_module_api::Module],
+    user: store::UserId,
+) -> Result<Option<UserTiles>, sqlx::Error> {
+    let Some(admin) = store::admin_flag(pool, user).await? else {
+        return Ok(None);
+    };
+    let groups = store::groups_of(pool, user).await?;
+    let tiles = list_tiles(pool, modules)
+        .await?
+        .into_iter()
+        .filter_map(|tile| {
+            let reasons = tile_reasons(user, &groups, tile.rule.as_ref(), &tile.grants);
+            (!reasons.is_empty()).then_some(UserTile {
+                id: tile.id,
+                module: tile.module,
+                title: tile.title,
+                enabled: tile.enabled,
+                reasons,
+            })
+        })
+        .collect();
+    Ok(Some(UserTiles { admin, tiles }))
 }
 
 #[cfg(test)]
