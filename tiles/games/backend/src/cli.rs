@@ -10,17 +10,18 @@ use skali_module_api::serde::Serialize;
 use skali_module_api::serde_json::{self, json};
 use skali_module_api::{CommandResult, Ctx};
 
-use crate::api::{self, CreateError, DatesError, NewSeason, SourceError};
+use crate::api::{self, CreateError, DatesError, NewSeason, SourceError, SyncSeasonError};
 use crate::ical::Unreadable;
 use crate::season::{Half, Season, SyncDate};
 use crate::source::{
     default_timezone, FeedError, Game, Games, Invalid, Kind, Reason, Source, Status, Svenskalag,
 };
+use crate::sync::{Run, SyncError};
 
 /// `skali games sync`.
 pub fn sync_command() -> Command {
     Command::new("sync")
-        .about("Print the games a sync of a season would add")
+        .about("Bring a season's stored games up to date with its source")
         .arg(Arg::new("season").required(true).help("The season's name"))
         .arg(
             Arg::new("file")
@@ -50,7 +51,8 @@ pub fn sync_command() -> Command {
         )
 }
 
-/// Reads the games of a saved feed and prints them. It writes nothing.
+/// Syncs a season from a saved feed; with `--dry-run` it only prints the
+/// games of the feed.
 pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
     if matches.contains_id("extra") {
         return Err("sync takes one season and its options; see --help".to_string());
@@ -61,17 +63,22 @@ pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
     let file = matches
         .get_one::<std::path::PathBuf>("file")
         .ok_or("fetching the calendar is not available yet: give a saved file with --file")?;
-    if !matches.get_flag("dry-run") {
-        return Err("storing games is not available yet: run with --dry-run".to_string());
-    }
     let season = named(&ctx, name).await?;
     let source = season
         .source
         .as_ref()
         .ok_or("that season has no source: set it with `games seasons set-source`")?;
     // The path is not repeated: it may be the feed's address
-    let feed = std::fs::read(file)
-        .map_err(|error| format!("could not read the file: {}", error.kind()))?;
+    let read = || {
+        std::fs::read(file).map_err(|error| format!("could not read the file: {}", error.kind()))
+    };
+    if !matches.get_flag("dry-run") {
+        let run = api::sync_season(&ctx, &season, async { read() })
+            .await
+            .map_err(sync_refused)?;
+        return synced(&season.name, &run, matches.get_flag("json"));
+    }
+    let feed = read()?;
     let games = source
         .games(&feed, (season.starts_on, season.ends_on), Utc::now())
         .map_err(|error| match error {
@@ -91,6 +98,30 @@ pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
         return serde_json::to_string(&preview).map_err(|error| error.to_string());
     }
     Ok(preview_text(&season.name, &games))
+}
+
+fn sync_refused(error: SyncSeasonError) -> String {
+    match error {
+        SyncSeasonError::Sync(SyncError::NoSource) => {
+            "that season has no source: set it with `games seasons set-source`".to_string()
+        }
+        SyncSeasonError::Sync(SyncError::Feed(error)) => error,
+        SyncSeasonError::Sync(SyncError::Database) => "could not sync the season".to_string(),
+        SyncSeasonError::NotAudited => {
+            "the sync is logged, but the audit log could not be written".to_string()
+        }
+    }
+}
+
+fn synced(season: &str, run: &Run, as_json: bool) -> CommandResult {
+    if as_json {
+        return serde_json::to_string(run).map_err(|error| error.to_string());
+    }
+    let counts = run.counts;
+    Ok(format!(
+        "{season}: synced: {} added, {} updated, {} cancelled, {} deleted.",
+        counts.added, counts.updated, counts.cancelled, counts.deleted
+    ))
 }
 
 #[derive(Serialize)]

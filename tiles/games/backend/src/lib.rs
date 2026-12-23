@@ -4,11 +4,13 @@ use skali_module_api::{Command, Module, Permission, Route, Rule, Tile, Visibilit
 
 mod api;
 mod cli;
+mod games;
 mod ical;
 mod repo;
 mod season;
 mod source;
 mod svenskalag;
+mod sync;
 
 pub fn module() -> Module {
     Module::new("games")

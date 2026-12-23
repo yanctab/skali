@@ -248,7 +248,9 @@ async fn stored(app: &TestApp) -> Vec<String> {
     sqlx::query_scalar(
         "SELECT to_json(s)::text FROM games.season s
          UNION ALL SELECT to_json(p)::text FROM games.planned_sync p
-         UNION ALL SELECT to_json(a)::text FROM skali.audit_log a",
+         UNION ALL SELECT to_json(a)::text FROM skali.audit_log a
+         UNION ALL SELECT to_json(g)::text FROM games.game g
+         UNION ALL SELECT to_json(r)::text FROM games.run r",
     )
     .fetch_all(app.db())
     .await
@@ -369,26 +371,48 @@ fn what_sync_is_typed_wrong_does_not_show_the_address() {
 }
 
 #[test]
-fn sync_without_dry_run_or_without_a_file_is_not_available_yet() {
+fn a_sync_stores_the_games_says_what_it_did_and_is_audited_with_the_user_id() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        season_of_the_fixture(&app).await;
+        let said = app.command(ADMIN, &["sync", "HT-98", "--file", FEED]).await;
+        let audited: (i64, String) = sqlx::query_as(
+            "SELECT count(*) OVER (), a.details::text
+             FROM skali.audit_log a
+             JOIN games.run r ON a.details->>'run' = r.id::text
+             WHERE a.action = 'games.season.synced' AND a.actor_user_id = r.actor_user_id",
+        )
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+        let audited_details: serde_json::Value = serde_json::from_str(&audited.1).unwrap();
+        assert_eq!(
+            (said, audited.0, &audited_details["result"]),
+            (
+                Ok("HT-98: synced: 5 added, 0 updated, 0 cancelled, 0 deleted.".to_string()),
+                1,
+                &json!("ok")
+            )
+        );
+    });
+}
+
+#[test]
+fn a_sync_without_a_file_is_not_available_yet() {
     run(async {
         let app = TestApp::new(tile_games::module()).await;
         app.admin().await;
         season_of_the_fixture(&app).await;
         let before = stored(&app).await;
-        let stores = app.command(ADMIN, &["sync", "HT-98", "--file", FEED]).await;
         let fetches = app.command(ADMIN, &["sync", "HT-98", "--dry-run"]).await;
         let both = app.command(ADMIN, &["sync", "HT-98"]).await;
         let no_file = Err("fetching the calendar is not available yet: \
                            give a saved file with --file"
             .to_string());
         assert_eq!(
-            (stores, fetches, both, stored(&app).await),
-            (
-                Err("storing games is not available yet: run with --dry-run".to_string()),
-                no_file.clone(),
-                no_file,
-                before
-            )
+            (fetches, both, stored(&app).await),
+            (no_file.clone(), no_file, before)
         );
     });
 }

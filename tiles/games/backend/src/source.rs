@@ -71,7 +71,7 @@ pub struct Games {
 }
 
 /// A game as a source gives it, its times in the source's timezone.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(crate = "skali_module_api::serde")]
 pub struct Game {
     /// What the source calls the event.
@@ -144,6 +144,26 @@ pub enum FeedError {
 pub enum Invalid {
     UrlNotHttps,
     TimezoneUnknown,
+}
+
+impl Kind {
+    /// The kind as it is stored.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Kind::Match => "match",
+            Kind::Cup => "cup",
+        }
+    }
+}
+
+impl Status {
+    /// The status as it is stored.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Status::Scheduled => "scheduled",
+            Status::Cancelled => "cancelled",
+        }
+    }
 }
 
 impl Source {
