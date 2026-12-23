@@ -306,12 +306,8 @@ export function TileEditBox(props: TileEditBoxProps) {
         {matches && (
           <ul aria-label="Matching users" className="flex flex-col gap-1">
             {matches.slice(0, offered).map((user) => (
-              // A column, so that the button is as wide as the list. The kit's
-              // button does not fade for `aria-disabled`, so its row does
-              <li
-                key={user.id}
-                className="flex flex-col wrap-anywhere has-aria-disabled:opacity-50"
-              >
+              // A column, so that the button is as wide as the list
+              <li key={user.id} className="flex flex-col wrap-anywhere">
                 <Button
                   variant="secondary"
                   size="sm"

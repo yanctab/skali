@@ -19,6 +19,10 @@ describe("the text marks and light surfaces", () => {
     }
   });
 
+  it("lets the section title be pointed to by id", () => {
+    expect(kit.SectionTitle({ id: "news", children: "News" }).props).toHaveProperty("id", "news");
+  });
+
   it("answer the pointer, moving only behind the guards", () => {
     const moving = {
       ArrowLink: kit.ArrowLink({ href: "/", children: "All news" }),

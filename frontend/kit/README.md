@@ -26,7 +26,7 @@ go; use them rather than setting the three yourself.
 | Component         | Surface                               | Use when                                                                                                                                                                                     |
 | ----------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `PageLayout`      | brings its own                        | Every page: `title` on the dark band, `actions` at the end of that row, the content below. Add no outer spacing around it.                                                                   |
-| `SectionTitle`    | either                                | A part of a page needs a heading: `as="h2"` (default) under the page's title, `as="h3"` within an `h2`'s part.                                                                               |
+| `SectionTitle`    | either                                | A part of a page needs a heading: `as="h2"` (default) under the page's title, `as="h3"` within an `h2`'s part. Its `id` is for `aria-labelledby` or a `#` link.                              |
 | `Eyebrow`         | `on="light"` (default) or `on="dark"` | A few words over a title say what kind of thing follows. Leave it out when the title says enough.                                                                                            |
 | `Panel`           | light                                 | Things belong together: a form, a list, one thing of several.                                                                                                                                |
 | `Panel clickable` | light                                 | The whole panel leads somewhere. `clickable` is only for a panel inside a link or a button, and such a panel must have it.                                                                   |
@@ -40,7 +40,9 @@ A link around a `Panel` or a `Card` needs a class of its own, such as
 ## Buttons
 
 `Button` is `type="button"` unless told otherwise: give a form's button
-`type="submit"`.
+`type="submit"`. While it waits, `disabled` or `aria-disabled` give it the
+same look; `aria-disabled` keeps the keyboard focus on it, and you must then
+ignore its clicks.
 
 | Variant                       | Use when                                                                         |
 | ----------------------------- | -------------------------------------------------------------------------------- |
@@ -178,8 +180,4 @@ finger. There is no decorative motion.
 
 ## Known gaps
 
-- `SectionTitle` takes no `id`, so it cannot be what `aria-labelledby` or a
-  `#` link points to.
-- `Select` renders slightly shorter than `TextInput`.
-- `Button` has no look for `aria-disabled`, only for `disabled`.
 - `ArrowLink`, `Badge` and `IconChip` have no look for dark surfaces.

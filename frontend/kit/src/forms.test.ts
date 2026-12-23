@@ -30,4 +30,12 @@ describe("form controls", () => {
       }
     }
   });
+
+  it("makes a Select as high as a TextInput", () => {
+    const height = (control: ReactElement) =>
+      classesOf(control).filter((name) => /^(min-)?h-/.test(name));
+    expect(height(h(Select))).toEqual(height(h(TextInput)));
+    // Said outright: the browser gives a `<select>` less than its padding and line ask for
+    expect(height(h(Select))).not.toEqual([]);
+  });
 });
