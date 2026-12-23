@@ -269,3 +269,25 @@ fn without_a_grant_a_user_gets_403_and_a_visitor_401() {
         );
     });
 }
+
+#[test]
+fn the_games_command_takes_read_and_the_other_commands_do_not() {
+    run(async {
+        let app = with_games().await;
+        app.user("bob@club.example").await;
+        app.grant_to_user("games", "bob@club.example").await;
+        let listed = app
+            .command("bob@club.example", &["games", "HT-98", "--team", "F11"])
+            .await;
+        let runs = app.command("bob@club.example", &["runs", "HT-98"]).await;
+        assert_eq!(
+            (listed.map(|text| text.lines().count()), runs),
+            (
+                Ok(3),
+                Err("bob@club.example may not run `games runs`: \
+                     it takes games.configure"
+                    .to_string())
+            )
+        );
+    });
+}
