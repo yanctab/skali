@@ -1,5 +1,5 @@
-//! The theme: the colours an admin gives the panel (ADR 0017 §4). Only what
-//! the admin chose is stored; the frontend has the defaults and derives the
+//! The theme: the colours and logo an admin gives the panel (ADR 0017 §4). Only
+//! what the admin chose is stored; the frontend has the defaults and derives the
 //! text colours and the glow from what it is served.
 
 use std::net::IpAddr;
@@ -9,13 +9,16 @@ use sqlx::PgPool;
 
 use crate::auth::audit::{self, Actor};
 use crate::auth::store::UserId;
+use crate::images;
 
-/// The stored colours, each `#rrggbb`; `None` is skali's default.
+/// The stored colours, each `#rrggbb`, and the address of the uploaded logo;
+/// `None` is skali's default.
 #[derive(Debug, Serialize)]
 pub struct Theme {
     pub hero: Option<String>,
     pub accent: Option<String>,
     pub primary: Option<String>,
+    pub logo: Option<String>,
 }
 
 /// What is left out stays as it is.
@@ -39,6 +42,7 @@ pub async fn load(pool: &PgPool) -> Result<Theme, sqlx::Error> {
         hero,
         accent,
         primary,
+        logo: images::logo_url(pool).await?,
     })
 }
 

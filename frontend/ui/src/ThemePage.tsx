@@ -8,7 +8,7 @@ import { client } from "./client";
 import { applyTheme, theme } from "./theme";
 import { presets, themeVars } from "./themeVars";
 
-type Part = keyof Theme;
+type Part = keyof ThemeChange;
 type Draft = Record<Part, string>;
 
 const labels: Record<Part, string> = {
@@ -31,7 +31,12 @@ function shownColours(stored: Theme): Draft {
 /** A colour not yet fully typed is left at its default in the preview. */
 function previewed(draft: Draft): Theme {
   const valid = (colour: string) => (/^#[0-9a-f]{6}$/i.test(colour) ? colour : null);
-  return { hero: valid(draft.hero), accent: valid(draft.accent), primary: valid(draft.primary) };
+  return {
+    hero: valid(draft.hero),
+    accent: valid(draft.accent),
+    primary: valid(draft.primary),
+    logo: null,
+  };
 }
 
 /** Why the server refused the colours, by its reason. */

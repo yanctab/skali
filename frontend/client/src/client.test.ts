@@ -517,7 +517,7 @@ test.each([
 
 test("the theme is read, changed and reset", async () => {
   const calls: unknown[] = [];
-  const stored = { hero: "#17402f", accent: null, primary: null };
+  const stored = { hero: "#17402f", accent: null, primary: null, logo: null };
   const fakeFetch: typeof fetch = async (input, init) => {
     calls.push([init?.method ?? "GET", String(input), init?.body]);
     return init?.method ? new Response(null, { status: 204 }) : Response.json(stored);
@@ -536,4 +536,17 @@ test("the theme is read, changed and reset", async () => {
       ["DELETE", "/api/admin/theme", undefined],
     ],
   ]);
+});
+
+test("an uploaded logo is sent as the file it is", async () => {
+  const calls: unknown[] = [];
+  const fakeFetch: typeof fetch = async (input, init) => {
+    calls.push([init?.method, String(input), init?.body, init?.headers]);
+    return new Response(null, { status: 204 });
+  };
+  const file = new Blob(["png"], { type: "image/png" });
+
+  await createClient(fakeFetch).uploadLogo(file);
+
+  expect(calls).toEqual([["PUT", "/api/admin/theme/logo", file, undefined]]);
 });

@@ -396,10 +396,7 @@ async fn reset_theme(
     }
 }
 
-async fn set_logo(
-    State(state): State<AppState>,
-    body: Result<Bytes, BytesRejection>,
-) -> Response {
+async fn set_logo(State(state): State<AppState>, body: Result<Bytes, BytesRejection>) -> Response {
     let bytes = match body {
         Ok(bytes) => bytes,
         // Over axum's own limit for a body, which is above the logo's
@@ -3118,7 +3115,7 @@ mod tests {
             (status, theme_as_visitor(&state).await),
             (
                 StatusCode::NO_CONTENT,
-                json!({ "hero": "#17402f", "accent": "#f5cf5b", "primary": null })
+                json!({ "hero": "#17402f", "accent": "#f5cf5b", "primary": null, "logo": null })
             )
         );
     }
@@ -3171,7 +3168,7 @@ mod tests {
                     refused("low_contrast_accent"),
                     refused("low_contrast_primary")
                 ],
-                json!({ "hero": null, "accent": null, "primary": null })
+                json!({ "hero": null, "accent": null, "primary": null, "logo": null })
             )
         );
     }
@@ -3194,7 +3191,7 @@ mod tests {
             (status, theme_as_visitor(&state).await),
             (
                 StatusCode::NO_CONTENT,
-                json!({ "hero": null, "accent": null, "primary": null })
+                json!({ "hero": null, "accent": null, "primary": null, "logo": null })
             )
         );
     }
@@ -3265,7 +3262,11 @@ mod tests {
     /// the bytes.
     async fn logo_as_visitor(state: &AppState) -> (StatusCode, [String; 3], Vec<u8>) {
         let response = router(state.clone())
-            .oneshot(Request::get("/api/images/logo").body(Body::empty()).unwrap())
+            .oneshot(
+                Request::get("/api/images/logo")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         let status = response.status();
@@ -3360,6 +3361,26 @@ mod tests {
                 refused.clone(),
                 refused
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_theme_names_the_logo_by_an_address_that_changes_with_it() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let mut addresses = Vec::new();
+        for last in [b'1', b'2'] {
+            put_logo(&state, &cookie, [PNG, &[last]].concat()).await;
+            addresses.push(theme_as_visitor(&state).await["logo"].clone());
+        }
+        let named = |address: &serde_json::Value| {
+            let address = address.as_str().unwrap_or_default();
+            address.starts_with("/api/images/logo?v=")
+        };
+        assert!(
+            addresses.iter().all(named) && addresses[0] != addresses[1],
+            "{addresses:?}"
         );
     }
 

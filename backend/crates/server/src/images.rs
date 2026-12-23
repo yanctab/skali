@@ -68,3 +68,13 @@ pub async fn logo(pool: &PgPool) -> Result<Option<Image>, sqlx::Error> {
         bytes,
     }))
 }
+
+/// Where the logo is served, with its version, or `None` when there is none.
+pub async fn logo_url(pool: &PgPool) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT '/api/images/logo?v=' || (extract(epoch FROM updated_at) * 1000000)::bigint
+         FROM skali.images WHERE kind = 'logo'",
+    )
+    .fetch_optional(pool)
+    .await
+}
