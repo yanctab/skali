@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ApiError, createClient, type Client, type TileChange } from "./index";
+import { ApiError, createClient, type Client, type Grant, type TileChange } from "./index";
 
 test("panel fetches /api/panel and returns its sections", async () => {
   const tile = {
@@ -322,7 +322,8 @@ test("listing the admin tiles returns them with their settings and grants", asyn
       module: "hello",
       title: "Hello",
       enabled: true,
-      grants: ["public", "logged_in", { group: "board" }],
+      grants: ["public", "logged_in", { group: "board" }, { user: 7 }],
+      rule: { kind: "public" },
       section: 3,
       position: null,
       visibility: "locked",
@@ -351,6 +352,35 @@ test.each<[string, TileChange]>([
   await createClient(fakeFetch).changeTile("hello", change);
 
   expect(sent).toEqual([["/api/admin/tiles/hello", "PATCH", "same-origin", "same-origin", change]]);
+});
+
+test.each<[Grant, unknown, string]>([
+  [{ group: "board" }, { kind: "group", group: "board" }, "group/board"],
+  ["logged_in", { kind: "logged_in" }, "logged_in"],
+  ["public", { kind: "public" }, "public"],
+  [{ user: 7 }, { kind: "user", user: 7 }, "user/7"],
+])("granting and revoking %o go through the same-origin helper", async (grant, body, path) => {
+  const sent: unknown[] = [];
+  const fakeFetch: typeof fetch = async (input, init) => {
+    sent.push([
+      input,
+      init?.method,
+      init?.mode,
+      init?.credentials,
+      init?.body && JSON.parse(String(init.body)),
+    ]);
+    return new Response(null, { status: 204 });
+  };
+  const client = createClient(fakeFetch);
+
+  await client.grantTile("hello", grant);
+  await client.revokeTile("hello", grant);
+
+  const grants = "/api/admin/tiles/hello/grants";
+  expect(sent).toEqual([
+    [grants, "POST", "same-origin", "same-origin", body],
+    [`${grants}/${path}`, "DELETE", "same-origin", "same-origin", undefined],
+  ]);
 });
 
 test("listUsers calls GET /api/admin/users and returns the users", async () => {

@@ -13,6 +13,7 @@ const tile = (id: string, grants: Grant[]) => ({
   visibility: "locked" as const,
   visibility_overridden: false,
   permission: null,
+  rule: null,
 });
 
 test("the granted tiles of a group are the tiles whose grants name that group", () => {
