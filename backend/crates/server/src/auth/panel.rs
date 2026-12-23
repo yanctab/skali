@@ -6,7 +6,7 @@ use skali_module_api::{Module, Tile, Visibility};
 use std::collections::HashMap;
 
 use super::access::{decide_tile, Decision};
-use super::store::{PanelTexts, TileSetting};
+use super::store::TileSetting;
 use super::Principal;
 use crate::{PanelLayout, TileEntry};
 
@@ -43,34 +43,23 @@ pub struct PanelSection {
     pub tiles: Vec<PanelTile>,
 }
 
+/// What `GET /api/panel` answers. The name and the header's texts are those
+/// of the panel config, `None` when it gives none or a blank one.
 #[derive(Debug, Serialize)]
 pub struct Panel {
     pub admin: bool,
+    pub name: Option<String>,
+    pub label: Option<String>,
+    pub heading: Option<String>,
+    pub description: Option<String>,
+    /// False when the config turns the header off; then only an admin gets its
+    /// texts.
+    pub show_welcome: bool,
     pub sections: Vec<PanelSection>,
 }
 
-/// What `GET /api/panel` answers: the tiles and the panel's texts.
-#[derive(Debug, Serialize)]
-pub struct PanelAnswer {
-    #[serde(flatten)]
-    panel: Panel,
-    #[serde(flatten)]
-    texts: PanelTexts,
-}
-
-/// The panel with its texts. While the welcome section is off, only an admin
-/// gets the section's texts; everyone gets the name.
-pub fn with_texts(panel: Panel, mut texts: PanelTexts) -> PanelAnswer {
-    if !texts.show_welcome && !panel.admin {
-        texts.label = None;
-        texts.heading = None;
-        texts.description = None;
-    }
-    PanelAnswer { panel, texts }
-}
-
-/// The tiles of `layout` with their state for `principal`, in the layout's
-/// sections and order. Only whether a tile is on and who was granted it comes
+/// The panel of `layout` for `principal`: every tile it lists with its state,
+/// in the layout's sections and order. Only whether a tile is on and who was granted it comes
 /// from `settings`. A hidden tile is left out for whoever may not use it, a
 /// switched-off one for whoever is not an admin, and an empty section for
 /// everyone.
@@ -133,10 +122,25 @@ pub fn panel_for(
         })
         .filter(|section| !section.tiles.is_empty())
         .collect();
+    let header = &layout.header;
+    let header_text = |text: &Option<String>| {
+        text.as_deref()
+            .filter(|_| header.shown || is_admin)
+            .and_then(unless_blank)
+    };
     Panel {
         admin: is_admin,
+        name: unless_blank(&layout.name),
+        label: header_text(&header.label),
+        heading: header_text(&header.heading),
+        description: header_text(&header.description),
+        show_welcome: header.shown,
         sections,
     }
+}
+
+fn unless_blank(text: &str) -> Option<String> {
+    (!text.trim().is_empty()).then(|| text.to_string())
 }
 
 #[cfg(test)]
@@ -311,5 +315,53 @@ mod tests {
             states(&panel(&user(false), &settings))[1],
             ("secret", &TileState::Available)
         );
+    }
+
+    fn texts(panel: &Panel) -> (Option<&str>, [Option<&str>; 3], bool) {
+        (
+            panel.name.as_deref(),
+            [&panel.label, &panel.heading, &panel.description].map(Option::as_deref),
+            panel.show_welcome,
+        )
+    }
+
+    fn with_header(header: &str, principal: &Principal) -> Panel {
+        let layout = layout_of(&format!(
+            r#"{{"name": "Example Club", "header": {header}}}"#
+        ));
+        panel_for(principal, &modules(), &layout, &HashMap::new())
+    }
+
+    const HEADER: &str = r#"{"label": "Members", "heading": "Welcome",
+        "description": "All in one place", "shown": SHOWN}"#;
+
+    const TEXTS: [Option<&str>; 3] = [Some("Members"), Some("Welcome"), Some("All in one place")];
+
+    #[test]
+    fn a_visitor_gets_the_name_and_the_header_texts_of_the_config() {
+        let header = HEADER.replace("SHOWN", "true");
+        let panel = with_header(&header, &Principal::Anonymous);
+        assert_eq!(texts(&panel), (Some("Example Club"), TEXTS, true));
+    }
+
+    #[test]
+    fn a_header_turned_off_gives_its_texts_to_an_admin_only() {
+        let header = HEADER.replace("SHOWN", "false");
+        assert_eq!(
+            texts(&with_header(&header, &user(false))),
+            (Some("Example Club"), [None; 3], false)
+        );
+        assert_eq!(
+            texts(&with_header(&header, &user(true))),
+            (Some("Example Club"), TEXTS, false)
+        );
+    }
+
+    #[test]
+    fn a_blank_name_or_header_text_counts_as_none() {
+        let layout =
+            layout_of(r#"{"name": " ", "header": {"label": "", "heading": "  ", "shown": true}}"#);
+        let panel = panel_for(&Principal::Anonymous, &modules(), &layout, &HashMap::new());
+        assert_eq!(texts(&panel), (None, [None; 3], true));
     }
 }

@@ -23,7 +23,7 @@ use crate::auth::audit::{self, Actor};
 use crate::auth::csrf;
 use crate::auth::extractor::session_cookie;
 use crate::auth::links::{self, Purpose};
-use crate::auth::panel::{panel_for, with_texts};
+use crate::auth::panel::panel_for;
 use crate::auth::store::PanelText;
 use crate::auth::ScopedRole;
 use crate::auth::{hashing, password_rules, sessions, store, throttle, Principal};
@@ -1266,16 +1266,14 @@ async fn healthz() -> Json<serde_json::Value> {
 }
 
 async fn panel(State(state): State<AppState>, principal: Principal) -> Response {
-    let loaded = async {
-        let settings = store::load_tile_settings(&state.pool).await?;
-        let texts = store::load_panel_texts(&state.pool).await?;
-        Ok::<_, sqlx::Error>((settings, texts))
-    };
-    match loaded.await {
-        Ok((settings, texts)) => {
-            let panel = panel_for(&principal, &state.modules, &state.layout, &settings);
-            Json(with_texts(panel, texts)).into_response()
-        }
+    match store::load_tile_settings(&state.pool).await {
+        Ok(settings) => Json(panel_for(
+            &principal,
+            &state.modules,
+            &state.layout,
+            &settings,
+        ))
+        .into_response(),
         Err(error) => {
             tracing::error!(%error, "could not load the panel");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -4693,59 +4691,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_admin_sets_the_panel_texts_and_visitors_see_them_while_the_section_is_on() {
+    async fn an_admin_stores_panel_texts_and_the_panel_keeps_those_of_the_config() {
         let db = crate::testdb::TestDb::new().await;
         let state = state_with_admin(&db, "correct horse").await;
         let cookie = ann_cookie(&state).await;
         let bob = cookie_of(&state, "bob@club.example").await;
-        let patch = |cookie: String, body: serde_json::Value| {
-            let state = state.clone();
-            async move {
-                send_json(&state, "PATCH", "/api/admin/panel", &cookie, body)
-                    .await
-                    .0
-            }
-        };
-        let texts = |panel: serde_json::Value| {
-            ["name", "label", "heading", "description", "show_welcome"]
-                .map(|field| panel[field].clone())
-        };
         let visitor = || async { get_with_cookie(&state, "/api/panel", None).await.1 };
+        let before = visitor().await;
 
-        let body = json!({ "name": "Club", "label": "Members", "heading": "Welcome",
-            "description": "Dates and documents." });
-        let set = patch(cookie.clone(), body).await;
-        let refused = patch(bob.clone(), json!({ "name": "Mine" })).await;
-        let shown = texts(visitor().await);
-        let off = patch(cookie.clone(), json!({ "show_welcome": false })).await;
-        let visitor_off = texts(visitor().await);
-        let admin_off = texts(json_get(&state, "/api/panel", &cookie).await);
+        let body = json!({ "name": "Club", "heading": "Welcome", "show_welcome": true });
+        let set = send_json(&state, "PATCH", "/api/admin/panel", &cookie, body).await;
+        let body = json!({ "name": "Mine" });
+        let refused = send_json(&state, "PATCH", "/api/admin/panel", &bob, body).await;
 
-        let all = |show: bool| {
-            [
-                json!("Club"),
-                json!("Members"),
-                json!("Welcome"),
-                json!("Dates and documents."),
-                json!(show),
-            ]
-        };
         assert_eq!(
-            (set, refused, shown, off, visitor_off, admin_off),
-            (
-                StatusCode::NO_CONTENT,
-                StatusCode::FORBIDDEN,
-                all(true),
-                StatusCode::NO_CONTENT,
-                [
-                    json!("Club"),
-                    json!(null),
-                    json!(null),
-                    json!(null),
-                    json!(false)
-                ],
-                all(false),
-            )
+            (set.0, refused.0, visitor().await),
+            (StatusCode::NO_CONTENT, StatusCode::FORBIDDEN, before)
         );
     }
 
@@ -4775,8 +4736,8 @@ mod tests {
         let panel = json_get(&state, "/api/panel", &bob).await;
         assert_eq!(
             panel,
-            serde_json::json!({ "admin": false, "name": null, "label": null, "heading": null,
-            "description": null, "show_welcome": true, "sections": [
+            serde_json::json!({ "admin": false, "name": "Example Club", "label": null,
+            "heading": null, "description": null, "show_welcome": false, "sections": [
                 { "id": null, "title": "Games", "tiles": [
                     { "id": "board", "module": "board", "title": "Board", "description": "",
                       "icon": null, "route": null, "state": "not_permitted",
