@@ -452,3 +452,27 @@ fn a_run_says_what_it_did_as_json() {
         );
     });
 }
+
+#[test]
+fn a_page_robots_txt_newly_disallows_leaves_the_library() {
+    run(async {
+        let site = site_of(&[
+            ("/", &["/sida/1", "/sida/2"]),
+            ("/sida/1", &[]),
+            ("/sida/2", &[]),
+        ])
+        .await;
+        let app = app_crawling(&site).await;
+        app.command(ADMIN, &["crawl"]).await.unwrap();
+        site.serve("/robots.txt", 200, "User-agent: *\nDisallow: /sida/2");
+        // Removed even though no page is due
+        let said = app.command(ADMIN, &["crawl"]).await.unwrap();
+        assert_eq!(
+            (library(&app).await, said),
+            (
+                vec!["/".to_string(), "/sida/1".to_string()],
+                "0 new, 0 changed, 0 unchanged, 1 removed, 0 errors".to_string()
+            )
+        );
+    });
+}

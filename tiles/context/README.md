@@ -111,7 +111,7 @@ section's interval has run out since it was last fetched (`once`: only the first
 pattern `*` stands for any text, `/` too.
 
 **Removing and moving.** A page that answers 404 or 410 leaves the library, and so does every page
-that an exclude now leaves out. Of a redirect the page leaves the library, where it leads is
+that an exclude or `robots.txt` now leaves out. Of a redirect the page leaves the library, where it leads is
 remembered and that page is fetched instead, if it is one to crawl. A redirect that only writes
 the same address otherwise, such as with a slash at the end, is followed at once. A page that
 cannot be fetched for another reason, or has no content element, is counted as an error and what

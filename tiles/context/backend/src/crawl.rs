@@ -198,12 +198,14 @@ pub async fn crawl(
         would_fetch: options.dry_run.then(Vec::new),
         ..Counts::default()
     };
-    let excluded: Vec<String> = known
+    // The pages the library may no longer hold
+    let left_out: Vec<String> = known
         .keys()
-        .filter(|path| !options.dry_run && due::excluded(path, &source))
+        .filter(|_| !options.dry_run)
+        .filter(|path| !robots.allows(path) || due::excluded(path, &source))
         .cloned()
         .collect();
-    for path in excluded {
+    for path in left_out {
         store::remove(db, &path)
             .await
             .map_err(|_| format!("could not remove {path}"))?;
