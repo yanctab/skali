@@ -17,11 +17,40 @@ export type ThemeDefaults = Record<
   string
 >;
 
-/** Where to start from; every colour can then be changed. */
+/** Where to start from; every colour can then be changed. Blue is skali's default. */
 export const presets = [
-  { name: "Blue", hero: "#10344e", accent: "#ff9f6e" },
-  { name: "Green", hero: "#17402f", accent: "#f5cf5b" },
-  { name: "Plum", hero: "#43204f", accent: "#ffa3b5" },
+  {
+    name: "Blue",
+    hero: "#10344e",
+    primary: "#1f5f8b",
+    accent: "#ff9f6e",
+    secondary: "#1d7a74",
+    page: "#f6f7f9",
+  },
+  {
+    name: "Green",
+    hero: "#17402f",
+    primary: "#216349",
+    accent: "#f5cf5b",
+    secondary: "#7c6318",
+    page: "#f4f7f4",
+  },
+  {
+    name: "Plum",
+    hero: "#43204f",
+    primary: "#6f3482",
+    accent: "#ffa3b5",
+    secondary: "#a33c68",
+    page: "#f8f6f9",
+  },
+  {
+    name: "Wine",
+    hero: "#6e1e2d",
+    primary: "#862638",
+    accent: "#f2882b",
+    secondary: "#9b2d40",
+    page: "#f8f3ec",
+  },
 ];
 
 // The server refuses a colour that neither reaches 4.5:1 on, see `theme.rs`

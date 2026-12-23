@@ -7,10 +7,8 @@ import { useEffect, useState, type ChangeEvent, type CSSProperties, type FormEve
 import { client } from "./client";
 import { imageProblem, imageTypes, type ImageKind } from "./imageFile";
 import { applyTheme, theme, useLogo } from "./theme";
+import { fromPreset, previewed, shownColours, type Draft, type Part } from "./themeDraft";
 import { presets, themeVars } from "./themeVars";
-
-type Part = Exclude<keyof ThemeChange, "background">;
-type Draft = Record<Part, string>;
 
 const labels: Record<Part, string> = {
   hero: "Dark surface (hero)",
@@ -21,32 +19,6 @@ const labels: Record<Part, string> = {
 };
 
 const parts = Object.keys(labels) as Part[];
-
-/** The colours as the panel has them: the stored ones, or else the defaults. */
-function shownColours(stored: Theme): Draft {
-  return {
-    hero: stored.hero ?? theme.colors.hero,
-    accent: stored.accent ?? theme.colors.accent,
-    primary: stored.primary ?? theme.colors.primary,
-    secondary: stored.secondary ?? theme.colors.secondary,
-    page: stored.page ?? theme.colors.page,
-  };
-}
-
-/** A colour not yet fully typed is left at its default in the preview. */
-function previewed(draft: Draft, stored: Theme): Theme {
-  const valid = (colour: string) => (/^#[0-9a-f]{6}$/i.test(colour) ? colour : null);
-  return {
-    hero: valid(draft.hero),
-    accent: valid(draft.accent),
-    primary: valid(draft.primary),
-    secondary: valid(draft.secondary),
-    page: valid(draft.page),
-    logo: null,
-    background: stored.background,
-    background_image: stored.background_image,
-  };
-}
 
 /** Why the server refused the colours, by its reason. */
 const refusals: Record<string, string> = Object.fromEntries(
@@ -305,9 +277,13 @@ export function ThemePage() {
         <div className="grid gap-8 lg:grid-cols-2">
           <form onSubmit={save} className="flex flex-col gap-4">
             <div role="group" aria-label="Start from" className="flex flex-wrap gap-2">
-              {presets.map(({ name, hero, accent }) => (
-                <Button key={name} variant="outline" onClick={() => choose({ hero, accent })}>
-                  {name}
+              {presets.map((preset) => (
+                <Button
+                  key={preset.name}
+                  variant="outline"
+                  onClick={() => choose(fromPreset(preset))}
+                >
+                  {preset.name}
                 </Button>
               ))}
             </div>
