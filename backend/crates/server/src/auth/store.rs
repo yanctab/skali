@@ -648,12 +648,6 @@ pub async fn remove_member(
 pub struct TileSetting {
     pub enabled: bool,
     pub grants: Vec<super::access::Grant>,
-    /// An admin's override of the tile's declared visibility.
-    pub visibility: Option<skali_module_api::Visibility>,
-    /// The tile's order within its section; lowest first.
-    pub position: Option<i32>,
-    /// The section an admin put the tile in.
-    pub section: Option<i64>,
 }
 
 /// Records every tile of the build that has no settings yet as turned
@@ -675,11 +669,9 @@ pub async fn record_tiles_seen(
 pub async fn load_tile_settings(
     pool: &PgPool,
 ) -> Result<std::collections::HashMap<String, TileSetting>, sqlx::Error> {
-    let rows = sqlx::query(
-        "SELECT tile_id, enabled, visibility, position, section_id FROM skali.tile_settings",
-    )
-    .fetch_all(pool)
-    .await?;
+    let rows = sqlx::query("SELECT tile_id, enabled FROM skali.tile_settings")
+        .fetch_all(pool)
+        .await?;
     let mut settings: std::collections::HashMap<String, TileSetting> = rows
         .iter()
         .map(|row| {
@@ -688,14 +680,6 @@ pub async fn load_tile_settings(
                 TileSetting {
                     enabled: row.get("enabled"),
                     grants: Vec::new(),
-                    visibility: row.get::<Option<String>, _>("visibility").map(|name| {
-                        match name.as_str() {
-                            "hidden" => skali_module_api::Visibility::Hidden,
-                            _ => skali_module_api::Visibility::Locked,
-                        }
-                    }),
-                    position: row.get("position"),
-                    section: row.get("section_id"),
                 },
             )
         })
@@ -721,214 +705,17 @@ pub async fn load_tile_settings(
     Ok(settings)
 }
 
-/// One change to the settings of a tile.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TileChange {
-    Enabled(bool),
-    Visibility(skali_module_api::Visibility),
-    Position(i32),
-    Section(Option<i64>),
-}
-
-/// Applies `change` to a tile; false when the tile has no settings or
-/// the section does not exist.
-pub async fn change_tile(
+/// Turns a tile on or off; false when the tile has no settings.
+pub async fn set_tile_enabled(
     pool: &PgPool,
     tile: &str,
-    change: TileChange,
+    enabled: bool,
 ) -> Result<bool, sqlx::Error> {
-    let query = match change {
-        TileChange::Enabled(enabled) => {
-            sqlx::query("UPDATE skali.tile_settings SET enabled = $2 WHERE tile_id = $1")
-                .bind(tile)
-                .bind(enabled)
-        }
-        TileChange::Visibility(visibility) => {
-            sqlx::query("UPDATE skali.tile_settings SET visibility = $2 WHERE tile_id = $1")
-                .bind(tile)
-                .bind(match visibility {
-                    skali_module_api::Visibility::Hidden => "hidden",
-                    skali_module_api::Visibility::Locked => "locked",
-                })
-        }
-        TileChange::Position(position) => {
-            sqlx::query("UPDATE skali.tile_settings SET position = $2 WHERE tile_id = $1")
-                .bind(tile)
-                .bind(position)
-        }
-        // A position is one within a section, so a new section clears it.
-        TileChange::Section(section) => sqlx::query(
-            "UPDATE skali.tile_settings SET section_id = $2,
-                 position = CASE WHEN section_id IS NOT DISTINCT FROM $2
-                     THEN position END
-             WHERE tile_id = $1
-             AND ($2 IS NULL OR EXISTS (SELECT 1 FROM skali.sections WHERE id = $2))",
-        )
+    let done = sqlx::query("UPDATE skali.tile_settings SET enabled = $2 WHERE tile_id = $1")
         .bind(tile)
-        .bind(section),
-    };
-    Ok(query.execute(pool).await?.rows_affected() == 1)
-}
-
-/// When no tile of `build` in the section of `tile` has a position,
-/// gives each of them its place in build order, counted from 0.
-pub async fn fill_positions(pool: &PgPool, build: &[&str], tile: &str) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "WITH members AS (
-             SELECT s.tile_id, s.position, row_number() OVER (ORDER BY b.ord) - 1 AS place
-             FROM unnest($1::text[]) WITH ORDINALITY AS b (tile_id, ord)
-             JOIN skali.tile_settings s ON s.tile_id = b.tile_id
-             WHERE s.section_id IS NOT DISTINCT FROM
-                 (SELECT section_id FROM skali.tile_settings WHERE tile_id = $2)
-         )
-         UPDATE skali.tile_settings s SET position = m.place::integer
-         FROM members m
-         WHERE s.tile_id = m.tile_id
-             AND NOT EXISTS (SELECT 1 FROM members WHERE position IS NOT NULL)",
-    )
-    .bind(build)
-    .bind(tile)
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
-/// A heading on the panel that tiles are grouped under.
-#[derive(Debug, Serialize)]
-pub struct Section {
-    pub id: i64,
-    pub title: String,
-    pub position: i32,
-}
-
-/// The panel's own texts, `None` when unset, and whether the welcome
-/// section is shown.
-#[derive(Debug, Serialize)]
-pub struct PanelTexts {
-    pub name: Option<String>,
-    pub label: Option<String>,
-    pub heading: Option<String>,
-    pub description: Option<String>,
-    pub show_welcome: bool,
-}
-
-/// One of the panel's texts.
-#[derive(Debug, Clone, Copy, clap::ValueEnum)]
-pub enum PanelText {
-    Name,
-    Label,
-    Heading,
-    Description,
-}
-
-pub async fn load_panel_texts(pool: &PgPool) -> Result<PanelTexts, sqlx::Error> {
-    let row =
-        sqlx::query("SELECT name, label, heading, description, show_welcome FROM skali.panel")
-            .fetch_one(pool)
-            .await?;
-    Ok(PanelTexts {
-        name: row.get("name"),
-        label: row.get("label"),
-        heading: row.get("heading"),
-        description: row.get("description"),
-        show_welcome: row.get("show_welcome"),
-    })
-}
-
-/// Stores one of the panel's texts; false when it already was that.
-pub async fn set_panel_text(
-    pool: &PgPool,
-    text: PanelText,
-    value: Option<&str>,
-) -> Result<bool, sqlx::Error> {
-    let statement = match text {
-        PanelText::Name => "UPDATE skali.panel SET name = $1 WHERE name IS DISTINCT FROM $1",
-        PanelText::Label => "UPDATE skali.panel SET label = $1 WHERE label IS DISTINCT FROM $1",
-        PanelText::Heading => {
-            "UPDATE skali.panel SET heading = $1 WHERE heading IS DISTINCT FROM $1"
-        }
-        PanelText::Description => {
-            "UPDATE skali.panel SET description = $1 WHERE description IS DISTINCT FROM $1"
-        }
-    };
-    let done = sqlx::query(statement).bind(value).execute(pool).await?;
-    Ok(done.rows_affected() > 0)
-}
-
-/// Turns the welcome section on or off; false when it already was.
-pub async fn set_welcome_shown(pool: &PgPool, shown: bool) -> Result<bool, sqlx::Error> {
-    let done = sqlx::query("UPDATE skali.panel SET show_welcome = $1 WHERE show_welcome <> $1")
-        .bind(shown)
+        .bind(enabled)
         .execute(pool)
         .await?;
-    Ok(done.rows_affected() > 0)
-}
-
-/// Every section, in panel order.
-pub async fn list_sections(pool: &PgPool) -> Result<Vec<Section>, sqlx::Error> {
-    let rows = sqlx::query("SELECT id, title, position FROM skali.sections ORDER BY position, id")
-        .fetch_all(pool)
-        .await?;
-    Ok(rows
-        .iter()
-        .map(|row| Section {
-            id: row.get("id"),
-            title: row.get("title"),
-            position: row.get("position"),
-        })
-        .collect())
-}
-
-/// Adds a section after the last one.
-pub async fn create_section(pool: &PgPool, title: &str) -> Result<Section, sqlx::Error> {
-    let row = sqlx::query(
-        "INSERT INTO skali.sections (title, position)
-         SELECT $1, COALESCE(MAX(position) + 1, 0) FROM skali.sections
-         RETURNING id, position",
-    )
-    .bind(title)
-    .fetch_one(pool)
-    .await?;
-    Ok(Section {
-        id: row.get("id"),
-        title: title.to_string(),
-        position: row.get("position"),
-    })
-}
-
-/// False when there is no such section.
-pub async fn rename_section(pool: &PgPool, id: i64, title: &str) -> Result<bool, sqlx::Error> {
-    let done = sqlx::query("UPDATE skali.sections SET title = $2 WHERE id = $1")
-        .bind(id)
-        .bind(title)
-        .execute(pool)
-        .await?;
-    Ok(done.rows_affected() == 1)
-}
-
-/// False when there is no such section.
-pub async fn position_section(pool: &PgPool, id: i64, position: i32) -> Result<bool, sqlx::Error> {
-    let done = sqlx::query("UPDATE skali.sections SET position = $2 WHERE id = $1")
-        .bind(id)
-        .bind(position)
-        .execute(pool)
-        .await?;
-    Ok(done.rows_affected() == 1)
-}
-
-/// Deletes a section, leaving its tiles with none and no position;
-/// false when there is no such section.
-pub async fn remove_section(pool: &PgPool, id: i64) -> Result<bool, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    sqlx::query("UPDATE skali.tile_settings SET position = NULL WHERE section_id = $1")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    let done = sqlx::query("DELETE FROM skali.sections WHERE id = $1")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await?;
     Ok(done.rows_affected() == 1)
 }
 

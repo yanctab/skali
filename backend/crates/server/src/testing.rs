@@ -160,7 +160,7 @@ impl TestApp {
 
     /// Turns a tile off, as an admin would.
     pub async fn turn_off(&self, tile: &str) {
-        let known = store::change_tile(&self.state.pool, tile, store::TileChange::Enabled(false))
+        let known = store::set_tile_enabled(&self.state.pool, tile, false)
             .await
             .expect("the tile is changed");
         assert!(known, "the tile under test has no tile '{tile}'");

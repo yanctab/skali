@@ -3,7 +3,6 @@
 use std::net::IpAddr;
 
 use chrono::{DateTime, Utc};
-use serde::Deserialize;
 use sqlx::PgPool;
 
 use super::access::{tile_reasons, Grant, Reason};
@@ -617,259 +616,30 @@ pub async fn revoke_tile(
     Ok(())
 }
 
-/// A change of the panel's texts. What is left out stays as it is, and an
-/// empty text clears the value.
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PanelChange {
-    pub name: Option<String>,
-    pub label: Option<String>,
-    pub heading: Option<String>,
-    pub description: Option<String>,
-    pub show_welcome: Option<bool>,
-}
-
-/// Why the panel's texts could not be changed.
-#[derive(Debug)]
-pub enum PanelError {
-    /// The text has more characters than its limit.
-    TooLong(store::PanelText),
-    Database(sqlx::Error),
-}
-
-impl From<sqlx::Error> for PanelError {
-    fn from(error: sqlx::Error) -> Self {
-        PanelError::Database(error)
-    }
-}
-
-impl store::PanelText {
-    /// The most characters the text may have.
-    pub fn limit(self) -> usize {
-        match self {
-            Self::Name | Self::Label => 40,
-            Self::Heading => 80,
-            Self::Description => 300,
-        }
-    }
-}
-
-/// The text as it is stored: each line break one space, no spaces around it,
-/// and `None` when nothing is left.
-fn clean_panel_text(text: &str) -> Option<String> {
-    let text = text.replace("\r\n", "\n").replace(
-        [
-            '\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}',
-        ],
-        " ",
-    );
-    let text = text.trim();
-    (!text.is_empty()).then(|| text.to_string())
-}
-
-/// An admin changes the panel's texts, or turns the welcome section on or
-/// off. Every text is checked before any is saved, and each value that
-/// really changes is audited.
-pub async fn change_panel_texts(
-    pool: &PgPool,
-    actor: store::UserId,
-    change: &PanelChange,
-    ip: Option<IpAddr>,
-) -> Result<(), PanelError> {
-    use store::PanelText::{Description, Heading, Label, Name};
-    let mut texts = Vec::new();
-    for (text, given, action, key) in [
-        (Name, &change.name, "panel.name_set", "name"),
-        (Label, &change.label, "panel.label_set", "label"),
-        (Heading, &change.heading, "panel.heading_set", "heading"),
-        (
-            Description,
-            &change.description,
-            "panel.description_set",
-            "description",
-        ),
-    ] {
-        let Some(given) = given else { continue };
-        let value = clean_panel_text(given);
-        if value
-            .as_ref()
-            .is_some_and(|v| v.chars().count() > text.limit())
-        {
-            return Err(PanelError::TooLong(text));
-        }
-        texts.push((text, value, action, key));
-    }
-    for (text, value, action, key) in texts {
-        if store::set_panel_text(pool, text, value.as_deref()).await? {
-            let detail = serde_json::json!({ key: value });
-            audit::record(pool, Actor::User(actor), action, None, detail, ip).await?;
-        }
-    }
-    if let Some(shown) = change.show_welcome {
-        if store::set_welcome_shown(pool, shown).await? {
-            let action = if shown {
-                "panel.welcome_shown"
-            } else {
-                "panel.welcome_hidden"
-            };
-            let detail = serde_json::json!({});
-            audit::record(pool, Actor::User(actor), action, None, detail, ip).await?;
-        }
-    }
-    Ok(())
-}
-
-/// Why a section could not be changed.
-#[derive(Debug)]
-pub enum SectionError {
-    EmptyTitle,
-    /// There is no such section.
-    NotFound,
-    Database(sqlx::Error),
-}
-
-impl From<sqlx::Error> for SectionError {
-    fn from(error: sqlx::Error) -> Self {
-        SectionError::Database(error)
-    }
-}
-
-/// An admin adds a section at the end of the panel. The title is stored
-/// trimmed. Audited.
-pub async fn create_section(
-    pool: &PgPool,
-    actor: store::UserId,
-    title: &str,
-    ip: Option<IpAddr>,
-) -> Result<store::Section, SectionError> {
-    let title = title.trim();
-    if title.is_empty() {
-        return Err(SectionError::EmptyTitle);
-    }
-    let section = store::create_section(pool, title).await?;
-    audit::record(
-        pool,
-        Actor::User(actor),
-        "section.created",
-        Some(("section", &section.id.to_string())),
-        serde_json::json!({ "title": title }),
-        ip,
-    )
-    .await?;
-    Ok(section)
-}
-
-/// An admin renames a section, moves it, or both. Each is audited. An
-/// empty title is refused before anything changes.
-pub async fn change_section(
-    pool: &PgPool,
-    actor: store::UserId,
-    id: i64,
-    title: Option<&str>,
-    position: Option<i32>,
-    ip: Option<IpAddr>,
-) -> Result<(), SectionError> {
-    let target = id.to_string();
-    if let Some(title) = title.map(str::trim) {
-        if title.is_empty() {
-            return Err(SectionError::EmptyTitle);
-        }
-        if !store::rename_section(pool, id, title).await? {
-            return Err(SectionError::NotFound);
-        }
-        audit::record(
-            pool,
-            Actor::User(actor),
-            "section.renamed",
-            Some(("section", &target)),
-            serde_json::json!({ "title": title }),
-            ip,
-        )
-        .await?;
-    }
-    if let Some(position) = position {
-        if !store::position_section(pool, id, position).await? {
-            return Err(SectionError::NotFound);
-        }
-        audit::record(
-            pool,
-            Actor::User(actor),
-            "section.position_set",
-            Some(("section", &target)),
-            serde_json::json!({ "position": position }),
-            ip,
-        )
-        .await?;
-    }
-    Ok(())
-}
-
-/// An admin deletes a section; its tiles stay, with no section. Audited.
-pub async fn remove_section(
-    pool: &PgPool,
-    actor: store::UserId,
-    id: i64,
-    ip: Option<IpAddr>,
-) -> Result<(), SectionError> {
-    if !store::remove_section(pool, id).await? {
-        return Err(SectionError::NotFound);
-    }
-    audit::record(
-        pool,
-        Actor::User(actor),
-        "section.removed",
-        Some(("section", &id.to_string())),
-        serde_json::json!({}),
-        ip,
-    )
-    .await?;
-    Ok(())
-}
-
-/// An admin changes one setting of a tile: turned on or off, visibility,
-/// position or section. Audited.
+/// An admin turns a tile on or off. Audited.
 pub async fn change_tile(
     pool: &PgPool,
     modules: &[skali_module_api::Module],
     actor: store::UserId,
     tile: &str,
-    change: store::TileChange,
+    enabled: bool,
     ip: Option<IpAddr>,
 ) -> Result<(), TileGrantError> {
     tile_rule(modules, tile).ok_or(TileGrantError::NotFound)?;
-    if matches!(change, store::TileChange::Position(_)) {
-        let build: Vec<&str> = modules
-            .iter()
-            .flat_map(|module| &module.tiles)
-            .map(|tile| tile.id.as_str())
-            .collect();
-        store::fill_positions(pool, &build, tile).await?;
-    }
-    if !store::change_tile(pool, tile, change).await? {
+    if !store::set_tile_enabled(pool, tile, enabled).await? {
         return Err(TileGrantError::NotFound);
     }
-    let (action, details) = match change {
-        store::TileChange::Enabled(true) => ("tile.enabled", serde_json::json!({})),
-        store::TileChange::Enabled(false) => ("tile.disabled", serde_json::json!({})),
-        store::TileChange::Visibility(visibility) => (
-            "tile.visibility_set",
-            serde_json::json!({ "visibility": visibility }),
-        ),
-        store::TileChange::Position(position) => (
-            "tile.position_set",
-            serde_json::json!({ "position": position }),
-        ),
-        store::TileChange::Section(section) => (
-            "tile.section_set",
-            serde_json::json!({ "section": section }),
-        ),
+    let action = if enabled {
+        "tile.enabled"
+    } else {
+        "tile.disabled"
     };
     audit::record(
         pool,
         Actor::User(actor),
         action,
         Some(("tile", tile)),
-        details,
+        serde_json::json!({}),
         ip,
     )
     .await?;
@@ -886,12 +656,6 @@ pub struct TileEntry {
     pub rule: Option<skali_module_api::Rule>,
     pub enabled: bool,
     pub grants: Vec<Grant>,
-    pub section: Option<i64>,
-    /// The order within the section; none until a tile there is moved.
-    pub position: Option<i32>,
-    /// The admin's override, or else what the tile's code declares.
-    pub visibility: skali_module_api::Visibility,
-    pub visibility_overridden: bool,
     /// The permission that makes the tile available.
     pub permission: Option<String>,
 }
@@ -907,7 +671,6 @@ pub async fn list_tiles(
         .flat_map(|module| module.tiles.iter().map(move |tile| (module, tile)))
         .map(|(module, tile)| {
             let setting = settings.get(&tile.id);
-            let visibility = setting.and_then(|s| s.visibility);
             TileEntry {
                 id: tile.id.clone(),
                 module: module.id.clone(),
@@ -919,10 +682,6 @@ pub async fn list_tiles(
                     .cloned(),
                 enabled: setting.is_none_or(|s| s.enabled),
                 grants: setting.map(|s| s.grants.clone()).unwrap_or_default(),
-                section: setting.and_then(|s| s.section),
-                position: setting.and_then(|s| s.position),
-                visibility: visibility.unwrap_or(tile.visibility),
-                visibility_overridden: visibility.is_some(),
                 permission: tile.available_with.clone(),
             }
         })
