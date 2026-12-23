@@ -26,9 +26,7 @@ function render(Page: ComponentType, address: string): string {
 const panel = /^<div class="[^"]*">/.exec(renderToStaticMarkup(h(Panel, null, "x")))![0];
 
 /** The classes of a kit link. */
-const arrowLink = /class="[^"]*"/.exec(
-  renderToStaticMarkup(h(ArrowLink, { href: "/" }, "x")),
-)![0];
+const arrowLink = /class="[^"]*"/.exec(renderToStaticMarkup(h(ArrowLink, { href: "/" }, "x")))![0];
 
 describe("the login and setup pages", () => {
   it.each([
