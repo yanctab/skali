@@ -206,13 +206,13 @@ as the user given with `--as <email>`, and need an active account with the permi
 | `games seasons set-source <name> --url <url> [--team-suffix <text>] [--cup-word <word>]... [--timezone <zone>] [--json]` | `games.configure` | sets the Svenskalag settings of the season with that name, replacing those it had, with the refusals of the route |
 | `games seasons set-dates <name> [<date>]... [--none] [--json]` | `games.configure` | replaces the sync dates of the season with that name, as the route does. Removing them all takes `--none`, which cannot be combined with dates; without dates and without `--none` it is refused |
 | `games sync <name> [--file <path>] [--confirm] [--dry-run] [--json]` | `games.sync` | fetches the season's calendar and syncs it, or reads it from a saved file with `--file`. Prints the counts, or the run with `--json`; a `stopped` or `failed` run is said on stderr with a non-zero exit. `--confirm` lets it delete more than half |
-| `games sync <name> [--file <path>] --dry-run` | `games.sync` | prints what the sync would add, update, cancel and delete, whether it would stop, the games it skipped, and the titles it did not take as games, each with a count. It writes nothing, no run and no audit entry either |
+| `games sync <name> [--file <path>] --dry-run` | `games.sync` | prints what the sync would add, update, cancel and delete, whether it would stop, the games it skipped, and the titles it did not take as games, each with a count, of the events in the sync window or without a readable start. It writes nothing, no run and no audit entry either |
 | `games games <name> [--team <team>] [--json]` | `games.read` | prints the stored games of the season, the earliest first |
 | `games runs <name> [--json]` | `games.configure` | prints the log of the season's syncs, the latest first |
 
 With `--json`, a dry run prints `{"season", "from", "to", "added", "updated", "cancelled",
 "deleted", "would_stop", "skipped", "other_events", "unrecognised", "outside_window"}`,
-`would_stop` being `null` or why, and `unrecognised` `[{"title", "count"}]`. `games` prints
+`would_stop` being `null` or why, `unrecognised` `[{"title", "count"}]` and `other_events` the sum of those counts. `games` prints
 `{"games": [...]}` and `runs` `{"runs": [...]}`.
 
 `--json` gives JSON on stdout. A refused or failed command says why on stderr and exits non-zero.
