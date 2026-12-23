@@ -132,7 +132,7 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
                   </Button>
                 </div>
                 {openId === season.id && (
-                  <div className="flex flex-col gap-4">
+                  <div className="mb-4 flex flex-col gap-4">
                     <SeasonConfig
                       source={season.source}
                       save={(source) =>
