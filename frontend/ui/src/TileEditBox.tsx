@@ -10,7 +10,7 @@ import {
   type UserStatus,
   type UserSummary,
 } from "@skali/client";
-import { Button, Checkbox, FormField, Message, Switch, TextInput } from "@skali/kit";
+import { Badge, Button, Checkbox, FormField, Message, Switch, TextInput } from "@skali/kit";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { client } from "./client";
 import { groupGone } from "./groupRefusals";
@@ -272,9 +272,9 @@ export function TileEditBox(props: TileEditBoxProps) {
               <li key={id} className="flex items-center justify-between gap-2">
                 <div className="min-w-0 break-words">
                   <p>{name}</p>
-                  {user && <p className="text-sm text-text/70">{user.email}</p>}
+                  {user && <p className="text-sm text-muted">{user.email}</p>}
                   {user && unusable[user.status] && (
-                    <p className="text-sm text-text/70">
+                    <p className="text-sm text-muted">
                       {unusable[user.status]} For now only public tiles are open to them.
                     </p>
                   )}
@@ -306,21 +306,26 @@ export function TileEditBox(props: TileEditBoxProps) {
         {matches && (
           <ul aria-label="Matching users" className="flex flex-col gap-1">
             {matches.slice(0, offered).map((user) => (
-              <li key={user.id}>
-                <button
-                  type="button"
+              // A column, so that the button is as wide as the list. The kit's
+              // button does not fade for `aria-disabled`, so its row does
+              <li
+                key={user.id}
+                className="flex flex-col wrap-anywhere has-aria-disabled:opacity-50"
+              >
+                <Button
+                  variant="secondary"
+                  size="sm"
                   aria-label={`Add ${user.display_name} (${user.email})`}
                   aria-disabled={waiting}
                   onClick={() => void add(user)}
-                  className="w-full cursor-pointer rounded-md border border-text/30 px-3 py-2 text-left break-words aria-disabled:opacity-50"
                 >
                   {user.display_name} ({user.email}){user.status !== "active" && `, ${user.status}`}
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
         )}
-        <div role="status" className="text-sm text-text/70">
+        <div role="status" className="text-sm text-muted">
           {matches?.length === 0 && <p>No other user matches.</p>}
           {matches && matches.length > offered && (
             <p>{matches.length - offered} more match. Type more to narrow the list.</p>
@@ -344,9 +349,13 @@ export function TileEditBox(props: TileEditBoxProps) {
             void change(() => client.changeTile(id, { enabled }));
           }}
         />
-        {!tile.enabled && <p className="text-sm text-text/70">Switched off: nobody can use it.</p>}
+        {!tile.enabled && (
+          <p className="text-sm text-muted">
+            <Badge tone="danger">Switched off</Badge> Nobody can use it.
+          </p>
+        )}
         {tile.grants.length === 0 && (
-          <p className="text-sm text-text/70">No grant yet: only admins may use it.</p>
+          <p className="text-sm text-muted">No grant yet: only admins may use it.</p>
         )}
         {groupBoxes(tile, groups)}
         {singleUsers(tile, users)}
@@ -355,7 +364,7 @@ export function TileEditBox(props: TileEditBoxProps) {
           {tick(tile, "logged_in", "All logged-in users")}
           {publicAllowed && tick(tile, "public", "The public: anyone, without logging in")}
           {publicAllowed && holds(tile, "public") && (
-            <p className="text-sm text-text/70">
+            <p className="text-sm text-muted">
               The public includes logged-in users: they may use this tile whether or not they are
               ticked.
             </p>
@@ -373,7 +382,7 @@ export function TileEditBox(props: TileEditBoxProps) {
       role="dialog"
       aria-labelledby={heading}
       tabIndex={-1}
-      className="absolute inset-x-0 top-full z-10 mt-2 flex max-h-[clamp(16rem,calc(100dvh-16rem),32rem)] scroll-pt-24 flex-col gap-4 overflow-y-auto overscroll-contain surface-light rounded-2xl border border-text/15 px-4 pb-4 shadow-lg focus-visible:outline-accent"
+      className="absolute inset-x-0 top-full z-10 mt-2 flex max-h-[clamp(16rem,calc(100dvh-16rem),32rem)] scroll-pt-24 flex-col gap-4 overflow-y-auto overscroll-contain surface-light rounded-3xl px-4 pb-4 shadow-lg ring-1 shadow-text/5 ring-border focus-visible:outline-accent"
     >
       <div className="sticky top-0 flex flex-col gap-2 bg-surface pt-4">
         <h2 id={heading} className="text-lg font-semibold break-words">
