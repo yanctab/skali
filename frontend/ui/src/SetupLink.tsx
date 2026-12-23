@@ -21,7 +21,7 @@ export function SetupLink({ email, link, onDismiss }: SetupLinkProps) {
             note="This link is shown only once. Copy it now and pass it to the person."
           />
         </div>
-        <Button variant="outline" aria-label={`Dismiss the link for ${email}`} onClick={onDismiss}>
+        <Button variant="quiet" aria-label={`Dismiss the link for ${email}`} onClick={onDismiss}>
           Dismiss
         </Button>
       </div>

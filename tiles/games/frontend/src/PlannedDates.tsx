@@ -104,7 +104,7 @@ export function PlannedDates({ dates, save }: PlannedDatesProps) {
                 }
               />
               <Button
-                variant="outline"
+                variant="quiet"
                 onClick={() => change(editable.filter((other) => other.key !== row.key))}
               >
                 Remove<span className="sr-only"> sync date {at + 1}</span>
@@ -114,7 +114,7 @@ export function PlannedDates({ dates, save }: PlannedDatesProps) {
           ))}
           <div className="flex flex-wrap items-center gap-2">
             <Button
-              variant="outline"
+              variant="quiet"
               onClick={() =>
                 change([
                   ...editable,

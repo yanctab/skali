@@ -23,7 +23,7 @@ interface Change {
   /** Shown if the server gives no account of a failure. */
   failed: string;
   /** Asked first, when the change is not to be made by one click. */
-  confirm?: { question: string; label: string };
+  confirm?: { question: string; label: string; destructive?: boolean };
 }
 
 interface UserProps {
@@ -75,7 +75,7 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
 
   const action = (label: string, change: Change) => (
     <Button
-      variant="outline"
+      variant="quiet"
       disabled={waiting}
       onClick={() => (change.confirm ? setAsking(change) : void make(change))}
     >
@@ -86,7 +86,7 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
   return (
     <div className="mt-3 flex flex-col gap-3">
       <div role="group" aria-label={`Actions for ${user.email}`} className="flex flex-wrap gap-2">
-        <Button variant="outline" disabled={waiting} onClick={() => void makeLink()}>
+        <Button variant="quiet" disabled={waiting} onClick={() => void makeLink()}>
           Password link
         </Button>
         {user.status === "disabled"
@@ -143,6 +143,7 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
             confirm: {
               question: `Delete ${user.email}? Their name, email and logins are erased. This cannot be undone.`,
               label: "Delete",
+              destructive: true,
             },
           })}
       </div>
@@ -150,6 +151,7 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
       {asking?.confirm && (
         <ConfirmDialog
           confirmLabel={asking.confirm.label}
+          destructive={asking.confirm.destructive}
           onCancel={() => setAsking(undefined)}
           onConfirm={() => {
             setAsking(undefined);

@@ -2,6 +2,7 @@
 // the app that uses it names them and tells Tailwind to read this folder.
 
 export { Button, buttonClass } from "./Button";
+export type { ButtonSize, ButtonVariant } from "./Button";
 export { Card } from "./Card";
 export { ConfirmDialog } from "./ConfirmDialog";
 export { CopyField } from "./CopyField";

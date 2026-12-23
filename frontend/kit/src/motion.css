@@ -1,0 +1,9 @@
+/*
+ * The motion of everything in the kit that answers the pointer (ADR 0019 §3).
+ * Movement only under `motion-safe:`, hover only under `(hover: hover)`.
+ */
+:root {
+  --motion-duration: 180ms;
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-lift: 2px;
+}

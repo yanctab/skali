@@ -137,7 +137,7 @@ function LogoSettings({
       </FormField>
       {uploaded && (
         <Button
-          variant="outline"
+          variant="quiet"
           disabled={waiting}
           onClick={() => void send(() => client.removeLogo(), "Logo removed.")}
         >
@@ -191,7 +191,7 @@ function BackgroundSettings({
       </FormField>
       {uploaded && (
         <Button
-          variant="outline"
+          variant="quiet"
           disabled={waiting}
           onClick={() => void send(() => client.removeBackgroundImage(), "Image removed.")}
         >
@@ -280,7 +280,7 @@ export function ThemePage() {
               {presets.map((preset) => (
                 <Button
                   key={preset.name}
-                  variant="outline"
+                  variant="ghost"
                   onClick={() => choose(fromPreset(preset))}
                 >
                   {preset.name}
@@ -304,7 +304,7 @@ export function ThemePage() {
                 Save
               </Button>
               <Button
-                variant="outline"
+                variant="quiet"
                 disabled={waiting}
                 onClick={() => void send(() => client.resetTheme())}
               >

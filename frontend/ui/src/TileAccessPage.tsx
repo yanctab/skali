@@ -108,7 +108,7 @@ export function TileAccessPage() {
     <PageLayout
       title="Tile access"
       actions={
-        <Link to="/admin/groups" className={`${buttonClass("outline")} text-on-hero no-underline`}>
+        <Link to="/admin/groups" className={`${buttonClass("ghost")} text-on-hero no-underline`}>
           Back to Groups
         </Link>
       }

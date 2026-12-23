@@ -124,7 +124,7 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
                     <strong>{season.name}</strong>: {season.starts_on} to {season.ends_on}
                   </span>
                   <Button
-                    variant="outline"
+                    variant="quiet"
                     aria-expanded={openId === season.id}
                     onClick={() => setOpenId(openId === season.id ? null : season.id)}
                   >
