@@ -73,7 +73,7 @@
    */
   .hero-glow {
     background-image:
-      radial-gradient(circle 23rem at calc(100% - 9rem) 9rem, var(--theme-glow), transparent),
+      radial-gradient(circle 23rem at calc(100% - 9rem) 9rem, var(--theme-hero-glow), transparent),
       linear-gradient(var(--theme-overlay), var(--theme-overlay)), var(--theme-background-image);
     background-position:
       0 0,

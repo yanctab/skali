@@ -129,6 +129,24 @@ function ink(colour: string, page: string): string {
   return shade;
 }
 
+/** `share` per cent of a colour in another, which may be `transparent`. */
+function mix(colour: string, share: number, other = "transparent"): string {
+  return `color-mix(in srgb, ${colour} ${share}%, ${other})`;
+}
+
+/**
+ * What a role gives besides itself: its ink on the page, the tint under what is
+ * hovered or marked in the role, and the fill of a hovered button.
+ */
+function shades(role: string, colour: string, on: string, page: string) {
+  return {
+    [`--theme-${role}-ink`]: ink(colour, page),
+    [`--theme-${role}-tint`]: mix(colour, 10),
+    // Away from the text on the fill, which so only gets easier to read
+    [`--theme-${role}-hover`]: mix(colour, 88, on === light ? dark : light),
+  };
+}
+
 /**
  * What keeps the panel readable over a photo: the photo lies under a veil of
  * the hero colour, and the tiles are filled with it. With a plain background,
@@ -136,19 +154,20 @@ function ink(colour: string, page: string): string {
  */
 function backdrop(stored: Theme | null, hero: string, onHero: string) {
   const image = stored?.background === "image" ? stored.background_image : null;
-  const veil = (colour: string, share: number) =>
-    `color-mix(in srgb, ${colour} ${share}%, transparent)`;
   return {
     "--theme-background-image": image ? `url("${image}")` : "none",
-    "--theme-overlay": image ? veil(hero, 70) : "transparent",
-    "--theme-tile-fill": image ? veil(hero, 60) : "initial",
+    "--theme-overlay": image ? mix(hero, 70) : "transparent",
+    "--theme-tile-fill": image ? mix(hero, 60) : "initial",
     "--theme-tile-fill-hover": image
-      ? veil(`color-mix(in srgb, ${hero}, ${onHero} 12%)`, 75)
+      ? mix(`color-mix(in srgb, ${hero}, ${onHero} 12%)`, 75)
       : "initial",
   };
 }
 
-/** Colours and background only: the fonts stay as skali ships them. */
+/**
+ * The five roles of the stored theme and every colour derived from them.
+ * Colours and background only: the fonts stay as skali ships them.
+ */
 export function themeVars(stored: Theme | null, defaults: ThemeDefaults): Record<string, string> {
   const pair = (chosen: string | null | undefined, colour: string, on: string) =>
     chosen ? [chosen, textOn(chosen)] : [colour, on];
@@ -166,16 +185,21 @@ export function themeVars(stored: Theme | null, defaults: ThemeDefaults): Record
     "--theme-on-hero": onHero,
     "--theme-accent": accent,
     "--theme-on-accent": onAccent,
-    // The accent at 18%
-    "--theme-glow": `${accent}2e`,
     "--theme-primary": primary,
     "--theme-on-primary": onPrimary,
     "--theme-secondary": secondary,
     "--theme-on-secondary": onSecondary,
     "--theme-page": page,
-    "--theme-primary-ink": ink(primary, page),
-    "--theme-secondary-ink": ink(secondary, page),
-    "--theme-accent-ink": ink(accent, page),
+    // Cards and forms: almost white, with a little of the page in it
+    "--theme-surface": mix(page, 20, light),
+    "--theme-border": mix(defaults.text, 18, page),
+    "--theme-muted": mix(defaults.text, 75, page),
+    // Glows and tints carry no text, so their contrast is not checked
+    "--theme-hero-glow": mix(accent, 18),
+    "--theme-accent-glow": mix(accent, 45),
+    ...shades("primary", primary, onPrimary, page),
+    ...shades("secondary", secondary, onSecondary, page),
+    ...shades("accent", accent, onAccent, page),
     ...backdrop(stored, hero, onHero),
   };
 }

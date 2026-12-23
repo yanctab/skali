@@ -12,7 +12,7 @@ const noImage = {
 const plain = { background: "plain" as const, background_image: null };
 
 describe("theme variables", () => {
-  it("derives the text colours and the glow from the chosen colours", () => {
+  it("derives the text colours and ink shades from the chosen colours", () => {
     const chosen = {
       hero: "#ffffff",
       accent: "#43204f",
@@ -22,12 +22,11 @@ describe("theme variables", () => {
       logo: null,
       ...plain,
     };
-    expect(themeVars(chosen, theme.colors)).toEqual({
+    expect(themeVars(chosen, theme.colors)).toMatchObject({
       "--theme-hero": "#ffffff",
       "--theme-on-hero": "#1d130d",
       "--theme-accent": "#43204f",
       "--theme-on-accent": "#ffffff",
-      "--theme-glow": "#43204f2e",
       "--theme-primary": "#f5cf5b",
       "--theme-on-primary": "#1d130d",
       "--theme-secondary": "#9b2d40",
@@ -81,7 +80,6 @@ describe("theme variables", () => {
       "--theme-on-hero": "#ffffff",
       "--theme-accent": "#ff9f6e",
       "--theme-on-accent": "#1d130d",
-      "--theme-glow": "#ff9f6e2e",
       "--theme-primary": "#1f5f8b",
       "--theme-on-primary": "#ffffff",
       "--theme-secondary": "#1d7a74",
@@ -90,6 +88,18 @@ describe("theme variables", () => {
       "--theme-primary-ink": "#1f5f8b",
       "--theme-secondary-ink": "#1d7a74",
       "--theme-accent-ink": expect.any(String),
+      "--theme-surface": "color-mix(in srgb, #f6f7f9 20%, #ffffff)",
+      "--theme-border": "color-mix(in srgb, #1c2430 18%, #f6f7f9)",
+      "--theme-muted": "color-mix(in srgb, #1c2430 75%, #f6f7f9)",
+      "--theme-hero-glow": "color-mix(in srgb, #ff9f6e 18%, transparent)",
+      "--theme-accent-glow": "color-mix(in srgb, #ff9f6e 45%, transparent)",
+      "--theme-primary-tint": "color-mix(in srgb, #1f5f8b 10%, transparent)",
+      "--theme-secondary-tint": "color-mix(in srgb, #1d7a74 10%, transparent)",
+      "--theme-accent-tint": "color-mix(in srgb, #ff9f6e 10%, transparent)",
+      // Away from the text on the fill, which so only gets easier to read
+      "--theme-primary-hover": "color-mix(in srgb, #1f5f8b 88%, #1d130d)",
+      "--theme-secondary-hover": "color-mix(in srgb, #1d7a74 88%, #1d130d)",
+      "--theme-accent-hover": "color-mix(in srgb, #ff9f6e 88%, #ffffff)",
       ...noImage,
     });
   });
