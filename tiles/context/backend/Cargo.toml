@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 skali-module-api = { path = "../../../backend/crates/module-api" }
+scraper = "0.23"
 url = "2"
 
 [dev-dependencies]

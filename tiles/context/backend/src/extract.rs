@@ -1,0 +1,257 @@
+//! From a page's HTML to the Markdown the library holds. Pure.
+
+use scraper::node::Node;
+use scraper::{ElementRef, Html, Selector};
+use url::Url;
+
+use crate::source::Source;
+
+/// What a page says.
+#[derive(Debug)]
+pub struct Extracted {
+    /// The page's `<title>`.
+    pub title: String,
+    /// The text of the content element. Headings are one level down, so that
+    /// `#` is free for the title.
+    pub markdown: String,
+}
+
+/// Elements whose text is not the page's.
+const SKIPPED: &[&str] = &["script", "style", "noscript", "form", "button", "select"];
+
+/// Elements that start and end a line.
+const BLOCKS: &[&str] = &[
+    "address", "article", "aside", "blockquote", "br", "caption", "dd", "div", "dl", "dt",
+    "figcaption", "figure", "footer", "header", "hr", "main", "nav", "ol", "p", "pre", "section",
+    "table", "tbody", "tfoot", "thead", "ul",
+];
+
+/// The page at `base`, or `None` when it has no content element.
+pub fn extract(html: &str, base: &Url, source: &Source) -> Option<Extracted> {
+    let page = Html::parse_document(html);
+    let with_id = Selector::parse("[id]").expect("a selector");
+    let content = page
+        .select(&with_id)
+        .find(|element| element.attr("id") == Some(source.content_id.as_str()))?;
+    let titles = Selector::parse("title").expect("a selector");
+    let title = page
+        .select(&titles)
+        .next()
+        .map(|title| one_line(&title.text().collect::<String>()))
+        .unwrap_or_default();
+    let mut writer = Writer::new(base);
+    writer.children(content);
+    Some(Extracted {
+        title,
+        markdown: joined(writer.finish()),
+    })
+}
+
+/// Runs of white space, the non-breaking too, as one space.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A list's items and a table's rows stay together; other lines are
+/// paragraphs.
+fn joined(lines: Vec<String>) -> String {
+    let mut text = String::new();
+    let mut last = "";
+    for line in &lines {
+        if !text.is_empty() {
+            let together = ["- ", "| "]
+                .iter()
+                .any(|start| last.starts_with(start) && line.starts_with(start));
+            text.push_str(if together { "\n" } else { "\n\n" });
+        }
+        text.push_str(line);
+        last = line;
+    }
+    text
+}
+
+struct Writer<'a> {
+    base: &'a Url,
+    lines: Vec<String>,
+    line: String,
+    /// What the next line starts with: a heading's or a list item's mark.
+    mark: String,
+    /// The table has no row yet, so the next one is its header.
+    first_row: bool,
+}
+
+impl<'a> Writer<'a> {
+    fn new(base: &'a Url) -> Self {
+        Writer {
+            base,
+            lines: Vec::new(),
+            line: String::new(),
+            mark: String::new(),
+            first_row: true,
+        }
+    }
+
+    fn end_line(&mut self) {
+        let line = one_line(&self.line);
+        self.line.clear();
+        if !line.is_empty() {
+            self.lines.push(format!("{}{line}", std::mem::take(&mut self.mark)));
+        }
+    }
+
+    fn finish(mut self) -> Vec<String> {
+        self.end_line();
+        self.lines
+    }
+
+    fn children(&mut self, element: ElementRef) {
+        for child in element.children() {
+            match child.value() {
+                Node::Text(text) => self.line.push_str(text),
+                Node::Element(_) => {
+                    if let Some(child) = ElementRef::wrap(child) {
+                        self.element(child);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn element(&mut self, element: ElementRef) {
+        match element.value().name() {
+            name if SKIPPED.contains(&name) => {}
+            "a" => self.link(element),
+            name @ ("h1" | "h2" | "h3" | "h4" | "h5" | "h6") => {
+                let level = match name {
+                    "h1" => "## ",
+                    "h2" => "### ",
+                    _ => "#### ",
+                };
+                self.marked(element, level);
+            }
+            "li" => self.marked(element, "- "),
+            "table" => {
+                self.end_line();
+                let outer = std::mem::replace(&mut self.first_row, true);
+                self.children(element);
+                self.end_line();
+                self.first_row = outer;
+            }
+            "tr" => self.row(element),
+            name if BLOCKS.contains(&name) => {
+                self.end_line();
+                self.children(element);
+                self.end_line();
+            }
+            _ => self.children(element),
+        }
+    }
+
+    fn marked(&mut self, element: ElementRef, mark: &str) {
+        self.end_line();
+        self.mark = mark.to_string();
+        self.children(element);
+        self.end_line();
+        self.mark.clear();
+    }
+
+    fn row(&mut self, row: ElementRef) {
+        self.end_line();
+        let cells: Vec<String> = row
+            .children()
+            .filter_map(ElementRef::wrap)
+            .filter(|cell| matches!(cell.value().name(), "td" | "th"))
+            .map(|cell| {
+                let mut writer = Writer::new(self.base);
+                writer.children(cell);
+                writer.finish().join(" ").replace('|', "\\|")
+            })
+            .collect();
+        if cells.iter().all(String::is_empty) {
+            return;
+        }
+        self.lines.push(format!("| {} |", cells.join(" | ")));
+        if std::mem::take(&mut self.first_row) {
+            self.lines.push(format!("|{}", " --- |".repeat(cells.len())));
+        }
+    }
+
+    /// A link to a page stays one; of any other only the text is kept.
+    fn link(&mut self, link: ElementRef) {
+        let mut inner = Writer::new(self.base);
+        inner.children(link);
+        let text = inner.finish().join(" ");
+        let address = link.attr("href").and_then(|href| self.address(href));
+        let written = link.text().collect::<String>();
+        if written.starts_with(char::is_whitespace) {
+            self.line.push(' ');
+        }
+        match address {
+            Some(address) if !text.is_empty() => {
+                self.line.push_str(&format!("[{text}]({address})"));
+            }
+            _ => self.line.push_str(&text),
+        }
+        if written.ends_with(char::is_whitespace) {
+            self.line.push(' ');
+        }
+    }
+
+    /// The absolute address a link may keep: of a web page, and not an
+    /// e-mail address, which Svenskalag writes in ROT13 (`znvy` is `mail`).
+    fn address(&self, href: &str) -> Option<String> {
+        let href = href.trim();
+        if href.starts_with('#') || href.contains("znvy") {
+            return None;
+        }
+        let url = self.base.join(href).ok()?;
+        matches!(url.scheme(), "http" | "https")
+            .then(|| url.as_str().replace('(', "%28").replace(')', "%29"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::source;
+    use url::Url;
+
+    const FEES: &str = include_str!("../tests/fixtures/example-club-fees.html");
+
+    fn extracted(html: &str) -> Extracted {
+        let base = Url::parse("https://club.example/sida/1/avgifter").unwrap();
+        extract(html, &base, &source::defaults()).expect("the page has its content element")
+    }
+
+    #[test]
+    fn headings_lists_tables_and_links_are_kept_and_contact_links_dropped() {
+        let page = extracted(FEES);
+        assert_eq!(
+            (page.title.as_str(), page.markdown.as_str()),
+            (
+                "Avgifter - Example Club",
+                "## Avgifter\n\
+                 \n\
+                 Alla medlemmar betalar en [medlemsavgift](https://club.example/sida/2/medlemskap) \
+                 och en [träningsavgift](https://club.example/sida/1/traningsavgift).\n\
+                 \n\
+                 ### Så betalar du\n\
+                 \n\
+                 - Via [betaltjänsten](https://pay.example/club?ref=1)\n\
+                 - På kansliet\n\
+                 \n\
+                 #### Avgifter per år\n\
+                 \n\
+                 | Grupp | Avgift |\n\
+                 | --- | --- |\n\
+                 | Ungdom | 900 kr |\n\
+                 | [Senior](https://club.example/sida/3/senior) | 1 400 kr |\n\
+                 \n\
+                 Frågor? Mejla kansliet, ring oss eller skriv till kassören.\n\
+                 \n\
+                 Visa mer Till toppen"
+            )
+        );
+    }
+}
