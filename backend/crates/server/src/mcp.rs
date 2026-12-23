@@ -1,0 +1,157 @@
+//! The MCP tools of the modules (ADR 0020), from the command line:
+//! `skali mcp list|call`.
+
+use skali_module_api::{Module, Tool};
+
+use crate::auth::Principal;
+use crate::commands::account;
+use crate::http::{context, AppState};
+
+/// The tools `principal` may call: the same check as for a route.
+pub(crate) async fn visible_tools<'a>(
+    state: &'a AppState,
+    principal: &Principal,
+) -> Vec<(&'a Module, &'a Tool)> {
+    let mut visible = Vec::new();
+    for module in state.modules.iter() {
+        for tool in &module.tools {
+            let allowed = context(
+                state.clone(),
+                principal.clone(),
+                module.id.clone(),
+                &tool.permission,
+                None,
+            )
+            .await
+            .is_ok();
+            if allowed {
+                visible.push((module, tool));
+            }
+        }
+    }
+    visible
+}
+
+/// Who calls from the command line: the user with the email `acting`, or
+/// without one an anonymous caller.
+async fn caller(state: &AppState, acting: Option<&str>) -> Result<Principal, String> {
+    match acting {
+        Some(email) => account(&state.pool, email).await,
+        None => Ok(Principal::Anonymous),
+    }
+}
+
+/// `skali mcp list`: the tools the caller may call, as JSON.
+pub(crate) async fn list(state: &AppState, acting: Option<&str>) -> Result<String, String> {
+    let principal = caller(state, acting).await?;
+    let tools: Vec<serde_json::Value> = visible_tools(state, &principal)
+        .await
+        .into_iter()
+        .map(|(_, tool)| {
+            serde_json::json!({
+                "name": tool.name,
+                "description": tool.description,
+                "input_schema": tool.input_schema,
+                "read_only": tool.read_only,
+            })
+        })
+        .collect();
+    serde_json::to_string_pretty(&tools).map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use serde_json::{json, Value};
+    use skali_module_api::{Module, Permission, Rule, Tile, Tool};
+
+    use super::*;
+    use crate::auth::{access::Grant, store};
+    use crate::testdb::TestDb;
+
+    fn tool(name: &str, permission: &str) -> Tool {
+        Tool::new(
+            name,
+            "Works on notes",
+            json!({ "type": "object" }),
+            permission,
+            |ctx, args| async move {
+                Ok(json!({ "args": args, "anonymous": ctx.actor().user().is_none() }))
+            },
+        )
+    }
+
+    /// A module with one tile, a tool anyone may call and one for users.
+    fn module(id: &str, tools: [&str; 2]) -> Module {
+        Module::new(id)
+            .tile(Tile::new(id).available_with(format!("{id}.read")))
+            .permissions([
+                Permission::new("read", Rule::Public),
+                Permission::new("write", Rule::LoggedIn),
+            ])
+            .tools([tool(tools[0], "read"), tool(tools[1], "write")])
+    }
+
+    fn modules() -> Vec<Module> {
+        vec![
+            module("notes", ["search_notes", "add_note"]),
+            module("board", ["search_board", "add_to_board"]),
+        ]
+    }
+
+    /// `notes` is granted to the public, `board` only to ann.
+    async fn app() -> (TestDb, AppState) {
+        let db = TestDb::new().await;
+        let modules = modules();
+        crate::database::migrate_command(Some(&db.url()), &modules)
+            .await
+            .unwrap();
+        let pool = crate::database::pool(Some(&db.url())).await.unwrap();
+        store::record_tiles_seen(&pool, &modules).await.unwrap();
+        let ann = store::create_or_get_user(&pool, "ann@club.example", None)
+            .await
+            .unwrap();
+        store::activate(&pool, ann).await.unwrap();
+        for (tile, grant) in [("notes", Grant::Public), ("board", Grant::User(ann))] {
+            assert!(store::add_grant(&pool, tile, &grant).await.unwrap());
+        }
+        let state = AppState {
+            layout: Arc::new(crate::PanelLayout::of_all(&modules)),
+            modules: Arc::new(modules),
+            pool,
+            config: crate::config::Config {
+                public_url: String::new(),
+                environment: crate::config::Environment::Production,
+                client_ip_header: None,
+            },
+        };
+        (db, state)
+    }
+
+    async fn listed(state: &AppState, acting: Option<&str>) -> Vec<String> {
+        let text = list(state, acting).await.unwrap();
+        let tools: Vec<Value> = serde_json::from_str(&text).unwrap();
+        tools
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn list_shows_only_the_tools_the_caller_may_call() {
+        let (_db, state) = app().await;
+        assert_eq!(
+            (
+                listed(&state, None).await,
+                listed(&state, Some("ann@club.example")).await,
+            ),
+            (
+                vec!["search_notes".to_string()],
+                ["search_notes", "add_note", "search_board", "add_to_board"]
+                    .map(String::from)
+                    .to_vec()
+            )
+        );
+    }
+}

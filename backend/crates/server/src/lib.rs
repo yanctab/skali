@@ -25,6 +25,7 @@ mod http;
 mod images;
 mod listing;
 mod logging;
+mod mcp;
 mod migrate;
 mod panel_config;
 #[cfg(any(test, feature = "testing"))]
@@ -124,6 +125,17 @@ enum Command {
         #[command(subcommand)]
         command: AdminCommand,
     },
+    /// Try the MCP tools of the modules, as a user or an anonymous caller
+    Mcp {
+        /// The user calling, by email (default: an anonymous caller)
+        #[arg(long = "as", global = true)]
+        acting: Option<String>,
+        /// The Postgres to use; it must be migrated already
+        #[arg(long, env = "SKALI_DATABASE_URL", global = true)]
+        database_url: Option<String>,
+        #[command(subcommand)]
+        command: McpCommand,
+    },
     /// Name, on stderr, the tiles the panel config leaves out (for `just build`)
     #[command(hide = true)]
     PanelNote,
@@ -133,6 +145,12 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+}
+
+#[derive(Subcommand)]
+enum McpCommand {
+    /// Print the tools the caller may call, as JSON
+    List,
 }
 
 #[derive(Subcommand)]
@@ -392,9 +410,8 @@ pub(crate) fn platform_commands() -> Vec<String> {
     let own = Cli::command();
     own.get_subcommands()
         .map(|command| command.get_name().to_string())
-        // clap adds `help` itself; `tick` comes with the tick (ADR 0018),
-        // `mcp` with the MCP service (ADR 0020)
-        .chain(["help", "mcp", "tick"].map(String::from))
+        // clap adds `help` itself; `tick` comes with the tick (ADR 0018)
+        .chain(["help", "tick"].map(String::from))
         .collect()
 }
 
@@ -474,21 +491,35 @@ fn module_command(
         .get_one::<String>("database_url")
         .map(String::as_str);
     let result = block_on(async {
-        database::ensure_migrated(database_url, &modules).await?;
-        let pool = database::pool(database_url).await?;
-        // A command builds no link and has no client, so it needs no address
-        let state = http::AppState {
-            modules: std::sync::Arc::new(modules),
-            layout: std::sync::Arc::new(panel),
-            pool,
-            config: config::Config {
-                public_url: String::new(),
-                environment: config::Environment::Production,
-                client_ip_header: None,
-            },
-        };
+        let state = cli_state(database_url, modules, panel).await?;
         commands::run(state, module, acting, matches).await
     });
+    print_result(result, &format!("the {module} command failed"))
+}
+
+/// The state a module's handler needs when the command line calls it.
+async fn cli_state(
+    database_url: Option<&str>,
+    modules: Vec<Module>,
+    panel: PanelLayout,
+) -> Result<http::AppState, String> {
+    database::ensure_migrated(database_url, &modules).await?;
+    let pool = database::pool(database_url).await?;
+    // A command builds no link and has no client, so it needs no address
+    Ok(http::AppState {
+        modules: std::sync::Arc::new(modules),
+        layout: std::sync::Arc::new(panel),
+        pool,
+        config: config::Config {
+            public_url: String::new(),
+            environment: config::Environment::Production,
+            client_ip_header: None,
+        },
+    })
+}
+
+/// The text to stdout, or `failed` and why to the log.
+fn print_result(result: Result<String, String>, failed: &str) -> ExitCode {
     match result {
         Ok(text) => {
             if !text.is_empty() {
@@ -497,7 +528,7 @@ fn module_command(
             ExitCode::SUCCESS
         }
         Err(error) => {
-            tracing::error!(%error, "the {module} command failed");
+            tracing::error!(%error, "{failed}");
             ExitCode::FAILURE
         }
     }
@@ -518,6 +549,19 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>, panel: PanelLayout) -> 
                 );
             }
             ExitCode::SUCCESS
+        }
+        Command::Mcp {
+            acting,
+            database_url,
+            command,
+        } => {
+            let result = block_on(async {
+                let state = cli_state(database_url.as_deref(), modules, panel).await?;
+                match command {
+                    McpCommand::List => mcp::list(&state, acting.as_deref()).await,
+                }
+            });
+            print_result(result, "the mcp command failed")
         }
         Command::Describe { json } => {
             let description = describe(build, &modules, panel);
