@@ -4,9 +4,11 @@ use skali_module_api::{Command, Module, Permission, Route, Rule, Tile, Visibilit
 
 mod api;
 mod cli;
+mod ical;
 mod repo;
 mod season;
 mod source;
+mod svenskalag;
 
 pub fn module() -> Module {
     Module::new("games")
@@ -30,11 +32,12 @@ pub fn module() -> Module {
             Route::put("/admin/seasons/{id}/source", "configure", api::put_source),
             Route::put("/admin/seasons/{id}/dates", "configure", api::put_dates),
         ])
-        .commands([Command::new(
-            cli::seasons_command(),
-            "configure",
-            cli::seasons,
-        )])
+        .commands([
+            Command::new(cli::seasons_command(), "configure", cli::seasons),
+            // `configure` until the tile `games-sync` brings the permission
+            // `sync`: a permission cannot name a tile that is not there
+            Command::new(cli::sync_command(), "configure", cli::sync),
+        ])
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }
 

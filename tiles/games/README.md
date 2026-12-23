@@ -1,7 +1,8 @@
 # Tile: games
 
 The games of a club's seasons. So far an admin creates the seasons, sets where their games
-come from and plans when they are to sync; nothing is fetched yet and nothing runs on those
+come from and plans when they are to sync, and a saved copy of a season's calendar can be
+previewed from the command line. Nothing is fetched or stored yet and nothing runs on those
 dates.
 
 ## Tiles
@@ -63,6 +64,30 @@ The address can carry a private key. It is not put in the audit log, in logs or 
 messages, and the commands do not print it. The settings form shows it, to those with
 `games.configure`.
 
+### Reading a Svenskalag calendar
+
+These rules turn the events of a feed into games. They rest on assumptions about the feed that
+are checked against a real one by hand.
+
+| Of a game | Comes from |
+|---|---|
+| kind | `cup` when the title contains a cup word, ignoring case; else `match` when the title starts with `Match`. Other events are not games |
+| team | the text after the last `//` in the title, without the team suffix at its end. An event without a team is skipped |
+| title | the text before that `//` |
+| home, away, series | a title `Match: A - B (series)` |
+| status | `cancelled` for `STATUS:CANCELLED`, else `scheduled` |
+| start, end | times ending in `Z` are UTC, all others are in the source's timezone, whatever zone they name. `VALUE=DATE` is all day. A missing end, or one before the start, is an hour after the start, or a day for an all-day event |
+| gathering | `Samling: kl HH:MM` in the description, on the day of the game; else the start |
+| venue | the location |
+| reference | the uid |
+
+A game is kept when the day it starts is in the window: from the later of the season's start
+and 30 days before today, to the season's end. Skipped, and said so, are games without a
+readable start, a uid or a team, and games with the uid of an earlier one. A local time that
+the clock skips is read an hour later, and one that occurs twice as the first of the two.
+Links are left out of titles and venues, as the feed can hold its own address. Descriptions
+are not printed. A file that is cut off or not UTF-8 is refused.
+
 ## API
 
 Under `/api/modules/games`. Refusals are 400, 401, 403, 404 or 409 with `{"reason": "..."}`.
@@ -86,6 +111,7 @@ as the user given with `--as <email>`, and need an active account with the permi
 | `games seasons add --half spring\|autumn --year <year> [--name <name>] [--json]` | `games.configure` | creates a season, named `VT-<yy>` or `HT-<yy>` unless `--name` says otherwise, and prints it |
 | `games seasons set-source <name> --url <url> [--team-suffix <text>] [--cup-word <word>]... [--timezone <zone>] [--json]` | `games.configure` | sets the Svenskalag settings of the season with that name, replacing those it had, with the refusals of the route |
 | `games seasons set-dates <name> [<date>]... [--json]` | `games.configure` | replaces the sync dates of the season with that name, as the route does; with no date they are all removed |
+| `games sync <name> --file <path> --dry-run [--json]` | `games.configure` | reads a saved calendar file with the season's source settings and prints the games a sync would add, and the games it skipped. It writes nothing, not to the audit log either. Without `--file` or `--dry-run` it says that this is not available yet |
 
 `--json` gives JSON on stdout. A refused or failed command says why on stderr and exits non-zero.
 

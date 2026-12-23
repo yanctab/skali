@@ -1,14 +1,185 @@
 //! The commands of the `games` module: `skali games ...`. They call the same
 //! functions as the routes.
 
-use chrono::NaiveDate;
+use std::fmt::Write;
+
+use chrono::{DateTime, NaiveDate, Utc};
+use chrono_tz::Tz;
 use skali_module_api::clap::{value_parser, Arg, ArgAction, ArgMatches, Command};
+use skali_module_api::serde::Serialize;
 use skali_module_api::serde_json::{self, json};
 use skali_module_api::{CommandResult, Ctx};
 
 use crate::api::{self, CreateError, DatesError, NewSeason, SourceError};
+use crate::ical::Unreadable;
 use crate::season::{Half, Season, SyncDate};
-use crate::source::{default_timezone, Invalid, Source, Svenskalag};
+use crate::source::{
+    default_timezone, FeedError, Game, Games, Invalid, Kind, Reason, Source, Status, Svenskalag,
+};
+
+/// `skali games sync`.
+pub fn sync_command() -> Command {
+    Command::new("sync")
+        .about("Print the games a sync of a season would add")
+        .arg(Arg::new("season").required(true).help("The season's name"))
+        .arg(
+            Arg::new("file")
+                .long("file")
+                .value_parser(value_parser!(std::path::PathBuf))
+                .allow_hyphen_values(true)
+                .help("A saved calendar file of the season's source"),
+        )
+        .arg(
+            Arg::new("dry-run")
+                .long("dry-run")
+                .action(ArgAction::SetTrue)
+                .help("Write nothing"),
+        )
+        .arg(
+            Arg::new("json")
+                .long("json")
+                .action(ArgAction::SetTrue)
+                .help("Print JSON"),
+        )
+        // What was typed is repeated in no message: see `set-source`
+        .arg(
+            Arg::new("extra")
+                .hide(true)
+                .num_args(1..)
+                .allow_hyphen_values(true),
+        )
+}
+
+/// Reads the games of a saved feed and prints them. It writes nothing.
+pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
+    if matches.contains_id("extra") {
+        return Err("sync takes one season and its options; see --help".to_string());
+    }
+    let name = matches
+        .get_one::<String>("season")
+        .ok_or("the season is missing")?;
+    let file = matches
+        .get_one::<std::path::PathBuf>("file")
+        .ok_or("fetching the calendar is not available yet: give a saved file with --file")?;
+    if !matches.get_flag("dry-run") {
+        return Err("storing games is not available yet: run with --dry-run".to_string());
+    }
+    let season = named(&ctx, name).await?;
+    let source = season
+        .source
+        .as_ref()
+        .ok_or("that season has no source: set it with `games seasons set-source`")?;
+    // The path is not repeated: it may be the feed's address
+    let feed = std::fs::read(file)
+        .map_err(|error| format!("could not read the file: {}", error.kind()))?;
+    let games = source
+        .games(&feed, (season.starts_on, season.ends_on), Utc::now())
+        .map_err(|error| match error {
+            FeedError::Unreadable(Unreadable::NotACalendar) => {
+                "the file is not a calendar, or it is cut off"
+            }
+            FeedError::Unreadable(Unreadable::NotUtf8) => "the file is not UTF-8 text",
+            FeedError::TimezoneUnknown => {
+                "the season's timezone is not known: set its source again"
+            }
+        })?;
+    if matches.get_flag("json") {
+        let preview = Preview {
+            season: &season.name,
+            games: &games,
+        };
+        return serde_json::to_string(&preview).map_err(|error| error.to_string());
+    }
+    Ok(preview_text(&season.name, &games))
+}
+
+#[derive(Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+struct Preview<'a> {
+    season: &'a str,
+    #[serde(flatten)]
+    games: &'a Games,
+}
+
+fn preview_text(season: &str, games: &Games) -> String {
+    let mut text = format!(
+        "{season}: {} to add, on the days {} to {}. A dry run: nothing is written.",
+        counted(games.games.len(), "game", "games"),
+        games.from,
+        games.to,
+    );
+    for game in &games.games {
+        let _ = write!(text, "\n{}", game_line(game));
+    }
+    if !games.skipped.is_empty() {
+        text.push_str("\nSkipped, though the title says a game:");
+    }
+    for skipped in &games.skipped {
+        let date = skipped.date.map(|date| date.to_string());
+        let reason = match skipped.reason {
+            Reason::NoStart => "no readable start",
+            Reason::NoUid => "no uid",
+            Reason::NoTeam => "no team after //",
+            Reason::SameUid => "the uid of an earlier game",
+        };
+        let date = date.as_deref().unwrap_or("no date");
+        let _ = write!(text, "\n  {date}  {}: {reason}", skipped.title);
+    }
+    let other = counted(
+        games.other_events,
+        "event that is not a game",
+        "events that are not games",
+    );
+    let outside = counted(
+        games.outside_window,
+        "game on other days",
+        "games on other days",
+    );
+    let _ = write!(text, "\nLeft out: {other}, {outside}.");
+    text
+}
+
+fn counted(count: usize, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
+}
+
+/// Date, time, kind, team and who plays, then what else there is to say.
+fn game_line(game: &Game) -> String {
+    let clock = |time: DateTime<Tz>| time.format("%H:%M");
+    let start = game.starts_at.date_naive();
+    let when = if game.all_day {
+        // The end is the midnight after the last day
+        match game.ends_at.date_naive().pred_opt() {
+            Some(last) if last > start => format!("{start} to {last}, all day"),
+            _ => format!("{start}, all day"),
+        }
+    } else {
+        let (from, to) = (clock(game.starts_at), clock(game.ends_at));
+        format!("{start} {from}-{to}")
+    };
+    let kind = match game.kind {
+        Kind::Match => "match",
+        Kind::Cup => "cup",
+    };
+    let who = match (&game.home, &game.away) {
+        (Some(home), Some(away)) => match &game.series {
+            Some(series) => format!("{home} - {away} ({series})"),
+            None => format!("{home} - {away}"),
+        },
+        _ => game.title.clone(),
+    };
+    let mut line = format!("{when}  {kind}  {}  {who}", game.team);
+    if game.status == Status::Cancelled {
+        line.push_str("  CANCELLED");
+    }
+    if game.gathers_at != game.starts_at {
+        let _ = write!(line, ", gathers {}", clock(game.gathers_at));
+    }
+    if !game.venue.is_empty() {
+        let _ = write!(line, ", at {}", game.venue);
+    }
+    line
+}
 
 /// `skali games seasons list|add|set-source|set-dates`.
 pub fn seasons_command() -> Command {
@@ -105,12 +276,11 @@ async fn read(ctx: &Ctx) -> Result<Vec<Season>, String> {
         .map_err(|error| format!("could not read the seasons: {error}"))
 }
 
-async fn id_of(ctx: &Ctx, name: &str) -> Result<i64, String> {
+async fn named(ctx: &Ctx, name: &str) -> Result<Season, String> {
     read(ctx)
         .await?
-        .iter()
+        .into_iter()
         .find(|season| season.name == name.trim())
-        .map(|season| season.id)
         .ok_or_else(|| "no season has that name".to_string())
 }
 
@@ -124,7 +294,7 @@ async fn set_dates(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
         .map(|date| date.parse::<NaiveDate>())
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| BAD_DATE)?;
-    let id = id_of(ctx, name).await?;
+    let id = named(ctx, name).await?.id;
     let mut season = api::set_sync_dates(ctx, id, dates)
         .await
         .map_err(|error| match error {
@@ -157,7 +327,7 @@ async fn set_source(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
     }
     let text = |name: &str| matches.get_one::<String>(name).cloned();
     let name = text("season").ok_or("the season is missing")?;
-    let id = id_of(ctx, &name).await?;
+    let id = named(ctx, &name).await?.id;
     let source = Source::Svenskalag(Svenskalag {
         url: text("url").ok_or("--url is missing")?,
         team_suffix: text("team-suffix").unwrap_or_default(),
