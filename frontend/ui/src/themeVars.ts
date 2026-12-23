@@ -13,7 +13,8 @@ export type ThemeDefaults = Record<
   | "onPrimary"
   | "secondary"
   | "onSecondary"
-  | "page",
+  | "page"
+  | "text",
   string
 >;
 
@@ -57,22 +58,93 @@ export const presets = [
 const light = "#ffffff";
 const dark = "#1d130d";
 
-/** The relative luminance of a `#rrggbb` colour, as WCAG defines it. */
-function luminance(colour: string): number {
-  const channel = (from: number) => {
-    const value = parseInt(colour.slice(from, from + 2), 16) / 255;
-    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+/** The light an sRGB channel from 0 to 1 gives. */
+function linear(value: number): number {
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
+
+/** The linear red, green and blue of a `#rrggbb` colour. */
+function channels(colour: string): [number, number, number] {
+  const channel = (from: number) => linear(parseInt(colour.slice(from, from + 2), 16) / 255);
+  return [channel(1), channel(3), channel(5)];
+}
+
+/** How much easier one `#rrggbb` colour is to see than another, as WCAG defines it. */
+function contrast(one: string, other: string): number {
+  const luminance = (colour: string) => {
+    const [r, g, b] = channels(colour);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
-  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+  const [high, low] = [luminance(one), luminance(other)].sort((a, b) => b - a);
+  return (high + 0.05) / (low + 0.05);
 }
 
 /** The text colour that is easier to read on the colour. */
 function textOn(colour: string): string {
-  const contrast = (text: string) => {
-    const [high, low] = [luminance(colour), luminance(text)].sort((a, b) => b - a);
-    return (high + 0.05) / (low + 0.05);
+  return contrast(colour, light) >= contrast(colour, dark) ? light : dark;
+}
+
+/** A `#rrggbb` colour in OKLCH: lightness, chroma and hue (in radians). */
+function toOklch(colour: string): [number, number, number] {
+  const [r, g, b] = channels(colour);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const lightness = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
+  const greenRed = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const blueYellow = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  return [lightness, Math.hypot(greenRed, blueYellow), Math.atan2(blueYellow, greenRed)];
+}
+
+/** The `#rrggbb` colour of an OKLCH one, cut to what sRGB can show. */
+function fromOklch(lightness: number, chroma: number, hue: number): string {
+  const a = chroma * Math.cos(hue);
+  const b = chroma * Math.sin(hue);
+  const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  const channel = (value: number) => {
+    const cut = Math.min(1, Math.max(0, value));
+    const encoded = cut <= 0.0031308 ? cut * 12.92 : 1.055 * cut ** (1 / 2.4) - 0.055;
+    return Math.round(encoded * 255)
+      .toString(16)
+      .padStart(2, "0");
   };
-  return contrast(light) >= contrast(dark) ? light : dark;
+  return `#${channel(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s)}${channel(
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+  )}${channel(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s)}`;
+}
+
+/**
+ * The colour as coloured text on the page: darkened, its hue kept, only as far
+ * as it takes to reach 4.5:1. The page is light, so black at the latest does.
+ */
+function ink(colour: string, page: string): string {
+  const [from, chroma, hue] = toOklch(colour);
+  let shade = colour;
+  for (let lightness = from; contrast(shade, page) < 4.5 && lightness > 0;) {
+    lightness -= 0.005;
+    shade = fromOklch(lightness, chroma, hue);
+  }
+  return shade;
+}
+
+/** `share` per cent of a colour in another, which may be `transparent`. */
+function mix(colour: string, share: number, other = "transparent"): string {
+  return `color-mix(in srgb, ${colour} ${share}%, ${other})`;
+}
+
+/**
+ * What a role gives besides itself: its ink on the page, the tint under what is
+ * hovered or marked in the role, and the fill of a hovered button.
+ */
+function shades(role: string, colour: string, on: string, page: string) {
+  return {
+    [`--theme-${role}-ink`]: ink(colour, page),
+    [`--theme-${role}-tint`]: mix(colour, 10),
+    // Away from the text on the fill, which so only gets easier to read
+    [`--theme-${role}-hover`]: mix(colour, 88, on === light ? dark : light),
+  };
 }
 
 /**
@@ -82,19 +154,20 @@ function textOn(colour: string): string {
  */
 function backdrop(stored: Theme | null, hero: string, onHero: string) {
   const image = stored?.background === "image" ? stored.background_image : null;
-  const veil = (colour: string, share: number) =>
-    `color-mix(in srgb, ${colour} ${share}%, transparent)`;
   return {
     "--theme-background-image": image ? `url("${image}")` : "none",
-    "--theme-overlay": image ? veil(hero, 70) : "transparent",
-    "--theme-tile-fill": image ? veil(hero, 60) : "initial",
+    "--theme-overlay": image ? mix(hero, 70) : "transparent",
+    "--theme-tile-fill": image ? mix(hero, 60) : "initial",
     "--theme-tile-fill-hover": image
-      ? veil(`color-mix(in srgb, ${hero}, ${onHero} 12%)`, 75)
+      ? mix(`color-mix(in srgb, ${hero}, ${onHero} 12%)`, 75)
       : "initial",
   };
 }
 
-/** Colours and background only: the fonts stay as skali ships them. */
+/**
+ * The five roles of the stored theme and every colour derived from them.
+ * Colours and background only: the fonts stay as skali ships them.
+ */
 export function themeVars(stored: Theme | null, defaults: ThemeDefaults): Record<string, string> {
   const pair = (chosen: string | null | undefined, colour: string, on: string) =>
     chosen ? [chosen, textOn(chosen)] : [colour, on];
@@ -106,18 +179,27 @@ export function themeVars(stored: Theme | null, defaults: ThemeDefaults): Record
     defaults.secondary,
     defaults.onSecondary,
   );
+  const page = stored?.page ?? defaults.page;
   return {
     "--theme-hero": hero,
     "--theme-on-hero": onHero,
     "--theme-accent": accent,
     "--theme-on-accent": onAccent,
-    // The accent at 18%
-    "--theme-glow": `${accent}2e`,
     "--theme-primary": primary,
     "--theme-on-primary": onPrimary,
     "--theme-secondary": secondary,
     "--theme-on-secondary": onSecondary,
-    "--theme-page": stored?.page ?? defaults.page,
+    "--theme-page": page,
+    // Cards and forms: almost white, with a little of the page in it
+    "--theme-surface": mix(page, 20, light),
+    "--theme-border": mix(defaults.text, 18, page),
+    "--theme-muted": mix(defaults.text, 75, page),
+    // Glows and tints carry no text, so their contrast is not checked
+    "--theme-hero-glow": mix(accent, 18),
+    "--theme-accent-glow": mix(accent, 45),
+    ...shades("primary", primary, onPrimary, page),
+    ...shades("secondary", secondary, onSecondary, page),
+    ...shades("accent", accent, onAccent, page),
     ...backdrop(stored, hero, onHero),
   };
 }

@@ -20,7 +20,6 @@ export const theme = {
     /** The light background of admin and form pages. */
     page: "#f6f7f9",
     text: "#1c2430",
-    surface: "#ffffff",
     danger: "#b3261e",
     /** The dark surface, such as the menu bar. */
     hero: "#10344e",
@@ -56,7 +55,6 @@ export function applyTheme(root: HTMLElement, stored: Theme | null = null) {
   document.querySelector<HTMLLinkElement>("link[rel=icon]")!.href = shownLogo;
   logoWatchers.forEach((changed) => changed());
   root.style.setProperty("--theme-text", theme.colors.text);
-  root.style.setProperty("--theme-surface", theme.colors.surface);
   root.style.setProperty("--theme-danger", theme.colors.danger);
   for (const [name, value] of Object.entries(themeVars(stored, theme.colors))) {
     root.style.setProperty(name, value);

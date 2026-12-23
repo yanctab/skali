@@ -36,7 +36,7 @@ export function CopyField({ label, value, note }: CopyFieldProps) {
             readOnly
             value={value}
             onFocus={(e) => e.target.select()}
-            className="w-full rounded-md border border-text/30 bg-page px-3 py-2"
+            className="w-full rounded-md border border-border bg-page px-3 py-2"
           />
         </label>
         <Button onClick={() => void copy()}>{copied === value ? "Copied" : "Copy"}</Button>

@@ -10,6 +10,8 @@
   --color-page: var(--theme-page);
   --color-text: var(--theme-text);
   --color-surface: var(--theme-surface);
+  --color-border: var(--theme-border);
+  --color-muted: var(--theme-muted);
   --color-danger: var(--theme-danger);
   --color-hero: var(--theme-hero);
   --color-on-hero: var(--theme-on-hero);
@@ -17,6 +19,17 @@
   --color-on-accent: var(--theme-on-accent);
   --color-secondary: var(--theme-secondary);
   --color-on-secondary: var(--theme-on-secondary);
+  --color-primary-ink: var(--theme-primary-ink);
+  --color-primary-tint: var(--theme-primary-tint);
+  --color-primary-hover: var(--theme-primary-hover);
+  --color-secondary-ink: var(--theme-secondary-ink);
+  --color-secondary-tint: var(--theme-secondary-tint);
+  --color-secondary-hover: var(--theme-secondary-hover);
+  --color-accent-ink: var(--theme-accent-ink);
+  --color-accent-tint: var(--theme-accent-tint);
+  --color-accent-hover: var(--theme-accent-hover);
+  --color-hero-glow: var(--theme-hero-glow);
+  --color-accent-glow: var(--theme-accent-glow);
   --font-display: var(--theme-font-display);
   --font-body: var(--theme-font-body);
 }
@@ -73,7 +86,7 @@
    */
   .hero-glow {
     background-image:
-      radial-gradient(circle 23rem at calc(100% - 9rem) 9rem, var(--theme-glow), transparent),
+      radial-gradient(circle 23rem at calc(100% - 9rem) 9rem, var(--theme-hero-glow), transparent),
       linear-gradient(var(--theme-overlay), var(--theme-overlay)), var(--theme-background-image);
     background-position:
       0 0,
