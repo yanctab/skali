@@ -1,0 +1,51 @@
+// From the stored theme to the CSS variables the styles read. Pure, so that the
+// preview shows a choice exactly as the panel will have it.
+
+import type { Theme } from "@skali/client";
+
+/** The colours of `theme.ts` that an admin's theme may replace. */
+export type ThemeDefaults = Record<
+  "hero" | "onHero" | "accent" | "onAccent" | "primary" | "onPrimary",
+  string
+>;
+
+// The server refuses a colour that neither reaches 4.5:1 on, see `theme.rs`
+const light = "#ffffff";
+const dark = "#1d130d";
+
+/** The relative luminance of a `#rrggbb` colour, as WCAG defines it. */
+function luminance(colour: string): number {
+  const channel = (from: number) => {
+    const value = parseInt(colour.slice(from, from + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+}
+
+/** The text colour that is easier to read on the colour. */
+function textOn(colour: string): string {
+  const contrast = (text: string) => {
+    const [high, low] = [luminance(colour), luminance(text)].sort((a, b) => b - a);
+    return (high + 0.05) / (low + 0.05);
+  };
+  return contrast(light) >= contrast(dark) ? light : dark;
+}
+
+/** Colours only: the fonts stay as skali ships them. */
+export function themeVars(stored: Theme | null, defaults: ThemeDefaults): Record<string, string> {
+  const pair = (chosen: string | null | undefined, colour: string, on: string) =>
+    chosen ? [chosen, textOn(chosen)] : [colour, on];
+  const [hero, onHero] = pair(stored?.hero, defaults.hero, defaults.onHero);
+  const [accent, onAccent] = pair(stored?.accent, defaults.accent, defaults.onAccent);
+  const [primary, onPrimary] = pair(stored?.primary, defaults.primary, defaults.onPrimary);
+  return {
+    "--theme-hero": hero,
+    "--theme-on-hero": onHero,
+    "--theme-accent": accent,
+    "--theme-on-accent": onAccent,
+    // The accent at 18%
+    "--theme-glow": `${accent}2e`,
+    "--theme-primary": primary,
+    "--theme-on-primary": onPrimary,
+  };
+}

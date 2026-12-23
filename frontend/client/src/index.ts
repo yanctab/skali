@@ -92,6 +92,13 @@ export interface PanelTextsChange {
   show_welcome?: boolean;
 }
 
+/** The colours an admin chose, each `#rrggbb`; null is skali's default. */
+export interface Theme {
+  hero: string | null;
+  accent: string | null;
+  primary: string | null;
+}
+
 export interface Group {
   name: string;
   title: string;
