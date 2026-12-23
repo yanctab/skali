@@ -212,3 +212,35 @@ fn a_sync_runs_to_its_end_when_the_request_is_dropped() {
         assert_eq!(logged, 1);
     });
 }
+
+#[test]
+fn a_calendar_that_cannot_be_fetched_gives_a_failed_run_and_changes_no_game() {
+    run(async {
+        let server = Server::start(|_| calendar_answer(&calendar(&["a"]))).await;
+        let (app, user) = app_with_season(&server.address).await;
+        let id = season_id(&app, &user, "HT-98").await;
+        sync_now(&app, &user, id, false).await;
+        let games = "SELECT to_json(g)::text FROM games.game g";
+        let stored = || sqlx::query_scalar::<_, String>(games).fetch_all(app.db());
+        let before = stored().await.unwrap();
+        // Nothing listens there
+        let source = [
+            "seasons",
+            "set-source",
+            "HT-98",
+            "--url",
+            "https://127.0.0.1:1/",
+        ];
+        app.command(ADMIN, &source).await.unwrap();
+        let (status, run) = sync_now(&app, &user, id, false).await;
+        assert_eq!(
+            (status, &run["result"], &run["error"], stored().await.unwrap()),
+            (
+                200,
+                &json!("failed"),
+                &json!("could not connect to the calendar server"),
+                before
+            )
+        );
+    });
+}
