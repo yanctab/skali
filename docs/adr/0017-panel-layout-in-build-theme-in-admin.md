@@ -7,6 +7,7 @@
   grants to single users), ADR 0003 and ADR 0005 (branding no longer waits for a `brand` tile),
   ADR 0011 (grants to single users), ADR 0016 (what deleting an account erases). See "Edits made in
   other documents" at the end.
+- Revised by: ADR 0019 (§4: the theme has five colour roles)
 
 ## Context
 
@@ -74,13 +75,15 @@
 
 - The **theme** is a setting of the platform, set by an admin on a Theme page and applied at
   runtime:
-  - the colours of the dark surface (hero), the accent and the primary colour;
+  - five colour roles: the dark surface (hero), the primary colour, the accent, a secondary
+    colour and the light page background (ADR 0019, which also says what is derived from them);
   - the logo;
   - the background: plain, or an image.
 - It applies to every page, before login too, so visitors are served it without a permission. Only
   an admin changes it, and every change is audited.
-- **Text on hero, accent and primary must reach a contrast of 4.5:1** (WCAG AA). A change that
-  does not is refused with the reason.
+- **Text on hero, primary, accent and secondary must reach a contrast of 4.5:1** (WCAG AA), and
+  so must skali's text colour on the page colour (ADR 0019 §2). A change that does not is refused
+  with the reason.
 - **The logo** is at most 1 MB and is also the **favicon**.
 - **The background image** is at most 2 MB.
 - Both images are **PNG, WebP or JPEG only**, checked by their content. **No SVG**, because it can

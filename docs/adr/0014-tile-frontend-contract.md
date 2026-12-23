@@ -3,6 +3,8 @@
 - Status: Accepted
 - Date: 2026-12-22
 - Revised: 2026-12-22 (§2: a page may call another module's API)
+- Revised by: ADR 0019 (§3: the kit catalogue is the design vocabulary; lint refuses hard-coded
+  colours)
 - Changes: ADR 0010 (how a tile's pages reach the build)
 
 ## Context
@@ -62,6 +64,10 @@ what the user may do, not which page asks:
   the panel app, no router, no other tile.
 - Pages get their look from the kit. The app's Tailwind build is not promised to read tile
   folders, so a look the kit lacks is added to the kit.
+- The **kit catalogue**, `frontend/kit/README.md`, is the design vocabulary of a page: it lists the
+  kit's components and variants and when to use each. Their colours and motion follow the theme
+  and skali's form language (ADR 0019).
+- A page writes no colour of its own. `just lint` refuses a hard-coded colour (ADR 0019 §5).
 
 ### 4. Pages and routes match
 
