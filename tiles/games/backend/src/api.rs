@@ -1,12 +1,63 @@
-//! The routes of the `games` tile, served under `/api/modules/games`.
+//! The routes of the `games` module, served under `/api/modules/games`.
+//! The work is in functions that take a [`Ctx`] and return a result.
 
+use skali_module_api::axum::http::StatusCode;
+use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
-use skali_module_api::serde_json::{json, Value};
-use skali_module_api::Ctx;
+use skali_module_api::serde::Deserialize;
+use skali_module_api::serde_json::json;
+use skali_module_api::{sqlx, Ctx};
 
-/// `GET /about`: a first route to build on. `ctx` gives who is acting
-/// (`ctx.actor()`), a further permission check (`ctx.authorize(..)`) and
-/// the database (`ctx.db()`), where this tile's tables are `games.<table>`.
-pub async fn about(_ctx: Ctx) -> Json<Value> {
-    Json(json!({ "tile": "games" }))
+use crate::repo;
+use crate::season::{Half, Season};
+
+/// What an admin picks to make a season.
+#[derive(Debug, Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct NewSeason {
+    pub half: Half,
+    pub year: i32,
+    pub name: String,
+}
+
+/// Why a season was not created.
+#[derive(Debug)]
+pub enum CreateError {
+    /// No season can be in that year.
+    YearInvalid,
+    Database,
+}
+
+/// Every season, the latest first.
+pub async fn seasons(ctx: &Ctx) -> Result<Vec<Season>, sqlx::Error> {
+    repo::list(ctx.db()).await
+}
+
+/// Creates a season with the dates of its half year.
+pub async fn create_season(ctx: &Ctx, new: NewSeason) -> Result<Season, CreateError> {
+    let dates = new.half.dates(new.year).ok_or(CreateError::YearInvalid)?;
+    repo::insert(ctx.db(), &new.name, new.half, new.year, dates)
+        .await
+        .map_err(|_| CreateError::Database)
+}
+
+/// `GET /admin/seasons`.
+pub async fn list(ctx: Ctx) -> Response {
+    match seasons(&ctx).await {
+        Ok(seasons) => Json(json!({ "seasons": seasons })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `POST /admin/seasons`.
+pub async fn create(ctx: Ctx, Json(new): Json<NewSeason>) -> Response {
+    match create_season(&ctx, new).await {
+        Ok(season) => (StatusCode::CREATED, Json(season)).into_response(),
+        Err(CreateError::YearInvalid) => refused(StatusCode::BAD_REQUEST, "year_invalid"),
+        Err(CreateError::Database) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+fn refused(status: StatusCode, reason: &'static str) -> Response {
+    (status, Json(json!({ "reason": reason }))).into_response()
 }

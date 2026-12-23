@@ -1,21 +1,30 @@
-//! The `games` tile. See the tile spec in `../../README.md`.
+//! The `games` module. See the tile spec in `../../README.md`.
 
-use skali_module_api::{Module, Permission, Route, Rule, Tile};
+use skali_module_api::{Module, Permission, Route, Rule, Tile, Visibility};
 
 mod api;
+mod repo;
 mod season;
 
 pub fn module() -> Module {
     Module::new("games")
         .version(env!("CARGO_PKG_VERSION"))
         .tile(
-            Tile::new("games")
-                .title("games")
-                .available_with("games.read")
-                .route("/games"),
+            Tile::new("games-admin")
+                .title("Games settings")
+                .description("Set up the seasons of the games")
+                .icon("calendar-cog")
+                .available_with("games.configure")
+                .route("/games/admin")
+                .visibility(Visibility::Hidden),
         )
-        .permissions([Permission::new("read", Rule::Public)])
-        .routes([Route::get("/about", "read", api::about)])
+        // Any logged-in user by rule: it is the grant of `games-admin`,
+        // left to admins, that keeps others out.
+        .permissions([Permission::new("configure", Rule::LoggedIn).tile("games-admin")])
+        .routes([
+            Route::get("/admin/seasons", "configure", api::list),
+            Route::post("/admin/seasons", "configure", api::create),
+        ])
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }
 
