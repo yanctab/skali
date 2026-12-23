@@ -382,12 +382,16 @@ async fn change_theme(
             Part::Hero => "invalid_colour_hero",
             Part::Accent => "invalid_colour_accent",
             Part::Primary => "invalid_colour_primary",
+            Part::Secondary => "invalid_colour_secondary",
+            Part::Page => "invalid_colour_page",
         })
         .into_response(),
         Err(ThemeError::LowContrast(part)) => ApiError::low_contrast(match part {
             Part::Hero => "low_contrast_hero",
             Part::Accent => "low_contrast_accent",
             Part::Primary => "low_contrast_primary",
+            Part::Secondary => "low_contrast_secondary",
+            Part::Page => "low_contrast_page",
         })
         .into_response(),
         Err(ThemeError::NoBackgroundImage) => ApiError::no_background_image().into_response(),
@@ -3238,7 +3242,7 @@ mod tests {
             (status, theme_as_visitor(&state).await),
             (
                 StatusCode::NO_CONTENT,
-                json!({ "hero": "#17402f", "accent": "#f5cf5b", "primary": null, "logo": null, "background_image": null, "background": "plain" })
+                json!({ "hero": "#17402f", "accent": "#f5cf5b", "primary": null, "secondary": null, "page": null, "logo": null, "background_image": null, "background": "plain" })
             )
         );
     }
@@ -3291,8 +3295,88 @@ mod tests {
                     refused("low_contrast_accent"),
                     refused("low_contrast_primary")
                 ],
-                json!({ "hero": null, "accent": null, "primary": null, "logo": null, "background_image": null, "background": "plain" })
+                json!({ "hero": null, "accent": null, "primary": null, "secondary": null, "page": null, "logo": null, "background_image": null, "background": "plain" })
             )
+        );
+    }
+
+    #[tokio::test]
+    async fn secondary_and_page_colours_are_stored_audited_and_reset() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let change = json!({ "secondary": "#9b2d40", "page": "#f8f3ec" });
+        send_json(&state, "PATCH", "/api/admin/theme", &cookie, change.clone()).await;
+        let stored = theme_as_visitor(&state).await;
+        let audited = audit_entries(&state, "theme.colours_set").await;
+        delete_with_cookie(&state, "/api/admin/theme", &cookie).await;
+        let after = theme_as_visitor(&state).await;
+        assert_eq!(
+            (
+                [&stored["secondary"], &stored["page"]],
+                audited
+                    .iter()
+                    .map(|e| e.details.clone())
+                    .collect::<Vec<_>>(),
+                [&after["secondary"], &after["page"]],
+            ),
+            (
+                [&json!("#9b2d40"), &json!("#f8f3ec")],
+                vec![change],
+                [&json!(null), &json!(null)],
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_secondary_colour_whose_text_is_hard_to_read_is_refused_and_nothing_is_saved() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let change = json!({ "hero": "#17402f", "secondary": "#777777" });
+        let answer = send_json(&state, "PATCH", "/api/admin/theme", &cookie, change).await;
+        assert_eq!(
+            (answer, theme_as_visitor(&state).await["hero"].clone()),
+            (
+                (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({ "reason": "low_contrast_secondary" })
+                ),
+                json!(null)
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_page_colour_too_close_to_the_text_is_refused_and_nothing_is_saved() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        // white text reads well on this blue, but the page's text is dark
+        let change = json!({ "hero": "#17402f", "page": "#1f5f8b" });
+        let answer = send_json(&state, "PATCH", "/api/admin/theme", &cookie, change).await;
+        assert_eq!(
+            (answer, theme_as_visitor(&state).await["hero"].clone()),
+            (
+                (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({ "reason": "low_contrast_page" })
+                ),
+                json!(null)
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unknown_field_in_a_theme_change_is_refused() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let change = json!({ "hero": "#17402f", "surface": "#ffffff" });
+        let (status, _) = send_json(&state, "PATCH", "/api/admin/theme", &cookie, change).await;
+        assert_eq!(
+            (status, theme_as_visitor(&state).await["hero"].clone()),
+            (StatusCode::UNPROCESSABLE_ENTITY, json!(null))
         );
     }
 
@@ -3314,7 +3398,7 @@ mod tests {
             (status, theme_as_visitor(&state).await),
             (
                 StatusCode::NO_CONTENT,
-                json!({ "hero": null, "accent": null, "primary": null, "logo": null, "background_image": null, "background": "plain" })
+                json!({ "hero": null, "accent": null, "primary": null, "secondary": null, "page": null, "logo": null, "background_image": null, "background": "plain" })
             )
         );
     }

@@ -13,7 +13,15 @@ const plain = { background: "plain" as const, background_image: null };
 
 describe("theme variables", () => {
   it("derives the text colours and the glow from the chosen colours", () => {
-    const chosen = { hero: "#ffffff", accent: "#43204f", primary: "#f5cf5b", logo: null, ...plain };
+    const chosen = {
+      hero: "#ffffff",
+      accent: "#43204f",
+      primary: "#f5cf5b",
+      secondary: "#9b2d40",
+      page: "#f8f3ec",
+      logo: null,
+      ...plain,
+    };
     expect(themeVars(chosen, theme.colors)).toEqual({
       "--theme-hero": "#ffffff",
       "--theme-on-hero": "#1d130d",
@@ -22,6 +30,9 @@ describe("theme variables", () => {
       "--theme-glow": "#43204f2e",
       "--theme-primary": "#f5cf5b",
       "--theme-on-primary": "#1d130d",
+      "--theme-secondary": "#9b2d40",
+      "--theme-on-secondary": "#ffffff",
+      "--theme-page": "#f8f3ec",
       ...noImage,
     });
   });
@@ -31,6 +42,8 @@ describe("theme variables", () => {
       hero: "#17402f",
       accent: null,
       primary: null,
+      secondary: null,
+      page: null,
       logo: null,
       background: "image" as const,
       background_image: "/api/images/background?v=1",
@@ -49,6 +62,8 @@ describe("theme variables", () => {
       hero: null,
       accent: null,
       primary: null,
+      secondary: null,
+      page: null,
       logo: null,
       background: "plain" as const,
       background_image: "/api/images/background?v=1",
@@ -66,6 +81,9 @@ describe("theme variables", () => {
       "--theme-glow": "#ff9f6e2e",
       "--theme-primary": "#1f5f8b",
       "--theme-on-primary": "#ffffff",
+      "--theme-secondary": "#1d7a74",
+      "--theme-on-secondary": "#ffffff",
+      "--theme-page": "#f6f7f9",
       ...noImage,
     });
   });

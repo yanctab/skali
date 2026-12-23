@@ -7,7 +7,7 @@
 @theme inline {
   --color-primary: var(--theme-primary);
   --color-on-primary: var(--theme-on-primary);
-  --color-background: var(--theme-background);
+  --color-page: var(--theme-page);
   --color-text: var(--theme-text);
   --color-surface: var(--theme-surface);
   --color-danger: var(--theme-danger);
@@ -15,6 +15,8 @@
   --color-on-hero: var(--theme-on-hero);
   --color-accent: var(--theme-accent);
   --color-on-accent: var(--theme-on-accent);
+  --color-secondary: var(--theme-secondary);
+  --color-on-secondary: var(--theme-on-secondary);
   --font-display: var(--theme-font-display);
   --font-body: var(--theme-font-body);
 }
@@ -31,7 +33,7 @@
   }
 
   body {
-    @apply bg-background font-body text-text;
+    @apply bg-page font-body text-text;
   }
 
   :focus-visible {

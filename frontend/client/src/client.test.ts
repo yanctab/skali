@@ -525,14 +525,18 @@ test("the theme is read, changed and reset", async () => {
   const client = createClient(fakeFetch);
 
   const theme = await client.theme();
-  await client.updateTheme({ hero: "#17402f" });
+  await client.updateTheme({ hero: "#17402f", secondary: "#9b2d40", page: "#f8f3ec" });
   await client.resetTheme();
 
   expect([theme, calls]).toEqual([
     stored,
     [
       ["GET", "/api/theme", undefined],
-      ["PATCH", "/api/admin/theme", JSON.stringify({ hero: "#17402f" })],
+      [
+        "PATCH",
+        "/api/admin/theme",
+        JSON.stringify({ hero: "#17402f", secondary: "#9b2d40", page: "#f8f3ec" }),
+      ],
       ["DELETE", "/api/admin/theme", undefined],
     ],
   ]);

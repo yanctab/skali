@@ -99,6 +99,8 @@ export interface Theme {
   hero: string | null;
   accent: string | null;
   primary: string | null;
+  secondary: string | null;
+  page: string | null;
   logo: string | null;
   /** What is behind the panel; `image` only while one is uploaded. */
   background: "plain" | "image";
@@ -111,6 +113,8 @@ export interface ThemeChange {
   hero?: string;
   accent?: string;
   primary?: string;
+  secondary?: string;
+  page?: string;
   background?: "plain" | "image";
 }
 
