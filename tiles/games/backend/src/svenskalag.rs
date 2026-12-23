@@ -1,12 +1,12 @@
 //! Which events of a Svenskalag calendar are games, and what each says.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, TimeZone};
 use chrono_tz::Tz;
 
 use crate::ical::{Event, When};
-use crate::source::{Game, Games, Kind, Reason, Skipped, Status, Svenskalag};
+use crate::source::{Game, Games, Kind, Reason, Skipped, Status, Svenskalag, Unrecognised};
 
 /// The games among the events, those on the days from `from` to `to`.
 pub fn games(
@@ -21,13 +21,16 @@ pub fn games(
         games: Vec::new(),
         skipped: Vec::new(),
         other_events: 0,
+        unrecognised: Vec::new(),
         outside_window: 0,
     };
     let mut seen = HashSet::new();
+    let mut unrecognised = BTreeMap::new();
     for event in events {
         let title = plain(&event.title);
         let Some(kind) = kind(&title, &settings.cup_words) else {
             found.other_events += 1;
+            *unrecognised.entry(title).or_insert(0) += 1;
             continue;
         };
         let start = event.start.and_then(|start| instant(start, timezone));
@@ -94,6 +97,10 @@ pub fn games(
         });
     }
     found.games.sort_by_key(|game| game.starts_at);
+    found.unrecognised = unrecognised
+        .into_iter()
+        .map(|(title, count)| Unrecognised { title, count })
+        .collect();
     found
 }
 

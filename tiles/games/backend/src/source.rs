@@ -67,8 +67,20 @@ pub struct Games {
     pub skipped: Vec<Skipped>,
     /// How many events are not games by their title.
     pub other_events: usize,
+    /// The titles of those events, for a preview to show what may have been
+    /// missed.
+    pub unrecognised: Vec<Unrecognised>,
     /// How many games are on days outside the window.
     pub outside_window: usize,
+}
+
+/// A title of events that are not games.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Unrecognised {
+    pub title: String,
+    /// How many events have it.
+    pub count: usize,
 }
 
 /// A game as a source gives it, its times in the source's timezone.

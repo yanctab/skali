@@ -292,6 +292,8 @@ fn a_dry_run_prints_the_games_as_text_and_json_and_writes_nothing() {
                  Skipped, though the title says a game:\n\
                  \x20 2098-09-13  Match: Example Club - Southern Club (Autumn series): \
                  no team after //\n\
+                 Not taken as games, by title:\n\
+                 \x20 1 x Träning // P12 Example Club\n\
                  Left out: 1 event that is not a game, 1 game on other days.",
                 &json!("HT-98"),
                 &json!({
@@ -603,6 +605,66 @@ fn every_run_is_logged_with_who_when_how_it_ended_and_its_counts() {
                     &json!("failed"),
                     &json!("could not read the file: entity not found")
                 )
+            )
+        );
+    });
+}
+
+#[test]
+fn a_dry_run_lists_the_titles_it_did_not_recognise_and_stores_none_of_them() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        season_of_the_fixture(&app).await;
+        let event = |title: &str| {
+            format!("BEGIN:VEVENT\nSUMMARY:{title}\nDTSTART:20980901T180000\nEND:VEVENT\n")
+        };
+        let feed = [
+            "BEGIN:VCALENDAR\n".to_string(),
+            event("Training"),
+            event("Example Club P12 - Visitors"),
+            event("Training"),
+            event("Meeting webcal://calendar.example/?key=private-key"),
+            "END:VCALENDAR\n".to_string(),
+        ]
+        .concat();
+        let file = format!("skali-games-titles-{}.ics", std::process::id());
+        let path = std::env::temp_dir().join(file);
+        std::fs::write(&path, feed).unwrap();
+        let path = path.to_str().unwrap();
+        let sync = ["sync", "HT-98", "--file", path];
+        let text = app
+            .command(ADMIN, &[&sync[..], &["--dry-run"]].concat())
+            .await
+            .unwrap();
+        let printed = app
+            .command(ADMIN, &[&sync[..], &["--dry-run", "--json"]].concat())
+            .await
+            .unwrap();
+        let printed: serde_json::Value = serde_json::from_str(&printed).unwrap();
+        app.command(ADMIN, &sync).await.unwrap();
+        std::fs::remove_file(path).unwrap();
+        let games = app.command(ADMIN, &["games", "HT-98"]).await;
+        assert_eq!(
+            (
+                text.split_once("Not taken as games, by title:\n")
+                    .map(|(_, titles)| titles),
+                &printed["unrecognised"],
+                games
+            ),
+            (
+                Some(
+                    "  1 x Example Club P12 - Visitors\n\
+                     \x20 1 x Meeting\n\
+                     \x20 2 x Training\n\
+                     Left out: 4 events that are not games, 0 games on other days."
+                ),
+                &json!([
+                    { "title": "Example Club P12 - Visitors", "count": 1 },
+                    { "title": "Meeting", "count": 1 },
+                    { "title": "Training", "count": 2 },
+                ]),
+                Ok(String::new())
             )
         );
     });

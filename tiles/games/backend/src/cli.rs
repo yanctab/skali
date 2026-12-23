@@ -188,6 +188,16 @@ fn preview_text(season: &str, preview: &Preview) -> String {
         let date = date.as_deref().unwrap_or("no date");
         let _ = write!(text, "\n  {date}  {}: {reason}", skipped.title);
     }
+    if !feed.unrecognised.is_empty() {
+        text.push_str("\nNot taken as games, by title:");
+    }
+    for other in &feed.unrecognised {
+        let title = match other.title.as_str() {
+            "" => "(no title)",
+            title => title,
+        };
+        let _ = write!(text, "\n  {} x {title}", other.count);
+    }
     let other = counted(
         feed.other_events,
         "event that is not a game",
