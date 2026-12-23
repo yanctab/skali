@@ -49,7 +49,7 @@ export const presets = [
     hero: "#6e1e2d",
     primary: "#862638",
     accent: "#f2882b",
-    secondary: "#9b2d40",
+    secondary: "#2e5e4e",
     page: "#f8f3ec",
   },
 ];
