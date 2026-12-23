@@ -1,4 +1,4 @@
-//! What skali hands a tile's handler: who is acting, the permission
+//! What skali hands a tile's handler or command: who is acting, the permission
 //! check, the database, and the audit call.
 
 use std::future::Future;
@@ -135,8 +135,8 @@ pub trait Audit: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = Result<(), AuditError>> + Send + 'a>>;
 }
 
-/// The context of one request to a tile's route. Take it as a handler
-/// argument: `async fn greeting(ctx: Ctx) -> ...`.
+/// The context of one request to a tile's route, or of one command. A
+/// handler takes it as an argument: `async fn greeting(ctx: Ctx) -> ...`.
 #[derive(Clone)]
 pub struct Ctx {
     actor: Actor,
@@ -146,7 +146,7 @@ pub struct Ctx {
 }
 
 impl Ctx {
-    /// Made by skali for each request; a tile receives it.
+    /// Made by skali for each request and command; a tile receives it.
     pub fn new(
         actor: Actor,
         db: sqlx::PgPool,
@@ -174,7 +174,7 @@ impl Ctx {
 
     /// Whether the actor may do another of the tile's actions, named
     /// without the tile id (`write`), on `scope` when its rule is scoped.
-    /// The route's own permission was checked before the handler ran.
+    /// The permission of the route or command was checked before it ran.
     /// With `?` in a handler that returns `Result<_, Refused>`, a refusal
     /// becomes the usual 401, 403 or 404.
     pub async fn authorize(&self, action: &str, scope: Option<&Scope>) -> Result<(), Refused> {
