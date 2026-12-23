@@ -70,6 +70,8 @@ pub enum RemoveError {
     /// No season has that id.
     SeasonUnknown,
     Database,
+    /// The season is deleted, but the audit log could not be written.
+    NotAudited,
 }
 
 /// The dates a season is to sync on.
@@ -133,12 +135,18 @@ pub async fn set_source(ctx: &Ctx, id: i64, source: Source) -> Result<Season, So
     Ok(season)
 }
 
-/// Deletes a season with everything stored for it.
+/// Deletes a season with everything stored for it, for good.
 pub async fn remove_season(ctx: &Ctx, id: i64) -> Result<Removed, RemoveError> {
-    repo::delete_season(ctx.db(), id)
+    let removed = repo::delete_season(ctx.db(), id)
         .await
         .map_err(|_| RemoveError::Database)?
-        .ok_or(RemoveError::SeasonUnknown)
+        .ok_or(RemoveError::SeasonUnknown)?;
+    let id = removed.id.to_string();
+    let details = json!({ "name": removed.name, "games": removed.games });
+    ctx.audit("games.season.deleted", Some(("season", &id)), details)
+        .await
+        .map_err(|_| RemoveError::NotAudited)?;
+    Ok(removed)
 }
 
 /// Every season, the latest first.
@@ -498,7 +506,9 @@ pub async fn delete(ctx: Ctx, Path(id): Path<i64>) -> Response {
     match remove_season(&ctx, id).await {
         Ok(_) => StatusCode::NO_CONTENT.into_response(),
         Err(RemoveError::SeasonUnknown) => refused(StatusCode::NOT_FOUND, "season_unknown"),
-        Err(RemoveError::Database) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        Err(RemoveError::Database | RemoveError::NotAudited) => {
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
     }
 }
 

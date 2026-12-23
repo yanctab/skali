@@ -500,6 +500,9 @@ async fn remove(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
         .map_err(|error| match error {
             RemoveError::SeasonUnknown => "no season has that name",
             RemoveError::Database => "could not delete the season",
+            RemoveError::NotAudited => {
+                "the season is deleted, but the audit log could not be written"
+            }
         })?;
     if matches.get_flag("json") {
         return serde_json::to_string(&removed).map_err(|error| error.to_string());

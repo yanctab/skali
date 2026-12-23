@@ -867,3 +867,51 @@ fn seasons_remove_says_how_many_games_would_go_and_deletes_only_with_yes() {
         );
     });
 }
+
+#[test]
+fn a_deletion_is_audited_with_the_season_its_name_and_its_number_of_games() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        season_of_the_fixture(&app).await;
+        app.command(ADMIN, &["sync", "HT-98", "--file", FEED])
+            .await
+            .unwrap();
+        app.command(ADMIN, &ADD_AUTUMN).await.unwrap();
+        let ids: Vec<serde_json::Value> = admin_seasons(&app)
+            .await
+            .iter()
+            .map(|season| season["id"].clone())
+            .collect();
+        // Neither of these deletes anything
+        let _ = app.command(ADMIN, &["seasons", "remove", "HT-98"]).await;
+        let admin = app.admin().await;
+        app.send(&admin, "DELETE", "/admin/seasons/999", json!(null))
+            .await;
+        delete_season(&app, "HT-98").await;
+        app.command(ADMIN, &["seasons", "remove", "HT-27", "--yes"])
+            .await
+            .unwrap();
+        let entries: Vec<(Option<String>, Option<String>, String)> = sqlx::query_as(
+            "SELECT target_kind, target_id, details::text FROM skali.audit_log
+             WHERE action = 'games.season.deleted' ORDER BY id",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        let entries: Vec<serde_json::Value> = entries
+            .into_iter()
+            .map(|(kind, id, details)| {
+                let details: serde_json::Value = serde_json::from_str(&details).unwrap();
+                json!([kind, id, details])
+            })
+            .collect();
+        assert_eq!(
+            entries,
+            [
+                json!(["season", ids[0].to_string(), { "name": "HT-98", "games": 5 }]),
+                json!(["season", ids[1].to_string(), { "name": "HT-27", "games": 0 }]),
+            ]
+        );
+    });
+}
