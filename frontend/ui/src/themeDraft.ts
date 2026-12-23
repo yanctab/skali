@@ -35,6 +35,7 @@ export function previewed(draft: Draft, stored: Theme): Theme {
 }
 
 /** What picking a preset puts in the pickers. */
-export function fromPreset({ name: _, ...colours }: (typeof presets)[number]): Draft {
-  return colours;
+export function fromPreset(preset: (typeof presets)[number]): Draft {
+  const { hero, accent, primary, secondary, page } = preset;
+  return { hero, accent, primary, secondary, page };
 }
