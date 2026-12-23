@@ -2608,9 +2608,12 @@ dependencies = [
 name = "tile-context"
 version = "0.1.0"
 dependencies = [
+ "percent-encoding",
+ "reqwest",
  "scraper",
  "skali-module-api",
  "skali-testing",
+ "tokio",
  "url",
 ]
 

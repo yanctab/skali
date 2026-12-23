@@ -1,10 +1,14 @@
 //! The `context` module. See the tile spec in `../../README.md`.
 
-use skali_module_api::{Module, Permission, Route, Rule, Tile, Visibility};
+use skali_module_api::{Command, Module, Permission, Route, Rule, Tile, Visibility};
 
 mod api;
+mod cli;
+mod crawl;
 mod extract;
+mod fetch;
 mod repo;
+mod robots;
 mod source;
 
 pub fn module() -> Module {
@@ -47,6 +51,7 @@ pub fn module() -> Module {
             Route::put("/admin/source", "configure", api::put_source),
             Route::get("/admin/source/defaults", "configure", api::defaults),
         ])
+        .commands([Command::new(cli::crawl_command(), "configure", cli::crawl)])
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }
 
