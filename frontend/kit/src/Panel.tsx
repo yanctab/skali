@@ -1,5 +1,13 @@
 import type { ReactNode } from "react";
 
+// The link's hover, not the panel's own: a lifted panel would slip from under
+// the pointer at its edge. Pressed, it is not lifted, and so settles back
+const lift = [
+  "text-left transition-[translate,box-shadow] duration-(--motion-duration) ease-(--motion-ease)",
+  "motion-safe:[@media(hover:hover)]:in-[a:hover:not(:active),button:hover:not(:active)]:-translate-y-(--motion-lift)",
+  "[@media(hover:hover)]:in-[a:hover,button:hover]:shadow-xl",
+].join(" ");
+
 interface PanelProps {
   children: ReactNode;
   /** To be set when the panel is put in a link or a button: it then answers to the pointer. */
@@ -18,7 +26,7 @@ export function Panel({ children, clickable = false }: PanelProps) {
   return (
     <Box
       className={`surface-light inline-block h-full w-full rounded-3xl p-6 align-top shadow-lg ring-1 shadow-text/5 ring-border ${
-        clickable ? "text-left" : ""
+        clickable ? lift : ""
       }`}
     >
       {children}
