@@ -1,0 +1,4 @@
+{
+  "name": "skali",
+  "tiles": [{ "id": "hello" }, { "id": "hello-admin", "visibility": "hidden" }]
+}

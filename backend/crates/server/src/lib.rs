@@ -1,11 +1,18 @@
 //! The skali program as a library.
 //!
-//! A build of skali is this library plus the tiles of one variant. The
-//! build generates a small `main` that hands the tiles to [`run`]:
+//! A build of skali is this library plus the tiles of one variant and its
+//! panel config. The build generates a small `main` that hands them to [`run`]:
 //!
 //! ```ignore
 //! fn main() -> std::process::ExitCode {
-//!     skali_server::run(skali_server::Build { variant: "demo" }, vec![tile_hello::module()])
+//!     skali_server::run(
+//!         skali_server::Build {
+//!             variant: "demo",
+//!             panel: include_bytes!("panel.json"),
+//!             panel_file: include_str!("panel.path"),
+//!         },
+//!         vec![tile_hello::module()],
+//!     )
 //! }
 //! ```
 
@@ -16,6 +23,7 @@ mod describe;
 mod http;
 mod logging;
 mod migrate;
+mod panel_config;
 #[cfg(any(test, feature = "testing"))]
 mod testdb;
 #[cfg(feature = "testing")]
@@ -30,6 +38,7 @@ use skali_module_api::Module;
 
 pub use describe::describe;
 pub use migrate::{migrate, pending, MigrateError, Report};
+pub use panel_config::{Header, PanelLayout, Section, TileEntry};
 pub use validate::validate;
 
 /// What the build knows about itself.
@@ -37,6 +46,10 @@ pub use validate::validate;
 pub struct Build {
     /// The variant this program was built from (`variants/<name>.toml`).
     pub variant: &'static str,
+    /// The panel config the build found, as it was at build time.
+    pub panel: &'static [u8],
+    /// Where the panel config was found; only to name it.
+    pub panel_file: &'static str,
 }
 
 #[derive(Parser)]
@@ -483,9 +496,24 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
         return ExitCode::from(2);
     }
 
+    let tile_ids: Vec<&str> = modules
+        .iter()
+        .flat_map(|module| &module.tiles)
+        .map(|tile| tile.id.as_str())
+        .collect();
+    let panel = match panel_config::parse(build.panel, &tile_ids) {
+        Ok(panel) => panel,
+        Err(problems) => {
+            for problem in &problems {
+                tracing::error!(file = %build.panel_file, problem = %problem, "invalid panel config");
+            }
+            return ExitCode::from(2);
+        }
+    };
+
     match cli.command {
         Command::Describe { json } => {
-            let description = describe(build, &modules);
+            let description = describe(build, &modules, panel);
             if json {
                 println!(
                     "{}",
@@ -1547,8 +1575,26 @@ mod tests {
     use super::*;
 
     fn exit_of(args: &[&str]) -> String {
+        exit_with_panel(br#"{"name": "Example Club"}"#, args)
+    }
+
+    fn exit_with_panel(panel: &'static [u8], args: &[&str]) -> String {
         let cli = Cli::try_parse_from(args).expect("arguments parse");
-        format!("{:?}", execute(cli, Build { variant: "test" }, Vec::new()))
+        let build = Build {
+            variant: "test",
+            panel,
+            panel_file: "/repo/panel-test.json",
+        };
+        format!("{:?}", execute(cli, build, Vec::new()))
+    }
+
+    #[test]
+    fn a_panel_config_that_does_not_fit_the_build_stops_the_program() {
+        let panel = br#"{"name": "Example Club", "tiles": [{"id": "nosuch"}]}"#;
+        assert_eq!(
+            exit_with_panel(panel, &["skali", "describe"]),
+            format!("{:?}", ExitCode::from(2))
+        );
     }
 
     fn any_admin_in(db: &crate::testdb::TestDb) -> bool {

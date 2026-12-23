@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the skali program and the frontend for one variant.
 #
-#   build.sh <variant> [--release]
+#   build.sh <variant> [--default-panel] [--release]
 #
 # The program ends up at target/variant/<variant>/{debug,release}/skali, the
 # frontend's static files at target/variant/<variant>/frontend.
@@ -11,7 +11,14 @@ variant="${1:-}"
 [[ -n "$variant" ]] || die "usage: just build <variant> [--release]   (variants: $(variants | tr '\n' ' '))"
 shift
 
-app="$("$SKALI_DIR/scripts/variant-app.sh" "$variant")"
+# Set by dev.sh when it was given no variant: build with panel-skali.json
+panel_flags=()
+if [[ "${1:-}" == --default-panel ]]; then
+    panel_flags=(--default-panel)
+    shift
+fi
+
+app="$("$SKALI_DIR/scripts/variant-app.sh" "$variant" "${panel_flags[@]}")"
 cargo build --manifest-path "$app/Cargo.toml" --target-dir "$REPO_DIR/target/variant/$variant" "$@"
 
 profile=debug

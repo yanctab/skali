@@ -2,12 +2,14 @@
 #
 # REPO_DIR   the repo being worked on: skali itself, or a variant repo
 # SKALI_DIR  where skali is: the same folder, or the `skali/` submodule
+# INVOCATION_DIR  the folder `just` was invoked from
 
 set -euo pipefail
 
 SKALI_DIR="${SKALI_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 REPO_DIR="${REPO_DIR:-$(pwd)}"
-export SKALI_DIR REPO_DIR
+INVOCATION_DIR="${INVOCATION_DIR:-$(pwd)}"
+export SKALI_DIR REPO_DIR INVOCATION_DIR
 
 die() {
     echo "error: $*" >&2

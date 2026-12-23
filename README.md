@@ -104,6 +104,36 @@ curl http://127.0.0.1:8080/api/healthz
 curl http://127.0.0.1:8080/api/panel
 ```
 
+## The panel config
+
+Each variant has a panel config, `panel-<variant>.json`, that says what
+the panel holds and in which order. `panel-skali.json` is used only when
+no variant is given (`just dev`); it does not stand in for a variant
+without its own file. A build looks in the folder `just` was invoked
+from, then in the justfile's folder, takes the first match, and stops if
+there is none.
+
+```json
+{
+  "name": "Example Club",
+  "header": { "label": "Members", "heading": "Welcome", "description": "…", "shown": true },
+  "tiles": [{ "id": "hello" }],
+  "sections": [{ "title": "Settings", "tiles": [{ "id": "hello-admin", "visibility": "hidden" }] }]
+}
+```
+
+`tiles` are the tiles outside any section. `visibility` is `locked` or
+`hidden`; without it the tile's own declaration applies. `name` is
+required, and so are `shown` in a `header` and `title` and `tiles` in a
+section; `header`, `tiles` and `sections` may be left out. The file says
+nothing about users, groups or grants. A build stops, listing every
+problem, on a file that is not valid JSON, has an unknown field, names a
+tile that is not in the build or one twice, or has a blank section title.
+
+The config is built into the program, and `just describe <variant>
+--json` shows it with the file it came from. The panel is not yet drawn
+from it: its layout and texts still come from the database.
+
 ## How a build is put together
 
 ```
@@ -117,9 +147,9 @@ frontend/smoke              the browser smoke test (Playwright)
 backend/crates/server       the skali program as a library
 ```
 
-`just build demo` reads the variant file, finds each tile, generates a
-small `main` under `.skali/` that hands the tiles to the server library,
-and builds it. A tile that is not listed is not in the program at all.
+`just build demo` reads the variant file, finds each tile and the panel
+config, generates a small `main` under `.skali/` that hands them to the
+server library, and builds it. A tile that is not listed is not in the program at all.
 The frontend is built next to it, into `target/variant/demo/frontend`, with the pages of the
 variant's tiles, listed in `.skali/pages/demo.ts`.
 
@@ -128,6 +158,7 @@ A variant repo works the same way, with skali as a submodule:
 ```
 skali/                  this repo, pinned to a version
 variants/<name>.toml    generic tiles from skali/tiles/ plus the repo's own
+panel-<name>.json       the panel config of each variant
 tiles/<id>/             tiles that exist only for this customer
 justfile                import 'skali/skali.just'
 ```

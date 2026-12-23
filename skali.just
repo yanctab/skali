@@ -8,12 +8,13 @@ skali_dir := source_directory()
 
 export SKALI_DIR := skali_dir
 export REPO_DIR := justfile_directory()
+export INVOCATION_DIR := invocation_directory()
 
 # install the tools needed to work on this repo, the git hooks and the Claude Code plugins
 setup:
     @"{{ skali_dir }}/scripts/setup.sh"
 
-# build a variant and serve it locally
+# build a variant and serve it locally; without a variant the panel config is panel-skali.json
 dev variant="":
     @"{{ skali_dir }}/scripts/dev.sh" {{ variant }}
 

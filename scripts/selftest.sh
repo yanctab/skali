@@ -46,13 +46,14 @@ refuses() {
 # A fresh copy of skali's files (tracked and new, never build output),
 # keeping the scratch repo's own target/ for speed
 mkdir -p "$repo"
-rm -rf "$repo/skali" "$repo/tiles" "$repo/variants" "$repo/Cargo.toml" "$repo/.skali" "$repo/pnpm-lock.yaml"
+rm -rf "$repo/skali" "$repo/tiles" "$repo/variants" "$repo/Cargo.toml" "$repo/.skali" "$repo/pnpm-lock.yaml" \
+    "$repo"/panel-*.json "$repo/work \"here\"" "$repo/elsewhere"
 mkdir -p "$repo/skali" "$repo/variants"
 (cd "$skali" && git ls-files -co --exclude-standard -z | xargs -0 cp --parents -t "$repo/skali")
 printf "import 'skali/skali.just'\n" > "$repo/justfile"
 cd "$repo"
 
-unset SKALI_DIR REPO_DIR
+unset SKALI_DIR REPO_DIR INVOCATION_DIR
 
 recipes="$(just --summary)"
 has_fixed_recipes() {
@@ -87,6 +88,12 @@ new_tile_route_is_described() {
     [[ "$routes" == '[["GET","/api/modules/clubnews/about","clubnews.read"]]' ]] || { echo "routes: $routes"; return 1; }
 }
 printf 'tiles = [\n  "hello",\n  "clubnews",\n]\n' > variants/club.toml
+panel_config() { # panel_config <file> <panel name> [tile id...]
+    local file="$1" name="$2"
+    shift 2
+    jq -n --arg name "$name" '{name: $name, tiles: [$ARGS.positional[] | {id: .}]}' --args "$@" > "$file"
+}
+panel_config panel-club.json "Example Club" hello clubnews
 
 check "a freshly created tile passes lint" just lint
 check "the variant builds with a generic tile and its own tile, and tests pass, the new tile's own included" just test
@@ -241,6 +248,84 @@ uses_local_url() {
     return $rc
 }
 check "without SKALI_DATABASE_URL the db-up database is used" uses_local_url
+
+# The panel config, found from where just is invoked, then next to the justfile.
+# The folder's name needs escaping wherever a path is written into code.
+work="$repo/work \"here\""
+mkdir -p "$work" "$repo/elsewhere"
+
+# describes_panel <folder to invoke just in> <panel name> <file>
+describes_panel() {
+    local got expected
+    got="$(cd "$1" && just describe club --json | jq -c '[.panel.name, .panel_file]')" || return 1
+    expected="$(jq -cn --arg name "$2" --arg file "$(cd "$(dirname "$3")" && pwd -P)/$(basename "$3")" '[$name, $file]')"
+    [[ "$got" == "$expected" ]] || { echo "expected $expected, got $got"; return 1; }
+}
+panel_config "$work/panel-club.json" "Next to the work" hello
+check "the panel config where just is invoked wins over the justfile's" \
+    describes_panel "$work" "Next to the work" "$work/panel-club.json"
+check "the justfile directory's panel config is used when the invocation directory has none" \
+    describes_panel elsewhere "Example Club" panel-club.json
+
+layout_is_baked_in() {
+    local program="target/variant/club/debug/skali" name
+    just build club --quiet > /dev/null || return 1
+    mv panel-club.json panel-club.away
+    name="$("$program" describe --json | jq -r '.panel.name')"
+    mv panel-club.away panel-club.json
+    [[ "$name" == "Example Club" ]] || { echo "without the file the program says: $name"; return 1; }
+}
+check "the program carries the panel layout and does not read the file at run time" layout_is_baked_in
+
+# A changed file is built in even when it is older than the last build
+changed_config_is_rebuilt() {
+    cp panel-club.json panel-club.away
+    panel_config panel-club.json "Renamed Club" hello
+    touch -d '2000-01-01' panel-club.json
+    describes_panel . "Renamed Club" panel-club.json
+    local rc=$?
+    mv panel-club.away panel-club.json
+    return $rc
+}
+check "a changed panel config is built in" changed_config_is_rebuilt
+
+panel_config "$work/panel-club.json" "Example Club" nosuch nosuch
+for command in "build club" "describe club" "dev club"; do
+    # no database: a dev that did not stop at the config must not serve
+    refuses "just $command stops on a panel config that does not fit" "unknown tile 'nosuch'" \
+        env -C "$work" SKALI_DATABASE_URL=no-database PATH="$fake/bin:$PATH" just $command
+done
+lists_every_problem() {
+    ! (cd "$work" && just build club) > .panel-output 2>&1 || return 1
+    grep -q "unknown tile 'nosuch'" .panel-output && grep -q "listed twice" .panel-output &&
+        grep -qF 'work "here"/panel-club.json' .panel-output || { cat .panel-output; return 1; }
+}
+check "every problem of the panel config is listed, with the file" lists_every_problem
+rm -r "$work"
+
+mv panel-club.json panel-club.away
+no_variant_uses_panel_skali() {
+    panel_config panel-skali.json "No variant given" hello
+    # stops at the database, after the build
+    ! SKALI_DATABASE_URL=no-database PATH="$fake/bin:$PATH" just dev > .dev-output 2>&1 || return 1
+    local name
+    name="$(target/variant/club/debug/skali describe --json | jq -r '.panel.name')"
+    [[ "$name" == "No variant given" ]] || { cat .dev-output; return 1; }
+}
+check "panel-skali.json is used when no variant is given" no_variant_uses_panel_skali
+
+# panel-skali.json is still there: it does not stand in for a named variant
+no_config_names_file_and_folders() {
+    ! (cd elsewhere && just build club) > .panel-output 2>&1 || return 1
+    local folder
+    folder="$(pwd -P)"
+    grep -qF "panel-club.json is neither in $folder/elsewhere " .panel-output &&
+        grep -qF "nor in $folder " .panel-output || { cat .panel-output; return 1; }
+}
+check "without a panel config the build stops and names the file and both directories" no_config_names_file_and_folders
+mv panel-club.away panel-club.json
+rm panel-skali.json
+PATH="$fake/bin:$PATH" just db-down > /dev/null
 
 dev_brings_up_the_database_migrates_then_serves() {
     local up migrate serve
