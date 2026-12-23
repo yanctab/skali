@@ -1132,7 +1132,7 @@ async fn admin_groups(
     };
     match command {
         GroupsCommand::List => {
-            let groups = auth::store::list_groups(&pool)
+            let groups = auth::store::list_groups(&pool, modules)
                 .await
                 .map_err(|error| error.to_string())?;
             return serde_json::to_string_pretty(&serde_json::json!({ "groups": groups }))

@@ -114,6 +114,8 @@ export interface Group {
   title: string;
   /** The ids of the users in it. */
   members: number[];
+  /** The ids of the tiles of the build granted to it. */
+  tiles: string[];
 }
 
 export interface User {

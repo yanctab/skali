@@ -529,7 +529,7 @@ test.each<[string, (client: Client) => Promise<void>, string, string, unknown]>(
 });
 
 test("listGroups calls GET /api/admin/groups and returns the groups", async () => {
-  const groups = [{ name: "board", title: "Board", members: [1] }];
+  const groups = [{ name: "board", title: "Board", members: [1], tiles: [] }];
   const fakeFetch: typeof fetch = async (input, init) =>
     input === "/api/admin/groups" && !init?.method
       ? Response.json({ groups })

@@ -589,7 +589,7 @@ async fn remove_scoped_role(
 }
 
 async fn list_groups(State(state): State<AppState>) -> Response {
-    match store::list_groups(&state.pool).await {
+    match store::list_groups(&state.pool, &state.modules).await {
         Ok(groups) => Json(serde_json::json!({ "groups": groups })).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
@@ -1827,6 +1827,52 @@ mod tests {
                 StatusCode::NO_CONTENT,
                 ("not_permitted".to_string(), "not_permitted".to_string())
             )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_group_lists_the_tiles_granted_to_it_until_they_are_revoked() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        // A grant left over from a tile that is no longer in the build
+        sqlx::query("INSERT INTO skali.tile_settings (tile_id) VALUES ('retired')")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        let cookie = ann_cookie(&state).await;
+        let group = serde_json::json!({ "name": "staff" });
+        send_json(&state, "POST", "/api/admin/groups", &cookie, group).await;
+        store::add_grant(
+            &state.pool,
+            "retired",
+            &crate::auth::access::Grant::Group("staff".to_string()),
+        )
+        .await
+        .unwrap();
+        let tiles = |json: serde_json::Value| json["groups"][0]["tiles"].clone();
+        let grant = serde_json::json!({ "kind": "group", "group": "staff" });
+        send_json(
+            &state,
+            "POST",
+            "/api/admin/tiles/board/grants",
+            &cookie,
+            grant,
+        )
+        .await;
+        let granted = tiles(json_get(&state, "/api/admin/groups", &cookie).await);
+        let uri = "/api/admin/tiles/board/grants/group/staff";
+        delete_with_cookie(&state, uri, &cookie).await;
+        let revoked = tiles(json_get(&state, "/api/admin/groups", &cookie).await);
+        let audited = (
+            audit_entries(&state, "tile.granted").await.len(),
+            audit_entries(&state, "tile.revoked").await.len(),
+        );
+        assert_eq!(
+            (granted, revoked, audited),
+            (serde_json::json!(["board"]), serde_json::json!([]), (1, 1))
         );
     }
 

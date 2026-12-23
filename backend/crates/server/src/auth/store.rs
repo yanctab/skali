@@ -481,18 +481,33 @@ pub struct Group {
     pub name: String,
     pub title: String,
     pub members: Vec<UserId>,
+    /// The ids of the tiles of the build granted to the group.
+    pub tiles: Vec<String>,
 }
 
-/// Every group with its members, by name.
-pub async fn list_groups(pool: &PgPool) -> Result<Vec<Group>, sqlx::Error> {
+/// Every group with its members and tiles, by name. A grant kept for a
+/// tile that has left the build is not reported.
+pub async fn list_groups(
+    pool: &PgPool,
+    modules: &[skali_module_api::Module],
+) -> Result<Vec<Group>, sqlx::Error> {
+    let build: Vec<&str> = modules
+        .iter()
+        .flat_map(|module| &module.tiles)
+        .map(|tile| tile.id.as_str())
+        .collect();
     let rows = sqlx::query(
         "SELECT g.name, g.title,
                 COALESCE(array_agg(m.user_id ORDER BY m.user_id)
-                         FILTER (WHERE m.user_id IS NOT NULL), '{}') AS members
+                         FILTER (WHERE m.user_id IS NOT NULL), '{}') AS members,
+                ARRAY(SELECT t.tile_id FROM skali.tile_grants t
+                      WHERE t.group_id = g.id AND t.tile_id = ANY($1)
+                      ORDER BY t.tile_id) AS tiles
          FROM skali.groups g
          LEFT JOIN skali.group_members m ON m.group_id = g.id
          GROUP BY g.id ORDER BY g.name",
     )
+    .bind(&build)
     .fetch_all(pool)
     .await?;
     Ok(rows
@@ -501,6 +516,7 @@ pub async fn list_groups(pool: &PgPool) -> Result<Vec<Group>, sqlx::Error> {
             name: row.get("name"),
             title: row.get("title"),
             members: row.get("members"),
+            tiles: row.get("tiles"),
         })
         .collect())
 }
