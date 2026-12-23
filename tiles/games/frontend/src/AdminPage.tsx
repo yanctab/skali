@@ -9,12 +9,14 @@ import {
   type TilePageProps,
 } from "@skali/kit";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { SeasonConfig, type Source } from "./SeasonConfig";
 
 interface Season {
   id: number;
   name: string;
   starts_on: string;
   ends_on: string;
+  source: Source | null;
 }
 
 /** What the server says a season of the picked half year would be. */
@@ -48,6 +50,8 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
   const [name, setName] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
+  // The season whose settings are open
+  const [openId, setOpenId] = useState<number | null>(null);
 
   const load = useCallback(
     () =>
@@ -80,6 +84,14 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
 
   const shownName = name ?? defaults?.name ?? "";
 
+  async function saveSource(id: number, source: Source): Promise<Source> {
+    await client.writeModule(moduleId, "PUT", `/admin/seasons/${id}/source`, source);
+    // Read back: the server tidies what it stores
+    const answer = await client.readModule<{ seasons: Season[] }>(moduleId, "/admin/seasons");
+    setSeasons(answer.seasons);
+    return answer.seasons.find((season) => season.id === id)!.source!;
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage(null);
@@ -103,8 +115,25 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
         {seasons && seasons.length > 0 && (
           <ul aria-label="Seasons" className="flex flex-col gap-2">
             {seasons.map((season) => (
-              <li key={season.id}>
-                <strong>{season.name}</strong>: {season.starts_on} to {season.ends_on}
+              <li key={season.id} className="flex flex-col gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>
+                    <strong>{season.name}</strong>: {season.starts_on} to {season.ends_on}
+                  </span>
+                  <Button
+                    variant="outline"
+                    aria-expanded={openId === season.id}
+                    onClick={() => setOpenId(openId === season.id ? null : season.id)}
+                  >
+                    Settings<span className="sr-only"> of {season.name}</span>
+                  </Button>
+                </div>
+                {openId === season.id && (
+                  <SeasonConfig
+                    source={season.source}
+                    save={(source) => saveSource(season.id, source)}
+                  />
+                )}
               </li>
             ))}
           </ul>

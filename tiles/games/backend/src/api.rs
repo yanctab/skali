@@ -1,7 +1,7 @@
 //! The routes of the `games` module, served under `/api/modules/games`.
 //! The work is in functions that take a [`Ctx`] and return a result.
 
-use skali_module_api::axum::extract::Query;
+use skali_module_api::axum::extract::{Path, Query};
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
@@ -11,6 +11,7 @@ use skali_module_api::{sqlx, Ctx};
 
 use crate::repo;
 use crate::season::{Half, Season};
+use crate::source::Source;
 
 /// What an admin picks to make a season.
 #[derive(Debug, Deserialize)]
@@ -41,6 +42,23 @@ pub enum CreateError {
     Database,
     /// The season was created, but the audit log could not be written.
     NotAudited,
+}
+
+/// Why the source of a season was not saved.
+#[derive(Debug)]
+pub enum SourceError {
+    /// No season has that id.
+    SeasonUnknown,
+    Database,
+}
+
+/// Saves where the games of a season come from.
+pub async fn set_source(ctx: &Ctx, id: i64, source: Source) -> Result<Season, SourceError> {
+    repo::set_source(ctx.db(), id, &source)
+        .await
+        // The database's message is dropped: it can quote the settings
+        .map_err(|_| SourceError::Database)?
+        .ok_or(SourceError::SeasonUnknown)
 }
 
 /// Every season, the latest first.
@@ -97,6 +115,15 @@ pub async fn create(ctx: Ctx, Json(new): Json<NewSeason>) -> Response {
         Err(CreateError::Database | CreateError::NotAudited) => {
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
+    }
+}
+
+/// `PUT /admin/seasons/{id}/source`.
+pub async fn put_source(ctx: Ctx, Path(id): Path<i64>, Json(source): Json<Source>) -> Response {
+    match set_source(&ctx, id, source).await {
+        Ok(season) => Json(season).into_response(),
+        Err(SourceError::SeasonUnknown) => refused(StatusCode::NOT_FOUND, "season_unknown"),
+        Err(SourceError::Database) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
 

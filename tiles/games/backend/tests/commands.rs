@@ -41,6 +41,7 @@ fn an_added_season_gets_its_default_name_and_is_listed_as_text_and_json() {
                     "year": 2027,
                     "starts_on": "2027-07-01",
                     "ends_on": "2027-12-31",
+                    "source": null,
                 })
             )
         );

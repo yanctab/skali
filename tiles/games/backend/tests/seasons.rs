@@ -1,11 +1,12 @@
 //! The season routes, called through skali's real router.
 
+use skali_module_api::serde_json::Value;
 use skali_module_api::sqlx;
 use skali_testing::{json, run, Answer, TestApp};
 
 const SEASONS: &str = "/admin/seasons";
 
-fn refused(answer: Answer) -> (u16, skali_module_api::serde_json::Value) {
+fn refused(answer: Answer) -> (u16, Value) {
     (answer.status, answer.body["reason"].clone())
 }
 
@@ -28,6 +29,7 @@ fn an_admin_creates_a_season_and_it_is_listed_with_its_dates() {
                     "year": 2027,
                     "starts_on": "2027-07-01",
                     "ends_on": "2027-12-31",
+                    "source": null,
                 }] })
             )
         );
@@ -130,6 +132,42 @@ fn the_panel_shows_games_admin_to_those_who_may_use_it_only() {
         assert_eq!(
             (shown(app.panel(&bob).await), shown(app.panel(&admin).await)),
             (false, true)
+        );
+    });
+}
+
+/// Makes HT-27 and gives the path of its source.
+async fn a_season(app: &TestApp) -> String {
+    let admin = app.admin().await;
+    let season = json!({ "half": "autumn", "year": 2027, "name": "HT-27" });
+    let created = app.send(&admin, "POST", SEASONS, season).await;
+    format!("{SEASONS}/{}/source", created.body["id"])
+}
+
+const URL: &str = "https://calendar.example/feed.ics?key=private-key";
+
+fn source(url: &str) -> Value {
+    json!({
+        "kind": "svenskalag",
+        "url": url,
+        "team_suffix": "Example Club",
+        "cup_words": ["Cup", "Summer games"],
+    })
+}
+
+#[test]
+fn a_saved_source_is_listed_with_the_season_and_the_default_timezone() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let path = a_season(&app).await;
+        let admin = app.admin().await;
+        let saved = app.send(&admin, "PUT", &path, source(URL)).await;
+        let listed = app.get(&admin, SEASONS).await;
+        let mut expected = source(URL);
+        expected["timezone"] = json!("Europe/Stockholm");
+        assert_eq!(
+            (saved.status, &listed.body["seasons"][0]["source"]),
+            (200, &expected)
         );
     });
 }

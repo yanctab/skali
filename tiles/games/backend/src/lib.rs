@@ -6,6 +6,7 @@ mod api;
 mod cli;
 mod repo;
 mod season;
+mod source;
 
 pub fn module() -> Module {
     Module::new("games")
@@ -26,6 +27,7 @@ pub fn module() -> Module {
             Route::get("/admin/seasons", "configure", api::list),
             Route::post("/admin/seasons", "configure", api::create),
             Route::get("/admin/seasons/defaults", "configure", api::defaults),
+            Route::put("/admin/seasons/{id}/source", "configure", api::put_source),
         ])
         .commands([Command::new(
             cli::seasons_command(),
