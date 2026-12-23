@@ -162,6 +162,8 @@ async function failure(response: Response): Promise<Error> {
 export interface Client {
   /** Every tile the visitor may see, with its state. */
   panel(): Promise<Panel>;
+  /** The colours an admin chose; for visitors too. */
+  theme(): Promise<Theme>;
   /** Reads from a module: `path` is the route's, under `/api/modules/<id>`. */
   readModule<T>(moduleId: string, path: string): Promise<T>;
   /** Writes to a module; `path` as for `readModule`. */
@@ -315,6 +317,7 @@ export function createClient(
 
   return {
     panel: () => get<Panel>("/api/panel"),
+    theme: () => get<Theme>("/api/theme"),
     readModule: <T>(moduleId: string, path: string) => get<T>(modulePath(moduleId, path)),
     writeModule: (moduleId, method, path, body) =>
       write(modulePath(moduleId, path), body, refused, method),
