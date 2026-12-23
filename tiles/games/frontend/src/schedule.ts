@@ -36,13 +36,15 @@ export function lastDay({ starts_at, ends_at }: Game): string {
 
 /** A day in words, such as `Saturday 16 August`, with the year when it is not this one. */
 export function dayName(date: string): string {
-  return new Intl.DateTimeFormat("en-GB", {
+  const words = new Intl.DateTimeFormat("en-GB", {
     weekday: "long",
     day: "numeric",
     month: "long",
     year: date.slice(0, 4) === today().slice(0, 4) ? undefined : "numeric",
     timeZone: "UTC",
   }).format(new Date(`${date}T00:00:00Z`));
+  // A year brings a comma with it: left out, so that all headings read alike
+  return words.replace(",", "");
 }
 
 /** The games under the day each starts on; they come in time order. */
