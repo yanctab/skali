@@ -10,6 +10,7 @@ pub fn validate(modules: &[Module]) -> Vec<String> {
     let mut problems = Vec::new();
     let mut module_ids = HashSet::new();
     let mut tile_ids = HashSet::new();
+    let platform_commands = crate::platform_commands();
 
     for module in modules {
         if !is_module_id(&module.id) {
@@ -21,6 +22,12 @@ pub fn validate(modules: &[Module]) -> Vec<String> {
         if module.id == PLATFORM_ID || module.id == "public" || module.id.starts_with("pg_") {
             problems.push(format!(
                 "module id '{}' is reserved; it clashes with a database schema",
+                module.id
+            ));
+        }
+        if platform_commands.contains(&module.id) {
+            problems.push(format!(
+                "module id '{}' is reserved: skali has a command of that name",
                 module.id
             ));
         }
@@ -400,6 +407,21 @@ mod tests {
             let problems = problems_of(&[Module::new(id)]);
             assert!(
                 problems.contains(&format!("module id '{id}' is reserved")),
+                "id {id:?}: {problems}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_module_id_that_is_a_platform_command_is_refused() {
+        for id in [
+            "serve", "migrate", "seed", "admin", "describe", "tick", "help",
+        ] {
+            let problems = problems_of(&[Module::new(id)]);
+            assert!(
+                problems.contains(&format!(
+                    "module id '{id}' is reserved: skali has a command of that name"
+                )),
                 "id {id:?}: {problems}"
             );
         }

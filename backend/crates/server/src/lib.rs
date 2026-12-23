@@ -386,6 +386,17 @@ enum UsersCommand {
     },
 }
 
+/// The names skali's command line has, or will have: a module's commands
+/// are mounted beside them, so no module may have one as its id.
+pub(crate) fn platform_commands() -> Vec<String> {
+    let own = Cli::command();
+    own.get_subcommands()
+        .map(|command| command.get_name().to_string())
+        // clap adds `help` itself; `tick` comes with the tick (ADR 0018)
+        .chain(["help", "tick"].map(String::from))
+        .collect()
+}
+
 /// Runs the skali program with the tiles of this build.
 ///
 /// The set of tiles is checked first; a build with an invalid set does

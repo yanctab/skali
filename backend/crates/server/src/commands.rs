@@ -81,8 +81,13 @@ mod tests {
     use std::process::ExitCode;
 
     fn notes() -> Module {
-        Module::new("notes")
-            .tile(Tile::new("notes").available_with("notes.read"))
+        with_a_command("notes")
+    }
+
+    /// A well formed module with one command, whatever its id.
+    fn with_a_command(id: &str) -> Module {
+        Module::new(id)
+            .tile(Tile::new("notes").available_with(format!("{id}.read")))
             .permissions([Permission::new("read", Rule::LoggedIn)])
             .commands([Command::new(
                 clap::Command::new("show"),
@@ -100,6 +105,18 @@ mod tests {
         };
         let line = [&["skali", "notes", "show", "--database-url", url][..], args].concat();
         format!("{:?}", run_from(line, build, vec![notes()]))
+    }
+
+    #[test]
+    fn a_module_named_as_a_platform_command_is_refused_before_clap_gets_it() {
+        let build = Build {
+            variant: "test",
+            panel: br#"{"name": "Example Club"}"#,
+            panel_file: "/repo/panel-test.json",
+        };
+        let modules = vec![with_a_command("serve")];
+        let code = run_from(["skali", "describe"], build, modules);
+        assert_eq!(format!("{code:?}"), format!("{:?}", ExitCode::from(2)));
     }
 
     #[test]
