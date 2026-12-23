@@ -116,3 +116,32 @@ fn a_sync_adds_updates_cancels_and_deletes_and_leaves_earlier_games() {
         );
     });
 }
+
+#[test]
+fn a_stored_game_that_the_feed_moved_out_of_the_window_is_deleted() {
+    run(async {
+        let app = TestApp::new(crate::module()).await;
+        let season = season(app.db(), Half::Autumn).await;
+        let first = calendar(&[
+            game("earlier", "0910", ""),
+            game("later", "0911", ""),
+            game("a", "0912", ""),
+            game("b", "0913", ""),
+        ]);
+        synced(app.db(), &season, first, on(7, 1)).await;
+        // One moved before the window, one past the end of the season
+        let moved = game("later", "0911", "").replace("20980911", "20990111");
+        let second = calendar(&[
+            game("earlier", "0715", ""),
+            moved,
+            game("a", "0912", ""),
+            game("b", "0913", ""),
+        ]);
+        let run = synced(app.db(), &season, second, on(9, 1)).await;
+        let left: Vec<String> = stored(app.db()).await.into_iter().map(|g| g.1).collect();
+        assert_eq!(
+            (run.counts, left),
+            (counts(0, 0, 0, 2), vec!["a".to_string(), "b".to_string()])
+        );
+    });
+}
