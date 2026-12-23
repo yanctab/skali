@@ -8,6 +8,7 @@ import { useSession } from "./session";
 import { SetupLink, type NewLink } from "./SetupLink";
 import type { Lists } from "./useGroupChange";
 import { UserGroups } from "./UserGroups";
+import { UserTiles } from "./UserTiles";
 import { queryUsers } from "./userQuery";
 import { userGone, userRefusal } from "./userRefusals";
 
@@ -187,8 +188,9 @@ function UserItem({ groups, ...props }: UserProps & { groups: Group[] }) {
         ))}
       </dl>
       <UserActions {...props} />
-      <div className="mt-3">
+      <div className="mt-3 flex flex-col gap-3">
         <UserGroups user={user} groups={groups} onChanged={onChanged} onGone={onGone} />
+        <UserTiles user={user} groups={groups} onChanged={onChanged} onGone={onGone} />
       </div>
     </li>
   );
