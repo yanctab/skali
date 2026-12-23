@@ -171,3 +171,31 @@ fn a_saved_source_is_listed_with_the_season_and_the_default_timezone() {
         );
     });
 }
+
+#[test]
+fn a_webcal_address_is_stored_as_https_and_a_bad_address_or_timezone_is_refused() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let path = a_season(&app).await;
+        let admin = app.admin().await;
+        let webcal = source("webcal://calendar.example/feed.ics?key=private-key");
+        let stored = app.send(&admin, "PUT", &path, webcal).await;
+        let http = source("http://calendar.example/feed.ics?key=private-key");
+        let http = app.send(&admin, "PUT", &path, http).await;
+        let mut nowhere = source(URL);
+        nowhere["timezone"] = json!("Europe/Nowhere");
+        let nowhere = app.send(&admin, "PUT", &path, nowhere).await;
+        assert_eq!(
+            (
+                stored.body["source"]["url"].clone(),
+                refused(http),
+                refused(nowhere)
+            ),
+            (
+                json!(URL),
+                (400, json!("url_not_https")),
+                (400, json!("timezone_unknown"))
+            )
+        );
+    });
+}

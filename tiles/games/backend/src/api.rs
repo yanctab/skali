@@ -11,7 +11,7 @@ use skali_module_api::{sqlx, Ctx};
 
 use crate::repo;
 use crate::season::{Half, Season};
-use crate::source::Source;
+use crate::source::{Invalid, Source};
 
 /// What an admin picks to make a season.
 #[derive(Debug, Deserialize)]
@@ -47,6 +47,8 @@ pub enum CreateError {
 /// Why the source of a season was not saved.
 #[derive(Debug)]
 pub enum SourceError {
+    /// The settings are not accepted.
+    Invalid(Invalid),
     /// No season has that id.
     SeasonUnknown,
     Database,
@@ -54,6 +56,7 @@ pub enum SourceError {
 
 /// Saves where the games of a season come from.
 pub async fn set_source(ctx: &Ctx, id: i64, source: Source) -> Result<Season, SourceError> {
+    let source = source.checked().map_err(SourceError::Invalid)?;
     repo::set_source(ctx.db(), id, &source)
         .await
         // The database's message is dropped: it can quote the settings
@@ -122,6 +125,12 @@ pub async fn create(ctx: Ctx, Json(new): Json<NewSeason>) -> Response {
 pub async fn put_source(ctx: Ctx, Path(id): Path<i64>, Json(source): Json<Source>) -> Response {
     match set_source(&ctx, id, source).await {
         Ok(season) => Json(season).into_response(),
+        Err(SourceError::Invalid(Invalid::UrlNotHttps)) => {
+            refused(StatusCode::BAD_REQUEST, "url_not_https")
+        }
+        Err(SourceError::Invalid(Invalid::TimezoneUnknown)) => {
+            refused(StatusCode::BAD_REQUEST, "timezone_unknown")
+        }
         Err(SourceError::SeasonUnknown) => refused(StatusCode::NOT_FOUND, "season_unknown"),
         Err(SourceError::Database) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }

@@ -1,4 +1,5 @@
-import { Button, FormField, Tabs, TextInput } from "@skali/kit";
+import { ApiError } from "@skali/client";
+import { Button, FormField, Message, Tabs, TextInput } from "@skali/kit";
 import { useState, type FormEvent } from "react";
 
 /** Where the games of a season come from. */
@@ -17,6 +18,17 @@ interface SeasonConfigProps {
   save?: (source: Source) => Promise<Source>;
 }
 
+/** Why the server refused a source, by its reason. */
+const refusals: Record<string, string> = {
+  url_not_https: "The calendar address has to start with https:// or webcal://.",
+  timezone_unknown: "That timezone is not known. Write it like Europe/Stockholm.",
+};
+
+function refusal(error: unknown): string {
+  const reason = error instanceof ApiError ? error.reason : null;
+  return refusals[reason ?? ""] ?? "Could not save the source. Try again.";
+}
+
 /** The source as the fields show it. */
 function fields(source: Source | null) {
   return {
@@ -31,6 +43,7 @@ function fields(source: Source | null) {
 export function SeasonConfig({ source, save }: SeasonConfigProps) {
   const [values, setValues] = useState(() => fields(source));
   const [saved, setSaved] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
 
   function input(name: keyof typeof values) {
@@ -50,21 +63,27 @@ export function SeasonConfig({ source, save }: SeasonConfigProps) {
     event.preventDefault();
     if (!save) return;
     setSaved(false);
+    setMessage(null);
     setWaiting(true);
-    const stored = await save({
-      kind: "svenskalag",
-      url: values.url,
-      team_suffix: values.teamSuffix,
-      cup_words: values.cupWords.split(","),
-      timezone: values.timezone,
-    });
-    setValues(fields(stored));
-    setSaved(true);
+    try {
+      const stored = await save({
+        kind: "svenskalag",
+        url: values.url,
+        team_suffix: values.teamSuffix,
+        cup_words: values.cupWords.split(","),
+        timezone: values.timezone,
+      });
+      setValues(fields(stored));
+      setSaved(true);
+    } catch (error) {
+      setMessage(refusal(error));
+    }
     setWaiting(false);
   }
 
   const svenskalag = (
     <form onSubmit={submit} className="flex max-w-sm flex-col gap-4">
+      {message && <Message>{message}</Message>}
       <FormField label="Calendar address">
         <TextInput inputMode="url" autoCapitalize="none" {...input("url")} />
       </FormField>
