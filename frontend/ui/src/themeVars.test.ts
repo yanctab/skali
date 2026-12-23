@@ -86,7 +86,7 @@ describe("theme variables", () => {
       "--theme-on-secondary": "#ffffff",
       "--theme-page": "#f6f7f9",
       "--theme-primary-ink": "#1f5f8b",
-      "--theme-secondary-ink": "#1d7a74",
+      "--theme-secondary-ink": "#13746e",
       "--theme-accent-ink": expect.any(String),
       "--theme-surface": "color-mix(in srgb, #f6f7f9 20%, #ffffff)",
       "--theme-border": "color-mix(in srgb, #1c2430 18%, #f6f7f9)",
@@ -138,6 +138,18 @@ describe("ink shades", () => {
   });
 });
 
+/** What a tint looks like on the page: the colour, see-through, laid over it. */
+function onPage(tint: string, page: string): string {
+  const [, colour, share] = /^color-mix\(in srgb, (#\w{6}) (\d+)%, transparent\)$/.exec(tint)!;
+  const channel = (from: number) => {
+    const [over, under] = [colour, page].map((hex) => parseInt(hex.slice(from, from + 2), 16));
+    return Math.round((over * Number(share) + under * (100 - Number(share))) / 100)
+      .toString(16)
+      .padStart(2, "0");
+  };
+  return `#${channel(1)}${channel(3)}${channel(5)}`;
+}
+
 describe("theme presets", () => {
   // The server's rules, see `theme.rs`
   it("gives all five roles, each readable", () => {
@@ -155,6 +167,19 @@ describe("theme presets", () => {
   it("has an accent that reaches 4.5:1 on its hero", () => {
     for (const { name, hero, accent } of presets) {
       expect(contrast(accent, hero), name).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  // A badge, say, puts the ink on the role's tint, which is darker than the page
+  it("has inks that reach 4.5:1 on the page and on the role's tint", () => {
+    for (const { name, ...colours } of presets) {
+      const vars = themeVars({ ...colours, logo: null, ...plain }, theme.colors);
+      for (const role of ["primary", "secondary", "accent"]) {
+        const ink = vars[`--theme-${role}-ink`];
+        const tint = onPage(vars[`--theme-${role}-tint`], colours.page);
+        expect(contrast(ink, colours.page), `${name} ${role} on page`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(ink, tint), `${name} ${role} on tint`).toBeGreaterThanOrEqual(4.5);
+      }
     }
   });
 
