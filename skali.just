@@ -61,6 +61,9 @@ db-up:
 db-down:
     @"{{ skali_dir }}/scripts/db.sh" down
 
+# what skali's CI runs: lint, then test
+ci-gate: lint test
+
 # what CI runs: lint, then test, then selftest
 ci: lint test selftest
 
