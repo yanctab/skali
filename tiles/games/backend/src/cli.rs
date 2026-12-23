@@ -60,7 +60,10 @@ pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
         .ok_or("the season is missing")?;
     let file = matches
         .get_one::<std::path::PathBuf>("file")
-        .ok_or("--file is missing")?;
+        .ok_or("fetching the calendar is not available yet: give a saved file with --file")?;
+    if !matches.get_flag("dry-run") {
+        return Err("storing games is not available yet: run with --dry-run".to_string());
+    }
     let season = named(&ctx, name).await?;
     let source = season
         .source

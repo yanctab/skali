@@ -367,3 +367,30 @@ fn what_sync_is_typed_wrong_does_not_show_the_address() {
         }
     });
 }
+
+#[test]
+fn sync_without_dry_run_or_without_a_file_is_not_available_yet() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        season_of_the_fixture(&app).await;
+        let before = stored(&app).await;
+        let stores = app
+            .command(ADMIN, &["sync", "HT-98", "--file", FEED])
+            .await;
+        let fetches = app.command(ADMIN, &["sync", "HT-98", "--dry-run"]).await;
+        let both = app.command(ADMIN, &["sync", "HT-98"]).await;
+        let no_file = Err("fetching the calendar is not available yet: \
+                           give a saved file with --file"
+            .to_string());
+        assert_eq!(
+            (stores, fetches, both, stored(&app).await),
+            (
+                Err("storing games is not available yet: run with --dry-run".to_string()),
+                no_file.clone(),
+                no_file,
+                before
+            )
+        );
+    });
+}
