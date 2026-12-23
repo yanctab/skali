@@ -121,3 +121,16 @@ fn each_app_has_a_database_of_its_own() {
         assert_eq!(answer.body, json!({ "notes": 0 }));
     });
 }
+
+#[test]
+fn a_user_granted_the_tile_directly_is_answered_and_no_one_else() {
+    run(async {
+        let app = TestApp::new(notes()).await;
+        let bob = app.user(BOB).await;
+        let cy = app.user("cy@club.example").await;
+        app.grant_to_user("notes", BOB).await;
+        let as_bob = app.get(&bob, "/list").await;
+        let as_cy = app.get(&cy, "/list").await;
+        assert_eq!((as_bob.status, as_cy.status), (200, 403));
+    });
+}
