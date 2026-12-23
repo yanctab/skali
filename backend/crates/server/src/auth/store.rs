@@ -992,7 +992,13 @@ pub async fn remove_grant(
             .execute(pool)
             .await?
         }
-        super::access::Grant::User(_) => return Ok(false),
+        super::access::Grant::User(user) => {
+            sqlx::query("DELETE FROM skali.tile_grants WHERE tile_id = $1 AND user_id = $2")
+                .bind(tile)
+                .bind(user)
+                .execute(pool)
+                .await?
+        }
         flat => {
             sqlx::query(
                 "DELETE FROM skali.tile_grants

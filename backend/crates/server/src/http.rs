@@ -126,6 +126,11 @@ fn platform_routes(routes: Routes) -> Routes {
             revoke_group_grant,
             RouteRule::Admin,
         )
+        .delete(
+            "/api/admin/tiles/{id}/grants/user/{user}",
+            revoke_user_grant,
+            RouteRule::Admin,
+        )
         .get("/api/admin/tiles", list_tiles, RouteRule::Admin)
         .patch("/api/admin/tiles/{id}", change_tile, RouteRule::Admin)
         .patch("/api/admin/panel", change_panel, RouteRule::Admin)
@@ -256,6 +261,23 @@ async fn revoke_group_grant(
         headers,
         principal,
         Path((tile, Grant::Group(name))),
+    )
+    .await
+}
+
+async fn revoke_user_grant(
+    state: State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Path((tile, user)): Path<(String, store::UserId)>,
+) -> Response {
+    revoke_tile(
+        state,
+        peer,
+        headers,
+        principal,
+        Path((tile, Grant::User(user))),
     )
     .await
 }
@@ -1375,6 +1397,11 @@ mod tests {
                     "/api/admin/tiles/{id}/grants/group/{name}",
                     RouteRule::Admin
                 ),
+                (
+                    "DELETE".to_string(),
+                    "/api/admin/tiles/{id}/grants/user/{user}",
+                    RouteRule::Admin
+                ),
                 ("GET".to_string(), "/api/admin/tiles", RouteRule::Admin),
                 (
                     "PATCH".to_string(),
@@ -1792,6 +1819,55 @@ mod tests {
                 "available",
                 "not_permitted",
                 "login_required"
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn revoking_a_user_grant_takes_the_tile_away_and_both_changes_are_audited() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        let cookie = ann_cookie(&state).await;
+        let bob = cookie_of(&state, "bob@club.example").await;
+        let bob_id = id_of(&state, "bob@club.example").await;
+        grant_board_to_user(&state, &cookie, bob_id).await;
+        let uri = format!("/api/admin/tiles/board/grants/user/{bob_id}");
+        let revoked = delete_with_cookie(&state, &uri, &cookie).await;
+        let again = delete_with_cookie(&state, &uri, &cookie).await;
+        let entries = crate::auth::audit::list(
+            &state.pool,
+            &crate::auth::audit::Filter {
+                limit: 50,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        // Newest first
+        let audited: Vec<(String, serde_json::Value)> = entries
+            .into_iter()
+            .filter(|e| e.action.starts_with("tile."))
+            .map(|e| (e.action, e.details))
+            .collect();
+        let grant = serde_json::json!({ "grant": { "user": bob_id } });
+        assert_eq!(
+            (
+                revoked,
+                again,
+                board_state_for(&state, &bob).await.as_str(),
+                audited
+            ),
+            (
+                StatusCode::NO_CONTENT,
+                StatusCode::NOT_FOUND,
+                "not_permitted",
+                vec![
+                    ("tile.revoked".to_string(), grant.clone()),
+                    ("tile.granted".to_string(), grant)
+                ]
             )
         );
     }
