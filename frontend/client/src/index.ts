@@ -177,7 +177,7 @@ export interface Client {
   inviteUser(invite: { email: string; name?: string }): Promise<Invitation>;
   /** A new one-time link to set the user's password; an earlier one stops working. For admins. */
   passwordLink(id: number): Promise<{ link: string }>;
-  /** Shuts the account out and ends its sessions. For admins, as are the four below. */
+  /** Shuts the account out and ends its sessions. For admins, as are the five below. */
   disableUser(id: number): Promise<void>;
   enableUser(id: number): Promise<void>;
   /** Ends every session of the user. */
@@ -185,6 +185,8 @@ export interface Client {
   makeAdmin(id: number): Promise<void>;
   /** Refused with `last_admin` if it would leave no active admin. */
   unmakeAdmin(id: number): Promise<void>;
+  /** Erases the account for good. Refused with `own_account` or `last_admin`. */
+  deleteUser(id: number): Promise<void>;
   /** Every group, by name. For admins, as are the five below. */
   listGroups(): Promise<Group[]>;
   /** A title left out is the name. */
@@ -315,6 +317,7 @@ export function createClient(
     logoutEverywhere: (id) => write(`${userPath(id)}/logout-everywhere`),
     makeAdmin: (id) => write(`${userPath(id)}/admin`),
     unmakeAdmin: (id) => write(`${userPath(id)}/admin`, undefined, refused, "DELETE"),
+    deleteUser: (id) => write(userPath(id), undefined, refused, "DELETE"),
     listGroups: async () => (await get<{ groups: Group[] }>("/api/admin/groups")).groups,
     createGroup: (group) => write("/api/admin/groups", group),
     renameGroup: (name, newName) => write(groupPath(name), { name: newName }, refused, "PATCH"),

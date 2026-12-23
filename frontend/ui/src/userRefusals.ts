@@ -8,6 +8,7 @@ export const userGone = "That user no longer exists.";
 const refusals: Record<string, string> = {
   email_taken: "There is already an account with that email.",
   last_admin: "This is the last active admin. Make another user an admin first.",
+  own_account: "You cannot delete your own account. Another admin has to do it.",
   forbidden: "You are no longer allowed to manage users.",
   cross_site: "The server does not accept changes from this address.",
 };

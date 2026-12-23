@@ -427,6 +427,7 @@ test.each<[string, (client: Client) => Promise<void>, string, string]>([
   ],
   ["makeAdmin", (client) => client.makeAdmin(7), "POST", "/api/admin/users/7/admin"],
   ["unmakeAdmin", (client) => client.unmakeAdmin(7), "DELETE", "/api/admin/users/7/admin"],
+  ["deleteUser", (client) => client.deleteUser(7), "DELETE", "/api/admin/users/7"],
 ])("%s goes through the same-origin helper", async (_, ask, method, path) => {
   const sent: unknown[] = [];
   const fakeFetch: typeof fetch = async (input, init) => {
