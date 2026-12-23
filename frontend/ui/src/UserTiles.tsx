@@ -136,9 +136,9 @@ export function UserTiles({ user, groups, onChanged, onGone }: UserTilesProps) {
             {user.status !== "active" && (
               <p>
                 {user.status === "disabled"
-                  ? "They cannot log in while disabled."
+                  ? "They cannot log in while the account is disabled."
                   : "They cannot log in until they have set a password."}{" "}
-                Until then only public tiles are open to them.
+                For now only public tiles are open to them.
               </p>
             )}
             {answer.held.tiles.length === 0 && <p>No grant gives them a tile.</p>}
