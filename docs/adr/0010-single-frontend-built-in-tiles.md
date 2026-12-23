@@ -9,6 +9,8 @@
 - Revised by: ADR 0012 (the admin interface does not show a tile's job runs)
 - Revised by: ADR 0015 (§6: a tile's on/off, section, order and visibility are edited on the
   panel)
+- Revised by: ADR 0017 (§4: a variant also has a panel config; §5: the admin sets logo and
+  colours, and the `brand` tile is deferred; §6: section and order are set at build time)
 - Revised: 2026-12-22 (§5: the order of the first tiles; the crawler is part of the `context`
   module)
 - Revised: 2026-12-22 (§5: the theme file also holds fonts)
@@ -74,10 +76,13 @@ tiles/
   tiles = ["context", "svenskalag", "mcp"]
   ```
 
+- A variant also has a **panel config**, `panel-<variant>.json`: the panel's name, header,
+  sections and the order of its tiles (ADR 0017). The build checks it against the listed tiles.
+  It has no users, groups or grants.
 - `just build <variant>` builds the backend and the frontend with exactly those tiles. A tile
   that is not listed is not in the program at all (no code, no routes, no pages).
 - The only purpose of variants is to build different skali for different customers. Inside a
-  build, tiles are still turned on and off at runtime in the admin interface (section 6).
+  build, tiles are still turned on and off at runtime, in the panel's edit view (section 6).
 - CI builds every variant in the repo, so a tile cannot break a variant unnoticed.
 - The skali repo has only generic tiles and a `demo` variant. A customer's variant file, deploy
   values and any tile that exists only for that customer live in that customer's private repo
@@ -105,7 +110,8 @@ whoever has been given the tile.
 
 **Order** (revised 2026-12-22):
 
-1. The base: the panel configured in the browser, and users and groups.
+1. The base: the panel, and users and groups. (The panel's layout is set at build time,
+   ADR 0017.)
 2. One real tile that needs no LLM. The match calendar is the likely first: coaches ask to move
    a game, the office decides, and both follow the state of the request.
 3. Context and MCP, after a throwaway prototype has shown how LLM clients use them.
@@ -118,14 +124,13 @@ After step 1, skali gets only what a real tile needs. The tiles of step 3:
 | crawler (a second tile of the `context` module) | configure a crawler for a club's Svenskalag site: the site address and which parts to fetch; fetch now; see the latest runs. The pages become Markdown in the context library, marked with their source URL |
 | `mcp` | the MCP endpoint at `/mcp` (ADR 0006), inside the skali program. The page shows the address to paste into an LLM client and the user's connections; its settings are on/off, anonymous access and the server description |
 
-- **Branding comes later** (decided 2026-12-20), except the name and the welcome text (revised
-  2026-12-22). An admin can set the name shown in the menu bar and the browser tab, and the
-  label, heading and short description of an optional welcome section on the panel; they are
-  stored by the platform and shown to everyone, visitors included. The look is still skali's at
-  first. The frontend takes name, logo, colours and fonts from one theme file with skali's
-  defaults (never hardcoded in pages; fonts in the theme file since 2026-12-22), and the name an
-  admin set goes before the theme's. Logo, colours and fonts still come with the `brand` tile,
-  which also serves the design language (logo, colours, fonts, tone of voice) over MCP.
+- **The admin sets logo and colours** (revised by ADR 0017), and a plain or image background.
+  They are a platform setting, not a tile, and are stored by the platform on top of the defaults
+  in the frontend's theme file (name, logo, colours, fonts; never hardcoded in pages). Fonts stay
+  skali's. The panel's name and welcome section are in the variant's panel config.
+- The **`brand` tile is deferred**, not dropped. If it comes back, it reads the stored theme and
+  serves it over MCP with the tone of voice. Until then brand material reaches an LLM only as
+  context documents of kind `brand` (ADR 0006 §4).
 - The first crawler is specific to **Svenskalag**. What it shares with other kinds of crawlers
   (a general web crawler, other services) is pulled out into common code when the second one is
   written, not before.
@@ -148,12 +153,15 @@ After step 1, skali gets only what a real tile needs. The tiles of step 3:
 | | Admin interface | Tile page |
 |---|---|---|
 | Is about | skali itself | one tile |
-| Does | users and groups; which tiles are turned on; **who gets which tile**; audit log; recent problems | the tile's function and its own settings |
+| Does | users and groups; the look (logo, colours, background); **who gets which tile**; audit log; recent problems | the tile's function and its own settings |
 | Used by | admins | whoever has been given the tile |
 
 - The admin interface is not a tile. Admins reach it from the panel.
-- Turning a tile on or off, and its section, order and visibility, are edited on the panel's
-  edit view, not in the admin interface (ADR 0015).
+- A tile's section and order are **set at build time**, in the variant's panel config, as is its
+  visibility (ADR 0017).
+- Whether a tile is on and who gets it **stay at runtime**: both in an edit box on the tile in the
+  panel's edit view (ADR 0015), and who gets it also on the admin interface's pages for groups and
+  users.
 - **Tile settings live on the tile's page**, not in the admin interface. Example: the admin
   gives the `svenskalag` tile to a user; that user then sets the address and schedule on the
   tile's page.
@@ -174,8 +182,8 @@ After step 1, skali gets only what a real tile needs. The tiles of step 3:
 - Negative: a different set of tiles means a different build and image per variant.
 - Negative: a tile that should be a separate service or a finished app has to wait for the
   deferred ADR.
-- Negative: skali's frontend is the only look. At first an organization can set only its name
-  and the panel's welcome section; later colours and logo, not a different design.
+- Negative: skali's frontend is the only look. An organization can set its logo, colours and
+  background (ADR 0017), not a different design or other fonts.
 
 ## Edits made in other documents (2026-12-20)
 

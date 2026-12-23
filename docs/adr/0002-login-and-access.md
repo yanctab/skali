@@ -5,6 +5,8 @@
   tile; tile settings are on the tile's page)
 - Revised by: ADR 0011 (admin grants decide tile access; declared rules bound actions inside a
   granted tile; groups are the global roles)
+- Revised by: ADR 0017 (the panel's layout is not database configuration; a tile can be granted
+  to a single user)
 - Date: 2026-12-19
 
 ## Context
@@ -69,8 +71,9 @@
   admins can use it, and they reach it from the panel:
   - users: invite, disable, groups, scoped roles (e.g. coach of a team), confirm suggested links
     to team pages, reset password, remove passkeys, log out everywhere;
-  - panel: per tile turned on or off, who gets it (users, groups, all logged-in users, public),
-    visible as locked or hidden, sort order;
+  - panel: per tile turned on or off (in the panel's edit view, ADR 0015), and who gets it
+    (single users, groups, all logged-in users, public; also in the edit view, ADR 0017);
+  - the look: logo, colours and background (ADR 0017);
   - job schedules and the latest job runs;
   - audit log.
 - **A tile's own settings** (e.g. calendar URL, conflict margin) are edited on the tile's page
@@ -79,7 +82,9 @@
 - **Two kinds of configuration:** deployment settings and secrets (database URL, SMTP password,
   domain) come from environment variables/secrets and are never editable in the browser;
   everything a club would change lives in the database and is edited in skali (the admin
-  interface or the tile's page).
+  interface or the tile's page). The panel's layout (sections, order, visibility, name and
+  header) is neither: it is not database configuration but part of the build, in the variant's
+  panel config (ADR 0017).
 - **Seed data for development and tests:** `just db-seed` loads example users (admin, coach,
   board member, user without roles) with known passwords. Refused when the environment is
   production.
@@ -92,7 +97,7 @@ Tile-level roles are not enough: "coach" must mean "coach *of this team*".
 
 - **Global roles:** e.g. `admin`, `board`, `office`. Give access to whole services. Apart from
   the built-in `admin`, these are **groups** that the admin creates; the admin gives each tile to
-  users or groups (ADR 0010 §6).
+  users or groups (ADR 0010 §6, ADR 0017).
 - **Scoped roles:** a role on a specific thing, stored generically as
   `(user, role, scope_type, scope_id)`, e.g. `(anna, coach, team, girls-u12-white)`.
   The core owns the table; modules define which scope types and roles they use.
@@ -103,8 +108,8 @@ Tile-level roles are not enough: "coach" must mean "coach *of this team*".
   public routes are read-only. The only public writes are the platform's own: login, accepting
   an invitation, password reset, and the browser error report (ADR 0009 §7).
 - **Tile state per visitor:** the panel API reports each tile as available, login required or no
-  permission (shown disabled); a tile can be configured as hidden instead. Display only: the
-  backend checks every call.
+  permission (shown disabled); a tile can be configured as hidden instead (in the panel
+  config, ADR 0017). Display only: the backend checks every call.
 - **Linking accounts to public data:** team pages list coaches by name. The system may *suggest*
   "user Anna = leader Anna on team U12", but an administrator confirms the link before it gives
   any permission. Data scraped from a public page never grants rights by itself.

@@ -1,6 +1,7 @@
 # ADR 0016: Deleting an account means anonymising it
 
 - Status: Accepted
+- Revised by: ADR 0017 (§2: tile grants to the user are erased)
 - Date: 2026-12-23
 - Changes: ADR 0002 (the admin's powers; the audit log's erasure step)
 
@@ -40,6 +41,7 @@
 | Every session, with its IP address and user agent | removed |
 | Every one-time link to the account, used or not | removed |
 | Group memberships and scoped roles | removed |
+| Tile grants to the user | removed |
 | The login throttle counter of the old email | removed |
 | Email and display name in older audit entries | removed as in §3 |
 
