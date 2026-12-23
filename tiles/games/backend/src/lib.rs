@@ -39,6 +39,9 @@ pub fn module() -> Module {
             // `configure` until the tile `games-sync` brings the permission
             // `sync`: a permission cannot name a tile that is not there
             Command::new(cli::sync_command(), "configure", cli::sync),
+            // `configure` until the tiles bring `read` and `runs.read`
+            Command::new(cli::games_command(), "configure", cli::games),
+            Command::new(cli::runs_command(), "configure", cli::runs),
         ])
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }

@@ -192,6 +192,12 @@ impl Source {
         }
     }
 
+    /// The timezone of its times; none when the stored one is not known.
+    pub fn timezone(&self) -> Option<Tz> {
+        let Source::Svenskalag(settings) = self;
+        settings.timezone.parse().ok()
+    }
+
     /// The games of a feed of this source for a season from `starts_on` to
     /// `ends_on`, as seen at `now`. The window starts 30 days before today,
     /// but not before the season does, and ends with it.
@@ -202,10 +208,7 @@ impl Source {
         now: DateTime<Utc>,
     ) -> Result<Games, FeedError> {
         let Source::Svenskalag(settings) = self;
-        let timezone: Tz = settings
-            .timezone
-            .parse()
-            .map_err(|_| FeedError::TimezoneUnknown)?;
+        let timezone = self.timezone().ok_or(FeedError::TimezoneUnknown)?;
         let today = now.with_timezone(&timezone).date_naive();
         let from = starts_on.max(today - TimeDelta::days(30));
         let events = ical::parse(feed).map_err(FeedError::Unreadable)?;

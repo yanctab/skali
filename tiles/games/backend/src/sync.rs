@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
+use std::time::Instant;
 
 use chrono::{DateTime, Utc};
 use skali_module_api::serde::Serialize;
@@ -202,6 +203,7 @@ pub async fn sync(
     now: DateTime<Utc>,
 ) -> Result<Run, SyncError> {
     let source = season.source.as_ref().ok_or(SyncError::NoSource)?;
+    let clock = Instant::now();
     let not_written = |_: sqlx::Error| SyncError::Database;
     // Taken before the feed is read, and gone with the transaction, however
     // that ends
@@ -212,15 +214,21 @@ pub async fn sync(
     {
         return Err(SyncError::AlreadyRunning);
     }
-    let (outcome, counts, error) = match apply(transaction, season, source, feed, by, now).await {
-        Ok(run) => return Ok(run),
-        Err(Undone::Stopped(counts, why)) => (Outcome::Stopped, counts, why),
-        Err(Undone::Failed(why)) => (Outcome::Failed, Counts::default(), why),
-    };
+    let (outcome, counts, error) =
+        match apply(transaction, season, source, feed, by, (now, clock)).await {
+            Ok(run) => return Ok(run),
+            Err(Undone::Stopped(counts, why)) => (Outcome::Stopped, counts, why),
+            Err(Undone::Failed(why)) => (Outcome::Failed, Counts::default(), why),
+        };
     let ended = (outcome, counts, Some(error.as_str()));
-    repo::insert_run(db, season.id, by, (now, now), ended)
+    repo::insert_run(db, season.id, by, (now, finished(now, clock)), ended)
         .await
         .map_err(not_written)
+}
+
+/// When a sync that started at `now`, as `clock` did, is over.
+fn finished(now: DateTime<Utc>, clock: Instant) -> DateTime<Utc> {
+    now + clock.elapsed()
 }
 
 /// What a sync would do, without doing it.
@@ -305,7 +313,7 @@ async fn apply(
     source: &Source,
     feed: impl Future<Output = Result<Vec<u8>, String>>,
     by: By,
-    now: DateTime<Utc>,
+    (now, clock): (DateTime<Utc>, Instant),
 ) -> Result<Run, Undone> {
     let games = read(season, source, feed, now)
         .await
@@ -327,7 +335,8 @@ async fn apply(
         repo::insert_game(&mut transaction, season.id, source.kind(), game, now).await?;
     }
     let ended = (Outcome::Ok, changes.counts(), None);
-    let run = repo::insert_run(&mut *transaction, season.id, by, (now, now), ended).await?;
+    let times = (now, finished(now, clock));
+    let run = repo::insert_run(&mut *transaction, season.id, by, times, ended).await?;
     transaction.commit().await?;
     Ok(run)
 }

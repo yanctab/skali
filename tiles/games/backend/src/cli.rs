@@ -11,7 +11,7 @@ use skali_module_api::serde_json::{self, json};
 use skali_module_api::{CommandResult, Ctx};
 
 use crate::api::{self, CreateError, DatesError, NewSeason, SourceError, SyncSeasonError};
-use crate::games::Stored;
+use crate::games::{Filter, Stored};
 use crate::season::{Half, Season, SyncDate};
 use crate::source::{default_timezone, Game, Invalid, Kind, Reason, Source, Status, Svenskalag};
 use crate::sync::{Outcome, Preview, Run, SyncError};
@@ -241,6 +241,111 @@ fn game_line(game: &Game) -> String {
     if !game.venue.is_empty() {
         let _ = write!(line, ", at {}", game.venue);
     }
+    line
+}
+
+/// `skali games games <season>`.
+pub fn games_command() -> Command {
+    listing("games", "Print the stored games of a season").arg(
+        Arg::new("team")
+            .long("team")
+            .allow_hyphen_values(true)
+            .help("Only the games of this team"),
+    )
+}
+
+/// `skali games runs <season>`.
+pub fn runs_command() -> Command {
+    listing("runs", "Print the syncs of a season, the latest first")
+}
+
+/// A command that prints something of one season.
+fn listing(name: &'static str, about: &'static str) -> Command {
+    Command::new(name)
+        .about(about)
+        .arg(Arg::new("season").required(true).help("The season's name"))
+        .arg(
+            Arg::new("json")
+                .long("json")
+                .action(ArgAction::SetTrue)
+                .help("Print JSON"),
+        )
+        // What was typed is repeated in no message: see `set-source`
+        .arg(
+            Arg::new("extra")
+                .hide(true)
+                .num_args(1..)
+                .allow_hyphen_values(true),
+        )
+}
+
+/// The season a listing command names.
+async fn listed(ctx: &Ctx, matches: &ArgMatches) -> Result<Season, String> {
+    if matches.contains_id("extra") {
+        return Err("this takes one season and its options; see --help".to_string());
+    }
+    let name = matches
+        .get_one::<String>("season")
+        .ok_or("the season is missing")?;
+    named(ctx, name).await
+}
+
+pub async fn games(ctx: Ctx, matches: ArgMatches) -> CommandResult {
+    let filter = Filter {
+        season: Some(listed(&ctx, &matches).await?.id),
+        team: matches.get_one::<String>("team").cloned(),
+        ..Filter::default()
+    };
+    let games = api::games(&ctx, &filter)
+        .await
+        .map_err(|_| "could not read the games")?;
+    if matches.get_flag("json") {
+        return Ok(json!({ "games": games }).to_string());
+    }
+    let lines: Vec<String> = of(&games).into_iter().map(game_line).collect();
+    Ok(lines.join("\n"))
+}
+
+pub async fn runs(ctx: Ctx, matches: ArgMatches) -> CommandResult {
+    let season = listed(&ctx, &matches).await?;
+    let runs = api::runs(&ctx, season.id)
+        .await
+        .map_err(|_| "could not read the runs")?;
+    if matches.get_flag("json") {
+        return Ok(json!({ "runs": runs }).to_string());
+    }
+    let timezone = season
+        .source
+        .as_ref()
+        .and_then(Source::timezone)
+        .unwrap_or(chrono_tz::Europe::Stockholm);
+    let lines: Vec<String> = runs.iter().map(|run| run_line(run, timezone)).collect();
+    Ok(lines.join("\n"))
+}
+
+/// When a sync ran, who started it and how it ended.
+fn run_line(run: &Run, timezone: Tz) -> String {
+    let started = run.started_at.with_timezone(&timezone);
+    let mut line = format!("{}  {}", started.format("%Y-%m-%d %H:%M"), run.trigger);
+    if let Some(user) = run.actor_user_id {
+        let _ = write!(line, " by user {user}");
+    }
+    let counts = run.counts;
+    let why = run.error.as_deref().unwrap_or_default();
+    let _ = match run.result {
+        Outcome::Ok => write!(
+            line,
+            "  ok: {} added, {} updated, {} cancelled, {} deleted",
+            counts.added, counts.updated, counts.cancelled, counts.deleted
+        ),
+        // Its counts are of what it did not do
+        Outcome::Stopped => write!(
+            line,
+            "  stopped: {why}; would have added {}, updated {}, cancelled {}, deleted {}",
+            counts.added, counts.updated, counts.cancelled, counts.deleted
+        ),
+        Outcome::Failed => write!(line, "  failed: {why}"),
+    };
     line
 }
 

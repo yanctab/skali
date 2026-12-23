@@ -498,3 +498,112 @@ fn a_dry_run_prints_what_a_sync_would_change_of_the_stored_games_and_writes_noth
         );
     });
 }
+
+#[test]
+fn the_stored_games_are_printed_as_text_and_json_and_by_team() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        season_of_the_fixture(&app).await;
+        app.command(ADMIN, &["sync", "HT-98", "--file", FEED])
+            .await
+            .unwrap();
+        let team = ["games", "HT-98", "--team", "P12"];
+        let text = app.command(ADMIN, &team).await.unwrap();
+        let printed = app
+            .command(ADMIN, &["games", "HT-98", "--json"])
+            .await
+            .unwrap();
+        let printed: serde_json::Value = serde_json::from_str(&printed).unwrap();
+        let first = &printed["games"][0];
+        assert_eq!(
+            (
+                text.as_str(),
+                printed["games"].as_array().unwrap().len(),
+                first["id"].is_i64(),
+                &first["source_ref"],
+                &first["starts_at"]
+            ),
+            (
+                "2098-08-16 10:00-11:30  match  P12  Example Club - Visiting Club (Autumn series), \
+                 gathers 09:15, at Example Field, pitch 2\n\
+                 2098-08-23 to 2098-08-24, all day  cup  P12  Example Summer Cup",
+                5,
+                true,
+                &json!("match-1@calendar.example"),
+                &json!("2098-08-16T10:00:00+02:00")
+            )
+        );
+    });
+}
+
+#[test]
+fn every_run_is_logged_with_who_when_how_it_ended_and_its_counts() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        season_of_the_fixture(&app).await;
+        let admin: i64 = sqlx::query_scalar("SELECT id FROM skali.users WHERE email = $1")
+            .bind(ADMIN)
+            .fetch_one(app.db())
+            .await
+            .unwrap();
+        app.command(ADMIN, &["sync", "HT-98", "--file", FEED])
+            .await
+            .unwrap();
+        let failed = app
+            .command(ADMIN, &["sync", "HT-98", "--file", "no-such-file.ics"])
+            .await
+            .unwrap_err();
+        let text = app.command(ADMIN, &["runs", "HT-98"]).await.unwrap();
+        let printed = app
+            .command(ADMIN, &["runs", "HT-98", "--json"])
+            .await
+            .unwrap();
+        let printed: serde_json::Value = serde_json::from_str(&printed).unwrap();
+        let (latest, first) = (&printed["runs"][0], &printed["runs"][1]);
+        let time = |run: &serde_json::Value, key: &str| {
+            run[key].as_str().expect("a time is given").to_string()
+        };
+        // Each line starts with the date and time
+        let said: Vec<&str> = text.lines().map(|line| &line[18..]).collect();
+        assert_eq!(
+            (
+                failed.as_str(),
+                said,
+                time(first, "started_at") <= time(first, "finished_at"),
+                first,
+                (&latest["result"], &latest["error"])
+            ),
+            (
+                "HT-98: failed, nothing is changed: could not read the file: entity not found",
+                vec![
+                    format!(
+                        "cli by user {admin}  failed: could not read the file: entity not found"
+                    )
+                    .as_str(),
+                    format!("cli by user {admin}  ok: 5 added, 0 updated, 0 cancelled, 0 deleted")
+                        .as_str(),
+                ],
+                true,
+                &json!({
+                    "id": first["id"],
+                    "trigger": "cli",
+                    "actor_user_id": admin,
+                    "started_at": first["started_at"],
+                    "finished_at": first["finished_at"],
+                    "result": "ok",
+                    "added": 5,
+                    "updated": 0,
+                    "cancelled": 0,
+                    "deleted": 0,
+                    "error": null,
+                }),
+                (
+                    &json!("failed"),
+                    &json!("could not read the file: entity not found")
+                )
+            )
+        );
+    });
+}

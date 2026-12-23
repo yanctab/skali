@@ -14,6 +14,7 @@ use skali_module_api::serde::Deserialize;
 use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
+use crate::games::{list_games, Filter, Stored};
 use crate::repo;
 use crate::season::{Half, Season, YEARS};
 use crate::source::{Invalid, Source};
@@ -169,6 +170,16 @@ pub async fn sync_season(
         .await
         .map_err(|_| SyncSeasonError::NotAudited)?;
     Ok(run)
+}
+
+/// The stored games that match, the earliest first.
+pub async fn games(ctx: &Ctx, filter: &Filter) -> Result<Vec<Stored>, sqlx::Error> {
+    list_games(ctx.db(), filter).await
+}
+
+/// The log of a season's syncs, the latest first.
+pub async fn runs(ctx: &Ctx, season_id: i64) -> Result<Vec<Run>, sqlx::Error> {
+    repo::runs(ctx.db(), season_id).await
 }
 
 /// The date in Sweden, by which planned syncs are counted.

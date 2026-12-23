@@ -302,3 +302,12 @@ pub async fn lock_sync(db: &mut PgConnection, season_id: i64) -> Result<bool, sq
         .fetch_one(db)
         .await
 }
+
+/// The runs of a season, the latest first.
+pub async fn runs(db: &PgPool, season_id: i64) -> Result<Vec<Run>, sqlx::Error> {
+    let rows = sqlx::query("SELECT * FROM games.run WHERE season_id = $1 ORDER BY id DESC")
+        .bind(season_id)
+        .fetch_all(db)
+        .await?;
+    rows.into_iter().map(run).collect()
+}
