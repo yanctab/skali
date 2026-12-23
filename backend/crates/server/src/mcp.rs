@@ -7,9 +7,14 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
+use rmcp::model::{
+    CallToolRequestParams, CallToolResponse, ListToolsResult, PaginatedRequestParams,
+    ServerCapabilities, ServerConfig,
+};
+use rmcp::service::{RequestContext, RoleServer};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
-use rmcp::ServerHandler;
+use rmcp::{ErrorData as McpError, ServerHandler};
 use skali_module_api::{Module, Refused, Tool};
 
 use crate::auth::Principal;
@@ -21,7 +26,33 @@ use crate::mcp_settings;
 #[derive(Clone)]
 struct McpServer;
 
-impl ServerHandler for McpServer {}
+impl ServerHandler for McpServer {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+    }
+
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, McpError> {
+        Ok(ListToolsResult::default())
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, McpError> {
+        Err(unknown_tool(&request.name))
+    }
+}
+
+/// What a caller gets for a tool there is none of, and for one it may not
+/// call, so that the two look alike.
+fn unknown_tool(name: &str) -> McpError {
+    McpError::invalid_params(format!("there is no tool '{name}'"), None)
+}
 
 /// `/mcp`: streamable HTTP, without sessions. The settings are read for each
 /// request, so that a change takes effect at once.
@@ -347,5 +378,43 @@ mod tests {
         .await;
         let on = post(&state, &[], initialize()).await.0;
         assert_eq!((off, on), (404, 200));
+    }
+
+    /// The app with MCP turned on.
+    async fn app_with_mcp(anonymous: bool) -> (TestDb, AppState) {
+        let (db, state) = app().await;
+        let change = McpSettingsChange {
+            enabled: Some(true),
+            anonymous: Some(anonymous),
+        };
+        set(&state, change).await;
+        (db, state)
+    }
+
+    fn request(method: &str, params: Value) -> Value {
+        json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params })
+    }
+
+    async fn tools_over_mcp(state: &AppState) -> Value {
+        let (_, body) = post(state, &[], request("tools/list", json!({}))).await;
+        body["result"]["tools"]
+            .as_array()
+            .map(|tools| tools.iter().map(|tool| tool["name"].clone()).collect())
+            .unwrap_or(body)
+    }
+
+    async fn call_over_mcp(state: &AppState, tool: &str, arguments: Value) -> Value {
+        let params = json!({ "name": tool, "arguments": arguments });
+        post(state, &[], request("tools/call", params)).await.1
+    }
+
+    #[tokio::test]
+    async fn without_anonymous_access_there_are_no_tools_and_a_call_is_refused() {
+        let (_db, state) = app_with_mcp(false).await;
+        let called = call_over_mcp(&state, "search_notes", json!({})).await;
+        assert_eq!(
+            (tools_over_mcp(&state).await, &called["error"]["message"]),
+            (json!([]), &json!("there is no tool 'search_notes'"))
+        );
     }
 }
