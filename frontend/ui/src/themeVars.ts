@@ -5,7 +5,15 @@ import type { Theme } from "@skali/client";
 
 /** The colours of `theme.ts` that an admin's theme may replace. */
 export type ThemeDefaults = Record<
-  "hero" | "onHero" | "accent" | "onAccent" | "primary" | "onPrimary",
+  | "hero"
+  | "onHero"
+  | "accent"
+  | "onAccent"
+  | "primary"
+  | "onPrimary"
+  | "secondary"
+  | "onSecondary"
+  | "page",
   string
 >;
 
@@ -64,6 +72,11 @@ export function themeVars(stored: Theme | null, defaults: ThemeDefaults): Record
   const [hero, onHero] = pair(stored?.hero, defaults.hero, defaults.onHero);
   const [accent, onAccent] = pair(stored?.accent, defaults.accent, defaults.onAccent);
   const [primary, onPrimary] = pair(stored?.primary, defaults.primary, defaults.onPrimary);
+  const [secondary, onSecondary] = pair(
+    stored?.secondary,
+    defaults.secondary,
+    defaults.onSecondary,
+  );
   return {
     "--theme-hero": hero,
     "--theme-on-hero": onHero,
@@ -73,6 +86,9 @@ export function themeVars(stored: Theme | null, defaults: ThemeDefaults): Record
     "--theme-glow": `${accent}2e`,
     "--theme-primary": primary,
     "--theme-on-primary": onPrimary,
+    "--theme-secondary": secondary,
+    "--theme-on-secondary": onSecondary,
+    "--theme-page": stored?.page ?? defaults.page,
     ...backdrop(stored, hero, onHero),
   };
 }

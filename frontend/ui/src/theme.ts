@@ -14,7 +14,11 @@ export const theme = {
   colors: {
     primary: "#1f5f8b",
     onPrimary: "#ffffff",
-    background: "#f6f7f9",
+    /** A second highlight, for variation. */
+    secondary: "#1d7a74",
+    onSecondary: "#ffffff",
+    /** The light background of admin and form pages. */
+    page: "#f6f7f9",
     text: "#1c2430",
     surface: "#ffffff",
     danger: "#b3261e",
@@ -51,7 +55,6 @@ export function applyTheme(root: HTMLElement, stored: Theme | null = null) {
   shownLogo = stored?.logo ?? theme.logo;
   document.querySelector<HTMLLinkElement>("link[rel=icon]")!.href = shownLogo;
   logoWatchers.forEach((changed) => changed());
-  root.style.setProperty("--theme-background", theme.colors.background);
   root.style.setProperty("--theme-text", theme.colors.text);
   root.style.setProperty("--theme-surface", theme.colors.surface);
   root.style.setProperty("--theme-danger", theme.colors.danger);
