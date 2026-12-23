@@ -382,6 +382,8 @@ pub struct SeasonStatus {
     pub sync_dates: Vec<SyncDate>,
     /// The latest first.
     pub runs: Vec<ListedRun>,
+    /// Whether the caller is an admin: the page then links to the settings.
+    pub is_admin: bool,
 }
 
 /// How many runs the sync page shows.
@@ -417,6 +419,7 @@ pub async fn season_status(ctx: &Ctx, id: i64) -> Result<Option<SeasonStatus>, s
             .map(|run| listed_run(run, timezone))
             .collect(),
         season: ListedSeason::from(season),
+        is_admin: ctx.actor().user().is_some_and(|user| user.is_admin),
     }))
 }
 

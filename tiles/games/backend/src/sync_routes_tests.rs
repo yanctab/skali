@@ -227,6 +227,23 @@ fn a_failed_and_a_stopped_run_are_listed_with_their_error_text() {
     });
 }
 
+#[test]
+fn only_an_admin_is_told_that_the_caller_is_one() {
+    run(async {
+        let (app, user) = app_with_season("https://calendar.example/feed.ics").await;
+        let admin = app.admin().await;
+        let id = season_id(&app, &user, "HT-98").await;
+        let told = |answer: (u16, Value)| answer.1["is_admin"].clone();
+        assert_eq!(
+            (
+                told(status_of(&app, &user, id).await),
+                told(status_of(&app, &admin, id).await)
+            ),
+            (json!(false), json!(true))
+        );
+    });
+}
+
 /// A server that answers once `release` is sent to, so that a sync is held
 /// in its fetch.
 async fn held_server() -> (Server, mpsc::Sender<()>) {
