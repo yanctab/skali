@@ -16,6 +16,7 @@ mod describe;
 mod http;
 mod logging;
 mod migrate;
+mod panel_config;
 #[cfg(any(test, feature = "testing"))]
 mod testdb;
 #[cfg(feature = "testing")]
