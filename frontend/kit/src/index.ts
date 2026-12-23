@@ -8,6 +8,7 @@ export { ConfirmDialog } from "./ConfirmDialog";
 export { CopyField } from "./CopyField";
 export { FormField } from "./FormField";
 export { Message } from "./Message";
+export { Note } from "./Note";
 export { PageLayout } from "./PageLayout";
 export { Select } from "./Select";
 export { Tabs } from "./Tabs";
