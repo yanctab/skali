@@ -129,7 +129,11 @@ fn kind(title: &str, cup_words: &[String]) -> Option<Kind> {
 fn team<'a>(title: &'a str, suffix: &str) -> Option<(&'a str, &'a str)> {
     let (before, team) = title.rsplit_once("//")?;
     let team = team.trim();
-    let team = team.strip_suffix(suffix).unwrap_or(team).trim();
+    let team = match team.strip_suffix(suffix).filter(|_| !suffix.is_empty()) {
+        // What joins the suffix to the name may have been left out of it
+        Some(name) => name.trim().trim_end_matches('-').trim_end(),
+        None => team,
+    };
     (!team.is_empty()).then_some((before.trim(), team))
 }
 
@@ -466,6 +470,19 @@ mod tests {
         assert_eq!(
             (game.title.as_str(), game.venue.as_str(), game.team.as_str()),
             ("Match: A - B", "Field", "F11")
+        );
+    }
+
+    #[test]
+    fn a_suffix_entered_without_its_hyphen_leaves_none_on_the_team() {
+        let team = |title| super::team(title, "Example Club").map(|(_, team)| team);
+        assert_eq!(
+            (
+                team("Match // Boys 2013 - Example Club"),
+                team("Match // Girls 2012-2013 Example Club"),
+                team("Match // - Example Club"),
+            ),
+            (Some("Boys 2013"), Some("Girls 2012-2013"), None)
         );
     }
 }
