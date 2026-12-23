@@ -1,5 +1,5 @@
 import type { Panel } from "@skali/client";
-import { Card, Message, Note, PageLayout } from "@skali/kit";
+import { Card, Eyebrow, Message, Note, PageLayout } from "@skali/kit";
 import { ArrowRight, Lock, LogIn, PowerOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type Ref } from "react";
 import { Link } from "react-router";
@@ -92,14 +92,14 @@ const unanswered: Panel = {
 };
 
 /** The welcome section above the tiles; only the texts that are set are shown. */
-function Welcome({ panel }: { panel: Panel }) {
+export function Welcome({ panel }: { panel: Panel }) {
   const { label, heading, description } = panel;
   return (
     <div className="mb-11 wrap-anywhere">
       {label !== null && (
-        <p className="mb-3 text-sm font-semibold tracking-[0.18em] text-accent uppercase last:mb-0">
-          {label}
-        </p>
+        <div className="mb-3 last:mb-0">
+          <Eyebrow on="dark">{label}</Eyebrow>
+        </div>
       )}
       {heading !== null && (
         <h1 className="max-w-[15em] text-[clamp(2.5rem,6.4vw,4.5rem)] leading-none tracking-[-0.035em] text-balance">
