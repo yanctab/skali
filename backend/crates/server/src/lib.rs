@@ -21,6 +21,7 @@ mod config;
 mod database;
 mod describe;
 mod http;
+mod listing;
 mod logging;
 mod migrate;
 mod panel_config;
@@ -38,6 +39,7 @@ use clap::{Parser, Subcommand};
 use skali_module_api::Module;
 
 pub use describe::describe;
+pub use listing::list;
 pub use migrate::{migrate, pending, MigrateError, Report};
 pub use panel_config::{Header, PanelLayout, Section, TileEntry};
 pub use validate::validate;

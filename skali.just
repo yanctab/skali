@@ -77,6 +77,10 @@ describe variant *flags:
     @"{{ skali_dir }}/scripts/build.sh" {{ variant }} --quiet > /dev/null
     @"{{ justfile_directory() }}/target/variant/{{ variant }}/debug/skali" describe {{ flags }}
 
+# list the tiles of a variant and whether its panel config has them (add --json for tools)
+tiles variant *flags:
+    @"{{ skali_dir }}/scripts/tiles.sh" {{ variant }} {{ flags }}
+
 # generate the API documentation of the crates
 docs:
     cargo doc --workspace --no-deps

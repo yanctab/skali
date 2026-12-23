@@ -327,6 +327,32 @@ mv panel-club.away panel-club.json
 rm panel-skali.json
 PATH="$fake/bin:$PATH" just db-down > /dev/null
 
+# The tiles of a build are listed also without a panel config
+mv panel-club.json panel-club.away
+listed_without_a_config() {
+    local got
+    got="$(just tiles club --json | jq -c '[.panel_config.state, [.tiles[] | [.id, has("on_panel")]]]')" || return 1
+    [[ "$got" == '["missing",[["hello",false],["hello-admin",false],["clubnews",false]]]' ]] || { echo "$got"; return 1; }
+    just tiles club | grep -q '^panel config: missing$'
+}
+check "just tiles lists the tiles when the panel config is missing" listed_without_a_config
+listed_with_a_config_that_does_not_fit() {
+    local got
+    panel_config panel-club.json "Example Club" nosuch
+    got="$(just tiles club --json | jq -c '[.panel_config.state, (.panel_config.problems | length), (.tiles | length)]')" || return 1
+    [[ "$got" == '["invalid",1,3]' ]] || { echo "$got"; return 1; }
+    just tiles club | grep -q "unknown tile 'nosuch'"
+}
+check "just tiles lists the tiles and the problems of a panel config that does not fit" listed_with_a_config_that_does_not_fit
+rm panel-club.json
+mv panel-club.away panel-club.json
+listed_with_the_panel() {
+    local got
+    got="$(just tiles club --json | jq -c '[.panel_config.state, [.tiles[] | [.id, .on_panel]]]')" || return 1
+    [[ "$got" == '["ok",[["hello",true],["hello-admin",false],["clubnews",true]]]' ]] || { echo "$got"; return 1; }
+}
+check "just tiles says which tiles the panel config lists" listed_with_the_panel
+
 dev_brings_up_the_database_migrates_then_serves() {
     local up migrate serve
     up="$(grep -n 'db.sh" up' skali/scripts/dev.sh | head -1 | cut -d: -f1)"
