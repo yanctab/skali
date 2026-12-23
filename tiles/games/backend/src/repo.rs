@@ -134,6 +134,26 @@ pub async fn set_sync_dates(
     Ok(Some(season))
 }
 
+/// Marks the planned syncs on `dates` as done by the run `run_id`. A date
+/// that is gone is not brought back.
+pub async fn settle_dates(
+    db: &mut PgConnection,
+    season_id: i64,
+    dates: &[NaiveDate],
+    run_id: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE games.planned_sync SET status = 'done', run_id = $3
+         WHERE season_id = $1 AND date = ANY($2) AND status <> 'done'",
+    )
+    .bind(season_id)
+    .bind(dates)
+    .bind(run_id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// The season with that id.
 async fn get(db: &mut PgConnection, id: i64) -> Result<Season, sqlx::Error> {
     let query = format!("SELECT {COLUMNS} FROM games.season WHERE id = $1");

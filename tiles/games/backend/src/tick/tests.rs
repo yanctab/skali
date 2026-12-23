@@ -71,16 +71,20 @@ async fn tick(app: &TestApp, now: &str, feed: Result<Vec<u8>, &str>) -> Result<(
     .await
 }
 
-/// The sync dates of a season, and how each of its runs ended, the latest
-/// first: trigger, user and result.
-async fn state(app: &TestApp, name: &str) -> (Vec<String>, Vec<String>) {
-    let ctx = app.system_context();
-    let season = api::seasons(&ctx)
+async fn named(app: &TestApp, name: &str) -> Season {
+    api::seasons(&app.system_context())
         .await
         .unwrap()
         .into_iter()
         .find(|season| season.name == name)
-        .expect("the season");
+        .expect("the season")
+}
+
+/// The sync dates of a season, and how each of its runs ended, the latest
+/// first: trigger, user and result.
+async fn state(app: &TestApp, name: &str) -> (Vec<String>, Vec<String>) {
+    let ctx = app.system_context();
+    let season = named(app, name).await;
     let runs = api::runs(&ctx, season.id, None).await.unwrap();
     (
         season.sync_dates.iter().map(ToString::to_string).collect(),
@@ -113,6 +117,46 @@ fn only_a_season_with_a_date_due_in_its_sources_timezone_is_synced() {
                 &"2098-10-01".to_string(),
                 0,
                 vec!["2098-07-01".to_string()]
+            )
+        );
+    });
+}
+
+/// The run that each sync date of a season is linked to, and the season's
+/// runs, the latest first.
+async fn links(app: &TestApp, name: &str) -> (Vec<Option<i64>>, Vec<i64>) {
+    let ctx = app.system_context();
+    let season = named(app, name).await;
+    let runs = api::runs(&ctx, season.id, None).await.unwrap();
+    (
+        season.sync_dates.iter().map(|date| date.run_id).collect(),
+        runs.iter().map(|run| run.id).collect(),
+    )
+}
+
+#[test]
+fn several_due_dates_get_one_run_by_the_schedule_and_all_get_its_result_and_link() {
+    run(async {
+        let app = app().await;
+        let dates = ["2098-07-01", "2098-08-01", "2098-10-01"];
+        season(&app, ("autumn", 2098), "Europe/Stockholm", &dates).await;
+        tick(&app, "2098-08-15T12:00:00Z", Ok(calendar(&["a"])))
+            .await
+            .unwrap();
+        let (linked, runs) = links(&app, "HT-98").await;
+        let run = runs.first().copied();
+        assert_eq!(
+            (state(&app, "HT-98").await, linked),
+            (
+                (
+                    vec![
+                        "2098-07-01 (done)".to_string(),
+                        "2098-08-01 (done)".to_string(),
+                        "2098-10-01".to_string()
+                    ],
+                    vec!["schedule no user ok".to_string()]
+                ),
+                vec![run, run, None]
             )
         );
     });

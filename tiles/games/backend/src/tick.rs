@@ -7,7 +7,7 @@ use skali_module_api::{Ctx, TickResult};
 
 use crate::api::{self, timezone_of};
 use crate::season::{Season, SyncStatus};
-use crate::sync::{self, By, Trigger};
+use crate::sync;
 
 /// The module's tick: what is due now, each calendar fetched.
 pub async fn run(ctx: Ctx) -> TickResult {
@@ -24,15 +24,11 @@ where
         .await
         .map_err(|_| "could not read the seasons")?;
     for season in seasons {
-        if due(&season, now).is_empty() {
+        let due = due(&season, now);
+        if due.is_empty() {
             continue;
         }
-        let by = By {
-            trigger: Trigger::Schedule,
-            actor: None,
-            confirmed: false,
-        };
-        let _ = sync::sync(ctx.db(), &season, feed_of(&season), by, now).await;
+        let _ = sync::scheduled(ctx.db(), &season, feed_of(&season), &due, now).await;
     }
     Ok(())
 }
