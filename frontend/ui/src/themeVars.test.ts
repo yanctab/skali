@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { theme } from "./theme";
-import { themeVars } from "./themeVars";
+import { presets, themeVars } from "./themeVars";
 
 describe("theme variables", () => {
   it("derives the text colours and the glow from the chosen colours", () => {
@@ -27,5 +27,15 @@ describe("theme variables", () => {
       "--theme-primary": "#1f5f8b",
       "--theme-on-primary": "#ffffff",
     });
+  });
+});
+
+describe("theme presets", () => {
+  it("offers blue, green and plum", () => {
+    expect(presets).toEqual([
+      { name: "Blue", hero: "#10344e", accent: "#ff9f6e" },
+      { name: "Green", hero: "#17402f", accent: "#f5cf5b" },
+      { name: "Plum", hero: "#43204f", accent: "#ffa3b5" },
+    ]);
   });
 });

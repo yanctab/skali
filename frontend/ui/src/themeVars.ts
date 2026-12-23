@@ -9,6 +9,13 @@ export type ThemeDefaults = Record<
   string
 >;
 
+/** Where to start from; every colour can then be changed. */
+export const presets = [
+  { name: "Blue", hero: "#10344e", accent: "#ff9f6e" },
+  { name: "Green", hero: "#17402f", accent: "#f5cf5b" },
+  { name: "Plum", hero: "#43204f", accent: "#ffa3b5" },
+];
+
 // The server refuses a colour that neither reaches 4.5:1 on, see `theme.rs`
 const light = "#ffffff";
 const dark = "#1d130d";
