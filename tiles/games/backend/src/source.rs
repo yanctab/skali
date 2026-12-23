@@ -60,7 +60,8 @@ pub fn default_timezone() -> String {
 pub struct Games {
     pub from: NaiveDate,
     pub to: NaiveDate,
-    /// The earliest first.
+    /// The earliest first. A preview prints what they change instead.
+    #[serde(skip)]
     pub games: Vec<Game>,
     /// Events that look like games but cannot be read as one.
     pub skipped: Vec<Skipped>,

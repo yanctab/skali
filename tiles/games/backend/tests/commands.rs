@@ -275,12 +275,13 @@ fn a_dry_run_prints_the_games_as_text_and_json_and_writes_nothing() {
             (
                 text.as_str(),
                 &printed["season"],
-                &printed["games"][0],
+                &printed["added"][0],
                 stored(&app).await
             ),
             (
-                "HT-98: 5 games to add, on the days 2098-07-01 to 2098-12-31. \
-                 A dry run: nothing is written.\n\
+                "HT-98: a sync would add 5, update 0, cancel 0 and delete 0, on the days \
+                 2098-07-01 to 2098-12-31. A dry run: nothing is written.\n\
+                 To add:\n\
                  2098-08-16 10:00-11:30  match  P12  Example Club - Visiting Club (Autumn series), \
                  gathers 09:15, at Example Field, pitch 2\n\
                  2098-08-17 14:00-15:00  match  F11  Neighbour Club - Example Club (Autumn series)  \
@@ -413,6 +414,87 @@ fn a_sync_without_a_file_is_not_available_yet() {
         assert_eq!(
             (fetches, both, stored(&app).await),
             (no_file.clone(), no_file, before)
+        );
+    });
+}
+
+/// The fixture changed: the first match moved, the first cup cancelled, the
+/// second one gone and a match added. It is saved in the temporary folder.
+fn changed_feed(name: &str) -> String {
+    let feed = std::fs::read_to_string(FEED).unwrap();
+    let cup = "UID:cup-2@calendar.example";
+    let feed = feed
+        .replace("Stockholm:20980816T1", "Stockholm:20980830T1")
+        .replace(
+            "UID:cup-1@calendar.example",
+            "UID:cup-1@calendar.example\nSTATUS:CANCELLED",
+        )
+        .replace(cup, "UID:gone")
+        .replace("SUMMARY:HÖSTTRÄFFEN", "SUMMARY:Träning")
+        .replace(
+            "END:VCALENDAR",
+            "BEGIN:VEVENT\nUID:new\nSUMMARY:Match // F11 Example Club\n\
+             DTSTART:20981201T100000\nEND:VEVENT\nEND:VCALENDAR",
+        );
+    let file = format!("skali-games-{name}-{}.ics", std::process::id());
+    let path = std::env::temp_dir().join(file);
+    std::fs::write(&path, feed).unwrap();
+    path.to_str().unwrap().to_string()
+}
+
+#[test]
+fn a_dry_run_prints_what_a_sync_would_change_of_the_stored_games_and_writes_nothing() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        season_of_the_fixture(&app).await;
+        app.command(ADMIN, &["sync", "HT-98", "--file", FEED])
+            .await
+            .unwrap();
+        let before = stored(&app).await;
+        let feed = changed_feed("dry-run");
+        let empty = format!("{feed}.empty");
+        std::fs::write(&empty, "BEGIN:VCALENDAR\nEND:VCALENDAR\n").unwrap();
+        let sync = ["sync", "HT-98", "--file", &feed, "--dry-run"];
+        let text = app.command(ADMIN, &sync).await.unwrap();
+        let stops = ["sync", "HT-98", "--file", &empty, "--dry-run"];
+        let stops_said = app.command(ADMIN, &stops).await.unwrap();
+        let confirmed = app
+            .command(ADMIN, &[&stops[..], &["--confirm", "--json"]].concat())
+            .await
+            .unwrap();
+        let confirmed: serde_json::Value = serde_json::from_str(&confirmed).unwrap();
+        std::fs::remove_file(&feed).unwrap();
+        std::fs::remove_file(&empty).unwrap();
+        let line = |start: &str| text.lines().skip_while(|line| *line != start).nth(1);
+        assert_eq!(
+            (
+                text.lines().next().unwrap(),
+                [line("To add:"), line("To update:"), line("To cancel:"), line("To delete:")],
+                text.contains("would stop"),
+                stops_said.contains(
+                    "A sync would stop and change nothing: it would delete 5 of the 5 stored games"
+                ),
+                (&confirmed["would_stop"], confirmed["deleted"].as_array().unwrap().len()),
+                stored(&app).await
+            ),
+            (
+                "HT-98: a sync would add 1, update 1, cancel 1 and delete 1, on the days \
+                 2098-07-01 to 2098-12-31. A dry run: nothing is written.",
+                [
+                    Some("2098-12-01 10:00-11:00  match  F11  Match"),
+                    Some(
+                        "2098-08-30 10:00-11:30  match  P12  Example Club - Visiting Club \
+                         (Autumn series), gathers 09:15, at Example Field, pitch 2"
+                    ),
+                    Some("2098-08-23 to 2098-08-24, all day  cup  P12  Example Summer Cup  CANCELLED"),
+                    Some("2098-09-06, all day  cup  F11  HÖSTTRÄFFEN"),
+                ],
+                false,
+                true,
+                (&serde_json::Value::Null, 5),
+                before
+            )
         );
     });
 }

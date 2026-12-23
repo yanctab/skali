@@ -17,7 +17,7 @@ use skali_module_api::{sqlx, Ctx};
 use crate::repo;
 use crate::season::{Half, Season, YEARS};
 use crate::source::{Invalid, Source};
-use crate::sync::{self, By, Run, SyncError, Trigger};
+use crate::sync::{self, By, Preview, Run, SyncError, Trigger};
 
 /// What an admin picks to make a season.
 #[derive(Debug, Deserialize)]
@@ -126,6 +126,17 @@ pub async fn set_source(ctx: &Ctx, id: i64, source: Source) -> Result<Season, So
 /// Every season, the latest first.
 pub async fn seasons(ctx: &Ctx) -> Result<Vec<Season>, sqlx::Error> {
     repo::list(ctx.db()).await
+}
+
+/// What a sync of a season would change now; nothing is written, not to the
+/// audit log either.
+pub async fn preview_sync(
+    ctx: &Ctx,
+    season: &Season,
+    feed: impl Future<Output = Result<Vec<u8>, String>>,
+    confirmed: bool,
+) -> Result<Preview, SyncError> {
+    sync::preview(ctx.db(), season, feed, confirmed, Utc::now()).await
 }
 
 /// Why a sync started by a user did not end as it should.

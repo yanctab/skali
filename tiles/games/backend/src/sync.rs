@@ -6,7 +6,7 @@ use std::future::Future;
 
 use chrono::{DateTime, Utc};
 use skali_module_api::serde::Serialize;
-use skali_module_api::sqlx::{self, PgPool, Postgres, Transaction};
+use skali_module_api::sqlx::{self, PgExecutor, PgPool, Postgres, Transaction};
 
 use crate::games::{list_games, Filter, Stored};
 use crate::repo;
@@ -82,15 +82,18 @@ pub struct Run {
 }
 
 /// What a feed changes of the stored games.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
 pub struct Changes {
     pub added: Vec<Game>,
     /// As they are to be; so with the two below.
     pub updated: Vec<Stored>,
     pub cancelled: Vec<Stored>,
+    #[serde(skip)]
     pub unchanged: Vec<Stored>,
     pub deleted: Vec<Stored>,
     /// How many games were stored on the days of the window.
+    #[serde(skip)]
     pub in_window: usize,
 }
 
@@ -176,6 +179,8 @@ pub enum SyncError {
     NoSource,
     /// Another sync of the season is running.
     AlreadyRunning,
+    /// The feed of a dry run could not be read.
+    Feed(String),
     /// The log could not be written, or the database could not be reached.
     /// No game has changed.
     Database,
@@ -218,6 +223,67 @@ pub async fn sync(
         .map_err(not_written)
 }
 
+/// What a sync would do, without doing it.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Preview {
+    #[serde(flatten)]
+    pub feed: Games,
+    #[serde(flatten)]
+    pub changes: Changes,
+    /// Why the sync would stop, when it would.
+    pub would_stop: Option<String>,
+}
+
+/// What [`sync`] would change. It takes no lock and writes nothing.
+pub async fn preview(
+    db: &PgPool,
+    season: &Season,
+    feed: impl Future<Output = Result<Vec<u8>, String>>,
+    confirmed: bool,
+    now: DateTime<Utc>,
+) -> Result<Preview, SyncError> {
+    let source = season.source.as_ref().ok_or(SyncError::NoSource)?;
+    let games = read(season, source, feed, now)
+        .await
+        .map_err(SyncError::Feed)?;
+    let changes = compare(db, season, &games)
+        .await
+        .map_err(|_| SyncError::Database)?;
+    let would_stop = changes.stop(&games).filter(|_| !confirmed);
+    Ok(Preview {
+        feed: games,
+        changes,
+        would_stop,
+    })
+}
+
+/// The games of the season's feed in the window at `now`.
+async fn read(
+    season: &Season,
+    source: &Source,
+    feed: impl Future<Output = Result<Vec<u8>, String>>,
+    now: DateTime<Utc>,
+) -> Result<Games, String> {
+    let feed = feed.await?;
+    source
+        .games(&feed, (season.starts_on, season.ends_on), now)
+        .map_err(|error| error.to_string())
+}
+
+/// What the feed's games change of those stored for the season.
+async fn compare(
+    db: impl PgExecutor<'_>,
+    season: &Season,
+    feed: &Games,
+) -> Result<Changes, sqlx::Error> {
+    let filter = Filter {
+        season: Some(season.id),
+        ..Filter::default()
+    };
+    Ok(changes(list_games(db, &filter).await?, feed))
+}
+
 /// Why a sync left the games as they were.
 enum Undone {
     Stopped(Counts, String),
@@ -241,15 +307,10 @@ async fn apply(
     by: By,
     now: DateTime<Utc>,
 ) -> Result<Run, Undone> {
-    let feed = feed.await.map_err(Undone::Failed)?;
-    let games = source
-        .games(&feed, (season.starts_on, season.ends_on), now)
-        .map_err(|error| Undone::Failed(error.to_string()))?;
-    let filter = Filter {
-        season: Some(season.id),
-        ..Filter::default()
-    };
-    let changes = changes(list_games(&mut *transaction, &filter).await?, &games);
+    let games = read(season, source, feed, now)
+        .await
+        .map_err(Undone::Failed)?;
+    let changes = compare(&mut *transaction, season, &games).await?;
     if let Some(why) = changes.stop(&games).filter(|_| !by.confirmed) {
         // Undone before the run that says it stopped is written
         transaction.rollback().await?;
