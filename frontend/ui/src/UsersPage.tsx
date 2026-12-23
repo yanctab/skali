@@ -32,10 +32,11 @@ interface UserProps {
   onGone: (message: string | null) => void;
   /** A new link, for the page to show: a search or filter can hide this row. */
   onLink: (link: NewLink) => void;
+  onDeleted: (userId: number) => void;
 }
 
 /** What can be done with one account; `onChanged` follows each change, refused or not. */
-function UserActions({ user, onChanged, onGone, onLink }: UserProps) {
+function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) {
   const { user: me } = useSession();
   const [asking, setAsking] = useState<Change>();
   const [message, setMessage] = useState<string | null>(null);
@@ -130,6 +131,19 @@ function UserActions({ user, onChanged, onGone, onLink }: UserProps) {
                 label: "Make admin",
               },
             })}
+        {/* The server refuses to delete one's own account */}
+        {user.id !== me?.id &&
+          action("Delete", {
+            call: async () => {
+              await client.deleteUser(user.id);
+              onDeleted(user.id);
+            },
+            failed: "Could not delete the user. Try again.",
+            confirm: {
+              question: `Delete ${user.email}? Their name, email and logins are erased. This cannot be undone.`,
+              label: "Delete",
+            },
+          })}
       </div>
       {message && <Message>{message}</Message>}
       {asking?.confirm && (
@@ -276,6 +290,10 @@ export function UsersPage() {
             onChanged={reload}
             onGone={setGone}
             onLink={showLink}
+            // Its link no longer works, and shows the erased email
+            onDeleted={(userId) =>
+              setLinks((kept) => kept.filter((link) => link.userId !== userId))
+            }
           />
         ))}
       </ul>
