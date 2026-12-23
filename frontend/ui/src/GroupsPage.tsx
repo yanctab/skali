@@ -377,7 +377,10 @@ export function GroupsPage() {
     <PageLayout
       title="Groups"
       actions={
-        <Link to="/admin/groups/tile-access" className={`${buttonClass("outline")} no-underline`}>
+        <Link
+          to="/admin/groups/tile-access"
+          className={`${buttonClass("outline")} text-on-hero no-underline`}
+        >
           Tile access
         </Link>
       }
