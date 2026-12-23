@@ -1,11 +1,13 @@
 //! The tick on a test database, fed with made-up text, with "now" given.
 
 use chrono::{DateTime, Utc};
+use skali_module_api::sqlx;
 use skali_testing::{run, TestApp};
 
 use super::*;
-use crate::api;
 use crate::sync::{By, Trigger};
+use crate::sync_routes_tests::Logged;
+use crate::{api, repo};
 
 const ADMIN: &str = "admin@club.example";
 const URL: &str = "https://calendar.example/feed.ics";
@@ -241,6 +243,121 @@ fn the_declared_tick_fetches_and_records_a_calendar_that_does_not_answer() {
                     vec!["2000-01-01 (failed)".to_string()],
                     vec!["schedule no user failed".to_string()]
                 )
+            )
+        );
+    });
+}
+
+#[test]
+fn a_season_that_cannot_be_synced_is_logged_and_left_and_the_others_are_synced() {
+    let logged = Logged::default();
+    let writer = logged.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(move || writer.clone())
+        .with_ansi(false)
+        .finish();
+    let _default = tracing::subscriber::set_default(subscriber);
+    // On one thread, so that the lines are caught
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let app = app().await;
+        // The tick takes the latest season first, so the one that goes
+        // through is its last
+        let due = ["2000-01-01"];
+        season(&app, ("autumn", 2099), "Europe/Stockholm", &due).await;
+        command(
+            &app,
+            &["seasons", "add", "--half", "spring", "--year", "2099"],
+        )
+        .await;
+        plan(&app, "VT-99", &due).await;
+        season(&app, ("autumn", 2098), "Europe/Stockholm", &due).await;
+        season(&app, ("spring", 2098), "Europe/Stockholm", &due).await;
+        // A sync of HT-98 is running: here the test holds its lock
+        let ctx = app.system_context();
+        let mut syncing = ctx.db().begin().await.unwrap();
+        let id = named(&app, "HT-98").await.id;
+        assert!(repo::lock_sync(&mut syncing, id).await.unwrap());
+        let ticked = run_due(&ctx, at("2098-01-01T12:00:00Z"), |season| {
+            let fails = season.name == "HT-99";
+            async move {
+                match fails {
+                    true => Err("the server is away".to_string()),
+                    false => Ok(calendar(&[])),
+                }
+            }
+        })
+        .await;
+        let mut got = Vec::new();
+        for name in ["HT-99", "VT-99", "HT-98", "VT-98"] {
+            got.push(state(&app, name).await);
+        }
+        let ran = |status: &str, result: &str| {
+            (
+                vec![format!("2000-01-01{status}")],
+                vec![format!("schedule no user {result}")],
+            )
+        };
+        let left = (vec!["2000-01-01".to_string()], Vec::new());
+        assert_eq!(
+            (ticked, got),
+            (
+                Ok(()),
+                vec![
+                    ran(" (failed)", "failed"),
+                    left.clone(),
+                    left,
+                    ran(" (done)", "ok")
+                ]
+            )
+        );
+    });
+    let lines = String::from_utf8(logged.0.lock().unwrap().clone()).unwrap();
+    for (season, why) in [
+        ("VT-99", "the season has no source"),
+        ("HT-98", "a sync is already running"),
+    ] {
+        assert!(
+            lines
+                .lines()
+                .any(|line| line.contains(season) && line.contains(why)),
+            "{season}: {lines}"
+        );
+    }
+}
+
+#[test]
+fn a_sync_whose_dates_cannot_be_settled_leaves_no_run_and_makes_the_tick_err() {
+    run(async {
+        let app = app().await;
+        season(&app, ("autumn", 2098), "Europe/Stockholm", &["2000-01-01"]).await;
+        season(&app, ("spring", 2098), "Europe/Stockholm", &["2000-01-01"]).await;
+        let id = named(&app, "HT-98").await.id;
+        let ctx = app.system_context();
+        for statement in [
+            "CREATE FUNCTION games.refuse() RETURNS trigger LANGUAGE plpgsql
+             AS $$ BEGIN RAISE EXCEPTION 'refused by the test'; END $$"
+                .to_string(),
+            format!(
+                "CREATE TRIGGER refuse BEFORE UPDATE ON games.planned_sync FOR EACH ROW
+                 WHEN (NEW.season_id = {id}) EXECUTE FUNCTION games.refuse()"
+            ),
+        ] {
+            sqlx::query(&statement).execute(ctx.db()).await.unwrap();
+        }
+        let ticked = tick(&app, "2098-01-01T12:00:00Z", Ok(calendar(&["a"]))).await;
+        let refused = state(&app, "HT-98").await;
+        let games = named(&app, "HT-98").await.games;
+        assert_eq!(
+            (ticked, refused, games, state(&app, "VT-98").await.0),
+            (
+                Err("could not sync HT-98".to_string()),
+                (vec!["2000-01-01".to_string()], Vec::new()),
+                0,
+                vec!["2000-01-01 (done)".to_string()]
             )
         );
     });

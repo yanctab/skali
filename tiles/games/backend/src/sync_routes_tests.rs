@@ -429,7 +429,7 @@ fn a_manual_sync_is_in_the_audit_log_with_the_user_who_pressed() {
 
 /// Every log line of the thread, at the most talkative level.
 #[derive(Clone, Default)]
-struct Logged(Arc<Mutex<Vec<u8>>>);
+pub(crate) struct Logged(pub(crate) Arc<Mutex<Vec<u8>>>);
 
 impl io::Write for Logged {
     fn write(&mut self, line: &[u8]) -> io::Result<usize> {

@@ -7,30 +7,69 @@ use skali_module_api::{Ctx, TickResult};
 
 use crate::api::{self, timezone_of};
 use crate::season::{Season, SyncStatus};
-use crate::sync;
+use crate::sync::{self, SyncError};
 
 /// The module's tick: what is due now, each calendar fetched.
 pub async fn run(ctx: Ctx) -> TickResult {
     run_due(&ctx, Utc::now(), api::fetched).await
 }
 
-/// Syncs every season that has a date due at `now`. `feed_of` gives a
-/// season's feed, or why it cannot be had.
+/// Syncs every season that has a date due at `now`, the latest season
+/// first. `feed_of` gives a season's feed, or why it cannot be had.
+///
+/// A sync that fails or stops is in the run log and is no error here. One
+/// that leaves no run leaves its dates as they are, for the next tick; only
+/// one the database refused is an error, as nothing else would show it.
 pub async fn run_due<F>(ctx: &Ctx, now: DateTime<Utc>, feed_of: impl Fn(&Season) -> F) -> TickResult
 where
     F: Future<Output = Result<Vec<u8>, String>>,
 {
-    let seasons = api::seasons(ctx)
-        .await
-        .map_err(|_| "could not read the seasons")?;
-    for season in seasons {
+    let mut unsynced = Vec::new();
+    for listed in seasons(ctx).await? {
+        // Read anew: the syncs before this one can have taken minutes, and
+        // its dates are those that are due as its own sync begins
+        let now_there = seasons(ctx).await?;
+        let Some(season) = now_there.into_iter().find(|season| season.id == listed.id) else {
+            continue;
+        };
         let due = due(&season, now);
         if due.is_empty() {
             continue;
         }
-        let _ = sync::scheduled(ctx.db(), &season, feed_of(&season), &due, now).await;
+        let name = season.name.as_str();
+        match sync::scheduled(ctx.db(), &season, feed_of(&season), &due, now).await {
+            Ok(run) => {
+                let result = run.result.as_str();
+                tracing::info!(season = name, result, "scheduled sync");
+            }
+            // Deleted since it was read: nothing is left to do
+            Err(SyncError::SeasonUnknown) => {}
+            Err(SyncError::NoSource) => {
+                tracing::warn!(season = name, "not synced: the season has no source");
+            }
+            Err(SyncError::AlreadyRunning) => {
+                tracing::warn!(season = name, "not synced: a sync is already running");
+            }
+            Err(SyncError::Database | SyncError::Feed(_)) => {
+                tracing::error!(
+                    season = name,
+                    "not synced: the database could not be written"
+                );
+                unsynced.push(season.name);
+            }
+        }
     }
-    Ok(())
+    if unsynced.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("could not sync {}", unsynced.join(", ")))
+    }
+}
+
+async fn seasons(ctx: &Ctx) -> Result<Vec<Season>, String> {
+    api::seasons(ctx)
+        .await
+        .map_err(|_| "could not read the seasons".to_string())
 }
 
 /// The dates of a season that are to be synced at `now`: those not done that
