@@ -118,11 +118,16 @@ function fromOklch(lightness: number, chroma: number, hue: number): string {
 /** How much of a role there is in its tint, in per cent. */
 const tintShare = 10;
 
-/** The `#rrggbb` colour the role's tint shows as on the page, which it lets through. */
+/**
+ * The `#rrggbb` colour the role's tint shows as on the page, which it lets
+ * through. A browser may paint it a level darker than the exact mix, so this is
+ * that much darker.
+ */
 function tintOn(colour: string, page: string): string {
   const channel = (from: number) => {
     const [over, under] = [colour, page].map((hex) => parseInt(hex.slice(from, from + 2), 16));
-    return Math.round((over * tintShare + under * (100 - tintShare)) / 100)
+    const exact = (over * tintShare + under * (100 - tintShare)) / 100;
+    return Math.max(0, Math.floor(exact) - 1)
       .toString(16)
       .padStart(2, "0");
   };

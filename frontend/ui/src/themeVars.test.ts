@@ -138,12 +138,17 @@ describe("ink shades", () => {
   });
 });
 
-/** What a tint looks like on the page: the colour, see-through, laid over it. */
+/**
+ * What a tint looks like on the page: the colour, see-through, laid over it. A
+ * browser may paint it a level darker than the exact mix, so this is that much
+ * darker.
+ */
 function onPage(tint: string, page: string): string {
   const [, colour, share] = /^color-mix\(in srgb, (#\w{6}) (\d+)%, transparent\)$/.exec(tint)!;
   const channel = (from: number) => {
     const [over, under] = [colour, page].map((hex) => parseInt(hex.slice(from, from + 2), 16));
-    return Math.round((over * Number(share) + under * (100 - Number(share))) / 100)
+    const exact = (over * Number(share) + under * (100 - Number(share))) / 100;
+    return Math.max(0, Math.floor(exact) - 1)
       .toString(16)
       .padStart(2, "0");
   };
