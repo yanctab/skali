@@ -35,6 +35,7 @@
 |---|---|
 | Email and display name | set to NULL |
 | Admin flag | set to false |
+| Time of the last login | set to NULL |
 | Password credential | removed |
 | Every session, with its IP address and user agent | removed |
 | Every one-time link to the account, used or not | removed |
