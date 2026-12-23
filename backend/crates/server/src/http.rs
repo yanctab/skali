@@ -477,8 +477,19 @@ async fn get_theme(State(state): State<AppState>) -> Response {
     }
 }
 
-async fn change_theme(State(state): State<AppState>, Json(body): Json<ThemeChange>) -> Response {
-    match theme::change(&state.pool, &body).await {
+async fn change_theme(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Json(body): Json<ThemeChange>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    match theme::change(&state.pool, admin.id, &body, Some(ip)).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(ThemeError::InvalidColour(part)) => ApiError::invalid_colour(match part {
             Part::Hero => "invalid_colour_hero",
@@ -499,8 +510,18 @@ async fn change_theme(State(state): State<AppState>, Json(body): Json<ThemeChang
     }
 }
 
-async fn reset_theme(State(state): State<AppState>) -> Response {
-    match theme::reset(&state.pool).await {
+async fn reset_theme(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    match theme::reset(&state.pool, admin.id, Some(ip)).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => {
             tracing::error!(%error, "could not reset the theme");
@@ -3175,6 +3196,46 @@ mod tests {
                 StatusCode::NO_CONTENT,
                 json!({ "hero": null, "accent": null, "primary": null })
             )
+        );
+    }
+
+    #[tokio::test]
+    async fn only_an_admin_may_change_or_reset_the_theme() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (_, member) = dee_with_session(&state, &cookie).await;
+        let mut answers = Vec::new();
+        for method in ["PATCH", "DELETE"] {
+            for cookie in ["", member.as_str()] {
+                let body = json!({ "hero": "#17402f" });
+                answers.push(
+                    send_json(&state, method, "/api/admin/theme", cookie, body)
+                        .await
+                        .0,
+                );
+            }
+        }
+        let refused = [StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN];
+        assert_eq!(answers, [refused, refused].concat());
+    }
+
+    #[tokio::test]
+    async fn every_theme_change_and_reset_is_audited() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let change = json!({ "hero": "#17402f" });
+        send_json(&state, "PATCH", "/api/admin/theme", &cookie, change.clone()).await;
+        delete_with_cookie(&state, "/api/admin/theme", &cookie).await;
+        let set = audit_entries(&state, "theme.colours_set").await;
+        let reset = audit_entries(&state, "theme.reset").await;
+        assert_eq!(
+            (
+                set.iter().map(|e| e.details.clone()).collect::<Vec<_>>(),
+                reset.len()
+            ),
+            (vec![change], 1)
         );
     }
 

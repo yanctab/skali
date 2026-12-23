@@ -2,8 +2,13 @@
 //! the admin chose is stored; the frontend has the defaults and derives the
 //! text colours and the glow from what it is served.
 
+use std::net::IpAddr;
+
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
+
+use crate::auth::audit::{self, Actor};
+use crate::auth::store::UserId;
 
 /// The stored colours, each `#rrggbb`; `None` is skali's default.
 #[derive(Debug, Serialize)]
@@ -14,11 +19,14 @@ pub struct Theme {
 }
 
 /// What is left out stays as it is.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ThemeChange {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub hero: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub accent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub primary: Option<String>,
 }
 
@@ -103,32 +111,50 @@ fn check(part: Part, colour: &str) -> Result<String, ThemeError> {
 }
 
 /// Every colour is checked before any is saved.
-pub async fn change(pool: &PgPool, change: &ThemeChange) -> Result<(), ThemeError> {
-    let checked = |part, given: &Option<String>| {
+pub async fn change(
+    pool: &PgPool,
+    actor: UserId,
+    change: &ThemeChange,
+    ip: Option<IpAddr>,
+) -> Result<(), ThemeError> {
+    let colour = |part, given: &Option<String>| {
         given
             .as_deref()
             .map(|colour| check(part, colour))
             .transpose()
     };
-    let hero = checked(Part::Hero, &change.hero)?;
-    let accent = checked(Part::Accent, &change.accent)?;
-    let primary = checked(Part::Primary, &change.primary)?;
+    let checked = ThemeChange {
+        hero: colour(Part::Hero, &change.hero)?,
+        accent: colour(Part::Accent, &change.accent)?,
+        primary: colour(Part::Primary, &change.primary)?,
+    };
     sqlx::query(
         "UPDATE skali.theme SET hero = COALESCE($1, hero), accent = COALESCE($2, accent),
              primary_colour = COALESCE($3, primary_colour)",
     )
-    .bind(hero)
-    .bind(accent)
-    .bind(primary)
+    .bind(&checked.hero)
+    .bind(&checked.accent)
+    .bind(&checked.primary)
     .execute(pool)
+    .await?;
+    let details = serde_json::json!(checked);
+    audit::record(
+        pool,
+        Actor::User(actor),
+        "theme.colours_set",
+        None,
+        details,
+        ip,
+    )
     .await?;
     Ok(())
 }
 
 /// Back to skali's defaults.
-pub async fn reset(pool: &PgPool) -> Result<(), sqlx::Error> {
+pub async fn reset(pool: &PgPool, actor: UserId, ip: Option<IpAddr>) -> Result<(), sqlx::Error> {
     sqlx::query("UPDATE skali.theme SET hero = NULL, accent = NULL, primary_colour = NULL")
         .execute(pool)
         .await?;
-    Ok(())
+    let details = serde_json::json!({});
+    audit::record(pool, Actor::User(actor), "theme.reset", None, details, ip).await
 }
