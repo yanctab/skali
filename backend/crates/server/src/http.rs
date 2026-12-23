@@ -3701,6 +3701,58 @@ mod tests {
         assert_eq!(answers, vec![plain; 2]);
     }
 
+    #[tokio::test]
+    async fn only_an_admin_may_upload_or_remove_the_background() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (_, member) = dee_with_session(&state, &cookie).await;
+        let mut answers = Vec::new();
+        for cookie in ["", member.as_str()] {
+            answers.push(put_background(&state, cookie, PNG).await.0);
+            let path = "/api/admin/theme/background-image";
+            answers.push(delete_with_cookie(&state, path, cookie).await);
+        }
+        let [anonymous, forbidden] = [StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN];
+        assert_eq!(answers, [anonymous, anonymous, forbidden, forbidden]);
+    }
+
+    #[tokio::test]
+    async fn every_background_upload_removal_and_change_of_kind_is_audited() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        put_background(&state, &cookie, PNG).await;
+        // the second time it is an image already, so nothing changes
+        for _ in 0..2 {
+            let choose = json!({ "background": "image" });
+            send_json(&state, "PATCH", "/api/admin/theme", &cookie, choose).await;
+        }
+        let path = "/api/admin/theme/background-image";
+        delete_with_cookie(&state, path, &cookie).await;
+        let mut details = Vec::new();
+        for action in [
+            "theme.background_set",
+            "theme.background_kind_set",
+            "theme.background_removed",
+            "theme.colours_set",
+        ] {
+            let entries = audit_entries(&state, action).await;
+            details.push(entries.into_iter().map(|e| e.details).collect::<Vec<_>>());
+        }
+        let image = json!({ "content_type": "image/png", "size": PNG.len() });
+        let kind = |kind: &str| json!({ "background": kind });
+        assert_eq!(
+            details,
+            [
+                vec![image.clone()],
+                vec![kind("plain"), kind("image")],
+                vec![image],
+                vec![]
+            ]
+        );
+    }
+
     async fn ann_cookie(state: &AppState) -> String {
         let cookie = session_cookie(&login_as_ann(state).await);
         cookie.split(';').next().unwrap().to_string()

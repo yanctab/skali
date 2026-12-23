@@ -171,25 +171,45 @@ pub async fn change(
     }
     sqlx::query(
         "UPDATE skali.theme SET hero = COALESCE($1, hero), accent = COALESCE($2, accent),
-             primary_colour = COALESCE($3, primary_colour),
-             background_kind = COALESCE($4, background_kind)",
+             primary_colour = COALESCE($3, primary_colour)",
     )
     .bind(&checked.hero)
     .bind(&checked.accent)
     .bind(&checked.primary)
-    .bind(checked.background.map(Background::name))
     .execute(pool)
     .await?;
-    let details = serde_json::json!(checked);
-    audit::record(
-        pool,
-        Actor::User(actor),
-        "theme.colours_set",
-        None,
-        details,
-        ip,
-    )
-    .await?;
+    let colours = ThemeChange {
+        background: None,
+        ..checked
+    };
+    if colours.hero.is_some() || colours.accent.is_some() || colours.primary.is_some() {
+        let details = serde_json::json!(colours);
+        let action = "theme.colours_set";
+        audit::record(pool, Actor::User(actor), action, None, details, ip).await?;
+    }
+    if let Some(kind) = change.background {
+        set_background_kind(pool, actor, kind, ip).await?;
+    }
+    Ok(())
+}
+
+/// Nothing is recorded when the background already was of that kind.
+async fn set_background_kind(
+    pool: &PgPool,
+    actor: UserId,
+    kind: Background,
+    ip: Option<IpAddr>,
+) -> Result<(), sqlx::Error> {
+    let changed =
+        sqlx::query("UPDATE skali.theme SET background_kind = $1 WHERE background_kind <> $1")
+            .bind(kind.name())
+            .execute(pool)
+            .await?;
+    if changed.rows_affected() > 0 {
+        let details = serde_json::json!({ "background": kind });
+        let action = "theme.background_kind_set";
+        audit::record(pool, Actor::User(actor), action, None, details, ip).await?;
+    }
     Ok(())
 }
 
@@ -199,9 +219,7 @@ pub async fn remove_background(
     actor: UserId,
     ip: Option<IpAddr>,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE skali.theme SET background_kind = 'plain'")
-        .execute(pool)
-        .await?;
+    set_background_kind(pool, actor, Background::Plain, ip).await?;
     images::remove(pool, ImageKind::Background, actor, ip).await
 }
 
