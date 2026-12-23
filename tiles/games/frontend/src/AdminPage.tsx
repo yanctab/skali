@@ -8,7 +8,8 @@ import {
   TextInput,
   type TilePageProps,
 } from "@skali/kit";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { DeleteSeason } from "./DeleteSeason";
 import { PlannedDates, type SyncDate } from "./PlannedDates";
 import { SeasonConfig, type Source } from "./SeasonConfig";
 
@@ -19,6 +20,8 @@ interface Season {
   ends_on: string;
   source: Source | null;
   sync_dates: SyncDate[];
+  /** How many games are stored for it. */
+  games: number;
 }
 
 /** What the server says a season of the picked half year would be. */
@@ -54,6 +57,14 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
   const [waiting, setWaiting] = useState(false);
   // The season whose settings are open
   const [openId, setOpenId] = useState<number | null>(null);
+  // What is said of a season that has left the list
+  const [gone, setGone] = useState<string | null>(null);
+  const goneNotice = useRef<HTMLParagraphElement>(null);
+
+  // Its row, with the focus, is no longer there
+  useEffect(() => {
+    if (gone) goneNotice.current?.focus();
+  }, [gone]);
 
   const load = useCallback(
     () =>
@@ -95,9 +106,23 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
     return answer.seasons.find((season) => season.id === id)!;
   }
 
+  /** The games a season stores, as of now; null when the season is gone. */
+  async function countGames(id: number): Promise<number | null> {
+    const answer = await client.readModule<{ seasons: Season[] }>(moduleId, "/admin/seasons");
+    return answer.seasons.find((season) => season.id === id)?.games ?? null;
+  }
+
+  function drop(id: number, said: string) {
+    setSeasons((listed) => listed && listed.filter((season) => season.id !== id));
+    setOpenId(null);
+    setGone(said);
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage(null);
+    // Not to stand beside a new season of the same name
+    setGone(null);
     setWaiting(true);
     try {
       const season = { half, year: Number(year), name: shownName };
@@ -114,6 +139,10 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
     <PageLayout title="Games settings">
       <div className="flex flex-col gap-4">
         {failed && <Message>The seasons could not be loaded.</Message>}
+        {/* There from the start, so that a screen reader hears it fill */}
+        <p ref={goneNotice} role="status" tabIndex={-1} className={gone ? "" : "sr-only"}>
+          {gone}
+        </p>
         {seasons?.length === 0 && <p>No seasons yet.</p>}
         {seasons && seasons.length > 0 && (
           <ul aria-label="Seasons" className="flex flex-col gap-2">
@@ -146,6 +175,14 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
                           (stored) => stored.sync_dates,
                         )
                       }
+                    />
+                    <DeleteSeason
+                      name={season.name}
+                      countGames={() => countGames(season.id)}
+                      remove={() =>
+                        client.writeModule(moduleId, "DELETE", `/admin/seasons/${season.id}`)
+                      }
+                      onGone={(said) => drop(season.id, said)}
                     />
                   </div>
                 )}
