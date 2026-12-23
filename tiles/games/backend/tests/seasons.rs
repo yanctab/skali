@@ -1,11 +1,12 @@
 //! The season routes, called through skali's real router.
 
+use skali_module_api::serde_json::Value;
 use skali_module_api::sqlx;
 use skali_testing::{json, run, Answer, TestApp};
 
 const SEASONS: &str = "/admin/seasons";
 
-fn refused(answer: Answer) -> (u16, skali_module_api::serde_json::Value) {
+fn refused(answer: Answer) -> (u16, Value) {
     (answer.status, answer.body["reason"].clone())
 }
 
@@ -28,6 +29,7 @@ fn an_admin_creates_a_season_and_it_is_listed_with_its_dates() {
                     "year": 2027,
                     "starts_on": "2027-07-01",
                     "ends_on": "2027-12-31",
+                    "source": null,
                 }] })
             )
         );
@@ -130,6 +132,133 @@ fn the_panel_shows_games_admin_to_those_who_may_use_it_only() {
         assert_eq!(
             (shown(app.panel(&bob).await), shown(app.panel(&admin).await)),
             (false, true)
+        );
+    });
+}
+
+/// Makes HT-27 and gives the path of its source.
+async fn a_season(app: &TestApp) -> String {
+    let admin = app.admin().await;
+    let season = json!({ "half": "autumn", "year": 2027, "name": "HT-27" });
+    let created = app.send(&admin, "POST", SEASONS, season).await;
+    format!("{SEASONS}/{}/source", created.body["id"])
+}
+
+const URL: &str = "https://calendar.example/feed.ics?key=private-key";
+
+fn source(url: &str) -> Value {
+    json!({
+        "kind": "svenskalag",
+        "url": url,
+        "team_suffix": "Example Club",
+        "cup_words": ["Cup", "Summer games"],
+    })
+}
+
+#[test]
+fn a_saved_source_is_listed_with_the_season_and_the_default_timezone() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let path = a_season(&app).await;
+        let admin = app.admin().await;
+        let saved = app.send(&admin, "PUT", &path, source(URL)).await;
+        let listed = app.get(&admin, SEASONS).await;
+        let mut expected = source(URL);
+        expected["timezone"] = json!("Europe/Stockholm");
+        assert_eq!(
+            (saved.status, &listed.body["seasons"][0]["source"]),
+            (200, &expected)
+        );
+    });
+}
+
+#[test]
+fn a_webcal_address_is_stored_as_https_and_a_bad_address_or_timezone_is_refused() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let path = a_season(&app).await;
+        let admin = app.admin().await;
+        let webcal = source("webcal://calendar.example/feed.ics?key=private-key");
+        let stored = app.send(&admin, "PUT", &path, webcal).await;
+        let http = source("http://calendar.example/feed.ics?key=private-key");
+        let http = app.send(&admin, "PUT", &path, http).await;
+        let mut nowhere = source(URL);
+        nowhere["timezone"] = json!("Europe/Nowhere");
+        let nowhere = app.send(&admin, "PUT", &path, nowhere).await;
+        assert_eq!(
+            (
+                stored.body["source"]["url"].clone(),
+                refused(http),
+                refused(nowhere)
+            ),
+            (
+                json!(URL),
+                (400, json!("url_not_https")),
+                (400, json!("timezone_unknown"))
+            )
+        );
+    });
+}
+
+#[test]
+fn a_user_without_games_admin_may_not_set_a_source() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let path = a_season(&app).await;
+        let bob = app.user("bob@club.example").await;
+        let answer = app.send(&bob, "PUT", &path, source(URL)).await;
+        assert_eq!(refused(answer), (403, json!("forbidden")));
+    });
+}
+
+#[test]
+fn a_saved_source_is_audited_with_the_season_and_without_the_address() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let path = a_season(&app).await;
+        let admin = app.admin().await;
+        let saved = app.send(&admin, "PUT", &path, source(URL)).await;
+        let entries: Vec<(String, Option<String>, Option<String>, String)> = sqlx::query_as(
+            "SELECT action, target_kind, target_id, details::text
+             FROM skali.audit_log WHERE action <> 'games.season.created'",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        assert_eq!(
+            entries,
+            [(
+                "games.season.source_set".to_string(),
+                Some("season".to_string()),
+                Some(saved.body["id"].to_string()),
+                r#"{"source": "svenskalag"}"#.to_string()
+            )]
+        );
+    });
+}
+
+#[test]
+fn no_refusal_repeats_the_address() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let path = a_season(&app).await;
+        let admin = app.admin().await;
+        // An address where a list belongs, which serde would quote
+        let mut misplaced = source(URL);
+        misplaced["cup_words"] = json!(URL);
+        let mut zone = source(URL);
+        zone["timezone"] = json!(URL);
+        let mut answers = Vec::new();
+        for body in [misplaced, zone] {
+            let answer = app.send(&admin, "PUT", &path, body).await;
+            answers.push((answer.status, answer.body));
+        }
+        assert_eq!(
+            answers,
+            [
+                (400, json!({ "reason": "source_invalid" })),
+                (400, json!({ "reason": "timezone_unknown" }))
+            ]
         );
     });
 }

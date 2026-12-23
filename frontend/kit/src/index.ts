@@ -9,5 +9,6 @@ export { FormField } from "./FormField";
 export { Message } from "./Message";
 export { PageLayout } from "./PageLayout";
 export { Select } from "./Select";
+export { Tabs } from "./Tabs";
 export { TextInput } from "./TextInput";
 export type { TilePageProps, TilePages } from "./pages";

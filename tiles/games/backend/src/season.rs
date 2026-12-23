@@ -3,6 +3,8 @@
 use chrono::NaiveDate;
 use skali_module_api::serde::{Deserialize, Serialize};
 
+use crate::source::Source;
+
 /// Which half of the year a season is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(crate = "skali_module_api::serde", rename_all = "lowercase")]
@@ -21,6 +23,17 @@ pub struct Season {
     pub year: i32,
     pub starts_on: NaiveDate,
     pub ends_on: NaiveDate,
+    /// None until an admin has chosen it.
+    pub source: Option<Source>,
+}
+
+impl Season {
+    /// Leaves the calendar address out of what is printed of the season.
+    pub fn hide_address(&mut self) {
+        if let Some(Source::Svenskalag(settings)) = &mut self.source {
+            settings.url.clear();
+        }
+    }
 }
 
 /// The years a season can be in: the default name keeps two digits.

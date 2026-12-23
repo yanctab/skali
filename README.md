@@ -26,8 +26,8 @@ An early skeleton. What works today:
   which group and which groups get which tile;
 - the `hello` demo tile, and `just new-tile <id>`, which creates a tile with a backend and one
   page;
-- the `games` module, as far as its seasons: an admin creates them on the page at
-  `/games/admin` or with `skali games seasons` ([spec](tiles/games/README.md));
+- the `games` module, as far as its seasons: an admin creates them and sets their source on
+  the page at `/games/admin` or with `skali games seasons` ([spec](tiles/games/README.md));
 - a first frontend: the panel as cards under section headings in the browser, with its name,
   welcome section, sections and order from the panel config, and an edit switch for admins that
   shows switched-off tiles too and opens an edit box on a tile, to switch it on or off and to
