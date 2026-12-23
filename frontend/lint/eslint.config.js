@@ -2,15 +2,16 @@
 import js from "@eslint/js";
 import { defineConfig } from "eslint/config";
 import tseslint from "typescript-eslint";
+import { themeColours } from "./themeColours.js";
 import { tileImports } from "./tileImports.js";
 
 export default defineConfig(
   { ignores: ["**/dist/**"] },
   js.configs.recommended,
   tseslint.configs.recommended,
-  // The rule itself looks only at files of tiles/<id>/frontend
+  // Each rule itself chooses the files it looks at
   {
-    plugins: { skali: { rules: { "tile-imports": tileImports } } },
-    rules: { "skali/tile-imports": "error" },
+    plugins: { skali: { rules: { "tile-imports": tileImports, "theme-colours": themeColours } } },
+    rules: { "skali/tile-imports": "error", "skali/theme-colours": "error" },
   },
 );

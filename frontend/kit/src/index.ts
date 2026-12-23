@@ -1,5 +1,6 @@
 // The shared UI kit. Its classes are Tailwind's, its colours the theme's:
 // the app that uses it names them and tells Tailwind to read this folder.
+// What to use when is in the catalogue, `frontend/kit/README.md`.
 
 export { ArrowLink } from "./ArrowLink";
 export { Badge } from "./Badge";
