@@ -2,12 +2,14 @@
 
 use chrono::NaiveDate;
 use skali_module_api::serde_json;
-use skali_module_api::sqlx::{self, postgres::PgRow, types::Json, PgPool, Row};
+use skali_module_api::sqlx::{self, postgres::PgRow, types::Json, PgConnection, PgPool, Row};
 
-use crate::season::{Half, Season};
+use crate::season::{Half, Season, SyncDate};
 use crate::source::Source;
 
-const COLUMNS: &str = "id, name, half, year, starts_on, ends_on, source_kind, source_settings";
+const COLUMNS: &str = "id, name, half, year, starts_on, ends_on, source_kind, source_settings,
+    (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'season_id' ORDER BY p.date), '[]')
+       FROM games.planned_sync p WHERE p.season_id = season.id) AS sync_dates";
 
 fn season(row: PgRow) -> Result<Season, sqlx::Error> {
     let half = match row.try_get::<&str, _>("half")? {
@@ -22,6 +24,7 @@ fn season(row: PgRow) -> Result<Season, sqlx::Error> {
         starts_on: row.try_get("starts_on")?,
         ends_on: row.try_get("ends_on")?,
         source: source(&row)?,
+        sync_dates: row.try_get::<Json<Vec<SyncDate>>, _>("sync_dates")?.0,
     })
 }
 
@@ -46,28 +49,56 @@ pub async fn list(db: &PgPool) -> Result<Vec<Season>, sqlx::Error> {
     rows.into_iter().map(season).collect()
 }
 
-/// Adds a season and returns it as stored.
+/// Adds a season with the dates it is planned to sync on, and returns it as
+/// stored.
 pub async fn insert(
     db: &PgPool,
     name: &str,
     half: Half,
     year: i32,
     (starts_on, ends_on): (NaiveDate, NaiveDate),
+    sync_dates: &[NaiveDate],
 ) -> Result<Season, sqlx::Error> {
     let query = format!(
         "INSERT INTO games.season (name, half, year, starts_on, ends_on)
          VALUES ($1, $2, $3, $4, $5)
-         RETURNING {COLUMNS}"
+         RETURNING id"
     );
-    let row = sqlx::query(&query)
+    let mut transaction = db.begin().await?;
+    let id: i64 = sqlx::query_scalar(&query)
         .bind(name)
         .bind(half.as_str())
         .bind(year)
         .bind(starts_on)
         .bind(ends_on)
-        .fetch_one(db)
+        .fetch_one(&mut *transaction)
         .await?;
+    add_dates(&mut transaction, id, sync_dates).await?;
+    // Read after the dates are in, so that it has them
+    let query = format!("SELECT {COLUMNS} FROM games.season WHERE id = $1");
+    let row = sqlx::query(&query)
+        .bind(id)
+        .fetch_one(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
     season(row)
+}
+
+/// Plans a sync on each date that the season does not have yet.
+async fn add_dates(
+    db: &mut PgConnection,
+    season_id: i64,
+    dates: &[NaiveDate],
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO games.planned_sync (season_id, date)
+         SELECT $1, unnest($2) ON CONFLICT DO NOTHING",
+    )
+    .bind(season_id)
+    .bind(dates)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// Stores the source of a season and returns the season; none when there is

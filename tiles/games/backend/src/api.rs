@@ -1,6 +1,7 @@
 //! The routes of the `games` module, served under `/api/modules/games`.
 //! The work is in functions that take a [`Ctx`] and return a result.
 
+use chrono::{NaiveDate, Utc};
 use skali_module_api::axum::extract::rejection::JsonRejection;
 use skali_module_api::axum::extract::{Path, Query};
 use skali_module_api::axum::http::StatusCode;
@@ -79,6 +80,13 @@ pub async fn seasons(ctx: &Ctx) -> Result<Vec<Season>, sqlx::Error> {
     repo::list(ctx.db()).await
 }
 
+/// The date in Sweden, by which planned syncs are counted.
+fn today() -> NaiveDate {
+    Utc::now()
+        .with_timezone(&chrono_tz::Europe::Stockholm)
+        .date_naive()
+}
+
 /// Creates a season with the dates of its half year.
 pub async fn create_season(ctx: &Ctx, new: NewSeason) -> Result<Season, CreateError> {
     let name = new.name.trim();
@@ -86,7 +94,8 @@ pub async fn create_season(ctx: &Ctx, new: NewSeason) -> Result<Season, CreateEr
         return Err(CreateError::NameEmpty);
     }
     let dates = new.half.dates(new.year).ok_or(CreateError::YearInvalid)?;
-    let season = repo::insert(ctx.db(), name, new.half, new.year, dates)
+    let sync_dates = new.half.default_sync_dates(new.year, today());
+    let season = repo::insert(ctx.db(), name, new.half, new.year, dates, &sync_dates)
         .await
         .map_err(|error| match error.as_database_error() {
             Some(error) if error.is_unique_violation() => CreateError::NameTaken,

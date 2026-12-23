@@ -30,6 +30,8 @@ fn an_admin_creates_a_season_and_it_is_listed_with_its_dates() {
                     "starts_on": "2027-07-01",
                     "ends_on": "2027-12-31",
                     "source": null,
+                    // What is planned depends on the day; see below
+                    "sync_dates": created.body["sync_dates"],
                 }] })
             )
         );
@@ -259,6 +261,26 @@ fn no_refusal_repeats_the_address() {
                 (400, json!({ "reason": "source_invalid" })),
                 (400, json!({ "reason": "timezone_unknown" }))
             ]
+        );
+    });
+}
+
+#[test]
+fn a_new_season_is_listed_with_its_default_sync_dates_as_planned() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+        // Far ahead, so that no default is before the day the test runs
+        let season = json!({ "half": "autumn", "year": 2098, "name": "HT-98" });
+        let created = app.send(&admin, "POST", SEASONS, season).await;
+        let listed = app.get(&admin, SEASONS).await;
+        let planned = json!([
+            { "date": "2098-07-01", "status": "planned" },
+            { "date": "2098-10-01", "status": "planned" },
+        ]);
+        assert_eq!(
+            (&created.body["sync_dates"], &listed.body["seasons"][0]["sync_dates"]),
+            (&planned, &planned)
         );
     });
 }

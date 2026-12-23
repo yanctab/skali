@@ -25,6 +25,25 @@ pub struct Season {
     pub ends_on: NaiveDate,
     /// None until an admin has chosen it.
     pub source: Option<Source>,
+    /// The planned syncs, the earliest first.
+    pub sync_dates: Vec<SyncDate>,
+}
+
+/// A date a season is planned to sync on.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct SyncDate {
+    pub date: NaiveDate,
+    pub status: SyncStatus,
+}
+
+/// How far a planned sync has come.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(crate = "skali_module_api::serde", rename_all = "lowercase")]
+pub enum SyncStatus {
+    Planned,
+    Done,
+    Failed,
 }
 
 impl Season {
@@ -62,6 +81,19 @@ impl Half {
         Some((day(first)?, day(last)?))
     }
 
+    /// The dates a new season of this half of `year` is planned to sync on:
+    /// its start and the first day of its fourth month.
+    pub fn default_sync_dates(self, year: i32, _today: NaiveDate) -> Vec<NaiveDate> {
+        let months = match self {
+            Half::Spring => [1, 4],
+            Half::Autumn => [7, 10],
+        };
+        months
+            .into_iter()
+            .filter_map(|month| NaiveDate::from_ymd_opt(year, month, 1))
+            .collect()
+    }
+
     /// What a season is called unless the admin says otherwise: `VT-28`,
     /// `HT-27`.
     pub fn default_name(self, year: i32) -> String {
@@ -87,6 +119,22 @@ mod tests {
             (
                 (Some((day(2028, 1, 1), day(2028, 6, 30))), "VT-28".into()),
                 (Some((day(2027, 7, 1), day(2027, 12, 31))), "HT-27".into())
+            )
+        );
+    }
+
+    #[test]
+    fn the_default_sync_dates_are_the_start_and_the_first_day_of_the_fourth_month() {
+        let day = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+        let today = day(2027, 1, 1);
+        assert_eq!(
+            (
+                Half::Autumn.default_sync_dates(2027, today),
+                Half::Spring.default_sync_dates(2028, today)
+            ),
+            (
+                vec![day(2027, 7, 1), day(2027, 10, 1)],
+                vec![day(2028, 1, 1), day(2028, 4, 1)]
             )
         );
     }
