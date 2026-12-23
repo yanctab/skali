@@ -1,5 +1,5 @@
 import { Button, FormField, Message, Panel, SectionTitle, TextInput } from "@skali/kit";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { client } from "./client";
 import type { NewLink } from "./SetupLink";
 import { userRefusal } from "./userRefusals";
@@ -8,6 +8,7 @@ import { userRefusal } from "./userRefusals";
 export function InviteForm({ onInvited }: { onInvited: (link: NewLink) => void }) {
   const [message, setMessage] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
+  const heading = useId();
 
   async function invite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -30,9 +31,9 @@ export function InviteForm({ onInvited }: { onInvited: (link: NewLink) => void }
   }
 
   return (
-    <section aria-label="Invite a user" className="mb-6">
+    <section aria-labelledby={heading} className="mb-6">
       <Panel>
-        <SectionTitle>Invite a user</SectionTitle>
+        <SectionTitle id={heading}>Invite a user</SectionTitle>
         <form onSubmit={invite} className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <FormField label="Email">
             <TextInput name="email" type="email" required />

@@ -13,7 +13,7 @@ import {
   Select,
   TextInput,
 } from "@skali/kit";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { client } from "./client";
 import { groupMembers, nonMembers } from "./groupMembers";
@@ -32,6 +32,7 @@ interface ChangeProps {
 
 function CreateGroup({ onChanged, onGone }: ChangeProps) {
   const { message, waiting, change } = useGroupChange(onChanged, onGone);
+  const heading = useId();
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -51,9 +52,9 @@ function CreateGroup({ onChanged, onGone }: ChangeProps) {
   }
 
   return (
-    <section aria-label="Create a group" className="mb-6">
+    <section aria-labelledby={heading} className="mb-6">
       <Panel>
-        <SectionTitle>Create a group</SectionTitle>
+        <SectionTitle id={heading}>Create a group</SectionTitle>
         <form onSubmit={create} className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <FormField label="Name">
             <TextInput name="name" required autoCapitalize="none" />
