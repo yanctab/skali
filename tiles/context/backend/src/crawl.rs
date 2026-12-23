@@ -4,10 +4,11 @@ use std::collections::{HashSet, VecDeque};
 use std::time::Duration;
 
 use chrono::Utc;
+use reqwest::Client;
 use skali_module_api::sqlx::PgPool;
 use url::Url;
 
-use crate::store::{self, Outcome, Page};
+use crate::store::{self, Away, Outcome, Page};
 use crate::fetch::Answer;
 use crate::robots::Robots;
 use crate::source::{Section, Source};
@@ -48,6 +49,44 @@ pub struct Options {
     pub all: bool,
 }
 
+/// What asking for a page led to.
+enum Reply {
+    /// Its HTML, and the address it was found at.
+    Page {
+        html: String,
+        url: Url,
+    },
+    Gone,
+    /// A redirect to another page: its path, if it is one to crawl.
+    Moved(Option<String>),
+}
+
+/// The most redirects to the same page that are followed.
+const HOPS: usize = 5;
+
+/// Asks for the page at `path`, after the source's pause. A redirect that
+/// only writes the same page otherwise, with a slash at the end for one, is
+/// followed at once.
+async fn ask(client: &Client, url: &Url, path: &str, source: &Source) -> Result<Reply, String> {
+    let mut url = url.clone();
+    for _ in 0..=HOPS {
+        tokio::time::sleep(Duration::from_millis(source.pause_ms.into())).await;
+        let location = match fetch::fetch(client, &url).await? {
+            Answer::Text(html) => return Ok(Reply::Page { html, url }),
+            Answer::Gone => return Ok(Reply::Gone),
+            Answer::Moved(location) => location,
+        };
+        let target = links::normalise(&location, &url, source);
+        if target.as_deref() != Some(path) {
+            return Ok(Reply::Moved(target));
+        }
+        url = url
+            .join(&location)
+            .map_err(|_| "the redirect leads to no address")?;
+    }
+    Err("too many redirects".to_string())
+}
+
 /// The section of a page that may be fetched, or why it may not.
 fn wanted<'a>(path: &str, source: &'a Source, robots: &Robots) -> Result<&'a Section, &'static str> {
     if !robots.allows(path) {
@@ -70,6 +109,13 @@ impl Queue {
     fn add(&mut self, path: String) {
         if self.seen.insert(path.clone()) {
             self.paths.push_back(path);
+        }
+    }
+
+    /// Puts a path before the others.
+    fn add_next(&mut self, path: String) {
+        if self.seen.insert(path.clone()) {
+            self.paths.push_front(path);
         }
     }
 }
@@ -106,7 +152,7 @@ pub async fn crawl(
         .await
         .and_then(|answer| match answer {
             Answer::Text(text) => Ok(text),
-            Answer::Gone => Err("the site has none".to_string()),
+            Answer::Gone | Answer::Moved(_) => Err("the site has none there".to_string()),
         })
         .map_err(|error| format!("could not read robots.txt, nothing is fetched: {error}"))?;
     let robots = robots::parse(&robots);
@@ -145,27 +191,49 @@ pub async fn crawl(
                 continue;
             }
         };
-        let fetched = known.get(&path).map(|page| page.fetched);
+        let before = known.get(&path);
+        let fetched = before.map(|page| page.fetched);
         if !due::due(fetched, section.interval, now, options.all || named) {
+            if let Some(target) = before.and_then(|page| page.redirect_to.clone()) {
+                queue.add(target);
+            }
             continue;
         }
         let url = start
             .join(&path)
             .map_err(|_| format!("{path} is no address"))?;
-        tokio::time::sleep(Duration::from_millis(source.pause_ms.into())).await;
-        let html = match fetch::fetch(&client, &url).await {
-            Ok(Answer::Text(html)) => html,
-            Ok(Answer::Gone) => {
-                store::gone(db, &path, url.as_str(), now)
-                    .await
-                    .map_err(|_| format!("could not remove {path}"))?;
-                counts.removed += u32::from(known.get(&path).is_some_and(|page| page.held));
-                tell(queue.paths.len(), "gone");
-                continue;
-            }
+        let answer = match ask(&client, &url, &path, &source).await {
+            Ok(answer) => answer,
             Err(error) => {
                 counts.errors.push(format!("{path}: {error}"));
                 tell(queue.paths.len(), &error);
+                continue;
+            }
+        };
+        let held = before.is_some_and(|page| page.held);
+        let (html, url) = match answer {
+            Reply::Page { html, url } => (html, url),
+            Reply::Gone => {
+                store::away(db, &path, url.as_str(), Away::Gone, now)
+                    .await
+                    .map_err(|_| format!("could not remove {path}"))?;
+                counts.removed += u32::from(held);
+                tell(queue.paths.len(), "gone");
+                continue;
+            }
+            Reply::Moved(target) => {
+                store::away(db, &path, url.as_str(), Away::Moved(target.as_deref()), now)
+                    .await
+                    .map_err(|_| format!("could not remember where {path} moved"))?;
+                counts.removed += u32::from(held);
+                let went = match &target {
+                    Some(target) => format!("moved to {target}"),
+                    None => "moved to a page that is not crawled".to_string(),
+                };
+                if let Some(target) = target {
+                    queue.add_next(target);
+                }
+                tell(queue.paths.len(), &went);
                 continue;
             }
         };

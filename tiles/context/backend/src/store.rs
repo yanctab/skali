@@ -31,21 +31,24 @@ pub struct Known {
     /// It is a page of the library.
     pub held: bool,
     pub fetched: DateTime<Utc>,
+    /// Where its redirect leads.
+    pub redirect_to: Option<String>,
 }
 
 /// Every page the library knows, by path.
 pub async fn known(db: &PgPool) -> Result<BTreeMap<String, Known>, sqlx::Error> {
-    let rows: Vec<(String, String, DateTime<Utc>)> =
-        sqlx::query_as("SELECT path, status, fetched FROM context.page")
+    let rows: Vec<(String, String, DateTime<Utc>, Option<String>)> =
+        sqlx::query_as("SELECT path, status, fetched, redirect_to FROM context.page")
             .fetch_all(db)
             .await?;
     Ok(rows
         .into_iter()
-        .map(|(path, status, fetched)| {
+        .map(|(path, status, fetched, redirect_to)| {
             let known = Known {
                 gone: status == "gone",
                 held: status == "ok",
                 fetched,
+                redirect_to,
             };
             (path, known)
         })
@@ -61,24 +64,39 @@ pub async fn remove(db: &PgPool, path: &str) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
-/// Takes a page that is not there out of the library, and notes when it was
-/// asked for.
-pub async fn gone(
+/// Why a page that was asked for is not in the library.
+pub enum Away<'a> {
+    Gone,
+    /// It redirects, to this page of the site if to one to crawl.
+    Moved(Option<&'a str>),
+}
+
+/// Takes a page out of the library, and notes why and when it was asked for.
+pub async fn away(
     db: &PgPool,
     path: &str,
     url: &str,
+    away: Away<'_>,
     fetched: DateTime<Utc>,
 ) -> Result<(), sqlx::Error> {
+    let (status, redirect_to) = match away {
+        Away::Gone => ("gone", None),
+        Away::Moved(to) => ("redirect", to),
+    };
     sqlx::query(
-        "INSERT INTO context.page (path, url, title, markdown, hash, fetched, changed, status)
-         VALUES ($1, $2, '', '', '', $3, $3, 'gone')
+        "INSERT INTO context.page (path, url, title, markdown, hash, fetched, changed, status,
+             redirect_to)
+         VALUES ($1, $2, '', '', '', $3, $3, $4, $5)
          ON CONFLICT (path) DO UPDATE SET
              url = EXCLUDED.url, title = '', markdown = '', hash = '',
-             fetched = EXCLUDED.fetched, changed = EXCLUDED.changed, status = EXCLUDED.status",
+             fetched = EXCLUDED.fetched, changed = EXCLUDED.changed, status = EXCLUDED.status,
+             redirect_to = EXCLUDED.redirect_to",
     )
     .bind(path)
     .bind(url)
     .bind(fetched)
+    .bind(status)
+    .bind(redirect_to)
     .execute(db)
     .await?;
     Ok(())
@@ -98,7 +116,7 @@ pub async fn store(db: &PgPool, page: &Page<'_>) -> Result<Outcome, sqlx::Error>
              ON CONFLICT (path) DO UPDATE SET
                  url = EXCLUDED.url, title = EXCLUDED.title, markdown = EXCLUDED.markdown,
                  hash = EXCLUDED.hash, fetched = EXCLUDED.fetched, section = EXCLUDED.section,
-                 status = 'ok',
+                 status = 'ok', redirect_to = NULL,
                  changed = CASE WHEN page.hash = EXCLUDED.hash THEN page.changed
                            ELSE EXCLUDED.changed END
          )

@@ -51,8 +51,13 @@ impl Site {
                         .cloned()
                         .unwrap_or((404, String::new()))
                 };
+                // The body of a redirect is where it leads
+                let (location, body) = match status {
+                    300..400 => (format!("Location: {body}\r\n"), String::new()),
+                    _ => (String::new(), body),
+                };
                 let answer = format!(
-                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    "HTTP/1.1 {status} X\r\n{location}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
                 );
                 let _ = stream.write_all(answer.as_bytes()).await;

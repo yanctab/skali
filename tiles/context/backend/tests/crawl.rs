@@ -312,3 +312,48 @@ fn pages_that_are_gone_or_newly_excluded_leave_the_library() {
         );
     });
 }
+
+#[test]
+fn a_redirect_is_remembered_and_its_target_fetched_instead() {
+    run(async {
+        let site = site_of(&[
+            ("/", &["/sida/1", "/sida/3"]),
+            ("/sida/1", &[]),
+            ("/sida/2", &[]),
+        ])
+        .await;
+        site.serve("/sida/3", 302, "https://other.example/sida/3");
+        let app = app_crawling(&site).await;
+        app.command(ADMIN, &["crawl"]).await.unwrap();
+        site.serve("/sida/1", 301, &format!("{}/sida/2", site.address));
+        pass_days(&app, 8).await;
+        let moved = fetched_by(&app, &site, &["crawl"]).await;
+        let after = fetched_by(&app, &site, &["crawl"]).await;
+        assert_eq!(
+            (moved, after, library(&app).await),
+            (
+                vec!["/", "/sida/1", "/sida/2", "/sida/3"]
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect(),
+                Vec::new(),
+                vec!["/".to_string(), "/sida/2".to_string()]
+            )
+        );
+    });
+}
+
+#[test]
+fn a_redirect_to_the_same_page_written_otherwise_is_followed() {
+    run(async {
+        let site = site_of(&[("/", &["/lag"]), ("/sida/1", &[])]).await;
+        site.serve("/lag", 301, "/lag/");
+        // A link within it is relative to the address it was found at
+        site.serve("/lag/", 200, &linking(&["../sida/1"]));
+        let app = app_crawling(&site).await;
+        assert_eq!(
+            fetched_by(&app, &site, &["crawl"]).await,
+            ["/", "/lag", "/lag/", "/sida/1"]
+        );
+    });
+}
