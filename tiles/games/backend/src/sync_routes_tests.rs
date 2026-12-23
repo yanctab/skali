@@ -246,6 +246,28 @@ fn a_calendar_that_cannot_be_fetched_gives_a_failed_run_and_changes_no_game() {
     });
 }
 
+#[test]
+fn a_manual_sync_is_in_the_audit_log_with_the_user_who_pressed() {
+    run(async {
+        let server = Server::start(|_| calendar_answer(&calendar(&["a"]))).await;
+        let (app, user) = app_with_season(&server.address).await;
+        let id = season_id(&app, &user, "HT-98").await;
+        let (_, synced) = sync_now(&app, &user, id, false).await;
+        let audited: Vec<(String, String)> = sqlx::query_as(
+            "SELECT u.email, a.details->>'run' FROM skali.audit_log a
+             JOIN skali.users u ON u.id = a.actor_user_id
+             WHERE a.action = 'games.season.synced'",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        assert_eq!(
+            audited,
+            [(USER.to_string(), synced["id"].to_string())]
+        );
+    });
+}
+
 /// Every log line of the thread, at the most talkative level.
 #[derive(Clone, Default)]
 struct Logged(Arc<Mutex<Vec<u8>>>);
