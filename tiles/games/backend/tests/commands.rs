@@ -794,3 +794,37 @@ fn deleting_a_season_removes_its_games_runs_and_dates_and_no_other_seasons() {
         assert_eq!((status, rows(&app).await), (204, before));
     });
 }
+
+#[test]
+fn deleting_takes_configure_and_an_unknown_season_is_not_found() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        app.command(ADMIN, &ADD_AUTUMN).await.unwrap();
+        let id = admin_seasons(&app).await[0]["id"].clone();
+        let path = format!("/admin/seasons/{id}");
+        let mut refused = Vec::new();
+        for (email, tile) in [
+            ("sam@club.example", "games-sync"),
+            ("bob@club.example", "games"),
+        ] {
+            let user = app.user(email).await;
+            app.grant_to_user(tile, email).await;
+            let route = app.send(&user, "DELETE", &path, json!(null)).await;
+            refused.push(route.status);
+        }
+        let admin = app.admin().await;
+        let unknown = app
+            .send(&admin, "DELETE", "/admin/seasons/999", json!(null))
+            .await;
+        assert_eq!(
+            (refused, unknown.status, unknown.body, admin_seasons(&app).await.len()),
+            (
+                vec![403, 403],
+                404,
+                json!({ "reason": "season_unknown" }),
+                1
+            )
+        );
+    });
+}

@@ -63,6 +63,14 @@ pub enum SourceError {
     NotAudited,
 }
 
+/// Why a season was not deleted.
+#[derive(Debug)]
+pub enum RemoveError {
+    /// No season has that id.
+    SeasonUnknown,
+    Database,
+}
+
 /// The dates a season is to sync on.
 #[derive(Debug, Deserialize)]
 #[serde(crate = "skali_module_api::serde")]
@@ -125,8 +133,14 @@ pub async fn set_source(ctx: &Ctx, id: i64, source: Source) -> Result<Season, So
 }
 
 /// Deletes a season with everything stored for it.
-pub async fn remove_season(ctx: &Ctx, id: i64) -> Result<(), sqlx::Error> {
-    repo::delete_season(ctx.db(), id).await
+pub async fn remove_season(ctx: &Ctx, id: i64) -> Result<(), RemoveError> {
+    let found = repo::delete_season(ctx.db(), id)
+        .await
+        .map_err(|_| RemoveError::Database)?;
+    if !found {
+        return Err(RemoveError::SeasonUnknown);
+    }
+    Ok(())
 }
 
 /// Every season, the latest first.
@@ -485,7 +499,8 @@ pub async fn put_dates(
 pub async fn delete(ctx: Ctx, Path(id): Path<i64>) -> Response {
     match remove_season(&ctx, id).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        Err(RemoveError::SeasonUnknown) => refused(StatusCode::NOT_FOUND, "season_unknown"),
+        Err(RemoveError::Database) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
 
