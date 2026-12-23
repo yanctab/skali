@@ -61,7 +61,10 @@ db-up:
 db-down:
     @"{{ skali_dir }}/scripts/db.sh" down
 
-# what CI runs: lint, then test, then selftest
+# what skali's CI runs: lint, then test
+ci-gate: lint test
+
+# the full run, which a variant's CI runs: lint, then test, then selftest
 ci: lint test selftest
 
 # create the folder for a new tile
