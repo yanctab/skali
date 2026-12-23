@@ -34,6 +34,9 @@ An early skeleton. What works today:
   `skali games seasons`, those who are given the sync tile fetch a season's games on the page at
   `/games/sync` or with `skali games sync` (which also reads a saved file), each run logged, and
   `skali games games` and `runs` print them ([spec](tiles/games/README.md));
+- the `context` module, as far as the settings of its Svenskalag source: an admin sets up the
+  organization's website on the page at `/context/admin`; crawling and search are not built yet
+  ([spec](tiles/context/README.md));
 - a first frontend: the panel as cards under section headings in the browser, with its name,
   welcome section, sections and order from the panel config, and an edit switch for admins that
   shows switched-off tiles too and opens an edit box on a tile, to switch it on or off and to
