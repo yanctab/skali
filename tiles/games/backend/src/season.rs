@@ -27,6 +27,15 @@ pub struct Season {
     pub source: Option<Source>,
 }
 
+impl Season {
+    /// Leaves the calendar address out of what is printed of the season.
+    pub fn hide_address(&mut self) {
+        if let Some(Source::Svenskalag(settings)) = &mut self.source {
+            settings.url.clear();
+        }
+    }
+}
+
 /// The years a season can be in: the default name keeps two digits.
 const YEARS: std::ops::RangeInclusive<i32> = 2000..=2099;
 

@@ -21,6 +21,7 @@ pub enum Source {
 #[serde(crate = "skali_module_api::serde")]
 pub struct Svenskalag {
     /// The address of the calendar feed; it can carry a private key.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub url: String,
     #[serde(default)]
     pub team_suffix: String,
@@ -32,7 +33,7 @@ pub struct Svenskalag {
     pub timezone: String,
 }
 
-fn default_timezone() -> String {
+pub fn default_timezone() -> String {
     DEFAULT_TIMEZONE.to_string()
 }
 

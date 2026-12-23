@@ -92,3 +92,49 @@ fn a_season_added_by_command_has_the_audit_entry_of_one_made_by_the_route() {
         assert_eq!((entries.len(), &entries[0]), (2, &entries[1]));
     });
 }
+
+const URL: &str = "webcal://calendar.example/feed.ics?key=private-key";
+
+/// `seasons set-source HT-27` with more arguments.
+fn set_source<'a>(more: &[&'a str]) -> Vec<&'a str> {
+    [&["seasons", "set-source", "HT-27"], more].concat()
+}
+
+#[test]
+fn set_source_stores_what_the_route_stores_and_refuses_what_it_refuses() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+        app.command(ADMIN, &ADD_AUTUMN).await.unwrap();
+        let all = [
+            "--url",
+            URL,
+            "--team-suffix",
+            "- Example Club",
+            "--cup-word",
+            "Cup",
+            "--cup-word",
+            "Summer games",
+        ];
+        app.command(ADMIN, &set_source(&all)).await.unwrap();
+        let http = ["--url", "http://calendar.example/?key=private-key"];
+        let http = app.command(ADMIN, &set_source(&http)).await;
+        let zone = ["--url", URL, "--timezone", "Europe/Nowhere"];
+        let zone = app.command(ADMIN, &set_source(&zone)).await;
+        let stored = app.get(&admin, "/admin/seasons").await;
+        assert_eq!(
+            (&stored.body["seasons"][0]["source"], http, zone),
+            (
+                &json!({
+                    "kind": "svenskalag",
+                    "url": "https://calendar.example/feed.ics?key=private-key",
+                    "team_suffix": "- Example Club",
+                    "cup_words": ["Cup", "Summer games"],
+                    "timezone": "Europe/Stockholm",
+                }),
+                Err("the calendar address has to start with https:// or webcal://".to_string()),
+                Err("that timezone is not known: write it like Europe/Stockholm".to_string()),
+            )
+        );
+    });
+}
