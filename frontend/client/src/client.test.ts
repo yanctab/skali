@@ -555,3 +555,15 @@ test("a logo is uploaded as the file it is, and removed", async () => {
     ["DELETE", "/api/admin/theme/logo", undefined, undefined],
   ]);
 });
+
+test.each([
+  [413, "image_too_large"],
+  [415, "unsupported_image"],
+])("a file refused with %i %s is the one error type with that reason", async (status, reason) => {
+  const client = createClient(async () => Response.json({ reason }, { status }));
+
+  const error = await client.uploadLogo(new Blob()).catch((error: unknown) => error);
+
+  expect(error).toBeInstanceOf(ApiError);
+  expect(error).toMatchObject({ status, reason });
+});

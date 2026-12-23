@@ -157,7 +157,7 @@ export class ApiError extends Error {
 }
 
 /** The statuses that say something about what was asked. */
-const refusals = new Set([400, 401, 403, 404, 409, 422, 429]);
+const refusals = new Set([400, 401, 403, 404, 409, 413, 415, 422, 429]);
 
 async function failure(response: Response): Promise<Error> {
   if (!refusals.has(response.status)) {
