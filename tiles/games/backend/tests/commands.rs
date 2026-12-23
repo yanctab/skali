@@ -364,7 +364,11 @@ fn what_sync_is_typed_wrong_does_not_show_the_address() {
         let app = TestApp::new(tile_games::module()).await;
         app.admin().await;
         season_of_the_fixture(&app).await;
-        let typed: [&[&str]; 5] = [
+        let typed: [&[&str]; 9] = [
+            &["games", "HT-98", URL],
+            &["games", URL],
+            &["runs", "HT-98", URL],
+            &["runs", URL],
             &["sync", "HT-98", URL],
             &["sync", URL, "--file", FEED, "--dry-run"],
             &["sync", "HT-98", "--url", URL],

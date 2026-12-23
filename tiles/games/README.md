@@ -1,9 +1,9 @@
 # Tile: games
 
 The games of a club's seasons. So far an admin creates the seasons, sets where their games
-come from and plans when they are to sync, and a saved copy of a season's calendar can be
-previewed from the command line. Nothing is fetched or stored yet and nothing runs on those
-dates.
+come from and plans when they are to sync, and a season can be synced from a saved copy of its
+calendar on the command line. Nothing is fetched yet, nothing runs on those dates and no page
+shows the games.
 
 ## Tiles
 
@@ -29,13 +29,17 @@ A season is half a year: spring is 1 January to 30 June, autumn 1 July to 31 Dec
 |---|---|
 | `season` | `id`, `name` (unique), `half` (`spring` or `autumn`), `year`, `starts_on`, `ends_on`, `source_kind`, `source_settings` (`jsonb`), `created_at`, `updated_at` |
 | `planned_sync` | `season_id` (deleted with the season), `date`, `status` (`planned`, `done` or `failed`), one row per season and date |
+| `game` | `id` (stays while the source's uid does), `season_id` (deleted with the season), `source`, `source_ref` (the uid), `kind`, `status` (`scheduled` or `cancelled`), `team`, `home`, `away`, `series`, `title`, `starts_at`, `ends_at`, `all_day`, `gathers_at`, `venue`, `synced_at`; unique on season, source and uid |
+| `run` | `id`, `season_id` (deleted with the season), `trigger` (`manual`, `schedule` or `cli`; only `cli` so far), `actor_user_id` (the user's id only, ADR 0016), `started_at`, `finished_at`, `result` (`ok`, `failed` or `stopped`), `added`, `updated`, `cancelled`, `deleted`, `error` |
 
 The source kind and its settings are both empty until an admin sets them.
 
 Creating a season puts `games.season.created` in skali's audit log, with the season's id as
 target and no details. Saving a source puts `games.season.source_set` there, with the season as
 target and the source kind as its only detail. Saving the sync dates puts
-`games.season.dates_set` there, with the season as target and no details.
+`games.season.dates_set` there, with the season as target and no details. A sync that a user starts puts `games.season.synced` there, whatever its
+result, with the season as target and the run's id and result as its details. A dry run, and a
+sync that is refused before it becomes a run, leave no entry.
 
 ## Sync dates
 
@@ -72,7 +76,7 @@ are checked against a real one by hand.
 | Of a game | Comes from |
 |---|---|
 | kind | `cup` when the title contains a cup word, ignoring case; else `match` when the title starts with `Match`. Other events are not games |
-| team | the text after the last `//` in the title, without the team suffix at its end. An event without a team is skipped |
+| team | the text after the last `//` in the title, without the team suffix at its end, nor a hyphen that joined them when the suffix is entered without it. An event without a team is skipped |
 | title | the text before that `//` |
 | home, away, series | a title `Match: A - B (series)` |
 | status | `cancelled` for `STATUS:CANCELLED`, else `scheduled` |
@@ -87,6 +91,32 @@ readable start, a uid or a team, and games with the uid of an earlier one. A loc
 the clock skips is read an hour later, and one that occurs twice as the first of the two.
 Links are left out of titles and venues, as the feed can hold its own address. Descriptions
 are not printed. A file that is cut off or not UTF-8 is refused.
+
+## Sync
+
+A sync reads the feed of a season and brings the stored games up to date in one transaction,
+together with the run that records it. A game is known by the uid of its event.
+
+| The feed, against the stored games | The sync |
+|---|---|
+| a uid that is not stored | adds the game |
+| a stored uid with other values, such as a new time | updates the game, which keeps its id. This also holds for a game stored from before the window whose uid turns up inside it |
+| a stored game that is now `STATUS:CANCELLED` | marks it `cancelled`, and counts it as cancelled rather than updated |
+| no game for a stored one in the window: its event is gone, has moved out of the window or is no longer taken as a game by its title | deletes it |
+| an event of a stored game that is skipped (no readable start or team) | leaves the stored game as it is |
+
+Stored games from before the window are not deleted. A sync that would delete more than half of
+the games stored on the days of the window changes nothing and is logged as `stopped`, with the
+counts of what it would have done, unless it is confirmed. A feed without any game is such a
+case whenever a game is stored there. A file that cannot be read or parsed, and a write that
+fails, change nothing and are logged as `failed`.
+
+One sync of a season runs at a time: a second one is refused with "a sync is already running" and
+leaves no run. Other seasons are not held up.
+
+A new uid for the same game, should the source give one, is a deletion and an addition: the game
+gets a new id. Whether Svenskalag keeps the uid of a moved game, and how it marks a cancelled
+one, has not been seen in a real feed.
 
 ## API
 
@@ -110,8 +140,16 @@ as the user given with `--as <email>`, and need an active account with the permi
 | `games seasons list [--json]` | `games.configure` | prints the seasons with their dates, the latest first |
 | `games seasons add --half spring\|autumn --year <year> [--name <name>] [--json]` | `games.configure` | creates a season, named `VT-<yy>` or `HT-<yy>` unless `--name` says otherwise, and prints it |
 | `games seasons set-source <name> --url <url> [--team-suffix <text>] [--cup-word <word>]... [--timezone <zone>] [--json]` | `games.configure` | sets the Svenskalag settings of the season with that name, replacing those it had, with the refusals of the route |
-| `games seasons set-dates <name> [<date>]... [--json]` | `games.configure` | replaces the sync dates of the season with that name, as the route does; with no date they are all removed |
-| `games sync <name> --file <path> --dry-run [--json]` | `games.configure` | reads a saved calendar file with the season's source settings and prints the games a sync would add, and the games it skipped. It writes nothing, not to the audit log either. Without `--file` or `--dry-run` it says that this is not available yet |
+| `games seasons set-dates <name> [<date>]... [--none] [--json]` | `games.configure` | replaces the sync dates of the season with that name, as the route does. Removing them all takes `--none`, which cannot be combined with dates; without dates and without `--none` it is refused |
+| `games sync <name> --file <path> [--confirm] [--dry-run] [--json]` | `games.configure` | syncs the season from a saved calendar file with its source settings. Prints the counts, or the run with `--json`; a `stopped` or `failed` run is said on stderr with a non-zero exit. `--confirm` lets it delete more than half. Without `--file` it says that fetching is not available yet |
+| `games sync <name> --file <path> --dry-run` | `games.configure` | prints what the sync would add, update, cancel and delete, whether it would stop, the games it skipped, and the titles it did not take as games, each with a count. It writes nothing, no run and no audit entry either |
+| `games games <name> [--team <team>] [--json]` | `games.configure` | prints the stored games of the season, the earliest first |
+| `games runs <name> [--json]` | `games.configure` | prints the log of the season's syncs, the latest first |
+
+With `--json`, a dry run prints `{"season", "from", "to", "added", "updated", "cancelled",
+"deleted", "would_stop", "skipped", "other_events", "unrecognised", "outside_window"}`,
+`would_stop` being `null` or why, and `unrecognised` `[{"title", "count"}]`. `games` prints
+`{"games": [...]}` and `runs` `{"runs": [...]}`.
 
 `--json` gives JSON on stdout. A refused or failed command says why on stderr and exits non-zero.
 

@@ -26,10 +26,10 @@ An early skeleton. What works today:
   which group and which groups get which tile;
 - the `hello` demo tile, and `just new-tile <id>`, which creates a tile with a backend and one
   page;
-- the `games` module, as far as its seasons and a preview of their games: an admin creates
-  them and sets their source on the page at `/games/admin` or with `skali games seasons`, and
-  `skali games sync` previews the games of a saved calendar file
-  ([spec](tiles/games/README.md));
+- the `games` module, as far as its seasons and a sync from a saved calendar file: an admin
+  creates the seasons and sets their source on the page at `/games/admin` or with
+  `skali games seasons`, `skali games sync` stores the games of a file and logs the run, and
+  `skali games games` and `runs` print them ([spec](tiles/games/README.md));
 - a first frontend: the panel as cards under section headings in the browser, with its name,
   welcome section, sections and order from the panel config, and an edit switch for admins that
   shows switched-off tiles too and opens an edit box on a tile, to switch it on or off and to
