@@ -82,8 +82,9 @@ impl Half {
     }
 
     /// The dates a new season of this half of `year` is planned to sync on:
-    /// its start and the first day of its fourth month.
-    pub fn default_sync_dates(self, year: i32, _today: NaiveDate) -> Vec<NaiveDate> {
+    /// its start and the first day of its fourth month, without those before
+    /// `today`.
+    pub fn default_sync_dates(self, year: i32, today: NaiveDate) -> Vec<NaiveDate> {
         let months = match self {
             Half::Spring => [1, 4],
             Half::Autumn => [7, 10],
@@ -91,6 +92,7 @@ impl Half {
         months
             .into_iter()
             .filter_map(|month| NaiveDate::from_ymd_opt(year, month, 1))
+            .filter(|date| *date >= today)
             .collect()
     }
 
@@ -136,6 +138,16 @@ mod tests {
                 vec![day(2027, 7, 1), day(2027, 10, 1)],
                 vec![day(2028, 1, 1), day(2028, 4, 1)]
             )
+        );
+    }
+
+    #[test]
+    fn default_sync_dates_before_today_are_left_out_and_today_is_kept() {
+        let day = |m, d| NaiveDate::from_ymd_opt(2027, m, d).unwrap();
+        let planned = |today| Half::Autumn.default_sync_dates(2027, today);
+        assert_eq!(
+            (planned(day(7, 1)), planned(day(7, 2)), planned(day(10, 2))),
+            (vec![day(7, 1), day(10, 1)], vec![day(10, 1)], vec![])
         );
     }
 }
