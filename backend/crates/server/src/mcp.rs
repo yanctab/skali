@@ -257,7 +257,7 @@ mod tests {
     use tower::ServiceExt;
 
     use super::*;
-    use crate::auth::{access::Grant, store};
+    use crate::auth::{access::Grant, audit, sessions, store};
     use crate::http::router;
     use crate::mcp_settings::{self, McpSettingsChange};
     use crate::testdb::TestDb;
@@ -533,6 +533,74 @@ mod tests {
             (
                 (json!("Example Club"), json!(template)),
                 (json!("Club context"), json!("Be brief."))
+            )
+        );
+    }
+
+    /// A request from the deployment's own origin, as the frontend sends it.
+    async fn api(state: &AppState, email: &str, method: &str, body: Value) -> (u16, Value) {
+        let user = store::create_or_get_user(&state.pool, email, None)
+            .await
+            .unwrap();
+        let session = sessions::create(&state.pool, user, false, None, None, chrono::Utc::now())
+            .await
+            .unwrap();
+        let request = Request::builder()
+            .method(method)
+            .uri("/api/admin/mcp")
+            .header("origin", "https://club.example")
+            .header("cookie", format!("{}={session}", sessions::COOKIE))
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let response = router(state.clone()).oneshot(request).await.unwrap();
+        let status = response.status().as_u16();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    #[tokio::test]
+    async fn only_an_admin_reads_and_changes_the_settings_and_a_change_is_audited() {
+        let (_db, state) = app().await;
+        let admin = store::create_or_get_user(&state.pool, "eva@club.example", None)
+            .await
+            .unwrap();
+        store::set_admin(&state.pool, admin).await.unwrap();
+        let change = json!({ "enabled": true });
+        let member = "ann@club.example";
+        let refused = (
+            api(&state, member, "GET", Value::Null).await.0,
+            api(&state, member, "PATCH", change.clone()).await.0,
+        );
+        let changed = api(&state, "eva@club.example", "PATCH", change).await.0;
+        let read = api(&state, "eva@club.example", "GET", Value::Null).await.1;
+        let filter = audit::Filter {
+            user: None,
+            action: Some("mcp.settings.updated".to_string()),
+            before: None,
+            limit: 10,
+        };
+        let audited = audit::list(&state.pool, &filter).await.unwrap().len();
+        assert_eq!(
+            (refused, changed, read, audited),
+            (
+                (403, 403),
+                204,
+                json!({
+                    "enabled": true,
+                    "anonymous": false,
+                    "server_name": null,
+                    "instructions": null,
+                    "default_name": "Example Club",
+                    "default_instructions": mcp_settings::default_instructions("Example Club"),
+                    "address": "https://club.example/mcp",
+                }),
+                1
             )
         );
     }

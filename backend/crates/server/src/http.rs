@@ -31,6 +31,7 @@ use crate::auth::{hashing, password_rules, sessions, store, throttle, Principal}
 use crate::config::Config;
 use crate::images::{self, ImageError, ImageKind};
 use crate::mcp;
+use crate::mcp_settings::{self, McpSettings, McpSettingsChange};
 use crate::theme::{self, Part, ThemeChange, ThemeError};
 use crate::PanelLayout;
 use routes::Routes;
@@ -112,6 +113,8 @@ fn platform_routes(routes: Routes) -> Routes {
             get_background_image,
             RouteRule::Public,
         )
+        .get("/api/admin/mcp", get_mcp_settings, RouteRule::Admin)
+        .patch("/api/admin/mcp", change_mcp_settings, RouteRule::Admin)
         .get("/api/me", me, RouteRule::LoggedIn)
         .post("/api/auth/login", login, RouteRule::Public)
         .post("/api/auth/links/redeem", redeem_link, RouteRule::Public)
@@ -353,6 +356,57 @@ async fn list_tiles(State(state): State<AppState>) -> Response {
         Ok(tiles) => Json(serde_json::json!({ "tiles": tiles })).into_response(),
         Err(error) => {
             tracing::error!(%error, "could not list the tiles");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// The settings as the admin page shows them, with what an empty field
+/// stands for and the address a client is given.
+#[derive(serde::Serialize)]
+struct McpAnswer {
+    #[serde(flatten)]
+    settings: McpSettings,
+    default_name: String,
+    default_instructions: String,
+    address: String,
+}
+
+async fn get_mcp_settings(State(state): State<AppState>) -> Response {
+    match mcp_settings::load(&state.pool).await {
+        Ok(settings) => {
+            let name = settings.effective_name(&state.layout);
+            Json(McpAnswer {
+                default_instructions: mcp_settings::default_instructions(name),
+                default_name: state.layout.name.clone(),
+                address: format!("{}/mcp", state.config.public_url.trim_end_matches('/')),
+                settings,
+            })
+            .into_response()
+        }
+        Err(error) => {
+            tracing::error!(%error, "could not load the MCP settings");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn change_mcp_settings(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Json(body): Json<McpSettingsChange>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    match mcp_settings::change(&state.pool, admin.id, &body, Some(ip)).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not change the MCP settings");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -1447,6 +1501,8 @@ mod tests {
                     "/api/images/background",
                     RouteRule::Public
                 ),
+                ("GET".to_string(), "/api/admin/mcp", RouteRule::Admin),
+                ("PATCH".to_string(), "/api/admin/mcp", RouteRule::Admin),
                 ("GET".to_string(), "/api/me", RouteRule::LoggedIn),
                 ("POST".to_string(), "/api/auth/login", RouteRule::Public),
                 (

@@ -25,6 +25,7 @@ pub const PLATFORM_ACTION_PARTS: &[&str] = &[
     "group",
     "link",
     "login",
+    "mcp",
     "scoped_role",
     "session",
     "theme",

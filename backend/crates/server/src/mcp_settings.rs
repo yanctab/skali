@@ -5,6 +5,7 @@ use std::net::IpAddr;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
 
+use crate::auth::audit::{self, Actor};
 use crate::auth::store::UserId;
 use crate::PanelLayout;
 
@@ -45,11 +46,15 @@ pub fn default_instructions(name: &str) -> String {
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct McpSettingsChange {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub anonymous: Option<bool>,
     /// Empty goes back to the panel's name.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub server_name: Option<String>,
     /// Empty goes back to the template.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
 }
 
@@ -68,9 +73,9 @@ pub async fn load(pool: &PgPool) -> Result<McpSettings, sqlx::Error> {
 
 pub async fn change(
     pool: &PgPool,
-    _actor: UserId,
+    actor: UserId,
     change: &McpSettingsChange,
-    _ip: Option<IpAddr>,
+    ip: Option<IpAddr>,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE skali.mcp_settings SET enabled = COALESCE($1, enabled),
@@ -84,5 +89,10 @@ pub async fn change(
     .bind(change.instructions.as_deref().map(str::trim))
     .execute(pool)
     .await?;
+    let details = serde_json::json!(change);
+    if details != serde_json::json!({}) {
+        let action = "mcp.settings.updated";
+        audit::record(pool, Actor::User(actor), action, None, details, ip).await?;
+    }
     Ok(())
 }
