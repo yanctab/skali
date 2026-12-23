@@ -26,6 +26,11 @@ admin-create variant email *flags:
 admin variant *args:
     @"{{ skali_dir }}/scripts/admin.sh" run {{ variant }} {{ args }}
 
+# run any command of a variant's program on the local database, e.g. just run demo games seasons list --as ann@club.example
+[positional-arguments]
+run variant *args:
+    @"{{ skali_dir }}/scripts/run.sh" "$@"
+
 # load example users with known passwords into the local development database
 seed variant:
     @"{{ skali_dir }}/scripts/seed.sh" {{ variant }}

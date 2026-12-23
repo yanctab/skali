@@ -14,8 +14,9 @@ and the decision records in [docs/adr/](docs/adr/).
 An early skeleton. What works today:
 
 - the module contract: a tile is a crate that declares its id, tiles,
-  permissions and routes (`backend/crates/module-api`); skali serves the
-  routes under `/api/modules/<id>` and checks each one's permission;
+  permissions, routes and commands (`backend/crates/module-api`); skali serves the
+  routes under `/api/modules/<id>`, mounts the commands as `skali <id> ...` and checks each
+  one's permission;
 - build variants: `variants/<name>.toml` lists the tiles, and
   `just build <name>` builds a `skali` program with exactly those;
 - the program: `skali describe [--json]`, `skali serve` and
@@ -26,7 +27,7 @@ An early skeleton. What works today:
 - the `hello` demo tile, and `just new-tile <id>`, which creates a tile with a backend and one
   page;
 - the `games` module, as far as its seasons: an admin creates them on the page at
-  `/games/admin` ([spec](tiles/games/README.md));
+  `/games/admin` or with `skali games seasons` ([spec](tiles/games/README.md));
 - a first frontend: the panel as cards under section headings in the browser, with its name,
   welcome section, sections and order from the panel config, and an edit switch for admins that
   shows switched-off tiles too and opens an edit box on a tile, to switch it on or off and to
@@ -74,6 +75,9 @@ just admin-create demo ann@club.example   create an admin on the local database 
                       the one-time setup link
 just admin demo audit --as ann@club.example   print the audit log (logins, logouts, link redemptions, admin actions) as JSON, newest
                       first; any `skali admin` command can be run this way
+just run demo games seasons list --as ann@club.example
+                      run any command of the program on the local database, here a tile's own;
+                      `--as` names the user it runs as, by an active account's email
 just seed demo       load example users with known passwords into the local database
                       (development only; refused in production)
 just describe demo    show what the build contains
