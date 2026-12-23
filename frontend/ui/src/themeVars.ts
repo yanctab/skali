@@ -43,6 +43,14 @@ export const presets = [
     secondary: "#a33c68",
     page: "#f8f6f9",
   },
+  {
+    name: "Wine",
+    hero: "#6e1e2d",
+    primary: "#862638",
+    accent: "#f2882b",
+    secondary: "#9b2d40",
+    page: "#f8f3ec",
+  },
 ];
 
 // The server refuses a colour that neither reaches 4.5:1 on, see `theme.rs`

@@ -114,4 +114,15 @@ describe("theme presets", () => {
       expect(readable(page, [theme.colors.text]), `${name} page`).toBe(true);
     }
   });
+
+  it("offers wine", () => {
+    expect(presets).toContainEqual({
+      name: "Wine",
+      hero: "#6e1e2d",
+      primary: "#862638",
+      accent: "#f2882b",
+      secondary: "#9b2d40",
+      page: "#f8f3ec",
+    });
+  });
 });
