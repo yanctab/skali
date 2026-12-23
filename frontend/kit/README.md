@@ -124,7 +124,10 @@ reader, so put the words beside it.
 The theme's role colours, and what is derived from them, are the only colours
 a page uses. An admin chooses the roles, so write no hex value, no
 `rgb()` or `oklch()`, and no colour of Tailwind's own palette (`gray-500`,
-`white` and the like), in a class or in a style.
+`white` and the like), in a class or in a style. `just lint` refuses such a
+colour in `frontend/ui` and `tiles/*/frontend`
+([ADR 0019](../../docs/adr/0019-colour-roles-and-form-language.md) §5); the
+files that define the theme itself are excepted.
 
 Each name works with `bg-`, `text-`, `border-`, `ring-` and `outline-`, as in
 `bg-page`, `text-secondary-ink`, `text-muted` and `border-border`, and can be
@@ -167,8 +170,10 @@ that can be clicked, use the same tokens, from
 | `--motion-lift`     | Something that can be clicked lifts under the pointer: `hover:-translate-y-(--motion-lift)`. |
 
 Put movement under `motion-safe:`; a change of colour happens either way.
-Hover effects apply only under `(hover: hover)`, as Tailwind's `hover:`
-already does. There is no decorative motion.
+
+Use `hover:` for an element's own hover, and `link-hover:` for the hover of the
+link or button around it. Both answer only a pointer that can hover, and not a
+finger. There is no decorative motion.
 
 ## Known gaps
 

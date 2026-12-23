@@ -52,10 +52,10 @@ An early skeleton. What works today:
 - the command interface, lint, tests and CI, with one browser smoke test of the whole stack
   (`frontend/smoke`).
 
-Decided, and being built
-([ADR 0019](docs/adr/0019-colour-roles-and-form-language.md)): a theme of five colour roles
-(hero, primary, accent, secondary and page), and a richer UI kit with a catalogue of its
-components in `frontend/kit/README.md`, which pages are designed from.
+Pages are designed from the [catalogue](frontend/kit/README.md) of the UI kit, and
+take their colours from a theme of five roles (hero, primary, accent, secondary and page);
+`just lint` refuses hard-coded ones
+([ADR 0019](docs/adr/0019-colour-roles-and-form-language.md)).
 
 Not there yet: the first real tile, context, the MCP endpoint, and deployment. The order is in
 [ADR 0010](docs/adr/0010-single-frontend-built-in-tiles.md), section 5.
