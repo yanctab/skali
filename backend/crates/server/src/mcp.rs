@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::{Request, State};
-use axum::http::{StatusCode, Uri};
+use axum::http::{header, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ListToolsResult,
@@ -108,6 +108,11 @@ pub(crate) async fn serve(State(state): State<AppState>, request: Request) -> Re
     };
     if !settings.enabled {
         return StatusCode::NOT_FOUND.into_response();
+    }
+    // skali cannot check it, and answering as anonymous would look like a
+    // login that worked
+    if request.headers().contains_key(header::AUTHORIZATION) {
+        return StatusCode::UNAUTHORIZED.into_response();
     }
     let server = McpServer {
         anonymous: settings.anonymous,
@@ -479,5 +484,13 @@ mod tests {
                 json!({ "args": { "text": "hi" }, "anonymous": true })
             )
         );
+    }
+
+    #[tokio::test]
+    async fn a_request_with_an_authorization_header_is_refused() {
+        let (_db, state) = app_with_mcp(true).await;
+        let headers = [("authorization", "Bearer abc")];
+        let body = request("tools/list", json!({}));
+        assert_eq!(post(&state, &headers, body).await.0, 401);
     }
 }
