@@ -2,7 +2,7 @@
 // actions. It knows nothing about the session; what it shows is given to it.
 
 import { buttonClass } from "@skali/kit";
-import { Menu, X } from "lucide-react";
+import { ArrowLeft, Menu, X } from "lucide-react";
 import type { IconName } from "lucide-react/dynamic";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router";
@@ -78,8 +78,14 @@ export function MenuBar({ name, entries, back, actions }: MenuBarProps) {
           </span>
         </Link>
         {back && (
-          <Link to={back.target} className={`ml-2 ${item}`}>
-            {back.label}
+          <Link
+            to={back.target}
+            className="ml-2 flex shrink-0 items-center gap-1.5 rounded-full border border-on-hero/30 px-3.5 py-1.5 text-sm font-semibold text-on-hero no-underline hover:border-on-hero hover:bg-on-hero/10 max-[420px]:p-2.5"
+          >
+            <ArrowLeft size={16} aria-hidden />
+            <span className="sr-only">Back to </span>
+            {/* On a narrow phone the arrow has to do */}
+            <span className="max-[420px]:sr-only">{back.label}</span>
           </Link>
         )}
         {folds && (
