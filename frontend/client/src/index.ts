@@ -93,13 +93,17 @@ export interface Panel {
 
 /**
  * The colours an admin chose, each `#rrggbb`, and the address of the logo they
- * uploaded; null is skali's default.
+ * uploaded; null is skali's default. And the background of the panel.
  */
 export interface Theme {
   hero: string | null;
   accent: string | null;
   primary: string | null;
   logo: string | null;
+  /** What is behind the panel; `image` only while one is uploaded. */
+  background: "plain" | "image";
+  /** The address of the uploaded background image. */
+  background_image: string | null;
 }
 
 /** What is left out stays as it is. */
@@ -107,6 +111,7 @@ export interface ThemeChange {
   hero?: string;
   accent?: string;
   primary?: string;
+  background?: "plain" | "image";
 }
 
 export interface Group {

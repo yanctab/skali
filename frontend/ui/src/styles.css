@@ -65,12 +65,23 @@
     --focus-color: var(--theme-primary);
   }
 
-  /* A soft round glow of the accent in the top right corner of the panel */
+  /*
+   * A soft round glow of the accent in the top right corner of the panel. Under
+   * it an image background, if the theme has one, veiled by the overlay
+   */
   .hero-glow {
-    background-image: radial-gradient(
-      circle 23rem at calc(100% - 9rem) 9rem,
-      var(--theme-glow),
-      transparent
-    );
+    background-image:
+      radial-gradient(circle 23rem at calc(100% - 9rem) 9rem, var(--theme-glow), transparent),
+      linear-gradient(var(--theme-overlay), var(--theme-overlay)), var(--theme-background-image);
+    background-position:
+      0 0,
+      0 0,
+      center;
+    background-size: auto, auto, cover;
+
+    /* The image stays put under a long page. Touch browsers do this badly */
+    @media (hover: hover) {
+      background-attachment: scroll, scroll, fixed;
+    }
   }
 }

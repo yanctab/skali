@@ -21,7 +21,7 @@ interface CardProps {
 // Only where there is a pointer to hover with: a touch screen keeps the hover on
 // the card that was tapped last
 const interactive =
-  "motion-safe:transition-[translate,background-color] motion-safe:[@media(hover:hover)]:in-[a:hover,button:hover]:-translate-y-0.5 [@media(hover:hover)]:in-[a:hover,button:hover]:bg-on-hero/13";
+  "motion-safe:transition-[translate,background-color] motion-safe:[@media(hover:hover)]:in-[a:hover,button:hover]:-translate-y-0.5 [@media(hover:hover)]:in-[a:hover,button:hover]:bg-[var(--theme-tile-fill-hover,color-mix(in_oklab,var(--theme-on-hero)_13%,transparent))]";
 
 /**
  * One see-through card of a grid on a dark surface. To make it lead somewhere,
@@ -40,11 +40,12 @@ export function Card({
   // Faded by the text's colour, not by opacity: it has to stay readable, also
   // on the lighter fill of a card under the pointer
   const faded = disabled || switchedOff;
+  // Over an image background the theme fills every card, faded ones too
   const look = switchedOff
-    ? "border-dashed border-on-hero/40"
+    ? "border-dashed border-on-hero/40 bg-[var(--theme-tile-fill,transparent)]"
     : disabled
-      ? "border-on-hero/14"
-      : "border-on-hero/18 bg-on-hero/7";
+      ? "border-on-hero/14 bg-[var(--theme-tile-fill,transparent)]"
+      : "border-on-hero/18 bg-[var(--theme-tile-fill,color-mix(in_oklab,var(--theme-on-hero)_7%,transparent))]";
   const colour = faded
     ? "text-on-hero/66 [@media(hover:hover)]:in-[button:hover]:text-on-hero/85"
     : "text-on-hero";

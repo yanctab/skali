@@ -9,7 +9,7 @@ import { logoProblem, logoTypes } from "./logoFile";
 import { applyTheme, theme, useLogo } from "./theme";
 import { presets, themeVars } from "./themeVars";
 
-type Part = keyof ThemeChange;
+type Part = Exclude<keyof ThemeChange, "background">;
 type Draft = Record<Part, string>;
 
 const labels: Record<Part, string> = {
@@ -30,13 +30,15 @@ function shownColours(stored: Theme): Draft {
 }
 
 /** A colour not yet fully typed is left at its default in the preview. */
-function previewed(draft: Draft): Theme {
+function previewed(draft: Draft, stored: Theme): Theme {
   const valid = (colour: string) => (/^#[0-9a-f]{6}$/i.test(colour) ? colour : null);
   return {
     hero: valid(draft.hero),
     accent: valid(draft.accent),
     primary: valid(draft.primary),
     logo: null,
+    background: stored.background,
+    background_image: stored.background_image,
   };
 }
 
@@ -48,12 +50,12 @@ const refusals: Record<string, string> = Object.fromEntries(
   ]),
 );
 
-function Preview({ draft }: { draft: Draft }) {
+function Preview({ draft, stored }: { draft: Draft; stored: Theme }) {
   return (
     <div
       aria-label="Preview"
       role="group"
-      style={themeVars(previewed(draft), theme.colors) as CSSProperties}
+      style={themeVars(previewed(draft, stored), theme.colors) as CSSProperties}
       className="overflow-hidden rounded-2xl border border-text/20"
     >
       <div className="surface-dark hero-glow p-6">
@@ -249,7 +251,7 @@ export function ThemePage() {
               <p role="status">{saved && "Saved."}</p>
             </div>
           </form>
-          <Preview draft={draft} />
+          <Preview draft={draft} stored={stored!} />
         </div>
       )}
       {!draft && message && <Message>{message}</Message>}
