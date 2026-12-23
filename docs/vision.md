@@ -10,8 +10,12 @@ LLM age without their own IT department.
   tools. The organization's public website is outside skali and links to it (ADR 0010).
 - **Login and access** that non-technical users can handle, with roles and permissions per tile.
 - **An admin interface** so the organization configures skali itself: users, groups, which
-  tiles are on and who gets them, and its logo and colours (ADR 0017). Each tile's own settings
-  are on the tile's page. Who may do what is never hardcoded.
+  tiles are on and who gets them, and its logo and colours (ADR 0017): five colour roles, hero,
+  primary, accent, secondary and page. Each tile's own settings are on the tile's page. Who may do
+  what is never hardcoded.
+- **One form language:** pages are designed from the catalogue of the shared UI kit, so they
+  follow the organization's colours and respond the same way
+  ([ADR 0019](adr/0019-colour-roles-and-form-language.md)).
 - **Context tiles:** the organization uploads what an LLM needs to know about it (documents,
   rules, templates) and lets a crawler fetch its public web pages. Serving its design
   language (logo, colours, tone of voice) as such is deferred (ADR 0017).
