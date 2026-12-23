@@ -12,18 +12,21 @@ export interface PanelTile {
   route: string | null;
   state: TileState;
   enabled: boolean;
-  /** The id of the section the tile is in, if any. */
+  /** Always null: a section of the panel config has no id. */
   section: number | null;
 }
 
-/** The leading section, of the tiles in none, has neither id nor title. */
+/**
+ * A section of the panel config; the leading one, of the tiles in none, has no
+ * title. The id is null for every one: none of them is a stored `Section`.
+ */
 export interface PanelSection {
   id: number | null;
   title: string | null;
   tiles: PanelTile[];
 }
 
-/** A panel heading, as admins list them. */
+/** A stored panel heading, as admins list them. The panel does not draw these. */
 export interface Section {
   id: number;
   title: string;
@@ -73,12 +76,12 @@ export interface TileChange {
 
 export interface Panel {
   admin: boolean;
-  /** The panel's texts, each null when unset. */
+  /** The texts of the panel config, each null when it gives none or a blank one. */
   name: string | null;
   label: string | null;
   heading: string | null;
   description: string | null;
-  /** Off hides the welcome section; then only an admin gets its texts. */
+  /** False hides the header; then only an admin gets its texts. */
   show_welcome: boolean;
   sections: PanelSection[];
 }

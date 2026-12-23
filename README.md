@@ -25,14 +25,12 @@ An early skeleton. What works today:
   which group and which groups get which tile;
 - the `hello` demo tile, and `just new-tile <id>`, which creates a tile with a backend and one
   page;
-- a first frontend: the panel as cards under section headings in the browser, with an edit
-  switch for admins that shows switched-off tiles too and lets them add, rename, move and
-  delete sections; a tile selected there opens a property panel that switches it on or off,
-  puts it in a section, moves it up or down there, makes it locked or hidden and shows its
-  permission and grants
-  ([ADR 0015](docs/adr/0015-panel-editor.md)); the panel's name and an optional welcome
-  section above the tiles, set with `skali admin panel` and shown to everyone; login
-  and logout, a page at `/setup` where an invitation, setup or reset
+- a first frontend: the panel as cards under section headings in the browser, with its name,
+  welcome section, sections and order from the panel config, an edit switch for admins that
+  shows switched-off tiles too, and a property panel for the selected tile that switches it
+  on or off and shows its permission and grants
+  ([ADR 0017](docs/adr/0017-panel-layout-in-build-theme-in-admin.md)); login and logout, a page at `/setup`
+  where an invitation, setup or reset
   link sets a password, an account page at `/account` with the password
   change, and a not found page (`frontend/client`, `frontend/kit`,
   `frontend/ui`);
@@ -62,10 +60,6 @@ just admin-create demo ann@club.example   create an admin on the local database 
                       the one-time setup link
 just admin demo audit --as ann@club.example   print the audit log (logins, logouts, link redemptions, admin actions) as JSON, newest
                       first; any `skali admin` command can be run this way
-just admin demo panel set --name "Example Club" --heading "Welcome" --as ann@club.example
-                      set the panel's name and the texts of its welcome section (--label,
-                      --heading, --description; --show-welcome true|false); `panel show`
-                      prints them and `panel clear <text>` removes one
 just seed demo       load example users with known passwords into the local database
                       (development only; refused in production)
 just describe demo    show what the build contains
@@ -131,8 +125,15 @@ problem, on a file that is not valid JSON, has an unknown field, names a
 tile that is not in the build or one twice, or has a blank section title.
 
 The config is built into the program, and `just describe <variant>
---json` shows it with the file it came from. The panel is not yet drawn
-from it: its layout and texts still come from the database.
+--json` shows it with the file it came from. The panel is drawn from it:
+the name, the header, the sections and the order of the tiles. A tile it
+does not list is not on the panel, for admins either; a section with
+nothing to show is left out; a blank name or header text counts as none,
+and without a name the panel goes by skali's. Only whether a tile is on
+(a listed tile starts on) and who may use it come from the database.
+Sections, positions, visibility and panel texts stored there, and the
+`skali admin` commands and edit-view controls that change them, no longer
+affect the panel.
 
 ## How a build is put together
 

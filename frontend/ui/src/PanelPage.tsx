@@ -209,8 +209,9 @@ export function PanelPage() {
         {welcomed && <Welcome panel={panel} />}
         <div className="flex items-start gap-6">
           <div className="flex min-w-0 flex-1 flex-col gap-11">
-            {groups.map((group) => (
-              <section key={group.id}>
+            {groups.map((group, place) => (
+              // The config's sections have no id, and titles need not be unique
+              <section key={place}>
                 {editing && group.id !== null ? (
                   <SectionHeading
                     id={group.id}
@@ -223,10 +224,6 @@ export function PanelPage() {
                   group.name !== null && (
                     <h2 className="mb-3.5 font-body text-[1.1875rem] font-bold">{group.name}</h2>
                   )
-                )}
-                {group.cards.length === 0 && (
-                  // Only an admin in edit view sees an empty section: the preview leaves it out
-                  <p className="text-sm text-on-hero/77">No tiles yet</p>
                 )}
                 <ul className={`grid grid-cols-1 gap-3 ${columns}`}>
                   {group.cards.map((card) => (
