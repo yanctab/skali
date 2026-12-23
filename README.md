@@ -17,6 +17,9 @@ An early skeleton. What works today:
   permissions, routes and commands (`backend/crates/module-api`); skali serves the
   routes under `/api/modules/<id>`, mounts the commands as `skali <id> ...` and checks each
   one's permission;
+- MCP tools in that contract ([ADR 0020](docs/adr/0020-mcp-tools-in-the-module-contract.md)):
+  `describe` lists them, and `skali mcp list` and `skali mcp call` try them from the command line,
+  as a user or as an anonymous caller. The `/mcp` endpoint is not there yet;
 - build variants: `variants/<name>.toml` lists the tiles, and
   `just build <name>` builds a `skali` program with exactly those;
 - the program: `skali describe [--json]`, `skali serve` and
@@ -53,7 +56,7 @@ Decided, and being built
 (hero, primary, accent, secondary and page), and a richer UI kit with a catalogue of its
 components in `frontend/kit/README.md`, which pages are designed from.
 
-Not there yet: the first real tile, context and MCP, and deployment. The order is in
+Not there yet: the first real tile, context, the MCP endpoint, and deployment. The order is in
 [ADR 0010](docs/adr/0010-single-frontend-built-in-tiles.md), section 5.
 
 ## Getting started
@@ -85,6 +88,9 @@ just admin demo audit --as ann@club.example   print the audit log (logins, logou
 just run demo games seasons list --as ann@club.example
                       run any command of the program on the local database, here a tile's own;
                       `--as` names the user it runs as, by an active account's email
+just run demo mcp list
+                      the MCP tools an anonymous caller may call, or with `--as` a user's;
+                      `mcp call <tool> '<json>'` runs one
 just seed demo       load example users with known passwords into the local database
                       (development only; refused in production)
 just describe demo    show what the build contains
