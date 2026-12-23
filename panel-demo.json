@@ -1,0 +1,16 @@
+{
+  "name": "Example Club",
+  "header": {
+    "label": "Members",
+    "heading": "Welcome to Example Club",
+    "description": "Everything the club uses, in one place.",
+    "shown": true
+  },
+  "tiles": [{ "id": "hello" }],
+  "sections": [
+    {
+      "title": "Settings",
+      "tiles": [{ "id": "hello-admin", "visibility": "hidden" }]
+    }
+  ]
+}

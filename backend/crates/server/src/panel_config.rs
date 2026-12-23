@@ -338,4 +338,24 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn a_header_turned_off_keeps_its_texts_and_a_tile_may_be_left_out() {
+        let layout = parse(
+            br#"{"name": "Example Club", "header": {"heading": "Welcome", "shown": false}}"#,
+            &TILES,
+        )
+        .expect("no tile of the build has to be listed");
+        assert!(!layout.header.shown);
+        assert_eq!(layout.header.heading.as_deref(), Some("Welcome"));
+    }
+
+    #[test]
+    fn a_field_given_twice_is_refused() {
+        let problems = problems(r#"{"name": "Example Club", "tiles": [], "tiles": []}"#);
+        assert!(
+            problems[0].contains("duplicate field `tiles`"),
+            "{problems:?}"
+        );
+    }
 }

@@ -2,11 +2,15 @@
 # Builds a variant, brings up the local database, migrates it and serves:
 # the program, and next to it the frontend dev server with hot reload.
 #
-#   dev.sh [variant]     (default: the repo's only variant, or demo)
+#   dev.sh [variant]     (default: the repo's only variant)
+#
+# Without a variant the panel config is panel-skali.json.
 source "$(dirname "$0")/lib.sh"
 
 variant="${1:-}"
+panel_flags=()
 if [[ -z "$variant" ]]; then
+    panel_flags=(--default-panel)
     all="$(variants)"
     if [[ "$(wc -l <<< "$all")" -eq 1 && -n "$all" ]]; then
         variant="$all"
@@ -15,7 +19,7 @@ if [[ -z "$variant" ]]; then
     fi
 fi
 
-"$SKALI_DIR/scripts/build.sh" "$variant"
+"$SKALI_DIR/scripts/build.sh" "$variant" "${panel_flags[@]}"
 "$SKALI_DIR/scripts/db.sh" up
 export SKALI_DATABASE_URL="${SKALI_DATABASE_URL:-$SKALI_DB_LOCAL_URL}"
 export SKALI_PUBLIC_URL="${SKALI_PUBLIC_URL:-$SKALI_DEV_URL}"

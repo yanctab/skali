@@ -2,16 +2,19 @@
 //! JSON form instead of relying on prose that can go stale.
 
 use serde::Serialize;
-use skali_module_api::{Method, Migration, Module, Rule, ScopeType, Tile};
+use skali_module_api::{Method, Migration, Module, Rule, ScopeType, Tile, Visibility};
 
 use crate::http::{platform_route_list, RouteRule};
-use crate::Build;
+use crate::{Build, PanelLayout, TileEntry};
 
 #[derive(Debug, Serialize)]
 pub struct Description<'a> {
     pub name: &'static str,
     pub version: &'static str,
     pub variant: &'static str,
+    /// The panel's layout as built in, and the config file it came from.
+    pub panel: PanelLayout,
+    pub panel_file: &'static str,
     pub modules: Vec<ModuleView<'a>>,
     /// The platform's own routes; a module's are listed with the module.
     pub routes: Vec<PlatformRouteView>,
@@ -60,11 +63,13 @@ pub struct RouteView {
     pub permission: String,
 }
 
-pub fn describe(build: Build, modules: &[Module]) -> Description<'_> {
+pub fn describe(build: Build, modules: &[Module], panel: PanelLayout) -> Description<'_> {
     Description {
         name: "skali",
         version: env!("CARGO_PKG_VERSION"),
         variant: build.variant,
+        panel,
+        panel_file: build.panel_file,
         modules: modules.iter().map(view).collect(),
         routes: platform_route_list()
             .into_iter()
@@ -115,6 +120,7 @@ pub fn as_text(description: &Description) -> String {
         "skali {} (variant: {})\n",
         description.version, description.variant
     );
+    panel_as_text(&mut out, &description.panel, description.panel_file);
     if description.modules.is_empty() {
         out.push_str("no tiles in this build\n");
     }
@@ -155,10 +161,59 @@ pub fn as_text(description: &Description) -> String {
     out
 }
 
+fn panel_as_text(out: &mut String, panel: &PanelLayout, file: &str) {
+    out.push_str(&format!("\npanel {} (from {file})\n", panel.name));
+    let header = &panel.header;
+    let shown = if header.shown { "shown" } else { "not shown" };
+    out.push_str(&format!("  header ({shown})\n"));
+    for (field, text) in [
+        ("label", &header.label),
+        ("heading", &header.heading),
+        ("description", &header.description),
+    ] {
+        if let Some(text) = text {
+            out.push_str(&format!("    {field} {text}\n"));
+        }
+    }
+    let line = |tile: &TileEntry| match tile.visibility {
+        Some(Visibility::Locked) => format!("tile {} (locked)", tile.id),
+        Some(Visibility::Hidden) => format!("tile {} (hidden)", tile.id),
+        None => format!("tile {}", tile.id),
+    };
+    for tile in &panel.tiles {
+        out.push_str(&format!("  {}\n", line(tile)));
+    }
+    for section in &panel.sections {
+        out.push_str(&format!("  section {}\n", section.title));
+        for tile in &section.tiles {
+            out.push_str(&format!("    {}\n", line(tile)));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use skali_module_api::{Migration, Permission, Route, Rule, ScopeType, Tile};
+
+    fn build(variant: &'static str) -> Build {
+        Build {
+            variant,
+            panel: b"",
+            panel_file: "/repo/panel-demo.json",
+        }
+    }
+
+    fn layout() -> PanelLayout {
+        crate::panel_config::parse(
+            br#"{"name": "Example Club",
+                 "header": {"heading": "Welcome", "shown": false},
+                 "sections": [{"title": "Games",
+                               "tiles": [{"id": "hello", "visibility": "hidden"}]}]}"#,
+            &["hello"],
+        )
+        .expect("a valid config")
+    }
 
     fn modules() -> Vec<Module> {
         vec![Module::new("hello")
@@ -183,7 +238,7 @@ mod tests {
     #[test]
     fn the_json_names_the_variant_and_lists_the_tiles() {
         let modules = modules();
-        let json = serde_json::to_value(describe(Build { variant: "demo" }, &modules)).unwrap();
+        let json = serde_json::to_value(describe(build("demo"), &modules, layout())).unwrap();
         assert_eq!(json["name"], "skali");
         assert_eq!(json["variant"], "demo");
         assert_eq!(json["modules"][0]["id"], "hello");
@@ -194,7 +249,7 @@ mod tests {
     #[test]
     fn the_text_lists_permissions_by_their_full_name() {
         let modules = modules();
-        let text = as_text(&describe(Build { variant: "demo" }, &modules));
+        let text = as_text(&describe(build("demo"), &modules, layout()));
         assert!(text.contains("(variant: demo)"), "{text}");
         assert!(text.contains("permission  hello.read"), "{text}");
     }
@@ -202,7 +257,7 @@ mod tests {
     #[test]
     fn the_json_lists_migrations_without_their_sql() {
         let modules = modules();
-        let json = serde_json::to_value(describe(Build { variant: "demo" }, &modules)).unwrap();
+        let json = serde_json::to_value(describe(build("demo"), &modules, layout())).unwrap();
         assert_eq!(json["modules"][0]["migrations"][0]["version"], 1);
         assert_eq!(
             json["modules"][0]["migrations"][0]["description"],
@@ -214,21 +269,21 @@ mod tests {
     #[test]
     fn the_text_lists_migrations() {
         let modules = modules();
-        let text = as_text(&describe(Build { variant: "demo" }, &modules));
+        let text = as_text(&describe(build("demo"), &modules, layout()));
         assert!(text.contains("migration   1 create tables"), "{text}");
         assert!(!text.contains("secret_sql"), "{text}");
     }
 
     #[test]
     fn a_build_without_tiles_says_so() {
-        let text = as_text(&describe(Build { variant: "empty" }, &[]));
+        let text = as_text(&describe(build("empty"), &[], layout()));
         assert!(text.contains("no tiles in this build"), "{text}");
     }
 
     #[test]
     fn the_json_lists_scope_types_and_roles() {
         let modules = modules();
-        let json = serde_json::to_value(describe(Build { variant: "demo" }, &modules)).unwrap();
+        let json = serde_json::to_value(describe(build("demo"), &modules, layout())).unwrap();
         assert_eq!(json["modules"][0]["scope_types"][0]["id"], "team");
         assert_eq!(json["modules"][0]["roles"][0], "coach");
     }
@@ -236,7 +291,7 @@ mod tests {
     #[test]
     fn the_text_lists_scope_types_and_roles() {
         let modules = modules();
-        let text = as_text(&describe(Build { variant: "demo" }, &modules));
+        let text = as_text(&describe(build("demo"), &modules, layout()));
         assert!(text.contains("scope type  team (Team)"), "{text}");
         assert!(text.contains("role        coach"), "{text}");
     }
@@ -260,7 +315,7 @@ mod tests {
     #[test]
     fn the_json_lists_each_route_with_method_full_path_and_full_permission_name() {
         let modules = games();
-        let json = serde_json::to_value(describe(Build { variant: "demo" }, &modules)).unwrap();
+        let json = serde_json::to_value(describe(build("demo"), &modules, layout())).unwrap();
         assert_eq!(
             json["modules"][0]["routes"],
             serde_json::json!([
@@ -278,7 +333,7 @@ mod tests {
     fn the_json_gives_the_tile_of_each_permission_also_when_it_was_not_named() {
         let (one, two) = (modules(), games());
         let tiles = |modules: &[Module]| {
-            let json = serde_json::to_value(describe(Build { variant: "demo" }, modules)).unwrap();
+            let json = serde_json::to_value(describe(build("demo"), modules, layout())).unwrap();
             json["modules"][0]["permissions"]
                 .as_array()
                 .unwrap()
@@ -304,13 +359,36 @@ mod tests {
     #[test]
     fn the_text_lists_routes_and_the_tile_of_each_permission() {
         let modules = games();
-        let text = as_text(&describe(Build { variant: "demo" }, &modules));
+        let text = as_text(&describe(build("demo"), &modules, layout()));
         assert!(
             text.contains("permission  games.configure (tile games-admin)"),
             "{text}"
         );
         assert!(
             text.contains("route       PUT /api/modules/games/schedule (games.configure)"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn the_json_has_the_panel_layout_and_the_file_it_came_from() {
+        let json = serde_json::to_value(describe(build("demo"), &modules(), layout())).unwrap();
+        assert_eq!(json["panel_file"], "/repo/panel-demo.json");
+        assert_eq!(json["panel"], serde_json::to_value(layout()).unwrap());
+    }
+
+    #[test]
+    fn the_text_shows_the_panel_layout() {
+        let modules = modules();
+        let text = as_text(&describe(build("demo"), &modules, layout()));
+        assert!(
+            text.contains(
+                "panel Example Club (from /repo/panel-demo.json)\n  \
+                 header (not shown)\n    \
+                 heading Welcome\n  \
+                 section Games\n    \
+                 tile hello (hidden)\n"
+            ),
             "{text}"
         );
     }
