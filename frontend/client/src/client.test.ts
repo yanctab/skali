@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ApiError, createClient, type Client, type Grant, type TileChange } from "./index";
+import { ApiError, createClient, type Client, type Grant } from "./index";
 
 test("panel fetches /api/panel and returns its sections", async () => {
   const tile = {
@@ -260,61 +260,6 @@ test("a module write goes through the same-origin helper, a module read does not
   });
 });
 
-test("listing the sections returns them", async () => {
-  const sections = [{ id: 3, title: "Admin", position: 0 }];
-  const fakeFetch: typeof fetch = async (input) =>
-    input === "/api/admin/sections"
-      ? Response.json({ sections })
-      : new Response(null, { status: 404 });
-
-  expect(await createClient(fakeFetch).listSections()).toEqual(sections);
-});
-
-test.each<[string, (client: Client) => Promise<void>, string, string, unknown]>([
-  [
-    "creating",
-    (client) => client.createSection({ title: "AI" }),
-    "POST",
-    "/api/admin/sections",
-    { title: "AI" },
-  ],
-  [
-    "updating",
-    (client) => client.updateSection(3, { title: "AI", position: 2 }),
-    "PATCH",
-    "/api/admin/sections/3",
-    { title: "AI", position: 2 },
-  ],
-  ["deleting", (client) => client.deleteSection(3), "DELETE", "/api/admin/sections/3", undefined],
-])("%s a section goes through the same-origin helper", async (_, ask, method, path, body) => {
-  const sent: unknown[] = [];
-  const fakeFetch: typeof fetch = async (input, init) => {
-    sent.push([
-      input,
-      init?.method,
-      init?.mode,
-      init?.credentials,
-      init?.body && JSON.parse(String(init.body)),
-    ]);
-    return new Response(null, { status: 204 });
-  };
-
-  await ask(createClient(fakeFetch));
-
-  expect(sent).toEqual([[path, method, "same-origin", "same-origin", body]]);
-});
-
-test("a refused section change is the one error type with the server's reason", async () => {
-  const client = createClient(async () =>
-    Response.json({ reason: "empty_title" }, { status: 400 }),
-  );
-
-  const error = await client.createSection({ title: "" }).catch((error: unknown) => error);
-
-  expect(error).toBeInstanceOf(ApiError);
-  expect(error).toMatchObject({ status: 400, reason: "empty_title" });
-});
-
 test("listing the admin tiles returns them with their settings and grants", async () => {
   const tiles = [
     {
@@ -324,10 +269,6 @@ test("listing the admin tiles returns them with their settings and grants", asyn
       enabled: true,
       grants: ["public", "logged_in", { group: "board" }, { user: 7 }],
       rule: { kind: "public" },
-      section: 3,
-      position: null,
-      visibility: "locked",
-      visibility_overridden: false,
       permission: "hello.view",
     },
   ];
@@ -337,21 +278,18 @@ test("listing the admin tiles returns them with their settings and grants", asyn
   expect(await createClient(fakeFetch).listAdminTiles()).toEqual(tiles);
 });
 
-test.each<[string, TileChange]>([
-  ["switched off", { enabled: false }],
-  ["given a visibility", { visibility: "hidden" }],
-  ["put in a section", { section: 3 }],
-  ["taken out of its section", { section: null }],
-])("a tile is %s through the same-origin helper", async (_, change) => {
+test("switching a tile goes through the same-origin helper", async () => {
   const sent: unknown[] = [];
   const fakeFetch: typeof fetch = async (input, init) => {
     sent.push([input, init?.method, init?.mode, init?.credentials, JSON.parse(String(init?.body))]);
     return new Response(null, { status: 204 });
   };
 
-  await createClient(fakeFetch).changeTile("hello", change);
+  await createClient(fakeFetch).changeTile("hello", { enabled: false });
 
-  expect(sent).toEqual([["/api/admin/tiles/hello", "PATCH", "same-origin", "same-origin", change]]);
+  expect(sent).toEqual([
+    ["/api/admin/tiles/hello", "PATCH", "same-origin", "same-origin", { enabled: false }],
+  ]);
 });
 
 test.each<[Grant, unknown, string]>([

@@ -18,24 +18,13 @@ export interface PanelTile {
 
 /**
  * A section of the panel config; the leading one, of the tiles in none, has no
- * title. The id is null for every one: none of them is a stored `Section`.
+ * title. The id is null for every one.
  */
 export interface PanelSection {
   id: number | null;
   title: string | null;
   tiles: PanelTile[];
 }
-
-/** A stored panel heading, as admins list them. The panel does not draw these. */
-export interface Section {
-  id: number;
-  title: string;
-  /** Sections are shown from the lowest position up. */
-  position: number;
-}
-
-/** How a tile shows to someone who may not use it. */
-export type Visibility = "locked" | "hidden";
 
 /** Who was let use a tile: a group's members, one user, all logged-in users or anyone. */
 export type Grant = { group: string } | { user: number } | "logged_in" | "public";
@@ -56,12 +45,6 @@ export interface AdminTile {
   rule: Rule | null;
   enabled: boolean;
   grants: Grant[];
-  section: number | null;
-  /** The order within the section; null until a tile there is moved. */
-  position: number | null;
-  /** The admin's override, or else the tile's default. */
-  visibility: Visibility;
-  visibility_overridden: boolean;
   /** The permission that makes the tile available. */
   permission: string | null;
 }
@@ -85,12 +68,8 @@ export interface UserTileList {
   tiles: UserTile[];
 }
 
-/** What is left out stays as it is; a null section takes the tile out of its section. */
 export interface TileChange {
-  enabled?: boolean;
-  visibility?: Visibility;
-  section?: number | null;
-  position?: number;
+  enabled: boolean;
 }
 
 export interface Panel {
@@ -103,15 +82,6 @@ export interface Panel {
   /** False hides the header; then only an admin gets its texts. */
   show_welcome: boolean;
   sections: PanelSection[];
-}
-
-/** What is left out stays as it is; an empty text clears the value. */
-export interface PanelTextsChange {
-  name?: string;
-  label?: string;
-  heading?: string;
-  description?: string;
-  show_welcome?: boolean;
 }
 
 /** The colours an admin chose, each `#rrggbb`; null is skali's default. */
@@ -212,15 +182,6 @@ export interface Client {
   redeemLink(secret: string, password: string): Promise<void>;
   /** Changes the logged-in user's password; this session stays logged in. */
   changePassword(current: string, password: string): Promise<void>;
-  /** Changes the panel's name and its welcome section. For admins. */
-  updatePanelTexts(change: PanelTextsChange): Promise<void>;
-  /** Every section in panel order, the empty ones too. For admins. */
-  listSections(): Promise<Section[]>;
-  /** Adds a section after the last one. For admins, as are the two below. */
-  createSection(section: { title: string }): Promise<void>;
-  updateSection(id: number, change: { title?: string; position?: number }): Promise<void>;
-  /** Removes the heading; its tiles go back to the leading group. */
-  deleteSection(id: number): Promise<void>;
   /** Every tile of the build, the switched-off ones too. For admins, as is the one below. */
   listAdminTiles(): Promise<AdminTile[]>;
   changeTile(id: string, change: TileChange): Promise<void>;
@@ -342,8 +303,6 @@ export function createClient(
 
   const userPath = (id: number) => `/api/admin/users/${encodeURIComponent(id)}`;
 
-  const sectionPath = (id: number) => `/api/admin/sections/${encodeURIComponent(id)}`;
-
   const groupPath = (name: string) => `/api/admin/groups/${encodeURIComponent(name)}`;
 
   const memberPath = (name: string, userId: number) =>
@@ -373,11 +332,6 @@ export function createClient(
     logout: () => write("/api/auth/logout", undefined, failure),
     redeemLink: (secret, password) => write("/api/auth/links/redeem", { secret, password }),
     changePassword: (current, password) => write("/api/me/password", { current, new: password }),
-    updatePanelTexts: (change) => write("/api/admin/panel", change, refused, "PATCH"),
-    listSections: async () => (await get<{ sections: Section[] }>("/api/admin/sections")).sections,
-    createSection: (section) => write("/api/admin/sections", section),
-    updateSection: (id, change) => write(sectionPath(id), change, refused, "PATCH"),
-    deleteSection: (id) => write(sectionPath(id), undefined, refused, "DELETE"),
     listAdminTiles: async () => (await get<{ tiles: AdminTile[] }>("/api/admin/tiles")).tiles,
     changeTile: (id, change) =>
       write(`/api/admin/tiles/${encodeURIComponent(id)}`, change, refused, "PATCH"),

@@ -176,7 +176,7 @@ mod tests {
         store::add_grant(&state.pool, "board", &Grant::LoggedIn)
             .await
             .unwrap();
-        store::change_tile(&state.pool, "board", store::TileChange::Enabled(false))
+        store::set_tile_enabled(&state.pool, "board", false)
             .await
             .unwrap();
         assert_eq!(

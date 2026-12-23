@@ -34,24 +34,6 @@ impl ApiError {
         }
     }
 
-    /// 400: a section needs a title.
-    pub fn empty_title() -> Self {
-        ApiError {
-            status: StatusCode::BAD_REQUEST,
-            reason: "empty_title",
-            weakness: None,
-        }
-    }
-
-    /// 400: a text is longer than its limit; the reason names the text.
-    pub fn too_long(reason: &'static str) -> Self {
-        ApiError {
-            status: StatusCode::BAD_REQUEST,
-            reason,
-            weakness: None,
-        }
-    }
-
     /// 400: a theme colour is not `#rrggbb`; the reason names the colour.
     pub fn invalid_colour(reason: &'static str) -> Self {
         ApiError {

@@ -34,8 +34,7 @@ pub struct PanelTile {
 }
 
 /// One group of tiles. The leading group, of the tiles in no section, has no
-/// title. No group has an id: a section of the panel config is not a stored
-/// one, which the section routes could change.
+/// title. No group has an id: a section of the panel config has none.
 #[derive(Debug, Serialize)]
 pub struct PanelSection {
     pub id: Option<i64>,
@@ -190,14 +189,7 @@ mod tests {
     }
 
     fn setting(enabled: bool, grants: Vec<Grant>) -> TileSetting {
-        TileSetting {
-            enabled,
-            grants,
-            // The stored layout, which the panel no longer follows
-            section: Some(7),
-            visibility: Some(Visibility::Hidden),
-            position: Some(0),
-        }
+        TileSetting { enabled, grants }
     }
 
     fn panel(principal: &Principal, settings: &HashMap<String, TileSetting>) -> Panel {
@@ -234,15 +226,6 @@ mod tests {
                 (None, vec!["news"]),
                 (Some("Office"), vec!["secret", "board"])
             ]
-        );
-    }
-
-    #[test]
-    fn the_stored_layout_does_not_move_or_hide_a_tile() {
-        let settings = HashMap::from([("board".to_string(), setting(true, Vec::new()))]);
-        assert_eq!(
-            groups(&panel(&user(false), &settings)),
-            [(None, vec!["news"]), (Some("Office"), vec!["board"])]
         );
     }
 

@@ -13,9 +13,9 @@ const refusals: Record<string, string> = {
 
 export function tileRefusal(error: unknown): string {
   const refused = error instanceof ApiError ? error : null;
-  // A tile or a section that is gone is refused without a reason
+  // A tile that is gone is refused without a reason
   if (refused?.status === 404) {
-    return "That tile or section no longer exists.";
+    return tileGone;
   }
   return refusals[refused?.reason ?? ""] ?? "Could not change the tile. Try again.";
 }

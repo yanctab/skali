@@ -8,8 +8,6 @@ import { theme } from "./theme";
 interface SiteName {
   /** Null until the server has answered, so that no other name shows first. */
   name: string | null;
-  /** Asks the server for the name again. */
-  refresh(): Promise<void>;
 }
 
 const SiteNameContext = createContext<SiteName | null>(null);
@@ -17,15 +15,12 @@ const SiteNameContext = createContext<SiteName | null>(null);
 export function SiteNameProvider({ children }: { children: ReactNode }) {
   const [name, setName] = useState<string | null>(null);
 
-  // When the server cannot be asked, what is shown stays
-  const ask = () =>
+  // When the server cannot be asked, the theme's name is shown
+  useEffect(() => {
     client.panel().then(
       (panel) => setName(panel.name ?? theme.name),
-      () => setName((shown) => shown ?? theme.name),
+      () => setName(theme.name),
     );
-
-  useEffect(() => {
-    void ask();
   }, []);
 
   useEffect(() => {
@@ -34,7 +29,7 @@ export function SiteNameProvider({ children }: { children: ReactNode }) {
     }
   }, [name]);
 
-  return <SiteNameContext value={{ name, refresh: ask }}>{children}</SiteNameContext>;
+  return <SiteNameContext value={{ name }}>{children}</SiteNameContext>;
 }
 
 export function useSiteName(): SiteName {

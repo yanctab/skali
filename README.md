@@ -130,10 +130,12 @@ the name, the header, the sections and the order of the tiles. A tile it
 does not list is not on the panel, for admins either; a section with
 nothing to show is left out; a blank name or header text counts as none,
 and without a name the panel goes by skali's. Only whether a tile is on
-(a listed tile starts on) and who may use it come from the database.
-Sections, positions, visibility and panel texts stored there, and the
-`skali admin` commands and edit-view controls that change them, no longer
-affect the panel.
+(a listed tile starts on) and who may use it come from the database. An
+admin switches a tile on or off in the panel's edit view, or with
+`skali admin tiles enable` and `disable`. The layout and the texts are
+not edited at runtime: a change of the config is a new build. What an
+earlier version stored of them in the database is dropped by its
+migrations.
 
 ## How a build is put together
 

@@ -95,8 +95,8 @@ test("each section of the server is a group, the leading one unnamed", () => {
   const groups = panelCards({ panel, session: null, options: { edit: false } });
 
   expect(groups).toEqual([
-    { id: null, name: null, cards: cards(unsectioned(...leading)) },
-    { id: 1, name: "AI", cards: cards(unsectioned(...ai)) },
+    { name: null, cards: cards(unsectioned(...leading)) },
+    { name: "AI", cards: cards(unsectioned(...ai)) },
   ]);
 });
 
