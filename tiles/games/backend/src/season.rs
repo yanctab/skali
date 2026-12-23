@@ -65,6 +65,17 @@ pub enum SyncStatus {
     Failed,
 }
 
+impl SyncStatus {
+    /// The status as it is stored.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SyncStatus::Planned => "planned",
+            SyncStatus::Done => "done",
+            SyncStatus::Failed => "failed",
+        }
+    }
+}
+
 impl Season {
     /// Leaves the calendar address out of what is printed of the season.
     pub fn hide_address(&mut self) {

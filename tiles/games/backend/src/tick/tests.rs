@@ -5,6 +5,7 @@ use skali_testing::{run, TestApp};
 
 use super::*;
 use crate::api;
+use crate::sync::{By, Trigger};
 
 const ADMIN: &str = "admin@club.example";
 const URL: &str = "https://calendar.example/feed.ics";
@@ -157,6 +158,89 @@ fn several_due_dates_get_one_run_by_the_schedule_and_all_get_its_result_and_link
                     vec!["schedule no user ok".to_string()]
                 ),
                 vec![run, run, None]
+            )
+        );
+    });
+}
+
+/// Sync now with the confirmation that lets it delete more than half.
+async fn confirmed_by_hand(app: &TestApp, name: &str, now: &str, feed: Vec<u8>) {
+    let by = By {
+        trigger: Trigger::Manual,
+        actor: None,
+        confirmed: true,
+    };
+    let season = named(app, name).await;
+    let ctx = app.system_context();
+    sync::sync(ctx.db(), &season, async { Ok(feed) }, by, at(now))
+        .await
+        .unwrap();
+}
+
+#[test]
+fn a_failed_or_stopped_date_is_tried_again_until_a_sync_goes_through() {
+    run(async {
+        let app = app().await;
+        season(&app, ("autumn", 2098), "Europe/Stockholm", &["2098-07-01"]).await;
+        tick(&app, "2098-07-01T12:00:00Z", Ok(calendar(&["a", "b", "c"])))
+            .await
+            .unwrap();
+        plan(&app, "HT-98", &["2098-08-01", "2098-10-01"]).await;
+        let mut seen = Vec::new();
+        for (now, feed) in [
+            ("2098-08-01T12:00:00Z", Err("the server is away")),
+            // Two of three games gone: the guard stops it, twice
+            ("2098-08-02T12:00:00Z", Ok(calendar(&["a"]))),
+            ("2098-08-03T12:00:00Z", Ok(calendar(&["a"]))),
+        ] {
+            tick(&app, now, feed).await.unwrap();
+            seen.push(state(&app, "HT-98").await.0[1].clone());
+        }
+        confirmed_by_hand(&app, "HT-98", "2098-08-03T13:00:00Z", calendar(&["a"])).await;
+        tick(&app, "2098-08-04T12:00:00Z", Ok(calendar(&["a"])))
+            .await
+            .unwrap();
+        let (dates, runs) = state(&app, "HT-98").await;
+        assert_eq!(
+            (seen, dates, runs),
+            (
+                vec!["2098-08-01 (failed)".to_string(); 3],
+                vec![
+                    "2098-07-01 (done)".to_string(),
+                    "2098-08-01 (done)".to_string(),
+                    "2098-10-01".to_string()
+                ],
+                [
+                    "schedule no user ok",
+                    "manual no user ok",
+                    "schedule no user stopped",
+                    "schedule no user stopped",
+                    "schedule no user failed",
+                    "schedule no user ok",
+                ]
+                .map(str::to_string)
+                .to_vec()
+            )
+        );
+    });
+}
+
+#[test]
+fn the_declared_tick_fetches_and_records_a_calendar_that_does_not_answer() {
+    run(async {
+        let app = app().await;
+        season(&app, ("autumn", 2098), "Europe/Stockholm", &["2000-01-01"]).await;
+        let source = ["seasons", "set-source", "HT-98", "--url"];
+        command(&app, &[&source[..], &["https://127.0.0.1:1/"]].concat()).await;
+        let ticked = app.tick().await;
+        assert_eq!(
+            (ticked, state(&app, "HT-98").await),
+            (
+                Ok(()),
+                (
+                    vec!["2000-01-01 (failed)".to_string()],
+                    vec!["schedule no user failed".to_string()]
+                )
             )
         );
     });

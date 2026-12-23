@@ -296,11 +296,10 @@ async fn run_and_settle(
                 .map_err(not_written)?
         }
     };
-    if run.result == Outcome::Ok {
-        repo::settle_dates(&mut transaction, season.id, due, run.id)
-            .await
-            .map_err(not_written)?;
-    }
+    let settled = (run.id, run.result == Outcome::Ok);
+    repo::settle_dates(&mut transaction, season.id, due, settled)
+        .await
+        .map_err(not_written)?;
     transaction.commit().await.map_err(not_written)?;
     Ok(run)
 }
