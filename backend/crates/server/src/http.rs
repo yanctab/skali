@@ -62,7 +62,8 @@ pub fn router(state: AppState) -> Router {
             state.config.clone(),
             csrf::same_origin,
         ))
-        // Outside the check above: an MCP client sends no Origin, and reads only
+        // Outside the check above: an MCP client sends no Origin, so /mcp
+        // checks the one there is itself
         .route(
             "/mcp",
             any(mcp::serve).layer(Extension(Arc::new(Limiter::default()))),

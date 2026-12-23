@@ -20,9 +20,10 @@ use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, Stream
 use rmcp::{ErrorData as McpError, ServerHandler};
 use skali_module_api::{Module, Refused, Tool};
 
+use crate::auth::csrf::origin_of;
 use crate::auth::Principal;
 use crate::commands::account;
-use crate::http::{context, AppState};
+use crate::http::{context, ApiError, AppState};
 use crate::mcp_limit::{self, Limiter};
 use crate::mcp_settings;
 
@@ -132,6 +133,12 @@ pub(crate) async fn serve(
     };
     if !settings.enabled {
         return StatusCode::NOT_FOUND.into_response();
+    }
+    // A browser names the site whose page asks; an MCP client names none
+    let origin = request.headers().get(header::ORIGIN);
+    if origin.is_some_and(|origin| origin.as_bytes() != origin_of(&state.config.public_url).as_bytes())
+    {
+        return ApiError::cross_site().into_response();
     }
     // skali cannot check it, and answering as anonymous would look like a
     // login that worked
@@ -648,5 +655,21 @@ mod tests {
         let next = send(&app, "203.0.113.7", &[], list()).await.0;
         let another = send(&app, "203.0.113.8", &[], list()).await.0;
         assert_eq!((first_60, next, another), (vec![200; 60], 429, 200));
+    }
+
+    #[tokio::test]
+    async fn a_request_from_another_origin_is_refused() {
+        let (_db, state) = app_with_mcp(true).await;
+        let list = || request("tools/list", json!({}));
+        let foreign = [("origin", "https://evil.example")];
+        let own = [("origin", "https://club.example")];
+        assert_eq!(
+            (
+                post(&state, &foreign, list()).await.0,
+                post(&state, &own, list()).await.0,
+                post(&state, &[], list()).await.0,
+            ),
+            (403, 200, 200)
+        );
     }
 }
