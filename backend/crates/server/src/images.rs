@@ -3,6 +3,9 @@
 
 use sqlx::PgPool;
 
+/// The most a logo may weigh: 1 MB.
+const MAX_LOGO_BYTES: usize = 1024 * 1024;
+
 /// The media type the content is, by its first bytes. The name a file came
 /// with says nothing, and SVG is none of these: it can carry script.
 fn content_type(bytes: &[u8]) -> Option<&'static str> {
@@ -19,6 +22,7 @@ fn content_type(bytes: &[u8]) -> Option<&'static str> {
 
 #[derive(Debug)]
 pub enum ImageError {
+    TooLarge,
     UnsupportedType,
     Database(sqlx::Error),
 }
@@ -36,6 +40,9 @@ pub struct Image {
 
 /// Puts the image in the place of the logo there was.
 pub async fn set_logo(pool: &PgPool, bytes: &[u8]) -> Result<(), ImageError> {
+    if bytes.len() > MAX_LOGO_BYTES {
+        return Err(ImageError::TooLarge);
+    }
     let content_type = content_type(bytes).ok_or(ImageError::UnsupportedType)?;
     sqlx::query(
         "INSERT INTO skali.images (kind, bytes, content_type, size)

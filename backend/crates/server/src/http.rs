@@ -6,6 +6,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::body::Bytes;
+use axum::extract::rejection::BytesRejection;
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware;
@@ -395,9 +396,21 @@ async fn reset_theme(
     }
 }
 
-async fn set_logo(State(state): State<AppState>, bytes: Bytes) -> Response {
+async fn set_logo(
+    State(state): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let bytes = match body {
+        Ok(bytes) => bytes,
+        // Over axum's own limit for a body, which is above the logo's
+        Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            return ApiError::image_too_large().into_response()
+        }
+        Err(rejection) => return rejection.into_response(),
+    };
     match images::set_logo(&state.pool, &bytes).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(ImageError::TooLarge) => ApiError::image_too_large().into_response(),
         Err(ImageError::UnsupportedType) => ApiError::unsupported_image().into_response(),
         Err(ImageError::Database(error)) => {
             tracing::error!(%error, "could not store the logo");
@@ -3318,6 +3331,35 @@ mod tests {
         assert_eq!(
             (answers, logo_as_visitor(&state).await.0),
             (vec![refused; 4], StatusCode::NOT_FOUND)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_logo_over_one_megabyte_is_refused() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let png_of = |size: usize| {
+            let mut bytes = PNG.to_vec();
+            bytes.resize(size, 0);
+            bytes
+        };
+        let mut answers = Vec::new();
+        // the largest allowed, one byte more, and more than any body may be
+        for size in [1024 * 1024, 1024 * 1024 + 1, 3 * 1024 * 1024] {
+            answers.push(put_logo(&state, &cookie, png_of(size)).await);
+        }
+        let refused = (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            json!({ "reason": "image_too_large" }),
+        );
+        assert_eq!(
+            answers,
+            [
+                (StatusCode::NO_CONTENT, serde_json::Value::Null),
+                refused.clone(),
+                refused
+            ]
         );
     }
 

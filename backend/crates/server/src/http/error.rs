@@ -124,6 +124,15 @@ impl ApiError {
         }
     }
 
+    /// 413: an uploaded image is over its size limit.
+    pub fn image_too_large() -> Self {
+        ApiError {
+            status: StatusCode::PAYLOAD_TOO_LARGE,
+            reason: "image_too_large",
+            weakness: None,
+        }
+    }
+
     /// 415: the file's content is not a PNG, WebP or JPEG.
     pub fn unsupported_image() -> Self {
         ApiError {
