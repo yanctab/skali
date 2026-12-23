@@ -10,6 +10,7 @@ mod fetch;
 mod repo;
 mod robots;
 mod source;
+mod store;
 
 pub fn module() -> Module {
     Module::new("context")

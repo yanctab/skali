@@ -5,7 +5,8 @@ use std::time::Duration;
 use skali_module_api::sqlx::PgPool;
 use url::{Position, Url};
 
-use crate::{fetch, repo, robots};
+use crate::store::{self, Outcome, Page};
+use crate::{extract, fetch, repo, robots};
 
 /// The address of a path such as `/sida/1` on the source's site; never one
 /// of another site.
@@ -38,13 +39,32 @@ pub async fn pages(db: &PgPool, paths: &[String]) -> Result<String, String> {
         .await
         .map_err(|error| format!("could not read robots.txt, nothing is fetched: {error}"))?;
     let robots = robots::parse(&robots);
+    let (mut new, mut changed, mut unchanged) = (0, 0, 0);
     for url in &urls {
         let path = &url[Position::BeforePath..Position::AfterQuery];
         if !robots.allows(path) {
             continue;
         }
         tokio::time::sleep(Duration::from_millis(source.pause_ms.into())).await;
-        fetch::fetch(&client, url).await?;
+        let html = fetch::fetch(&client, url).await?;
+        let extracted = extract::extract(&html, url, &source)
+            .ok_or_else(|| format!("{path} has no element with id {}", source.content_id))?;
+        let page = Page {
+            path,
+            url: url.as_str(),
+            title: &extracted.title,
+            markdown: &extracted.markdown,
+        };
+        let stored = store::store(db, &page)
+            .await
+            .map_err(|_| format!("could not store {path}"))?;
+        match stored {
+            Outcome::New => new += 1,
+            Outcome::Changed => changed += 1,
+            Outcome::Unchanged => unchanged += 1,
+        }
     }
-    Ok(String::new())
+    Ok(format!(
+        "{new} new, {changed} changed, {unchanged} unchanged"
+    ))
 }

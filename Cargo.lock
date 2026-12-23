@@ -2611,6 +2611,7 @@ dependencies = [
  "percent-encoding",
  "reqwest",
  "scraper",
+ "sha2",
  "skali-module-api",
  "skali-testing",
  "tokio",
