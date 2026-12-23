@@ -55,9 +55,10 @@ All of it happens in one transaction: an account is erased completely or not at 
   deletion of an account.**
 - On deletion, the keys `email` and `display_name` are removed from the `details` of every older
   entry where
-  - the user is the actor,
   - the user is the target, or
-  - the details carry the user's old email, such as a failed login.
+  - the details carry the user's old email, such as a login.
+- Being the actor is not enough: such an entry can describe someone else. When an admin is
+  deleted, the entries of the people they invited keep those people's email and name.
 - One kind of entry has the email outside its details: `admin.bootstrapped`, written for the first
   admin, has it as the target's id. There the email is replaced by the user's id.
 - Nothing else in an entry changes. Its id, actor, action, time, IP address, the other details and
@@ -103,9 +104,6 @@ invites the same email and he gets a new id.
   this record says what to answer.
 - Positive: who did what stays traceable to one id.
 - Negative: the audit log can be changed in one case, so the code for it needs a test.
-- Negative: entries where the user was the actor lose those keys also when they describe someone
-  else. After Ann is deleted, her invitation of Bob still shows both ids, but no longer Bob's email
-  and name.
 - Negative: IP addresses stay in the audit log. An answer to an erasure request has to say so.
 - Negative: only what is there at the time is erased. A later login attempt with the old email is
   logged with that email, like one with any unknown email.
