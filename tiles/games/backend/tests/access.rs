@@ -215,3 +215,57 @@ fn seasons_are_answered_with_id_name_and_dates_and_nothing_of_source_or_sync() {
         );
     });
 }
+
+/// The status of every route of the module for `caller`.
+async fn statuses(app: &TestApp, caller: &Caller) -> Vec<u16> {
+    let season = json!({ "half": "autumn", "year": 2097, "name": "HT-97" });
+    let source = json!({ "kind": "svenskalag", "url": "https://calendar.example/feed.ics" });
+    let dates = json!({ "dates": [] });
+    let mut statuses = Vec::new();
+    for (method, path, body) in [
+        ("GET", "/games", None),
+        ("GET", "/seasons", None),
+        ("GET", "/admin/seasons", None),
+        ("GET", "/admin/seasons/defaults?half=spring&year=2098", None),
+        ("POST", "/admin/seasons", Some(season)),
+        ("PUT", "/admin/seasons/1/source", Some(source)),
+        ("PUT", "/admin/seasons/1/dates", Some(dates)),
+    ] {
+        let answer = match body {
+            Some(body) => app.send(caller, method, path, body).await,
+            None => app.get(caller, path).await,
+        };
+        statuses.push(answer.status);
+    }
+    statuses
+}
+
+#[test]
+fn a_user_with_the_tile_games_reads_and_is_refused_everything_else() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let bob = app.user("bob@club.example").await;
+        app.grant_to_user("games", "bob@club.example").await;
+        assert_eq!(
+            statuses(&app, &bob).await,
+            [200, 200, 403, 403, 403, 403, 403]
+        );
+    });
+}
+
+#[test]
+fn without_a_grant_a_user_gets_403_and_a_visitor_401() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let bob = app.user("bob@club.example").await;
+        let visitor = app.anonymous();
+        let read = |statuses: Vec<u16>| statuses[..2].to_vec();
+        assert_eq!(
+            (
+                read(statuses(&app, &bob).await),
+                read(statuses(&app, &visitor).await)
+            ),
+            (vec![403, 403], vec![401, 401])
+        );
+    });
+}
