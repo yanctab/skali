@@ -420,6 +420,13 @@ ci_passes_url_and_runs_only_just_ci_gate() {
 }
 check "CI passes SKALI_DATABASE_URL and runs only just ci-gate" ci_passes_url_and_runs_only_just_ci_gate
 
+toolchain_pins_an_exact_version() {
+    local file=skali/rust-toolchain.toml
+    grep -qE '^channel = "[0-9]+\.[0-9]+\.[0-9]+"$' "$file" &&
+        grep -qE '^components = .*"rustfmt"' "$file" && grep -qE '^components = .*"clippy"' "$file"
+}
+check "rust-toolchain.toml pins an exact Rust version with rustfmt and clippy" toolchain_pins_an_exact_version
+
 setup_installs_docker_ce_from_docker() {
     grep -q 'https://download.docker.com/linux/' skali/scripts/setup.sh &&
         grep -q 'apt-get install -y docker-ce docker-ce-cli containerd.io' skali/scripts/setup.sh &&

@@ -1,0 +1,5 @@
+# The one Rust version of skali: rustup takes it from here, on a developer's
+# machine and in CI. Bump it in a pull request of its own.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
