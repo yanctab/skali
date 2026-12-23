@@ -4,6 +4,8 @@
 - Revised by: ADR 0010. Where this ADR says "admin UI" for context upload, review, prompts and
   MCP settings, read "the `context` or `mcp` tile's page"; who may use those pages is whoever
   the admin gave the tile to. Crawlers are a second source for the context library (§4).
+- Revised by: ADR 0020 (modules declare MCP tools only, for now; there is no `mcp` tile, and the
+  settings are in the admin interface; MCP calls go to the logs, not to the audit log)
 - Date: 2026-12-19
 
 ## Context
@@ -38,6 +40,8 @@
   without breaking connections.
 - Built on `rmcp`. skali wraps it: it collects the MCP items from all registered modules, checks
   every call against the token and permissions, and writes an audit entry.
+  (Revised by ADR 0020: the items are tools only for now, and a call is written to the logs, not to
+  the audit log.)
 - The server name, title and its instructions text (what this server is for, how to use it) are
   settings in the admin UI, so a club and a company describe themselves differently.
 - MCP can be switched off per deployment (`mcp.enabled`).
@@ -183,6 +187,7 @@ care is who can **read** it and where it **goes**:
 - **Abuse of the public endpoint:** rate limits per token and IP, response size limits (long
   documents are paged), `Origin` header check.
 - **Audit:** every MCP call is logged (user, client, item, short arguments, result size).
+  (Revised by ADR 0020: MCP calls go to the logs, ADR 0009, not to the audit log.)
 
 Prompt injection (text in a document that tries to steer the LLM) only becomes relevant when
 content comes from outside the trusted circle, such as crawled web pages or text submitted by
@@ -190,6 +195,9 @@ members, and when write tools exist. Until then it is noted, not designed for; �
 tools narrow and confirmed by the user for that reason.
 
 ### 8. Testing and development
+
+*Revised by ADR 0020: a call made while testing, like any MCP call, goes to the logs (ADR 0009),
+not to the audit log.*
 
 - CLI, without a client or network, like other modules (ADR 0005 §9):
   - `skali mcp list --as <email>`: what that user would see;

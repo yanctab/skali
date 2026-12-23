@@ -8,6 +8,7 @@
 - Revised by: ADR 0018 (§2: the contract also holds commands, one tick function and an audit call;
   §3: command-line commands are no longer the module's own, and how background work is started is
   decided)
+- Revised by: ADR 0020 (§2: the contract also holds MCP tools)
 
 ## Context
 

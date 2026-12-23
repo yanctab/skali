@@ -16,6 +16,8 @@
 - Revised: 2026-12-22 (§5: the theme file also holds fonts)
 - Revised: 2026-12-22 (§5 and Consequences: an admin can set the panel's name and welcome
   section)
+- Revised by: ADR 0020 (§5: there is no `mcp` tile; the crawler gets a schedule; what the crawler
+  keeps about people)
 
 ## Context
 
@@ -122,7 +124,7 @@ After step 1, skali gets only what a real tile needs. The tiles of step 3:
 |---|---|
 | `context` | upload documents, review the converted Markdown, set kind, visibility and "allowed for LLM" (ADR 0006 §4) |
 | crawler (a second tile of the `context` module) | configure a crawler for a club's Svenskalag site: the site address and which parts to fetch; fetch now; see the latest runs. The pages become Markdown in the context library, marked with their source URL |
-| `mcp` | the MCP endpoint at `/mcp` (ADR 0006), inside the skali program. The page shows the address to paste into an LLM client and the user's connections; its settings are on/off, anonymous access and the server description |
+| `mcp` | the MCP endpoint at `/mcp` (ADR 0006), inside the skali program. The page shows the address to paste into an LLM client and the user's connections; its settings are on/off, anonymous access and the server description (revised by ADR 0020: there is no `mcp` tile; the endpoint and its settings are skali's) |
 
 - **The admin sets logo and colours** (revised by ADR 0017), and a plain or image background.
   They are a platform setting, not a tile, and are stored by the platform on top of the defaults
@@ -139,10 +141,12 @@ After step 1, skali gets only what a real tile needs. The tiles of step 3:
   split out if a second feature needs its data (ADR 0012 §7). Where other documents say "the
   `svenskalag` tile", read this tile.
 - The crawler starts with a "fetch now" button. The pages change a few times a year, so a
-  schedule is added only when it is needed (revised 2026-12-22).
+  schedule is added only when it is needed (revised 2026-12-22). (Revised by ADR 0020: it gets a
+  schedule now, the module's tick, as well as Crawl now.)
 - The crawler follows `robots.txt`, identifies itself, waits between requests and only stores a
   page again when its text changed. It never stores player names and collects no contact
-  details.
+  details. (Revised by ADR 0020: it leaves out the pages that list people, by the default
+  excludes, and drops contact links; public page text is stored as published.)
 - Crawled pages are public web content: allowed for LLM by default, no review step by default.
   MCP always returns them with their source URL (ADR 0006 §7).
 - Exploring what more MCP can do (prompts, brand-aware output, later actions) happens on top of
@@ -197,3 +201,5 @@ After step 1, skali gets only what a real tile needs. The tiles of step 3:
   §7/§8 tile settings are edited on the tile's page; §10 `svenskalag` and `mcp` join
   the built-in tiles (`brand` later) and `admin` is no longer a module with a tile.
 - ADR 0006: the crawler is a second source for the context library.
+  (ADR 0020 has since revised §5: there is no `mcp` tile, the crawler gets a schedule, and what it
+  keeps about people is worded anew.)

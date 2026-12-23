@@ -19,6 +19,8 @@
   function that `skali tick` calls, instead of platform jobs, recorded runs and generated job
   commands; §1, §5 and §13: the tick is called whether tiles are on or off and names no
   permission)
+- Revised by: ADR 0020 (§10: `mcp` is not a built-in tile; §11: a module declares MCP tools only,
+  for now)
 - Date: 2026-12-19
 
 ## Context
