@@ -44,6 +44,7 @@ fn an_added_season_gets_its_default_name_and_is_listed_as_text_and_json() {
                     "source": null,
                     // What is planned depends on the day the test runs
                     "sync_dates": listed["seasons"][1]["sync_dates"],
+                    "games": 0,
                 })
             )
         );
@@ -694,6 +695,229 @@ fn a_dry_run_lists_the_titles_it_did_not_recognise_and_stores_none_of_them() {
                 ]),
                 Ok(String::new())
             )
+        );
+    });
+}
+
+/// The seasons as the settings page gets them.
+async fn admin_seasons(app: &TestApp) -> Vec<serde_json::Value> {
+    let admin = app.admin().await;
+    let answer = app.get(&admin, "/admin/seasons").await;
+    answer.body["seasons"].as_array().expect("seasons").clone()
+}
+
+#[test]
+fn each_season_is_listed_with_how_many_games_it_stores_however_old() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        season_of_the_fixture(&app).await;
+        app.command(ADMIN, &["sync", "HT-98", "--file", FEED])
+            .await
+            .unwrap();
+        // One from long before the window, which no sync can make by itself
+        sqlx::query(
+            "UPDATE games.game SET starts_at = '2000-01-01', ends_at = '2000-01-01',
+                 gathers_at = '2000-01-01' WHERE source_ref = 'match-1@calendar.example'",
+        )
+        .execute(app.db())
+        .await
+        .unwrap();
+        app.command(ADMIN, &ADD_AUTUMN).await.unwrap();
+        let listed: Vec<serde_json::Value> = admin_seasons(&app)
+            .await
+            .iter()
+            .map(|season| json!([season["name"], season["games"]]))
+            .collect();
+        assert_eq!(listed, [json!(["HT-98", 5]), json!(["HT-27", 0])]);
+    });
+}
+
+/// Deletes the season of that name as an admin on the settings page does.
+async fn delete_season(app: &TestApp, name: &str) -> (u16, serde_json::Value) {
+    let seasons = admin_seasons(app).await;
+    let season = seasons.iter().find(|season| season["name"] == name);
+    let id = season.expect("the season")["id"].clone();
+    let admin = app.admin().await;
+    let path = format!("/admin/seasons/{id}");
+    let answer = app.send(&admin, "DELETE", &path, json!(null)).await;
+    (answer.status, answer.body)
+}
+
+/// Whose each season, planned date, game and run is, by the season's name.
+async fn rows(app: &TestApp) -> Vec<(String, String, i64)> {
+    sqlx::query_as(
+        "SELECT s.name, t.kind, count(*) FROM (
+             SELECT id AS season_id, 'season' AS kind FROM games.season
+             UNION ALL SELECT season_id, 'date' FROM games.planned_sync
+             UNION ALL SELECT season_id, 'game' FROM games.game
+             UNION ALL SELECT season_id, 'run' FROM games.run
+         ) t LEFT JOIN games.season s ON s.id = t.season_id
+         GROUP BY s.name, t.kind ORDER BY s.name, t.kind",
+    )
+    .fetch_all(app.db())
+    .await
+    .unwrap()
+}
+
+#[test]
+fn deleting_a_season_removes_its_games_runs_and_dates_and_no_other_seasons() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        season_of_the_fixture(&app).await;
+        app.command(ADMIN, &ADD_AUTUMN).await.unwrap();
+        let other = [
+            "seasons",
+            "set-source",
+            "HT-27",
+            "--url",
+            URL,
+            "--team-suffix",
+            "Example Club",
+        ];
+        app.command(ADMIN, &other).await.unwrap();
+        for season in ["HT-98", "HT-27"] {
+            // HT-27 takes none of the fixture's games, and logs its run
+            app.command(ADMIN, &["sync", season, "--file", FEED])
+                .await
+                .unwrap();
+        }
+        let others = |rows: Vec<(String, String, i64)>| {
+            rows.into_iter()
+                .filter(|row| row.0 == "HT-27")
+                .collect::<Vec<_>>()
+        };
+        let before = others(rows(&app).await);
+        let (status, _) = delete_season(&app, "HT-98").await;
+        // A row left without a season would have no name, and not decode
+        assert_eq!((status, rows(&app).await), (204, before));
+    });
+}
+
+#[test]
+fn deleting_takes_configure_and_an_unknown_season_is_not_found() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        app.command(ADMIN, &ADD_AUTUMN).await.unwrap();
+        let id = admin_seasons(&app).await[0]["id"].clone();
+        let path = format!("/admin/seasons/{id}");
+        let mut refused = Vec::new();
+        for (email, tile) in [
+            ("sam@club.example", "games-sync"),
+            ("bob@club.example", "games"),
+        ] {
+            let user = app.user(email).await;
+            app.grant_to_user(tile, email).await;
+            let route = app.send(&user, "DELETE", &path, json!(null)).await;
+            let command = ["seasons", "remove", "HT-27", "--yes"];
+            let command = app.command(email, &command).await;
+            refused.push((route.status, command.unwrap_err()));
+        }
+        let admin = app.admin().await;
+        let unknown = app
+            .send(&admin, "DELETE", "/admin/seasons/999", json!(null))
+            .await;
+        let said =
+            |email: &str| format!("{email} may not run `games seasons`: it takes games.configure");
+        assert_eq!(
+            (
+                refused,
+                unknown.status,
+                unknown.body,
+                admin_seasons(&app).await.len()
+            ),
+            (
+                vec![
+                    (403, said("sam@club.example")),
+                    (403, said("bob@club.example"))
+                ],
+                404,
+                json!({ "reason": "season_unknown" }),
+                1
+            )
+        );
+    });
+}
+
+#[test]
+fn seasons_remove_says_how_many_games_would_go_and_deletes_only_with_yes() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        season_of_the_fixture(&app).await;
+        app.command(ADMIN, &["sync", "HT-98", "--file", FEED])
+            .await
+            .unwrap();
+        let before = stored(&app).await;
+        let asked = app.command(ADMIN, &["seasons", "remove", "HT-98"]).await;
+        let kept = stored(&app).await == before;
+        let done = app
+            .command(ADMIN, &["seasons", "remove", "HT-98", "--yes"])
+            .await;
+        let left = app.command(ADMIN, &["seasons", "list"]).await;
+        assert_eq!(
+            (asked, kept, done, left),
+            (
+                Err(
+                    "HT-98: nothing is deleted. Removing it deletes the season with its \
+                     5 stored games, its sync dates and its run log, for good. Run it \
+                     again with --yes if that is right."
+                        .to_string()
+                ),
+                true,
+                Ok("HT-98: removed, with 5 stored games.".to_string()),
+                Ok(String::new())
+            )
+        );
+    });
+}
+
+#[test]
+fn a_deletion_is_audited_with_the_season_its_name_and_its_number_of_games() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        season_of_the_fixture(&app).await;
+        app.command(ADMIN, &["sync", "HT-98", "--file", FEED])
+            .await
+            .unwrap();
+        app.command(ADMIN, &ADD_AUTUMN).await.unwrap();
+        let ids: Vec<serde_json::Value> = admin_seasons(&app)
+            .await
+            .iter()
+            .map(|season| season["id"].clone())
+            .collect();
+        // Neither of these deletes anything
+        let _ = app.command(ADMIN, &["seasons", "remove", "HT-98"]).await;
+        let admin = app.admin().await;
+        app.send(&admin, "DELETE", "/admin/seasons/999", json!(null))
+            .await;
+        delete_season(&app, "HT-98").await;
+        app.command(ADMIN, &["seasons", "remove", "HT-27", "--yes"])
+            .await
+            .unwrap();
+        let entries: Vec<(Option<String>, Option<String>, String)> = sqlx::query_as(
+            "SELECT target_kind, target_id, details::text FROM skali.audit_log
+             WHERE action = 'games.season.deleted' ORDER BY id",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        let entries: Vec<serde_json::Value> = entries
+            .into_iter()
+            .map(|(kind, id, details)| {
+                let details: serde_json::Value = serde_json::from_str(&details).unwrap();
+                json!([kind, id, details])
+            })
+            .collect();
+        assert_eq!(
+            entries,
+            [
+                json!(["season", ids[0].to_string(), { "name": "HT-98", "games": 5 }]),
+                json!(["season", ids[1].to_string(), { "name": "HT-27", "games": 0 }]),
+            ]
         );
     });
 }

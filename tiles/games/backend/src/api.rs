@@ -15,6 +15,7 @@ use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
 use crate::games::{list_games, Filter, Listed, Stored};
+use crate::repo::Removed;
 use crate::season::{Half, Season, YEARS};
 use crate::source::{Invalid, Source, Status};
 use crate::sync::{self, By, Preview, Run, SyncError, Trigger};
@@ -60,6 +61,18 @@ pub enum SourceError {
     SeasonUnknown,
     Database,
     /// The source was saved, but the audit log could not be written.
+    NotAudited,
+}
+
+/// Why a season was not deleted.
+#[derive(Debug)]
+pub enum RemoveError {
+    /// No season has that id.
+    SeasonUnknown,
+    /// A sync of the season is running.
+    SyncRunning,
+    Database,
+    /// The season is deleted, but the audit log could not be written.
     NotAudited,
 }
 
@@ -122,6 +135,30 @@ pub async fn set_source(ctx: &Ctx, id: i64, source: Source) -> Result<Season, So
         .await
         .map_err(|_| SourceError::NotAudited)?;
     Ok(season)
+}
+
+/// Deletes a season with everything stored for it, for good.
+pub async fn remove_season(ctx: &Ctx, id: i64) -> Result<Removed, RemoveError> {
+    let not_deleted = |_: sqlx::Error| RemoveError::Database;
+    let mut transaction = ctx.db().begin().await.map_err(not_deleted)?;
+    // A sync's lock, not waited for: a sync can fetch for a minute
+    if !repo::lock_sync(&mut transaction, id)
+        .await
+        .map_err(not_deleted)?
+    {
+        return Err(RemoveError::SyncRunning);
+    }
+    let removed = repo::delete_season(&mut transaction, id)
+        .await
+        .map_err(not_deleted)?
+        .ok_or(RemoveError::SeasonUnknown)?;
+    transaction.commit().await.map_err(not_deleted)?;
+    let id = removed.id.to_string();
+    let details = json!({ "name": removed.name, "games": removed.games });
+    ctx.audit("games.season.deleted", Some(("season", &id)), details)
+        .await
+        .map_err(|_| RemoveError::NotAudited)?;
+    Ok(removed)
 }
 
 /// Every season, the latest first.
@@ -393,6 +430,9 @@ pub async fn sync_now(ctx: Ctx, Path(id): Path<i64>, Json(asked): Json<SyncNow>)
         Ok(Err(SyncSeasonError::Sync(SyncError::AlreadyRunning))) => {
             refused(StatusCode::CONFLICT, "sync_running")
         }
+        Ok(Err(SyncSeasonError::Sync(SyncError::SeasonUnknown))) => {
+            refused(StatusCode::NOT_FOUND, "season_unknown")
+        }
         Ok(Err(SyncSeasonError::Sync(SyncError::NoSource))) => {
             refused(StatusCode::BAD_REQUEST, "no_source")
         }
@@ -471,6 +511,18 @@ pub async fn put_dates(
         Err(DatesError::Twice) => refused(StatusCode::BAD_REQUEST, "date_twice"),
         Err(DatesError::SeasonUnknown) => refused(StatusCode::NOT_FOUND, "season_unknown"),
         Err(DatesError::Database | DatesError::NotAudited) => {
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// `DELETE /admin/seasons/{id}`.
+pub async fn delete(ctx: Ctx, Path(id): Path<i64>) -> Response {
+    match remove_season(&ctx, id).await {
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Err(RemoveError::SeasonUnknown) => refused(StatusCode::NOT_FOUND, "season_unknown"),
+        Err(RemoveError::SyncRunning) => refused(StatusCode::CONFLICT, "sync_running"),
+        Err(RemoveError::Database | RemoveError::NotAudited) => {
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }

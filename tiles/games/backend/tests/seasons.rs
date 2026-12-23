@@ -32,6 +32,7 @@ fn an_admin_creates_a_season_and_it_is_listed_with_its_dates() {
                     "source": null,
                     // What is planned depends on the day; see below
                     "sync_dates": created.body["sync_dates"],
+                    "games": 0,
                 }] })
             )
         );

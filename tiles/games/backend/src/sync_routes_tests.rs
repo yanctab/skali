@@ -10,6 +10,7 @@ use skali_module_api::sqlx;
 use skali_testing::{json, run, Caller, TestApp};
 
 use crate::fetch::tests::{answer, calendar_answer, Server};
+use crate::sync::{self, By, SyncError, Trigger};
 
 const ADMIN: &str = "admin@club.example";
 const USER: &str = "sam@club.example";
@@ -354,4 +355,70 @@ fn no_answer_log_line_run_or_audit_entry_holds_the_address_or_a_redirect_target(
         let leak = text.lines().find(|line| line.contains("s3cret"));
         assert_eq!(leak, None, "in the {name}");
     }
+}
+
+/// A running sync holds the season's lock; here the test holds it instead.
+#[test]
+fn a_season_whose_sync_is_running_is_not_deleted() {
+    run(async {
+        let (app, _) = app_with_season("https://calendar.example/feed.ics").await;
+        let admin = app.admin().await;
+        let id = season_id(&app, &admin, "HT-98").await;
+        let mut syncing = app.db().begin().await.unwrap();
+        assert!(crate::repo::lock_sync(&mut syncing, id).await.unwrap());
+        // The limits only keep a delete that waited for the lock from
+        // hanging the test
+        let limit = Duration::from_secs(30);
+        let path = format!("/admin/seasons/{id}");
+        let route = app.send(&admin, "DELETE", &path, json!(null));
+        let route = tokio::time::timeout(limit, route).await.expect("no wait");
+        let command = ["seasons", "remove", "HT-98", "--yes"];
+        let command = app.command(ADMIN, &command);
+        let command = tokio::time::timeout(limit, command).await.expect("no wait");
+        let left: (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM games.season),
+                 (SELECT count(*) FROM skali.audit_log WHERE action = 'games.season.deleted')",
+        )
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+        assert_eq!(
+            (route.status, route.body, command, left),
+            (
+                409,
+                json!({ "reason": "sync_running" }),
+                Err(
+                    "HT-98: a sync of the season is running, so nothing is deleted. \
+                     Try again in a minute."
+                        .to_string()
+                ),
+                (1, 0)
+            )
+        );
+    });
+}
+
+/// A sync reads its season before it takes the lock, and the season can be
+/// deleted in between.
+#[test]
+fn a_sync_of_a_season_deleted_just_before_is_refused_and_reads_no_feed() {
+    run(async {
+        let (app, _) = app_with_season("https://calendar.example/feed.ics").await;
+        let admin = app.admin().await;
+        let seasons = crate::repo::list(app.db()).await.unwrap();
+        let season = &seasons[0];
+        let path = format!("/admin/seasons/{}", season.id);
+        app.send(&admin, "DELETE", &path, json!(null)).await;
+        let feed = async { panic!("the calendar of a deleted season was asked for") };
+        let by = By {
+            trigger: Trigger::Manual,
+            actor: None,
+            confirmed: false,
+        };
+        let synced = sync::sync(app.db(), season, feed, by, chrono::Utc::now()).await;
+        assert!(
+            matches!(synced, Err(SyncError::SeasonUnknown)),
+            "{synced:?}"
+        );
+    });
 }

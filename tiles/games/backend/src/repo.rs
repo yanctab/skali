@@ -1,6 +1,7 @@
 //! The queries of the `games` module. Its tables are in the schema `games`.
 
 use chrono::{DateTime, NaiveDate, Utc};
+use skali_module_api::serde::Serialize;
 use skali_module_api::serde_json;
 use skali_module_api::sqlx::{
     self, postgres::PgRow, types::Json, PgConnection, PgExecutor, PgPool, Row,
@@ -12,7 +13,8 @@ use crate::sync::{By, Counts, Outcome, Run};
 
 const COLUMNS: &str = "id, name, half, year, starts_on, ends_on, source_kind, source_settings,
     (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'season_id' ORDER BY p.date), '[]')
-       FROM games.planned_sync p WHERE p.season_id = season.id) AS sync_dates";
+       FROM games.planned_sync p WHERE p.season_id = season.id) AS sync_dates,
+    (SELECT count(*) FROM games.game g WHERE g.season_id = season.id) AS games";
 
 fn season(row: PgRow) -> Result<Season, sqlx::Error> {
     let half = match row.try_get::<&str, _>("half")? {
@@ -28,6 +30,7 @@ fn season(row: PgRow) -> Result<Season, sqlx::Error> {
         ends_on: row.try_get("ends_on")?,
         source: source(&row)?,
         sync_dates: row.try_get::<Json<Vec<SyncDate>>, _>("sync_dates")?.0,
+        games: row.try_get("games")?,
     })
 }
 
@@ -303,6 +306,14 @@ pub async fn lock_sync(db: &mut PgConnection, season_id: i64) -> Result<bool, sq
         .await
 }
 
+/// Whether there is a season with that id.
+pub async fn season_exists(db: &mut PgConnection, id: i64) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM games.season WHERE id = $1)")
+        .bind(id)
+        .fetch_one(db)
+        .await
+}
+
 /// The runs of a season, the latest first.
 pub async fn runs(db: &PgPool, season_id: i64) -> Result<Vec<Run>, sqlx::Error> {
     let rows = sqlx::query("SELECT * FROM games.run WHERE season_id = $1 ORDER BY id DESC")
@@ -310,4 +321,38 @@ pub async fn runs(db: &PgPool, season_id: i64) -> Result<Vec<Run>, sqlx::Error> 
         .fetch_all(db)
         .await?;
     rows.into_iter().map(run).collect()
+}
+
+/// A season that was deleted.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Removed {
+    pub id: i64,
+    pub name: String,
+    /// How many stored games went with it.
+    pub games: i64,
+}
+
+/// Deletes a season in the transaction of `db`; its planned dates, games and
+/// runs go with it. None when there is no season with that id.
+///
+/// The caller holds the season's sync lock, so that no sync adds a game
+/// between the count and the deletion.
+pub async fn delete_season(db: &mut PgConnection, id: i64) -> Result<Option<Removed>, sqlx::Error> {
+    let name: Option<String> = sqlx::query_scalar("SELECT name FROM games.season WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&mut *db)
+        .await?;
+    let Some(name) = name else {
+        return Ok(None);
+    };
+    let games = sqlx::query_scalar("SELECT count(*) FROM games.game WHERE season_id = $1")
+        .bind(id)
+        .fetch_one(&mut *db)
+        .await?;
+    sqlx::query("DELETE FROM games.season WHERE id = $1")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(Some(Removed { id, name, games }))
 }

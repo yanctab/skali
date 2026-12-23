@@ -225,7 +225,12 @@ export interface Client {
   /** Reads from a module: `path` is the route's, under `/api/modules/<id>`. */
   readModule<T>(moduleId: string, path: string): Promise<T>;
   /** Writes to a module; `path` as for `readModule`. */
-  writeModule(moduleId: string, method: "POST" | "PUT", path: string, body: unknown): Promise<void>;
+  writeModule(
+    moduleId: string,
+    method: "POST" | "PUT" | "DELETE",
+    path: string,
+    body?: unknown,
+  ): Promise<void>;
   /** A POST to a module whose answer says what happened; `path` as for `readModule`. */
   postModule<T>(moduleId: string, path: string, body: unknown): Promise<T>;
   /** The logged-in user, or null for a visitor. */

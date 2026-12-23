@@ -609,3 +609,18 @@ test.each([
   expect(error).toBeInstanceOf(ApiError);
   expect(error).toMatchObject({ status, reason });
 });
+
+test("a module delete sends no body", async () => {
+  let sent: [string, RequestInit | undefined] | null = null;
+  const fakeFetch: typeof fetch = async (input, init) => {
+    sent = [String(input), init];
+    return new Response(null, { status: 204 });
+  };
+
+  await createClient(fakeFetch).writeModule("games", "DELETE", "/admin/seasons/1");
+
+  expect(sent).toEqual([
+    "/api/modules/games/admin/seasons/1",
+    { method: "DELETE", mode: "same-origin", credentials: "same-origin" },
+  ]);
+});
