@@ -77,7 +77,7 @@ are checked against a real one by hand.
 | home, away, series | a title `Match: A - B (series)` |
 | status | `cancelled` for `STATUS:CANCELLED`, else `scheduled` |
 | start, end | times ending in `Z` are UTC, all others are in the source's timezone, whatever zone they name. `VALUE=DATE` is all day. A missing end, or one before the start, is an hour after the start, or a day for an all-day event |
-| gathering | `Samling: kl HH:MM` or `Samling: <place>, kl HH:MM` in the description, on the day of the game; else the start |
+| gathering | `Samling: kl HH:MM` or `Samling: <place>, kl HH:MM` in the first line of the description, on the day of the game; else the start |
 | venue | the location |
 | reference | the uid |
 
