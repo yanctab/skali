@@ -47,7 +47,8 @@
 ### Administrator support (lost phone, forgotten password)
 
 - An administrator can: remove a user's passkeys (one or all), end all of a user's sessions
-  ("log out everywhere"), send a password reset link, disable or re-enable an account.
+  ("log out everywhere"), send a password reset link, disable or re-enable an account, delete an
+  account (ADR 0016).
 - An administrator never sets or sees a password; reset links always go to the email address
   already on the account, never to an address given in the request.
 - Before resetting, the administrator confirms who is asking (call them, know them); every admin
