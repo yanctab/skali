@@ -16,6 +16,7 @@ use crate::auth::{sessions, store, ScopedRole};
 use crate::config::{Config, Environment};
 use crate::http::{router, AppState};
 use crate::testdb::TestDb;
+use crate::PanelLayout;
 
 const PUBLIC_URL: &str = "http://localhost:8080";
 const ADMIN: &str = "admin@club.example";
@@ -44,7 +45,8 @@ pub struct Answer {
 
 impl TestApp {
     /// Creates the database, applies the platform's and the tile's
-    /// migrations and builds the router. Panics when the tile would not
+    /// migrations and builds the router. Its panel lists all of the tile's
+    /// tiles, without a section. Panics when the tile would not
     /// pass skali's start-up validation.
     pub async fn new(module: Module) -> TestApp {
         let problems = crate::validate::validate(std::slice::from_ref(&module));
@@ -63,6 +65,7 @@ impl TestApp {
         TestApp {
             module: modules[0].id.clone(),
             state: AppState {
+                layout: Arc::new(PanelLayout::of_all(&modules)),
                 modules: Arc::new(modules),
                 pool,
                 config: Config {

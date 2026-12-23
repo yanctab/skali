@@ -45,7 +45,7 @@ function icon(name: string | null): IconName | null {
 }
 
 export interface CardGroup {
-  /** The section's id; titles need not be unique. */
+  /** The section's id; null for every section of the panel config. */
   id: number | null;
   /** Null for the group without a heading. */
   name: string | null;

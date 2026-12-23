@@ -1,4 +1,4 @@
-// The name the panel goes by: an admin's own, or else the theme's. The menu bar
+// The name the panel goes by: the panel config's, or else the theme's. The menu bar
 // and the browser tab show it on every page, also those that load no panel.
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";

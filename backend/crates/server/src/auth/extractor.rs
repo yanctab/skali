@@ -125,6 +125,7 @@ mod tests {
             ])];
         store::record_tiles_seen(&pool, &modules).await.unwrap();
         AppState {
+            layout: Arc::new(crate::PanelLayout::of_all(&modules)),
             modules: Arc::new(modules),
             pool,
             config: Config {

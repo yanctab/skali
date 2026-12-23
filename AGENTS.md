@@ -30,6 +30,9 @@ one needs a new decision record, not a quiet exception.
   `frontend/kit` (`@skali/kit`).
 - `variants/<name>.toml` — the tiles built into a variant. This repo has
   only `demo`.
+- `panel-<variant>.json` — a variant's panel config: the panel's name,
+  header, sections and order of tiles. `panel-skali.json` is used when no
+  variant is given.
 - `skali.just` — the recipes every skali repo has; a variant repo
   imports it.
 - `scripts/` — the scripts the recipes call.

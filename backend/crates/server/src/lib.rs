@@ -852,6 +852,7 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
             client_ip_header,
             bootstrap_admin_email,
             modules,
+            panel,
         ) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
@@ -1522,6 +1523,8 @@ async fn prepare(
     Ok((pool, link))
 }
 
+// The settings of `skali serve` and what the build holds
+#[allow(clippy::too_many_arguments)]
 fn serve(
     addr: SocketAddr,
     database_url: Option<String>,
@@ -1530,6 +1533,7 @@ fn serve(
     client_ip_header: Option<axum::http::HeaderName>,
     bootstrap_admin_email: Option<String>,
     modules: Vec<Module>,
+    panel: PanelLayout,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let public_url = public_url
         .ok_or("SKALI_PUBLIC_URL is not set; it must be the address of the deployment")?;
@@ -1556,6 +1560,7 @@ fn serve(
         tracing::info!(%addr, environment = ?config.environment, tiles = modules.iter().map(|m| m.tiles.len()).sum::<usize>(), "serving");
         let state = http::AppState {
             modules: std::sync::Arc::new(modules),
+            layout: std::sync::Arc::new(panel),
             pool,
             config,
         };
