@@ -235,6 +235,18 @@ fn platform_migrations() -> Vec<Migration> {
             "give the theme secondary and page colours",
             "ALTER TABLE skali.theme ADD COLUMN secondary text, ADD COLUMN page text;",
         ),
+        Migration::new(
+            17,
+            "create the MCP settings",
+            "CREATE TABLE skali.mcp_settings (
+                one_row boolean PRIMARY KEY DEFAULT true CHECK (one_row),
+                enabled boolean NOT NULL DEFAULT false,
+                anonymous boolean NOT NULL DEFAULT false,
+                server_name text,
+                instructions text
+            );
+            INSERT INTO skali.mcp_settings DEFAULT VALUES;",
+        ),
     ]
 }
 
@@ -605,8 +617,8 @@ mod tests {
             migrate(&mut second, &modules)
         );
         let applied = a.unwrap().applied.len() + b.unwrap().applied.len();
-        // the platform's migrations 1 to 16 and the club's migration 1
-        assert_eq!(applied, 17);
+        // the platform's migrations 1 to 17 and the club's migration 1
+        assert_eq!(applied, 18);
     }
 
     #[tokio::test]
@@ -640,6 +652,7 @@ mod tests {
             ("skali", 14, "create the uploaded images"),
             ("skali", 15, "give the theme a background kind"),
             ("skali", 16, "give the theme secondary and page colours"),
+            ("skali", 17, "create the MCP settings"),
             ("club", 1, "create teams"),
             ("shop", 1, "create items"),
         ]
@@ -672,7 +685,7 @@ mod tests {
                 true
             )
         );
-        assert_eq!(rows.len(), 17);
+        assert_eq!(rows.len(), 18);
     }
 
     fn club_with(sql: &str) -> Module {

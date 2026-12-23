@@ -43,7 +43,8 @@
 //! permissions: `.tools([Tool::new("search_notes", "Searches the notes",
 //! input_schema, "read", search)])`. skali checks the permission before the
 //! handler runs, as for a route. All modules of a build share the tool
-//! names. `skali mcp list` and `skali mcp call` try them from the command
+//! names, and a name is 1 to 64 characters of letters, digits, `_` and
+//! `-`. `skali mcp list` and `skali mcp call` try them from the command
 //! line.
 //!
 //! # The context

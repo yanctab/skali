@@ -34,6 +34,9 @@
   - the MCP **read-only annotation**.
 - **Each tool names one of the module's own permissions**, as a route and a command do (ADR 0018).
   A build with a tool without a declared permission does not start.
+- **A tool's name is 1 to 64 characters of letters, digits, `_` and `-`**
+  (`^[A-Za-z0-9_-]{1,64}$`), which every MCP client accepts. A build with another name does not
+  start, with a message naming the module and the tool.
 - **Tool names are shared by every tile in a build** over MCP. Two tools with the same name in one
   build, from any tiles, also a variant's own, stop the program from starting, with a message
   naming both modules.

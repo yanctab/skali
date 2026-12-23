@@ -1,11 +1,160 @@
-//! The MCP tools of the modules (ADR 0020), from the command line:
-//! `skali mcp list|call`.
+//! The MCP tools of the modules (ADR 0020): over MCP at `/mcp`, and from
+//! the command line with `skali mcp list|call`.
 
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::extract::{Request, State};
+use axum::http::{header, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use rmcp::model::{
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, ToolAnnotations,
+};
+use rmcp::service::{RequestContext, RoleServer};
+use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
+use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
+use rmcp::{ErrorData as McpError, ServerHandler};
 use skali_module_api::{Module, Refused, Tool};
 
 use crate::auth::Principal;
 use crate::commands::account;
 use crate::http::{context, AppState};
+use crate::mcp_settings;
+
+/// What answers the MCP requests of one HTTP request.
+#[derive(Clone)]
+struct McpServer {
+    state: AppState,
+    /// Whether anonymous callers may call anything.
+    anonymous: bool,
+    name: String,
+    instructions: String,
+}
+
+impl McpServer {
+    /// The tools the caller may call. Every caller is anonymous until login
+    /// over MCP exists (ADR 0020 §3), so a session cookie counts for nothing.
+    async fn tools(&self) -> Vec<(&Module, &Tool)> {
+        if !self.anonymous {
+            return Vec::new();
+        }
+        visible_tools(&self.state, &Principal::Anonymous).await
+    }
+}
+
+impl ServerHandler for McpServer {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new(
+                self.name.clone(),
+                env!("CARGO_PKG_VERSION"),
+            ))
+            .with_instructions(self.instructions.clone())
+    }
+
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, McpError> {
+        let tools = self.tools().await.into_iter().map(|(_, tool)| listed(tool));
+        Ok(ListToolsResult::with_all_items(tools.collect()))
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, McpError> {
+        let allowed = self.tools().await;
+        let (module, tool) = allowed
+            .into_iter()
+            .find(|(_, tool)| tool.name == request.name)
+            .ok_or_else(|| unknown_tool(&request.name))?;
+        let ctx = context(
+            self.state.clone(),
+            Principal::Anonymous,
+            module.id.clone(),
+            &tool.permission,
+            None,
+        )
+        .await
+        .map_err(|_| unknown_tool(&request.name))?;
+        let args = serde_json::Value::Object(request.arguments.unwrap_or_default());
+        let result = match tool.call(ctx, args).await {
+            Ok(result) => CallToolResult::success(vec![ContentBlock::text(result.to_string())]),
+            Err(error) => CallToolResult::error(vec![ContentBlock::text(error)]),
+        };
+        Ok(result.into())
+    }
+}
+
+/// A tool as `tools/list` gives it.
+fn listed(tool: &Tool) -> rmcp::model::Tool {
+    let schema = tool.input_schema.as_object().cloned().unwrap_or_default();
+    rmcp::model::Tool::new(tool.name.clone(), tool.description.clone(), schema)
+        .with_annotations(ToolAnnotations::new().read_only(tool.read_only))
+}
+
+/// What a caller gets for a tool there is none of, and for one it may not
+/// call, so that the two look alike.
+fn unknown_tool(name: &str) -> McpError {
+    McpError::invalid_params(format!("there is no tool '{name}'"), None)
+}
+
+/// `/mcp`: streamable HTTP, without sessions. The settings are read for each
+/// request, so that a change takes effect at once.
+pub(crate) async fn serve(State(state): State<AppState>, request: Request) -> Response {
+    let settings = match mcp_settings::load(&state.pool).await {
+        Ok(settings) => settings,
+        Err(error) => {
+            tracing::error!(%error, "could not load the MCP settings");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
+    if !settings.enabled {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    // skali cannot check it, and answering as anonymous would look like a
+    // login that worked
+    if request.headers().contains_key(header::AUTHORIZATION) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let name = settings.effective_name(&state.layout).to_string();
+    let server = McpServer {
+        instructions: settings.effective_instructions(&name),
+        name,
+        anonymous: settings.anonymous,
+        state: state.clone(),
+    };
+    let config = StreamableHttpServerConfig::default()
+        .with_legacy_session_mode(false)
+        .with_json_response(true)
+        .with_allowed_hosts(allowed_hosts(&state.config.public_url));
+    StreamableHttpService::new(
+        move || Ok(server.clone()),
+        Arc::new(LocalSessionManager::default()),
+        config,
+    )
+    .handle(request)
+    .await
+    .map(Body::new)
+}
+
+/// The `Host` headers `/mcp` answers to, against DNS rebinding: the
+/// deployment's own and the local ones.
+fn allowed_hosts(public_url: &str) -> Vec<String> {
+    let own = public_url
+        .parse::<Uri>()
+        .ok()
+        .and_then(|url| url.authority().map(ToString::to_string));
+    ["localhost", "127.0.0.1", "::1"]
+        .map(String::from)
+        .into_iter()
+        .chain(own)
+        .collect()
+}
 
 /// The tools `principal` may call: the same check as for a route.
 pub(crate) async fn visible_tools<'a>(
@@ -101,11 +250,16 @@ pub(crate) async fn call(
 mod tests {
     use std::sync::Arc;
 
+    use axum::body::Body;
+    use axum::http::Request;
     use serde_json::{json, Value};
     use skali_module_api::{Module, Permission, Rule, Tile, Tool};
+    use tower::ServiceExt;
 
     use super::*;
-    use crate::auth::{access::Grant, store};
+    use crate::auth::{access::Grant, audit, sessions, store};
+    use crate::http::router;
+    use crate::mcp_settings::{self, McpSettingsChange};
     use crate::testdb::TestDb;
 
     fn tool(name: &str, permission: &str) -> Tool {
@@ -159,7 +313,7 @@ mod tests {
             modules: Arc::new(modules),
             pool,
             config: crate::config::Config {
-                public_url: String::new(),
+                public_url: "https://club.example".to_string(),
                 environment: crate::config::Environment::Production,
                 client_ip_header: None,
             },
@@ -229,5 +383,225 @@ mod tests {
         );
         // Dropped on a runtime, which dropping the database needs
         runtime.block_on(async { drop(db) });
+    }
+
+    async fn set(state: &AppState, change: McpSettingsChange) {
+        let ann = store::create_or_get_user(&state.pool, "ann@club.example", None)
+            .await
+            .unwrap();
+        mcp_settings::change(&state.pool, ann, &change, None)
+            .await
+            .unwrap();
+    }
+
+    fn initialize() -> Value {
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-11-25",
+            "capabilities": {},
+            "clientInfo": { "name": "test", "version": "1" },
+        } })
+    }
+
+    /// A JSON-RPC request to `/mcp` through the router, as a client sends it.
+    async fn post(state: &AppState, headers: &[(&str, &str)], body: Value) -> (u16, Value) {
+        let mut request = Request::post("/mcp")
+            .header("host", "club.example")
+            .header("content-type", "application/json")
+            .header("accept", "application/json, text/event-stream");
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let response = router(state.clone())
+            .oneshot(request.body(Body::from(body.to_string())).unwrap())
+            .await
+            .unwrap();
+        let status = response.status().as_u16();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    #[tokio::test]
+    async fn the_endpoint_answers_404_while_mcp_is_off() {
+        let (_db, state) = app().await;
+        let off = post(&state, &[], initialize()).await.0;
+        set(
+            &state,
+            McpSettingsChange {
+                enabled: Some(true),
+                ..Default::default()
+            },
+        )
+        .await;
+        let on = post(&state, &[], initialize()).await.0;
+        assert_eq!((off, on), (404, 200));
+    }
+
+    /// The app with MCP turned on.
+    async fn app_with_mcp(anonymous: bool) -> (TestDb, AppState) {
+        let (db, state) = app().await;
+        let change = McpSettingsChange {
+            enabled: Some(true),
+            anonymous: Some(anonymous),
+            ..Default::default()
+        };
+        set(&state, change).await;
+        (db, state)
+    }
+
+    fn request(method: &str, params: Value) -> Value {
+        json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params })
+    }
+
+    async fn tools_over_mcp(state: &AppState) -> Value {
+        let (_, body) = post(state, &[], request("tools/list", json!({}))).await;
+        body["result"]["tools"]
+            .as_array()
+            .map(|tools| tools.iter().map(|tool| tool["name"].clone()).collect())
+            .unwrap_or(body)
+    }
+
+    async fn call_over_mcp(state: &AppState, tool: &str, arguments: Value) -> Value {
+        let params = json!({ "name": tool, "arguments": arguments });
+        post(state, &[], request("tools/call", params)).await.1
+    }
+
+    #[tokio::test]
+    async fn without_anonymous_access_there_are_no_tools_and_a_call_is_refused() {
+        let (_db, state) = app_with_mcp(false).await;
+        let called = call_over_mcp(&state, "search_notes", json!({})).await;
+        assert_eq!(
+            (tools_over_mcp(&state).await, &called["error"]["message"]),
+            (json!([]), &json!("there is no tool 'search_notes'"))
+        );
+    }
+
+    #[tokio::test]
+    async fn an_anonymous_caller_lists_and_calls_the_tools_open_to_the_public() {
+        let (_db, state) = app_with_mcp(true).await;
+        let called = call_over_mcp(&state, "search_notes", json!({ "text": "hi" })).await;
+        let result: Value = called["result"]["content"][0]["text"]
+            .as_str()
+            .and_then(|text| serde_json::from_str(text).ok())
+            .unwrap_or_default();
+        assert_eq!(
+            (tools_over_mcp(&state).await, result),
+            (
+                json!(["search_notes"]),
+                json!({ "args": { "text": "hi" }, "anonymous": true })
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_request_with_an_authorization_header_is_refused() {
+        let (_db, state) = app_with_mcp(true).await;
+        let headers = [("authorization", "Bearer abc")];
+        let body = request("tools/list", json!({}));
+        assert_eq!(post(&state, &headers, body).await.0, 401);
+    }
+
+    /// The server name and the instructions `initialize` answers with.
+    async fn greeting(state: &AppState) -> (Value, Value) {
+        let (_, body) = post(state, &[], initialize()).await;
+        let result = &body["result"];
+        (
+            result["serverInfo"]["name"].clone(),
+            result["instructions"].clone(),
+        )
+    }
+
+    #[tokio::test]
+    async fn initialize_gives_the_server_name_and_instructions() {
+        let (_db, state) = app_with_mcp(false).await;
+        let unset = greeting(&state).await;
+        let change = McpSettingsChange {
+            server_name: Some("Club context".to_string()),
+            instructions: Some("Be brief.".to_string()),
+            ..Default::default()
+        };
+        set(&state, change).await;
+        let template = "This is the skali of Example Club. Use `search_context` to find what \
+            it knows, always give the source URL, say when a page is stale, and do not repeat \
+            people's names.";
+        assert_eq!(
+            (unset, greeting(&state).await),
+            (
+                (json!("Example Club"), json!(template)),
+                (json!("Club context"), json!("Be brief."))
+            )
+        );
+    }
+
+    /// A request from the deployment's own origin, as the frontend sends it.
+    async fn api(state: &AppState, email: &str, method: &str, body: Value) -> (u16, Value) {
+        let user = store::create_or_get_user(&state.pool, email, None)
+            .await
+            .unwrap();
+        let session = sessions::create(&state.pool, user, false, None, None, chrono::Utc::now())
+            .await
+            .unwrap();
+        let request = Request::builder()
+            .method(method)
+            .uri("/api/admin/mcp")
+            .header("origin", "https://club.example")
+            .header("cookie", format!("{}={session}", sessions::COOKIE))
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let response = router(state.clone()).oneshot(request).await.unwrap();
+        let status = response.status().as_u16();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    #[tokio::test]
+    async fn only_an_admin_reads_and_changes_the_settings_and_a_change_is_audited() {
+        let (_db, state) = app().await;
+        let admin = store::create_or_get_user(&state.pool, "eva@club.example", None)
+            .await
+            .unwrap();
+        store::set_admin(&state.pool, admin).await.unwrap();
+        let change = json!({ "enabled": true });
+        let member = "ann@club.example";
+        let refused = (
+            api(&state, member, "GET", Value::Null).await.0,
+            api(&state, member, "PATCH", change.clone()).await.0,
+        );
+        let changed = api(&state, "eva@club.example", "PATCH", change).await.0;
+        let read = api(&state, "eva@club.example", "GET", Value::Null).await.1;
+        let filter = audit::Filter {
+            user: None,
+            action: Some("mcp.settings.updated".to_string()),
+            before: None,
+            limit: 10,
+        };
+        let audited = audit::list(&state.pool, &filter).await.unwrap().len();
+        assert_eq!(
+            (refused, changed, read, audited),
+            (
+                (403, 403),
+                204,
+                json!({
+                    "enabled": true,
+                    "anonymous": false,
+                    "server_name": null,
+                    "instructions": null,
+                    "default_name": "Example Club",
+                    "default_instructions": mcp_settings::default_instructions("Example Club"),
+                    "address": "https://club.example/mcp",
+                }),
+                1
+            )
+        );
     }
 }

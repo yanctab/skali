@@ -118,6 +118,28 @@ export interface ThemeChange {
   background?: "plain" | "image";
 }
 
+/** How skali serves MCP; for admins. */
+export interface McpSettings {
+  enabled: boolean;
+  anonymous: boolean;
+  /** Null is the default name. */
+  server_name: string | null;
+  /** Null is the default instructions. */
+  instructions: string | null;
+  default_name: string;
+  default_instructions: string;
+  /** What a client is given to connect to. */
+  address: string;
+}
+
+/** What is left out stays as it is; an empty text goes back to the default. */
+export interface McpSettingsChange {
+  enabled?: boolean;
+  anonymous?: boolean;
+  server_name?: string;
+  instructions?: string;
+}
+
 export interface Group {
   name: string;
   title: string;
@@ -189,6 +211,9 @@ export interface Client {
   updateTheme(change: ThemeChange): Promise<void>;
   /** Back to skali's defaults. */
   resetTheme(): Promise<void>;
+  /** For admins, as is the one below. */
+  mcpSettings(): Promise<McpSettings>;
+  updateMcpSettings(change: McpSettingsChange): Promise<void>;
   /** A PNG, WebP or JPEG of at most 1 MB, in the place of the logo. For admins. */
   uploadLogo(file: Blob): Promise<void>;
   /** Back to skali's default logo. For admins. */
@@ -347,6 +372,8 @@ export function createClient(
   return {
     panel: () => get<Panel>("/api/panel"),
     theme: () => get<Theme>("/api/theme"),
+    mcpSettings: () => get<McpSettings>("/api/admin/mcp"),
+    updateMcpSettings: (change) => write("/api/admin/mcp", change, refused, "PATCH"),
     updateTheme: (change) => write("/api/admin/theme", change, refused, "PATCH"),
     resetTheme: () => write("/api/admin/theme", undefined, refused, "DELETE"),
     uploadLogo: (file) => write("/api/admin/theme/logo", file, refused, "PUT"),

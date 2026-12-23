@@ -182,6 +182,12 @@ pub fn validate(modules: &[Module]) -> Vec<String> {
         }
 
         for tool in &module.tools {
+            if !is_tool_name(&tool.name) {
+                problems.push(format!(
+                    "{}: tool '{}' must be 1 to 64 characters of letters, digits, '_' or '-'",
+                    module.id, tool.name
+                ));
+            }
             if !actions.contains(tool.permission.as_str()) {
                 problems.push(format!(
                     "{}: tool '{}' names the permission '{}', which {} does not declare",
@@ -248,6 +254,14 @@ fn is_scope_type_id(id: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
+/// `^[A-Za-z0-9_-]{1,64}$`, which every MCP client accepts.
+fn is_tool_name(name: &str) -> bool {
+    (1..=64).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
 fn is_action(action: &str) -> bool {
     !action.is_empty()
         && action.split('.').all(|word| {
@@ -302,6 +316,28 @@ mod tests {
             problems.contains("tool 'find' is declared by both hello and other"),
             "{problems}"
         );
+    }
+
+    #[test]
+    fn a_tool_name_a_client_would_refuse_is_refused_naming_the_module_and_the_tool() {
+        let longest = "a".repeat(64);
+        let tools = [
+            "",
+            "find.all",
+            "find all",
+            "sök",
+            &"a".repeat(65),
+            &longest,
+            "Find_all-2",
+        ]
+        .map(|name| tool(name, "read"));
+        let problems = validate(&[hello().tools(tools)]);
+        let refused = ["", "find.all", "find all", "sök", &"a".repeat(65)].map(|name| {
+            format!(
+                "hello: tool '{name}' must be 1 to 64 characters of letters, digits, '_' or '-'"
+            )
+        });
+        assert_eq!(problems, refused);
     }
 
     #[test]

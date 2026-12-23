@@ -28,6 +28,10 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     // The browser's Origin header is passed on unchanged
-    proxy: { "/api": `http://${process.env.SKALI_ADDR ?? "127.0.0.1:8080"}` },
+    proxy: {
+      "/api": `http://${process.env.SKALI_ADDR ?? "127.0.0.1:8080"}`,
+      // The address an LLM client is given, on the same host as the panel
+      "/mcp": `http://${process.env.SKALI_ADDR ?? "127.0.0.1:8080"}`,
+    },
   },
 });

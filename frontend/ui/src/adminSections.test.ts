@@ -7,12 +7,13 @@ describe("admin sections", () => {
     expect(adminMenu(viewer)).toEqual([]);
   });
 
-  it("offers an admin Panel, Users, Groups and Theme, in that order", () => {
+  it("offers an admin Panel, Users, Groups, Theme and MCP, in that order", () => {
     expect(adminMenu("admin").map(({ label }) => label)).toEqual([
       "Panel",
       "Users",
       "Groups",
       "Theme",
+      "MCP",
     ]);
   });
 
