@@ -362,3 +362,57 @@ fn a_sync_whose_dates_cannot_be_settled_leaves_no_run_and_makes_the_tick_err() {
         );
     });
 }
+
+#[test]
+fn dates_changed_and_a_season_deleted_while_the_tick_fetches_are_left_as_the_admin_put_them() {
+    run(async {
+        let app = app().await;
+        let due = ["2000-01-01", "2000-02-01"];
+        season(&app, ("autumn", 2098), "Europe/Stockholm", &due).await;
+        season(&app, ("spring", 2098), "Europe/Stockholm", &due).await;
+        let admin = &app;
+        // While HT-98 is fetched, one of its dates goes, another comes and
+        // the season that was next is deleted
+        let ticked = run_due(
+            &app.system_context(),
+            at("2098-01-01T12:00:00Z"),
+            |_| async move {
+                plan(admin, "HT-98", &["2000-02-01", "2000-03-01"]).await;
+                command(admin, &["seasons", "remove", "VT-98", "--yes"]).await;
+                Ok(calendar(&["a"]))
+            },
+        )
+        .await;
+        let left = api::seasons(&app.system_context()).await.unwrap().len();
+        assert_eq!(
+            (ticked, state(&app, "HT-98").await, left),
+            (
+                Ok(()),
+                (
+                    vec!["2000-02-01 (done)".to_string(), "2000-03-01".to_string()],
+                    vec!["schedule no user ok".to_string()]
+                ),
+                1
+            )
+        );
+    });
+}
+
+#[test]
+fn a_season_that_is_over_is_synced_with_nothing_to_change_and_its_date_is_done() {
+    run(async {
+        let app = app().await;
+        season(&app, ("autumn", 2098), "Europe/Stockholm", &["2098-07-01"]).await;
+        let feed = calendar(&["a"]);
+        tick(&app, "2098-07-01T12:00:00Z", Ok(feed)).await.unwrap();
+        plan(&app, "HT-98", &["2099-03-01"]).await;
+        // More than 30 days after the season: the window is empty, so the
+        // games it has no longer see in the feed are left
+        tick(&app, "2099-03-01T12:00:00Z", Ok(calendar(&[])))
+            .await
+            .unwrap();
+        let season = named(&app, "HT-98").await;
+        let done = state(&app, "HT-98").await.0;
+        assert_eq!((done[1].as_str(), season.games), ("2099-03-01 (done)", 1));
+    });
+}
