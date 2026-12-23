@@ -89,12 +89,29 @@ describe("theme variables", () => {
   });
 });
 
+/** The contrast of two `#rrggbb` colours, as WCAG defines it. */
+function contrast(a: string, b: string): number {
+  const luminance = (colour: string) => {
+    const [r, g, bl] = [1, 3, 5].map((from) => {
+      const value = parseInt(colour.slice(from, from + 2), 16) / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (high + 0.05) / (low + 0.05);
+}
+
 describe("theme presets", () => {
-  it("offers blue, green and plum", () => {
-    expect(presets).toEqual([
-      { name: "Blue", hero: "#10344e", accent: "#ff9f6e" },
-      { name: "Green", hero: "#17402f", accent: "#f5cf5b" },
-      { name: "Plum", hero: "#43204f", accent: "#ffa3b5" },
-    ]);
+  // The server's rules, see `theme.rs`
+  it("gives all five roles, each readable", () => {
+    const readable = (colour: string, texts: string[]) =>
+      /^#[0-9a-f]{6}$/.test(colour) && texts.some((text) => contrast(colour, text) >= 4.5);
+    for (const { name, hero, primary, accent, secondary, page } of presets) {
+      for (const colour of [hero, primary, accent, secondary]) {
+        expect(readable(colour, ["#ffffff", "#1d130d"]), `${name} ${colour}`).toBe(true);
+      }
+      expect(readable(page, [theme.colors.text]), `${name} page`).toBe(true);
+    }
   });
 });
