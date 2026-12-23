@@ -33,6 +33,9 @@ describe("theme variables", () => {
       "--theme-secondary": "#9b2d40",
       "--theme-on-secondary": "#ffffff",
       "--theme-page": "#f8f3ec",
+      "--theme-primary-ink": expect.any(String),
+      "--theme-secondary-ink": "#9b2d40",
+      "--theme-accent-ink": "#43204f",
       ...noImage,
     });
   });
@@ -84,6 +87,9 @@ describe("theme variables", () => {
       "--theme-secondary": "#1d7a74",
       "--theme-on-secondary": "#ffffff",
       "--theme-page": "#f6f7f9",
+      "--theme-primary-ink": "#1f5f8b",
+      "--theme-secondary-ink": "#1d7a74",
+      "--theme-accent-ink": expect.any(String),
       ...noImage,
     });
   });
@@ -101,6 +107,26 @@ function contrast(a: string, b: string): number {
   const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (high + 0.05) / (low + 0.05);
 }
+
+describe("ink shades", () => {
+  it("reach 4.5:1 on the page, also for a bright yellow secondary", () => {
+    const stored = {
+      hero: null,
+      accent: null,
+      primary: null,
+      secondary: "#f5cf5b",
+      page: "#f8f3ec",
+      logo: null,
+      ...plain,
+    };
+    const vars = themeVars(stored, theme.colors);
+    for (const role of ["primary", "secondary", "accent"]) {
+      expect(contrast(vars[`--theme-${role}-ink`], "#f8f3ec")).toBeGreaterThanOrEqual(4.5);
+    }
+    // A colour that can be read as it is stays as it is
+    expect(vars["--theme-primary-ink"]).toBe(theme.colors.primary);
+  });
+});
 
 describe("theme presets", () => {
   // The server's rules, see `theme.rs`
