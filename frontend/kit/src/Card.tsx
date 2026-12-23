@@ -21,7 +21,7 @@ interface CardProps {
 // Only where there is a pointer to hover with: a touch screen keeps the hover on
 // the card that was tapped last
 const interactive =
-  "motion-safe:transition-[translate,background-color] motion-safe:[@media(hover:hover)]:in-[a:hover,button:hover]:-translate-y-0.5 [@media(hover:hover)]:in-[a:hover,button:hover]:bg-[var(--theme-tile-fill-hover,color-mix(in_oklab,var(--theme-on-hero)_13%,transparent))]";
+  "transition-[translate,background-color] duration-(--motion-duration) ease-(--motion-ease) motion-safe:[@media(hover:hover)]:in-[a:hover,button:hover]:-translate-y-(--motion-lift) [@media(hover:hover)]:in-[a:hover,button:hover]:bg-[var(--theme-tile-fill-hover,color-mix(in_oklab,var(--theme-on-hero)_13%,transparent))]";
 
 /**
  * One see-through card of a grid on a dark surface. To make it lead somewhere,

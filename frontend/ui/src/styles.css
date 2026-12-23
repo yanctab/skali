@@ -58,7 +58,27 @@
   }
 
   a {
-    @apply text-primary underline;
+    @apply text-primary-ink underline;
+  }
+
+  /* A plain link. One with classes of its own brings its own answer */
+  a:where(:not([class])) {
+    text-underline-offset: 2px;
+    transition-property: background-color, text-underline-offset;
+    transition-duration: var(--motion-duration);
+    transition-timing-function: var(--motion-ease);
+
+    @media (hover: hover) {
+      &:hover {
+        background-color: var(--theme-primary-tint);
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        &:hover {
+          text-underline-offset: 4px;
+        }
+      }
+    }
   }
 
   h1,
