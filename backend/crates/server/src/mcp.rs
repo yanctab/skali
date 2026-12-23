@@ -8,8 +8,8 @@ use axum::extract::{Request, State};
 use axum::http::{header, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ListToolsResult,
-    PaginatedRequestParams, ServerCapabilities, ServerConfig, ToolAnnotations,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, ToolAnnotations,
 };
 use rmcp::service::{RequestContext, RoleServer};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
@@ -28,6 +28,8 @@ struct McpServer {
     state: AppState,
     /// Whether anonymous callers may call anything.
     anonymous: bool,
+    name: String,
+    instructions: String,
 }
 
 impl McpServer {
@@ -44,6 +46,11 @@ impl McpServer {
 impl ServerHandler for McpServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new(
+                self.name.clone(),
+                env!("CARGO_PKG_VERSION"),
+            ))
+            .with_instructions(self.instructions.clone())
     }
 
     async fn list_tools(
@@ -114,7 +121,10 @@ pub(crate) async fn serve(State(state): State<AppState>, request: Request) -> Re
     if request.headers().contains_key(header::AUTHORIZATION) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
+    let name = settings.effective_name(&state.layout).to_string();
     let server = McpServer {
+        instructions: settings.effective_instructions(&name),
+        name,
         anonymous: settings.anonymous,
         state: state.clone(),
     };
@@ -437,6 +447,7 @@ mod tests {
         let change = McpSettingsChange {
             enabled: Some(true),
             anonymous: Some(anonymous),
+            ..Default::default()
         };
         set(&state, change).await;
         (db, state)
@@ -492,5 +503,37 @@ mod tests {
         let headers = [("authorization", "Bearer abc")];
         let body = request("tools/list", json!({}));
         assert_eq!(post(&state, &headers, body).await.0, 401);
+    }
+
+    /// The server name and the instructions `initialize` answers with.
+    async fn greeting(state: &AppState) -> (Value, Value) {
+        let (_, body) = post(state, &[], initialize()).await;
+        let result = &body["result"];
+        (
+            result["serverInfo"]["name"].clone(),
+            result["instructions"].clone(),
+        )
+    }
+
+    #[tokio::test]
+    async fn initialize_gives_the_server_name_and_instructions() {
+        let (_db, state) = app_with_mcp(false).await;
+        let unset = greeting(&state).await;
+        let change = McpSettingsChange {
+            server_name: Some("Club context".to_string()),
+            instructions: Some("Be brief.".to_string()),
+            ..Default::default()
+        };
+        set(&state, change).await;
+        let template = "This is the skali of Example Club. Use `search_context` to find what \
+            it knows, always give the source URL, say when a page is stale, and do not repeat \
+            people's names.";
+        assert_eq!(
+            (unset, greeting(&state).await),
+            (
+                (json!("Example Club"), json!(template)),
+                (json!("Club context"), json!("Be brief."))
+            )
+        );
     }
 }
