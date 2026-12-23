@@ -43,6 +43,15 @@ impl ApiError {
         }
     }
 
+    /// 400: the MCP rate limit is outside what it may be.
+    pub fn invalid_requests_per_minute() -> Self {
+        ApiError {
+            status: StatusCode::BAD_REQUEST,
+            reason: "invalid_requests_per_minute",
+            weakness: None,
+        }
+    }
+
     /// 409: an image background was chosen while no image is stored.
     pub fn no_background_image() -> Self {
         ApiError {

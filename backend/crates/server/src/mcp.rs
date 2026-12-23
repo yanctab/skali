@@ -778,6 +778,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_rate_limit_outside_10_to_600_is_refused_and_nothing_is_stored() {
+        let (_db, state) = app().await;
+        make_admin(&state, "eva@club.example").await;
+        let mut refused = Vec::new();
+        for limit in [-1, 0, 9, 601] {
+            let change = json!({ "enabled": true, "requests_per_minute": limit });
+            refused.push(api(&state, "eva@club.example", "PATCH", change).await);
+        }
+        let stored = api(&state, "eva@club.example", "GET", Value::Null).await.1;
+        let audited = audited_changes(&state).await.len();
+        let mut accepted = Vec::new();
+        for limit in [10, 600] {
+            let change = json!({ "requests_per_minute": limit });
+            accepted.push(api(&state, "eva@club.example", "PATCH", change).await.0);
+        }
+        let refusal = json!({ "reason": "invalid_requests_per_minute" });
+        assert_eq!(
+            (
+                refused,
+                &stored["enabled"],
+                &stored["requests_per_minute"],
+                audited,
+                accepted
+            ),
+            (vec![(400, refusal); 4], &json!(false), &json!(60), 0, vec![204, 204])
+        );
+    }
+
+    #[tokio::test]
     async fn more_than_60_requests_a_minute_from_one_address_are_refused() {
         let (_db, state) = app_with_mcp(true).await;
         let app = router(state);

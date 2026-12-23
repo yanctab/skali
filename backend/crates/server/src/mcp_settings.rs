@@ -1,6 +1,7 @@
 //! The MCP settings an admin keeps for skali's `/mcp` (ADR 0020 §4).
 
 use std::net::IpAddr;
+use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
@@ -8,6 +9,9 @@ use sqlx::{PgPool, Row};
 use crate::auth::audit::{self, Actor};
 use crate::auth::store::UserId;
 use crate::PanelLayout;
+
+/// What `requests_per_minute` may be set to.
+const REQUESTS_PER_MINUTE: RangeInclusive<i32> = 10..=600;
 
 #[derive(Debug, Serialize)]
 pub struct McpSettings {
@@ -78,12 +82,29 @@ pub async fn load(pool: &PgPool) -> Result<McpSettings, sqlx::Error> {
     })
 }
 
+#[derive(Debug)]
+pub enum ChangeError {
+    RequestsPerMinuteOutOfRange,
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for ChangeError {
+    fn from(error: sqlx::Error) -> Self {
+        ChangeError::Database(error)
+    }
+}
+
+/// A change with a value that is refused stores nothing.
 pub async fn change(
     pool: &PgPool,
     actor: UserId,
     change: &McpSettingsChange,
     ip: Option<IpAddr>,
-) -> Result<(), sqlx::Error> {
+) -> Result<(), ChangeError> {
+    let limit = change.requests_per_minute;
+    if limit.is_some_and(|limit| !REQUESTS_PER_MINUTE.contains(&limit)) {
+        return Err(ChangeError::RequestsPerMinuteOutOfRange);
+    }
     sqlx::query(
         "UPDATE skali.mcp_settings SET enabled = COALESCE($1, enabled),
              anonymous = COALESCE($2, anonymous),

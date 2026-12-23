@@ -32,7 +32,7 @@ use crate::config::Config;
 use crate::images::{self, ImageError, ImageKind};
 use crate::mcp;
 use crate::mcp_limit::Limiter;
-use crate::mcp_settings::{self, McpSettings, McpSettingsChange};
+use crate::mcp_settings::{self, ChangeError, McpSettings, McpSettingsChange};
 use crate::theme::{self, Part, ThemeChange, ThemeError};
 use crate::PanelLayout;
 use routes::Routes;
@@ -410,7 +410,10 @@ async fn change_mcp_settings(
     let ip = state.config.client_ip(&headers, peer);
     match mcp_settings::change(&state.pool, admin.id, &body, Some(ip)).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(error) => {
+        Err(ChangeError::RequestsPerMinuteOutOfRange) => {
+            ApiError::invalid_requests_per_minute().into_response()
+        }
+        Err(ChangeError::Database(error)) => {
             tracing::error!(%error, "could not change the MCP settings");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
