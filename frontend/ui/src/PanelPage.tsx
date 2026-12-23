@@ -1,16 +1,18 @@
 import type { Panel } from "@skali/client";
 import { Card, Message, PageLayout } from "@skali/kit";
 import { ArrowRight, Lock, LogIn, PowerOff } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type Ref } from "react";
 import { Link } from "react-router";
 import { panelCards, type Card as PanelCard, type CardSign, type CardState } from "./cards";
 import { client } from "./client";
 import { EditSwitch } from "./EditSwitch";
 import { Icon } from "./Icon";
 import { preview } from "./preview";
+import { Reveal } from "./Reveal";
 import { useSession } from "./session";
 import { useSiteName } from "./siteName";
-import { TilePanel } from "./TilePanel";
+import { TileEditBox } from "./TileEditBox";
+import { tileGone } from "./tileRefusals";
 
 /** The words for a card's state; a tile that can be used has none. */
 const statuses: Record<CardState, string | undefined> = {
@@ -29,11 +31,14 @@ const signs: Record<CardSign, typeof Lock> = {
 
 interface GridCardProps {
   card: PanelCard;
+  /** True while the card's edit box is open. */
   selected: boolean;
   onSelect: () => void;
+  /** Given the button of a selectable card. */
+  buttonRef?: Ref<HTMLButtonElement>;
 }
 
-function GridCard({ card, selected, onSelect }: GridCardProps) {
+function GridCard({ card, selected, onSelect, buttonRef }: GridCardProps) {
   const Sign = card.sign && signs[card.sign];
   const drawn = (
     <Card
@@ -50,11 +55,17 @@ function GridCard({ card, selected, onSelect }: GridCardProps) {
   if (card.selectable) {
     return (
       <button
+        ref={buttonRef}
         type="button"
-        aria-pressed={selected}
-        onClick={onSelect}
+        aria-haspopup="dialog"
+        aria-expanded={selected}
+        onClick={(event) => {
+          // Not every browser focuses a clicked button, and the box that had the focus goes
+          event.currentTarget.focus();
+          onSelect();
+        }}
         // The focus ring of a selected card goes around the ring of the selection
-        className="block h-full w-full cursor-pointer rounded-2xl text-left aria-pressed:focus-visible:outline-offset-8"
+        className="block h-full w-full cursor-pointer rounded-2xl text-left aria-expanded:focus-visible:outline-offset-8"
       >
         {drawn}
       </button>
@@ -111,6 +122,11 @@ export function PanelPage() {
   const [edit, setEdit] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
 
+  // The button of the tile whose edit box is open
+  const anchor = useRef<HTMLButtonElement>(null);
+  // Said when an edit box found its tile gone
+  const [gone, setGone] = useState(false);
+
   // Counts the changes made here: the panel is fetched again after each
   const [changes, setChanges] = useState(0);
 
@@ -138,7 +154,13 @@ export function PanelPage() {
   // The server says who is an admin; for anyone else there is nothing to edit
   const editing = panel.admin && edit && user !== null;
 
-  // The edit view stays, with the side panel and what it says about the change
+  // Closes the box of this tile only: a click on another tile opens that one's
+  const close = useCallback(
+    () => setSelected((open) => (open === selected ? null : open)),
+    [selected],
+  );
+
+  // The edit view stays, with the edit box and what it says about the change
   if (failed && !editing) {
     return (
       <PageLayout title="Panel">
@@ -153,10 +175,8 @@ export function PanelPage() {
   });
 
   const changed = () => setChanges((count) => count + 1);
-  // The tile whose properties are shown
+  // The tile whose edit box is shown
   const opened = editing ? selected : null;
-  // With the property panel beside it, the grid has less room
-  const columns = opened === null ? "sm:grid-cols-2 lg:grid-cols-3" : "md:grid-cols-2";
   // With the section off, or none of its texts set, there is no space for it
   const welcomed =
     panel.show_welcome && (panel.label ?? panel.heading ?? panel.description) !== null;
@@ -164,12 +184,19 @@ export function PanelPage() {
   function switchEdit(on: boolean) {
     setEdit(on);
     setSelected(null);
+    setGone(false);
+  }
+
+  function select(id: string) {
+    setGone(false);
+    setSelected((open) => (open === id ? null : id));
   }
 
   return (
     // It reaches at least the bottom of the window, under the 4rem of the menu bar
     <div
-      className={`surface-dark hero-glow min-h-[calc(100dvh-4rem)] px-4 pb-20 sm:px-6 ${welcomed ? "pt-[clamp(2.75rem,8vw,6.5rem)]" : "pt-12"}`}
+      // With a box open there is room below the last row for it
+      className={`surface-dark hero-glow min-h-[calc(100dvh-4rem)] px-4 sm:px-6 ${opened === null ? "pb-20" : "pb-[34rem]"} ${welcomed ? "pt-[clamp(2.75rem,8vw,6.5rem)]" : "pt-12"}`}
     >
       <div className="mx-auto max-w-6xl">
         {/* The visible heading takes its place */}
@@ -190,39 +217,51 @@ export function PanelPage() {
             <Message>The panel could not be loaded again. It may have changed.</Message>
           </div>
         )}
-        {welcomed && <Welcome panel={panel} />}
-        <div className="flex items-start gap-6">
-          <div className="flex min-w-0 flex-1 flex-col gap-11">
-            {groups.map((group, place) => (
-              // The config's sections have no id, and titles need not be unique
-              <section key={place}>
-                {group.name !== null && (
-                  <h2 className="mb-3.5 font-body text-[1.1875rem] font-bold">{group.name}</h2>
-                )}
-                <ul className={`grid grid-cols-1 gap-3 ${columns}`}>
-                  {group.cards.map((card) => (
-                    <li key={card.id}>
-                      <GridCard
-                        card={card}
-                        selected={card.id === selected}
-                        onSelect={() => setSelected(card.id)}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))}
+        {gone && editing && (
+          <div className="mb-5">
+            <Reveal>
+              <Message>{tileGone}</Message>
+            </Reveal>
           </div>
-          {opened !== null && (
-            <TilePanel
-              // Another tile starts without the last one's messages
-              key={opened}
-              id={opened}
-              changes={changes}
-              onChanged={changed}
-              onClose={() => setSelected(null)}
-            />
-          )}
+        )}
+        {welcomed && <Welcome panel={panel} />}
+        <div className="flex flex-col gap-11">
+          {groups.map((group, place) => (
+            // The config's sections have no id, and titles need not be unique
+            <section key={place}>
+              {group.name !== null && (
+                <h2 className="mb-3.5 font-body text-[1.1875rem] font-bold">{group.name}</h2>
+              )}
+              <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {group.cards.map((card) => (
+                  <li key={card.id} className="relative">
+                    <GridCard
+                      card={card}
+                      selected={card.id === opened}
+                      onSelect={() => select(card.id)}
+                      buttonRef={card.id === opened ? anchor : undefined}
+                    />
+                    {card.id === opened && (
+                      <TileEditBox
+                        // Another tile starts without the last one's messages
+                        key={card.id}
+                        id={card.id}
+                        title={card.label}
+                        anchor={anchor}
+                        changes={changes}
+                        onChanged={changed}
+                        onGone={() => {
+                          setGone(true);
+                          close();
+                        }}
+                        onClose={close}
+                      />
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
         </div>
       </div>
     </div>

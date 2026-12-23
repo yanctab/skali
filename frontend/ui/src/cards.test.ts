@@ -113,3 +113,17 @@ test("in edit view a switched-off card is greyed out, selectable and not openabl
     target: null,
   });
 });
+
+test("in edit view every card is a button that cannot be opened", () => {
+  const panel = unsectioned(
+    tile("news", "available"),
+    tile("chat", "not_permitted"),
+    tile("files", "available", { enabled: false }),
+  );
+
+  const [group] = panelCards({ panel, session: member, options: { edit: true } });
+
+  const onlySelectable = { selectable: true, clickable: false, target: null };
+  expect(group.cards).toMatchObject([onlySelectable, onlySelectable, onlySelectable]);
+  expect(group.cards.map((card) => card.state === "switched_off")).toEqual([false, false, true]);
+});
