@@ -9,7 +9,7 @@ use sqlx::PgPool;
 
 use crate::auth::audit::{self, Actor};
 use crate::auth::store::UserId;
-use crate::images;
+use crate::images::{self, ImageKind};
 
 /// The stored colours, each `#rrggbb`, and the address of the uploaded logo;
 /// `None` is skali's default.
@@ -19,6 +19,8 @@ pub struct Theme {
     pub accent: Option<String>,
     pub primary: Option<String>,
     pub logo: Option<String>,
+    /// The address of the uploaded background image.
+    pub background_image: Option<String>,
 }
 
 /// What is left out stays as it is.
@@ -42,7 +44,8 @@ pub async fn load(pool: &PgPool) -> Result<Theme, sqlx::Error> {
         hero,
         accent,
         primary,
-        logo: images::logo_url(pool).await?,
+        logo: images::url(pool, ImageKind::Logo).await?,
+        background_image: images::url(pool, ImageKind::Background).await?,
     })
 }
 
@@ -159,7 +162,7 @@ pub async fn reset(pool: &PgPool, actor: UserId, ip: Option<IpAddr>) -> Result<(
     sqlx::query("UPDATE skali.theme SET hero = NULL, accent = NULL, primary_colour = NULL")
         .execute(pool)
         .await?;
-    images::remove_logo(pool, actor, ip).await?;
+    images::remove(pool, ImageKind::Logo, actor, ip).await?;
     let details = serde_json::json!({});
     audit::record(pool, Actor::User(actor), "theme.reset", None, details, ip).await
 }
