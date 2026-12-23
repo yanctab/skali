@@ -179,15 +179,23 @@ struct Guarded {
     permission: String,
 }
 
-/// The context a module works in for `principal`, outside a request.
-pub(crate) fn context(state: AppState, principal: Principal, module: String) -> Ctx {
+/// The context a module works in for `principal`, once it may do the
+/// module's action `permission`: the one check of routes and commands.
+pub(crate) async fn context(
+    state: AppState,
+    principal: Principal,
+    module: String,
+    permission: &str,
+    ip: Option<IpAddr>,
+) -> Result<Ctx, ApiError> {
     let checks = Checks {
         state,
         principal,
         module,
-        ip: None,
+        ip,
     };
-    checks.into_ctx()
+    checks.action(permission, None).await?;
+    Ok(checks.into_ctx())
 }
 
 /// Lets a request through only when its principal may do the action the
@@ -208,16 +216,10 @@ async fn action_guard(State(guarded): State<Guarded>, request: Request, next: Ne
         .extensions
         .get::<ConnectInfo<SocketAddr>>()
         .map(|peer| state.config.client_ip(&parts.headers, peer.0));
-    let checks = Checks {
-        state,
-        principal,
-        module,
-        ip,
+    match context(state, principal, module, &permission, ip).await {
+        Ok(ctx) => parts.extensions.insert(ctx),
+        Err(error) => return error.into_response(),
     };
-    if let Err(error) = checks.action(&permission, None).await {
-        return error.into_response();
-    }
-    parts.extensions.insert(checks.into_ctx());
     next.run(Request::from_parts(parts, body)).await
 }
 

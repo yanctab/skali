@@ -2,7 +2,7 @@
 //! context a route gets, for the user given with `--as`.
 
 use clap::{Arg, ArgMatches};
-use skali_module_api::Module;
+use skali_module_api::{Module, Refused};
 
 use crate::auth::{store, Principal};
 use crate::http::{context, AppState};
@@ -49,16 +49,91 @@ pub(crate) async fn run(
         .find(|command| command.name() == name)
         .ok_or_else(|| format!("{module_id} has no command '{name}'"))?
         .clone();
-    let principal = match store::find_user_id(&state.pool, acting)
+    let inactive = || format!("{acting} is not an active account");
+    let user = store::find_user_id(&state.pool, acting)
         .await
         .map_err(|error| error.to_string())?
-    {
-        Some(user) => store::load_principal(&state.pool, user)
-            .await
-            .map_err(|error| error.to_string())?
-            .map_or(Principal::Anonymous, Principal::User),
-        None => Principal::Anonymous,
-    };
-    let ctx = context(state, principal, module_id.to_string());
+        .ok_or_else(inactive)?;
+    let principal = store::load_principal(&state.pool, user)
+        .await
+        .map_err(|error| error.to_string())?
+        .map(Principal::User)
+        .ok_or_else(inactive)?;
+    let permission = command.permission.as_str();
+    let ctx = context(state, principal, module_id.to_string(), permission, None)
+        .await
+        .map_err(|error| {
+            let called = format!("`{module_id} {name}`");
+            match error.refused() {
+                Refused::NotFound => format!("{called} is not there: its tile is turned off"),
+                _ => format!("{acting} may not run {called}: it takes {module_id}.{permission}"),
+            }
+        })?;
     command.run(ctx, matches.clone()).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testdb::TestDb;
+    use crate::{run_from, Build};
+    use skali_module_api::{Command, Permission, Rule, Tile};
+    use std::process::ExitCode;
+
+    fn notes() -> Module {
+        Module::new("notes")
+            .tile(Tile::new("notes").available_with("notes.read"))
+            .permissions([Permission::new("read", Rule::LoggedIn)])
+            .commands([Command::new(
+                clap::Command::new("show"),
+                "read",
+                |_, _| async { Ok(String::new()) },
+            )])
+    }
+
+    /// The exit code of `skali notes show <args>` on the database at `url`.
+    fn show(url: &str, args: &[&str]) -> String {
+        let build = Build {
+            variant: "test",
+            panel: br#"{"name": "Example Club"}"#,
+            panel_file: "/repo/panel-test.json",
+        };
+        let line = [&["skali", "notes", "show", "--database-url", url][..], args].concat();
+        format!("{:?}", run_from(line, build, vec![notes()]))
+    }
+
+    #[test]
+    fn a_command_needs_as_with_the_email_of_an_active_account() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let db = runtime.block_on(async {
+            let db = TestDb::new().await;
+            crate::database::migrate_command(Some(&db.url()), &[notes()])
+                .await
+                .unwrap();
+            let pool = crate::database::pool(Some(&db.url())).await.unwrap();
+            for email in ["ann@club.example", "cy@club.example"] {
+                let user = store::create_or_get_user(&pool, email, None).await.unwrap();
+                store::set_admin(&pool, user).await.unwrap();
+                if email.starts_with("cy") {
+                    store::set_status(&pool, user, store::Status::Disabled)
+                        .await
+                        .unwrap();
+                }
+            }
+            db
+        });
+        let url = db.url();
+        let success = format!("{:?}", ExitCode::SUCCESS);
+        let failure = format!("{:?}", ExitCode::FAILURE);
+        assert_eq!(
+            (
+                show(&url, &["--as", "ann@club.example"]),
+                show(&url, &[]),
+                show(&url, &["--as", "cy@club.example"]),
+            ),
+            (success, failure.clone(), failure)
+        );
+        // Dropped on a runtime, which dropping the database needs
+        runtime.block_on(async { drop(db) });
+    }
 }

@@ -46,3 +46,25 @@ fn an_added_season_gets_its_default_name_and_is_listed_as_text_and_json() {
         );
     });
 }
+
+#[test]
+fn an_unknown_email_and_a_user_without_the_permission_are_refused_and_add_nothing() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        app.user("bob@club.example").await;
+        let unknown = app.command("nobody@club.example", &ADD_AUTUMN).await;
+        let bob = app.command("bob@club.example", &ADD_AUTUMN).await;
+        let seasons = app.command(ADMIN, &["seasons", "list"]).await;
+        assert_eq!(
+            (unknown, bob, seasons),
+            (
+                Err("nobody@club.example is not an active account".to_string()),
+                Err("bob@club.example may not run `games seasons`: \
+                     it takes games.configure"
+                    .to_string()),
+                Ok(String::new())
+            )
+        );
+    });
+}
