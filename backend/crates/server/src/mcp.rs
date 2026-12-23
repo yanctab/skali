@@ -734,12 +734,46 @@ mod tests {
                     "anonymous": false,
                     "server_name": null,
                     "instructions": null,
+                    "requests_per_minute": 60,
                     "default_name": "Example Club",
                     "default_instructions": mcp_settings::default_instructions("Example Club"),
                     "address": "https://club.example/mcp",
                 }),
                 1
             )
+        );
+    }
+
+    async fn make_admin(state: &AppState, email: &str) {
+        let admin = store::create_or_get_user(&state.pool, email, None)
+            .await
+            .unwrap();
+        store::set_admin(&state.pool, admin).await.unwrap();
+    }
+
+    async fn audited_changes(state: &AppState) -> Vec<Value> {
+        let filter = audit::Filter {
+            user: None,
+            action: Some("mcp.settings.updated".to_string()),
+            before: None,
+            limit: 10,
+        };
+        let entries = audit::list(&state.pool, &filter).await.unwrap();
+        entries.into_iter().map(|entry| entry.details).collect()
+    }
+
+    #[tokio::test]
+    async fn the_rate_limit_is_60_until_an_admin_changes_it_which_is_audited() {
+        let (_db, state) = app().await;
+        make_admin(&state, "eva@club.example").await;
+        let read = || api(&state, "eva@club.example", "GET", Value::Null);
+        let before = read().await.1["requests_per_minute"].clone();
+        let change = json!({ "requests_per_minute": 120 });
+        let changed = api(&state, "eva@club.example", "PATCH", change.clone()).await.0;
+        let after = read().await.1["requests_per_minute"].clone();
+        assert_eq!(
+            (before, changed, after, audited_changes(&state).await),
+            (json!(60), 204, json!(120), vec![change])
         );
     }
 
