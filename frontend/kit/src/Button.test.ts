@@ -4,6 +4,17 @@ import { buttonClass } from "./Button";
 const variants = ["accent", "primary", "secondary", "ghost", "quiet", "danger"] as const;
 
 describe("buttonClass", () => {
+  it("looks disabled with aria-disabled and stays still under the pointer", () => {
+    for (const variant of variants) {
+      const classes = buttonClass(variant).split(" ");
+      expect(classes).toContain("aria-disabled:opacity-60");
+      expect(classes).toContain("aria-disabled:cursor-default");
+      for (const name of classes) {
+        if (/(hover|active):/.test(name)) expect(name).toContain("not-aria-disabled:");
+      }
+    }
+  });
+
   it("gives each variant and size its classes, its motion behind the guards", () => {
     const looks = {
       accent: "bg-accent",
