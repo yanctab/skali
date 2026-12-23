@@ -16,6 +16,14 @@ pub fn module() -> Module {
     Module::new("games")
         .version(env!("CARGO_PKG_VERSION"))
         .tile(
+            Tile::new("games")
+                .title("Game schedule")
+                .description("The upcoming games of every team")
+                .icon("calendar-days")
+                .available_with("games.read")
+                .route("/games"),
+        )
+        .tile(
             Tile::new("games-admin")
                 .title("Games settings")
                 .description("Set up the seasons of the games")
@@ -24,10 +32,15 @@ pub fn module() -> Module {
                 .route("/games/admin")
                 .visibility(Visibility::Hidden),
         )
-        // Any logged-in user by rule: it is the grant of `games-admin`,
-        // left to admins, that keeps others out.
-        .permissions([Permission::new("configure", Rule::LoggedIn).tile("games-admin")])
+        // Any logged-in user by rule, for both: it is the grant of the tile
+        // that decides, and the one of `games-admin` is left to admins.
+        .permissions([
+            Permission::new("read", Rule::LoggedIn).tile("games"),
+            Permission::new("configure", Rule::LoggedIn).tile("games-admin"),
+        ])
         .routes([
+            Route::get("/games", "read", api::read),
+            Route::get("/seasons", "read", api::read_season_list),
             Route::get("/admin/seasons", "configure", api::list),
             Route::post("/admin/seasons", "configure", api::create),
             Route::get("/admin/seasons/defaults", "configure", api::defaults),
@@ -39,8 +52,8 @@ pub fn module() -> Module {
             // `configure` until the tile `games-sync` brings the permission
             // `sync`: a permission cannot name a tile that is not there
             Command::new(cli::sync_command(), "configure", cli::sync),
-            // `configure` until the tiles bring `read` and `runs.read`
-            Command::new(cli::games_command(), "configure", cli::games),
+            Command::new(cli::games_command(), "read", cli::games),
+            // `configure` until the tile `games-sync` brings `runs.read`
             Command::new(cli::runs_command(), "configure", cli::runs),
         ])
         .migrations(skali_module_api::embed_migrations!("migrations"))

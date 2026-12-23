@@ -6,7 +6,7 @@
     "description": "Everything the club uses, in one place.",
     "shown": true
   },
-  "tiles": [{ "id": "hello" }],
+  "tiles": [{ "id": "hello" }, { "id": "games" }],
   "sections": [
     {
       "title": "Settings",

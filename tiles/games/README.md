@@ -1,24 +1,28 @@
 # Tile: games
 
 The games of a club's seasons. So far an admin creates the seasons, sets where their games
-come from and plans when they are to sync, and a season can be synced from a saved copy of its
-calendar on the command line. Nothing is fetched yet, nothing runs on those dates and no page
-shows the games.
+come from and plans when they are to sync, a season can be synced from a saved copy of its
+calendar on the command line, and those who are given the game schedule see the upcoming games.
+Nothing is fetched yet and nothing runs on the planned dates.
 
 ## Tiles
 
 | Id | Title | Icon | Who gets it | On the panel when locked |
 |---|---|---|---|---|
+| `games` | Game schedule | `calendar-days` | granted by an admin, e.g. to all logged-in users | locked |
 | `games-admin` | Games settings | `calendar-cog` | admins; it is meant to stay without grants | not at all (hidden) |
 
 ## Actions and permissions
 
 | Action | Allows | Rule | Tile |
 |---|---|---|---|
+| `games.read` | read the games and the seasons | logged in | `games` |
 | `games.configure` | list and create seasons, set their source and sync dates | logged in | `games-admin` |
 
-`games.configure` is open to any logged-in user by rule on purpose: what keeps other users out
-is that `games-admin` is not granted to them.
+Both are open to any logged-in user by rule: it is the grant of the tile that decides.
+`games-admin` is meant to stay without grants, which is what keeps other users out of
+`games.configure`. A tile cannot be granted to the public when its permission is not public, so
+visitors read nothing.
 
 ## Data
 
@@ -124,11 +128,45 @@ Under `/api/modules/games`. Refusals are 400, 401, 403, 404 or 409 with `{"reaso
 
 | Route | Permission | Answers |
 |---|---|---|
+| `GET /games?season=&team=&from=&to=&status=` | `games.read` | `200 {"games": [...]}`, see [Reading games](#reading-games) |
+| `GET /seasons` | `games.read` | `200 {"seasons": [{"id", "name", "starts_on", "ends_on"}]}`, the latest first; nothing about source or sync |
 | `GET /admin/seasons` | `games.configure` | `200 {"seasons": [{"id", "name", "half", "year", "starts_on", "ends_on", "source", "sync_dates"}]}`, the latest first; `source` is `null` or `{"kind", "url", "team_suffix", "cup_words", "timezone"}`; `sync_dates` is `[{"date", "status"}]`, the earliest first |
 | `GET /admin/seasons/defaults?half=&year=` | `games.configure` | `200 {"name", "starts_on", "ends_on"}`, the name being `VT-<yy>` or `HT-<yy>`; `400 {"reason": "year_invalid"}` |
 | `POST /admin/seasons` with `{"half", "year", "name"}` | `games.configure` | `201` with the season; `400 {"reason": "name_empty"}` or `"year_invalid"` (outside 2000 to 2099); `409 {"reason": "name_taken"}`. Spaces around the name are removed |
 | `PUT /admin/seasons/{id}/source` with `{"kind": "svenskalag", "url", "team_suffix", "cup_words", "timezone"}` | `games.configure` | `200` with the season; `400 {"reason": "url_not_https"}`, `"timezone_unknown"` or `"source_invalid"` (not of this shape); `404 {"reason": "season_unknown"}`. Settings left out are empty, the timezone the default |
 | `PUT /admin/seasons/{id}/dates` with `{"dates": ["2027-07-01", ...]}` | `games.configure` | `200` with the season; `400 {"reason": "date_twice"}` or `"date_invalid"` (not a date, or outside 2000 to 2099); `404 {"reason": "season_unknown"}` |
+
+### Reading games
+
+`GET /games` is what other tiles and pages build on. It answers the stored games that match every
+filter given, in time order (start, then team). Every filter is optional, and an empty one is not
+given.
+
+| Filter | Lists |
+|---|---|
+| `season` | the games of the season with that name, written exactly; `404 {"reason": "season_unknown"}` when there is none |
+| `team` | the games of the team with that name, written exactly. A team is only known by its games, so one without games gives an empty list |
+| `from`, `to` | the games that are on a day of the period, written `2027-08-31`. Both days are included. A day is a date in the timezone of the game's season. A game is on every day from its start to its end (an end at midnight belongs to the day before), so `from` today lists a game that has started today, also when it is over, and one that lasts until today or longer. A `from` after `to` is not refused |
+| `status` | `scheduled` or `cancelled` |
+
+An unreadable day, or a year outside 1 to 9999, is `400 {"reason": "date_invalid"}`, another
+status `400 {"reason": "status_invalid"}`, and a filter given twice
+`400 {"reason": "query_invalid"}`. Unknown parameters are ignored.
+
+A game has these fields and no others:
+
+| Field | Is |
+|---|---|
+| `id` | the game's number, which stays while the source's uid does |
+| `season_id` | the `id` of its season in `GET /seasons` |
+| `kind` | `match` or `cup` |
+| `status` | `scheduled` or `cancelled` |
+| `team` | the club's team |
+| `home`, `away`, `series` | text, or `null` when the source does not say |
+| `title` | the title as the source has it |
+| `starts_at`, `ends_at`, `gathers_at` | times with their offset, in the timezone of the season's source, such as `2027-08-16T10:00:00+02:00` |
+| `all_day` | `true` for a game of whole days; `ends_at` is then the midnight after its last day |
+| `venue` | the place, possibly empty |
 
 ## Commands
 
@@ -143,7 +181,7 @@ as the user given with `--as <email>`, and need an active account with the permi
 | `games seasons set-dates <name> [<date>]... [--none] [--json]` | `games.configure` | replaces the sync dates of the season with that name, as the route does. Removing them all takes `--none`, which cannot be combined with dates; without dates and without `--none` it is refused |
 | `games sync <name> --file <path> [--confirm] [--dry-run] [--json]` | `games.configure` | syncs the season from a saved calendar file with its source settings. Prints the counts, or the run with `--json`; a `stopped` or `failed` run is said on stderr with a non-zero exit. `--confirm` lets it delete more than half. Without `--file` it says that fetching is not available yet |
 | `games sync <name> --file <path> --dry-run` | `games.configure` | prints what the sync would add, update, cancel and delete, whether it would stop, the games it skipped, and the titles it did not take as games, each with a count. It writes nothing, no run and no audit entry either |
-| `games games <name> [--team <team>] [--json]` | `games.configure` | prints the stored games of the season, the earliest first |
+| `games games <name> [--team <team>] [--json]` | `games.read` | prints the stored games of the season, the earliest first |
 | `games runs <name> [--json]` | `games.configure` | prints the log of the season's syncs, the latest first |
 
 With `--json`, a dry run prints `{"season", "from", "to", "added", "updated", "cancelled",
@@ -167,6 +205,7 @@ In `frontend/` (ADR 0014).
 
 | Route | Tile | Page |
 |---|---|---|
+| `/games` | `games` | the games from today on, the day of the reader's device, grouped by the day they start and filtered by team among those listed: time, teams or title, team, cup, gathering time, venue and series, with a cancelled game struck through and marked "Cancelled". Says so when there are none. Reads `GET /games` only |
 | `/games/admin` | `games-admin` | the seasons with their dates, the source settings of each on a tab per source kind and its sync dates, and a form for a new one: half and year give the dates and pre-fill the name; shows why a season is refused |
 
 ## MCP

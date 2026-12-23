@@ -73,7 +73,7 @@ async fn stored(db: &PgPool) -> Vec<(i64, String, String, &'static str)> {
     let games = list_games(db, &Filter::default()).await.unwrap();
     games
         .into_iter()
-        .map(|Stored { id, game }| {
+        .map(|Stored { id, game, .. }| {
             let day = game.starts_at.format("%m%d").to_string();
             (id, game.source_ref, day, game.status.as_str())
         })
