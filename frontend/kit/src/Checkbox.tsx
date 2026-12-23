@@ -1,5 +1,6 @@
 import type { ComponentProps, ReactNode } from "react";
 import { controlMotion, focusRing, hoverBorder, invalidBorder } from "./control";
+import { useField } from "./FormField";
 
 type CheckboxProps = Omit<ComponentProps<"input">, "type" | "className"> & {
   /** What ticking it means. A click on it ticks the box. */
@@ -20,11 +21,13 @@ const box = [
 
 /** A yes or no that is one of several, or that is sent with its form. */
 export function Checkbox({ label, ...props }: CheckboxProps) {
+  const field = useField();
   return (
     <label className="flex items-start gap-2">
       <span className="relative mt-0.5 flex size-5 shrink-0">
         {/* Forced colours take the fill away, so the browser draws the box there */}
         <input
+          {...field}
           {...props}
           type="checkbox"
           className={`size-5 rounded-sm bg-surface forced-colors:appearance-auto ${box}`}
@@ -44,10 +47,12 @@ export function Checkbox({ label, ...props }: CheckboxProps) {
 
 /** A yes or no that takes effect as soon as it is changed. */
 export function Switch({ label, ...props }: CheckboxProps) {
+  const field = useField();
   return (
     <label className="flex items-start gap-2">
       <span className="relative mt-0.5 flex h-6 w-11 shrink-0">
         <input
+          {...field}
           {...props}
           type="checkbox"
           role="switch"

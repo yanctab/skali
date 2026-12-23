@@ -1,21 +1,51 @@
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext, useId } from "react";
+
+/** What a `FormField` tells the control in it about itself. */
+export const FieldContext = createContext<{
+  "aria-invalid"?: true;
+  "aria-describedby"?: string;
+}>({});
+
+export function useField() {
+  return useContext(FieldContext);
+}
 
 interface FormFieldProps {
   label: string;
+  /** What helps to fill it in, such as the form of the value. */
+  hint?: string;
   /** What is wrong with the value, if anything. */
   error?: string;
   children: ReactNode;
 }
 
-/** An input under its label. */
-export function FormField({ label, error, children }: FormFieldProps) {
+/** An input under its label, with its hint and error under it. */
+export function FormField({ label, hint, error, children }: FormFieldProps) {
+  const id = useId();
+  const hintId = hint ? `${id}hint` : undefined;
+  const errorId = error ? `${id}error` : undefined;
+  const describedBy = [hintId, errorId].filter(Boolean).join(" ") || undefined;
   return (
     <div>
       <label className="flex flex-col gap-1">
         <span className="font-semibold">{label}</span>
-        {children}
+        <FieldContext
+          value={{ "aria-invalid": error ? true : undefined, "aria-describedby": describedBy }}
+        >
+          {children}
+        </FieldContext>
       </label>
-      {error && <p className="mt-1 text-sm text-danger">{error}</p>}
+      {/* Outside the label: they describe the control and are not its name */}
+      {hint && (
+        <p id={hintId} className="mt-1 text-sm text-muted">
+          {hint}
+        </p>
+      )}
+      {error && (
+        <p id={errorId} className="mt-1 text-sm font-semibold text-danger">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
