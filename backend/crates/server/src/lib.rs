@@ -122,6 +122,9 @@ enum Command {
         #[command(subcommand)]
         command: AdminCommand,
     },
+    /// Name, on stderr, the tiles the panel config leaves out (for `just build`)
+    #[command(hide = true)]
+    PanelNote,
     /// Print what this build contains: variant, tiles, permissions, routes
     Describe {
         /// Machine-readable output
@@ -416,6 +419,20 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
     };
 
     match cli.command {
+        Command::PanelNote => {
+            let unlisted: Vec<&str> = panel
+                .unlisted(&modules)
+                .map(|tile| tile.id.as_str())
+                .collect();
+            if !unlisted.is_empty() {
+                eprintln!(
+                    "note: not on the panel, as {} does not list them: {}",
+                    build.panel_file,
+                    unlisted.join(", ")
+                );
+            }
+            ExitCode::SUCCESS
+        }
         Command::Describe { json } => {
             let description = describe(build, &modules, panel);
             if json {

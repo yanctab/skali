@@ -32,7 +32,7 @@ seed variant:
 
 # build the skali program and the frontend for a variant (add --release for an optimized build)
 build variant *flags:
-    @"{{ skali_dir }}/scripts/build.sh" {{ variant }} {{ flags }}
+    @"{{ skali_dir }}/scripts/build.sh" {{ variant }} --panel-note {{ flags }}
 
 # format the code, so that the format check in lint passes
 fmt:
