@@ -148,6 +148,27 @@ pub fn validate(modules: &[Module]) -> Vec<String> {
             }
         }
 
+        let mut commands = HashSet::new();
+        for command in &module.commands {
+            let name = command.name();
+            if !actions.contains(command.permission.as_str()) {
+                problems.push(format!(
+                    "{}: command '{name}' names the permission '{}', which {} does not declare",
+                    module.id, command.permission, module.id
+                ));
+            }
+            if !commands.insert(name) {
+                problems.push(format!("{}: command '{name}' is declared twice", module.id));
+            }
+            // clap panics on a second subcommand of that name
+            if name == "help" {
+                problems.push(format!(
+                    "{}: command 'help' has the name of clap's own help command",
+                    module.id
+                ));
+            }
+        }
+
         for tile in &module.tiles {
             if !is_tile_id(&tile.id) {
                 problems.push(format!(
@@ -212,7 +233,7 @@ fn is_action(action: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use skali_module_api::{Migration, Permission, Route, Rule, ScopeType, Tile};
+    use skali_module_api::{Command, Migration, Permission, Route, Rule, ScopeType, Tile};
 
     fn hello() -> Module {
         Module::new("hello")
@@ -425,6 +446,29 @@ mod tests {
                 "id {id:?}: {problems}"
             );
         }
+    }
+
+    #[test]
+    fn a_command_with_an_undeclared_permission_or_a_taken_name_is_refused() {
+        let command = |name: &'static str, permission| {
+            Command::new(clap::Command::new(name), permission, |_, _| async {
+                Ok(String::new())
+            })
+        };
+        let module = hello().commands([
+            command("show", "write"),
+            command("list", "read"),
+            command("list", "read"),
+            command("help", "read"),
+        ]);
+        assert_eq!(
+            validate(&[module]),
+            [
+                "hello: command 'show' names the permission 'write', which hello does not declare",
+                "hello: command 'list' is declared twice",
+                "hello: command 'help' has the name of clap's own help command",
+            ]
+        );
     }
 
     #[test]
