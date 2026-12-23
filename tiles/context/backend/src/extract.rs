@@ -43,8 +43,22 @@ pub fn extract(html: &str, base: &Url, source: &Source) -> Option<Extracted> {
     writer.children(content);
     Some(Extracted {
         title,
-        markdown: joined(writer.finish()),
+        markdown: joined(kept(writer.finish(), source)),
     })
+}
+
+/// The lines before the first "cut at" line, without the "remove" lines. A
+/// heading's or a list item's mark does not count.
+fn kept(lines: Vec<String>, source: &Source) -> Vec<String> {
+    let among = |listed: &[String], line: &str| {
+        let text = line.trim_start_matches(['#', '-', ' ']);
+        listed.iter().any(|listed| listed == text)
+    };
+    lines
+        .into_iter()
+        .take_while(|line| !among(&source.cut_at, line))
+        .filter(|line| !among(&source.remove, line))
+        .collect()
 }
 
 /// Runs of white space, the non-breaking too, as one space.
@@ -222,6 +236,16 @@ mod tests {
     fn extracted(html: &str) -> Extracted {
         let base = Url::parse("https://club.example/sida/1/avgifter").unwrap();
         extract(html, &base, &source::defaults()).expect("the page has its content element")
+    }
+
+    const NEWS: &str = include_str!("../tests/fixtures/example-club-news.html");
+
+    #[test]
+    fn remove_lines_are_dropped_and_the_text_ends_before_a_cut_line() {
+        assert_eq!(
+            extracted(NEWS).markdown,
+            "### Höststart\n\nTräningen börjar i augusti.\n\nSpara datumet i kalendern."
+        );
     }
 
     #[test]
