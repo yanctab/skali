@@ -26,6 +26,7 @@ mod images;
 mod listing;
 mod logging;
 mod mcp;
+mod mcp_settings;
 mod migrate;
 mod panel_config;
 #[cfg(any(test, feature = "testing"))]

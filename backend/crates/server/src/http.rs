@@ -12,6 +12,7 @@ use axum::handler::Handler;
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
+use axum::routing::any;
 use axum::Extension;
 use axum::{Json, Router};
 use chrono::Utc;
@@ -29,6 +30,7 @@ use crate::auth::ScopedRole;
 use crate::auth::{hashing, password_rules, sessions, store, throttle, Principal};
 use crate::config::Config;
 use crate::images::{self, ImageError, ImageKind};
+use crate::mcp;
 use crate::theme::{self, Part, ThemeChange, ThemeError};
 use crate::PanelLayout;
 use routes::Routes;
@@ -58,6 +60,8 @@ pub fn router(state: AppState) -> Router {
             state.config.clone(),
             csrf::same_origin,
         ))
+        // Outside the check above: an MCP client sends no Origin, and reads only
+        .route("/mcp", any(mcp::serve))
         .with_state(state)
 }
 

@@ -1,11 +1,68 @@
-//! The MCP tools of the modules (ADR 0020), from the command line:
-//! `skali mcp list|call`.
+//! The MCP tools of the modules (ADR 0020): over MCP at `/mcp`, and from
+//! the command line with `skali mcp list|call`.
 
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::extract::{Request, State};
+use axum::http::{StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
+use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
+use rmcp::ServerHandler;
 use skali_module_api::{Module, Refused, Tool};
 
 use crate::auth::Principal;
 use crate::commands::account;
 use crate::http::{context, AppState};
+use crate::mcp_settings;
+
+/// What answers the MCP requests of one HTTP request.
+#[derive(Clone)]
+struct McpServer;
+
+impl ServerHandler for McpServer {}
+
+/// `/mcp`: streamable HTTP, without sessions. The settings are read for each
+/// request, so that a change takes effect at once.
+pub(crate) async fn serve(State(state): State<AppState>, request: Request) -> Response {
+    let settings = match mcp_settings::load(&state.pool).await {
+        Ok(settings) => settings,
+        Err(error) => {
+            tracing::error!(%error, "could not load the MCP settings");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
+    if !settings.enabled {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let config = StreamableHttpServerConfig::default()
+        .with_legacy_session_mode(false)
+        .with_json_response(true)
+        .with_allowed_hosts(allowed_hosts(&state.config.public_url));
+    StreamableHttpService::new(
+        || Ok(McpServer),
+        Arc::new(LocalSessionManager::default()),
+        config,
+    )
+    .handle(request)
+    .await
+    .map(Body::new)
+}
+
+/// The `Host` headers `/mcp` answers to, against DNS rebinding: the
+/// deployment's own and the local ones.
+fn allowed_hosts(public_url: &str) -> Vec<String> {
+    let own = public_url
+        .parse::<Uri>()
+        .ok()
+        .and_then(|url| url.authority().map(ToString::to_string));
+    ["localhost", "127.0.0.1", "::1"]
+        .map(String::from)
+        .into_iter()
+        .chain(own)
+        .collect()
+}
 
 /// The tools `principal` may call: the same check as for a route.
 pub(crate) async fn visible_tools<'a>(
@@ -101,11 +158,16 @@ pub(crate) async fn call(
 mod tests {
     use std::sync::Arc;
 
+    use axum::body::Body;
+    use axum::http::Request;
     use serde_json::{json, Value};
     use skali_module_api::{Module, Permission, Rule, Tile, Tool};
+    use tower::ServiceExt;
 
     use super::*;
     use crate::auth::{access::Grant, store};
+    use crate::http::router;
+    use crate::mcp_settings::{self, McpSettingsChange};
     use crate::testdb::TestDb;
 
     fn tool(name: &str, permission: &str) -> Tool {
@@ -159,7 +221,7 @@ mod tests {
             modules: Arc::new(modules),
             pool,
             config: crate::config::Config {
-                public_url: String::new(),
+                public_url: "https://club.example".to_string(),
                 environment: crate::config::Environment::Production,
                 client_ip_header: None,
             },
@@ -229,5 +291,61 @@ mod tests {
         );
         // Dropped on a runtime, which dropping the database needs
         runtime.block_on(async { drop(db) });
+    }
+
+    async fn set(state: &AppState, change: McpSettingsChange) {
+        let ann = store::create_or_get_user(&state.pool, "ann@club.example", None)
+            .await
+            .unwrap();
+        mcp_settings::change(&state.pool, ann, &change, None)
+            .await
+            .unwrap();
+    }
+
+    fn initialize() -> Value {
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-11-25",
+            "capabilities": {},
+            "clientInfo": { "name": "test", "version": "1" },
+        } })
+    }
+
+    /// A JSON-RPC request to `/mcp` through the router, as a client sends it.
+    async fn post(state: &AppState, headers: &[(&str, &str)], body: Value) -> (u16, Value) {
+        let mut request = Request::post("/mcp")
+            .header("host", "club.example")
+            .header("content-type", "application/json")
+            .header("accept", "application/json, text/event-stream");
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let response = router(state.clone())
+            .oneshot(request.body(Body::from(body.to_string())).unwrap())
+            .await
+            .unwrap();
+        let status = response.status().as_u16();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    #[tokio::test]
+    async fn the_endpoint_answers_404_while_mcp_is_off() {
+        let (_db, state) = app().await;
+        let off = post(&state, &[], initialize()).await.0;
+        set(
+            &state,
+            McpSettingsChange {
+                enabled: Some(true),
+                ..Default::default()
+            },
+        )
+        .await;
+        let on = post(&state, &[], initialize()).await.0;
+        assert_eq!((off, on), (404, 200));
     }
 }
