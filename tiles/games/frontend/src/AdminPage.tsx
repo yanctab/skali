@@ -9,6 +9,7 @@ import {
   type TilePageProps,
 } from "@skali/kit";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { PlannedDates, type SyncDate } from "./PlannedDates";
 import { SeasonConfig, type Source } from "./SeasonConfig";
 
 interface Season {
@@ -17,6 +18,7 @@ interface Season {
   starts_on: string;
   ends_on: string;
   source: Source | null;
+  sync_dates: SyncDate[];
 }
 
 /** What the server says a season of the picked half year would be. */
@@ -84,12 +86,13 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
 
   const shownName = name ?? defaults?.name ?? "";
 
-  async function saveSource(id: number, source: Source): Promise<Source> {
-    await client.writeModule(moduleId, "PUT", `/admin/seasons/${id}/source`, source);
+  /** Stores a setting of a season and gives the season as stored. */
+  async function saveSetting(id: number, setting: string, value: unknown): Promise<Season> {
+    await client.writeModule(moduleId, "PUT", `/admin/seasons/${id}/${setting}`, value);
     // Read back: the server tidies what it stores
     const answer = await client.readModule<{ seasons: Season[] }>(moduleId, "/admin/seasons");
     setSeasons(answer.seasons);
-    return answer.seasons.find((season) => season.id === id)!.source!;
+    return answer.seasons.find((season) => season.id === id)!;
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -129,10 +132,22 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
                   </Button>
                 </div>
                 {openId === season.id && (
-                  <SeasonConfig
-                    source={season.source}
-                    save={(source) => saveSource(season.id, source)}
-                  />
+                  <div className="mb-4 flex flex-col gap-4">
+                    <SeasonConfig
+                      source={season.source}
+                      save={(source) =>
+                        saveSetting(season.id, "source", source).then((stored) => stored.source!)
+                      }
+                    />
+                    <PlannedDates
+                      dates={season.sync_dates}
+                      save={(dates) =>
+                        saveSetting(season.id, "dates", { dates }).then(
+                          (stored) => stored.sync_dates,
+                        )
+                      }
+                    />
+                  </div>
                 )}
               </li>
             ))}

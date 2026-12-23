@@ -30,6 +30,8 @@ fn an_admin_creates_a_season_and_it_is_listed_with_its_dates() {
                     "starts_on": "2027-07-01",
                     "ends_on": "2027-12-31",
                     "source": null,
+                    // What is planned depends on the day; see below
+                    "sync_dates": created.body["sync_dates"],
                 }] })
             )
         );
@@ -259,6 +261,181 @@ fn no_refusal_repeats_the_address() {
                 (400, json!({ "reason": "source_invalid" })),
                 (400, json!({ "reason": "timezone_unknown" }))
             ]
+        );
+    });
+}
+
+#[test]
+fn a_new_season_is_listed_with_its_default_sync_dates_as_planned() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+        // Far ahead, so that no default is before the day the test runs
+        let season = json!({ "half": "autumn", "year": 2098, "name": "HT-98" });
+        let created = app.send(&admin, "POST", SEASONS, season).await;
+        let listed = app.get(&admin, SEASONS).await;
+        let planned = json!([
+            { "date": "2098-07-01", "status": "planned" },
+            { "date": "2098-10-01", "status": "planned" },
+        ]);
+        assert_eq!(
+            (
+                &created.body["sync_dates"],
+                &listed.body["seasons"][0]["sync_dates"]
+            ),
+            (&planned, &planned)
+        );
+    });
+}
+
+/// Makes HT-98, far ahead of the day the test runs, and gives the path of
+/// its sync dates.
+async fn a_season_ahead(app: &TestApp) -> String {
+    let admin = app.admin().await;
+    let season = json!({ "half": "autumn", "year": 2098, "name": "HT-98" });
+    let created = app.send(&admin, "POST", SEASONS, season).await;
+    format!("{SEASONS}/{}/dates", created.body["id"])
+}
+
+fn planned(date: &str) -> Value {
+    json!({ "date": date, "status": "planned" })
+}
+
+#[test]
+fn an_admin_replaces_the_sync_dates_of_a_season_also_with_none() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let path = a_season_ahead(&app).await;
+        let admin = app.admin().await;
+        // One added before the start, one kept, one changed
+        let dates = json!({ "dates": ["2098-10-15", "2098-07-01", "2098-06-15"] });
+        let saved = app.send(&admin, "PUT", &path, dates).await;
+        let listed = app.get(&admin, SEASONS).await;
+        let none = app.send(&admin, "PUT", &path, json!({ "dates": [] })).await;
+        let expected = json!([
+            planned("2098-06-15"),
+            planned("2098-07-01"),
+            planned("2098-10-15")
+        ]);
+        assert_eq!(
+            (
+                saved.status,
+                &saved.body["sync_dates"],
+                &listed.body["seasons"][0]["sync_dates"],
+                &none.body["sync_dates"]
+            ),
+            (200, &expected, &expected, &json!([]))
+        );
+    });
+}
+
+#[test]
+fn a_done_date_stays_done_and_a_failed_one_stays_failed_while_it_is_listed() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let path = a_season_ahead(&app).await;
+        let admin = app.admin().await;
+        // Nothing runs a sync yet, so the statuses are set by hand
+        sqlx::query(
+            "UPDATE games.planned_sync
+             SET status = CASE date WHEN '2098-07-01' THEN 'done' ELSE 'failed' END",
+        )
+        .execute(app.db())
+        .await
+        .unwrap();
+        // The done date is submitted again, the failed one is unchanged
+        let dates = json!({ "dates": ["2098-07-01", "2098-10-01"] });
+        let again = app.send(&admin, "PUT", &path, dates).await;
+        let none = app.send(&admin, "PUT", &path, json!({ "dates": [] })).await;
+        let done = json!({ "date": "2098-07-01", "status": "done" });
+        let failed = json!({ "date": "2098-10-01", "status": "failed" });
+        assert_eq!(
+            (&again.body["sync_dates"], &none.body["sync_dates"]),
+            (&json!([done, failed]), &json!([done]))
+        );
+    });
+}
+
+#[test]
+fn dates_that_cannot_be_read_or_a_season_that_is_not_there_are_refused() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let path = a_season_ahead(&app).await;
+        let admin = app.admin().await;
+        let mut refusals = Vec::new();
+        for date in ["2098-02-30", "0098-07-01"] {
+            let answer = app
+                .send(&admin, "PUT", &path, json!({ "dates": [date] }))
+                .await;
+            refusals.push(refused(answer));
+        }
+        let gone = format!("{SEASONS}/0/dates");
+        let gone = app.send(&admin, "PUT", &gone, json!({ "dates": [] })).await;
+        refusals.push(refused(gone));
+        assert_eq!(
+            refusals,
+            [
+                (400, json!("date_invalid")),
+                (400, json!("date_invalid")),
+                (404, json!("season_unknown"))
+            ]
+        );
+    });
+}
+
+#[test]
+fn the_same_date_twice_is_refused_and_changes_nothing() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let path = a_season_ahead(&app).await;
+        let admin = app.admin().await;
+        let dates = json!({ "dates": ["2098-08-01", "2098-09-01", "2098-08-01"] });
+        let answer = app.send(&admin, "PUT", &path, dates).await;
+        let listed = app.get(&admin, SEASONS).await;
+        assert_eq!(
+            (refused(answer), &listed.body["seasons"][0]["sync_dates"]),
+            (
+                (400, json!("date_twice")),
+                &json!([planned("2098-07-01"), planned("2098-10-01")])
+            )
+        );
+    });
+}
+
+#[test]
+fn a_user_without_games_admin_may_not_set_sync_dates() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let path = a_season_ahead(&app).await;
+        let bob = app.user("bob@club.example").await;
+        let answer = app.send(&bob, "PUT", &path, json!({ "dates": [] })).await;
+        assert_eq!(refused(answer), (403, json!("forbidden")));
+    });
+}
+
+#[test]
+fn a_change_of_sync_dates_is_audited_with_the_season_as_target() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let path = a_season_ahead(&app).await;
+        let admin = app.admin().await;
+        let dates = json!({ "dates": ["2098-08-01"] });
+        let saved = app.send(&admin, "PUT", &path, dates).await;
+        let entries: Vec<(String, Option<String>, Option<String>, String)> = sqlx::query_as(
+            "SELECT action, target_kind, target_id, details::text
+             FROM skali.audit_log WHERE action <> 'games.season.created'",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        assert_eq!(
+            entries,
+            [(
+                "games.season.dates_set".to_string(),
+                Some("season".to_string()),
+                Some(saved.body["id"].to_string()),
+                "{}".to_string()
+            )]
         );
     });
 }

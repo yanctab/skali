@@ -1,5 +1,7 @@
 //! What a season is: half a year.
 
+use std::fmt;
+
 use chrono::NaiveDate;
 use skali_module_api::serde::{Deserialize, Serialize};
 
@@ -25,6 +27,37 @@ pub struct Season {
     pub ends_on: NaiveDate,
     /// None until an admin has chosen it.
     pub source: Option<Source>,
+    /// The planned syncs, the earliest first.
+    pub sync_dates: Vec<SyncDate>,
+}
+
+/// A date a season is planned to sync on.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct SyncDate {
+    pub date: NaiveDate,
+    pub status: SyncStatus,
+}
+
+/// The date, followed by its status when it is no longer just planned.
+impl fmt::Display for SyncDate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let status = match self.status {
+            SyncStatus::Planned => "",
+            SyncStatus::Done => " (done)",
+            SyncStatus::Failed => " (failed)",
+        };
+        write!(f, "{}{status}", self.date)
+    }
+}
+
+/// How far a planned sync has come.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(crate = "skali_module_api::serde", rename_all = "lowercase")]
+pub enum SyncStatus {
+    Planned,
+    Done,
+    Failed,
 }
 
 impl Season {
@@ -36,8 +69,9 @@ impl Season {
     }
 }
 
-/// The years a season can be in: the default name keeps two digits.
-const YEARS: std::ops::RangeInclusive<i32> = 2000..=2099;
+/// The years a season can be in: the default name keeps two digits. Its
+/// planned syncs are in them too.
+pub const YEARS: std::ops::RangeInclusive<i32> = 2000..=2099;
 
 impl Half {
     /// The half as it is stored.
@@ -60,6 +94,21 @@ impl Half {
         };
         let day = |(month, day)| NaiveDate::from_ymd_opt(year, month, day);
         Some((day(first)?, day(last)?))
+    }
+
+    /// The dates a new season of this half of `year` is planned to sync on:
+    /// its start and the first day of its fourth month, without those before
+    /// `today`.
+    pub fn default_sync_dates(self, year: i32, today: NaiveDate) -> Vec<NaiveDate> {
+        let months = match self {
+            Half::Spring => [1, 4],
+            Half::Autumn => [7, 10],
+        };
+        months
+            .into_iter()
+            .filter_map(|month| NaiveDate::from_ymd_opt(year, month, 1))
+            .filter(|date| *date >= today)
+            .collect()
     }
 
     /// What a season is called unless the admin says otherwise: `VT-28`,
@@ -88,6 +137,32 @@ mod tests {
                 (Some((day(2028, 1, 1), day(2028, 6, 30))), "VT-28".into()),
                 (Some((day(2027, 7, 1), day(2027, 12, 31))), "HT-27".into())
             )
+        );
+    }
+
+    #[test]
+    fn the_default_sync_dates_are_the_start_and_the_first_day_of_the_fourth_month() {
+        let day = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+        let today = day(2027, 1, 1);
+        assert_eq!(
+            (
+                Half::Autumn.default_sync_dates(2027, today),
+                Half::Spring.default_sync_dates(2028, today)
+            ),
+            (
+                vec![day(2027, 7, 1), day(2027, 10, 1)],
+                vec![day(2028, 1, 1), day(2028, 4, 1)]
+            )
+        );
+    }
+
+    #[test]
+    fn default_sync_dates_before_today_are_left_out_and_today_is_kept() {
+        let day = |m, d| NaiveDate::from_ymd_opt(2027, m, d).unwrap();
+        let planned = |today| Half::Autumn.default_sync_dates(2027, today);
+        assert_eq!(
+            (planned(day(7, 1)), planned(day(7, 2)), planned(day(10, 2))),
+            (vec![day(7, 1), day(10, 1)], vec![day(10, 1)], vec![])
         );
     }
 }

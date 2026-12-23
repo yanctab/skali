@@ -1,6 +1,9 @@
 //! The routes of the `games` module, served under `/api/modules/games`.
 //! The work is in functions that take a [`Ctx`] and return a result.
 
+use std::collections::HashSet;
+
+use chrono::{Datelike, NaiveDate, Utc};
 use skali_module_api::axum::extract::rejection::JsonRejection;
 use skali_module_api::axum::extract::{Path, Query};
 use skali_module_api::axum::http::StatusCode;
@@ -11,7 +14,7 @@ use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
 use crate::repo;
-use crate::season::{Half, Season};
+use crate::season::{Half, Season, YEARS};
 use crate::source::{Invalid, Source};
 
 /// What an admin picks to make a season.
@@ -57,6 +60,50 @@ pub enum SourceError {
     NotAudited,
 }
 
+/// The dates a season is to sync on.
+#[derive(Debug, Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct NewDates {
+    pub dates: Vec<NaiveDate>,
+}
+
+/// Why the sync dates of a season were not saved.
+#[derive(Debug)]
+pub enum DatesError {
+    /// A date is in no year a season can be in.
+    Invalid,
+    /// A date is given more than once.
+    Twice,
+    /// No season has that id.
+    SeasonUnknown,
+    Database,
+    /// The dates were saved, but the audit log could not be written.
+    NotAudited,
+}
+
+/// Replaces the dates a season is planned to sync on; done ones stay.
+pub async fn set_sync_dates(
+    ctx: &Ctx,
+    id: i64,
+    dates: Vec<NaiveDate>,
+) -> Result<Season, DatesError> {
+    if !dates.iter().all(|date| YEARS.contains(&date.year())) {
+        return Err(DatesError::Invalid);
+    }
+    if dates.iter().collect::<HashSet<_>>().len() < dates.len() {
+        return Err(DatesError::Twice);
+    }
+    let season = repo::set_sync_dates(ctx.db(), id, &dates)
+        .await
+        .map_err(|_| DatesError::Database)?
+        .ok_or(DatesError::SeasonUnknown)?;
+    let id = season.id.to_string();
+    ctx.audit("games.season.dates_set", Some(("season", &id)), json!({}))
+        .await
+        .map_err(|_| DatesError::NotAudited)?;
+    Ok(season)
+}
+
 /// Saves where the games of a season come from.
 pub async fn set_source(ctx: &Ctx, id: i64, source: Source) -> Result<Season, SourceError> {
     let source = source.checked().map_err(SourceError::Invalid)?;
@@ -79,6 +126,13 @@ pub async fn seasons(ctx: &Ctx) -> Result<Vec<Season>, sqlx::Error> {
     repo::list(ctx.db()).await
 }
 
+/// The date in Sweden, by which planned syncs are counted.
+fn today() -> NaiveDate {
+    Utc::now()
+        .with_timezone(&chrono_tz::Europe::Stockholm)
+        .date_naive()
+}
+
 /// Creates a season with the dates of its half year.
 pub async fn create_season(ctx: &Ctx, new: NewSeason) -> Result<Season, CreateError> {
     let name = new.name.trim();
@@ -86,7 +140,8 @@ pub async fn create_season(ctx: &Ctx, new: NewSeason) -> Result<Season, CreateEr
         return Err(CreateError::NameEmpty);
     }
     let dates = new.half.dates(new.year).ok_or(CreateError::YearInvalid)?;
-    let season = repo::insert(ctx.db(), name, new.half, new.year, dates)
+    let sync_dates = new.half.default_sync_dates(new.year, today());
+    let season = repo::insert(ctx.db(), name, new.half, new.year, dates, &sync_dates)
         .await
         .map_err(|error| match error.as_database_error() {
             Some(error) if error.is_unique_violation() => CreateError::NameTaken,
@@ -151,6 +206,26 @@ pub async fn put_source(
         }
         Err(SourceError::SeasonUnknown) => refused(StatusCode::NOT_FOUND, "season_unknown"),
         Err(SourceError::Database | SourceError::NotAudited) => {
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// `PUT /admin/seasons/{id}/dates`.
+pub async fn put_dates(
+    ctx: Ctx,
+    Path(id): Path<i64>,
+    body: Result<Json<NewDates>, JsonRejection>,
+) -> Response {
+    let Ok(Json(new)) = body else {
+        return refused(StatusCode::BAD_REQUEST, "date_invalid");
+    };
+    match set_sync_dates(&ctx, id, new.dates).await {
+        Ok(season) => Json(season).into_response(),
+        Err(DatesError::Invalid) => refused(StatusCode::BAD_REQUEST, "date_invalid"),
+        Err(DatesError::Twice) => refused(StatusCode::BAD_REQUEST, "date_twice"),
+        Err(DatesError::SeasonUnknown) => refused(StatusCode::NOT_FOUND, "season_unknown"),
+        Err(DatesError::Database | DatesError::NotAudited) => {
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }

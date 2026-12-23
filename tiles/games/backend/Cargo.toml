@@ -6,7 +6,7 @@ publish = false
 
 [dependencies]
 skali-module-api = { path = "../../../backend/crates/module-api" }
-chrono = { version = "0.4", default-features = false, features = ["serde"] }
+chrono = { version = "0.4", default-features = false, features = ["now", "serde"] }
 chrono-tz = { version = "0.10", default-features = false }
 
 [dev-dependencies]
