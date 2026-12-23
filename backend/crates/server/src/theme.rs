@@ -193,12 +193,25 @@ pub async fn change(
     Ok(())
 }
 
+/// Takes the background image away, which leaves the background plain.
+pub async fn remove_background(
+    pool: &PgPool,
+    actor: UserId,
+    ip: Option<IpAddr>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE skali.theme SET background_kind = 'plain'")
+        .execute(pool)
+        .await?;
+    images::remove(pool, ImageKind::Background, actor, ip).await
+}
+
 /// Back to skali's defaults.
 pub async fn reset(pool: &PgPool, actor: UserId, ip: Option<IpAddr>) -> Result<(), sqlx::Error> {
     sqlx::query("UPDATE skali.theme SET hero = NULL, accent = NULL, primary_colour = NULL")
         .execute(pool)
         .await?;
     images::remove(pool, ImageKind::Logo, actor, ip).await?;
+    remove_background(pool, actor, ip).await?;
     let details = serde_json::json!({});
     audit::record(pool, Actor::User(actor), "theme.reset", None, details, ip).await
 }

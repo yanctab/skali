@@ -97,6 +97,11 @@ fn platform_routes(routes: Routes) -> Routes {
             )),
             RouteRule::Admin,
         )
+        .delete(
+            "/api/admin/theme/background-image",
+            remove_background_image,
+            RouteRule::Admin,
+        )
         .get(
             "/api/images/background",
             get_background_image,
@@ -480,6 +485,26 @@ async fn remove_logo(
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => {
             tracing::error!(%error, "could not remove the logo");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn remove_background_image(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    match theme::remove_background(&state.pool, admin.id, Some(ip)).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not remove the background image");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -1400,6 +1425,11 @@ mod tests {
                 ("GET".to_string(), "/api/images/logo", RouteRule::Public),
                 (
                     "PUT".to_string(),
+                    "/api/admin/theme/background-image",
+                    RouteRule::Admin
+                ),
+                (
+                    "DELETE".to_string(),
                     "/api/admin/theme/background-image",
                     RouteRule::Admin
                 ),
@@ -3641,6 +3671,34 @@ mod tests {
                 json!("image")
             )
         );
+    }
+
+    #[tokio::test]
+    async fn removing_the_background_or_resetting_the_theme_gives_a_plain_one() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let mut answers = Vec::new();
+        for path in ["/api/admin/theme/background-image", "/api/admin/theme"] {
+            put_background(&state, &cookie, PNG).await;
+            let choose = json!({ "background": "image" });
+            send_json(&state, "PATCH", "/api/admin/theme", &cookie, choose).await;
+            let status = delete_with_cookie(&state, path, &cookie).await;
+            let theme = theme_as_visitor(&state).await;
+            answers.push((
+                status,
+                theme["background"].clone(),
+                theme["background_image"].clone(),
+                background_as_visitor(&state).await.0,
+            ));
+        }
+        let plain = (
+            StatusCode::NO_CONTENT,
+            json!("plain"),
+            serde_json::Value::Null,
+            StatusCode::NOT_FOUND,
+        );
+        assert_eq!(answers, vec![plain; 2]);
     }
 
     async fn ann_cookie(state: &AppState) -> String {
