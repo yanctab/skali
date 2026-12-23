@@ -31,9 +31,9 @@ interface MenuBarProps {
 }
 
 const item =
-  "flex cursor-pointer items-center gap-2 rounded-full px-3 py-2 whitespace-nowrap text-on-hero/85 no-underline hover:bg-on-hero/10 hover:text-on-hero";
+  "flex cursor-pointer items-center gap-2 rounded-full px-3 py-2 whitespace-nowrap text-on-hero/85 no-underline transition-[background-color,color] duration-(--motion-duration) ease-(--motion-ease) hover:bg-on-hero/10 hover:text-on-hero";
 
-const entryItem = `${item} aria-[current=page]:font-bold aria-[current=page]:text-on-hero [&[aria-current=page]>svg]:text-accent`;
+const entryItem = `${item} current-page:font-bold current-page:text-on-hero current-page-icon:text-accent`;
 
 /**
  * The bar at the top of every page. Below Tailwind's `lg` the entries and the
@@ -81,12 +81,12 @@ export function MenuBar({ name, entries, back, actions }: MenuBarProps) {
         {back && (
           <Link
             to={back.target}
-            className="ml-2 flex shrink-0 items-center gap-1.5 rounded-full border border-on-hero/30 px-3.5 py-1.5 text-sm font-semibold text-on-hero no-underline hover:border-on-hero hover:bg-on-hero/10 max-[420px]:p-2.5"
+            className={`ml-2 shrink-0 text-on-hero no-underline ${buttonClass("ghost", "sm")} max-xs:p-2.5`}
           >
             <ArrowLeft size={16} aria-hidden />
             <span className="sr-only">Back to </span>
             {/* On a narrow phone the arrow has to do */}
-            <span className="max-[420px]:sr-only">{back.label}</span>
+            <span className="max-xs:sr-only">{back.label}</span>
           </Link>
         )}
         {folds && (
@@ -105,7 +105,7 @@ export function MenuBar({ name, entries, back, actions }: MenuBarProps) {
             </button>
             <div
               id={listId}
-              className={`${open ? "flex" : "hidden"} surface-dark absolute inset-x-0 top-full max-h-[calc(100dvh-4rem)] flex-col gap-1 overflow-y-auto border-b border-on-hero/20 px-4 py-2 sm:px-6 lg:static lg:ml-4 lg:flex lg:flex-1 lg:flex-row lg:items-center lg:overflow-visible lg:border-0 lg:p-0`}
+              className={`${open ? "flex" : "hidden"} surface-dark absolute inset-x-0 top-full max-h-below-bar flex-col gap-1 overflow-y-auto border-b border-on-hero/20 px-4 py-2 sm:px-6 lg:static lg:ml-4 lg:flex lg:flex-1 lg:flex-row lg:items-center lg:overflow-visible lg:border-0 lg:p-0`}
             >
               {entries.length > 0 && (
                 <nav aria-label="Main menu" className="flex flex-col gap-1 lg:flex-row">

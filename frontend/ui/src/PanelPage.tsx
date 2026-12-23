@@ -1,5 +1,5 @@
 import type { Panel } from "@skali/client";
-import { Card, Message, PageLayout } from "@skali/kit";
+import { Card, Message, Note, PageLayout } from "@skali/kit";
 import { ArrowRight, Lock, LogIn, PowerOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type Ref } from "react";
 import { Link } from "react-router";
@@ -207,10 +207,12 @@ export function PanelPage() {
           </div>
         )}
         {panel.admin && !editing && (
-          <p className="mb-5 rounded-2xl border border-on-hero/20 bg-[var(--theme-tile-fill,color-mix(in_oklab,var(--theme-on-hero)_5%,transparent))] px-4 py-3 text-sm">
-            This is your view as an admin, not what every member sees. Switched-off tiles are left
-            out.
-          </p>
+          <div className="mb-5">
+            <Note>
+              This is your view as an admin, not what every member sees. Switched-off tiles are left
+              out.
+            </Note>
+          </div>
         )}
         {failed && (
           <div className="mb-5">

@@ -15,7 +15,7 @@ interface PageLayoutProps {
 export function PageLayout({ title, actions, children }: PageLayoutProps) {
   return (
     <>
-      <div className="surface-dark px-4 py-7 sm:px-6 lg:py-13">
+      <div className="surface-dark hero-glow px-4 py-7 sm:px-6 lg:py-13">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4">
           <h1 className="min-w-0 text-[2rem] leading-tight tracking-tight break-words lg:text-5xl">
             {title}

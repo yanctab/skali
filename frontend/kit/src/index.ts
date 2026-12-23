@@ -13,6 +13,7 @@ export { Eyebrow } from "./Eyebrow";
 export { FormField } from "./FormField";
 export { IconChip } from "./IconChip";
 export { Message } from "./Message";
+export { Note } from "./Note";
 export { PageLayout } from "./PageLayout";
 export { Panel } from "./Panel";
 export { SectionTitle } from "./SectionTitle";

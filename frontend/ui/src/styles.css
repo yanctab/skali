@@ -37,6 +37,20 @@
   --font-body: var(--theme-font-body);
 }
 
+/* Under this a phone is narrow */
+@theme {
+  --breakpoint-xs: 26.25rem;
+}
+
+/* The menu entry of the page that is shown, and its icon */
+@custom-variant current-page (&[aria-current="page"]);
+@custom-variant current-page-icon (&[aria-current="page"] > svg);
+
+/* The room under the menu bar, which is 4rem high */
+@utility max-h-below-bar {
+  max-height: calc(100dvh - 4rem);
+}
+
 /* In the base layer, so that a class on an element wins */
 @layer base {
   :root {
@@ -58,7 +72,27 @@
   }
 
   a {
-    @apply text-primary underline;
+    @apply text-primary-ink underline;
+  }
+
+  /* A plain link. One with classes of its own brings its own answer */
+  a:where(:not([class])) {
+    text-underline-offset: 2px;
+    transition-property: background-color, text-underline-offset;
+    transition-duration: var(--motion-duration);
+    transition-timing-function: var(--motion-ease);
+
+    @media (hover: hover) {
+      &:hover {
+        background-color: var(--theme-primary-tint);
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        &:hover {
+          text-underline-offset: 4px;
+        }
+      }
+    }
   }
 
   h1,
