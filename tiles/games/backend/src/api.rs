@@ -69,6 +69,8 @@ pub enum SourceError {
 pub enum RemoveError {
     /// No season has that id.
     SeasonUnknown,
+    /// A sync of the season is running.
+    SyncRunning,
     Database,
     /// The season is deleted, but the audit log could not be written.
     NotAudited,
@@ -137,10 +139,20 @@ pub async fn set_source(ctx: &Ctx, id: i64, source: Source) -> Result<Season, So
 
 /// Deletes a season with everything stored for it, for good.
 pub async fn remove_season(ctx: &Ctx, id: i64) -> Result<Removed, RemoveError> {
-    let removed = repo::delete_season(ctx.db(), id)
+    let not_deleted = |_: sqlx::Error| RemoveError::Database;
+    let mut transaction = ctx.db().begin().await.map_err(not_deleted)?;
+    // A sync's lock, not waited for: a sync can fetch for a minute
+    if !repo::lock_sync(&mut transaction, id)
         .await
-        .map_err(|_| RemoveError::Database)?
+        .map_err(not_deleted)?
+    {
+        return Err(RemoveError::SyncRunning);
+    }
+    let removed = repo::delete_season(&mut transaction, id)
+        .await
+        .map_err(not_deleted)?
         .ok_or(RemoveError::SeasonUnknown)?;
+    transaction.commit().await.map_err(not_deleted)?;
     let id = removed.id.to_string();
     let details = json!({ "name": removed.name, "games": removed.games });
     ctx.audit("games.season.deleted", Some(("season", &id)), details)
@@ -506,6 +518,7 @@ pub async fn delete(ctx: Ctx, Path(id): Path<i64>) -> Response {
     match remove_season(&ctx, id).await {
         Ok(_) => StatusCode::NO_CONTENT.into_response(),
         Err(RemoveError::SeasonUnknown) => refused(StatusCode::NOT_FOUND, "season_unknown"),
+        Err(RemoveError::SyncRunning) => refused(StatusCode::CONFLICT, "sync_running"),
         Err(RemoveError::Database | RemoveError::NotAudited) => {
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }

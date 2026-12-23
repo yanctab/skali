@@ -325,27 +325,29 @@ pub struct Removed {
     pub games: i64,
 }
 
-/// Deletes a season; its planned dates, games and runs go with it. None
-/// when there is no season with that id.
-pub async fn delete_season(db: &PgPool, id: i64) -> Result<Option<Removed>, sqlx::Error> {
-    let mut transaction = db.begin().await?;
-    // Locked, so that no game can be added between the count and the delete
-    let name: Option<String> =
-        sqlx::query_scalar("SELECT name FROM games.season WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(&mut *transaction)
-            .await?;
+/// Deletes a season in the transaction of `db`; its planned dates, games and
+/// runs go with it. None when there is no season with that id.
+///
+/// The caller holds the season's sync lock, so that no sync adds a game
+/// between the count and the deletion.
+pub async fn delete_season(
+    db: &mut PgConnection,
+    id: i64,
+) -> Result<Option<Removed>, sqlx::Error> {
+    let name: Option<String> = sqlx::query_scalar("SELECT name FROM games.season WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&mut *db)
+        .await?;
     let Some(name) = name else {
         return Ok(None);
     };
     let games = sqlx::query_scalar("SELECT count(*) FROM games.game WHERE season_id = $1")
         .bind(id)
-        .fetch_one(&mut *transaction)
+        .fetch_one(&mut *db)
         .await?;
     sqlx::query("DELETE FROM games.season WHERE id = $1")
         .bind(id)
-        .execute(&mut *transaction)
+        .execute(db)
         .await?;
-    transaction.commit().await?;
     Ok(Some(Removed { id, name, games }))
 }

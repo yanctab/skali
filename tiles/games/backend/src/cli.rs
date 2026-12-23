@@ -498,10 +498,15 @@ async fn remove(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
     let removed = api::remove_season(ctx, season.id)
         .await
         .map_err(|error| match error {
-            RemoveError::SeasonUnknown => "no season has that name",
-            RemoveError::Database => "could not delete the season",
+            RemoveError::SeasonUnknown => "no season has that name".to_string(),
+            RemoveError::SyncRunning => format!(
+                "{}: a sync of the season is running, so nothing is deleted. Try again in \
+                 a minute.",
+                season.name
+            ),
+            RemoveError::Database => "could not delete the season".to_string(),
             RemoveError::NotAudited => {
-                "the season is deleted, but the audit log could not be written"
+                "the season is deleted, but the audit log could not be written".to_string()
             }
         })?;
     if matches.get_flag("json") {
