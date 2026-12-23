@@ -5,6 +5,9 @@
 - Revised: 2026-12-22 (§7: when to use one module and when several)
 - Changes: ADR 0005 (what the contract holds, the route prefix, which tile an action belongs
   to), ADR 0010 (what the admin interface covers)
+- Revised by: ADR 0018 (§2: the contract also holds commands, one tick function and an audit call;
+  §3: command-line commands are no longer the module's own, and how background work is started is
+  decided)
 
 ## Context
 
@@ -40,21 +43,24 @@ The contract between skali and a module is:
 
 - the descriptor: identity, tiles, permissions, scope types, migrations;
 - routes, mounted by skali, each naming the permission that guards it;
-- a context for the module's handlers with three things: who is acting, the permission check,
-  and the module's own database.
+- command-line commands, mounted as `skali <module-id> ...`, each naming the permission that
+  guards it, and at most one tick function (ADR 0018);
+- a context for the module's handlers, commands and tick with four things: who is acting, the
+  permission check, the module's own database, and the audit call (ADR 0018).
 
 Nothing else is part of the contract now.
 
 ### 3. What a module brings itself, until it is reused
 
-- Settings, schedules and background work, command-line commands, mail, file storage and an
-  outgoing HTTP client are **not** in the contract. A module that needs one of them builds it
-  as part of its own code.
+- Settings, schedules and background work, mail, file storage and an outgoing HTTP client are
+  **not** in the contract. A module that needs one of them builds it as part of its own code, and
+  may use third-party crates for it (ADR 0018).
 - When a second module needs the same thing, it moves into skali as shared code that a module
   chooses to use, through its own decision record. This is the rule ADR 0005 §10 already has
   for domain helpers, now applied to these parts too.
-- How a module's background work is started and where it runs is decided when the first module
-  needs it.
+- A module's background work is started by `skali tick`, which calls the module's tick function
+  (ADR 0018). What is due then is the module's own. Running it in a deployment belongs to the
+  deployment work.
 - Not changed by this record: translations (ADR 0005 §12), the MCP interface (ADR 0005 §11,
   ADR 0006) and the generated API client (ADR 0001, ADR 0005 §7). They are built when their
   turn comes.
@@ -120,6 +126,7 @@ Nothing else is part of the contract now.
 - ADR 0005: header line; the route prefix in §2 and §7; "job runs" removed from the admin
   interface in §7 and §10; jobs, mail and file storage in §10 marked as shared code that comes
   with reuse. Sections 4, 8 and 9 are left as written and are to be read as what
-  shared code may look like later, not as the contract.
+  shared code may look like later, not as the contract. (ADR 0018 has since taken commands and
+  the audit call into the contract, in the form it describes.)
 - ADR 0010: header line; "job runs" removed from the admin interface in §6.
 - `docs/vision.md`: the line about the consistent surface.
