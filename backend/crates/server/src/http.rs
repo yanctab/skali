@@ -28,7 +28,7 @@ use crate::auth::store::PanelText;
 use crate::auth::ScopedRole;
 use crate::auth::{hashing, password_rules, sessions, store, throttle, Principal};
 use crate::config::Config;
-use crate::theme::{self, ThemeChange};
+use crate::theme::{self, Part, ThemeChange, ThemeError};
 use routes::Routes;
 use skali_module_api::Module;
 
@@ -479,7 +479,13 @@ async fn get_theme(State(state): State<AppState>) -> Response {
 async fn change_theme(State(state): State<AppState>, Json(body): Json<ThemeChange>) -> Response {
     match theme::change(&state.pool, &body).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(error) => {
+        Err(ThemeError::InvalidColour(part)) => ApiError::invalid_colour(match part {
+            Part::Hero => "invalid_colour_hero",
+            Part::Accent => "invalid_colour_accent",
+            Part::Primary => "invalid_colour_primary",
+        })
+        .into_response(),
+        Err(ThemeError::Database(error)) => {
             tracing::error!(%error, "could not change the theme");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
@@ -3074,6 +3080,28 @@ mod tests {
             (
                 StatusCode::NO_CONTENT,
                 json!({ "hero": "#17402f", "accent": "#f5cf5b", "primary": null })
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn an_invalid_colour_is_refused_with_a_reason_naming_it() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let answer = send_json(
+            &state,
+            "PATCH",
+            "/api/admin/theme",
+            &cookie,
+            json!({ "hero": "#17402f", "accent": "red" }),
+        )
+        .await;
+        assert_eq!(
+            answer,
+            (
+                StatusCode::BAD_REQUEST,
+                json!({ "reason": "invalid_colour_accent" })
             )
         );
     }

@@ -34,15 +34,51 @@ pub async fn load(pool: &PgPool) -> Result<Theme, sqlx::Error> {
     })
 }
 
-pub async fn change(pool: &PgPool, change: &ThemeChange) -> Result<(), sqlx::Error> {
-    let lower = |colour: &Option<String>| colour.as_deref().map(str::to_ascii_lowercase);
+/// One of the theme's colours.
+#[derive(Debug, Clone, Copy)]
+pub enum Part {
+    Hero,
+    Accent,
+    Primary,
+}
+
+#[derive(Debug)]
+pub enum ThemeError {
+    InvalidColour(Part),
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for ThemeError {
+    fn from(error: sqlx::Error) -> Self {
+        ThemeError::Database(error)
+    }
+}
+
+/// The colour in lower case, if it is `#rrggbb`.
+fn parse_hex(colour: &str) -> Option<String> {
+    let digits = colour.strip_prefix('#')?;
+    (digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| colour.to_ascii_lowercase())
+}
+
+/// Every colour is checked before any is saved.
+pub async fn change(pool: &PgPool, change: &ThemeChange) -> Result<(), ThemeError> {
+    let checked = |part, given: &Option<String>| {
+        given
+            .as_deref()
+            .map(|colour| parse_hex(colour).ok_or(ThemeError::InvalidColour(part)))
+            .transpose()
+    };
+    let hero = checked(Part::Hero, &change.hero)?;
+    let accent = checked(Part::Accent, &change.accent)?;
+    let primary = checked(Part::Primary, &change.primary)?;
     sqlx::query(
         "UPDATE skali.theme SET hero = COALESCE($1, hero), accent = COALESCE($2, accent),
              primary_colour = COALESCE($3, primary_colour)",
     )
-    .bind(lower(&change.hero))
-    .bind(lower(&change.accent))
-    .bind(lower(&change.primary))
+    .bind(hero)
+    .bind(accent)
+    .bind(primary)
     .execute(pool)
     .await?;
     Ok(())
