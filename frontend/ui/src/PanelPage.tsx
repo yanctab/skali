@@ -207,7 +207,7 @@ export function PanelPage() {
           </div>
         )}
         {panel.admin && !editing && (
-          <p className="mb-5 rounded-2xl border border-on-hero/20 bg-on-hero/5 px-4 py-3 text-sm">
+          <p className="mb-5 rounded-2xl border border-on-hero/20 bg-[var(--theme-tile-fill,color-mix(in_oklab,var(--theme-on-hero)_5%,transparent))] px-4 py-3 text-sm">
             This is your view as an admin, not what every member sees. Switched-off tiles are left
             out.
           </p>

@@ -38,7 +38,26 @@ function textOn(colour: string): string {
   return contrast(light) >= contrast(dark) ? light : dark;
 }
 
-/** Colours only: the fonts stay as skali ships them. */
+/**
+ * What keeps the panel readable over a photo: the photo lies under a veil of
+ * the hero colour, and the tiles are filled with it. With a plain background,
+ * `initial` leaves the styles with the fills they have of their own.
+ */
+function backdrop(stored: Theme | null, hero: string, onHero: string) {
+  const image = stored?.background === "image" ? stored.background_image : null;
+  const veil = (colour: string, share: number) =>
+    `color-mix(in srgb, ${colour} ${share}%, transparent)`;
+  return {
+    "--theme-background-image": image ? `url("${image}")` : "none",
+    "--theme-overlay": image ? veil(hero, 70) : "transparent",
+    "--theme-tile-fill": image ? veil(hero, 60) : "initial",
+    "--theme-tile-fill-hover": image
+      ? veil(`color-mix(in srgb, ${hero}, ${onHero} 12%)`, 75)
+      : "initial",
+  };
+}
+
+/** Colours and background only: the fonts stay as skali ships them. */
 export function themeVars(stored: Theme | null, defaults: ThemeDefaults): Record<string, string> {
   const pair = (chosen: string | null | undefined, colour: string, on: string) =>
     chosen ? [chosen, textOn(chosen)] : [colour, on];
@@ -54,5 +73,6 @@ export function themeVars(stored: Theme | null, defaults: ThemeDefaults): Record
     "--theme-glow": `${accent}2e`,
     "--theme-primary": primary,
     "--theme-on-primary": onPrimary,
+    ...backdrop(stored, hero, onHero),
   };
 }

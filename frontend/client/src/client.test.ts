@@ -556,6 +556,24 @@ test("a logo is uploaded as the file it is, and removed", async () => {
   ]);
 });
 
+test("a background image is uploaded and removed at its own route", async () => {
+  const calls: unknown[] = [];
+  const fakeFetch: typeof fetch = async (input, init) => {
+    calls.push([init?.method, String(input), init?.body, init?.headers]);
+    return new Response(null, { status: 204 });
+  };
+  const file = new Blob(["png"], { type: "image/png" });
+
+  const client = createClient(fakeFetch);
+  await client.uploadBackgroundImage(file);
+  await client.removeBackgroundImage();
+
+  expect(calls).toEqual([
+    ["PUT", "/api/admin/theme/background-image", file, undefined],
+    ["DELETE", "/api/admin/theme/background-image", undefined, undefined],
+  ]);
+});
+
 test.each([
   [413, "image_too_large"],
   [415, "unsupported_image"],

@@ -9,7 +9,7 @@ use sqlx::PgPool;
 
 use crate::auth::audit::{self, Actor};
 use crate::auth::store::UserId;
-use crate::images;
+use crate::images::{self, ImageKind};
 
 /// The stored colours, each `#rrggbb`, and the address of the uploaded logo;
 /// `None` is skali's default.
@@ -19,6 +19,27 @@ pub struct Theme {
     pub accent: Option<String>,
     pub primary: Option<String>,
     pub logo: Option<String>,
+    /// The address of the uploaded background image.
+    pub background_image: Option<String>,
+    pub background: Background,
+}
+
+/// What is behind the panel.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Background {
+    Plain,
+    Image,
+}
+
+impl Background {
+    /// As the database has it.
+    fn name(self) -> &'static str {
+        match self {
+            Background::Plain => "plain",
+            Background::Image => "image",
+        }
+    }
 }
 
 /// What is left out stays as it is.
@@ -31,18 +52,26 @@ pub struct ThemeChange {
     pub accent: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub primary: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background: Option<Background>,
 }
 
 pub async fn load(pool: &PgPool) -> Result<Theme, sqlx::Error> {
-    let (hero, accent, primary) =
-        sqlx::query_as("SELECT hero, accent, primary_colour FROM skali.theme")
+    let (hero, accent, primary, background): (_, _, _, String) =
+        sqlx::query_as("SELECT hero, accent, primary_colour, background_kind FROM skali.theme")
             .fetch_one(pool)
             .await?;
     Ok(Theme {
         hero,
         accent,
         primary,
-        logo: images::logo_url(pool).await?,
+        logo: images::url(pool, ImageKind::Logo).await?,
+        background_image: images::url(pool, ImageKind::Background).await?,
+        background: if background == Background::Image.name() {
+            Background::Image
+        } else {
+            Background::Plain
+        },
     })
 }
 
@@ -59,6 +88,8 @@ pub enum ThemeError {
     InvalidColour(Part),
     /// The text on the colour would be below [`MIN_CONTRAST`].
     LowContrast(Part),
+    /// An image background while no background image is stored.
+    NoBackgroundImage,
     Database(sqlx::Error),
 }
 
@@ -114,7 +145,7 @@ fn check(part: Part, colour: &str) -> Result<String, ThemeError> {
     Ok(colour)
 }
 
-/// Every colour is checked before any is saved.
+/// Everything is checked before anything is saved.
 pub async fn change(
     pool: &PgPool,
     actor: UserId,
@@ -131,7 +162,13 @@ pub async fn change(
         hero: colour(Part::Hero, &change.hero)?,
         accent: colour(Part::Accent, &change.accent)?,
         primary: colour(Part::Primary, &change.primary)?,
+        background: change.background,
     };
+    if matches!(change.background, Some(Background::Image))
+        && images::url(pool, ImageKind::Background).await?.is_none()
+    {
+        return Err(ThemeError::NoBackgroundImage);
+    }
     sqlx::query(
         "UPDATE skali.theme SET hero = COALESCE($1, hero), accent = COALESCE($2, accent),
              primary_colour = COALESCE($3, primary_colour)",
@@ -141,17 +178,49 @@ pub async fn change(
     .bind(&checked.primary)
     .execute(pool)
     .await?;
-    let details = serde_json::json!(checked);
-    audit::record(
-        pool,
-        Actor::User(actor),
-        "theme.colours_set",
-        None,
-        details,
-        ip,
-    )
-    .await?;
+    let colours = ThemeChange {
+        background: None,
+        ..checked
+    };
+    if colours.hero.is_some() || colours.accent.is_some() || colours.primary.is_some() {
+        let details = serde_json::json!(colours);
+        let action = "theme.colours_set";
+        audit::record(pool, Actor::User(actor), action, None, details, ip).await?;
+    }
+    if let Some(kind) = change.background {
+        set_background_kind(pool, actor, kind, ip).await?;
+    }
     Ok(())
+}
+
+/// Nothing is recorded when the background already was of that kind.
+async fn set_background_kind(
+    pool: &PgPool,
+    actor: UserId,
+    kind: Background,
+    ip: Option<IpAddr>,
+) -> Result<(), sqlx::Error> {
+    let changed =
+        sqlx::query("UPDATE skali.theme SET background_kind = $1 WHERE background_kind <> $1")
+            .bind(kind.name())
+            .execute(pool)
+            .await?;
+    if changed.rows_affected() > 0 {
+        let details = serde_json::json!({ "background": kind });
+        let action = "theme.background_kind_set";
+        audit::record(pool, Actor::User(actor), action, None, details, ip).await?;
+    }
+    Ok(())
+}
+
+/// Takes the background image away, which leaves the background plain.
+pub async fn remove_background(
+    pool: &PgPool,
+    actor: UserId,
+    ip: Option<IpAddr>,
+) -> Result<(), sqlx::Error> {
+    set_background_kind(pool, actor, Background::Plain, ip).await?;
+    images::remove(pool, ImageKind::Background, actor, ip).await
 }
 
 /// Back to skali's defaults.
@@ -159,7 +228,8 @@ pub async fn reset(pool: &PgPool, actor: UserId, ip: Option<IpAddr>) -> Result<(
     sqlx::query("UPDATE skali.theme SET hero = NULL, accent = NULL, primary_colour = NULL")
         .execute(pool)
         .await?;
-    images::remove_logo(pool, actor, ip).await?;
+    images::remove(pool, ImageKind::Logo, actor, ip).await?;
+    remove_background(pool, actor, ip).await?;
     let details = serde_json::json!({});
     audit::record(pool, Actor::User(actor), "theme.reset", None, details, ip).await
 }
