@@ -1,6 +1,7 @@
 # ADR 0011: Admin grants decide tile access
 
 - Status: Accepted
+- Revised by: ADR 0017 (a tile can be granted to a single user)
 - Date: 2026-12-21
 - Changes: ADR 0002 (what a permission rule decides), ADR 0005 (permissions, global roles),
   ADR 0010 (who may use a tile)
@@ -17,8 +18,8 @@
 ## Decision
 
 - **Grants are the gate.** A tile is available to a visitor only when the admin has granted it to
-  them: to a group they are in, to all logged-in users, or to the public. With no grant, nobody
-  but an admin may use the tile.
+  them: to them directly, to a group they are in, to all logged-in users, or to the public. With
+  no grant, nobody but an admin may use the tile.
 - **Declared rules bound the actions inside a granted tile.** A tile's permissions (`Public`,
   `LoggedIn`, `Role`, `Scoped`) still say who may do each action, but only for visitors who have
   the tile. A rule never opens a tile that is not granted.

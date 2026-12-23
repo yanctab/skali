@@ -3,6 +3,8 @@
 - Status: Accepted
 - Revised by: ADR 0010 (tile folders, build variants, no project site, branding from the `brand`
   tile)
+- Revised by: ADR 0017 (the admin sets logo and colours, so branding no longer waits for a `brand`
+  tile, which is deferred; the panel's name and layout are in the variant's panel config)
 - Date: 2026-12-19 (revised: separate repos, skali as submodule)
 
 ## Context
@@ -95,9 +97,9 @@ docs/
 - Choosing tiles for a customer is listing them in the variant file; `just build <variant>`
   builds the program and the frontend with exactly those. The list of tiles handed to
   `skali::run([...])` is generated from the variant file, never edited by hand. Inside a build,
-  tiles are turned on and off in the admin interface.
-- Generic tiles useful to many customers (context, svenskalag, mcp; later brand) live in the skali
-  repo; tiles for one customer live in that customer's repo. Such a tile can move to skali
+  tiles are turned on and off in the panel's edit view (ADR 0015).
+- Generic tiles useful to many customers (context, svenskalag, mcp; `brand` is deferred,
+  ADR 0017) live in the skali repo; tiles for one customer live in that customer's repo. Such a tile can move to skali
   later if it turns out to be useful elsewhere.
 
 ### Command interface: just (decided 2026-12-19)
@@ -146,10 +148,12 @@ docs/
 - **Deployment settings and secrets** (environment variables / secret files): database URL,
   public base URL, SMTP host, port, TLS mode, username, password, sender address and name,
   session and cookie settings, bootstrap admin email.
-- **Club/user settings** (database, edited in the admin interface): site name, contact details,
-  tiles, module settings, job schedules, users and roles.
-- **Branding** (logo, colours, fonts, name): the frontend uses skali's own look at first, read
-  from one theme file. A later `brand` tile sets these values (ADR 0010 §5).
+- **Club/user settings** (database, edited in the browser): contact details, tiles on or off,
+  module settings, job schedules, users and roles, and the look.
+- **Panel config** (a file per variant, read at build time): the panel's name, header, sections
+  and order (ADR 0017).
+- **Branding:** the frontend's theme file holds skali's defaults. An admin sets logo, colours and
+  background on top of them (ADR 0017); fonts stay skali's. The `brand` tile is deferred.
 - Mail: `skali mail test --to <address>` checks the SMTP settings; in development all mail goes
   to a local Mailpit container (catches mail and shows it in a web page), so nothing real is sent.
 

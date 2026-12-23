@@ -5,16 +5,16 @@ LLM age without their own IT department.
 
 ## What skali offers
 
-- **A panel:** a page of tiles, configured per organization. Each tile is a function, from
-  simple functionality to full tools. The organization's public website is outside skali and
-  links to it (ADR 0010).
+- **A panel:** a page of tiles. Its layout (sections, order, name and header) is part of the
+  organization's build (ADR 0017). Each tile is a function, from simple functionality to full
+  tools. The organization's public website is outside skali and links to it (ADR 0010).
 - **Login and access** that non-technical users can handle, with roles and permissions per tile.
 - **An admin interface** so the organization configures skali itself: users, groups, which
-  tiles are on and who gets them. Each tile's own settings are on the tile's page. Nothing
-  hardcoded.
+  tiles are on and who gets them, and its logo and colours (ADR 0017). Each tile's own settings
+  are on the tile's page. Who may do what is never hardcoded.
 - **Context tiles:** the organization uploads what an LLM needs to know about it (documents,
-  rules, templates) and lets a crawler fetch its public web pages. Later also its design
-  language (logo, colours, tone of voice).
+  rules, templates) and lets a crawler fetch its public web pages. Serving its design
+  language (logo, colours, tone of voice) as such is deferred (ADR 0017).
 - **An MCP interface:** members connect their own LLM account (Claude, ChatGPT, ...) to skali and
   get the organization's context, in its language and format, with the same permissions as in the
   panel. Extended over time with more resources, tools and prompts.

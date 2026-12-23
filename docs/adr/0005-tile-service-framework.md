@@ -11,6 +11,8 @@
 - Revised by: ADR 0015 (§7: a tile's on/off, visibility and order are edited on the panel's edit
   view; the panel has sections)
 - Revised: 2026-12-22 (§3: a tile's icon is optional)
+- Revised by: ADR 0017 (§7: section, order and visibility are set at build time, and the admin
+  interface sets the look; §10: the `brand` tile is deferred)
 - Date: 2026-12-19
 
 ## Context
@@ -157,12 +159,13 @@ All module code (HTTP handlers, jobs, CLI commands, MCP tools) receives the same
   form is rendered from the settings schema: the only generated forms in skali.
 - **The rest of the frontend** (`skali/frontend/ui`) is:
   - **Admin interface** (not a tile): users, groups and scoped roles, tiles (turned on, who
-    gets them, visibility, order), language, audit log, recent problems. Turned on, visibility
-    and order are edited on the panel's edit view instead (ADR 0015).
+    gets them), the look (logo, colours, background), language, audit log, recent problems.
+    Turned on is edited on the panel's edit view instead (ADR 0015), which also edits who gets a
+    tile; visibility and order are set at build time (ADR 0017).
   - **Login and account pages:** login, accept invitation, password reset, account page.
   - **Panel page:** the tile grid with tile states.
-- The whole frontend uses one theme (skali's look at first; a later `brand` tile can change it,
-  ADR 0010 §5) and the deployment's UI language.
+- The whole frontend uses one theme (skali's defaults, with the logo, colours and background an
+  admin sets in the admin interface on top, ADR 0017) and the deployment's UI language.
 - UI code never lives in the tile's backend crate (ADR 0001 layering).
 
 ### 8. Settings
@@ -200,7 +203,8 @@ skali stays small: structure, not domain features.
     MCP interface (ADR 0006 §4).
   - `svenskalag`: a crawler for a club's Svenskalag site; its pages become Markdown in the
     context library.
-  - `brand` (later): the design language (logo, colours, fonts, tone of voice).
+  - `brand` (deferred, ADR 0017): would serve the stored theme and the tone of voice over MCP.
+    It does not own the colours or the logo.
   - `mcp`: the MCP interface (section 11), generic and extended over time.
 - Deployment and operations: Kubernetes (k3s), Helm, Argo CD, logging and monitoring (ADR 0008, 0009).
 
