@@ -127,3 +127,26 @@ test("in edit view every card is a button that cannot be opened", () => {
   expect(group.cards).toMatchObject([onlySelectable, onlySelectable, onlySelectable]);
   expect(group.cards.map((card) => card.state === "switched_off")).toEqual([false, false, true]);
 });
+
+test("outside the edit view a tile without a page is not drawn, nor a section it leaves empty", () => {
+  const panel = {
+    admin: true,
+    ...texts,
+    sections: [
+      { id: null, title: null, tiles: [tile("news", "available")] },
+      { id: 1, title: "Access", tiles: [tile("library", "available", { route: null })] },
+    ],
+  };
+
+  const groups = panelCards({ panel, session: member, options: { edit: false } });
+
+  expect(groups.map((group) => group.cards.map((card) => card.id))).toEqual([["news"]]);
+});
+
+test("in the edit view a tile without a page is drawn and selectable", () => {
+  const panel = unsectioned(tile("library", "available", { route: null }));
+
+  const [group] = panelCards({ panel, session: member, options: { edit: true } });
+
+  expect(group.cards).toMatchObject([{ id: "library", selectable: true }]);
+});

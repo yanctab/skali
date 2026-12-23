@@ -88,7 +88,10 @@ function card(tile: PanelTile, { edit }: CardOptions): Card {
   };
 }
 
-/** The groups of cards to draw, in the server's order. */
+/**
+ * The groups of cards to draw, in the server's order. A tile without a page is
+ * drawn in the edit view only, where its access is set.
+ */
 export function panelCards({
   panel,
   options,
@@ -97,8 +100,11 @@ export function panelCards({
   session: Session;
   options: CardOptions;
 }): CardGroup[] {
-  return panel.sections.map(({ title, tiles }) => ({
-    name: title,
-    cards: tiles.map((tile) => card(tile, options)),
-  }));
+  const drawn = ({ route }: PanelTile) => options.edit || route !== null;
+  return panel.sections
+    .map(({ title, tiles }) => ({
+      name: title,
+      cards: tiles.filter(drawn).map((tile) => card(tile, options)),
+    }))
+    .filter((group) => group.cards.length > 0);
 }
