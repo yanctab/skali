@@ -16,7 +16,7 @@ tokio = { version = "1", features = ["rt"] }
 skali-testing = { path = "../../../backend/crates/testing" }
 # The calendar server of the fetch tests, on 127.0.0.1
 rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
-tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "test-util", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "test-util", "time"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 # What the libraries log, for the test that no line holds the address
 tracing = "0.1"

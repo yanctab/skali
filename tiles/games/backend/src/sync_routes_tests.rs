@@ -156,8 +156,9 @@ async fn held_server() -> (Server, mpsc::Sender<()>) {
     let (release, released) = mpsc::channel();
     let released = Mutex::new(released);
     let server = Server::start(move |_| {
-        // Ends also when the sender is gone
-        let _ = released.lock().unwrap().recv();
+        // Ends also when the sender is gone. The worker hands its other tasks
+        // on before it waits: left with them, it can stall the whole test
+        let _ = tokio::task::block_in_place(|| released.lock().unwrap().recv());
         calendar_answer(&calendar(&["a"]))
     })
     .await;
