@@ -20,6 +20,8 @@ pub enum Trigger {
     /// The button Sync now.
     Manual,
     Cli,
+    /// A planned date, at `skali tick`.
+    Schedule,
 }
 
 impl Trigger {
@@ -27,6 +29,7 @@ impl Trigger {
         match self {
             Trigger::Manual => "manual",
             Trigger::Cli => "cli",
+            Trigger::Schedule => "schedule",
         }
     }
 }
