@@ -126,6 +126,8 @@ export interface McpSettings {
   server_name: string | null;
   /** Null is the default instructions. */
   instructions: string | null;
+  /** What one address may ask of `/mcp`. */
+  requests_per_minute: number;
   default_name: string;
   default_instructions: string;
   /** What a client is given to connect to. */
@@ -138,6 +140,8 @@ export interface McpSettingsChange {
   anonymous?: boolean;
   server_name?: string;
   instructions?: string;
+  /** From 10 to 600. */
+  requests_per_minute?: number;
 }
 
 export interface Group {

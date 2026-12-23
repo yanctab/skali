@@ -1,7 +1,7 @@
-// How an LLM reaches the club's skali over MCP: whether it may, what it is told
-// and the address to give it.
+// How an LLM reaches the club's skali over MCP: whether it may and how often,
+// what it is told and the address to give it.
 
-import type { McpSettings, McpSettingsChange } from "@skali/client";
+import { ApiError, type McpSettings, type McpSettingsChange } from "@skali/client";
 import {
   Button,
   CopyField,
@@ -17,10 +17,11 @@ import {
 import { useEffect, useState, type FormEvent } from "react";
 import { client } from "./client";
 
-/** What the two text fields hold. */
+/** What the fields that are typed in hold. */
 interface Text {
   name: string;
   instructions: string;
+  limit: string;
 }
 
 /** The fields as stored; the instructions box starts with the template. */
@@ -28,21 +29,41 @@ export function shownText(settings: McpSettings): Text {
   return {
     name: settings.server_name ?? "",
     instructions: settings.instructions ?? settings.default_instructions,
+    limit: String(settings.requests_per_minute),
   };
+}
+
+/** Saves the limit as written; answers why it was refused, or null. */
+export async function saveLimit(
+  update: (change: McpSettingsChange) => Promise<void>,
+  written: string,
+): Promise<string | null> {
+  try {
+    await update({ requests_per_minute: Number(written) });
+    return null;
+  } catch (error) {
+    // 422 is a number that is not whole
+    if (error instanceof ApiError && (error.status === 400 || error.status === 422)) {
+      return "Choose a whole number from 10 to 600.";
+    }
+    throw error;
+  }
 }
 
 interface McpSettingsViewProps {
   settings: McpSettings;
   text: Text;
+  limitRefusal: string | null;
   waiting: boolean;
   onSwitch: (change: McpSettingsChange) => void;
   onText: (text: Partial<Text>) => void;
   onSave: (event: FormEvent<HTMLFormElement>) => void;
+  onSaveLimit: (event: FormEvent<HTMLFormElement>) => void;
 }
 
-/** The switches are saved as they are flipped, the texts with their button. */
+/** The switches are saved as they are flipped, what is typed with its button. */
 export function McpSettingsView(props: McpSettingsViewProps) {
-  const { settings, text, waiting, onSwitch, onText, onSave } = props;
+  const { settings, text, limitRefusal, waiting, onSwitch, onText, onSave, onSaveLimit } = props;
   return (
     <>
       <Panel>
@@ -65,6 +86,27 @@ export function McpSettingsView(props: McpSettingsViewProps) {
             then use what is granted to the public.
           </p>
         </div>
+        {/* The server says what is out of range, not the browser's own bubble */}
+        <form onSubmit={onSaveLimit} noValidate className="flex max-w-sm flex-col gap-3">
+          <FormField
+            label="Requests per minute per address"
+            hint="From 10 to 600. An address that asks for more is refused until its minute is over."
+            error={limitRefusal ?? undefined}
+          >
+            <TextInput
+              type="number"
+              min={10}
+              max={600}
+              value={text.limit}
+              onChange={(event) => onText({ limit: event.target.value })}
+            />
+          </FormField>
+          <div>
+            <Button type="submit" disabled={waiting}>
+              Save limit
+            </Button>
+          </div>
+        </form>
         <CopyField
           label="Address"
           value={settings.address}
@@ -109,6 +151,7 @@ export function McpPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [waiting, setWaiting] = useState(false);
+  const [limitRefusal, setLimitRefusal] = useState<string | null>(null);
 
   async function load() {
     const now = await client.mcpSettings();
@@ -122,17 +165,25 @@ export function McpPage() {
       .catch(() => setMessage("Could not load the MCP settings. Reload the page."));
   }, []);
 
-  /** A switch leaves what is being written as it is. */
-  async function send(change: McpSettingsChange) {
+  /**
+   * Runs `write`, which answers why the limit was refused, or null. `stored`
+   * names the fields to show as stored; the others keep what is being written.
+   */
+  async function send(
+    write: () => Promise<string | null>,
+    stored: (now: Text) => Partial<Text> = () => ({}),
+  ) {
     setMessage(null);
     setSaved(false);
     setWaiting(true);
     try {
-      await client.updateMcpSettings(change);
-      const now = await load();
-      if (change.instructions !== undefined) {
-        setText(shownText(now));
+      const refusal = await write();
+      if (refusal !== null) {
+        setLimitRefusal(refusal);
+        return;
       }
+      const now = shownText(await load());
+      setText((written) => written && { ...written, ...stored(now) });
       setSaved(true);
     } catch {
       setMessage("Could not save the MCP settings. Try again.");
@@ -141,12 +192,29 @@ export function McpPage() {
     }
   }
 
+  async function update(change: McpSettingsChange) {
+    await client.updateMcpSettings(change);
+    return null;
+  }
+
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const { name, instructions } = text!;
     // The template stays unstored, so that it follows the server name
     const own = instructions.trim() === settings!.default_instructions ? "" : instructions;
-    void send({ server_name: name, instructions: own });
+    void send(
+      () => update({ server_name: name, instructions: own }),
+      (now) => ({ name: now.name, instructions: now.instructions }),
+    );
+  }
+
+  function saveWrittenLimit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setLimitRefusal(null);
+    void send(
+      () => saveLimit(client.updateMcpSettings, text!.limit),
+      (now) => ({ limit: now.limit }),
+    );
   }
 
   return (
@@ -156,13 +224,18 @@ export function McpPage() {
           <McpSettingsView
             settings={settings}
             text={text}
+            limitRefusal={limitRefusal}
             waiting={waiting}
-            onSwitch={(change) => void send(change)}
+            onSwitch={(change) => void send(() => update(change))}
             onText={(change) => {
               setText({ ...text, ...change });
               setSaved(false);
+              if (change.limit !== undefined) {
+                setLimitRefusal(null);
+              }
             }}
             onSave={save}
+            onSaveLimit={saveWrittenLimit}
           />
         )}
         {message && <Message>{message}</Message>}
