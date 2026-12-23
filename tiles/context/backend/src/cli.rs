@@ -40,8 +40,12 @@ pub async fn crawl(ctx: Ctx, matches: ArgMatches) -> CommandResult {
 
 fn said(counts: &Counts) -> String {
     let mut lines = vec![format!(
-        "{} new, {} changed, {} unchanged",
-        counts.new, counts.changed, counts.unchanged
+        "{} new, {} changed, {} unchanged, {} removed, {} errors",
+        counts.new,
+        counts.changed,
+        counts.unchanged,
+        counts.removed,
+        counts.errors.len()
     )];
     lines.extend(counts.errors.iter().map(|error| format!("error: {error}")));
     lines.join("\n")

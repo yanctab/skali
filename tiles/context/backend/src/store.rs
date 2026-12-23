@@ -26,19 +26,62 @@ pub struct Page<'a> {
 
 /// What the library knows of a page before a run.
 pub struct Known {
+    /// It was not there when last asked for.
+    pub gone: bool,
+    /// It is a page of the library.
+    pub held: bool,
     pub fetched: DateTime<Utc>,
 }
 
 /// Every page the library knows, by path.
 pub async fn known(db: &PgPool) -> Result<BTreeMap<String, Known>, sqlx::Error> {
-    let rows: Vec<(String, DateTime<Utc>)> =
-        sqlx::query_as("SELECT path, fetched FROM context.page")
+    let rows: Vec<(String, String, DateTime<Utc>)> =
+        sqlx::query_as("SELECT path, status, fetched FROM context.page")
             .fetch_all(db)
             .await?;
     Ok(rows
         .into_iter()
-        .map(|(path, fetched)| (path, Known { fetched }))
+        .map(|(path, status, fetched)| {
+            let known = Known {
+                gone: status == "gone",
+                held: status == "ok",
+                fetched,
+            };
+            (path, known)
+        })
         .collect())
+}
+
+/// Forgets a page.
+pub async fn remove(db: &PgPool, path: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM context.page WHERE path = $1")
+        .bind(path)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Takes a page that is not there out of the library, and notes when it was
+/// asked for.
+pub async fn gone(
+    db: &PgPool,
+    path: &str,
+    url: &str,
+    fetched: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO context.page (path, url, title, markdown, hash, fetched, changed, status)
+         VALUES ($1, $2, '', '', '', $3, $3, 'gone')
+         ON CONFLICT (path) DO UPDATE SET
+             url = EXCLUDED.url, title = '', markdown = '', hash = '',
+             fetched = EXCLUDED.fetched, changed = EXCLUDED.changed, status = EXCLUDED.status",
+    )
+    .bind(path)
+    .bind(url)
+    .bind(fetched)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// Stores the page as just fetched; `changed` moves only when its Markdown
@@ -47,7 +90,7 @@ pub async fn store(db: &PgPool, page: &Page<'_>) -> Result<Outcome, sqlx::Error>
     let hash = Sha256::digest(page.markdown).to_vec();
     // `before` sees the table as it was, so it holds the replaced hash
     let before: Option<Vec<u8>> = sqlx::query_scalar(
-        "WITH before AS (SELECT hash FROM context.page WHERE path = $1),
+        "WITH before AS (SELECT hash FROM context.page WHERE path = $1 AND status = 'ok'),
          stored AS (
              INSERT INTO context.page (path, url, title, markdown, hash, fetched, changed,
                  section)
@@ -55,6 +98,7 @@ pub async fn store(db: &PgPool, page: &Page<'_>) -> Result<Outcome, sqlx::Error>
              ON CONFLICT (path) DO UPDATE SET
                  url = EXCLUDED.url, title = EXCLUDED.title, markdown = EXCLUDED.markdown,
                  hash = EXCLUDED.hash, fetched = EXCLUDED.fetched, section = EXCLUDED.section,
+                 status = 'ok',
                  changed = CASE WHEN page.hash = EXCLUDED.hash THEN page.changed
                            ELSE EXCLUDED.changed END
          )

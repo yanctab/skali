@@ -8,6 +8,7 @@ use skali_module_api::sqlx::PgPool;
 use url::Url;
 
 use crate::store::{self, Outcome, Page};
+use crate::fetch::Answer;
 use crate::robots::Robots;
 use crate::source::{Section, Source};
 use crate::{due, extract, fetch, links, repo, robots};
@@ -32,6 +33,8 @@ pub struct Counts {
     pub new: u32,
     pub changed: u32,
     pub unchanged: u32,
+    /// The pages that left the library.
+    pub removed: u32,
     /// The pages that could not be fetched or read, and why.
     pub errors: Vec<String>,
 }
@@ -91,13 +94,9 @@ pub async fn crawl(
     for path in &options.pages {
         queue.add(asked(path, &start, &source)?);
     }
-    let known = store::known(db)
+    let mut known = store::known(db)
         .await
         .map_err(|_| "could not read the library")?;
-    if !named {
-        queue.add("/".to_string());
-        known.keys().for_each(|path| queue.add(path.clone()));
-    }
     let now = Utc::now();
     let client = fetch::client(&source.user_agent)?;
     let robots_url = start
@@ -105,9 +104,31 @@ pub async fn crawl(
         .map_err(|_| "the start address is not valid")?;
     let robots = fetch::fetch(&client, &robots_url)
         .await
+        .and_then(|answer| match answer {
+            Answer::Text(text) => Ok(text),
+            Answer::Gone => Err("the site has none".to_string()),
+        })
         .map_err(|error| format!("could not read robots.txt, nothing is fetched: {error}"))?;
     let robots = robots::parse(&robots);
     let mut counts = Counts::default();
+    let excluded: Vec<String> = known
+        .keys()
+        .filter(|path| due::excluded(path, &source))
+        .cloned()
+        .collect();
+    for path in excluded {
+        store::remove(db, &path)
+            .await
+            .map_err(|_| format!("could not remove {path}"))?;
+        counts.removed += u32::from(known.remove(&path).is_some_and(|page| page.held));
+    }
+    if !named {
+        queue.add("/".to_string());
+        known
+            .iter()
+            .filter(|(_, page)| !page.gone)
+            .for_each(|(path, _)| queue.add(path.clone()));
+    }
     let mut told = 0;
     while let Some(path) = queue.paths.pop_front() {
         let mut tell = |left: usize, went: &str| {
@@ -133,7 +154,15 @@ pub async fn crawl(
             .map_err(|_| format!("{path} is no address"))?;
         tokio::time::sleep(Duration::from_millis(source.pause_ms.into())).await;
         let html = match fetch::fetch(&client, &url).await {
-            Ok(html) => html,
+            Ok(Answer::Text(html)) => html,
+            Ok(Answer::Gone) => {
+                store::gone(db, &path, url.as_str(), now)
+                    .await
+                    .map_err(|_| format!("could not remove {path}"))?;
+                counts.removed += u32::from(known.get(&path).is_some_and(|page| page.held));
+                tell(queue.paths.len(), "gone");
+                continue;
+            }
             Err(error) => {
                 counts.errors.push(format!("{path}: {error}"));
                 tell(queue.paths.len(), &error);

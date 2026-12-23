@@ -91,15 +91,15 @@ fn a_page_is_stored_as_new_and_changed_moves_only_when_its_text_does() {
             seen,
             [
                 (
-                    "1 new, 0 changed, 0 unchanged".to_string(),
+                    "1 new, 0 changed, 0 unchanged, 0 removed, 0 errors".to_string(),
                     ("Fee 900".to_string(), first.clone())
                 ),
                 (
-                    "0 new, 0 changed, 1 unchanged".to_string(),
+                    "0 new, 0 changed, 1 unchanged, 0 removed, 0 errors".to_string(),
                     ("Fee 900".to_string(), first)
                 ),
                 (
-                    "0 new, 1 changed, 0 unchanged".to_string(),
+                    "0 new, 1 changed, 0 unchanged, 0 removed, 0 errors".to_string(),
                     ("Fee 950".to_string(), last)
                 ),
             ]
@@ -269,6 +269,46 @@ fn a_page_is_fetched_again_only_when_its_sections_interval_has_run_out() {
                 vec!["/", "/day", "/month", "/week"],
                 vec!["/", "/day", "/month", "/once", "/week"],
             ]
+        );
+    });
+}
+
+/// The paths of the pages the library holds. No route shows pages yet.
+async fn library(app: &TestApp) -> Vec<String> {
+    sqlx::query_scalar("SELECT path FROM context.page WHERE status = 'ok' ORDER BY path")
+        .fetch_all(app.db())
+        .await
+        .unwrap()
+}
+
+#[test]
+fn pages_that_are_gone_or_newly_excluded_leave_the_library() {
+    run(async {
+        let pages = ["/sida/1", "/sida/2", "/sida/3", "/sida/4"];
+        let site = site_of(&[
+            ("/", &pages),
+            ("/sida/1", &[]),
+            ("/sida/2", &[]),
+            ("/sida/3", &[]),
+            ("/sida/4", &[]),
+        ])
+        .await;
+        let app = app_crawling(&site).await;
+        app.command(ADMIN, &["crawl"]).await.unwrap();
+        site.serve("/sida/1", 404, "");
+        site.serve("/sida/2", 410, "");
+        // A site in trouble is no reason to remove a page
+        site.serve("/sida/4", 500, "");
+        set(&app, "excludes", json!(["/sida/3"])).await;
+        let said = app.command(ADMIN, &["crawl", "--all"]).await.unwrap();
+        assert_eq!(
+            (library(&app).await, said),
+            (
+                vec!["/".to_string(), "/sida/4".to_string()],
+                "0 new, 0 changed, 1 unchanged, 3 removed, 1 errors\n\
+                 error: /sida/4: the site answered 500"
+                    .to_string()
+            )
         );
     });
 }

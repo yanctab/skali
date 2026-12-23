@@ -1,4 +1,7 @@
 -- What a whole crawl keeps of a page. `fetched` is when the run that last
 -- asked for the page started.
 ALTER TABLE page
-    ADD COLUMN section text NOT NULL DEFAULT '';
+    ADD COLUMN section text NOT NULL DEFAULT '',
+    -- `ok` is a page of the library. The others are kept so that they are not
+    -- asked for again before they are due, and hold no text.
+    ADD COLUMN status text NOT NULL DEFAULT 'ok' CHECK (status IN ('ok', 'gone'));
