@@ -8,7 +8,7 @@ use skali_module_api::serde_json::json;
 use skali_module_api::Ctx;
 
 use crate::repo;
-use crate::source::{self, Source};
+use crate::source::{self, Invalid, Source};
 
 /// `GET /admin/source`.
 pub async fn get_source(ctx: Ctx) -> Response {
@@ -23,7 +23,10 @@ pub async fn put_source(ctx: Ctx, source: Result<Json<Source>, JsonRejection>) -
     let Ok(Json(source)) = source else {
         return refused(StatusCode::BAD_REQUEST, "source_invalid");
     };
-    let source = source.named();
+    let source = match source.checked() {
+        Ok(source) => source.named(),
+        Err(invalid) => return refused(StatusCode::BAD_REQUEST, reason(invalid)),
+    };
     if repo::save(ctx.db(), &source).await.is_err() {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
@@ -33,6 +36,17 @@ pub async fn put_source(ctx: Ctx, source: Result<Json<Source>, JsonRejection>) -
 /// `GET /admin/source/defaults`: what setting up a source starts from.
 pub async fn defaults(_ctx: Ctx) -> Json<Source> {
     Json(source::defaults())
+}
+
+fn reason(invalid: Invalid) -> &'static str {
+    match invalid {
+        Invalid::StartUrl => "start_url_invalid",
+        Invalid::OtherUrl => "other_url_invalid",
+        Invalid::Pattern => "pattern_invalid",
+        Invalid::Interval => "interval_unknown",
+        Invalid::SectionNameEmpty => "section_name_empty",
+        Invalid::SectionNameTwice => "section_name_twice",
+    }
 }
 
 fn refused(status: StatusCode, reason: &'static str) -> Response {

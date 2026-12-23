@@ -1,6 +1,9 @@
 //! The Svenskalag source: the one website the library is filled from.
 
+use std::collections::HashSet;
+
 use skali_module_api::serde::{Deserialize, Serialize};
+use url::Url;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(crate = "skali_module_api::serde")]
@@ -78,7 +81,82 @@ impl From<Interval> for String {
     }
 }
 
+/// Why a source is not saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Invalid {
+    /// The start address is not an `http` or `https` address.
+    StartUrl,
+    /// Another address is not an `http` or `https` address.
+    OtherUrl,
+    /// A pattern of a section or an exclude does not start with `/`.
+    Pattern,
+    Interval,
+    SectionNameEmpty,
+    SectionNameTwice,
+}
+
+fn is_address(written: &str) -> bool {
+    Url::parse(written).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
+}
+
+/// `*:*`, which leaves out a scheme in a path, matches paths only as all do.
+fn is_pattern(written: &str) -> bool {
+    written.starts_with('/') || written == "*:*"
+}
+
+fn trim(value: &mut String) {
+    *value = value.trim().to_string();
+}
+
+/// Trims the values of a list and leaves out the blank ones.
+fn tidy(values: &mut Vec<String>) {
+    values.iter_mut().for_each(trim);
+    values.retain(|value| !value.is_empty());
+}
+
 impl Source {
+    /// The source without spaces around its values and without blank
+    /// lines, if all of them can be used.
+    pub fn checked(mut self) -> Result<Self, Invalid> {
+        trim(&mut self.start_url);
+        trim(&mut self.user_agent);
+        trim(&mut self.content_id);
+        tidy(&mut self.other_urls);
+        tidy(&mut self.excludes);
+        tidy(&mut self.cut_at);
+        tidy(&mut self.remove);
+        if !is_address(&self.start_url) {
+            return Err(Invalid::StartUrl);
+        }
+        if !self.other_urls.iter().all(|url| is_address(url)) {
+            return Err(Invalid::OtherUrl);
+        }
+        let mut names = HashSet::new();
+        for section in &mut self.sections {
+            trim(&mut section.name);
+            trim(&mut section.description);
+            tidy(&mut section.patterns);
+            if section.name.is_empty() {
+                return Err(Invalid::SectionNameEmpty);
+            }
+            if !names.insert(section.name.as_str()) {
+                return Err(Invalid::SectionNameTwice);
+            }
+            if section.interval == Interval::Unknown {
+                return Err(Invalid::Interval);
+            }
+        }
+        let mut patterns = self
+            .sections
+            .iter()
+            .flat_map(|section| &section.patterns)
+            .chain(&self.excludes);
+        if !patterns.all(|pattern| is_pattern(pattern)) {
+            return Err(Invalid::Pattern);
+        }
+        Ok(self)
+    }
+
     /// Fills in the User-Agent of a source that has none.
     pub fn named(mut self) -> Self {
         if self.user_agent.is_empty() {
