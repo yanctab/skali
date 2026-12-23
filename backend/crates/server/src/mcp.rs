@@ -8,8 +8,8 @@ use axum::extract::{Request, State};
 use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, ListToolsResult, PaginatedRequestParams,
-    ServerCapabilities, ServerConfig,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ListToolsResult,
+    PaginatedRequestParams, ServerCapabilities, ServerConfig, ToolAnnotations,
 };
 use rmcp::service::{RequestContext, RoleServer};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
@@ -24,7 +24,22 @@ use crate::mcp_settings;
 
 /// What answers the MCP requests of one HTTP request.
 #[derive(Clone)]
-struct McpServer;
+struct McpServer {
+    state: AppState,
+    /// Whether anonymous callers may call anything.
+    anonymous: bool,
+}
+
+impl McpServer {
+    /// The tools the caller may call. Every caller is anonymous until login
+    /// over MCP exists (ADR 0020 §3), so a session cookie counts for nothing.
+    async fn tools(&self) -> Vec<(&Module, &Tool)> {
+        if !self.anonymous {
+            return Vec::new();
+        }
+        visible_tools(&self.state, &Principal::Anonymous).await
+    }
+}
 
 impl ServerHandler for McpServer {
     fn get_info(&self) -> ServerConfig {
@@ -36,7 +51,8 @@ impl ServerHandler for McpServer {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
-        Ok(ListToolsResult::default())
+        let tools = self.tools().await.into_iter().map(|(_, tool)| listed(tool));
+        Ok(ListToolsResult::with_all_items(tools.collect()))
     }
 
     async fn call_tool(
@@ -44,8 +60,34 @@ impl ServerHandler for McpServer {
         request: CallToolRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
-        Err(unknown_tool(&request.name))
+        let allowed = self.tools().await;
+        let (module, tool) = allowed
+            .into_iter()
+            .find(|(_, tool)| tool.name == request.name)
+            .ok_or_else(|| unknown_tool(&request.name))?;
+        let ctx = context(
+            self.state.clone(),
+            Principal::Anonymous,
+            module.id.clone(),
+            &tool.permission,
+            None,
+        )
+        .await
+        .map_err(|_| unknown_tool(&request.name))?;
+        let args = serde_json::Value::Object(request.arguments.unwrap_or_default());
+        let result = match tool.call(ctx, args).await {
+            Ok(result) => CallToolResult::success(vec![ContentBlock::text(result.to_string())]),
+            Err(error) => CallToolResult::error(vec![ContentBlock::text(error)]),
+        };
+        Ok(result.into())
     }
+}
+
+/// A tool as `tools/list` gives it.
+fn listed(tool: &Tool) -> rmcp::model::Tool {
+    let schema = tool.input_schema.as_object().cloned().unwrap_or_default();
+    rmcp::model::Tool::new(tool.name.clone(), tool.description.clone(), schema)
+        .with_annotations(ToolAnnotations::new().read_only(tool.read_only))
 }
 
 /// What a caller gets for a tool there is none of, and for one it may not
@@ -67,12 +109,16 @@ pub(crate) async fn serve(State(state): State<AppState>, request: Request) -> Re
     if !settings.enabled {
         return StatusCode::NOT_FOUND.into_response();
     }
+    let server = McpServer {
+        anonymous: settings.anonymous,
+        state: state.clone(),
+    };
     let config = StreamableHttpServerConfig::default()
         .with_legacy_session_mode(false)
         .with_json_response(true)
         .with_allowed_hosts(allowed_hosts(&state.config.public_url));
     StreamableHttpService::new(
-        || Ok(McpServer),
+        move || Ok(server.clone()),
         Arc::new(LocalSessionManager::default()),
         config,
     )
@@ -415,6 +461,23 @@ mod tests {
         assert_eq!(
             (tools_over_mcp(&state).await, &called["error"]["message"]),
             (json!([]), &json!("there is no tool 'search_notes'"))
+        );
+    }
+
+    #[tokio::test]
+    async fn an_anonymous_caller_lists_and_calls_the_tools_open_to_the_public() {
+        let (_db, state) = app_with_mcp(true).await;
+        let called = call_over_mcp(&state, "search_notes", json!({ "text": "hi" })).await;
+        let result: Value = called["result"]["content"][0]["text"]
+            .as_str()
+            .and_then(|text| serde_json::from_str(text).ok())
+            .unwrap_or_default();
+        assert_eq!(
+            (tools_over_mcp(&state).await, result),
+            (
+                json!(["search_notes"]),
+                json!({ "args": { "text": "hi" }, "anonymous": true })
+            )
         );
     }
 }
