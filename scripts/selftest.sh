@@ -398,3 +398,112 @@ dev_names_unlisted_tiles() {
 }
 check "just dev names them too" dev_names_unlisted_tiles
 PATH="$fake/bin:$PATH" just db-down > /dev/null
+
+dev_brings_up_the_database_migrates_then_serves() {
+    local up migrate serve
+    up="$(grep -n 'db.sh" up' skali/scripts/dev.sh | head -1 | cut -d: -f1)"
+    migrate="$(grep -n 'skali" migrate' skali/scripts/dev.sh | head -1 | cut -d: -f1)"
+    serve="$(grep -n 'skali" serve' skali/scripts/dev.sh | head -1 | cut -d: -f1)"
+    [[ -n "$up" && -n "$migrate" && -n "$serve" && "$up" -lt "$migrate" && "$migrate" -lt "$serve" ]]
+}
+check "just dev brings up the database, migrates, then serves" dev_brings_up_the_database_migrates_then_serves
+
+ci_uses_same_version() {
+    grep -q "image: postgres:$db_major\$" skali/.github/workflows/ci.yml
+}
+check "CI runs the same Postgres major version" ci_uses_same_version
+
+ci_passes_url_and_runs_only_just_ci_gate() {
+    grep -q 'SKALI_DATABASE_URL:' skali/.github/workflows/ci.yml &&
+        [[ "$(grep -c '^ *- run:' skali/.github/workflows/ci.yml)" == 1 ]] &&
+        grep -q -- '- run: just ci-gate$' skali/.github/workflows/ci.yml
+}
+check "CI passes SKALI_DATABASE_URL and runs only just ci-gate" ci_passes_url_and_runs_only_just_ci_gate
+
+setup_installs_docker_ce_from_docker() {
+    grep -q 'https://download.docker.com/linux/' skali/scripts/setup.sh &&
+        grep -q 'apt-get install -y docker-ce docker-ce-cli containerd.io' skali/scripts/setup.sh &&
+        ! grep -q 'apt-get install -y docker.io' skali/scripts/setup.sh
+}
+check "setup installs docker-ce from Docker's own apt repository, not Ubuntu's docker.io" setup_installs_docker_ce_from_docker
+
+setup_replaces_ubuntus_docker() {
+    grep -q 'for old in docker.io ' skali/scripts/setup.sh &&
+        grep -q 'sudo apt-get remove -y "$old"' skali/scripts/setup.sh
+}
+check "setup replaces Ubuntu's docker.io with docker-ce" setup_replaces_ubuntus_docker
+
+setup_installs_gh_from_github() {
+    grep -q 'https://cli.github.com/packages' skali/scripts/setup.sh &&
+        ! grep -q 'need gh || sudo apt-get install -y gh' skali/scripts/setup.sh
+}
+check "setup installs gh from GitHub's own apt repository, upgrading Ubuntu's" setup_installs_gh_from_github
+
+setup_lets_the_user_run_docker() {
+    grep -q 'usermod -aG docker' skali/scripts/setup.sh
+}
+check "setup lets the user run Docker without sudo" setup_lets_the_user_run_docker
+
+# The Claude Code plugins the repo enables, installed by setup
+plugins_installs_what_the_repo_enables() {
+    local bin="$PWD/.fake-bin" log="$PWD/.claude-calls"
+    mkdir -p "$bin"
+    : > "$log"
+    printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n' "$log" > "$bin/claude"
+    chmod +x "$bin/claude"
+    (cd skali && PATH="$bin:$PATH" scripts/plugins.sh) > /dev/null || return 1
+    grep -qx 'plugin marketplace add anthropics/claude-plugins-official' "$log" &&
+        grep -qx 'plugin marketplace add yanctab/yanctab-claude-marketplace' "$log" &&
+        grep -qx 'plugin install frontend-design@claude-plugins-official --scope project' "$log" &&
+        grep -qx 'plugin install skali-dev@yanctab-marketplace --scope project' "$log" &&
+        ! grep -q 'ywflow-dev' "$log" || { cat "$log"; return 1; }
+}
+check "plugins.sh adds the marketplaces and installs exactly the plugins .claude/settings.json enables" plugins_installs_what_the_repo_enables
+plugins_refuses_an_unknown_marketplace() {
+    mkdir -p .claude
+    printf '{"enabledPlugins": {"thing@elsewhere": true}}\n' > .claude/settings.json
+    PATH="$PWD/.fake-bin:$PATH" skali/scripts/plugins.sh
+}
+refuses "plugins.sh refuses a plugin from a marketplace it has no source for" "elsewhere" plugins_refuses_an_unknown_marketplace
+rm -rf .claude .fake-bin .claude-calls
+setup_installs_the_plugins() {
+    grep -q 'scripts/plugins.sh' skali/scripts/setup.sh &&
+        grep -q 'script: "just setup"' skali/ywflow.yaml &&
+        ! grep -q 'apt install' skali/ywflow.yaml
+}
+check "just setup installs the plugins, and ywflow setup runs just setup" setup_installs_the_plugins
+
+# Tiles embed their migrations at compile time
+hello_embeds_with_one_call() {
+    grep -q 'skali_module_api::embed_migrations!("migrations")' skali/tiles/hello/backend/src/lib.rs &&
+        [[ "$(sed -n '/^\[dependencies\]/,/^$/p' skali/tiles/hello/backend/Cargo.toml | grep -c '=')" == 1 ]] &&
+        sed -n '/^\[dependencies\]/,/^$/p' skali/tiles/hello/backend/Cargo.toml | grep -q '^skali-module-api = '
+}
+check "hello embeds its migrations with one module-api call and depends on module-api only" hello_embeds_with_one_call
+
+program_carries_the_sql() {
+    just build club --quiet > /dev/null || return 1
+    local program="target/variant/club/debug/skali"
+    grep -aq 'CREATE TABLE greeting' "$program" || { echo "the program does not contain the SQL"; return 1; }
+    # the files are gone, and the program still knows its migrations
+    mv skali/tiles/hello/backend/migrations skali/tiles/hello/backend/migrations.away
+    local listed
+    listed="$("$program" describe --json | jq -c '[.modules[] | select(.id == "hello") | .migrations[0].version]')"
+    mv skali/tiles/hello/backend/migrations.away skali/tiles/hello/backend/migrations
+    [[ "$listed" == "[1]" ]]
+}
+check "the built program contains the SQL and does not read migration files at run time" program_carries_the_sql
+
+# cargo does not notice a new file in a folder, so make the tile rebuild
+misnamed_migration_stops_the_build() {
+    touch skali/tiles/hello/backend/migrations/Bad-Name.sql skali/tiles/hello/backend/src/lib.rs
+    just build club
+}
+refuses "a misnamed migration file fails the build and the message names it" "Bad-Name.sql" misnamed_migration_stops_the_build
+rm skali/tiles/hello/backend/migrations/Bad-Name.sql
+touch skali/tiles/hello/backend/src/lib.rs
+
+if [[ $failed -ne 0 ]]; then
+    echo "$failed selftest check(s) failed."
+    exit 1
+fi
