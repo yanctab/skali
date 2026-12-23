@@ -34,3 +34,37 @@ fn there_is_no_source_at_first_and_the_defaults_have_the_svenskalag_sections() {
         );
     });
 }
+
+#[test]
+fn the_default_excludes_leave_out_the_pages_about_people_and_those_without_text() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let admin = app.admin().await;
+        let defaults = app.get(&admin, DEFAULTS).await;
+        assert_eq!(
+            defaults.body["excludes"],
+            json!([
+                "/*/truppen*",
+                "/*/spelare*",
+                "/*/profil*",
+                "/*/statistik*",
+                "/*/bilder*",
+                "/*/galleri*",
+                "/*/kalender/*",
+                "/*/match/*",
+                "/*/matcher/*",
+                "/*/aktivitet/*",
+                "/formular/*",
+                "/*/formular/*",
+                "/cdn-cgi/*",
+                "/cookies",
+                "/juridik/cookies",
+                "/css/*",
+                "/js/*",
+                "/libs/*",
+                "/features/*",
+                "*:*"
+            ])
+        );
+    });
+}

@@ -6,6 +6,7 @@ use skali_module_api::serde::{Deserialize, Serialize};
 #[serde(crate = "skali_module_api::serde")]
 pub struct Source {
     pub sections: Vec<Section>,
+    pub excludes: Vec<String>,
 }
 
 /// A part of the site and how often it is fetched.
@@ -44,6 +45,30 @@ fn section(name: &str, description: &str, patterns: &[&str], interval: Interval)
     }
 }
 
+/// The pages about people, and what is no text to read.
+const EXCLUDES: &[&str] = &[
+    "/*/truppen*",
+    "/*/spelare*",
+    "/*/profil*",
+    "/*/statistik*",
+    "/*/bilder*",
+    "/*/galleri*",
+    "/*/kalender/*",
+    "/*/match/*",
+    "/*/matcher/*",
+    "/*/aktivitet/*",
+    "/formular/*",
+    "/*/formular/*",
+    "/cdn-cgi/*",
+    "/cookies",
+    "/juridik/cookies",
+    "/css/*",
+    "/js/*",
+    "/libs/*",
+    "/features/*",
+    "*:*",
+];
+
 /// What a new source starts with: what holds for any Svenskalag site. There
 /// is no catch-all section, so a page that matches none is not fetched.
 pub fn defaults() -> Source {
@@ -80,5 +105,6 @@ pub fn defaults() -> Source {
                 Interval::Day,
             ),
         ],
+        excludes: strings(EXCLUDES),
     }
 }
