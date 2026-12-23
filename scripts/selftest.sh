@@ -58,13 +58,18 @@ unset SKALI_DIR REPO_DIR INVOCATION_DIR
 recipes="$(just --summary)"
 has_fixed_recipes() {
     local r
-    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed; do
+    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed tiles panel-init; do
         tr ' ' '\n' <<< "$recipes" | grep -qx "$r" || { echo "missing recipe: $r"; return 1; }
     done
 }
 check "a variant repo gets the fixed recipe names by importing skali.just" has_fixed_recipes
 
 check "new-tile creates a customer tile" just new-tile clubnews
+cp .last-output .new-tile-output
+new_tile_names_both_files() {
+    tail -n 2 .new-tile-output | tr '\n' ' ' | grep -q 'variants/.*panel config, panel-<variant>.json'
+}
+check "new-tile ends by naming the variant file and the panel config" new_tile_names_both_files
 check "the new tile is in the variant repo, not in skali" test -f tiles/clubnews/backend/src/lib.rs -a ! -e skali/tiles/clubnews
 check "the new tile has an empty migrations folder that git keeps" test -d tiles/clubnews/backend/migrations -a -f tiles/clubnews/backend/migrations/.gitkeep
 new_tile_embeds_its_migrations() {

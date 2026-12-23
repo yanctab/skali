@@ -62,7 +62,9 @@ one needs a new decision record, not a quiet exception.
 - Every tile names the permission that makes it available. Access is
   denied by default.
 - Facts about a build come from `just describe <variant> --json`, not
-  from prose.
+  from prose. The tile ids for a panel config also come from `just tiles
+  <variant>`, which works without a valid one; `just panel-init <variant>`
+  writes the first one.
 - Write the test first: one failing test per acceptance criterion, then
   the code that makes it pass.
 - Whenever a task needs a new external tool, add it to
