@@ -174,3 +174,46 @@ fn what_is_typed_wrong_or_printed_does_not_show_the_address() {
         }
     });
 }
+
+#[test]
+fn set_dates_stores_what_the_route_stores_and_refuses_what_it_refuses() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+        app.user("bob@club.example").await;
+        // Far ahead, so that the dates it starts with do not depend on today
+        let add = ["seasons", "add", "--half", "autumn", "--year", "2098"];
+        app.command(ADMIN, &add).await.unwrap();
+        let set = |dates: &[&'static str]| [&["seasons", "set-dates", "HT-98"], dates].concat();
+        let said = app
+            .command(ADMIN, &set(&["2098-09-01", "2098-06-15"]))
+            .await;
+        let twice = app
+            .command(ADMIN, &set(&["2098-08-01", "2098-08-01"]))
+            .await;
+        let bob = app.command("bob@club.example", &set(&[])).await;
+        let stored = app.get(&admin, "/admin/seasons").await;
+        let none = app.command(ADMIN, &set(&[])).await;
+        assert_eq!(
+            (
+                said,
+                twice,
+                bob,
+                &stored.body["seasons"][0]["sync_dates"],
+                none
+            ),
+            (
+                Ok("HT-98  2098-07-01 to 2098-12-31  sync dates: 2098-06-15, 2098-09-01".into()),
+                Err("the same date is given twice".to_string()),
+                Err("bob@club.example may not run `games seasons`: \
+                     it takes games.configure"
+                    .to_string()),
+                &json!([
+                    { "date": "2098-06-15", "status": "planned" },
+                    { "date": "2098-09-01", "status": "planned" },
+                ]),
+                Ok("HT-98  2098-07-01 to 2098-12-31  sync dates: none".into())
+            )
+        );
+    });
+}

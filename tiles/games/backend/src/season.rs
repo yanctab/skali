@@ -1,5 +1,7 @@
 //! What a season is: half a year.
 
+use std::fmt;
+
 use chrono::NaiveDate;
 use skali_module_api::serde::{Deserialize, Serialize};
 
@@ -35,6 +37,18 @@ pub struct Season {
 pub struct SyncDate {
     pub date: NaiveDate,
     pub status: SyncStatus,
+}
+
+/// The date, followed by its status when it is no longer just planned.
+impl fmt::Display for SyncDate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let status = match self.status {
+            SyncStatus::Planned => "",
+            SyncStatus::Done => " (done)",
+            SyncStatus::Failed => " (failed)",
+        };
+        write!(f, "{}{status}", self.date)
+    }
 }
 
 /// How far a planned sync has come.

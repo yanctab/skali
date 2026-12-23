@@ -401,3 +401,14 @@ fn the_same_date_twice_is_refused_and_changes_nothing() {
         );
     });
 }
+
+#[test]
+fn a_user_without_games_admin_may_not_set_sync_dates() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let path = a_season_ahead(&app).await;
+        let bob = app.user("bob@club.example").await;
+        let answer = app.send(&bob, "PUT", &path, json!({ "dates": [] })).await;
+        assert_eq!(refused(answer), (403, json!("forbidden")));
+    });
+}

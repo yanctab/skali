@@ -1,15 +1,16 @@
 //! The commands of the `games` module: `skali games ...`. They call the same
 //! functions as the routes.
 
+use chrono::NaiveDate;
 use skali_module_api::clap::{value_parser, Arg, ArgAction, ArgMatches, Command};
 use skali_module_api::serde_json::{self, json};
 use skali_module_api::{CommandResult, Ctx};
 
-use crate::api::{self, CreateError, NewSeason, SourceError};
-use crate::season::{Half, Season};
+use crate::api::{self, CreateError, DatesError, NewSeason, SourceError};
+use crate::season::{Half, Season, SyncDate};
 use crate::source::{default_timezone, Invalid, Source, Svenskalag};
 
-/// `skali games seasons list|add|set-source`.
+/// `skali games seasons list|add|set-source|set-dates`.
 pub fn seasons_command() -> Command {
     let as_json = Arg::new("json")
         .long("json")
@@ -60,6 +61,14 @@ pub fn seasons_command() -> Command {
                 .num_args(1..)
                 .allow_hyphen_values(true),
         );
+    let set_dates = Command::new("set-dates")
+        .about("Set the dates a season is planned to sync on; done ones stay")
+        .arg(Arg::new("season").required(true).help("The season's name"))
+        .arg(
+            Arg::new("date")
+                .num_args(0..)
+                .help("Like 2027-07-01; with none, every planned date is removed"),
+        );
     Command::new("seasons")
         .about("The seasons of the games")
         .arg(as_json)
@@ -68,6 +77,7 @@ pub fn seasons_command() -> Command {
         .subcommand(Command::new("list").about("Print every season, the latest first"))
         .subcommand(add)
         .subcommand(set_source)
+        .subcommand(set_dates)
 }
 
 pub async fn seasons(ctx: Ctx, matches: ArgMatches) -> CommandResult {
@@ -75,7 +85,8 @@ pub async fn seasons(ctx: Ctx, matches: ArgMatches) -> CommandResult {
         Some(("list", matches)) => list(&ctx, matches.get_flag("json")).await,
         Some(("add", matches)) => add(&ctx, matches).await,
         Some(("set-source", matches)) => set_source(&ctx, matches).await,
-        _ => Err("seasons takes list, add or set-source".to_string()),
+        Some(("set-dates", matches)) => set_dates(&ctx, matches).await,
+        _ => Err("seasons takes list, add, set-source or set-dates".to_string()),
     }
 }
 
@@ -94,6 +105,51 @@ async fn read(ctx: &Ctx) -> Result<Vec<Season>, String> {
         .map_err(|error| format!("could not read the seasons: {error}"))
 }
 
+async fn id_of(ctx: &Ctx, name: &str) -> Result<i64, String> {
+    read(ctx)
+        .await?
+        .iter()
+        .find(|season| season.name == name.trim())
+        .map(|season| season.id)
+        .ok_or_else(|| "no season has that name".to_string())
+}
+
+async fn set_dates(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
+    let name = matches
+        .get_one::<String>("season")
+        .ok_or("the season is missing")?;
+    let dates = matches
+        .get_many::<String>("date")
+        .unwrap_or_default()
+        .map(|date| date.parse::<NaiveDate>())
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| BAD_DATE)?;
+    let id = id_of(ctx, name).await?;
+    let mut season = api::set_sync_dates(ctx, id, dates)
+        .await
+        .map_err(|error| match error {
+            DatesError::Invalid => BAD_DATE,
+            DatesError::Twice => "the same date is given twice",
+            DatesError::SeasonUnknown => "no season has that name",
+            DatesError::Database => "could not write the dates",
+            DatesError::NotAudited => {
+                "the dates were saved, but the audit log could not be written"
+            }
+        })?;
+    season.hide_address();
+    if matches.get_flag("json") {
+        return printed(&season, true);
+    }
+    let dates: Vec<String> = season.sync_dates.iter().map(SyncDate::to_string).collect();
+    let dates = match dates.is_empty() {
+        true => "none".to_string(),
+        false => dates.join(", "),
+    };
+    Ok(format!("{}  sync dates: {dates}", line(&season)))
+}
+
+const BAD_DATE: &str = "write each date like 2027-07-01, in a year from 2000 to 2099";
+
 async fn set_source(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
     // What was typed is repeated in no message: it can carry a private key
     if matches.contains_id("extra") {
@@ -101,12 +157,7 @@ async fn set_source(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
     }
     let text = |name: &str| matches.get_one::<String>(name).cloned();
     let name = text("season").ok_or("the season is missing")?;
-    let id = read(ctx)
-        .await?
-        .iter()
-        .find(|season| season.name == name.trim())
-        .map(|season| season.id)
-        .ok_or("no season has that name")?;
+    let id = id_of(ctx, &name).await?;
     let source = Source::Svenskalag(Svenskalag {
         url: text("url").ok_or("--url is missing")?,
         team_suffix: text("team-suffix").unwrap_or_default(),
