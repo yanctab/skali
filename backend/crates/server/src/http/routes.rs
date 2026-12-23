@@ -293,7 +293,7 @@ impl Audit for Checks {
                 Principal::User(user) => audit::Actor::User(user.id),
                 Principal::Anonymous => audit::Actor::Anonymous,
             };
-            audit::record(&self.state.pool, actor, action, target, details, self.ip)
+            audit::write(&self.state.pool, actor, action, target, details, self.ip)
                 .await
                 .map_err(|error| {
                     tracing::error!(%error, action, "could not write the audit log");

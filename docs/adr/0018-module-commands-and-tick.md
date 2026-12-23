@@ -36,6 +36,8 @@
 - **A module id may not equal the name of a platform command**, such as `serve`, `migrate`,
   `admin`, `tick` or `help`. A build with such a module does not start, like any other fault in
   its set of modules.
+- **Nor may it equal the first part of the platform's own audit action names**, such as `theme`
+  or `tile` (§4), so that a module's entries cannot look like the platform's.
 - Results go to stdout and logs to stderr (ADR 0009 §3). A refused or failed command ends with a
   non-zero exit code.
 

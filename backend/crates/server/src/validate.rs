@@ -5,6 +5,8 @@ use std::collections::HashSet;
 
 use skali_module_api::{Module, Rule, ADMIN_ROLE, PLATFORM_ID};
 
+use crate::auth::audit::PLATFORM_ACTION_PARTS;
+
 /// Returns every problem found; an empty list means the set is valid.
 pub fn validate(modules: &[Module]) -> Vec<String> {
     let mut problems = Vec::new();
@@ -25,10 +27,18 @@ pub fn validate(modules: &[Module]) -> Vec<String> {
                 module.id
             ));
         }
-        if platform_commands.contains(&module.id) {
+        let id = &module.id;
+        let command = platform_commands
+            .contains(id)
+            .then(|| "has a command of that name".to_string());
+        let audited = PLATFORM_ACTION_PARTS
+            .contains(&id.as_str())
+            .then(|| format!("writes audit entries named '{id}.*'"));
+        let reasons: Vec<String> = command.into_iter().chain(audited).collect();
+        if !reasons.is_empty() {
             problems.push(format!(
-                "module id '{}' is reserved: skali has a command of that name",
-                module.id
+                "module id '{id}' is reserved: skali {}",
+                reasons.join(" and ")
             ));
         }
         if !module_ids.insert(module.id.as_str()) {
@@ -467,6 +477,19 @@ mod tests {
                 "hello: command 'show' names the permission 'write', which hello does not declare",
                 "hello: command 'list' is declared twice",
                 "hello: command 'help' has the name of clap's own help command",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_module_id_that_skalis_audit_entries_start_with_is_refused() {
+        let problems = validate(&[Module::new("theme"), Module::new("admin")]);
+        assert_eq!(
+            problems,
+            [
+                "module id 'theme' is reserved: skali writes audit entries named 'theme.*'",
+                "module id 'admin' is reserved: skali has a command of that name \
+                 and writes audit entries named 'admin.*'",
             ]
         );
     }
