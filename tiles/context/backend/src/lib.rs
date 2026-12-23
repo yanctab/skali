@@ -18,9 +18,29 @@ pub fn module() -> Module {
                 .route("/context/admin")
                 .visibility(Visibility::Hidden),
         )
-        // Any logged-in user by rule: it is the grant of the tile that
-        // decides, and the one of `context-admin` is left to admins.
-        .permissions([Permission::new("configure", Rule::LoggedIn).tile("context-admin")])
+        .tile(
+            Tile::new("context-search")
+                .title("Context search")
+                .description("Search the library and read its pages")
+                .icon("search")
+                .available_with("context.search")
+                .route("/context/search"),
+        )
+        // No page: the tile is who may read the library over MCP
+        .tile(
+            Tile::new("context")
+                .title("Context library")
+                .description("Who may read the library with their own LLM")
+                .icon("book-open")
+                .available_with("context.read"),
+        )
+        // Any logged-in user by rule where the panel is used: it is the grant
+        // of the tile that decides. Reading may be granted to the public.
+        .permissions([
+            Permission::new("configure", Rule::LoggedIn).tile("context-admin"),
+            Permission::new("search", Rule::LoggedIn).tile("context-search"),
+            Permission::new("read", Rule::Public).tile("context"),
+        ])
         .routes([
             Route::get("/admin/source", "configure", api::get_source),
             Route::put("/admin/source", "configure", api::put_source),
