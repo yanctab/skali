@@ -81,6 +81,10 @@ describe variant *flags:
 tiles variant *flags:
     @"{{ skali_dir }}/scripts/tiles.sh" {{ variant }} {{ flags }}
 
+# write a first panel-<variant>.json with every tile of the variant; never overwrites
+panel-init variant:
+    @"{{ skali_dir }}/scripts/panel-init.sh" {{ variant }}
+
 # generate the API documentation of the crates
 docs:
     cargo doc --workspace --no-deps

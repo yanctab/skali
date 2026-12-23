@@ -353,6 +353,27 @@ listed_with_the_panel() {
 }
 check "just tiles says which tiles the panel config lists" listed_with_the_panel
 
+# The first panel config
+mv panel-club.json panel-club.away
+printf '{ "name": "Shadow", "tiles": [] }\n' > elsewhere/panel-club.json
+refuses "just panel-init refuses when a config where just is invoked would be taken first" \
+    "elsewhere/panel-club.json" env -C elsewhere just panel-init club
+check "and writes none in the justfile's folder" test ! -e panel-club.json
+rm elsewhere/panel-club.json
+creates_a_config_that_builds() {
+    local got
+    (cd elsewhere && just panel-init club) || return 1
+    got="$(jq -c '[(keys), [.tiles[] | .id]]' panel-club.json)" || return 1
+    [[ "$got" == '[["name","tiles"],["hello","hello-admin","clubnews"]]' ]] || { echo "$got"; return 1; }
+    just build club --quiet
+}
+check "just panel-init writes every tile in declaration order and the variant builds with it" creates_a_config_that_builds
+printf '\n' >> panel-club.json
+cp panel-club.json .panel-written
+refuses "just panel-init refuses to overwrite" "already exists" just panel-init club
+check "and leaves the file as it was" cmp panel-club.json .panel-written
+mv panel-club.away panel-club.json
+
 dev_brings_up_the_database_migrates_then_serves() {
     local up migrate serve
     up="$(grep -n 'db.sh" up' skali/scripts/dev.sh | head -1 | cut -d: -f1)"

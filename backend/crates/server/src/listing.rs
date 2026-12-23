@@ -32,6 +32,8 @@ enum ListCommand {
         #[arg(long, conflicts_with = "panel")]
         missing: Option<String>,
     },
+    /// Print a first panel config: every tile, in declaration order
+    PanelConfig,
 }
 
 #[derive(Serialize)]
@@ -100,6 +102,7 @@ pub fn list(variant: &str, modules: Vec<Module>) -> ExitCode {
                 print!("{}", as_text(&listing));
             }
         }
+        ListCommand::PanelConfig => print!("{}", first_config(&modules)),
     }
     ExitCode::SUCCESS
 }
@@ -138,6 +141,22 @@ fn listing<'a>(
         },
         tiles,
     }
+}
+
+/// Only what a config needs: each tile's visibility stays the one it
+/// declares. Written by hand to give one line per tile.
+fn first_config(modules: &[Module]) -> String {
+    let tiles: Vec<String> = modules
+        .iter()
+        .flat_map(|module| &module.tiles)
+        .map(|tile| format!("    {{ \"id\": {} }}", serde_json::json!(tile.id)))
+        .collect();
+    let tiles = if tiles.is_empty() {
+        "[]".to_string()
+    } else {
+        format!("[\n{}\n  ]", tiles.join(",\n"))
+    };
+    format!("{{\n  \"name\": \"My panel\",\n  \"tiles\": {tiles}\n}}\n")
 }
 
 /// The config as a build of these tiles would take it.
