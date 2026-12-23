@@ -16,6 +16,8 @@ const labels: Record<Part, string> = {
   hero: "Dark surface (hero)",
   accent: "Accent",
   primary: "Primary",
+  secondary: "Secondary",
+  page: "Page background",
 };
 
 const parts = Object.keys(labels) as Part[];
@@ -26,6 +28,8 @@ function shownColours(stored: Theme): Draft {
     hero: stored.hero ?? theme.colors.hero,
     accent: stored.accent ?? theme.colors.accent,
     primary: stored.primary ?? theme.colors.primary,
+    secondary: stored.secondary ?? theme.colors.secondary,
+    page: stored.page ?? theme.colors.page,
   };
 }
 
@@ -36,6 +40,8 @@ function previewed(draft: Draft, stored: Theme): Theme {
     hero: valid(draft.hero),
     accent: valid(draft.accent),
     primary: valid(draft.primary),
+    secondary: valid(draft.secondary),
+    page: valid(draft.page),
     logo: null,
     background: stored.background,
     background_image: stored.background_image,
@@ -64,9 +70,12 @@ function Preview({ draft, stored }: { draft: Draft; stored: Theme }) {
           Accent
         </span>
       </div>
-      <div className="surface-light p-6">
+      <div className="flex flex-wrap gap-3 bg-page p-6 text-text">
         <span className="inline-block rounded-full bg-primary px-4 py-2 font-semibold text-on-primary">
           Primary
+        </span>
+        <span className="inline-block rounded-full bg-secondary px-4 py-2 font-semibold text-on-secondary">
+          Secondary
         </span>
       </div>
     </div>
