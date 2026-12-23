@@ -7,9 +7,7 @@ import { panelCards, type Card as PanelCard, type CardSign, type CardState } fro
 import { client } from "./client";
 import { EditSwitch } from "./EditSwitch";
 import { Icon } from "./Icon";
-import { PanelTexts } from "./PanelTexts";
 import { preview } from "./preview";
-import { AddSection, SectionHeading } from "./SectionManager";
 import { useSession } from "./session";
 import { useSiteName } from "./siteName";
 import { TilePanel } from "./TilePanel";
@@ -117,7 +115,7 @@ export function PanelPage() {
   const [changes, setChanges] = useState(0);
 
   const { user } = useSession();
-  const { name, refresh } = useSiteName();
+  const { name } = useSiteName();
 
   // Asked again at login and logout: the tiles' states depend on who asks.
   // And after a change in the edit view
@@ -140,7 +138,7 @@ export function PanelPage() {
   // The server says who is an admin; for anyone else there is nothing to edit
   const editing = panel.admin && edit && user !== null;
 
-  // The edit view stays, with what was typed there and not yet saved
+  // The edit view stays, with the side panel and what it says about the change
   if (failed && !editing) {
     return (
       <PageLayout title="Panel">
@@ -157,16 +155,11 @@ export function PanelPage() {
   const changed = () => setChanges((count) => count + 1);
   // The tile whose properties are shown
   const opened = editing ? selected : null;
-  // The cards of its section, which it can change places with
-  const beside = groups.find((group) => group.cards.some((card) => card.id === opened))?.cards;
   // With the property panel beside it, the grid has less room
   const columns = opened === null ? "sm:grid-cols-2 lg:grid-cols-3" : "md:grid-cols-2";
-  // The sections with a heading, which can change places with each other
-  const headed = groups.filter((group) => group.id !== null);
-  // With the section off, or none of its texts set, there is no space for it.
-  // In the edit view its fields take its place
+  // With the section off, or none of its texts set, there is no space for it
   const welcomed =
-    !editing && panel.show_welcome && (panel.label ?? panel.heading ?? panel.description) !== null;
+    panel.show_welcome && (panel.label ?? panel.heading ?? panel.description) !== null;
 
   function switchEdit(on: boolean) {
     setEdit(on);
@@ -176,7 +169,7 @@ export function PanelPage() {
   return (
     // It reaches at least the bottom of the window, under the 4rem of the menu bar
     <div
-      className={`surface-dark hero-glow min-h-[calc(100dvh-4rem)] px-4 pb-20 sm:px-6 ${welcomed || editing ? "pt-[clamp(2.75rem,8vw,6.5rem)]" : "pt-12"}`}
+      className={`surface-dark hero-glow min-h-[calc(100dvh-4rem)] px-4 pb-20 sm:px-6 ${welcomed ? "pt-[clamp(2.75rem,8vw,6.5rem)]" : "pt-12"}`}
     >
       <div className="mx-auto max-w-6xl">
         {/* The visible heading takes its place */}
@@ -197,33 +190,14 @@ export function PanelPage() {
             <Message>The panel could not be loaded again. It may have changed.</Message>
           </div>
         )}
-        {editing && (
-          <PanelTexts
-            panel={panel}
-            onSaved={() => {
-              changed();
-              void refresh();
-            }}
-          />
-        )}
         {welcomed && <Welcome panel={panel} />}
         <div className="flex items-start gap-6">
           <div className="flex min-w-0 flex-1 flex-col gap-11">
             {groups.map((group, place) => (
               // The config's sections have no id, and titles need not be unique
               <section key={place}>
-                {editing && group.id !== null ? (
-                  <SectionHeading
-                    id={group.id}
-                    title={group.name!}
-                    first={group === headed[0]}
-                    last={group === headed[headed.length - 1]}
-                    onChanged={changed}
-                  />
-                ) : (
-                  group.name !== null && (
-                    <h2 className="mb-3.5 font-body text-[1.1875rem] font-bold">{group.name}</h2>
-                  )
+                {group.name !== null && (
+                  <h2 className="mb-3.5 font-body text-[1.1875rem] font-bold">{group.name}</h2>
                 )}
                 <ul className={`grid grid-cols-1 gap-3 ${columns}`}>
                   {group.cards.map((card) => (
@@ -238,17 +212,12 @@ export function PanelPage() {
                 </ul>
               </section>
             ))}
-            {editing && <AddSection onChanged={changed} />}
           </div>
           {opened !== null && (
             <TilePanel
               // Another tile starts without the last one's messages
               key={opened}
               id={opened}
-              sections={panel.sections}
-              // A tile the panel does not show has no neighbours: both are true
-              first={(beside?.[0]?.id ?? opened) === opened}
-              last={(beside?.[beside.length - 1]?.id ?? opened) === opened}
               changes={changes}
               onChanged={changed}
               onClose={() => setSelected(null)}

@@ -1,14 +1,9 @@
-// The property panel of the edit view: the settings of the selected tile. Each
-// change is saved at once, and `onChanged` then has the panel fetched again.
+// The property panel of the edit view: the selected tile, switched on or off,
+// and who was granted it. A change is saved at once, and `onChanged` then has
+// the panel fetched again.
 
-import {
-  type AdminTile,
-  type Grant,
-  type PanelSection,
-  type TileChange,
-  type Visibility,
-} from "@skali/client";
-import { Button, FormField, Message } from "@skali/kit";
+import { type AdminTile, type Grant } from "@skali/client";
+import { Button, Message } from "@skali/kit";
 import { useEffect, useState } from "react";
 import { client } from "./client";
 import { tileRefusal } from "./tileRefusals";
@@ -23,76 +18,15 @@ function grantName(grant: Grant): string {
   return "group" in grant ? `Group: ${grant.group}` : `User: ${grant.user}`;
 }
 
-const visibilities: [Visibility, string][] = [
-  ["locked", "Locked"],
-  ["hidden", "Hidden"],
-];
-
-/** Moves a tile one step up (-1) or down (1) within its section. */
-async function move(id: string, step: -1 | 1): Promise<void> {
-  // Both are asked for now: what is on screen may be from before the last move
-  const [panel, tiles] = await Promise.all([client.panel(), client.listAdminTiles()]);
-  // The neighbour is the one the panel shows: it leaves out what is hidden from the admin
-  const shown = panel.sections.find((section) => section.tiles.some((tile) => tile.id === id));
-  const neighbour = shown?.tiles[shown.tiles.findIndex((tile) => tile.id === id) + step];
-  const section = tiles.find((tile) => tile.id === id)?.section;
-  // In build order, as the admin list has them
-  const members = tiles.filter((tile) => tile.section === section);
-  // Without any position, the server numbers them in build order on the first change
-  const unplaced = members.every((tile) => tile.position === null);
-  const placed = members.map((tile, place) => ({
-    id: tile.id,
-    position: unplaced ? place : tile.position,
-  }));
-  // The panel's order: by position, those without one last, else in build order
-  const order = [...placed].sort(
-    (a, b) => (a.position ?? Infinity) - (b.position ?? Infinity) || 0,
-  );
-  const from = order.findIndex((tile) => tile.id === id);
-  const to = order.findIndex((tile) => tile.id === neighbour?.id);
-  const moved = order[from];
-  const other = order[to];
-  if (moved === undefined || other === undefined) {
-    return;
-  }
-  if (moved.position !== null && other.position !== null && moved.position !== other.position) {
-    await client.changeTile(moved.id, { position: other.position });
-    await client.changeTile(other.id, { position: moved.position });
-    return;
-  }
-  // Two positions cannot be swapped when one is missing or they are equal: all are numbered anew
-  order[from] = other;
-  order[to] = moved;
-  for (const [position, tile] of order.entries()) {
-    if (tile.position !== position) {
-      await client.changeTile(tile.id, { position });
-    }
-  }
-}
-
 interface TilePanelProps {
   id: string;
-  /** The panel's sections; the leading one, without an id, is "no section". */
-  sections: PanelSection[];
-  /** No tile is above this one in its section. */
-  first: boolean;
-  /** No tile is below this one in its section. */
-  last: boolean;
   /** Grows with every change in the edit view: the tile is fetched again. */
   changes: number;
   onChanged: () => void;
   onClose: () => void;
 }
 
-export function TilePanel({
-  id,
-  sections,
-  first,
-  last,
-  changes,
-  onChanged,
-  onClose,
-}: TilePanelProps) {
+export function TilePanel({ id, changes, onChanged, onClose }: TilePanelProps) {
   // Undefined until the server has answered
   const [tile, setTile] = useState<AdminTile | null>();
   const [failed, setFailed] = useState(false);
@@ -135,31 +69,20 @@ export function TilePanel({
     return () => document.removeEventListener("keydown", close);
   }, [onClose]);
 
-  async function change(make: () => Promise<void>) {
+  async function switchTile(enabled: boolean) {
     setMessage(null);
     setWaiting(true);
+    // Shown at once; the fetch that follows has the last word
+    setTile((shown) => shown && { ...shown, enabled });
     try {
-      await make();
+      await client.changeTile(id, { enabled });
     } catch (error) {
       setMessage(tileRefusal(error));
     } finally {
-      // After a refusal too: what is shown may be why. The controls stay
+      // After a refusal too: what is shown may be why. The switch stays
       // disabled until the tile has been fetched again
       onChanged();
     }
-  }
-
-  function set(wanted: TileChange) {
-    // Shown at once; the fetch that follows has the last word
-    setTile(
-      (shown) =>
-        shown && {
-          ...shown,
-          ...wanted,
-          visibility_overridden: wanted.visibility !== undefined || shown.visibility_overridden,
-        },
-    );
-    void change(() => client.changeTile(id, wanted));
   }
 
   return (
@@ -186,68 +109,11 @@ export function TilePanel({
               role="switch"
               checked={tile.enabled}
               disabled={waiting}
-              onChange={(event) => set({ enabled: event.target.checked })}
+              onChange={(event) => void switchTile(event.target.checked)}
               className="size-4 accent-primary"
             />
             Switched on
           </label>
-          <FormField label="Section">
-            <select
-              value={tile.section ?? ""}
-              disabled={waiting}
-              onChange={(event) => {
-                const { value } = event.target;
-                set({ section: value === "" ? null : Number(value) });
-              }}
-              className="rounded-md border border-text/30 bg-surface px-3 py-2"
-            >
-              <option value="">No section</option>
-              {sections.map(
-                (section) =>
-                  section.id !== null && (
-                    <option key={section.id} value={section.id}>
-                      {section.title}
-                    </option>
-                  ),
-              )}
-            </select>
-          </FormField>
-          <div role="group" aria-label="Order in the section" className="flex gap-2">
-            <Button
-              variant="outline"
-              disabled={waiting || first}
-              onClick={() => void change(() => move(id, -1))}
-            >
-              Move up
-            </Button>
-            <Button
-              variant="outline"
-              disabled={waiting || last}
-              onClick={() => void change(() => move(id, 1))}
-            >
-              Move down
-            </Button>
-          </div>
-          <fieldset disabled={waiting}>
-            <legend className="font-semibold">Without access</legend>
-            <div className="flex gap-4">
-              {visibilities.map(([visibility, label]) => (
-                <label key={visibility} className="flex cursor-pointer items-center gap-2">
-                  <input
-                    type="radio"
-                    name="visibility"
-                    checked={tile.visibility === visibility}
-                    onChange={() => set({ visibility })}
-                    className="accent-primary"
-                  />
-                  {label}
-                </label>
-              ))}
-            </div>
-            <p className="text-sm text-text/70">
-              {tile.visibility_overridden ? "Overrides the tile's default." : "The tile's default."}
-            </p>
-          </fieldset>
           <dl className="flex flex-col gap-2">
             <div>
               <dt className="font-semibold">Permission</dt>
