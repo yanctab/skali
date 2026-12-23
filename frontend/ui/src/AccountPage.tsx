@@ -1,4 +1,12 @@
-import { Button, FormField, Message, PageLayout, TextInput } from "@skali/kit";
+import {
+  Button,
+  FormField,
+  Message,
+  PageLayout,
+  Panel,
+  SectionTitle,
+  TextInput,
+} from "@skali/kit";
 import { useState, type FormEvent } from "react";
 import { Navigate } from "react-router";
 import { client } from "./client";
@@ -40,19 +48,24 @@ export function AccountPage() {
 
   return (
     <PageLayout title="Account">
-      <form onSubmit={submit} className="flex max-w-sm flex-col gap-4">
-        {message && <Message>{message}</Message>}
-        {done && <p role="status">Your password is changed.</p>}
-        <FormField label="Current password">
-          <TextInput name="current" type="password" autoComplete="current-password" required />
-        </FormField>
-        <FormField label="New password">
-          <TextInput name="password" type="password" autoComplete="new-password" required />
-        </FormField>
-        <Button type="submit" disabled={waiting}>
-          Change password
-        </Button>
-      </form>
+      <div className="max-w-md">
+        <Panel>
+          <SectionTitle>Your password</SectionTitle>
+          <form onSubmit={submit} className="flex flex-col gap-4">
+            {message && <Message>{message}</Message>}
+            {done && <p role="status">Your password is changed.</p>}
+            <FormField label="Current password">
+              <TextInput name="current" type="password" autoComplete="current-password" required />
+            </FormField>
+            <FormField label="New password">
+              <TextInput name="password" type="password" autoComplete="new-password" required />
+            </FormField>
+            <Button type="submit" disabled={waiting}>
+              Change password
+            </Button>
+          </form>
+        </Panel>
+      </div>
     </PageLayout>
   );
 }

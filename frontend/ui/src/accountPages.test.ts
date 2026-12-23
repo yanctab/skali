@@ -2,10 +2,17 @@ import { Panel } from "@skali/kit";
 import { createElement as h, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { AccountPage } from "./AccountPage";
 import { LoginPage } from "./LoginPage";
-import { SessionProvider } from "./session";
+import { SessionProvider, useSession } from "./session";
 import { SetupPage } from "./SetupPage";
+
+// A test may say who is logged in, which the server would else do
+vi.mock("./session", async (original) => {
+  const real = await original<typeof import("./session")>();
+  return { ...real, useSession: vi.fn(real.useSession) };
+});
 
 /** What a page shows at an address, before the server has answered. */
 function render(Page: ComponentType, address: string): string {
@@ -22,6 +29,15 @@ describe("the login and setup pages", () => {
     ["setup", SetupPage, "/setup#secret"],
   ])("put the %s form on a Panel under a heading", (_name, Page, address) => {
     const [, onPanel] = render(Page, address).split(panel);
+    expect(onPanel).toMatch(/<h2[^]*<form/);
+  });
+});
+
+describe("the account page", () => {
+  it("puts the password form on a Panel under a heading", () => {
+    const session = { user: { id: 1 }, visitor: false } as ReturnType<typeof useSession>;
+    vi.mocked(useSession).mockReturnValueOnce(session);
+    const [, onPanel] = render(AccountPage, "/account").split(panel);
     expect(onPanel).toMatch(/<h2[^]*<form/);
   });
 });
