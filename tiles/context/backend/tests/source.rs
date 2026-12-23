@@ -136,9 +136,7 @@ fn a_value_that_cannot_be_used_is_refused_with_its_reason() {
     run(async {
         let app = TestApp::new(tile_context::module()).await;
         let admin = app.admin().await;
-        let section = |name: &str, pattern: &str, interval: &str| {
-            json!({ "name": name, "description": "", "patterns": [pattern], "interval": interval })
-        };
+        let section = |name: &str, pattern: &str, interval: &str| json!({ "name": name, "description": "", "patterns": [pattern], "interval": interval });
         let mut reasons = Vec::new();
         for (setting, value) in [
             ("start_url", json!("ftp://club.example")),

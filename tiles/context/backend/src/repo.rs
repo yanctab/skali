@@ -35,7 +35,10 @@ pub async fn load(db: &PgPool) -> Result<Option<Source>, sqlx::Error> {
     Ok(Some(Source {
         start_url: row.try_get("start_url")?,
         other_urls: row.try_get("other_urls")?,
-        sections: sections.into_iter().map(section).collect::<Result<_, _>>()?,
+        sections: sections
+            .into_iter()
+            .map(section)
+            .collect::<Result<_, _>>()?,
         excludes,
         pause_ms: number(&row, "pause_ms")?,
         max_pages: number(&row, "max_pages")?,

@@ -54,7 +54,13 @@ fn the_search_tile_and_the_library_tile_give_nothing_of_each_other() {
         let reading = usable(&app, &reader).await;
         assert_eq!(searching, ["context-search"]);
         // A tile without a page need not be on the panel; only what else is
-        assert!(!reading.contains(&"context-search".to_string()), "{reading:?}");
-        assert!(!reading.contains(&"context-admin".to_string()), "{reading:?}");
+        assert!(
+            !reading.contains(&"context-search".to_string()),
+            "{reading:?}"
+        );
+        assert!(
+            !reading.contains(&"context-admin".to_string()),
+            "{reading:?}"
+        );
     });
 }
