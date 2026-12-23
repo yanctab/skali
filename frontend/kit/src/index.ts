@@ -22,6 +22,7 @@ export { Row, RowList } from "./RowList";
 export { SectionTitle } from "./SectionTitle";
 export { Select } from "./Select";
 export { Tabs } from "./Tabs";
+export { TextArea } from "./TextArea";
 export { TextInput } from "./TextInput";
 export { trackTouch } from "./trackTouch";
 export type { TilePageProps, TilePages } from "./pages";

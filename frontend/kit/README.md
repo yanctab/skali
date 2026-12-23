@@ -64,19 +64,20 @@ A link around a `Panel` or a `Card` needs a class of its own, such as
 | `ButtonVariant`              | A type: your own code passes a variant on.                                                                                               |
 | `ButtonSize`                 | A type: your own code passes a size on.                                                                                                  |
 
-`Button`, `TextInput` and `Select` set their look with `className`: passing
+`Button`, `TextInput`, `TextArea` and `Select` set their look with `className`: passing
 one of your own replaces the look. Wrap them to place them.
 
 ## Forms
 
-| Component   | Use when                                                                                                                                    |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `FormField` | A `TextInput` or a `Select` needs its `label`, which is always. `hint` says what helps to fill it in, `error` what is wrong with the value. |
-| `TextInput` | Something is typed.                                                                                                                         |
-| `Select`    | One is chosen from a list; its children are `<option>`s.                                                                                    |
-| `Checkbox`  | A yes or no is one of several, or is sent with its form. It has its own `label`: don't put it in a `FormField`.                             |
-| `Switch`    | A yes or no takes effect as soon as it is changed. It has its own `label`: don't put it in a `FormField`.                                   |
-| `CopyField` | A value is to be passed on, such as a link: read only, with a button that copies it. For light surfaces.                                    |
+| Component   | Use when                                                                                                                                              |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FormField` | A `TextInput`, `TextArea` or `Select` needs its `label`, which is always. `hint` says what helps to fill it in, `error` what is wrong with the value. |
+| `TextInput` | Something is typed.                                                                                                                                   |
+| `TextArea`  | Several lines are typed, such as a list with one value a line.                                                                                        |
+| `Select`    | One is chosen from a list; its children are `<option>`s.                                                                                              |
+| `Checkbox`  | A yes or no is one of several, or is sent with its form. It has its own `label`: don't put it in a `FormField`.                                       |
+| `Switch`    | A yes or no takes effect as soon as it is changed. It has its own `label`: don't put it in a `FormField`.                                             |
+| `CopyField` | A value is to be passed on, such as a link: read only, with a button that copies it. For light surfaces.                                              |
 
 ## Messages and questions
 
