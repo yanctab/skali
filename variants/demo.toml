@@ -1,2 +1,2 @@
 # Tiles built into the demo variant. Generic tiles come from tiles/.
-tiles = ["hello", "games"]
+tiles = ["hello", "games", "context"]
