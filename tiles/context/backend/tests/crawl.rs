@@ -103,3 +103,47 @@ fn a_page_is_stored_as_new_and_changed_moves_only_when_its_text_does() {
         );
     });
 }
+
+#[test]
+fn every_request_has_the_sources_user_agent_and_pages_wait_the_sources_pause() {
+    run(async {
+        let site = Site::start().await;
+        site.serve("/robots.txt", 200, "");
+        site.serve("/sida/1", 200, &page("<p>One</p>"));
+        let app = app_crawling(&site).await;
+        let admin = app.admin().await;
+        let mut source = app.get(&admin, "/admin/source").await.body["source"].clone();
+        source["pause_ms"] = json!(200);
+        source["user_agent"] = json!("example-crawler/1");
+        app.send(&admin, "PUT", "/admin/source", source).await;
+        let start = std::time::Instant::now();
+        app.command(ADMIN, &["crawl", "--page", "/sida/1", "--page", "/sida/1"])
+            .await
+            .unwrap();
+        assert_eq!(
+            (site.agents(), start.elapsed().as_millis() >= 400),
+            (vec!["example-crawler/1".to_string(); 3], true)
+        );
+    });
+}
+
+#[test]
+fn a_user_without_context_configure_may_not_crawl() {
+    run(async {
+        let site = Site::start().await;
+        let app = app_crawling(&site).await;
+        app.user("bob@club.example").await;
+        let crawled = app
+            .command("bob@club.example", &["crawl", "--page", "/sida/1"])
+            .await;
+        assert_eq!(
+            (crawled, site.requested()),
+            (
+                Err("bob@club.example may not run `context crawl`: \
+                     it takes context.configure"
+                    .to_string()),
+                Vec::new()
+            )
+        );
+    });
+}

@@ -8,6 +8,11 @@ use url::{Position, Url};
 use crate::store::{self, Outcome, Page};
 use crate::{extract, fetch, repo, robots};
 
+#[cfg(test)]
+#[path = "../tests/support/site.rs"]
+#[allow(dead_code)]
+mod site;
+
 /// The address of a path such as `/sida/1` on the source's site; never one
 /// of another site.
 fn address(start: &Url, path: &str) -> Option<Url> {
@@ -16,10 +21,14 @@ fn address(start: &Url, path: &str) -> Option<Url> {
     (path.starts_with('/') && url.origin() == start.origin()).then_some(url)
 }
 
-/// Fetches these paths, one at a time with the source's pause before each.
-/// Nothing is fetched when a path is none of the site's or robots.txt cannot
+/// Fetches these paths, one at a time with the source's pause before each,
+/// and tells `progress` how each one went. Nothing is fetched when a path is none of the site's or robots.txt cannot
 /// be read.
-pub async fn pages(db: &PgPool, paths: &[String]) -> Result<String, String> {
+pub async fn pages(
+    db: &PgPool,
+    paths: &[String],
+    mut progress: impl FnMut(&str),
+) -> Result<String, String> {
     let source = repo::load(db)
         .await
         .map_err(|_| "could not read the source")?
@@ -40,13 +49,20 @@ pub async fn pages(db: &PgPool, paths: &[String]) -> Result<String, String> {
         .map_err(|error| format!("could not read robots.txt, nothing is fetched: {error}"))?;
     let robots = robots::parse(&robots);
     let (mut new, mut changed, mut unchanged) = (0, 0, 0);
-    for url in &urls {
+    for (number, url) in (1..).zip(&urls) {
+        let mut told = |went: &str| {
+            let path = &url[Position::BeforePath..Position::AfterQuery];
+            progress(&format!("[{number}/{}] {path}: {went}", urls.len()));
+        };
         let path = &url[Position::BeforePath..Position::AfterQuery];
         if !robots.allows(path) {
+            told("left out by robots.txt");
             continue;
         }
         tokio::time::sleep(Duration::from_millis(source.pause_ms.into())).await;
-        let html = fetch::fetch(&client, url).await?;
+        let html = fetch::fetch(&client, url)
+            .await
+            .map_err(|error| format!("{path}: {error}"))?;
         let extracted = extract::extract(&html, url, &source)
             .ok_or_else(|| format!("{path} has no element with id {}", source.content_id))?;
         let page = Page {
@@ -58,13 +74,47 @@ pub async fn pages(db: &PgPool, paths: &[String]) -> Result<String, String> {
         let stored = store::store(db, &page)
             .await
             .map_err(|_| format!("could not store {path}"))?;
-        match stored {
-            Outcome::New => new += 1,
-            Outcome::Changed => changed += 1,
-            Outcome::Unchanged => unchanged += 1,
-        }
+        let (count, went) = match stored {
+            Outcome::New => (&mut new, "new"),
+            Outcome::Changed => (&mut changed, "changed"),
+            Outcome::Unchanged => (&mut unchanged, "unchanged"),
+        };
+        *count += 1;
+        told(went);
     }
     Ok(format!(
         "{new} new, {changed} changed, {unchanged} unchanged"
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use skali_testing::{json, run, TestApp};
+
+    use super::site::Site;
+    use super::*;
+
+    #[test]
+    fn each_page_of_a_crawl_is_told_as_it_is_done() {
+        run(async {
+            let site = Site::start().await;
+            site.serve("/robots.txt", 200, "User-agent: *\nDisallow: /closed");
+            site.serve("/sida/1", 200, "<div id=\"contentContainer\">Open</div>");
+            let app = TestApp::new(crate::module()).await;
+            let admin = app.admin().await;
+            let mut source = app.get(&admin, "/admin/source/defaults").await.body;
+            source["start_url"] = json!(site.address);
+            source["pause_ms"] = json!(0);
+            app.send(&admin, "PUT", "/admin/source", source).await;
+            let mut told = Vec::new();
+            let paths = ["/sida/1".to_string(), "/closed".to_string()];
+            pages(app.db(), &paths, |line| told.push(line.to_string()))
+                .await
+                .unwrap();
+            assert_eq!(
+                told,
+                ["[1/2] /sida/1: new", "[2/2] /closed: left out by robots.txt"]
+            );
+        });
+    }
 }

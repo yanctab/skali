@@ -25,5 +25,6 @@ pub async fn crawl(ctx: Ctx, matches: ArgMatches) -> CommandResult {
         .unwrap_or_default()
         .cloned()
         .collect();
-    crawl::pages(ctx.db(), &paths).await
+    // Progress goes to stderr, so that stdout holds the result only
+    crawl::pages(ctx.db(), &paths, |line| eprintln!("{line}")).await
 }
