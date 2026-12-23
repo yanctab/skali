@@ -26,10 +26,11 @@ An early skeleton. What works today:
 - the `hello` demo tile, and `just new-tile <id>`, which creates a tile with a backend and one
   page;
 - a first frontend: the panel as cards under section headings in the browser, with its name,
-  welcome section, sections and order from the panel config, an edit switch for admins that
-  shows switched-off tiles too, and a property panel for the selected tile that switches it
-  on or off and shows its permission and grants
-  ([ADR 0017](docs/adr/0017-panel-layout-in-build-theme-in-admin.md)); login and logout, a page at `/setup`
+  welcome section, sections and order from the panel config, and an edit switch for admins that
+  shows switched-off tiles too and opens an edit box on a tile, to switch it on or off and to
+  choose who may use it: groups, single users, all logged-in users or the public
+  ([ADR 0017](docs/adr/0017-panel-layout-in-build-theme-in-admin.md)); admin pages for users,
+  groups, tile access and the theme; login and logout, a page at `/setup`
   where an invitation, setup or reset
   link sets a password, an account page at `/account` with the password
   change, and a not found page (`frontend/client`, `frontend/kit`,
@@ -42,8 +43,7 @@ An early skeleton. What works today:
 - the command interface, lint, tests and CI, with one browser smoke test of the whole stack
   (`frontend/smoke`).
 
-Not there yet: the admin interface in the browser, the first real tile,
-context and MCP, and deployment. The order is in
+Not there yet: the first real tile, context and MCP, and deployment. The order is in
 [ADR 0010](docs/adr/0010-single-frontend-built-in-tiles.md), section 5.
 
 ## Getting started
@@ -131,8 +131,8 @@ does not list is not on the panel, for admins either; a section with
 nothing to show is left out; a blank name or header text counts as none,
 and without a name the panel goes by skali's. Only whether a tile is on
 (a listed tile starts on) and who may use it come from the database. An
-admin switches a tile on or off in the panel's edit view, or with
-`skali admin tiles enable` and `disable`. The layout and the texts are
+admin switches a tile on or off, and says who may use it, in the panel's
+edit view; `skali admin` can make the same changes. The layout and the texts are
 not edited at runtime: a change of the config is a new build. What an
 earlier version stored of them in the database is dropped by its
 migrations.
