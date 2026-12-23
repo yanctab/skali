@@ -3,6 +3,7 @@
 use skali_module_api::{Module, Permission, Route, Rule, Tile, Visibility};
 
 mod api;
+mod repo;
 mod source;
 
 pub fn module() -> Module {
@@ -22,6 +23,7 @@ pub fn module() -> Module {
         .permissions([Permission::new("configure", Rule::LoggedIn).tile("context-admin")])
         .routes([
             Route::get("/admin/source", "configure", api::get_source),
+            Route::put("/admin/source", "configure", api::put_source),
             Route::get("/admin/source/defaults", "configure", api::defaults),
         ])
         .migrations(skali_module_api::embed_migrations!("migrations"))

@@ -68,3 +68,64 @@ fn the_default_excludes_leave_out_the_pages_about_people_and_those_without_text(
         );
     });
 }
+
+/// A source with every setting away from its default.
+fn edited() -> Value {
+    json!({
+        "start_url": "https://club.example",
+        "other_urls": ["http://www.club.example"],
+        "sections": [{
+            "name": "Under twelves",
+            "description": "The pages of one team",
+            "patterns": ["/p12", "/p12/*"],
+            "interval": "once"
+        }],
+        "excludes": ["/p12/truppen*", "*:*"],
+        "pause_ms": 2500,
+        "max_pages": 50,
+        "user_agent": "skali-crawler/0.1.0 (+https://club.example; web@club.example)",
+        "content_id": "content",
+        "cut_at": ["Print"],
+        "remove": ["Share"]
+    })
+}
+
+#[test]
+fn an_admin_saves_every_setting_and_reads_it_back() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let admin = app.admin().await;
+        app.send(&admin, "PUT", SOURCE, edited()).await;
+        let saved = app.get(&admin, SOURCE).await;
+        assert_eq!(saved.body, json!({ "source": edited() }));
+    });
+}
+
+#[test]
+fn a_new_source_has_the_default_pace_content_and_user_agent() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let admin = app.admin().await;
+        let mut setup = app.get(&admin, DEFAULTS).await.body;
+        setup["start_url"] = json!("https://club.example");
+        let saved = app.send(&admin, "PUT", SOURCE, setup).await.body;
+        let settings = [
+            "pause_ms",
+            "max_pages",
+            "user_agent",
+            "content_id",
+            "cut_at",
+        ]
+        .map(|setting| saved[setting].clone());
+        assert_eq!(
+            settings,
+            [
+                json!(1500),
+                json!(400),
+                json!("skali-crawler/0.1.0 (+https://club.example)"),
+                json!("contentContainer"),
+                json!(["Skriv ut", "Levererat av"]),
+            ]
+        );
+    });
+}
