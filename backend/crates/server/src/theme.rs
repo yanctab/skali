@@ -18,6 +18,8 @@ pub struct Theme {
     pub hero: Option<String>,
     pub accent: Option<String>,
     pub primary: Option<String>,
+    pub secondary: Option<String>,
+    pub page: Option<String>,
     pub logo: Option<String>,
     /// The address of the uploaded background image.
     pub background_image: Option<String>,
@@ -53,18 +55,27 @@ pub struct ThemeChange {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub primary: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub secondary: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub background: Option<Background>,
 }
 
 pub async fn load(pool: &PgPool) -> Result<Theme, sqlx::Error> {
-    let (hero, accent, primary, background): (_, _, _, String) =
-        sqlx::query_as("SELECT hero, accent, primary_colour, background_kind FROM skali.theme")
-            .fetch_one(pool)
-            .await?;
+    let (hero, accent, primary, secondary, page, background): (_, _, _, _, _, String) =
+        sqlx::query_as(
+            "SELECT hero, accent, primary_colour, secondary, page, background_kind
+             FROM skali.theme",
+        )
+        .fetch_one(pool)
+        .await?;
     Ok(Theme {
         hero,
         accent,
         primary,
+        secondary,
+        page,
         logo: images::url(pool, ImageKind::Logo).await?,
         background_image: images::url(pool, ImageKind::Background).await?,
         background: if background == Background::Image.name() {
@@ -81,6 +92,8 @@ pub enum Part {
     Hero,
     Accent,
     Primary,
+    Secondary,
+    Page,
 }
 
 #[derive(Debug)]
@@ -162,6 +175,16 @@ pub async fn change(
         hero: colour(Part::Hero, &change.hero)?,
         accent: colour(Part::Accent, &change.accent)?,
         primary: colour(Part::Primary, &change.primary)?,
+        secondary: change
+            .secondary
+            .as_deref()
+            .map(|c| parse_hex(c).ok_or(ThemeError::InvalidColour(Part::Secondary)))
+            .transpose()?,
+        page: change
+            .page
+            .as_deref()
+            .map(|c| parse_hex(c).ok_or(ThemeError::InvalidColour(Part::Page)))
+            .transpose()?,
         background: change.background,
     };
     if matches!(change.background, Some(Background::Image))
@@ -171,19 +194,22 @@ pub async fn change(
     }
     sqlx::query(
         "UPDATE skali.theme SET hero = COALESCE($1, hero), accent = COALESCE($2, accent),
-             primary_colour = COALESCE($3, primary_colour)",
+             primary_colour = COALESCE($3, primary_colour),
+             secondary = COALESCE($4, secondary), page = COALESCE($5, page)",
     )
     .bind(&checked.hero)
     .bind(&checked.accent)
     .bind(&checked.primary)
+    .bind(&checked.secondary)
+    .bind(&checked.page)
     .execute(pool)
     .await?;
     let colours = ThemeChange {
         background: None,
         ..checked
     };
-    if colours.hero.is_some() || colours.accent.is_some() || colours.primary.is_some() {
-        let details = serde_json::json!(colours);
+    let details = serde_json::json!(colours);
+    if details != serde_json::json!({}) {
         let action = "theme.colours_set";
         audit::record(pool, Actor::User(actor), action, None, details, ip).await?;
     }
@@ -225,9 +251,12 @@ pub async fn remove_background(
 
 /// Back to skali's defaults.
 pub async fn reset(pool: &PgPool, actor: UserId, ip: Option<IpAddr>) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE skali.theme SET hero = NULL, accent = NULL, primary_colour = NULL")
-        .execute(pool)
-        .await?;
+    sqlx::query(
+        "UPDATE skali.theme SET hero = NULL, accent = NULL, primary_colour = NULL,
+             secondary = NULL, page = NULL",
+    )
+    .execute(pool)
+    .await?;
     images::remove(pool, ImageKind::Logo, actor, ip).await?;
     remove_background(pool, actor, ip).await?;
     let details = serde_json::json!({});

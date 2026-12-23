@@ -382,12 +382,16 @@ async fn change_theme(
             Part::Hero => "invalid_colour_hero",
             Part::Accent => "invalid_colour_accent",
             Part::Primary => "invalid_colour_primary",
+            Part::Secondary => "invalid_colour_secondary",
+            Part::Page => "invalid_colour_page",
         })
         .into_response(),
         Err(ThemeError::LowContrast(part)) => ApiError::low_contrast(match part {
             Part::Hero => "low_contrast_hero",
             Part::Accent => "low_contrast_accent",
             Part::Primary => "low_contrast_primary",
+            Part::Secondary => "low_contrast_secondary",
+            Part::Page => "low_contrast_page",
         })
         .into_response(),
         Err(ThemeError::NoBackgroundImage) => ApiError::no_background_image().into_response(),
@@ -3238,7 +3242,7 @@ mod tests {
             (status, theme_as_visitor(&state).await),
             (
                 StatusCode::NO_CONTENT,
-                json!({ "hero": "#17402f", "accent": "#f5cf5b", "primary": null, "logo": null, "background_image": null, "background": "plain" })
+                json!({ "hero": "#17402f", "accent": "#f5cf5b", "primary": null, "secondary": null, "page": null, "logo": null, "background_image": null, "background": "plain" })
             )
         );
     }
@@ -3291,7 +3295,35 @@ mod tests {
                     refused("low_contrast_accent"),
                     refused("low_contrast_primary")
                 ],
-                json!({ "hero": null, "accent": null, "primary": null, "logo": null, "background_image": null, "background": "plain" })
+                json!({ "hero": null, "accent": null, "primary": null, "secondary": null, "page": null, "logo": null, "background_image": null, "background": "plain" })
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn secondary_and_page_colours_are_stored_audited_and_reset() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let change = json!({ "secondary": "#9b2d40", "page": "#f8f3ec" });
+        send_json(&state, "PATCH", "/api/admin/theme", &cookie, change.clone()).await;
+        let stored = theme_as_visitor(&state).await;
+        let audited = audit_entries(&state, "theme.colours_set").await;
+        delete_with_cookie(&state, "/api/admin/theme", &cookie).await;
+        let after = theme_as_visitor(&state).await;
+        assert_eq!(
+            (
+                [&stored["secondary"], &stored["page"]],
+                audited
+                    .iter()
+                    .map(|e| e.details.clone())
+                    .collect::<Vec<_>>(),
+                [&after["secondary"], &after["page"]],
+            ),
+            (
+                [&json!("#9b2d40"), &json!("#f8f3ec")],
+                vec![change],
+                [&json!(null), &json!(null)],
             )
         );
     }
@@ -3314,7 +3346,7 @@ mod tests {
             (status, theme_as_visitor(&state).await),
             (
                 StatusCode::NO_CONTENT,
-                json!({ "hero": null, "accent": null, "primary": null, "logo": null, "background_image": null, "background": "plain" })
+                json!({ "hero": null, "accent": null, "primary": null, "secondary": null, "page": null, "logo": null, "background_image": null, "background": "plain" })
             )
         );
     }
