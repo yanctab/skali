@@ -238,9 +238,8 @@ mod tests {
 
     /// One event of a calendar, with these lines besides its uid.
     fn one(lines: &str) -> Games {
-        let feed = format!(
-            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\n{lines}\nEND:VEVENT\nEND:VCALENDAR\n"
-        );
+        let feed =
+            format!("BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\n{lines}\nEND:VEVENT\nEND:VCALENDAR\n");
         let year = (day(2027, 1, 1), day(2027, 12, 31));
         read(feed.as_bytes(), year, day(2027, 1, 1))
     }
@@ -265,10 +264,13 @@ mod tests {
 
     #[test]
     fn a_match_with_a_cup_word_is_a_cup_game_that_keeps_its_teams() {
-        let games =
-            one("SUMMARY:Match: A - B (Summer CUP) // F11\nDTSTART:20270501T100000").games;
+        let games = one("SUMMARY:Match: A - B (Summer CUP) // F11\nDTSTART:20270501T100000").games;
         assert_eq!(
-            (games[0].kind, games[0].home.as_deref(), games[0].away.as_deref()),
+            (
+                games[0].kind,
+                games[0].home.as_deref(),
+                games[0].away.as_deref()
+            ),
             (Kind::Cup, Some("A"), Some("B"))
         );
     }
