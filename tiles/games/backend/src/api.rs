@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::future::Future;
 
 use chrono::{Datelike, NaiveDate, Utc};
-use skali_module_api::axum::extract::rejection::JsonRejection;
+use skali_module_api::axum::extract::rejection::{JsonRejection, QueryRejection};
 use skali_module_api::axum::extract::{Path, Query};
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
@@ -14,10 +14,10 @@ use skali_module_api::serde::Deserialize;
 use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
-use crate::games::{list_games, Filter, Stored};
+use crate::games::{list_games, Filter, Listed, Stored};
 use crate::repo;
 use crate::season::{Half, Season, YEARS};
-use crate::source::{Invalid, Source};
+use crate::source::{Invalid, Source, Status};
 use crate::sync::{self, By, Preview, Run, SyncError, Trigger};
 
 /// What an admin picks to make a season.
@@ -177,6 +177,68 @@ pub async fn games(ctx: &Ctx, filter: &Filter) -> Result<Vec<Stored>, sqlx::Erro
     list_games(ctx.db(), filter).await
 }
 
+/// The filters of the read API as a caller writes them. An empty one is
+/// not given.
+#[derive(Debug, Default, Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Asked {
+    /// The name of a season.
+    pub season: Option<String>,
+    pub team: Option<String>,
+    /// A day as `2027-08-31`.
+    pub from: Option<String>,
+    pub to: Option<String>,
+    /// `scheduled` or `cancelled`.
+    pub status: Option<String>,
+}
+
+/// Why a reader got no games.
+#[derive(Debug)]
+pub enum ReadError {
+    DateInvalid,
+    StatusInvalid,
+    /// No season has that name.
+    SeasonUnknown,
+    Database,
+}
+
+/// The games a reader asked for, the earliest first. A team without games is
+/// not an error: teams are only known by their games.
+pub async fn read_games(ctx: &Ctx, asked: Asked) -> Result<Vec<Listed>, ReadError> {
+    let given = |value: Option<String>| value.filter(|value| !value.is_empty());
+    let day = |value: Option<String>| {
+        given(value)
+            .map(|value| {
+                value
+                    .parse::<NaiveDate>()
+                    .ok()
+                    // Years the database can compare with
+                    .filter(|day| (1..=9999).contains(&day.year()))
+                    .ok_or(ReadError::DateInvalid)
+            })
+            .transpose()
+    };
+    let mut filter = Filter {
+        season: None,
+        team: given(asked.team),
+        from: day(asked.from)?,
+        to: day(asked.to)?,
+        status: match given(asked.status).as_deref() {
+            None => None,
+            Some("scheduled") => Some(Status::Scheduled),
+            Some("cancelled") => Some(Status::Cancelled),
+            Some(_) => return Err(ReadError::StatusInvalid),
+        },
+    };
+    if let Some(name) = given(asked.season) {
+        let seasons = seasons(ctx).await.map_err(|_| ReadError::Database)?;
+        let season = seasons.into_iter().find(|season| season.name == name);
+        filter.season = Some(season.ok_or(ReadError::SeasonUnknown)?.id);
+    }
+    let games = games(ctx, &filter).await.map_err(|_| ReadError::Database)?;
+    Ok(games.into_iter().map(Listed::from).collect())
+}
+
 /// The log of a season's syncs, the latest first.
 pub async fn runs(ctx: &Ctx, season_id: i64) -> Result<Vec<Run>, sqlx::Error> {
     repo::runs(ctx.db(), season_id).await
@@ -209,6 +271,20 @@ pub async fn create_season(ctx: &Ctx, new: NewSeason) -> Result<Season, CreateEr
         .await
         .map_err(|_| CreateError::NotAudited)?;
     Ok(season)
+}
+
+/// `GET /games?season=&team=&from=&to=&status=`.
+pub async fn read(ctx: Ctx, asked: Result<Query<Asked>, QueryRejection>) -> Response {
+    let Ok(Query(asked)) = asked else {
+        return refused(StatusCode::BAD_REQUEST, "query_invalid");
+    };
+    match read_games(&ctx, asked).await {
+        Ok(games) => Json(json!({ "games": games })).into_response(),
+        Err(ReadError::DateInvalid) => refused(StatusCode::BAD_REQUEST, "date_invalid"),
+        Err(ReadError::StatusInvalid) => refused(StatusCode::BAD_REQUEST, "status_invalid"),
+        Err(ReadError::SeasonUnknown) => refused(StatusCode::NOT_FOUND, "season_unknown"),
+        Err(ReadError::Database) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 /// `GET /admin/seasons`.

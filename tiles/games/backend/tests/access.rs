@@ -1,0 +1,195 @@
+//! The read API: who may call it and what it answers, through skali's real
+//! router. The games are those of the made-up feed, stored by a sync.
+
+use skali_module_api::serde_json::Value;
+use skali_testing::{json, run, Answer, Caller, TestApp};
+
+const ADMIN: &str = "admin@club.example";
+const FEED: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/example-club.ics"
+);
+
+/// A game that starts late at night UTC, which in Sweden is the day after.
+const NIGHT: &str = "BEGIN:VEVENT
+UID:night@calendar.example
+SUMMARY:Match: Example Club - Night Club // P12 Example Club
+DTSTART:20980830T223000Z
+END:VEVENT
+END:VCALENDAR";
+
+/// Makes the season and syncs it from the feed at `file`.
+async fn synced(app: &TestApp, half: &str, year: &str, name: &str, file: &str) {
+    let commands: [&[&str]; 3] = [
+        &["seasons", "add", "--half", half, "--year", year],
+        &[
+            "seasons",
+            "set-source",
+            name,
+            "--url",
+            "https://calendar.example/feed.ics?key=private-key",
+            "--team-suffix",
+            "Example Club",
+            "--cup-word",
+            "cup",
+            "--cup-word",
+            "träffen",
+        ],
+        &["sync", name, "--file", file],
+    ];
+    for command in commands {
+        app.command(ADMIN, command).await.unwrap();
+    }
+}
+
+/// The app with the autumn of 2098 and the spring of 2099 synced.
+async fn with_games() -> TestApp {
+    let app = TestApp::new(tile_games::module()).await;
+    app.admin().await;
+    let feed = std::fs::read_to_string(FEED).unwrap();
+    let file = std::env::temp_dir().join(format!(
+        "skali-games-{}-{:?}.ics",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    std::fs::write(&file, feed.replace("END:VCALENDAR", NIGHT)).unwrap();
+    let file = file.to_str().unwrap();
+    synced(&app, "autumn", "2098", "HT-98", file).await;
+    synced(&app, "spring", "2099", "VT-99", file).await;
+    std::fs::remove_file(file).unwrap();
+    app
+}
+
+/// The days of the games that `query` lists, in the order they are answered.
+async fn days(app: &TestApp, caller: &Caller, query: &str) -> Vec<String> {
+    let answer = app.get(caller, &format!("/games{query}")).await;
+    assert_eq!(answer.status, 200, "{query}: {}", answer.body);
+    answer.body["games"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|game| game["starts_at"].as_str().unwrap()[..10].to_string())
+        .collect()
+}
+
+#[test]
+fn games_are_listed_in_time_order_and_the_filters_combine() {
+    run(async {
+        let app = with_games().await;
+        let admin = app.admin().await;
+        let all = days(&app, &admin, "").await;
+        let combined = "?season=HT-98&team=F11&from=2098-08-17&to=2098-09-06&status=scheduled";
+        let combined = days(&app, &admin, combined).await;
+        let cancelled = days(&app, &admin, "?status=cancelled").await;
+        let spring = days(&app, &admin, "?season=VT-99&team=&from=").await;
+        let nobody = days(&app, &admin, "?team=Q99").await;
+        assert_eq!(
+            (all, combined, cancelled, spring, nobody),
+            (
+                [
+                    "2098-08-16",
+                    "2098-08-17",
+                    "2098-08-23",
+                    "2098-08-31",
+                    "2098-09-06",
+                    "2098-11-02",
+                    "2099-04-18"
+                ]
+                .map(String::from)
+                .to_vec(),
+                vec!["2098-09-06".into()],
+                vec!["2098-08-17".into()],
+                vec!["2099-04-18".into()],
+                Vec::<String>::new()
+            )
+        );
+    });
+}
+
+/// `from` and `to` are whole days in the season's timezone, both included,
+/// and a game is on every day from its start to its end.
+#[test]
+fn from_and_to_take_every_game_that_is_on_one_of_their_days() {
+    run(async {
+        let app = with_games().await;
+        let admin = app.admin().await;
+        // The cup is all day on 23 and 24 August
+        let second_day = days(&app, &admin, "?from=2098-08-24&to=2098-08-24").await;
+        let after = days(&app, &admin, "?from=2098-08-25&to=2098-08-30").await;
+        // 22:30 UTC on 30 August is 31 August in Sweden
+        let night = days(&app, &admin, "?from=2098-08-31&to=2098-08-31").await;
+        assert_eq!(
+            (second_day, after, night),
+            (
+                vec!["2098-08-23".to_string()],
+                Vec::new(),
+                vec!["2098-08-31".to_string()]
+            )
+        );
+    });
+}
+
+#[test]
+fn a_filter_that_cannot_be_read_and_an_unknown_season_are_refused_with_a_reason() {
+    run(async {
+        let app = with_games().await;
+        let admin = app.admin().await;
+        let mut refusals = Vec::new();
+        for query in [
+            "from=tomorrow",
+            "to=2098-02-30",
+            "from=-5000-01-01",
+            "status=moved",
+            "season=HT-97",
+            "team=F11&team=P12",
+        ] {
+            let answer = app.get(&admin, &format!("/games?{query}")).await;
+            refusals.push(refused(answer));
+        }
+        assert_eq!(
+            refusals,
+            [
+                (400, json!("date_invalid")),
+                (400, json!("date_invalid")),
+                (400, json!("date_invalid")),
+                (400, json!("status_invalid")),
+                (404, json!("season_unknown")),
+                (400, json!("query_invalid")),
+            ]
+        );
+    });
+}
+
+/// Other tiles rely on these fields: nothing of the source or the sync.
+#[test]
+fn a_game_is_answered_with_what_a_reader_needs() {
+    run(async {
+        let app = with_games().await;
+        let admin = app.admin().await;
+        let answer = app.get(&admin, "/games?season=HT-98").await;
+        let game = &answer.body["games"][0];
+        assert_eq!(
+            *game,
+            json!({
+                "id": game["id"],
+                "season_id": game["season_id"],
+                "kind": "match",
+                "status": "scheduled",
+                "team": "P12",
+                "home": "Example Club",
+                "away": "Visiting Club",
+                "series": "Autumn series",
+                "title": "Match: Example Club - Visiting Club (Autumn series)",
+                "starts_at": "2098-08-16T10:00:00+02:00",
+                "ends_at": "2098-08-16T11:30:00+02:00",
+                "all_day": false,
+                "gathers_at": "2098-08-16T09:15:00+02:00",
+                "venue": "Example Field, pitch 2",
+            })
+        );
+    });
+}
+
+fn refused(answer: Answer) -> (u16, Value) {
+    (answer.status, answer.body["reason"].clone())
+}

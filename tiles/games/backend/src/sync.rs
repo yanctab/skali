@@ -142,12 +142,21 @@ pub fn changes(stored: Vec<Stored>, feed: &Games) -> Changes {
         .iter()
         .map(|skipped| skipped.source_ref.as_str())
         .collect();
-    for Stored { id, game: old } in stored {
+    for Stored {
+        id,
+        season_id,
+        game: old,
+    } in stored
+    {
         let in_window = (feed.from..=feed.to).contains(&old.starts_at.date_naive());
         changes.in_window += usize::from(in_window);
         let Some(new) = in_feed.remove(old.source_ref.as_str()) else {
             if in_window && !unread.contains(old.source_ref.as_str()) {
-                changes.deleted.push(Stored { id, game: old });
+                changes.deleted.push(Stored {
+                    id,
+                    season_id,
+                    game: old,
+                });
             }
             continue;
         };
@@ -161,6 +170,7 @@ pub fn changes(stored: Vec<Stored>, feed: &Games) -> Changes {
         };
         list.push(Stored {
             id,
+            season_id,
             game: new.clone(),
         });
     }

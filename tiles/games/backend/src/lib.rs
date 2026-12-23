@@ -28,6 +28,7 @@ pub fn module() -> Module {
         // left to admins, that keeps others out.
         .permissions([Permission::new("configure", Rule::LoggedIn).tile("games-admin")])
         .routes([
+            Route::get("/games", "configure", api::read),
             Route::get("/admin/seasons", "configure", api::list),
             Route::post("/admin/seasons", "configure", api::create),
             Route::get("/admin/seasons/defaults", "configure", api::defaults),
