@@ -416,3 +416,26 @@ fn a_season_that_is_over_is_synced_with_nothing_to_change_and_its_date_is_done()
         assert_eq!((done[1].as_str(), season.games), ("2099-03-01 (done)", 1));
     });
 }
+
+#[test]
+fn a_scheduled_sync_is_in_the_run_log_without_a_user_and_not_in_the_audit_log() {
+    run(async {
+        let app = app().await;
+        season(&app, ("autumn", 2098), "Europe/Stockholm", &["2098-07-01"]).await;
+        let entries = "SELECT action FROM skali.audit_log ORDER BY id";
+        let ctx = app.system_context();
+        let audited = || sqlx::query_scalar::<_, String>(entries).fetch_all(ctx.db());
+        let before = audited().await.unwrap();
+        tick(&app, "2098-07-01T12:00:00Z", Ok(calendar(&["a"])))
+            .await
+            .unwrap();
+        let printed = app.command(ADMIN, &["runs", "HT-98"]).await.unwrap();
+        assert_eq!(
+            (printed.as_str(), audited().await.unwrap()),
+            (
+                "2098-07-01 14:00  schedule  ok: 1 added, 0 updated, 0 cancelled, 0 deleted",
+                before
+            )
+        );
+    });
+}
