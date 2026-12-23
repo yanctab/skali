@@ -10,13 +10,16 @@ use axum::routing::{delete, get, patch, post, put};
 use axum::Router;
 
 use std::future::Future;
+use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::sync::Arc;
 
-use skali_module_api::{Authorize, Ctx, Refused, Scope};
+use axum::extract::ConnectInfo;
+use skali_module_api::{Audit, AuditError, Authorize, Ctx, Refused, Scope};
 
 use super::{ApiError, AppState};
 use crate::auth::access::ScopeRef;
+use crate::auth::audit;
 use crate::auth::extractor::{authorize, authorize_action};
 use crate::auth::Principal;
 
@@ -189,29 +192,39 @@ async fn action_guard(State(guarded): State<Guarded>, request: Request, next: Ne
         Ok(principal) => principal,
         Err(never) => match never {},
     };
+    // A request made in a test has no peer, and so no address
+    let ip = parts
+        .extensions
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|peer| state.config.client_ip(&parts.headers, peer.0));
     let checks = Checks {
         state,
         principal,
         module,
+        ip,
     };
     if let Err(error) = checks.action(&permission, None).await {
         return error.into_response();
     }
+    let checks = Arc::new(checks);
     let ctx = Ctx::new(
         checks.principal.actor(),
         checks.state.pool.clone(),
-        Arc::new(checks),
+        checks.clone(),
+        checks,
     );
     parts.extensions.insert(ctx);
     next.run(Request::from_parts(parts, body)).await
 }
 
-/// The permission check a module's handler reaches through its context:
-/// the same one the guard runs, for the same principal.
+/// What a module's handler reaches through its context: the permission
+/// check, the same one the guard runs, for the same principal; and the
+/// audit log, where that principal is the actor.
 struct Checks {
     state: AppState,
     principal: Principal,
     module: String,
+    ip: Option<IpAddr>,
 }
 
 impl Checks {
@@ -240,6 +253,36 @@ impl Authorize for Checks {
             self.action(action, scope)
                 .await
                 .map_err(|error| error.refused())
+        })
+    }
+}
+
+impl Audit for Checks {
+    fn record<'a>(
+        &'a self,
+        action: &'a str,
+        target: Option<(&'a str, &'a str)>,
+        details: serde_json::Value,
+    ) -> Pin<Box<dyn Future<Output = Result<(), AuditError>> + Send + 'a>> {
+        Box::pin(async move {
+            // A module cannot write what looks like another's entry
+            let own = action
+                .strip_prefix(&self.module)
+                .and_then(|rest| rest.strip_prefix('.'))
+                .is_some_and(|rest| !rest.is_empty());
+            if !own {
+                return Err(AuditError::ForeignAction);
+            }
+            let actor = match &self.principal {
+                Principal::User(user) => audit::Actor::User(user.id),
+                Principal::Anonymous => audit::Actor::Anonymous,
+            };
+            audit::record(&self.state.pool, actor, action, target, details, self.ip)
+                .await
+                .map_err(|error| {
+                    tracing::error!(%error, action, "could not write the audit log");
+                    AuditError::NotWritten
+                })
         })
     }
 }

@@ -1,0 +1,105 @@
+//! The routes of the `games` module, served under `/api/modules/games`.
+//! The work is in functions that take a [`Ctx`] and return a result.
+
+use skali_module_api::axum::extract::Query;
+use skali_module_api::axum::http::StatusCode;
+use skali_module_api::axum::response::{IntoResponse, Response};
+use skali_module_api::axum::Json;
+use skali_module_api::serde::Deserialize;
+use skali_module_api::serde_json::json;
+use skali_module_api::{sqlx, Ctx};
+
+use crate::repo;
+use crate::season::{Half, Season};
+
+/// What an admin picks to make a season.
+#[derive(Debug, Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct NewSeason {
+    pub half: Half,
+    pub year: i32,
+    pub name: String,
+}
+
+/// The half year the form of a new season has picked.
+#[derive(Debug, Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Pick {
+    pub half: Half,
+    pub year: i32,
+}
+
+/// Why a season was not created.
+#[derive(Debug)]
+pub enum CreateError {
+    /// The name is blank.
+    NameEmpty,
+    /// Another season has the name.
+    NameTaken,
+    /// No season can be in that year.
+    YearInvalid,
+    Database,
+    /// The season was created, but the audit log could not be written.
+    NotAudited,
+}
+
+/// Every season, the latest first.
+pub async fn seasons(ctx: &Ctx) -> Result<Vec<Season>, sqlx::Error> {
+    repo::list(ctx.db()).await
+}
+
+/// Creates a season with the dates of its half year.
+pub async fn create_season(ctx: &Ctx, new: NewSeason) -> Result<Season, CreateError> {
+    let name = new.name.trim();
+    if name.is_empty() {
+        return Err(CreateError::NameEmpty);
+    }
+    let dates = new.half.dates(new.year).ok_or(CreateError::YearInvalid)?;
+    let season = repo::insert(ctx.db(), name, new.half, new.year, dates)
+        .await
+        .map_err(|error| match error.as_database_error() {
+            Some(error) if error.is_unique_violation() => CreateError::NameTaken,
+            _ => CreateError::Database,
+        })?;
+    // Ids only: the log holds no names (ADR 0016)
+    let id = season.id.to_string();
+    ctx.audit("games.season.created", Some(("season", &id)), json!({}))
+        .await
+        .map_err(|_| CreateError::NotAudited)?;
+    Ok(season)
+}
+
+/// `GET /admin/seasons`.
+pub async fn list(ctx: Ctx) -> Response {
+    match seasons(&ctx).await {
+        Ok(seasons) => Json(json!({ "seasons": seasons })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `GET /admin/seasons/defaults?half=&year=`: what a season of that half
+/// year is called unless the admin says otherwise, and its dates.
+pub async fn defaults(Query(pick): Query<Pick>) -> Response {
+    let Some((starts_on, ends_on)) = pick.half.dates(pick.year) else {
+        return refused(StatusCode::BAD_REQUEST, "year_invalid");
+    };
+    let name = pick.half.default_name(pick.year);
+    Json(json!({ "name": name, "starts_on": starts_on, "ends_on": ends_on })).into_response()
+}
+
+/// `POST /admin/seasons`.
+pub async fn create(ctx: Ctx, Json(new): Json<NewSeason>) -> Response {
+    match create_season(&ctx, new).await {
+        Ok(season) => (StatusCode::CREATED, Json(season)).into_response(),
+        Err(CreateError::NameEmpty) => refused(StatusCode::BAD_REQUEST, "name_empty"),
+        Err(CreateError::NameTaken) => refused(StatusCode::CONFLICT, "name_taken"),
+        Err(CreateError::YearInvalid) => refused(StatusCode::BAD_REQUEST, "year_invalid"),
+        Err(CreateError::Database | CreateError::NotAudited) => {
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+fn refused(status: StatusCode, reason: &'static str) -> Response {
+    (status, Json(json!({ "reason": reason }))).into_response()
+}

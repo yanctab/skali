@@ -1,5 +1,5 @@
 //! What skali hands a tile's handler: who is acting, the permission
-//! check, and the database.
+//! check, the database, and the audit call.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -115,6 +115,26 @@ pub trait Authorize: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = Result<(), Refused>> + Send + 'a>>;
 }
 
+/// Why an audit entry was not written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuditError {
+    /// The action's name does not start with the module's id.
+    ForeignAction,
+    /// The log could not be written.
+    NotWritten,
+}
+
+/// The audit log, provided by skali. A tile writes to it through
+/// [`Ctx::audit`] and never implements it.
+pub trait Audit: Send + Sync {
+    fn record<'a>(
+        &'a self,
+        action: &'a str,
+        target: Option<(&'a str, &'a str)>,
+        details: serde_json::Value,
+    ) -> Pin<Box<dyn Future<Output = Result<(), AuditError>> + Send + 'a>>;
+}
+
 /// The context of one request to a tile's route. Take it as a handler
 /// argument: `async fn greeting(ctx: Ctx) -> ...`.
 #[derive(Clone)]
@@ -122,12 +142,23 @@ pub struct Ctx {
     actor: Actor,
     db: sqlx::PgPool,
     checks: Arc<dyn Authorize>,
+    log: Arc<dyn Audit>,
 }
 
 impl Ctx {
     /// Made by skali for each request; a tile receives it.
-    pub fn new(actor: Actor, db: sqlx::PgPool, checks: Arc<dyn Authorize>) -> Self {
-        Ctx { actor, db, checks }
+    pub fn new(
+        actor: Actor,
+        db: sqlx::PgPool,
+        checks: Arc<dyn Authorize>,
+        log: Arc<dyn Audit>,
+    ) -> Self {
+        Ctx {
+            actor,
+            db,
+            checks,
+            log,
+        }
     }
 
     /// Who is acting.
@@ -148,6 +179,22 @@ impl Ctx {
     /// becomes the usual 401, 403 or 404.
     pub async fn authorize(&self, action: &str, scope: Option<&Scope>) -> Result<(), Refused> {
         self.checks.authorize(action, scope).await
+    }
+
+    /// Puts an entry in skali's audit log: the `action`, named with the
+    /// module's id first (`games.season.created`; any other name is
+    /// refused), the `target` as a kind and an id, and the `details`.
+    /// skali fills in who is acting and from which address. Neither the
+    /// target nor the details may hold an email or a person's name; a
+    /// user is named by id. The entry is written by this call, on its
+    /// own: not inside a transaction of the module.
+    pub async fn audit(
+        &self,
+        action: &str,
+        target: Option<(&str, &str)>,
+        details: serde_json::Value,
+    ) -> Result<(), AuditError> {
+        self.log.record(action, target, details).await
     }
 }
 

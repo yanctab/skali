@@ -1,0 +1,47 @@
+//! The `games` module. See the tile spec in `../../README.md`.
+
+use skali_module_api::{Module, Permission, Route, Rule, Tile, Visibility};
+
+mod api;
+mod repo;
+mod season;
+
+pub fn module() -> Module {
+    Module::new("games")
+        .version(env!("CARGO_PKG_VERSION"))
+        .tile(
+            Tile::new("games-admin")
+                .title("Games settings")
+                .description("Set up the seasons of the games")
+                .icon("calendar-cog")
+                .available_with("games.configure")
+                .route("/games/admin")
+                .visibility(Visibility::Hidden),
+        )
+        // Any logged-in user by rule: it is the grant of `games-admin`,
+        // left to admins, that keeps others out.
+        .permissions([Permission::new("configure", Rule::LoggedIn).tile("games-admin")])
+        .routes([
+            Route::get("/admin/seasons", "configure", api::list),
+            Route::post("/admin/seasons", "configure", api::create),
+            Route::get("/admin/seasons/defaults", "configure", api::defaults),
+        ])
+        .migrations(skali_module_api::embed_migrations!("migrations"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_tile_is_available_with_a_permission_it_declares() {
+        let module = module();
+        for tile in &module.tiles {
+            let name = tile
+                .available_with
+                .as_deref()
+                .expect("every tile names a permission");
+            assert!(module.rule_for(name).is_some(), "{name} is not declared");
+        }
+    }
+}

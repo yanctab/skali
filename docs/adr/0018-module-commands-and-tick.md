@@ -1,6 +1,6 @@
 # ADR 0018: A module has commands and a tick, and can write to the audit log
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 - Changes: ADR 0012 (§2 and §3: what the contract holds), ADR 0005 (§1, §4, §5, §9 and §13:
   commands, the tick, the system as actor, audit). See "Edits made in other documents" at the end.

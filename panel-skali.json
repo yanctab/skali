@@ -1,4 +1,8 @@
 {
   "name": "skali",
-  "tiles": [{ "id": "hello" }, { "id": "hello-admin", "visibility": "hidden" }]
+  "tiles": [
+    { "id": "hello" },
+    { "id": "hello-admin", "visibility": "hidden" },
+    { "id": "games-admin", "visibility": "hidden" }
+  ]
 }

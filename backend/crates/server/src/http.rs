@@ -5375,6 +5375,98 @@ mod tests {
 
     const NOTES: &str = "/api/modules/notes/list";
 
+    /// A route that puts an entry under the name it is given on record.
+    async fn audit_as(
+        ctx: skali_module_api::Ctx,
+        Json(action): Json<String>,
+    ) -> Json<Option<&'static str>> {
+        let target = Some(("note", "7"));
+        let refused = ctx
+            .audit(&action, target, serde_json::json!({ "words": 3 }))
+            .await
+            .err()
+            .map(|_| "refused");
+        Json(refused)
+    }
+
+    #[tokio::test]
+    async fn a_modules_audit_entry_gets_the_actor_and_the_address_from_skali() {
+        let db = crate::testdb::TestDb::new().await;
+        let mut state = notes_state(&db).await;
+        state.modules = Arc::new(vec![
+            notes().routes([Route::post("/audit", "add", audit_as)])
+        ]);
+        let ann = ann_cookie(&state).await;
+        send_from(&state, "203.0.113.7", Some(&ann), "notes.note.added").await;
+        let entries = audit::list(&state.pool, &newest_entries()).await.unwrap();
+        let entry = &entries[0];
+        assert_eq!(
+            (
+                entry.action.as_str(),
+                entry.actor_kind.as_str(),
+                entry.actor_user_id.is_some(),
+                entry.target_id.as_deref(),
+                &entry.details,
+                entry.ip.as_deref()
+            ),
+            (
+                "notes.note.added",
+                "user",
+                true,
+                Some("7"),
+                &serde_json::json!({ "words": 3 }),
+                Some("203.0.113.7")
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_module_may_only_write_actions_that_start_with_its_id() {
+        let db = crate::testdb::TestDb::new().await;
+        let mut state = notes_state(&db).await;
+        state.modules = Arc::new(vec![
+            notes().routes([Route::post("/audit", "add", audit_as)])
+        ]);
+        let ann = ann_cookie(&state).await;
+        let before = audit::list(&state.pool, &newest_entries()).await.unwrap();
+        let mut answers = Vec::new();
+        for action in ["user.deleted", "notesx.added", "notes", "notes."] {
+            answers.push(send_from(&state, "203.0.113.7", Some(&ann), action).await);
+        }
+        let after = audit::list(&state.pool, &newest_entries()).await.unwrap();
+        assert_eq!(
+            (answers, after.len()),
+            (vec![serde_json::json!("refused"); 4], before.len())
+        );
+    }
+
+    fn newest_entries() -> audit::Filter {
+        audit::Filter {
+            limit: 100,
+            ..audit::Filter::default()
+        }
+    }
+
+    async fn send_from(
+        state: &AppState,
+        peer: &str,
+        cookie: Option<&str>,
+        action: &str,
+    ) -> serde_json::Value {
+        let mut request = Request::post("/api/modules/notes/audit")
+            .header("origin", state.config.public_url.as_str())
+            .header("content-type", "application/json");
+        if let Some(cookie) = cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
+        let body = Body::from(serde_json::json!(action).to_string());
+        let mut request = request.body(body).unwrap();
+        let peer: SocketAddr = format!("{peer}:4000").parse().unwrap();
+        request.extensions_mut().insert(ConnectInfo(peer));
+        let response = router(state.clone()).oneshot(request).await.unwrap();
+        body_of(response).await
+    }
+
     #[tokio::test]
     async fn a_module_route_is_served_under_the_modules_prefix() {
         let db = crate::testdb::TestDb::new().await;
