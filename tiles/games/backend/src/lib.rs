@@ -24,6 +24,7 @@ pub fn module() -> Module {
         .routes([
             Route::get("/admin/seasons", "configure", api::list),
             Route::post("/admin/seasons", "configure", api::create),
+            Route::get("/admin/seasons/defaults", "configure", api::defaults),
         ])
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }

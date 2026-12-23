@@ -5393,7 +5393,9 @@ mod tests {
     async fn a_modules_audit_entry_gets_the_actor_and_the_address_from_skali() {
         let db = crate::testdb::TestDb::new().await;
         let mut state = notes_state(&db).await;
-        state.modules = Arc::new(vec![notes().routes([Route::post("/audit", "add", audit_as)])]);
+        state.modules = Arc::new(vec![
+            notes().routes([Route::post("/audit", "add", audit_as)])
+        ]);
         let ann = ann_cookie(&state).await;
         send_from(&state, "203.0.113.7", Some(&ann), "notes.note.added").await;
         let entries = audit::list(&state.pool, &newest_entries()).await.unwrap();
@@ -5422,7 +5424,9 @@ mod tests {
     async fn a_module_may_only_write_actions_that_start_with_its_id() {
         let db = crate::testdb::TestDb::new().await;
         let mut state = notes_state(&db).await;
-        state.modules = Arc::new(vec![notes().routes([Route::post("/audit", "add", audit_as)])]);
+        state.modules = Arc::new(vec![
+            notes().routes([Route::post("/audit", "add", audit_as)])
+        ]);
         let ann = ann_cookie(&state).await;
         let before = audit::list(&state.pool, &newest_entries()).await.unwrap();
         let mut answers = Vec::new();

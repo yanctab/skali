@@ -39,15 +39,14 @@ fn a_name_in_use_a_blank_name_and_an_impossible_year_are_refused_with_a_reason()
     run(async {
         let app = TestApp::new(tile_games::module()).await;
         let admin = app.admin().await;
-        let season = |name: &str, year: i32| json!({ "half": "autumn", "year": year, "name": name });
+        let season =
+            |name: &str, year: i32| json!({ "half": "autumn", "year": year, "name": name });
         app.send(&admin, "POST", SEASONS, season("HT-27", 2027))
             .await;
         let taken = app
             .send(&admin, "POST", SEASONS, season(" HT-27 ", 2027))
             .await;
-        let blank = app
-            .send(&admin, "POST", SEASONS, season("   ", 2027))
-            .await;
+        let blank = app.send(&admin, "POST", SEASONS, season("   ", 2027)).await;
         let year = app
             .send(&admin, "POST", SEASONS, season("Later", 20270))
             .await;
@@ -99,6 +98,38 @@ fn creating_a_season_is_audited_with_the_user_and_the_season() {
                 Some("season".to_string()),
                 Some(created.body["id"].to_string())
             )]
+        );
+    });
+}
+
+#[test]
+fn the_form_is_told_the_name_and_dates_of_a_half_year() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+        let answer = app
+            .get(&admin, "/admin/seasons/defaults?half=spring&year=2028")
+            .await;
+        assert_eq!(
+            (answer.status, answer.body),
+            (
+                200,
+                json!({ "name": "VT-28", "starts_on": "2028-01-01", "ends_on": "2028-06-30" })
+            )
+        );
+    });
+}
+
+#[test]
+fn the_panel_shows_games_admin_to_those_who_may_use_it_only() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let bob = app.user("bob@club.example").await;
+        let admin = app.admin().await;
+        let shown = |answer: Answer| answer.body.to_string().contains("games-admin");
+        assert_eq!(
+            (shown(app.panel(&bob).await), shown(app.panel(&admin).await)),
+            (false, true)
         );
     });
 }

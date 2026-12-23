@@ -1,6 +1,7 @@
 //! The routes of the `games` module, served under `/api/modules/games`.
 //! The work is in functions that take a [`Ctx`] and return a result.
 
+use skali_module_api::axum::extract::Query;
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
@@ -18,6 +19,14 @@ pub struct NewSeason {
     pub half: Half,
     pub year: i32,
     pub name: String,
+}
+
+/// The half year the form of a new season has picked.
+#[derive(Debug, Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Pick {
+    pub half: Half,
+    pub year: i32,
 }
 
 /// Why a season was not created.
@@ -66,6 +75,16 @@ pub async fn list(ctx: Ctx) -> Response {
         Ok(seasons) => Json(json!({ "seasons": seasons })).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
+}
+
+/// `GET /admin/seasons/defaults?half=&year=`: what a season of that half
+/// year is called unless the admin says otherwise, and its dates.
+pub async fn defaults(Query(pick): Query<Pick>) -> Response {
+    let Some((starts_on, ends_on)) = pick.half.dates(pick.year) else {
+        return refused(StatusCode::BAD_REQUEST, "year_invalid");
+    };
+    let name = pick.half.default_name(pick.year);
+    Json(json!({ "name": name, "starts_on": starts_on, "ends_on": ends_on })).into_response()
 }
 
 /// `POST /admin/seasons`.

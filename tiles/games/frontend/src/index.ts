@@ -1,6 +1,4 @@
 import type { TilePages } from "@skali/kit";
-import { AboutPage } from "./AboutPage";
+import { AdminPage } from "./AdminPage";
 
-export const pages: TilePages = {
-  "/games": AboutPage,
-};
+export const pages: TilePages = { "/games/admin": AdminPage };

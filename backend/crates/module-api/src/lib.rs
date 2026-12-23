@@ -47,9 +47,7 @@ pub use sqlx;
 
 mod ctx;
 
-pub use ctx::{
-    Actor, Audit, AuditError, Authorize, Ctx, Refused, Scope, ScopedRole, User, UserId,
-};
+pub use ctx::{Actor, Audit, AuditError, Authorize, Ctx, Refused, Scope, ScopedRole, User, UserId};
 pub use skali_module_api_macros::embed_migrations;
 
 /// Who may perform an action.
