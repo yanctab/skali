@@ -7,7 +7,7 @@ import type { IconName } from "lucide-react/dynamic";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router";
 import { Icon } from "./Icon";
-import { theme } from "./theme";
+import { useLogo } from "./theme";
 
 export interface MenuEntry {
   label: string;
@@ -40,6 +40,7 @@ const entryItem = `${item} aria-[current=page]:font-bold aria-[current=page]:tex
  * plain actions are behind a button and open as one list under the bar.
  */
 export function MenuBar({ name, entries, back, actions }: MenuBarProps) {
+  const logo = useLogo();
   const listId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
   // The address the list was opened at, so that going elsewhere closes it
@@ -72,7 +73,7 @@ export function MenuBar({ name, entries, back, actions }: MenuBarProps) {
       <div className="mx-auto flex h-full max-w-6xl items-center gap-2">
         {/* A long name is cut off rather than push the bar wider or taller */}
         <Link to="/" className="flex min-w-0 items-center gap-3 text-on-hero no-underline">
-          <img src={theme.logo} alt="" className="size-8" />
+          <img src={logo} alt="" className="size-8 object-contain" />
           <span title={name ?? undefined} className="truncate font-display text-lg font-extrabold">
             {name}
           </span>

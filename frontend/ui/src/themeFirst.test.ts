@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { themeFirst } from "./themeFirst";
 
 describe("the first draw", () => {
-  const stored = { hero: "#17402f", accent: null, primary: null };
+  const stored = { hero: "#17402f", accent: null, primary: null, logo: null };
 
   it("waits for the stored theme", async () => {
     const drawn: unknown[] = [];

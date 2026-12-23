@@ -4,6 +4,7 @@
 import "@fontsource-variable/figtree";
 import "@fontsource/schibsted-grotesk/800.css";
 import type { Theme } from "@skali/client";
+import { useSyncExternalStore } from "react";
 import logo from "./logo.svg";
 import { themeVars } from "./themeVars";
 
@@ -31,9 +32,25 @@ export const theme = {
   },
 };
 
+// The logo on the document: the admin's own, or else the default
+let shownLogo = logo;
+const logoWatchers = new Set<() => void>();
+
+function watchLogo(changed: () => void) {
+  logoWatchers.add(changed);
+  return () => logoWatchers.delete(changed);
+}
+
+/** The logo to show, which follows what `applyTheme` was last given. */
+export function useLogo(): string {
+  return useSyncExternalStore(watchLogo, () => shownLogo);
+}
+
 /** Puts the theme on the document, where the styles read it. */
 export function applyTheme(root: HTMLElement, stored: Theme | null = null) {
-  document.querySelector<HTMLLinkElement>("link[rel=icon]")!.href = theme.logo;
+  shownLogo = stored?.logo ?? theme.logo;
+  document.querySelector<HTMLLinkElement>("link[rel=icon]")!.href = shownLogo;
+  logoWatchers.forEach((changed) => changed());
   root.style.setProperty("--theme-background", theme.colors.background);
   root.style.setProperty("--theme-text", theme.colors.text);
   root.style.setProperty("--theme-surface", theme.colors.surface);

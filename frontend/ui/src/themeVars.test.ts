@@ -4,7 +4,7 @@ import { presets, themeVars } from "./themeVars";
 
 describe("theme variables", () => {
   it("derives the text colours and the glow from the chosen colours", () => {
-    const chosen = { hero: "#ffffff", accent: "#43204f", primary: "#f5cf5b" };
+    const chosen = { hero: "#ffffff", accent: "#43204f", primary: "#f5cf5b", logo: null };
     expect(themeVars(chosen, theme.colors)).toEqual({
       "--theme-hero": "#ffffff",
       "--theme-on-hero": "#1d130d",

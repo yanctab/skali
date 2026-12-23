@@ -124,6 +124,24 @@ impl ApiError {
         }
     }
 
+    /// 413: an uploaded image is over its size limit.
+    pub fn image_too_large() -> Self {
+        ApiError {
+            status: StatusCode::PAYLOAD_TOO_LARGE,
+            reason: "image_too_large",
+            weakness: None,
+        }
+    }
+
+    /// 415: the file's content is not a PNG, WebP or JPEG.
+    pub fn unsupported_image() -> Self {
+        ApiError {
+            status: StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            reason: "unsupported_image",
+            weakness: None,
+        }
+    }
+
     /// 422: the text on a theme colour would be hard to read; the reason
     /// names the colour.
     pub fn low_contrast(reason: &'static str) -> Self {

@@ -1,0 +1,121 @@
+//! The images an admin uploads for the panel's look (ADR 0017 §4). The
+//! platform stores them in the database and serves them itself.
+
+use std::net::IpAddr;
+
+use sqlx::PgPool;
+
+use crate::auth::audit::{self, Actor};
+use crate::auth::store::UserId;
+
+/// The most a logo may weigh: 1 MB.
+const MAX_LOGO_BYTES: usize = 1024 * 1024;
+
+/// The media type the content is, by its first bytes. The name a file came
+/// with says nothing, and SVG is none of these: it can carry script.
+fn content_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+#[derive(Debug)]
+pub enum ImageError {
+    TooLarge,
+    UnsupportedType,
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for ImageError {
+    fn from(error: sqlx::Error) -> Self {
+        ImageError::Database(error)
+    }
+}
+
+pub struct Image {
+    pub content_type: String,
+    pub bytes: Vec<u8>,
+}
+
+/// Puts the image in the place of the logo there was.
+pub async fn set_logo(
+    pool: &PgPool,
+    actor: UserId,
+    bytes: &[u8],
+    ip: Option<IpAddr>,
+) -> Result<(), ImageError> {
+    if bytes.len() > MAX_LOGO_BYTES {
+        return Err(ImageError::TooLarge);
+    }
+    let content_type = content_type(bytes).ok_or(ImageError::UnsupportedType)?;
+    sqlx::query(
+        "INSERT INTO skali.images (kind, bytes, content_type, size)
+         VALUES ('logo', $1, $2, $3)
+         ON CONFLICT (kind) DO UPDATE
+         SET bytes = $1, content_type = $2, size = $3, updated_at = now()",
+    )
+    .bind(bytes)
+    .bind(content_type)
+    .bind(bytes.len() as i32)
+    .execute(pool)
+    .await?;
+    record(pool, actor, "theme.logo_set", content_type, bytes.len(), ip).await?;
+    Ok(())
+}
+
+/// Says what kind of image it was and how big, never the bytes.
+async fn record(
+    pool: &PgPool,
+    actor: UserId,
+    action: &str,
+    content_type: &str,
+    size: usize,
+    ip: Option<IpAddr>,
+) -> Result<(), sqlx::Error> {
+    let details = serde_json::json!({ "content_type": content_type, "size": size });
+    audit::record(pool, Actor::User(actor), action, None, details, ip).await
+}
+
+pub async fn logo(pool: &PgPool) -> Result<Option<Image>, sqlx::Error> {
+    let row: Option<(String, Vec<u8>)> =
+        sqlx::query_as("SELECT content_type, bytes FROM skali.images WHERE kind = 'logo'")
+            .fetch_optional(pool)
+            .await?;
+    Ok(row.map(|(content_type, bytes)| Image {
+        content_type,
+        bytes,
+    }))
+}
+
+/// Where the logo is served, with its version, or `None` when there is none.
+pub async fn logo_url(pool: &PgPool) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT '/api/images/logo?v=' || (extract(epoch FROM updated_at) * 1000000)::bigint
+         FROM skali.images WHERE kind = 'logo'",
+    )
+    .fetch_optional(pool)
+    .await
+}
+
+/// Brings skali's default logo back. Nothing is recorded when it already was.
+pub async fn remove_logo(
+    pool: &PgPool,
+    actor: UserId,
+    ip: Option<IpAddr>,
+) -> Result<(), sqlx::Error> {
+    let removed: Option<(String, i32)> =
+        sqlx::query_as("DELETE FROM skali.images WHERE kind = 'logo' RETURNING content_type, size")
+            .fetch_optional(pool)
+            .await?;
+    if let Some((content_type, size)) = removed {
+        let size = size as usize;
+        record(pool, actor, "theme.logo_removed", &content_type, size, ip).await?;
+    }
+    Ok(())
+}

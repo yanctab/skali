@@ -517,7 +517,7 @@ test.each([
 
 test("the theme is read, changed and reset", async () => {
   const calls: unknown[] = [];
-  const stored = { hero: "#17402f", accent: null, primary: null };
+  const stored = { hero: "#17402f", accent: null, primary: null, logo: null };
   const fakeFetch: typeof fetch = async (input, init) => {
     calls.push([init?.method ?? "GET", String(input), init?.body]);
     return init?.method ? new Response(null, { status: 204 }) : Response.json(stored);
@@ -536,4 +536,34 @@ test("the theme is read, changed and reset", async () => {
       ["DELETE", "/api/admin/theme", undefined],
     ],
   ]);
+});
+
+test("a logo is uploaded as the file it is, and removed", async () => {
+  const calls: unknown[] = [];
+  const fakeFetch: typeof fetch = async (input, init) => {
+    calls.push([init?.method, String(input), init?.body, init?.headers]);
+    return new Response(null, { status: 204 });
+  };
+  const file = new Blob(["png"], { type: "image/png" });
+
+  const client = createClient(fakeFetch);
+  await client.uploadLogo(file);
+  await client.removeLogo();
+
+  expect(calls).toEqual([
+    ["PUT", "/api/admin/theme/logo", file, undefined],
+    ["DELETE", "/api/admin/theme/logo", undefined, undefined],
+  ]);
+});
+
+test.each([
+  [413, "image_too_large"],
+  [415, "unsupported_image"],
+])("a file refused with %i %s is the one error type with that reason", async (status, reason) => {
+  const client = createClient(async () => Response.json({ reason }, { status }));
+
+  const error = await client.uploadLogo(new Blob()).catch((error: unknown) => error);
+
+  expect(error).toBeInstanceOf(ApiError);
+  expect(error).toMatchObject({ status, reason });
 });

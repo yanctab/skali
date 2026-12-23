@@ -91,11 +91,15 @@ export interface Panel {
   sections: PanelSection[];
 }
 
-/** The colours an admin chose, each `#rrggbb`; null is skali's default. */
+/**
+ * The colours an admin chose, each `#rrggbb`, and the address of the logo they
+ * uploaded; null is skali's default.
+ */
 export interface Theme {
   hero: string | null;
   accent: string | null;
   primary: string | null;
+  logo: string | null;
 }
 
 /** What is left out stays as it is. */
@@ -153,7 +157,7 @@ export class ApiError extends Error {
 }
 
 /** The statuses that say something about what was asked. */
-const refusals = new Set([400, 401, 403, 404, 409, 422, 429]);
+const refusals = new Set([400, 401, 403, 404, 409, 413, 415, 422, 429]);
 
 async function failure(response: Response): Promise<Error> {
   if (!refusals.has(response.status)) {
@@ -176,6 +180,10 @@ export interface Client {
   updateTheme(change: ThemeChange): Promise<void>;
   /** Back to skali's defaults. */
   resetTheme(): Promise<void>;
+  /** A PNG, WebP or JPEG of at most 1 MB, in the place of the logo. For admins. */
+  uploadLogo(file: Blob): Promise<void>;
+  /** Back to skali's default logo. For admins. */
+  removeLogo(): Promise<void>;
   /** Reads from a module: `path` is the route's, under `/api/modules/<id>`. */
   readModule<T>(moduleId: string, path: string): Promise<T>;
   /** Writes to a module; `path` as for `readModule`. */
@@ -269,10 +277,13 @@ export function createClient(
       method,
       mode: "same-origin",
       credentials: "same-origin",
-      ...(body !== undefined && {
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      }),
+      // A file goes as it is, with the content type the browser gives it
+      ...(body instanceof Blob
+        ? { body }
+        : body !== undefined && {
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          }),
     });
     if (!response.ok) {
       throw await refusal(response);
@@ -323,6 +334,8 @@ export function createClient(
     theme: () => get<Theme>("/api/theme"),
     updateTheme: (change) => write("/api/admin/theme", change, refused, "PATCH"),
     resetTheme: () => write("/api/admin/theme", undefined, refused, "DELETE"),
+    uploadLogo: (file) => write("/api/admin/theme/logo", file, refused, "PUT"),
+    removeLogo: () => write("/api/admin/theme/logo", undefined, refused, "DELETE"),
     readModule: <T>(moduleId: string, path: string) => get<T>(modulePath(moduleId, path)),
     writeModule: (moduleId, method, path, body) =>
       write(modulePath(moduleId, path), body, refused, method),

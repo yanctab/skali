@@ -5,6 +5,8 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+use axum::body::Bytes;
+use axum::extract::rejection::BytesRejection;
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware;
@@ -25,6 +27,7 @@ use crate::auth::panel::panel_for;
 use crate::auth::ScopedRole;
 use crate::auth::{hashing, password_rules, sessions, store, throttle, Principal};
 use crate::config::Config;
+use crate::images::{self, ImageError};
 use crate::theme::{self, Part, ThemeChange, ThemeError};
 use crate::PanelLayout;
 use routes::Routes;
@@ -82,6 +85,9 @@ fn platform_routes(routes: Routes) -> Routes {
         .get("/api/theme", get_theme, RouteRule::Public)
         .patch("/api/admin/theme", change_theme, RouteRule::Admin)
         .delete("/api/admin/theme", reset_theme, RouteRule::Admin)
+        .put("/api/admin/theme/logo", set_logo, RouteRule::Admin)
+        .delete("/api/admin/theme/logo", remove_logo, RouteRule::Admin)
+        .get("/api/images/logo", get_logo, RouteRule::Public)
         .get("/api/me", me, RouteRule::LoggedIn)
         .post("/api/auth/login", login, RouteRule::Public)
         .post("/api/auth/links/redeem", redeem_link, RouteRule::Public)
@@ -386,6 +392,77 @@ async fn reset_theme(
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => {
             tracing::error!(%error, "could not reset the theme");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn set_logo(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    let bytes = match body {
+        Ok(bytes) => bytes,
+        // Over axum's own limit for a body, which is above the logo's
+        Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            return ApiError::image_too_large().into_response()
+        }
+        Err(rejection) => return rejection.into_response(),
+    };
+    match images::set_logo(&state.pool, admin.id, &bytes, Some(ip)).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(ImageError::TooLarge) => ApiError::image_too_large().into_response(),
+        Err(ImageError::UnsupportedType) => ApiError::unsupported_image().into_response(),
+        Err(ImageError::Database(error)) => {
+            tracing::error!(%error, "could not store the logo");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn remove_logo(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    match images::remove_logo(&state.pool, admin.id, Some(ip)).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not remove the logo");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// The theme names the logo with its version, so it may be kept for good.
+async fn get_logo(State(state): State<AppState>) -> Response {
+    match images::logo(&state.pool).await {
+        Ok(Some(image)) => (
+            [
+                (header::CONTENT_TYPE, image.content_type.as_str()),
+                (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            image.bytes,
+        )
+            .into_response(),
+        Ok(None) => ApiError::not_found().into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not load the logo");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -1269,6 +1346,13 @@ mod tests {
                 ("GET".to_string(), "/api/theme", RouteRule::Public),
                 ("PATCH".to_string(), "/api/admin/theme", RouteRule::Admin),
                 ("DELETE".to_string(), "/api/admin/theme", RouteRule::Admin),
+                ("PUT".to_string(), "/api/admin/theme/logo", RouteRule::Admin),
+                (
+                    "DELETE".to_string(),
+                    "/api/admin/theme/logo",
+                    RouteRule::Admin
+                ),
+                ("GET".to_string(), "/api/images/logo", RouteRule::Public),
                 ("GET".to_string(), "/api/me", RouteRule::LoggedIn),
                 ("POST".to_string(), "/api/auth/login", RouteRule::Public),
                 (
@@ -3068,7 +3152,7 @@ mod tests {
             (status, theme_as_visitor(&state).await),
             (
                 StatusCode::NO_CONTENT,
-                json!({ "hero": "#17402f", "accent": "#f5cf5b", "primary": null })
+                json!({ "hero": "#17402f", "accent": "#f5cf5b", "primary": null, "logo": null })
             )
         );
     }
@@ -3121,7 +3205,7 @@ mod tests {
                     refused("low_contrast_accent"),
                     refused("low_contrast_primary")
                 ],
-                json!({ "hero": null, "accent": null, "primary": null })
+                json!({ "hero": null, "accent": null, "primary": null, "logo": null })
             )
         );
     }
@@ -3144,7 +3228,7 @@ mod tests {
             (status, theme_as_visitor(&state).await),
             (
                 StatusCode::NO_CONTENT,
-                json!({ "hero": null, "accent": null, "primary": null })
+                json!({ "hero": null, "accent": null, "primary": null, "logo": null })
             )
         );
     }
@@ -3187,6 +3271,209 @@ mod tests {
             ),
             (vec![change], 1)
         );
+    }
+
+    /// The smallest content skali takes for a PNG: its magic bytes.
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\nlogo";
+
+    async fn put_logo(
+        state: &AppState,
+        cookie: &str,
+        bytes: impl Into<Body>,
+    ) -> (StatusCode, serde_json::Value) {
+        let request = Request::put("/api/admin/theme/logo");
+        let response = router(state.clone())
+            .oneshot(
+                request
+                    .header("origin", state.config.public_url.as_str())
+                    .header(header::COOKIE, cookie)
+                    .body(bytes.into())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        (response.status(), body_of(response).await)
+    }
+
+    /// The logo as a visitor gets it: status, the headers that matter and
+    /// the bytes.
+    async fn logo_as_visitor(state: &AppState) -> (StatusCode, [String; 3], Vec<u8>) {
+        let response = router(state.clone())
+            .oneshot(
+                Request::get("/api/images/logo")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let headers = [
+            header::CONTENT_TYPE,
+            header::CACHE_CONTROL,
+            header::X_CONTENT_TYPE_OPTIONS,
+        ]
+        .map(|name| {
+            let value = response.headers().get(name);
+            value.map_or_else(String::new, |v| v.to_str().unwrap().to_string())
+        });
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (status, headers, bytes.to_vec())
+    }
+
+    #[tokio::test]
+    async fn a_logo_an_admin_uploads_is_served_to_a_visitor() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let formats: [(&[u8], &str); 3] = [
+            (PNG, "image/png"),
+            (b"RIFF\x04\0\0\0WEBPlogo", "image/webp"),
+            (b"\xff\xd8\xfflogo", "image/jpeg"),
+        ];
+        for (bytes, content_type) in formats {
+            let (status, _) = put_logo(&state, &cookie, bytes).await;
+            let headers = [
+                content_type,
+                "public, max-age=31536000, immutable",
+                "nosniff",
+            ]
+            .map(String::from);
+            assert_eq!(
+                (status, logo_as_visitor(&state).await),
+                (
+                    StatusCode::NO_CONTENT,
+                    (StatusCode::OK, headers, bytes.to_vec())
+                )
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_file_that_is_no_png_webp_or_jpeg_by_content_is_refused() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let svg: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>"#;
+        let renamed: &[u8] = b"#!/bin/sh\necho this is logo.png";
+        let riff: &[u8] = b"RIFF\x04\0\0\0WAVEsound";
+        let mut answers = Vec::new();
+        for bytes in [svg, renamed, riff, b""] {
+            answers.push(put_logo(&state, &cookie, bytes).await);
+        }
+        let refused = (
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            json!({ "reason": "unsupported_image" }),
+        );
+        assert_eq!(
+            (answers, logo_as_visitor(&state).await.0),
+            (vec![refused; 4], StatusCode::NOT_FOUND)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_logo_over_one_megabyte_is_refused() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let png_of = |size: usize| {
+            let mut bytes = PNG.to_vec();
+            bytes.resize(size, 0);
+            bytes
+        };
+        let mut answers = Vec::new();
+        // the largest allowed, one byte more, and more than any body may be
+        for size in [1024 * 1024, 1024 * 1024 + 1, 3 * 1024 * 1024] {
+            answers.push(put_logo(&state, &cookie, png_of(size)).await);
+        }
+        let refused = (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            json!({ "reason": "image_too_large" }),
+        );
+        assert_eq!(
+            answers,
+            [
+                (StatusCode::NO_CONTENT, serde_json::Value::Null),
+                refused.clone(),
+                refused
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_theme_names_the_logo_by_an_address_that_changes_with_it() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let mut addresses = Vec::new();
+        for last in *b"12" {
+            put_logo(&state, &cookie, [PNG, &[last]].concat()).await;
+            addresses.push(theme_as_visitor(&state).await["logo"].clone());
+        }
+        let named = |address: &serde_json::Value| {
+            let address = address.as_str().unwrap_or_default();
+            address.starts_with("/api/images/logo?v=")
+        };
+        assert!(
+            addresses.iter().all(named) && addresses[0] != addresses[1],
+            "{addresses:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn removing_the_logo_or_resetting_the_theme_gives_the_default_logo() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let mut answers = Vec::new();
+        for path in ["/api/admin/theme/logo", "/api/admin/theme"] {
+            put_logo(&state, &cookie, PNG).await;
+            let status = delete_with_cookie(&state, path, &cookie).await;
+            let named = theme_as_visitor(&state).await["logo"].clone();
+            answers.push((status, named, logo_as_visitor(&state).await.0));
+        }
+        let default = (
+            StatusCode::NO_CONTENT,
+            serde_json::Value::Null,
+            StatusCode::NOT_FOUND,
+        );
+        assert_eq!(answers, vec![default; 2]);
+    }
+
+    #[tokio::test]
+    async fn only_an_admin_may_upload_or_remove_the_logo() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (_, member) = dee_with_session(&state, &cookie).await;
+        let mut answers = Vec::new();
+        for cookie in ["", member.as_str()] {
+            answers.push(put_logo(&state, cookie, PNG).await.0);
+            answers.push(delete_with_cookie(&state, "/api/admin/theme/logo", cookie).await);
+        }
+        let [anonymous, forbidden] = [StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN];
+        assert_eq!(answers, [anonymous, anonymous, forbidden, forbidden]);
+    }
+
+    #[tokio::test]
+    async fn every_logo_upload_and_removal_is_audited_without_the_bytes() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        put_logo(&state, &cookie, PNG).await;
+        delete_with_cookie(&state, "/api/admin/theme/logo", &cookie).await;
+        // there is nothing to remove, so nothing to tell
+        delete_with_cookie(&state, "/api/admin/theme/logo", &cookie).await;
+        put_logo(&state, &cookie, PNG).await;
+        delete_with_cookie(&state, "/api/admin/theme", &cookie).await;
+        let mut details = Vec::new();
+        for action in ["theme.logo_set", "theme.logo_removed"] {
+            let entries = audit_entries(&state, action).await;
+            details.push(entries.into_iter().map(|e| e.details).collect::<Vec<_>>());
+        }
+        let logo = json!({ "content_type": "image/png", "size": PNG.len() });
+        assert_eq!(details, vec![vec![logo; 2]; 2]);
     }
 
     async fn ann_cookie(state: &AppState) -> String {

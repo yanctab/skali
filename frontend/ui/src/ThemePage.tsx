@@ -1,14 +1,15 @@
-// The panel's colours. The preview is styled by the same mapping as the panel,
+// The panel's colours and logo. The preview is styled by the same mapping as the panel,
 // and the server says which colours it refuses.
 
 import { ApiError, type Theme, type ThemeChange } from "@skali/client";
 import { Button, FormField, Message, PageLayout, TextInput } from "@skali/kit";
-import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useState, type ChangeEvent, type CSSProperties, type FormEvent } from "react";
 import { client } from "./client";
-import { applyTheme, theme } from "./theme";
+import { logoProblem, logoTypes } from "./logoFile";
+import { applyTheme, theme, useLogo } from "./theme";
 import { presets, themeVars } from "./themeVars";
 
-type Part = keyof Theme;
+type Part = keyof ThemeChange;
 type Draft = Record<Part, string>;
 
 const labels: Record<Part, string> = {
@@ -31,7 +32,12 @@ function shownColours(stored: Theme): Draft {
 /** A colour not yet fully typed is left at its default in the preview. */
 function previewed(draft: Draft): Theme {
   const valid = (colour: string) => (/^#[0-9a-f]{6}$/i.test(colour) ? colour : null);
-  return { hero: valid(draft.hero), accent: valid(draft.accent), primary: valid(draft.primary) };
+  return {
+    hero: valid(draft.hero),
+    accent: valid(draft.accent),
+    primary: valid(draft.primary),
+    logo: null,
+  };
 }
 
 /** Why the server refused the colours, by its reason. */
@@ -65,6 +71,81 @@ function Preview({ draft }: { draft: Draft }) {
   );
 }
 
+/** Why a logo was refused, by the reason. */
+const logoRefusals: Record<string, string> = {
+  unsupported_image: "The logo must be a PNG, WebP or JPEG image.",
+  image_too_large: "The logo may be at most 1 MB.",
+};
+
+/** A chosen file is uploaded at once: there is nothing more to fill in. */
+function LogoSettings({
+  uploaded,
+  onChange,
+}: {
+  uploaded: boolean;
+  onChange: () => Promise<void>;
+}) {
+  const logo = useLogo();
+  const [message, setMessage] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState(false);
+
+  async function send(write: () => Promise<void>, said: string) {
+    setMessage(null);
+    setDone(null);
+    setWaiting(true);
+    try {
+      await write();
+      await onChange();
+      setDone(said);
+    } catch (error) {
+      const reason = error instanceof ApiError ? error.reason : null;
+      setMessage(logoRefusals[reason ?? ""] ?? "Could not change the logo. Try again.");
+    } finally {
+      setWaiting(false);
+    }
+  }
+
+  function upload(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.target;
+    const file = input.files?.[0];
+    // So that choosing the same file again is a change too
+    input.value = "";
+    if (!file) {
+      return;
+    }
+    const problem = logoProblem(file);
+    if (problem) {
+      setDone(null);
+      setMessage(logoRefusals[problem]);
+      return;
+    }
+    void send(() => client.uploadLogo(file), "Logo uploaded.");
+  }
+
+  return (
+    <section className="mb-8 flex flex-col items-start gap-3">
+      <h2 className="font-display text-xl font-extrabold">Logo</h2>
+      <p>Shown in the menu bar and as the browser tab's icon.</p>
+      <img src={logo} alt="Current logo" className="size-16 object-contain" />
+      <FormField label="Upload a PNG, WebP or JPEG of at most 1 MB">
+        <input type="file" accept={logoTypes.join(",")} disabled={waiting} onChange={upload} />
+      </FormField>
+      {uploaded && (
+        <Button
+          variant="outline"
+          disabled={waiting}
+          onClick={() => void send(() => client.removeLogo(), "Logo removed.")}
+        >
+          Remove logo
+        </Button>
+      )}
+      {message && <Message>{message}</Message>}
+      <p role="status">{done}</p>
+    </section>
+  );
+}
+
 export function ThemePage() {
   // What is stored, as far as this page knows; null until it is loaded
   const [stored, setStored] = useState<Theme | null>(null);
@@ -73,12 +154,17 @@ export function ThemePage() {
   const [saved, setSaved] = useState(false);
   const [waiting, setWaiting] = useState(false);
 
-  /** Takes over what the server has, on this page and on the whole document. */
-  async function load() {
+  /** Takes over what the server has, on the whole document and as stored here. */
+  async function takeOver() {
     const now = await client.theme();
     applyTheme(document.documentElement, now);
     setStored(now);
-    setDraft(shownColours(now));
+    return now;
+  }
+
+  /** The colours being edited too. A logo change leaves them as they are. */
+  async function load() {
+    setDraft(shownColours(await takeOver()));
   }
 
   useEffect(() => {
@@ -120,6 +206,12 @@ export function ThemePage() {
 
   return (
     <PageLayout title="Theme">
+      {stored && (
+        <LogoSettings
+          uploaded={stored.logo !== null}
+          onChange={async () => void (await takeOver())}
+        />
+      )}
       {draft && (
         <div className="grid gap-8 lg:grid-cols-2">
           <form onSubmit={save} className="flex flex-col gap-4">
