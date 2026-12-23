@@ -256,12 +256,12 @@ ci_uses_same_version() {
 }
 check "CI runs the same Postgres major version" ci_uses_same_version
 
-ci_passes_url_and_runs_only_just_ci() {
+ci_passes_url_and_runs_only_just_ci_gate() {
     grep -q 'SKALI_DATABASE_URL:' skali/.github/workflows/ci.yml &&
         [[ "$(grep -c '^ *- run:' skali/.github/workflows/ci.yml)" == 1 ]] &&
-        grep -q -- '- run: just ci$' skali/.github/workflows/ci.yml
+        grep -q -- '- run: just ci-gate$' skali/.github/workflows/ci.yml
 }
-check "CI passes SKALI_DATABASE_URL and still runs only just ci" ci_passes_url_and_runs_only_just_ci
+check "CI passes SKALI_DATABASE_URL and runs only just ci-gate" ci_passes_url_and_runs_only_just_ci_gate
 
 setup_installs_docker_ce_from_docker() {
     grep -q 'https://download.docker.com/linux/' skali/scripts/setup.sh &&
