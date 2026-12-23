@@ -60,3 +60,18 @@ fn a_name_in_use_a_blank_name_and_an_impossible_year_are_refused_with_a_reason()
         );
     });
 }
+
+#[test]
+fn a_user_without_games_admin_may_neither_read_nor_create_seasons() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let bob = app.user("bob@club.example").await;
+        let season = json!({ "half": "autumn", "year": 2027, "name": "HT-27" });
+        let read = app.get(&bob, SEASONS).await;
+        let created = app.send(&bob, "POST", SEASONS, season).await;
+        assert_eq!(
+            (refused(read), refused(created)),
+            ((403, json!("forbidden")), (403, json!("forbidden")))
+        );
+    });
+}
