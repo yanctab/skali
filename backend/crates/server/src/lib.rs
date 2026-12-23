@@ -450,6 +450,12 @@ enum UsersCommand {
         #[arg(long)]
         email: String,
     },
+    /// Delete an account: its name, email and logins are erased; cannot be undone
+    Delete {
+        /// The user's email
+        #[arg(long)]
+        email: String,
+    },
 }
 
 /// Runs the skali program with the tiles of this build.
@@ -586,6 +592,12 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
                     &acting,
                     &email,
                     UserChange::RevokeAdmin,
+                    &modules,
+                )),
+                UsersCommand::Delete { email } => block_on(admin_users_delete(
+                    database_url.as_deref(),
+                    &acting,
+                    &email,
                     &modules,
                 )),
             };
@@ -932,6 +944,7 @@ async fn admin_users_password_link(
 }
 
 const LAST_ADMIN: &str = "refused: that is the only active admin";
+const OWN_ACCOUNT: &str = "refused: an admin cannot delete their own account";
 
 /// What `skali admin users disable|enable|logout-everywhere|make-admin|revoke-admin` does to a user.
 #[derive(Clone, Copy)]
@@ -1005,6 +1018,33 @@ async fn admin_users_change(
         auth::store::Change::LastAdmin => return Err(LAST_ADMIN.to_string()),
     }
     Ok(serde_json::json!({ "ok": true }).to_string())
+}
+
+/// `skali admin users delete --as <email>`: the same action as the admin
+/// route, audited the same way.
+async fn admin_users_delete(
+    database_url: Option<&str>,
+    acting: &str,
+    email: &str,
+    modules: &[Module],
+) -> Result<String, String> {
+    database::ensure_migrated(database_url, modules).await?;
+    let pool = database::pool(database_url).await?;
+    let admin = require_admin(&pool, acting).await?;
+    let not_an_account = || format!("{email} is not an account");
+    let user = auth::store::find_user_id(&pool, email)
+        .await
+        .map_err(|error| error.to_string())?
+        .ok_or_else(not_an_account)?;
+    let erasure = auth::admin::delete_user(&pool, admin.id, user, None)
+        .await
+        .map_err(|error| error.to_string())?;
+    match erasure {
+        auth::store::Erasure::Done => Ok(serde_json::json!({ "ok": true }).to_string()),
+        auth::store::Erasure::NotFound => Err(not_an_account()),
+        auth::store::Erasure::LastAdmin => Err(LAST_ADMIN.to_string()),
+        auth::store::Erasure::OwnAccount => Err(OWN_ACCOUNT.to_string()),
+    }
 }
 
 /// `skali admin users list --as <email>`: the users as JSON.
@@ -2021,6 +2061,82 @@ mod tests {
             (true, Some(true), true, Some(false), true, 2)
         );
     }
+    #[tokio::test]
+    async fn admin_users_delete_erases_and_audits_like_the_route_and_is_refused_like_it() {
+        let (db, pool) = db_with_admin().await;
+        let ann = auth::store::find_user_id(&pool, "ann@club.example")
+            .await
+            .unwrap()
+            .unwrap();
+        auth::store::activate(&pool, ann).await.unwrap();
+        let cy = auth::store::create_or_get_user(&pool, "cy@club.example", None)
+            .await
+            .unwrap();
+        let run = |acting: &'static str, target: &'static str| {
+            let url = db.url();
+            async move { admin_users_delete(Some(&url), acting, target, &[]).await }
+        };
+        let without_acting = exit_of(&[
+            "skali",
+            "admin",
+            "users",
+            "delete",
+            "--email",
+            "cy@club.example",
+        ]);
+        let by_non_admin = run("cy@club.example", "ann@club.example").await;
+        let own = run("ann@club.example", "Ann@club.example").await;
+        let unknown = run("ann@club.example", "dee@club.example").await;
+        let deleted = run("ann@club.example", "Cy@club.example").await;
+        let again = run("ann@club.example", "cy@club.example").await;
+        let listed = admin_users_list(Some(&db.url()), "ann@club.example", &[])
+            .await
+            .unwrap();
+        let entries: Vec<_> = auth::audit::list(
+            &pool,
+            &auth::audit::Filter {
+                action: Some("user.deleted".to_string()),
+                limit: 10,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| (e.actor_user_id, e.target_kind, e.target_id, e.details, e.ip))
+        .collect();
+        assert_eq!(
+            (
+                without_acting,
+                by_non_admin,
+                own,
+                unknown,
+                deleted,
+                again,
+                listed.contains("cy@club.example"),
+                listed.contains("ann@club.example"),
+                entries,
+            ),
+            (
+                format!("{:?}", ExitCode::FAILURE),
+                Err("cy@club.example is not an admin".to_string()),
+                Err("refused: an admin cannot delete their own account".to_string()),
+                Err("dee@club.example is not an account".to_string()),
+                Ok(r#"{"ok":true}"#.to_string()),
+                Err("cy@club.example is not an account".to_string()),
+                false,
+                true,
+                vec![(
+                    Some(ann),
+                    Some("user".to_string()),
+                    Some(cy.to_string()),
+                    serde_json::json!({}),
+                    None,
+                )],
+            )
+        );
+    }
+
     #[tokio::test]
     async fn admin_groups_commands_act_like_the_routes_and_are_audited_and_admin_only() {
         let (db, pool) = db_with_admin().await;
