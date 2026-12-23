@@ -1,8 +1,38 @@
+import type { Theme } from "@skali/client";
 import { describe, expect, it } from "vitest";
-import { fromPreset } from "./themeDraft";
+import { theme } from "./theme";
+import { fromPreset, sampleVars, shownColours } from "./themeDraft";
 import { presets } from "./themeVars";
 
+const nothingStored: Theme = {
+  hero: null,
+  accent: null,
+  primary: null,
+  secondary: null,
+  page: null,
+  logo: null,
+  background: "plain",
+  background_image: null,
+};
+
 describe("theme draft", () => {
+  it("gives the sample the colours that are not saved yet", () => {
+    const draft = { ...shownColours(nothingStored), hero: "#6e1e2d", secondary: "#9b2d40" };
+    const vars = sampleVars(draft, nothingStored);
+    expect([vars["--theme-hero"], vars["--theme-secondary"]]).toEqual(["#6e1e2d", "#9b2d40"]);
+  });
+
+  it("leaves a half-typed colour at its default in the sample", () => {
+    const stored = { ...nothingStored, hero: "#43204f" };
+    const vars = sampleVars({ ...shownColours(stored), hero: "#6e1" }, stored);
+    expect(vars["--theme-hero"]).toBe(theme.colors.hero);
+  });
+
+  it("shows skali's defaults in the pickers after a reset", () => {
+    const { hero, accent, primary, secondary, page } = theme.colors;
+    expect(shownColours(nothingStored)).toEqual({ hero, accent, primary, secondary, page });
+  });
+
   it("fills all five pickers from a preset", () => {
     const wine = presets.find(({ name }) => name === "Wine")!;
     expect(fromPreset(wine)).toEqual({
