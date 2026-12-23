@@ -1,0 +1,172 @@
+# The kit catalogue
+
+`@skali/kit` is what a page is designed from, a tile's or the panel app's
+([ADR 0019](../../docs/adr/0019-colour-roles-and-form-language.md)). Choose
+from this list. A look it lacks is added to the kit, with its entry here; it
+is not made up on one page.
+
+The "use when" lines are recommendations. The design decision belongs to the
+frontend-design skill: load it before writing any page.
+
+The exports are those of [`src/index.ts`](src/index.ts); each component's
+file says what its props mean.
+
+## Surfaces
+
+A component belongs on a light or on a dark surface. `surface-dark` and
+`surface-light` set a surface's background, text colour and focus ring in one
+go; use them rather than setting the three yourself.
+
+- **Light**: the `bg-page` background and the panels on it. Most admin pages
+  and forms are here.
+- **Dark**: the band under the menu bar and the panel of tiles.
+
+## Page structure
+
+| Component         | Surface                               | Use when                                                                                                                                                                                     |
+| ----------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PageLayout`      | brings its own                        | Every page: `title` on the dark band, `actions` at the end of that row, the content below. Add no outer spacing around it.                                                                   |
+| `SectionTitle`    | either                                | A part of a page needs a heading: `as="h2"` (default) under the page's title, `as="h3"` within an `h2`'s part.                                                                               |
+| `Eyebrow`         | `on="light"` (default) or `on="dark"` | A few words over a title say what kind of thing follows. Leave it out when the title says enough.                                                                                            |
+| `Panel`           | light                                 | Things belong together: a form, a list, one thing of several.                                                                                                                                |
+| `Panel clickable` | light                                 | The whole panel leads somewhere. `clickable` is only for a panel inside a link or a button, and such a panel must have it.                                                                   |
+| `Card`            | dark                                  | One of a grid of places to go. It takes `icon`, `title`, `description`, `sign`, `status`, `disabled`, `switchedOff` and `selected`; to make it lead somewhere, put it in a link or a button. |
+| `Tabs`            | light                                 | One page has a few views of the same subject, and one is read at a time. A hidden view keeps what was typed in it.                                                                           |
+
+A link around a `Panel` or a `Card` needs a class of its own, such as
+`block h-full`, or it gets the look of a plain link under the pointer.
+
+## Buttons
+
+`Button` is `type="button"` unless told otherwise: give a form's button
+`type="submit"`.
+
+| Variant                       | Use when                                                                         |
+| ----------------------------- | -------------------------------------------------------------------------------- |
+| `variant="accent"`            | It is the one call to action of a view; don't put two side by side.              |
+| `variant="primary"` (default) | It is the main action of a form or a page, such as saving.                       |
+| `variant="secondary"`         | A second action stands beside the main one and still has to be seen.             |
+| `variant="ghost"`             | It is on a dark surface or the band; it takes their text colour.                 |
+| `variant="quiet"`             | It is the least of the actions, on a light surface: cancel, remove and the like. |
+| `variant="danger"`            | What it does cannot be undone.                                                   |
+
+| Size                  | Use when                                                   |
+| --------------------- | ---------------------------------------------------------- |
+| `size="sm"`           | Room is short, such as in the menu bar or a row of a list. |
+| `size="md"` (default) | Nothing says otherwise.                                    |
+| `size="lg"`           | It is the call to action under a large heading.            |
+
+| Export                       | Use when                                                                                                                                 |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `Button`                     | Something happens on the page. `trailingIcon` adds a small picture after the words, such as an arrow, which must say nothing of its own. |
+| `buttonClass(variant, size)` | A link is to look like a button. Add `no-underline`, and for `ghost` also the surface's text colour, such as `text-on-hero`.             |
+| `ButtonVariant`              | A type: your own code passes a variant on.                                                                                               |
+| `ButtonSize`                 | A type: your own code passes a size on.                                                                                                  |
+
+`Button`, `TextInput` and `Select` set their look with `className`: passing
+one of your own replaces the look. Wrap them to place them.
+
+## Forms
+
+| Component   | Use when                                                                                                                                    |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FormField` | A `TextInput` or a `Select` needs its `label`, which is always. `hint` says what helps to fill it in, `error` what is wrong with the value. |
+| `TextInput` | Something is typed.                                                                                                                         |
+| `Select`    | One is chosen from a list; its children are `<option>`s.                                                                                    |
+| `Checkbox`  | A yes or no is one of several, or is sent with its form. It has its own `label`: don't put it in a `FormField`.                             |
+| `Switch`    | A yes or no takes effect as soon as it is changed. It has its own `label`: don't put it in a `FormField`.                                   |
+| `CopyField` | A value is to be passed on, such as a link: read only, with a button that copies it. For light surfaces.                                    |
+
+## Messages and questions
+
+| Component                   | Use when                                                                                                                                        |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Message`                   | Something went wrong. Screen readers read it out at once. Say what happened and what to do.                                                     |
+| `Note`                      | On a dark surface, there is something to know and nothing has gone wrong.                                                                       |
+| `ConfirmDialog`             | A question has to be answered before anything else. Render it to open it; `confirmLabel` names the action ("Delete group"), and Escape cancels. |
+| `ConfirmDialog destructive` | Going ahead cannot be undone: the button is the danger one.                                                                                     |
+
+## Links and marks
+
+All of these are for light surfaces.
+
+| Component                           | Use when                                                                                                                             |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `ArrowLink`                         | A link stands on its own and leads on, such as to all of a list of which a few are shown. A link within a sentence is a plain `<a>`. |
+| `Badge tone="neutral"` (default)    | A plain fact is marked, such as a group someone is in.                                                                               |
+| `Badge tone="primary"`              | It goes with the main action, such as who may administer.                                                                            |
+| `Badge tone="secondary"`            | A second kind of mark has to be told from the first.                                                                                 |
+| `Badge tone="accent"`               | Something should be noticed, such as something new.                                                                                  |
+| `Badge tone="danger"`               | Something is wrong or cannot be used, such as a disabled account.                                                                    |
+| `IconChip tone="primary"` (default) | An icon marks what a panel or a row is about.                                                                                        |
+| `IconChip tone="secondary"`         | A second kind of thing stands beside the first; keep one tone for one kind.                                                          |
+| `IconChip tone="accent"`            | A kind of thing should be noticed above the others.                                                                                  |
+
+A `Badge` is not a button. An `IconChip` and its icon say nothing to a screen
+reader, so put the words beside it.
+
+## Tile pages
+
+| Export          | Use when                                                                                    |
+| --------------- | ------------------------------------------------------------------------------------------- |
+| `TilePages`     | A type: a tile's frontend lists its pages, each under the route its backend declares.       |
+| `TilePageProps` | A type: a page takes what the shell gives it (`moduleId`, `tileId`, `params` and `client`). |
+
+## Colours
+
+The theme's role colours, and what is derived from them, are the only colours
+a page uses. An admin chooses the roles, so write no hex value, no
+`rgb()` or `oklch()`, and no colour of Tailwind's own palette (`gray-500`,
+`white` and the like), in a class or in a style.
+
+Each name works with `bg-`, `text-`, `border-`, `ring-` and `outline-`, as in
+`bg-page`, `text-secondary-ink`, `text-muted` and `border-border`, and can be
+thinned as in `bg-danger/10`.
+
+| Name                                               | Use when                                                                           |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `page`                                             | The light background of a page.                                                    |
+| `surface`                                          | A card, a form or a box on the page.                                               |
+| `text`                                             | Ordinary text on a light surface.                                                  |
+| `muted`                                            | Text that helps and is not the matter itself, on a light surface.                  |
+| `border`                                           | Lines and edges on a light surface.                                                |
+| `danger`                                           | Something is wrong or cannot be undone.                                            |
+| `hero`                                             | The dark surface.                                                                  |
+| `on-hero`                                          | Text on `hero`.                                                                    |
+| `primary`                                          | A fill or a line in the main colour.                                               |
+| `secondary`                                        | A fill or a line for a second highlight.                                           |
+| `accent`                                           | What stands out on the dark surface; too weak as text on light ones.               |
+| `on-primary`, `on-secondary`, `on-accent`          | Text on a fill of that role.                                                       |
+| `primary-ink`, `secondary-ink`, `accent-ink`       | Coloured text on a light surface.                                                  |
+| `primary-tint`, `secondary-tint`, `accent-tint`    | A faint fill under what is marked or under the pointer, with the role's ink on it. |
+| `primary-hover`, `secondary-hover`, `accent-hover` | A filled part of that role under the pointer.                                      |
+| `hero-glow`, `accent-glow`                         | A glow or a shadow; never under text that depends on it.                           |
+
+`transparent` and `current` are fine too.
+
+The fonts are the theme's as well: `font-display` for headings and
+`font-body`, which the page already has.
+
+## Motion
+
+The kit's parts answer the pointer by themselves. For something of your own
+that can be clicked, use the same tokens, from
+[`src/motion.css`](src/motion.css):
+
+| Token               | Use when                                                                                     |
+| ------------------- | -------------------------------------------------------------------------------------------- |
+| `--motion-duration` | Any transition: `duration-(--motion-duration)`.                                              |
+| `--motion-ease`     | Any transition: `ease-(--motion-ease)`.                                                      |
+| `--motion-lift`     | Something that can be clicked lifts under the pointer: `hover:-translate-y-(--motion-lift)`. |
+
+Put movement under `motion-safe:`; a change of colour happens either way.
+Hover effects apply only under `(hover: hover)`, as Tailwind's `hover:`
+already does. There is no decorative motion.
+
+## Known gaps
+
+- `SectionTitle` takes no `id`, so it cannot be what `aria-labelledby` or a
+  `#` link points to.
+- `Select` renders slightly shorter than `TextInput`.
+- `Button` has no look for `aria-disabled`, only for `disabled`.
+- `ArrowLink`, `Badge` and `IconChip` have no look for dark surfaces.
