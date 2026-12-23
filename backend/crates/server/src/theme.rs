@@ -45,6 +45,8 @@ pub enum Part {
 #[derive(Debug)]
 pub enum ThemeError {
     InvalidColour(Part),
+    /// The text on the colour would be below [`MIN_CONTRAST`].
+    LowContrast(Part),
     Database(sqlx::Error),
 }
 
@@ -61,12 +63,51 @@ fn parse_hex(colour: &str) -> Option<String> {
         .then(|| colour.to_ascii_lowercase())
 }
 
+/// The least contrast between a colour and the text on it (WCAG AA).
+const MIN_CONTRAST: f64 = 4.5;
+
+/// The two text colours the frontend picks between, see `themeVars.ts`.
+const TEXT_COLOURS: [&str; 2] = ["#ffffff", "#1d130d"];
+
+/// The relative luminance of a `#rrggbb` colour, as WCAG defines it.
+fn luminance(colour: &str) -> f64 {
+    let channel = |from: usize| {
+        let value = f64::from(u8::from_str_radix(&colour[from..from + 2], 16).unwrap_or(0)) / 255.0;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
+}
+
+fn contrast(a: &str, b: &str) -> f64 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+fn is_readable(colour: &str) -> bool {
+    TEXT_COLOURS
+        .iter()
+        .any(|text| contrast(colour, text) >= MIN_CONTRAST)
+}
+
+/// The colour as it is stored, or why it is refused.
+fn check(part: Part, colour: &str) -> Result<String, ThemeError> {
+    let colour = parse_hex(colour).ok_or(ThemeError::InvalidColour(part))?;
+    if !is_readable(&colour) {
+        return Err(ThemeError::LowContrast(part));
+    }
+    Ok(colour)
+}
+
 /// Every colour is checked before any is saved.
 pub async fn change(pool: &PgPool, change: &ThemeChange) -> Result<(), ThemeError> {
     let checked = |part, given: &Option<String>| {
         given
             .as_deref()
-            .map(|colour| parse_hex(colour).ok_or(ThemeError::InvalidColour(part)))
+            .map(|colour| check(part, colour))
             .transpose()
     };
     let hero = checked(Part::Hero, &change.hero)?;

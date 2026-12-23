@@ -142,6 +142,16 @@ impl ApiError {
         }
     }
 
+    /// 422: the text on a theme colour would be hard to read; the reason
+    /// names the colour.
+    pub fn low_contrast(reason: &'static str) -> Self {
+        ApiError {
+            status: StatusCode::UNPROCESSABLE_ENTITY,
+            reason,
+            weakness: None,
+        }
+    }
+
     /// 422: the name is kept for the admin role.
     pub fn reserved_name() -> Self {
         ApiError {

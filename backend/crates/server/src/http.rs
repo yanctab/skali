@@ -485,6 +485,12 @@ async fn change_theme(State(state): State<AppState>, Json(body): Json<ThemeChang
             Part::Primary => "invalid_colour_primary",
         })
         .into_response(),
+        Err(ThemeError::LowContrast(part)) => ApiError::low_contrast(match part {
+            Part::Hero => "low_contrast_hero",
+            Part::Accent => "low_contrast_accent",
+            Part::Primary => "low_contrast_primary",
+        })
+        .into_response(),
         Err(ThemeError::Database(error)) => {
             tracing::error!(%error, "could not change the theme");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -3102,6 +3108,37 @@ mod tests {
             (
                 StatusCode::BAD_REQUEST,
                 json!({ "reason": "invalid_colour_accent" })
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_colour_whose_text_is_hard_to_read_is_refused_and_nothing_is_saved() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        // a grey that neither light nor dark text reaches 4.5:1 on
+        let mut answers = Vec::new();
+        for part in ["hero", "accent", "primary"] {
+            let mut change = json!({ "hero": "#17402f", "accent": "#f5cf5b" });
+            change[part] = json!("#777777");
+            answers.push(send_json(&state, "PATCH", "/api/admin/theme", &cookie, change).await);
+        }
+        let refused = |reason: &str| {
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({ "reason": reason }),
+            )
+        };
+        assert_eq!(
+            (answers, theme_as_visitor(&state).await),
+            (
+                vec![
+                    refused("low_contrast_hero"),
+                    refused("low_contrast_accent"),
+                    refused("low_contrast_primary")
+                ],
+                json!({ "hero": null, "accent": null, "primary": null })
             )
         );
     }
