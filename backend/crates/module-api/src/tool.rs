@@ -22,7 +22,9 @@ pub struct Tool {
     pub name: String,
     /// What the tool does, for the LLM to read.
     pub description: String,
-    /// The arguments it takes, as JSON Schema.
+    /// The arguments it takes, as JSON Schema. `next_part` is taken: over
+    /// MCP, skali adds it for a result that comes in parts, and the tool
+    /// never gets it.
     pub input_schema: Value,
     /// One of the module's own actions, named without the module id.
     pub permission: String,

@@ -12,7 +12,8 @@ use axum::response::{IntoResponse, Response};
 use axum::Extension;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, ToolAnnotations,
+    ListToolsResult, MetaObject, PaginatedRequestParams, ServerCapabilities, ServerConfig,
+    ToolAnnotations,
 };
 use rmcp::service::{RequestContext, RoleServer};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
@@ -26,6 +27,13 @@ use crate::commands::account;
 use crate::http::{context, ApiError, AppState};
 use crate::mcp_limit::{self, Limiter};
 use crate::mcp_settings;
+
+/// The most bytes of a result one answer carries; a longer one comes in parts.
+const PART_BYTES: usize = 30_000;
+
+/// The argument that asks for a later part of a result. It is the service's
+/// own: a tool neither declares it nor gets it.
+const NEXT_PART: &str = "next_part";
 
 /// How many characters of a call's arguments are logged.
 const LOGGED_ARGUMENTS: usize = 200;
@@ -98,9 +106,12 @@ impl ServerHandler for McpServer {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
-        let args = serde_json::Value::Object(request.arguments.unwrap_or_default());
-        let logged = shortened(&args.to_string());
-        let outcome = self.run(&request.name, args).await;
+        let mut args = request.arguments.unwrap_or_default();
+        let logged = shortened(&serde_json::Value::Object(args.clone()).to_string());
+        let marker = args.remove(NEXT_PART);
+        let outcome = self
+            .run(&request.name, serde_json::Value::Object(args))
+            .await;
         let outcome = outcome.map(|result| match result {
             Ok(result) => (result.to_string(), false),
             Err(error) => (error, true),
@@ -118,14 +129,46 @@ impl ServerHandler for McpServer {
             "MCP call"
         );
         let (text, failed) = outcome?;
-        let content = vec![ContentBlock::text(text)];
-        Ok(if failed {
+        let (part, next) = part(&text, marker.as_ref())?;
+        let mut content = vec![ContentBlock::text(part)];
+        let mut meta = MetaObject::new();
+        if let Some(next) = next {
+            content.push(ContentBlock::text(format!(
+                "This is not the whole result. For the next part, call `{}` again with the \
+                 same arguments and `{NEXT_PART}` set to \"{next}\".",
+                request.name
+            )));
+            meta.0
+                .insert(NEXT_PART.to_string(), next.to_string().into());
+        }
+        let result = if failed {
             CallToolResult::error(content)
         } else {
             CallToolResult::success(content)
-        }
-        .into())
+        };
+        Ok(result
+            .with_meta((!meta.0.is_empty()).then_some(meta))
+            .into())
     }
+}
+
+/// The part of `text` that `marker` asks for, the first without one, and the
+/// marker of the part after it. A marker is where its part begins.
+fn part<'a>(
+    text: &'a str,
+    marker: Option<&serde_json::Value>,
+) -> Result<(&'a str, Option<usize>), McpError> {
+    let start = match marker {
+        None => Some(0),
+        Some(marker) => marker
+            .as_str()
+            .and_then(|marker| marker.parse().ok())
+            .filter(|start| *start < text.len() && text.is_char_boundary(*start)),
+    };
+    let start = start
+        .ok_or_else(|| McpError::invalid_params("there is no such part of the result", None))?;
+    let end = text.floor_char_boundary(start + PART_BYTES);
+    Ok((&text[start..end], (end < text.len()).then_some(end)))
 }
 
 /// The start of a call's arguments, as much as the log keeps.
@@ -138,7 +181,19 @@ fn shortened(arguments: &str) -> String {
 
 /// A tool as `tools/list` gives it.
 fn listed(tool: &Tool) -> rmcp::model::Tool {
-    let schema = tool.input_schema.as_object().cloned().unwrap_or_default();
+    let mut schema = tool.input_schema.as_object().cloned().unwrap_or_default();
+    // A client that holds to the schema has to find the argument in it
+    let properties = schema
+        .entry("properties")
+        .or_insert_with(|| serde_json::json!({}));
+    if let Some(properties) = properties.as_object_mut() {
+        let marker = serde_json::json!({
+            "type": "string",
+            "description": "For a result that comes in parts: the marker of the next part. \
+                Leave it out in a first call.",
+        });
+        properties.insert(NEXT_PART.to_string(), marker);
+    }
     rmcp::model::Tool::new(tool.name.clone(), tool.description.clone(), schema)
         .with_annotations(ToolAnnotations::new().read_only(tool.read_only))
 }
@@ -802,6 +857,49 @@ mod tests {
                         "address": "203.0.113.7" }),
                 ],
                 audited
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_long_result_comes_in_parts_until_it_is_complete() {
+        let (_db, state) = app_with_mcp(true).await;
+        let text = "å".repeat(35_000);
+        let mut whole = String::new();
+        let mut parts = 0;
+        let mut marker = None;
+        while parts == 0 || (marker.is_some() && parts < 10) {
+            let mut arguments = json!({ "text": text });
+            if let Some(marker) = marker {
+                arguments["next_part"] = marker;
+            }
+            let called = call_over_mcp(&state, "search_notes", arguments).await;
+            let result = &called["result"];
+            whole.push_str(result["content"][0]["text"].as_str().unwrap());
+            parts += 1;
+            marker = result["_meta"].get("next_part").cloned();
+            // The LLM reads the marker in the result itself
+            if let Some(marker) = &marker {
+                let note = result["content"][1]["text"].as_str().unwrap();
+                assert!(note.contains(&format!("`next_part` set to {marker}")));
+            }
+        }
+        let no_such = json!({ "next_part": "far" });
+        let refused = call_over_mcp(&state, "search_notes", no_such).await;
+        let listed = post(&state, &[], request("tools/list", json!({}))).await.1;
+        let schema = &listed["result"]["tools"][0]["inputSchema"];
+        assert_eq!(
+            (
+                whole,
+                parts,
+                &refused["error"]["message"],
+                &schema["properties"]["next_part"]["type"],
+            ),
+            (
+                json!({ "args": { "text": text }, "anonymous": true }).to_string(),
+                3,
+                &json!("there is no such part of the result"),
+                &json!("string"),
             )
         );
     }
