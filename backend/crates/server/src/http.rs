@@ -1893,6 +1893,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn deleting_an_account_removes_its_tile_grants_and_no_one_elses() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        let cookie = ann_cookie(&state).await;
+        cookie_of(&state, "bob@club.example").await;
+        cookie_of(&state, "cy@club.example").await;
+        let bob = id_of(&state, "bob@club.example").await;
+        let cy = id_of(&state, "cy@club.example").await;
+        grant_board_to_user(&state, &cookie, bob).await;
+        grant_board_to_user(&state, &cookie, cy).await;
+        let deleted = delete_with_cookie(&state, &format!("/api/admin/users/{bob}"), &cookie).await;
+        let listed = json_get(&state, "/api/admin/tiles", &cookie).await;
+        assert_eq!(
+            (deleted, listed["tiles"][1]["grants"].clone()),
+            (StatusCode::NO_CONTENT, serde_json::json!([{ "user": cy }]))
+        );
+    }
+
+    #[tokio::test]
     async fn deleting_a_user_row_removes_the_users_tile_grants() {
         let db = crate::testdb::TestDb::new().await;
         let state = state_with_admin(&db, "correct horse").await;

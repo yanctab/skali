@@ -121,6 +121,7 @@ pub async fn erase_account(
         "DELETE FROM skali.one_time_links WHERE user_id = $1",
         "DELETE FROM skali.group_members WHERE user_id = $1",
         "DELETE FROM skali.scoped_roles WHERE user_id = $1",
+        "DELETE FROM skali.tile_grants WHERE user_id = $1",
     ] {
         sqlx::query(statement).bind(user).execute(&mut **tx).await?;
     }
@@ -944,6 +945,7 @@ pub async fn add_grant(
             sqlx::query(
                 "INSERT INTO skali.tile_grants (tile_id, grantee_kind, user_id)
                  SELECT $1, 'user', id FROM skali.users WHERE id = $2 AND status <> 'deleted'
+                 FOR SHARE
                  ON CONFLICT DO NOTHING",
             )
             .bind(tile)
