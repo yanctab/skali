@@ -137,6 +137,12 @@ impl TestApp {
         self.grant(tile, Grant::Group(group.to_string())).await;
     }
 
+    /// Grants a tile to the one user with this email, created when new.
+    pub async fn grant_to_user(&self, tile: &str, email: &str) {
+        let user = self.user_id(email).await;
+        self.grant(tile, Grant::User(user)).await;
+    }
+
     /// Grants a tile to everyone who is logged in.
     pub async fn grant_to_logged_in(&self, tile: &str) {
         self.grant(tile, Grant::LoggedIn).await;

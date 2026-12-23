@@ -17,7 +17,10 @@ function grantName(grant: Grant): string {
   if (grant === "logged_in") {
     return "All logged-in users";
   }
-  return grant === "public" ? "The public" : `Group: ${grant.group}`;
+  if (grant === "public") {
+    return "The public";
+  }
+  return "group" in grant ? `Group: ${grant.group}` : `User: ${grant.user}`;
 }
 
 const visibilities: [Visibility, string][] = [

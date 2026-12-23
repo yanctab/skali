@@ -2,7 +2,7 @@
 
 use skali_module_api::Rule;
 
-use super::Principal;
+use super::{store::UserId, Principal};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Decision {
@@ -27,6 +27,8 @@ pub fn decide(principal: &Principal) -> Decision {
 pub enum Grant {
     /// The members of the named group.
     Group(String),
+    /// The one user with this id.
+    User(UserId),
     /// Everyone who is logged in.
     LoggedIn,
     /// Anyone, logged in or not. Only a tile whose rule is Public may have it.
@@ -42,6 +44,7 @@ pub fn decide_tile(principal: &Principal, rule: Option<&Rule>, grants: &[Grant])
         Principal::User(user) if user.is_admin => Decision::Allow,
         _ if public => Decision::Allow,
         Principal::User(_) if logged_in => Decision::Allow,
+        Principal::User(user) if grants.contains(&Grant::User(user.id)) => Decision::Allow,
         Principal::User(user)
             if grants
                 .iter()
@@ -191,6 +194,40 @@ mod action_tests {
                 [L, F, F, F, A],
             ),
         ];
+        // Every visitor has the id 1 but the last, the member with the id 2.
+        let own_grant = [Grant::User(1)];
+        let others_grant = [Grant::User(2)];
+        let other_member = match user(false, &["office"], None) {
+            Principal::User(user) => Principal::User(UserPrincipal { id: 2, ..user }),
+            anonymous => anonymous,
+        };
+        for (who, principal, rule, grants, expected) in [
+            ("its holder", &visitors[1].1, &public, &own_grant, A),
+            ("another user", &other_member, &public, &own_grant, F),
+            ("anonymous", &visitors[0].1, &public, &own_grant, L),
+            ("admin", &visitors[4].1, &public, &others_grant, A),
+            ("not the holder", &visitors[1].1, &public, &others_grant, F),
+            (
+                "holder lacking the role",
+                &visitors[1].1,
+                &office,
+                &own_grant,
+                F,
+            ),
+            (
+                "holder with the role",
+                &visitors[2].1,
+                &office,
+                &own_grant,
+                A,
+            ),
+        ] {
+            assert_eq!(
+                decide_action(principal, rule, Some(&Rule::Public), grants, None),
+                expected,
+                "user grant / {who}"
+            );
+        }
         for (name, rule, scope, with_grant, without_grant) in cases {
             for (i, (who, principal)) in visitors.iter().enumerate() {
                 assert_eq!(

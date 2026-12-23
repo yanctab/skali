@@ -177,6 +177,21 @@ fn platform_migrations() -> Vec<Migration> {
                 ADD CONSTRAINT users_deleted_has_no_email
                     CHECK (status <> 'deleted' OR email IS NULL);",
         ),
+        Migration::new(
+            11,
+            "let a tile be granted to one user",
+            "ALTER TABLE skali.tile_grants
+                ADD COLUMN user_id bigint REFERENCES skali.users (id) ON DELETE CASCADE,
+                DROP CONSTRAINT tile_grants_grantee_kind_check,
+                ADD CONSTRAINT tile_grants_grantee_kind_check
+                    CHECK (grantee_kind IN ('group', 'logged_in', 'public', 'user'));
+            DROP INDEX skali.tile_grants_kind_unique;
+            CREATE UNIQUE INDEX tile_grants_kind_unique
+                ON skali.tile_grants (tile_id, grantee_kind)
+                WHERE group_id IS NULL AND user_id IS NULL;
+            CREATE UNIQUE INDEX tile_grants_user_unique
+                ON skali.tile_grants (tile_id, user_id) WHERE user_id IS NOT NULL;",
+        ),
     ]
 }
 
@@ -547,8 +562,8 @@ mod tests {
             migrate(&mut second, &modules)
         );
         let applied = a.unwrap().applied.len() + b.unwrap().applied.len();
-        // the platform's migrations 1 to 10 and the club's migration 1
-        assert_eq!(applied, 11);
+        // the platform's migrations 1 to 11 and the club's migration 1
+        assert_eq!(applied, 12);
     }
 
     #[tokio::test]
@@ -576,6 +591,7 @@ mod tests {
             ("skali", 8, "create panel sections"),
             ("skali", 9, "create panel texts"),
             ("skali", 10, "let an account be anonymised"),
+            ("skali", 11, "let a tile be granted to one user"),
             ("club", 1, "create teams"),
             ("shop", 1, "create items"),
         ]
@@ -608,7 +624,7 @@ mod tests {
                 true
             )
         );
-        assert_eq!(rows.len(), 11);
+        assert_eq!(rows.len(), 12);
     }
 
     fn club_with(sql: &str) -> Module {

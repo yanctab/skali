@@ -34,14 +34,23 @@ export interface Section {
 /** How a tile shows to someone who may not use it. */
 export type Visibility = "locked" | "hidden";
 
-/** Who was let use a tile: a group's members, all logged-in users or anyone. */
-export type Grant = { group: string } | "logged_in" | "public";
+/** Who was let use a tile: a group's members, one user, all logged-in users or anyone. */
+export type Grant = { group: string } | { user: number } | "logged_in" | "public";
+
+/** Who a tile's code lets it be available to. */
+export type Rule =
+  | { kind: "public" }
+  | { kind: "logged_in" }
+  | { kind: "role"; role: string }
+  | { kind: "scoped"; role: string; scope_type: string };
 
 /** A tile of the build as admins list them. */
 export interface AdminTile {
   id: string;
   module: string;
   title: string;
+  /** The availability rule; only a public one may be granted to the public. */
+  rule: Rule | null;
   enabled: boolean;
   grants: Grant[];
   section: number | null;
@@ -171,6 +180,10 @@ export interface Client {
   /** Every tile of the build, the switched-off ones too. For admins, as is the one below. */
   listAdminTiles(): Promise<AdminTile[]>;
   changeTile(id: string, change: TileChange): Promise<void>;
+  /** Lets a group, a user, all logged-in users or anyone use a tile. For admins. */
+  grantTile(id: string, grant: Grant): Promise<void>;
+  /** Takes such a grant away again. For admins. */
+  revokeTile(id: string, grant: Grant): Promise<void>;
   /** Every account, by email. For admins. */
   listUsers(): Promise<UserSummary[]>;
   /** Adds an account; a name left out is taken from the email. For admins. */
@@ -269,6 +282,18 @@ export function createClient(
     return (await response.json()) as User;
   }
 
+  const grantsPath = (id: string) => `/api/admin/tiles/${encodeURIComponent(id)}/grants`;
+
+  /** Where one grant is revoked. */
+  function grantPath(id: string, grant: Grant): string {
+    if (typeof grant === "string") {
+      return `${grantsPath(id)}/${grant}`;
+    }
+    return "group" in grant
+      ? `${grantsPath(id)}/group/${encodeURIComponent(grant.group)}`
+      : `${grantsPath(id)}/user/${encodeURIComponent(grant.user)}`;
+  }
+
   const userPath = (id: number) => `/api/admin/users/${encodeURIComponent(id)}`;
 
   const sectionPath = (id: number) => `/api/admin/sections/${encodeURIComponent(id)}`;
@@ -307,6 +332,14 @@ export function createClient(
     listAdminTiles: async () => (await get<{ tiles: AdminTile[] }>("/api/admin/tiles")).tiles,
     changeTile: (id, change) =>
       write(`/api/admin/tiles/${encodeURIComponent(id)}`, change, refused, "PATCH"),
+    grantTile: (id, grant) =>
+      write(
+        grantsPath(id),
+        typeof grant === "string"
+          ? { kind: grant }
+          : { kind: "group" in grant ? "group" : "user", ...grant },
+      ),
+    revokeTile: (id, grant) => write(grantPath(id, grant), undefined, refused, "DELETE"),
     listUsers: async () => (await get<{ users: UserSummary[] }>("/api/admin/users")).users,
     inviteUser: async (invite) =>
       (await (await send("/api/admin/users", invite)).json()) as Invitation,
