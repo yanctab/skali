@@ -3756,15 +3756,16 @@ mod tests {
 
         // Nothing personal is left, the row is.
         assert_eq!(traces_of_bea().await, "0 0 0 0 0 0");
-        let row: (String, Option<String>, Option<String>, bool, bool) = sqlx::query_as(
-            "SELECT status, email, display_name, is_admin, deleted_at IS NOT NULL
+        let row: (String, Option<String>, Option<String>, bool, bool, bool) = sqlx::query_as(
+            "SELECT status, email, display_name, is_admin, deleted_at IS NOT NULL,
+                    last_login_at IS NULL
              FROM skali.users WHERE id = $1",
         )
         .bind(bea)
         .fetch_one(&state.pool)
         .await
         .unwrap();
-        assert_eq!(row, ("deleted".to_string(), None, None, false, true));
+        assert_eq!(row, ("deleted".to_string(), None, None, false, true, true));
 
         // Older entries lose only Bea's email and name; the entries of
         // the people she invited stay as they were.

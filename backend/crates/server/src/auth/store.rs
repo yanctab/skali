@@ -114,7 +114,7 @@ pub async fn erase_account(
     }
     for statement in [
         "UPDATE skali.users SET status = 'deleted', deleted_at = now(), updated_at = now(),
-             email = NULL, display_name = NULL, is_admin = false
+             email = NULL, display_name = NULL, is_admin = false, last_login_at = NULL
          WHERE id = $1",
         "DELETE FROM skali.password_credentials WHERE user_id = $1",
         "DELETE FROM skali.sessions WHERE user_id = $1",
@@ -466,7 +466,7 @@ pub async fn record_login(
     user: UserId,
     now: DateTime<Utc>,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE skali.users SET last_login_at = $2 WHERE id = $1")
+    sqlx::query("UPDATE skali.users SET last_login_at = $2 WHERE id = $1 AND status <> 'deleted'")
         .bind(user)
         .bind(now)
         .execute(pool)
