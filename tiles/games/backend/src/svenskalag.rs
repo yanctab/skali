@@ -165,16 +165,22 @@ fn last_in_parentheses(text: &str) -> (&str, Option<&str>) {
     (text, None)
 }
 
-/// The time of `Samling: kl HH:MM` in a description.
+/// The time of `Samling: kl HH:MM` in the first line of a description, also
+/// when a place is named before it: `Samling: North Hall, Town, kl HH:MM`. The
+/// lines after it are free text.
 fn gathering(description: &str) -> Option<NaiveTime> {
-    let description = description.to_lowercase();
-    let (_, rest) = description.split_once("samling: kl")?;
-    let time: String = rest
-        .trim_start()
-        .chars()
-        .take_while(|c| c.is_ascii_digit() || *c == ':')
-        .collect();
-    NaiveTime::parse_from_str(time.trim_end_matches(':'), "%H:%M").ok()
+    let line = description.lines().next()?.to_lowercase();
+    let (_, rest) = line.split_once("samling:")?;
+    rest.split(',').find_map(|part| {
+        let time: String = part
+            .trim_start()
+            .strip_prefix("kl")?
+            .trim_start()
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == ':')
+            .collect();
+        NaiveTime::parse_from_str(time.trim_end_matches(':'), "%H:%M").ok()
+    })
 }
 
 /// A start or end as a time in `timezone`; a date is its midnight.
@@ -347,6 +353,30 @@ mod tests {
                     "2098-08-17T14:00:00+02:00".into()
                 ]
             )
+        );
+    }
+
+    #[test]
+    fn a_gathering_place_before_the_time_may_be_named_commas_and_all() {
+        let game = game("match-3@calendar.example");
+        assert_eq!(game.gathers_at.to_rfc3339(), "2098-11-02T17:45:00+01:00");
+    }
+
+    #[test]
+    fn only_the_first_line_of_the_description_gives_the_gathering_time() {
+        let gathers = |description| {
+            let games = one(&format!(
+                "SUMMARY:Match // F11\nDTSTART:20270501T100000\nDESCRIPTION:{description}"
+            ));
+            games.games[0].gathers_at.to_rfc3339()
+        };
+        let start = "2027-05-01T10:00:00+02:00";
+        assert_eq!(
+            (
+                gathers("Samling: North Hall\\nThe other team\\, kl 07:00"),
+                gathers("Shirts: white\\nSamling: kl 07:00")
+            ),
+            (start.into(), start.into())
         );
     }
 
