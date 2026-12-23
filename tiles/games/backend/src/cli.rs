@@ -14,7 +14,7 @@ use crate::api::{self, CreateError, DatesError, NewSeason, SourceError, SyncSeas
 use crate::games::{Filter, Stored};
 use crate::season::{Half, Season, SyncDate};
 use crate::source::{default_timezone, Game, Invalid, Kind, Reason, Source, Status, Svenskalag};
-use crate::sync::{Outcome, Preview, Run, SyncError};
+use crate::sync::{Outcome, Preview, Run, SyncError, Trigger};
 
 /// `skali games sync`.
 pub fn sync_command() -> Command {
@@ -76,7 +76,7 @@ pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
     let confirmed = matches.get_flag("confirm");
     let as_json = matches.get_flag("json");
     if !matches.get_flag("dry-run") {
-        let run = api::sync_season(&ctx, &season, feed, confirmed)
+        let run = api::sync_season(&ctx, &season, Trigger::Cli, feed, confirmed)
             .await
             .map_err(|error| match error {
                 SyncSeasonError::Sync(error) => sync_refused(error),

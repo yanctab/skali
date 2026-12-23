@@ -204,6 +204,12 @@ impl Source {
         }
     }
 
+    /// The address its feed is fetched from.
+    pub fn url(&self) -> &str {
+        let Source::Svenskalag(settings) = self;
+        &settings.url
+    }
+
     /// The timezone of its times; none when the stored one is not known.
     pub fn timezone(&self) -> Option<Tz> {
         let Source::Svenskalag(settings) = self;

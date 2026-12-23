@@ -4,6 +4,7 @@ use skali_module_api::{Command, Module, Permission, Route, Rule, Tile, Visibilit
 
 mod api;
 mod cli;
+mod fetch;
 mod games;
 mod ical;
 mod repo;
@@ -11,6 +12,8 @@ mod season;
 mod source;
 mod svenskalag;
 mod sync;
+#[cfg(test)]
+mod sync_routes_tests;
 
 pub fn module() -> Module {
     Module::new("games")
@@ -32,15 +35,26 @@ pub fn module() -> Module {
                 .route("/games/admin")
                 .visibility(Visibility::Hidden),
         )
-        // Any logged-in user by rule, for both: it is the grant of the tile
+        .tile(
+            Tile::new("games-sync")
+                .title("Sync games")
+                .description("Fetch the latest games from the calendar")
+                .icon("refresh-cw")
+                .available_with("games.sync")
+                .route("/games/sync"),
+        )
+        // Any logged-in user by rule, for all: it is the grant of the tile
         // that decides, and the one of `games-admin` is left to admins.
         .permissions([
             Permission::new("read", Rule::LoggedIn).tile("games"),
+            Permission::new("sync", Rule::LoggedIn).tile("games-sync"),
             Permission::new("configure", Rule::LoggedIn).tile("games-admin"),
         ])
         .routes([
             Route::get("/games", "read", api::read),
             Route::get("/seasons", "read", api::read_season_list),
+            Route::get("/sync/seasons", "sync", api::sync_list),
+            Route::post("/sync/seasons/{id}", "sync", api::sync_now),
             Route::get("/admin/seasons", "configure", api::list),
             Route::post("/admin/seasons", "configure", api::create),
             Route::get("/admin/seasons/defaults", "configure", api::defaults),
