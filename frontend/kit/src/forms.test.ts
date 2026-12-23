@@ -24,8 +24,8 @@ describe("form controls", () => {
       const hover = classes.filter((name) => /hover:border-/.test(name));
       expect(hover).not.toEqual([]);
       for (const name of hover) {
-        // Not on a touch screen, and never over the error
-        expect(name).toContain("[@media(hover:hover)]:");
+        // Through the guarded variant, and never over the error
+        expect(name).toMatch(/(^|:)hover:/);
         expect(name).toContain("not-aria-invalid:");
       }
     }

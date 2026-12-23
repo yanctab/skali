@@ -8,7 +8,7 @@ const tones = {
 
 // In a link or a button the chip fills with the accent under the pointer
 const fill =
-  "transition-[background-color,color] duration-(--motion-duration) ease-(--motion-ease) [@media(hover:hover)]:in-[a:hover,button:hover]:bg-accent [@media(hover:hover)]:in-[a:hover,button:hover]:text-on-accent";
+  "transition-[background-color,color] duration-(--motion-duration) ease-(--motion-ease) link-hover:bg-accent link-hover:text-on-accent";
 
 interface IconChipProps {
   /** The icon, which takes the chip's text colour. It says nothing of its own. */

@@ -82,15 +82,11 @@
     transition-duration: var(--motion-duration);
     transition-timing-function: var(--motion-ease);
 
-    @media (hover: hover) {
-      &:hover {
-        background-color: var(--theme-primary-tint);
-      }
+    @variant hover {
+      background-color: var(--theme-primary-tint);
 
       @media (prefers-reduced-motion: no-preference) {
-        &:hover {
-          text-underline-offset: 4px;
-        }
+        text-underline-offset: 4px;
       }
     }
   }

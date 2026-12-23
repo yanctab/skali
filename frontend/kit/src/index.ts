@@ -20,4 +20,5 @@ export { SectionTitle } from "./SectionTitle";
 export { Select } from "./Select";
 export { Tabs } from "./Tabs";
 export { TextInput } from "./TextInput";
+export { trackTouch } from "./trackTouch";
 export type { TilePageProps, TilePages } from "./pages";

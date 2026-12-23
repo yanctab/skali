@@ -1,9 +1,31 @@
 /*
  * The motion of everything in the kit that answers the pointer (ADR 0019 §3).
- * Movement only under `motion-safe:`, hover only under `(hover: hover)`.
+ * Movement only under `motion-safe:`, hover only through the variants below.
  */
 :root {
   --motion-duration: 180ms;
   --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --motion-lift: 2px;
+}
+
+/*
+ * The one guard of everything that answers a hover: a pointer that can hover,
+ * and no finger, which `trackTouch` tells on the root element. `hover:` is the
+ * element's own, and so are `group-hover:` and what else Tailwind builds on it.
+ * `link-hover:` is that of the link or button around the element.
+ */
+@custom-variant hover {
+  @media (hover: hover) {
+    &:where(:root:not([data-touch]) *):hover {
+      @slot;
+    }
+  }
+}
+
+@custom-variant link-hover {
+  @media (hover: hover) {
+    &:where(:root:not([data-touch]) :is(a, button):hover *) {
+      @slot;
+    }
+  }
 }
