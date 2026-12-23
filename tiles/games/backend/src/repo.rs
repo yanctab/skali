@@ -306,6 +306,14 @@ pub async fn lock_sync(db: &mut PgConnection, season_id: i64) -> Result<bool, sq
         .await
 }
 
+/// Whether there is a season with that id.
+pub async fn season_exists(db: &mut PgConnection, id: i64) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM games.season WHERE id = $1)")
+        .bind(id)
+        .fetch_one(db)
+        .await
+}
+
 /// The runs of a season, the latest first.
 pub async fn runs(db: &PgPool, season_id: i64) -> Result<Vec<Run>, sqlx::Error> {
     let rows = sqlx::query("SELECT * FROM games.run WHERE season_id = $1 ORDER BY id DESC")

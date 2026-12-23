@@ -430,6 +430,9 @@ pub async fn sync_now(ctx: Ctx, Path(id): Path<i64>, Json(asked): Json<SyncNow>)
         Ok(Err(SyncSeasonError::Sync(SyncError::AlreadyRunning))) => {
             refused(StatusCode::CONFLICT, "sync_running")
         }
+        Ok(Err(SyncSeasonError::Sync(SyncError::SeasonUnknown))) => {
+            refused(StatusCode::NOT_FOUND, "season_unknown")
+        }
         Ok(Err(SyncSeasonError::Sync(SyncError::NoSource))) => {
             refused(StatusCode::BAD_REQUEST, "no_source")
         }

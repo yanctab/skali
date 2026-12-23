@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use chrono::{DateTime, Utc};
 use skali_module_api::serde::Serialize;
-use skali_module_api::sqlx::{self, PgConnection, PgExecutor, PgPool};
+use skali_module_api::sqlx::{self, Connection, PgConnection, PgExecutor, PgPool};
 
 use crate::games::{list_games, Filter, Stored};
 use crate::repo;
@@ -191,6 +191,8 @@ pub fn changes(stored: Vec<Stored>, feed: &Games) -> Changes {
 #[derive(Debug)]
 pub enum SyncError {
     NoSource,
+    /// The season was deleted after it was read.
+    SeasonUnknown,
     /// Another sync of the season is running.
     AlreadyRunning,
     /// The feed of a dry run could not be read.
@@ -204,10 +206,12 @@ pub enum SyncError {
 /// writes the run to the log. `feed` gives the feed, or why it cannot be had.
 ///
 /// One sync of a season runs at a time: a second one is refused, reads no
-/// feed and leaves no run.
+/// feed and leaves no run. So is one of a season that has been deleted.
 ///
 /// The games change in one transaction, together with the run that says so.
-/// A run that changes none is written once that transaction is undone.
+/// A run that changes none is written once its changes are undone, back to a
+/// savepoint: the lock stays, so the season is not deleted before the run is
+/// in.
 pub async fn sync(
     db: &PgPool,
     season: &Season,
@@ -227,29 +231,44 @@ pub async fn sync(
     {
         return Err(SyncError::AlreadyRunning);
     }
+    // Looked for under the lock: a deletion holds it too
+    if !repo::season_exists(&mut transaction, season.id)
+        .await
+        .map_err(not_written)?
+    {
+        return Err(SyncError::SeasonUnknown);
+    }
     let times = (now, clock);
-    let done = match apply(&mut transaction, season, source, feed, by, times).await {
-        Ok(run) => transaction
+    let mut games = transaction.begin().await.map_err(not_written)?;
+    let done = match apply(&mut games, season, source, feed, by, times).await {
+        Ok(run) => games
             .commit()
             .await
             .map(|()| run)
             .map_err(Undone::from),
         Err(undone) => {
             // Undone before the run that says so is written. Should this
-            // fail, dropping the transaction still commits nothing
-            let _ = transaction.rollback().await;
+            // fail, so does that write, and nothing is committed
+            games.rollback().await.map_err(not_written)?;
             Err(undone)
         }
     };
-    let (outcome, counts, error) = match done {
-        Ok(run) => return Ok(run),
-        Err(Undone::Stopped(counts, why)) => (Outcome::Stopped, counts, why),
-        Err(Undone::Failed(why)) => (Outcome::Failed, Counts::default(), why),
+    let run = match done {
+        Ok(run) => run,
+        Err(undone) => {
+            let (outcome, counts, error) = match undone {
+                Undone::Stopped(counts, why) => (Outcome::Stopped, counts, why),
+                Undone::Failed(why) => (Outcome::Failed, Counts::default(), why),
+            };
+            let ended = (outcome, counts, Some(error.as_str()));
+            let times = (now, finished(now, clock));
+            repo::insert_run(&mut *transaction, season.id, by, times, ended)
+                .await
+                .map_err(not_written)?
+        }
     };
-    let ended = (outcome, counts, Some(error.as_str()));
-    repo::insert_run(db, season.id, by, (now, finished(now, clock)), ended)
-        .await
-        .map_err(not_written)
+    transaction.commit().await.map_err(not_written)?;
+    Ok(run)
 }
 
 /// When a sync that started at `now`, as `clock` did, is over.

@@ -10,6 +10,7 @@ use skali_module_api::sqlx;
 use skali_testing::{json, run, Caller, TestApp};
 
 use crate::fetch::tests::{answer, calendar_answer, Server};
+use crate::sync::{self, By, SyncError, Trigger};
 
 const ADMIN: &str = "admin@club.example";
 const USER: &str = "sam@club.example";
@@ -391,6 +392,31 @@ fn a_season_whose_sync_is_running_is_not_deleted() {
                     .to_string()),
                 (1, 0)
             )
+        );
+    });
+}
+
+/// A sync reads its season before it takes the lock, and the season can be
+/// deleted in between.
+#[test]
+fn a_sync_of_a_season_deleted_just_before_is_refused_and_reads_no_feed() {
+    run(async {
+        let (app, _) = app_with_season("https://calendar.example/feed.ics").await;
+        let admin = app.admin().await;
+        let seasons = crate::repo::list(app.db()).await.unwrap();
+        let season = &seasons[0];
+        let path = format!("/admin/seasons/{}", season.id);
+        app.send(&admin, "DELETE", &path, json!(null)).await;
+        let feed = async { panic!("the calendar of a deleted season was asked for") };
+        let by = By {
+            trigger: Trigger::Manual,
+            actor: None,
+            confirmed: false,
+        };
+        let synced = sync::sync(app.db(), season, feed, by, chrono::Utc::now()).await;
+        assert!(
+            matches!(synced, Err(SyncError::SeasonUnknown)),
+            "{synced:?}"
         );
     });
 }

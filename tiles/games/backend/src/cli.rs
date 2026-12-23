@@ -109,6 +109,7 @@ fn sync_refused(error: SyncError) -> String {
         SyncError::NoSource => {
             "that season has no source: set it with `games seasons set-source`".to_string()
         }
+        SyncError::SeasonUnknown => "no season has that name".to_string(),
         SyncError::AlreadyRunning => "a sync is already running".to_string(),
         SyncError::Feed(error) => error,
         SyncError::Database => "could not sync the season".to_string(),
