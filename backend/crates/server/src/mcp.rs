@@ -216,10 +216,6 @@ pub(crate) async fn serve(
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .map(|peer| state.config.client_ip(request.headers(), peer.0));
-    if !limiter.admit(address, Instant::now()) {
-        let wait = mcp_limit::WINDOW.as_secs().to_string();
-        return (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, wait)]).into_response();
-    }
     let settings = match mcp_settings::load(&state.pool).await {
         Ok(settings) => settings,
         Err(error) => {
@@ -227,6 +223,12 @@ pub(crate) async fn serve(
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
     };
+    // Stored within 10 to 600
+    let limit = settings.requests_per_minute.unsigned_abs();
+    if !limiter.admit(address, Instant::now(), limit) {
+        let wait = mcp_limit::WINDOW.as_secs().to_string();
+        return (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, wait)]).into_response();
+    }
     if !settings.enabled {
         return StatusCode::NOT_FOUND.into_response();
     }
@@ -818,6 +820,25 @@ mod tests {
         let next = send(&app, "203.0.113.7", &[], list()).await.0;
         let another = send(&app, "203.0.113.8", &[], list()).await.0;
         assert_eq!((first_60, next, another), (vec![200; 60], 429, 200));
+    }
+
+    #[tokio::test]
+    async fn a_lowered_rate_limit_holds_for_the_window_that_has_begun() {
+        let (_db, state) = app_with_mcp(true).await;
+        let app = router(state.clone());
+        let list = || request("tools/list", json!({}));
+        let mut before = Vec::new();
+        for _ in 0..9 {
+            before.push(send(&app, "203.0.113.7", &[], list()).await.0);
+        }
+        let change = McpSettingsChange {
+            requests_per_minute: Some(10),
+            ..Default::default()
+        };
+        set(&state, change).await;
+        let tenth = send(&app, "203.0.113.7", &[], list()).await.0;
+        let eleventh = send(&app, "203.0.113.7", &[], list()).await.0;
+        assert_eq!((before, tenth, eleventh), (vec![200; 9], 200, 429));
     }
 
     #[tokio::test]
