@@ -48,12 +48,14 @@ pub fn module() -> Module {
         .permissions([
             Permission::new("read", Rule::LoggedIn).tile("games"),
             Permission::new("sync", Rule::LoggedIn).tile("games-sync"),
+            Permission::new("runs.read", Rule::LoggedIn).tile("games-sync"),
             Permission::new("configure", Rule::LoggedIn).tile("games-admin"),
         ])
         .routes([
             Route::get("/games", "read", api::read),
             Route::get("/seasons", "read", api::read_season_list),
             Route::get("/sync/seasons", "sync", api::sync_list),
+            Route::get("/sync/seasons/{id}", "runs.read", api::sync_status),
             Route::post("/sync/seasons/{id}", "sync", api::sync_now),
             Route::get("/admin/seasons", "configure", api::list),
             Route::post("/admin/seasons", "configure", api::create),

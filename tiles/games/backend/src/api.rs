@@ -4,7 +4,8 @@
 use std::collections::HashSet;
 use std::future::Future;
 
-use chrono::{Datelike, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
+use chrono_tz::Tz;
 use skali_module_api::axum::extract::rejection::{JsonRejection, QueryRejection};
 use skali_module_api::axum::extract::{Path, Query};
 use skali_module_api::axum::http::StatusCode;
@@ -16,9 +17,9 @@ use skali_module_api::{sqlx, Ctx};
 
 use crate::games::{list_games, Filter, Listed, Stored};
 use crate::repo::Removed;
-use crate::season::{Half, Season, YEARS};
+use crate::season::{Half, Season, SyncDate, YEARS};
 use crate::source::{Invalid, Source, Status};
-use crate::sync::{self, By, Preview, Run, SyncError, Trigger};
+use crate::sync::{self, By, Counts, Outcome, Preview, Run, SyncError, Trigger};
 use crate::{fetch, repo};
 
 /// What an admin picks to make a season.
@@ -338,9 +339,106 @@ impl From<Season> for ListedSeason {
     }
 }
 
-/// The log of a season's syncs, the latest first.
-pub async fn runs(ctx: &Ctx, season_id: i64) -> Result<Vec<Run>, sqlx::Error> {
-    repo::runs(ctx.db(), season_id).await
+/// The log of a season's syncs, the latest first; no more than `latest` of
+/// them when it is given.
+pub async fn runs(ctx: &Ctx, season_id: i64, latest: Option<i64>) -> Result<Vec<Run>, sqlx::Error> {
+    repo::runs(ctx.db(), season_id, latest).await
+}
+
+/// The settings of a source as the one who syncs sees them. The calendar
+/// address is not one of them: it can carry a private key.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct ShownSource {
+    pub kind: &'static str,
+    pub team_suffix: String,
+    pub cup_words: Vec<String>,
+    pub timezone: String,
+}
+
+/// A run as the sync page lists it: not who started it.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct ListedRun {
+    pub id: i64,
+    pub trigger: String,
+    /// In the timezone of the season's source.
+    pub started_at: DateTime<Tz>,
+    pub finished_at: DateTime<Tz>,
+    pub result: Outcome,
+    #[serde(flatten)]
+    pub counts: Counts,
+    pub error: Option<String>,
+}
+
+/// Whether a season is current: what it syncs from, when it is planned to and
+/// how the last syncs ended.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct SeasonStatus {
+    #[serde(flatten)]
+    pub season: ListedSeason,
+    pub source: Option<ShownSource>,
+    pub sync_dates: Vec<SyncDate>,
+    /// The latest first.
+    pub runs: Vec<ListedRun>,
+}
+
+/// How many runs the sync page shows.
+const SHOWN_RUNS: i64 = 10;
+
+/// The status of the season with that id; none when there is no such season.
+pub async fn season_status(ctx: &Ctx, id: i64) -> Result<Option<SeasonStatus>, sqlx::Error> {
+    let Some(mut season) = seasons(ctx)
+        .await?
+        .into_iter()
+        .find(|season| season.id == id)
+    else {
+        return Ok(None);
+    };
+    let timezone = timezone_of(&season);
+    let runs = runs(ctx, id, Some(SHOWN_RUNS)).await?;
+    let source = season.source.take().map(|source| {
+        let kind = source.kind();
+        // Field by field, so that a new setting is not shown by itself
+        let Source::Svenskalag(settings) = source;
+        ShownSource {
+            kind,
+            team_suffix: settings.team_suffix,
+            cup_words: settings.cup_words,
+            timezone: settings.timezone,
+        }
+    });
+    Ok(Some(SeasonStatus {
+        source,
+        sync_dates: std::mem::take(&mut season.sync_dates),
+        runs: runs
+            .into_iter()
+            .map(|run| listed_run(run, timezone))
+            .collect(),
+        season: ListedSeason::from(season),
+    }))
+}
+
+/// The timezone a season's times are told in.
+pub fn timezone_of(season: &Season) -> Tz {
+    season
+        .source
+        .as_ref()
+        .and_then(Source::timezone)
+        .unwrap_or(chrono_tz::Europe::Stockholm)
+}
+
+fn listed_run(run: Run, timezone: Tz) -> ListedRun {
+    ListedRun {
+        id: run.id,
+        trigger: run.trigger,
+        started_at: run.started_at.with_timezone(&timezone),
+        finished_at: run.finished_at.with_timezone(&timezone),
+        result: run.result,
+        counts: run.counts,
+        error: run.error,
+    }
 }
 
 /// The date in Sweden, by which planned syncs are counted.
@@ -398,6 +496,15 @@ pub async fn read_season_list(ctx: Ctx) -> Response {
 pub async fn sync_list(ctx: Ctx) -> Response {
     match syncable_seasons(&ctx).await {
         Ok(seasons) => Json(json!({ "seasons": seasons })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `GET /sync/seasons/{id}`.
+pub async fn sync_status(ctx: Ctx, Path(id): Path<i64>) -> Response {
+    match season_status(&ctx, id).await {
+        Ok(Some(status)) => Json(status).into_response(),
+        Ok(None) => refused(StatusCode::NOT_FOUND, "season_unknown"),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }

@@ -151,6 +151,47 @@ fn a_season_without_a_source_and_an_unknown_one_are_refused_with_a_reason() {
     });
 }
 
+/// What the sync page is told of one season.
+async fn status_of(app: &TestApp, caller: &Caller, id: i64) -> (u16, Value) {
+    let answer = app.get(caller, &format!("/sync/seasons/{id}")).await;
+    (answer.status, answer.body)
+}
+
+#[test]
+fn a_user_with_games_sync_sees_a_seasons_settings_dates_and_last_ten_runs_newest_first() {
+    run(async {
+        let server = Server::start(|_| calendar_answer(&calendar(&["a"]))).await;
+        let (app, user) = app_with_season(&format!("{}/?key=s3cret", server.address)).await;
+        let id = season_id(&app, &user, "HT-98").await;
+        let mut synced = Vec::new();
+        for _ in 0..11 {
+            synced.push(sync_now(&app, &user, id, false).await.1["id"].clone());
+        }
+        let (status, season) = status_of(&app, &user, id).await;
+        let runs = season["runs"].as_array().expect("runs");
+        let listed: Vec<Value> = runs.iter().map(|run| run["id"].clone()).collect();
+        synced.reverse();
+        synced.truncate(10);
+        assert_eq!(
+            (status, &season["source"], &season["sync_dates"], listed),
+            (
+                200,
+                &json!({ "kind": "svenskalag", "team_suffix": "Example Club",
+                         "cup_words": [], "timezone": "Europe/Stockholm" }),
+                &json!([{ "date": "2098-07-01", "status": "planned" },
+                        { "date": "2098-10-01", "status": "planned" }]),
+                synced
+            )
+        );
+        // Not the calendar's address, to anyone
+        let admin = app.admin().await;
+        for caller in [&user, &admin] {
+            let body = status_of(&app, caller, id).await.1.to_string();
+            assert!(!body.contains("s3cret") && !body.contains("url"), "{body}");
+        }
+    });
+}
+
 /// A server that answers once `release` is sent to, so that a sync is held
 /// in its fetch.
 async fn held_server() -> (Server, mpsc::Sender<()>) {
