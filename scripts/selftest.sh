@@ -101,6 +101,15 @@ panel_config() { # panel_config <file> <panel name> [tile id...]
 panel_config panel-club.json "Example Club" hello clubnews
 
 check "a freshly created tile passes lint" just lint
+
+# Lint refuses hard-coded colours in a tile frontend (ADR 0019)
+colour_page="tiles/clubnews/frontend/src/colour.ts"
+printf 'export const fill = "bg-[#ff0000]";\nexport const text = "text-red-500";\n' > "$colour_page"
+refuses "a tile frontend with an arbitrary colour value fails lint" "'#ff0000' is a hard-coded colour" just lint
+refuses "a tile frontend with a colour of Tailwind's palette fails lint" "'text-red-500' is a hard-coded colour" just lint
+printf 'export const colours = "bg-accent";\n' > "$colour_page"
+check "a tile frontend with a theme role colour passes lint" just lint
+rm "$colour_page"
 check "the variant builds with a generic tile and its own tile, and tests pass, the new tile's own included" just test
 check "describe lists the new tile's route with its permission" new_tile_route_is_described
 new_tile_page_is_built() {
