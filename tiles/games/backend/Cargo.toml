@@ -1,0 +1,12 @@
+[package]
+name = "tile-games"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+skali-module-api = { path = "../../../backend/crates/module-api" }
+chrono = { version = "0.4", default-features = false, features = ["serde"] }
+
+[dev-dependencies]
+skali-testing = { path = "../../../backend/crates/testing" }

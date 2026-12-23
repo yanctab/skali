@@ -1781,6 +1781,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tile-games"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "skali-module-api",
+ "skali-testing",
+]
+
+[[package]]
 name = "tile-hello"
 version = "0.1.0"
 dependencies = [
