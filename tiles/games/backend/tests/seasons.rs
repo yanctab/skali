@@ -199,3 +199,14 @@ fn a_webcal_address_is_stored_as_https_and_a_bad_address_or_timezone_is_refused(
         );
     });
 }
+
+#[test]
+fn a_user_without_games_admin_may_not_set_a_source() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let path = a_season(&app).await;
+        let bob = app.user("bob@club.example").await;
+        let answer = app.send(&bob, "PUT", &path, source(URL)).await;
+        assert_eq!(refused(answer), (403, json!("forbidden")));
+    });
+}
