@@ -6,6 +6,7 @@ import {
   Panel,
   SectionTitle,
   Select,
+  Summary,
   TextArea,
   TextInput,
 } from "@skali/kit";
@@ -268,7 +269,7 @@ export function SourceForm({ source, save }: SourceFormProps) {
           <TextInput {...plain} {...input("userAgent")} />
         </FormField>
         <details>
-          <summary className="cursor-pointer font-semibold">Advanced</summary>
+          <Summary>Advanced</Summary>
           <div className="mt-3 flex flex-col gap-3">
             <FormField label="Content element id" hint="The part of a page that holds its text.">
               <TextInput {...plain} {...input("contentId")} />

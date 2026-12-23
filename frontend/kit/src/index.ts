@@ -21,6 +21,7 @@ export { Panel } from "./Panel";
 export { Row, RowList } from "./RowList";
 export { SectionTitle } from "./SectionTitle";
 export { Select } from "./Select";
+export { Summary } from "./Summary";
 export { Tabs } from "./Tabs";
 export { TextArea } from "./TextArea";
 export { TextInput } from "./TextInput";

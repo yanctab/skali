@@ -14,7 +14,8 @@ export type ThemeDefaults = Record<
   | "secondary"
   | "onSecondary"
   | "page"
-  | "text",
+  | "text"
+  | "danger",
   string
 >;
 
@@ -171,6 +172,36 @@ function shades(role: string, colour: string, on: string, page: string) {
   };
 }
 
+/** One `#rrggbb` colour with `share` of another painted over it, from 0 to 1. */
+function over(colour: string, share: number, under: string): string {
+  const channel = (from: number) => {
+    const [top, bottom] = [colour, under].map((c) => parseInt(c.slice(from, from + 2), 16));
+    return Math.round(top * share + bottom * (1 - share))
+      .toString(16)
+      .padStart(2, "0");
+  };
+  return `#${channel(1)}${channel(3)}${channel(5)}`;
+}
+
+/**
+ * Each role as coloured text on the hero, for the kit's `on="dark"` looks: the
+ * hero's text colour is mixed into it only as far as it takes to reach 4.5:1 on
+ * a 10% tint of itself over the hero, and so on the bare hero too.
+ */
+function onDarkShades(roles: Record<string, string>, hero: string, onHero: string) {
+  // A little over 4.5: a browser rounds the see-through tint its own way
+  const painted = 4.55;
+  return Object.fromEntries(
+    Object.entries(roles).map(([role, colour]) => {
+      let shade = colour;
+      for (let step = 1; step <= 50 && contrast(shade, over(shade, 0.1, hero)) < painted; step++) {
+        shade = over(onHero, step / 50, colour);
+      }
+      return [`--theme-${role}-on-dark`, shade];
+    }),
+  );
+}
+
 /**
  * What keeps the panel readable over a photo: the photo lies under a veil of
  * the hero colour, and the tiles are filled with it. With a plain background,
@@ -224,6 +255,7 @@ export function themeVars(stored: Theme | null, defaults: ThemeDefaults): Record
     ...shades("primary", primary, onPrimary, page),
     ...shades("secondary", secondary, onSecondary, page),
     ...shades("accent", accent, onAccent, page),
+    ...onDarkShades({ primary, secondary, accent, danger: defaults.danger }, hero, onHero),
     ...backdrop(stored, hero, onHero),
   };
 }

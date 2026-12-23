@@ -33,7 +33,10 @@ describe("the text marks and light surfaces", () => {
       const all = classes(element);
       expect(all, name).toContainEqual(expect.stringMatching(/hover.*:(bg|shadow)-/));
       for (const one of all) {
-        if (/(translate|scale)-/.test(one)) expect(one, name).toMatch(/^motion-safe:/);
+        // An underline that drops under the pointer moves too
+        if (/(translate|scale)-|hover.*underline-offset-/.test(one)) {
+          expect(one, name).toMatch(/^motion-safe:/);
+        }
         // Hover through the guarded variants, not a selector of its own
         expect(one, name).not.toMatch(/\[[^\]]*hover/);
       }

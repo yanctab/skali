@@ -100,6 +100,11 @@ describe("theme variables", () => {
       "--theme-primary-hover": "color-mix(in srgb, #1f5f8b 88%, #1d130d)",
       "--theme-secondary-hover": "color-mix(in srgb, #1d7a74 88%, #1d130d)",
       "--theme-accent-hover": "color-mix(in srgb, #ff9f6e 88%, #ffffff)",
+      // Their contrast is checked in `darkMarks.test.ts`
+      "--theme-primary-on-dark": expect.any(String),
+      "--theme-secondary-on-dark": expect.any(String),
+      "--theme-accent-on-dark": "#ff9f6e",
+      "--theme-danger-on-dark": expect.any(String),
       ...noImage,
     });
   });

@@ -2,7 +2,6 @@ import { ApiError, type AdminTile, type Group, type UserSummary } from "@skali/c
 import {
   Badge,
   Button,
-  buttonClass,
   Checkbox,
   ConfirmDialog,
   FormField,
@@ -11,7 +10,9 @@ import {
   Panel,
   SectionTitle,
   Select,
+  Summary,
   TextInput,
+  buttonClass,
 } from "@skali/kit";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { Link } from "react-router";
@@ -98,7 +99,7 @@ function Members({ group, users, onChanged, onGone }: GroupProps) {
 
   return (
     <details>
-      <summary className="cursor-pointer font-semibold">Members</summary>
+      <Summary>Members</Summary>
       <div className="mt-3 flex flex-col gap-3">
         {!members && <Message>The users could not be loaded.</Message>}
         {members?.length === 0 && <p>No members yet.</p>}
@@ -208,7 +209,7 @@ function Tiles({ group, tiles, onChanged, onGone }: TilesProps) {
 
   return (
     <details>
-      <summary className="cursor-pointer font-semibold">Tiles</summary>
+      <Summary>Tiles</Summary>
       <div className="mt-3 flex flex-col gap-3">
         {!tiles && <Message>The tiles could not be loaded.</Message>}
         {tiles?.length === 0 && <p>This build has no tiles.</p>}
