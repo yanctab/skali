@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { shownColours } from "./themeDraft";
-import { ThemeSample } from "./ThemePage";
+import { refusals, ThemeSample } from "./ThemePage";
 
 const stored: Theme = {
   hero: null,
@@ -43,5 +43,11 @@ describe("the Theme page's sample", () => {
     ]) {
       expect(light).toContain(look);
     }
+  });
+});
+
+describe("the Theme page's refusals", () => {
+  it("names both colours when the accent is hard to read on the hero", () => {
+    expect(refusals.low_contrast_accent_on_hero).toMatch(/Accent.*Dark surface \(hero\)/);
   });
 });

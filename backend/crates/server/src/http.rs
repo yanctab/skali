@@ -452,6 +452,9 @@ async fn change_theme(
             Part::Page => "low_contrast_page",
         })
         .into_response(),
+        Err(ThemeError::AccentOnHero) => {
+            ApiError::low_contrast("low_contrast_accent_on_hero").into_response()
+        }
         Err(ThemeError::NoBackgroundImage) => ApiError::no_background_image().into_response(),
         Err(ThemeError::Database(error)) => {
             tracing::error!(%error, "could not change the theme");
@@ -3356,6 +3359,35 @@ mod tests {
                     refused("low_contrast_primary")
                 ],
                 json!({ "hero": null, "accent": null, "primary": null, "secondary": null, "page": null, "logo": null, "background_image": null, "background": "plain" })
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn an_accent_that_is_hard_to_read_on_the_hero_is_refused_and_nothing_is_saved() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let patch = |change| send_json(&state, "PATCH", "/api/admin/theme", &cookie, change);
+        // each reads with its own button text, but orange on this wine is 4.4:1
+        let pair = patch(json!({ "hero": "#6e1e2d", "accent": "#f2882b" })).await;
+        // the other of the two is the one that is stored, or else skali's default
+        let hero_alone = patch(json!({ "hero": "#f5cf5b" })).await;
+        patch(json!({ "hero": "#17402f", "accent": "#f5cf5b" })).await;
+        let accent_alone = patch(json!({ "accent": "#43204f" })).await;
+        let refused = (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "reason": "low_contrast_accent_on_hero" }),
+        );
+        let stored = theme_as_visitor(&state).await;
+        assert_eq!(
+            (
+                [pair, hero_alone, accent_alone],
+                [&stored["hero"], &stored["accent"]]
+            ),
+            (
+                [refused.clone(), refused.clone(), refused],
+                [&json!("#17402f"), &json!("#f5cf5b")]
             )
         );
     }
