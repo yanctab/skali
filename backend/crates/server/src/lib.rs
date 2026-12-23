@@ -176,7 +176,7 @@ enum AdminCommand {
         #[command(subcommand)]
         command: RolesCommand,
     },
-    /// List the tiles and grant them to logged-in users or the public (needs --as)
+    /// List the tiles and grant them to groups, users or everyone (needs --as)
     Tiles {
         /// The Postgres to use; it must be migrated already
         #[arg(long, env = "SKALI_DATABASE_URL", global = true)]
@@ -206,16 +206,19 @@ enum AdminCommand {
 enum TilesCommand {
     /// Print every tile with its rule, state and grants
     List,
-    /// Let a group, all logged-in users, or the public use a tile
+    /// Let a group, one user, all logged-in users, or the public use a tile
     Grant {
         /// The tile's id
         tile: String,
         /// Who: logged_in, or public (only for a tile whose rule is Public)
-        #[arg(required_unless_present = "group", conflicts_with = "group")]
+        #[arg(required_unless_present_any = ["group", "user"], conflicts_with_all = ["group", "user"])]
         kind: Option<String>,
         /// Give the tile to the members of this group
-        #[arg(long)]
+        #[arg(long, conflicts_with = "user")]
         group: Option<String>,
+        /// Give the tile to the user with this email
+        #[arg(long)]
+        user: Option<String>,
     },
     /// Turn a tile on; its data and grants were kept
     Enable {
@@ -256,11 +259,14 @@ enum TilesCommand {
         /// The tile's id
         tile: String,
         /// Which grant: logged_in or public
-        #[arg(required_unless_present = "group", conflicts_with = "group")]
+        #[arg(required_unless_present_any = ["group", "user"], conflicts_with_all = ["group", "user"])]
         kind: Option<String>,
         /// Take the tile away from this group
-        #[arg(long)]
+        #[arg(long, conflicts_with = "user")]
         group: Option<String>,
+        /// Take the tile away from the user with this email
+        #[arg(long)]
+        user: Option<String>,
     },
 }
 
@@ -1203,7 +1209,20 @@ fn tile_grant_error(error: auth::admin::TileGrantError) -> String {
     }
 }
 
-fn grant_of(kind: Option<String>, group: Option<String>) -> Result<auth::access::Grant, String> {
+/// The grant the arguments name; clap lets exactly one of them through.
+async fn grant_of(
+    pool: &sqlx::PgPool,
+    kind: Option<String>,
+    group: Option<String>,
+    user: Option<String>,
+) -> Result<auth::access::Grant, String> {
+    if let Some(email) = user {
+        let id = auth::store::find_user_id(pool, &email)
+            .await
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| format!("there is no user {email}"))?;
+        return Ok(auth::access::Grant::User(id));
+    }
     match (kind.as_deref(), group) {
         (_, Some(group)) => Ok(auth::access::Grant::Group(group)),
         (Some("logged_in"), None) => Ok(auth::access::Grant::LoggedIn),
@@ -1237,16 +1256,14 @@ async fn admin_tiles(
             return serde_json::to_string_pretty(&serde_json::json!({ "tiles": tiles }))
                 .map_err(|error| error.to_string());
         }
-        TilesCommand::Grant { tile, kind, group } => {
-            auth::admin::grant_tile(
-                &pool,
-                modules,
-                admin.id,
-                &tile,
-                &grant_of(kind, group)?,
-                None,
-            )
-            .await
+        TilesCommand::Grant {
+            tile,
+            kind,
+            group,
+            user,
+        } => {
+            let grant = grant_of(&pool, kind, group, user).await?;
+            auth::admin::grant_tile(&pool, modules, admin.id, &tile, &grant, None).await
         }
         TilesCommand::Enable { tile } => {
             auth::admin::change_tile(
@@ -1309,8 +1326,14 @@ async fn admin_tiles(
             )
             .await
         }
-        TilesCommand::Revoke { tile, kind, group } => {
-            auth::admin::revoke_tile(&pool, admin.id, &tile, &grant_of(kind, group)?, None).await
+        TilesCommand::Revoke {
+            tile,
+            kind,
+            group,
+            user,
+        } => {
+            let grant = grant_of(&pool, kind, group, user).await?;
+            auth::admin::revoke_tile(&pool, admin.id, &tile, &grant, None).await
         }
     }
     .map_err(tile_grant_error)?;
@@ -2275,6 +2298,7 @@ mod tests {
             tile: tile.to_string(),
             kind: Some(kind.to_string()),
             group: None,
+            user: None,
         };
         let granted = run("ann@club.example", grant("hello", "public")).await;
         let refused_rule = run("ann@club.example", grant("board", "public")).await;
@@ -2286,6 +2310,7 @@ mod tests {
                 tile: "hello".to_string(),
                 kind: Some("public".to_string()),
                 group: None,
+                user: None,
             },
         )
         .await;
@@ -2349,6 +2374,7 @@ mod tests {
             tile: tile(),
             kind: None,
             group: Some("board".to_string()),
+            user: None,
         })
         .await;
         let listed = run(TilesCommand::List).await.unwrap();
@@ -2356,6 +2382,7 @@ mod tests {
             tile: tile(),
             kind: None,
             group: Some("board".to_string()),
+            user: None,
         })
         .await;
         let json: serde_json::Value = serde_json::from_str(&listed).unwrap();
@@ -2386,6 +2413,97 @@ mod tests {
                 ["tile.revoked", "tile.granted"].map(String::from).to_vec()
             )
         );
+    }
+
+    #[tokio::test]
+    async fn admin_tiles_grant_and_revoke_take_a_user() {
+        use skali_module_api::{Permission, Rule, Tile};
+        let (db, pool) = db_with_admin().await;
+        let cy = auth::store::create_or_get_user(&pool, "cy@club.example", None)
+            .await
+            .unwrap();
+        let modules = vec![Module::new("board")
+            .tile(Tile::new("board").available_with("board.read"))
+            .permissions([Permission::new("read", Rule::LoggedIn)])];
+        let url = db.url();
+        let run = |command: TilesCommand| {
+            let (url, modules) = (url.clone(), modules.clone());
+            async move { admin_tiles(Some(&url), "ann@club.example", command, &modules).await }
+        };
+        let tile = || "board".to_string();
+        let grant = |email: &str| TilesCommand::Grant {
+            tile: tile(),
+            kind: None,
+            group: None,
+            user: Some(email.to_string()),
+        };
+        let granted = run(grant("cy@club.example")).await;
+        let unknown = run(grant("nobody@club.example")).await;
+        let listed = run(TilesCommand::List).await.unwrap();
+        let revoked = run(TilesCommand::Revoke {
+            tile: tile(),
+            kind: None,
+            group: None,
+            user: Some("cy@club.example".to_string()),
+        })
+        .await;
+        let json: serde_json::Value = serde_json::from_str(&listed).unwrap();
+        let actions: Vec<String> = auth::audit::list(
+            &pool,
+            &auth::audit::Filter {
+                limit: 50,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| e.action)
+        .filter(|a| a.starts_with("tile."))
+        .collect();
+        assert_eq!(
+            (
+                granted.is_ok(),
+                unknown,
+                json["tiles"][0]["grants"].clone(),
+                revoked.is_ok(),
+                actions
+            ),
+            (
+                true,
+                Err("there is no user nobody@club.example".to_string()),
+                serde_json::json!([{ "user": cy }]),
+                true,
+                ["tile.revoked", "tile.granted"].map(String::from).to_vec()
+            )
+        );
+    }
+
+    #[test]
+    fn a_user_grant_is_not_combined_with_a_kind_or_a_group() {
+        use clap::Parser;
+        for verb in ["grant", "revoke"] {
+            let parses = |rest: &[&str]| {
+                let command = ["skali", "admin", "tiles", verb, "board"];
+                Cli::try_parse_from(
+                    command
+                        .iter()
+                        .chain(rest)
+                        .chain(&["--as", "a@club.example"]),
+                )
+                .is_ok()
+            };
+            assert_eq!(
+                (
+                    parses(&["--user", "cy@club.example"]),
+                    parses(&["logged_in", "--user", "cy@club.example"]),
+                    parses(&["--group", "board", "--user", "cy@club.example"]),
+                    parses(&[]),
+                ),
+                (true, false, false, false),
+                "{verb}"
+            );
+        }
     }
 
     #[test]
