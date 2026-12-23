@@ -28,6 +28,7 @@ mod panel_config;
 mod testdb;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod theme;
 mod validate;
 
 use std::net::SocketAddr;

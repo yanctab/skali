@@ -28,6 +28,7 @@ use crate::auth::store::PanelText;
 use crate::auth::ScopedRole;
 use crate::auth::{hashing, password_rules, sessions, store, throttle, Principal};
 use crate::config::Config;
+use crate::theme::{self, ThemeChange};
 use routes::Routes;
 use skali_module_api::Module;
 
@@ -78,6 +79,8 @@ fn platform_routes(routes: Routes) -> Routes {
     routes
         .get("/api/healthz", healthz, RouteRule::Public)
         .get("/api/panel", panel, RouteRule::Public)
+        .get("/api/theme", get_theme, RouteRule::Public)
+        .patch("/api/admin/theme", change_theme, RouteRule::Admin)
         .get("/api/me", me, RouteRule::LoggedIn)
         .post("/api/auth/login", login, RouteRule::Public)
         .post("/api/auth/links/redeem", redeem_link, RouteRule::Public)
@@ -458,6 +461,26 @@ async fn change_panel(
         .into_response(),
         Err(PanelError::Database(error)) => {
             tracing::error!(%error, "could not change the panel's texts");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn get_theme(State(state): State<AppState>) -> Response {
+    match theme::load(&state.pool).await {
+        Ok(theme) => Json(theme).into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not load the theme");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn change_theme(State(state): State<AppState>, Json(body): Json<ThemeChange>) -> Response {
+    match theme::change(&state.pool, &body).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not change the theme");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -1329,6 +1352,8 @@ mod tests {
             [
                 ("GET".to_string(), "/api/healthz", RouteRule::Public),
                 ("GET".to_string(), "/api/panel", RouteRule::Public),
+                ("GET".to_string(), "/api/theme", RouteRule::Public),
+                ("PATCH".to_string(), "/api/admin/theme", RouteRule::Admin),
                 ("GET".to_string(), "/api/me", RouteRule::LoggedIn),
                 ("POST".to_string(), "/api/auth/login", RouteRule::Public),
                 (
@@ -3025,6 +3050,32 @@ mod tests {
         .filter(|needle| rows.iter().any(|row| row.contains(needle)))
         .collect();
         assert_eq!(leaked, Vec::<&str>::new());
+    }
+
+    async fn theme_as_visitor(state: &AppState) -> serde_json::Value {
+        get_with_cookie(state, "/api/theme", None).await.1
+    }
+
+    #[tokio::test]
+    async fn colours_an_admin_sets_are_served_to_a_visitor() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (status, _) = send_json(
+            &state,
+            "PATCH",
+            "/api/admin/theme",
+            &cookie,
+            json!({ "hero": "#17402F", "accent": "#f5cf5b" }),
+        )
+        .await;
+        assert_eq!(
+            (status, theme_as_visitor(&state).await),
+            (
+                StatusCode::NO_CONTENT,
+                json!({ "hero": "#17402f", "accent": "#f5cf5b", "primary": null })
+            )
+        );
     }
 
     async fn ann_cookie(state: &AppState) -> String {

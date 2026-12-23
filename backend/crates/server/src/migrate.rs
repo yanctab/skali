@@ -192,6 +192,17 @@ fn platform_migrations() -> Vec<Migration> {
             CREATE UNIQUE INDEX tile_grants_user_unique
                 ON skali.tile_grants (tile_id, user_id) WHERE user_id IS NOT NULL;",
         ),
+        Migration::new(
+            12,
+            "create the theme",
+            "CREATE TABLE skali.theme (
+                only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),
+                hero text,
+                accent text,
+                primary_colour text
+            );
+            INSERT INTO skali.theme DEFAULT VALUES;",
+        ),
     ]
 }
 
@@ -562,8 +573,8 @@ mod tests {
             migrate(&mut second, &modules)
         );
         let applied = a.unwrap().applied.len() + b.unwrap().applied.len();
-        // the platform's migrations 1 to 11 and the club's migration 1
-        assert_eq!(applied, 12);
+        // the platform's migrations 1 to 12 and the club's migration 1
+        assert_eq!(applied, 13);
     }
 
     #[tokio::test]
@@ -592,6 +603,7 @@ mod tests {
             ("skali", 9, "create panel texts"),
             ("skali", 10, "let an account be anonymised"),
             ("skali", 11, "let a tile be granted to one user"),
+            ("skali", 12, "create the theme"),
             ("club", 1, "create teams"),
             ("shop", 1, "create items"),
         ]
@@ -624,7 +636,7 @@ mod tests {
                 true
             )
         );
-        assert_eq!(rows.len(), 12);
+        assert_eq!(rows.len(), 13);
     }
 
     fn club_with(sql: &str) -> Module {
