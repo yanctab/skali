@@ -939,6 +939,7 @@ pub async fn add_grant(
                     .await?;
             Ok(group_exists)
         }
+        super::access::Grant::User(_) => Ok(false),
         flat => {
             sqlx::query(
                 "INSERT INTO skali.tile_grants (tile_id, grantee_kind) VALUES ($1, $2)
@@ -973,6 +974,7 @@ pub async fn remove_grant(
             .execute(pool)
             .await?
         }
+        super::access::Grant::User(_) => return Ok(false),
         flat => {
             sqlx::query(
                 "DELETE FROM skali.tile_grants
