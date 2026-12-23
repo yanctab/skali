@@ -28,6 +28,7 @@ pub fn module() -> Module {
             Route::post("/admin/seasons", "configure", api::create),
             Route::get("/admin/seasons/defaults", "configure", api::defaults),
             Route::put("/admin/seasons/{id}/source", "configure", api::put_source),
+            Route::put("/admin/seasons/{id}/dates", "configure", api::put_dates),
         ])
         .commands([Command::new(
             cli::seasons_command(),

@@ -55,8 +55,9 @@ impl Season {
     }
 }
 
-/// The years a season can be in: the default name keeps two digits.
-const YEARS: std::ops::RangeInclusive<i32> = 2000..=2099;
+/// The years a season can be in: the default name keeps two digits. Its
+/// planned syncs are in them too.
+pub const YEARS: std::ops::RangeInclusive<i32> = 2000..=2099;
 
 impl Half {
     /// The half as it is stored.

@@ -75,13 +75,9 @@ pub async fn insert(
         .await?;
     add_dates(&mut transaction, id, sync_dates).await?;
     // Read after the dates are in, so that it has them
-    let query = format!("SELECT {COLUMNS} FROM games.season WHERE id = $1");
-    let row = sqlx::query(&query)
-        .bind(id)
-        .fetch_one(&mut *transaction)
-        .await?;
+    let season = get(&mut transaction, id).await?;
     transaction.commit().await?;
-    season(row)
+    Ok(season)
 }
 
 /// Plans a sync on each date that the season does not have yet.
@@ -99,6 +95,44 @@ async fn add_dates(
     .execute(db)
     .await?;
     Ok(())
+}
+
+/// Replaces the planned and failed syncs of a season with those on `dates`,
+/// and returns the season; none when there is no season with that id. A date
+/// that stays keeps its status, and a done one stays whatever is given.
+pub async fn set_sync_dates(
+    db: &PgPool,
+    id: i64,
+    dates: &[NaiveDate],
+) -> Result<Option<Season>, sqlx::Error> {
+    let mut transaction = db.begin().await?;
+    // Locks the season, so that two changes of its dates do not mix
+    let found =
+        sqlx::query("UPDATE games.season SET updated_at = now() WHERE id = $1 RETURNING id")
+            .bind(id)
+            .fetch_optional(&mut *transaction)
+            .await?;
+    if found.is_none() {
+        return Ok(None);
+    }
+    sqlx::query(
+        "DELETE FROM games.planned_sync
+         WHERE season_id = $1 AND status <> 'done' AND date <> ALL($2)",
+    )
+    .bind(id)
+    .bind(dates)
+    .execute(&mut *transaction)
+    .await?;
+    add_dates(&mut transaction, id, dates).await?;
+    let season = get(&mut transaction, id).await?;
+    transaction.commit().await?;
+    Ok(Some(season))
+}
+
+/// The season with that id.
+async fn get(db: &mut PgConnection, id: i64) -> Result<Season, sqlx::Error> {
+    let query = format!("SELECT {COLUMNS} FROM games.season WHERE id = $1");
+    season(sqlx::query(&query).bind(id).fetch_one(db).await?)
 }
 
 /// Stores the source of a season and returns the season; none when there is
