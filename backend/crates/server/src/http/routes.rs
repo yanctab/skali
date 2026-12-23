@@ -179,6 +179,17 @@ struct Guarded {
     permission: String,
 }
 
+/// The context a module works in for `principal`, outside a request.
+pub(crate) fn context(state: AppState, principal: Principal, module: String) -> Ctx {
+    let checks = Checks {
+        state,
+        principal,
+        module,
+        ip: None,
+    };
+    checks.into_ctx()
+}
+
 /// Lets a request through only when its principal may do the action the
 /// module's route names, and hands the handler its context.
 async fn action_guard(State(guarded): State<Guarded>, request: Request, next: Next) -> Response {
@@ -206,14 +217,7 @@ async fn action_guard(State(guarded): State<Guarded>, request: Request, next: Ne
     if let Err(error) = checks.action(&permission, None).await {
         return error.into_response();
     }
-    let checks = Arc::new(checks);
-    let ctx = Ctx::new(
-        checks.principal.actor(),
-        checks.state.pool.clone(),
-        checks.clone(),
-        checks,
-    );
-    parts.extensions.insert(ctx);
+    parts.extensions.insert(checks.into_ctx());
     next.run(Request::from_parts(parts, body)).await
 }
 
@@ -228,6 +232,16 @@ struct Checks {
 }
 
 impl Checks {
+    fn into_ctx(self) -> Ctx {
+        let checks = Arc::new(self);
+        Ctx::new(
+            checks.principal.actor(),
+            checks.state.pool.clone(),
+            checks.clone(),
+            checks,
+        )
+    }
+
     async fn action(&self, action: &str, scope: Option<&Scope>) -> Result<(), ApiError> {
         let scope = scope.map(|scope| ScopeRef {
             scope_type: scope.scope_type.clone(),

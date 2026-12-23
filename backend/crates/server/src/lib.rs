@@ -17,6 +17,7 @@
 //! ```
 
 mod auth;
+mod commands;
 mod config;
 mod database;
 mod describe;
@@ -36,7 +37,7 @@ mod validate;
 use std::net::SocketAddr;
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use skali_module_api::Module;
 
 pub use describe::describe;
@@ -390,12 +391,17 @@ enum UsersCommand {
 /// The set of tiles is checked first; a build with an invalid set does
 /// not start.
 pub fn run(build: Build, modules: Vec<Module>) -> ExitCode {
-    let cli = Cli::parse();
     logging::init();
-    execute(cli, build, modules)
+    run_from(std::env::args_os(), build, modules)
 }
 
-fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
+/// [`run`] on the given arguments, the first being the program's name.
+fn run_from<I, T>(args: I, build: Build, modules: Vec<Module>) -> ExitCode
+where
+    I: IntoIterator<Item = T>,
+    T: Into<std::ffi::OsString> + Clone,
+{
+    // Checked before clap gets the modules: it panics on a name used twice
     let problems = validate(&modules);
     if !problems.is_empty() {
         for problem in &problems {
@@ -419,6 +425,73 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
         }
     };
 
+    let program = Cli::command().subcommands(modules.iter().filter_map(commands::subcommand));
+    let matches = match program.try_get_matches_from(args) {
+        Ok(matches) => matches,
+        Err(error) => return print_usage(error),
+    };
+    if let Some((name, matches)) = matches.subcommand() {
+        if modules.iter().any(|module| module.id == name) {
+            return module_command(name, matches, modules, panel);
+        }
+    }
+    match Cli::from_arg_matches(&matches) {
+        Ok(cli) => execute(cli, build, modules, panel),
+        Err(error) => print_usage(error),
+    }
+}
+
+/// Prints what clap has to say: `--help`, `--version` or a usage error.
+fn print_usage(error: clap::Error) -> ExitCode {
+    let _ = error.print();
+    ExitCode::from(error.exit_code() as u8)
+}
+
+/// `skali <module-id> ...`: the command's text to stdout, or why not to stderr.
+fn module_command(
+    module: &str,
+    matches: &clap::ArgMatches,
+    modules: Vec<Module>,
+    panel: PanelLayout,
+) -> ExitCode {
+    let Some(acting) = matches.get_one::<String>("as") else {
+        tracing::error!("this command needs --as <email>");
+        return ExitCode::FAILURE;
+    };
+    let database_url = matches
+        .get_one::<String>("database_url")
+        .map(String::as_str);
+    let result = block_on(async {
+        database::ensure_migrated(database_url, &modules).await?;
+        let pool = database::pool(database_url).await?;
+        // A command builds no link and has no client, so it needs no address
+        let state = http::AppState {
+            modules: std::sync::Arc::new(modules),
+            layout: std::sync::Arc::new(panel),
+            pool,
+            config: config::Config {
+                public_url: String::new(),
+                environment: config::Environment::Production,
+                client_ip_header: None,
+            },
+        };
+        commands::run(state, module, acting, matches).await
+    });
+    match result {
+        Ok(text) => {
+            if !text.is_empty() {
+                println!("{text}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            tracing::error!(%error, "the {module} command failed");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn execute(cli: Cli, build: Build, modules: Vec<Module>, panel: PanelLayout) -> ExitCode {
     match cli.command {
         Command::PanelNote => {
             let unlisted: Vec<&str> = panel
@@ -1290,13 +1363,12 @@ mod tests {
     }
 
     fn exit_with_panel(panel: &'static [u8], args: &[&str]) -> String {
-        let cli = Cli::try_parse_from(args).expect("arguments parse");
         let build = Build {
             variant: "test",
             panel,
             panel_file: "/repo/panel-test.json",
         };
-        format!("{:?}", execute(cli, build, Vec::new()))
+        format!("{:?}", run_from(args, build, Vec::new()))
     }
 
     #[test]

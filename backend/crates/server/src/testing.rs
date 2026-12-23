@@ -183,6 +183,19 @@ impl TestApp {
         self.request(caller, method, path, Some(body)).await
     }
 
+    /// Runs `skali <module-id> <args> --as <email>` as the program does,
+    /// and gives what it would print, or why it failed.
+    pub async fn command(&self, email: &str, args: &[&str]) -> Result<String, String> {
+        let module = &self.state.modules[0];
+        let program = crate::commands::subcommand(module)
+            .ok_or_else(|| format!("the tile under test has no command: {}", module.id))?;
+        let line = [&[module.id.as_str()], args, &["--as", email]].concat();
+        let matches = program
+            .try_get_matches_from(line)
+            .map_err(|error| error.to_string())?;
+        crate::commands::run(self.state.clone(), &self.module, email, &matches).await
+    }
+
     /// The panel as the caller sees it (`GET /api/panel`).
     pub async fn panel(&self, caller: &Caller) -> Answer {
         self.call(caller, "GET", "/api/panel".to_string(), None)

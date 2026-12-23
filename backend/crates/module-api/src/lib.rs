@@ -29,6 +29,14 @@
 //! before the handler runs. A handler is an ordinary Axum handler; Axum
 //! is re-exported as [`axum`], so a tile needs no dependency of its own.
 //!
+//! # Commands
+//!
+//! A tile declares its commands the same way, each with one of its
+//! permissions: `.commands([Command::new(clap::Command::new("seasons"),
+//! "configure", seasons)])`. skali mounts them as `skali <id> ...`, runs one
+//! as the user given with `--as`, and checks the permission first. clap is
+//! re-exported as [`clap`], for its builder.
+//!
 //! # The context
 //!
 //! A handler that takes a [`Ctx`] gets four things: who is acting
@@ -41,12 +49,15 @@
 use serde::{Deserialize, Serialize};
 
 pub use axum;
+pub use clap;
 pub use serde;
 pub use serde_json;
 pub use sqlx;
 
+mod command;
 mod ctx;
 
+pub use command::{Command, CommandResult};
 pub use ctx::{Actor, Audit, AuditError, Authorize, Ctx, Refused, Scope, ScopedRole, User, UserId};
 pub use skali_module_api_macros::embed_migrations;
 
@@ -372,6 +383,9 @@ pub struct Module {
     /// Not serialized here; `describe` lists them with their full paths.
     #[serde(skip)]
     pub routes: Vec<Route>,
+    /// Not serialized here; `describe` lists them with their full names.
+    #[serde(skip)]
+    pub commands: Vec<Command>,
 }
 
 impl Module {
@@ -384,6 +398,7 @@ impl Module {
             scope_types: Vec::new(),
             migrations: Vec::new(),
             routes: Vec::new(),
+            commands: Vec::new(),
         }
     }
 
@@ -415,6 +430,11 @@ impl Module {
 
     pub fn routes(mut self, routes: impl IntoIterator<Item = Route>) -> Self {
         self.routes.extend(routes);
+        self
+    }
+
+    pub fn commands(mut self, commands: impl IntoIterator<Item = Command>) -> Self {
+        self.commands.extend(commands);
         self
     }
 
