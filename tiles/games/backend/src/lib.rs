@@ -68,8 +68,7 @@ pub fn module() -> Module {
             Command::new(cli::seasons_command(), "configure", cli::seasons),
             Command::new(cli::sync_command(), "sync", cli::sync),
             Command::new(cli::games_command(), "read", cli::games),
-            // `configure` until the sync page shows the runs, with `runs.read`
-            Command::new(cli::runs_command(), "configure", cli::runs),
+            Command::new(cli::runs_command(), "runs.read", cli::runs),
         ])
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }

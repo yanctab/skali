@@ -435,15 +435,13 @@ fn without_a_file_sync_fetches_the_calendar_for_a_user_with_games_sync() {
         let sync = app.command("sam@club.example", &["sync", "HT-98"]).await;
         let runs = app.command("sam@club.example", &["runs", "HT-98"]).await;
         assert_eq!(
-            (dry, sync, runs),
+            (dry, sync, runs.map(|text| text.lines().count())),
             (
                 Err("could not connect to the calendar server".to_string()),
                 Err("HT-98: failed, nothing is changed: \
                      could not connect to the calendar server"
                     .to_string()),
-                Err("sam@club.example may not run `games runs`: \
-                     it takes games.configure"
-                    .to_string())
+                Ok(1)
             )
         );
     });

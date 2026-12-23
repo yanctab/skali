@@ -305,7 +305,7 @@ fn the_games_command_takes_read_and_the_other_commands_do_not() {
             (
                 Ok(3),
                 Err("bob@club.example may not run `games runs`: \
-                     it takes games.configure"
+                     it takes games.runs.read"
                     .to_string())
             )
         );
