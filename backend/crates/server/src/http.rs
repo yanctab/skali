@@ -398,7 +398,7 @@ async fn reset_theme(
 async fn set_logo(State(state): State<AppState>, bytes: Bytes) -> Response {
     match images::set_logo(&state.pool, &bytes).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(ImageError::UnsupportedType) => StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response(),
+        Err(ImageError::UnsupportedType) => ApiError::unsupported_image().into_response(),
         Err(ImageError::Database(error)) => {
             tracing::error!(%error, "could not store the logo");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -3297,6 +3297,28 @@ mod tests {
                 )
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_file_that_is_no_png_webp_or_jpeg_by_content_is_refused() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let svg: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>"#;
+        let renamed: &[u8] = b"#!/bin/sh\necho this is logo.png";
+        let riff: &[u8] = b"RIFF\x04\0\0\0WAVEsound";
+        let mut answers = Vec::new();
+        for bytes in [svg, renamed, riff, b""] {
+            answers.push(put_logo(&state, &cookie, bytes).await);
+        }
+        let refused = (
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            json!({ "reason": "unsupported_image" }),
+        );
+        assert_eq!(
+            (answers, logo_as_visitor(&state).await.0),
+            (vec![refused; 4], StatusCode::NOT_FOUND)
+        );
     }
 
     async fn ann_cookie(state: &AppState) -> String {
