@@ -1,6 +1,7 @@
 //! Sync now through skali's real router, the calendar coming from the test
 //! server.
 
+use std::io;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
@@ -8,7 +9,7 @@ use skali_module_api::serde_json::Value;
 use skali_module_api::sqlx;
 use skali_testing::{json, run, Caller, TestApp};
 
-use crate::fetch::tests::{calendar_answer, Server};
+use crate::fetch::tests::{answer, calendar_answer, Server};
 
 const ADMIN: &str = "admin@club.example";
 const USER: &str = "sam@club.example";
@@ -243,4 +244,83 @@ fn a_calendar_that_cannot_be_fetched_gives_a_failed_run_and_changes_no_game() {
             )
         );
     });
+}
+
+/// Every log line of the thread, at the most talkative level.
+#[derive(Clone, Default)]
+struct Logged(Arc<Mutex<Vec<u8>>>);
+
+impl io::Write for Logged {
+    fn write(&mut self, line: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(line);
+        Ok(line.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn no_answer_log_line_run_or_audit_entry_holds_the_address_or_a_redirect_target() {
+    let logged = Logged::default();
+    let writer = logged.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_writer(move || writer.clone())
+        .finish();
+    // reqwest and rustls log through `log`
+    tracing_log::LogTracer::init().expect("no other logger in this test binary");
+    let _default = tracing::subscriber::set_default(subscriber);
+    // On one thread, so that the lines of every task are caught
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let said = runtime.block_on(async {
+        let server = Server::start(|path| match path {
+            "/path-s3cret?key=query-s3cret" => answer(
+                "302 Found",
+                "Location: /target-s3cret?key=other-s3cret\r\n",
+                b"",
+            ),
+            "/fails-s3cret" => answer("500 Internal Server Error", "", b""),
+            _ => calendar_answer(&calendar(&["a"])),
+        })
+        .await;
+        let url = format!("{}/path-s3cret?key=query-s3cret", server.address);
+        let (app, user) = app_with_season(&url).await;
+        let id = season_id(&app, &user, "HT-98").await;
+        let mut said = Vec::new();
+        let sync = ["sync", "HT-98"];
+        for url in [
+            url,
+            format!("{}/fails-s3cret", server.address),
+            "https://127.0.0.1:1/path-s3cret?key=query-s3cret".to_string(),
+        ] {
+            let source = ["seasons", "set-source", "HT-98", "--url", &url];
+            said.push(format!("{:?}", app.command(ADMIN, &source).await));
+            said.push(format!("{:?}", sync_now(&app, &user, id, false).await));
+            said.push(format!("{:?}", app.command(ADMIN, &sync).await));
+        }
+        let kept: Vec<String> = sqlx::query_scalar(
+            "SELECT to_json(a)::text FROM skali.audit_log a
+             UNION ALL SELECT to_json(r)::text FROM games.run r",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        said.extend(kept);
+        assert_eq!(server.requests().len(), 6, "each sync asked the server");
+        said.join("\n")
+    });
+    let lines = String::from_utf8(logged.0.lock().unwrap().clone()).unwrap();
+    assert!(
+        lines.contains("starting new connection"),
+        "the libraries' lines are caught"
+    );
+    for (name, text) in [("output", &said), ("log", &lines)] {
+        let leak = text.lines().find(|line| line.contains("s3cret"));
+        assert_eq!(leak, None, "in the {name}");
+    }
 }

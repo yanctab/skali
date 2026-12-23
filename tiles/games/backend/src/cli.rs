@@ -26,7 +26,7 @@ pub fn sync_command() -> Command {
                 .long("file")
                 .value_parser(value_parser!(std::path::PathBuf))
                 .allow_hyphen_values(true)
-                .help("A saved calendar file of the season's source"),
+                .help("A saved calendar file to read instead of fetching the calendar"),
         )
         .arg(
             Arg::new("dry-run")
@@ -64,14 +64,17 @@ pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
     let name = matches
         .get_one::<String>("season")
         .ok_or("the season is missing")?;
-    let file = matches
-        .get_one::<std::path::PathBuf>("file")
-        .ok_or("fetching the calendar is not available yet: give a saved file with --file")?;
+    let file = matches.get_one::<std::path::PathBuf>("file");
     let season = named(&ctx, name).await?;
-    // Read only once the sync asks for it. The path is not repeated: it may
-    // be the feed's address
+    let fetched = api::fetched(&season);
+    // Read or fetched only once the sync asks for it. The path is not
+    // repeated: it may be the feed's address
     let feed = async {
-        std::fs::read(file).map_err(|error| format!("could not read the file: {}", error.kind()))
+        match file {
+            Some(file) => std::fs::read(file)
+                .map_err(|error| format!("could not read the file: {}", error.kind())),
+            None => fetched.await,
+        }
     };
     let confirmed = matches.get_flag("confirm");
     let as_json = matches.get_flag("json");

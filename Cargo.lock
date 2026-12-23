@@ -2139,6 +2139,9 @@ dependencies = [
  "skali-testing",
  "tokio",
  "tokio-rustls",
+ "tracing",
+ "tracing-log",
+ "tracing-subscriber",
 ]
 
 [[package]]
