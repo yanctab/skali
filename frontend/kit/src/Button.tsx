@@ -1,10 +1,14 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, ReactNode } from "react";
 
 // What moves a button: the lift under the pointer, and settling back when
 // pressed. Both carry the same guards, so that the press wins over the hover.
 // A disabled button stays put; a link is never disabled
 const lift =
   "motion-safe:[@media(hover:hover)]:not-disabled:hover:-translate-y-(--motion-lift) motion-safe:[@media(hover:hover)]:not-disabled:active:translate-y-0";
+
+// The trailing icon slides while its button is hovered
+const slide =
+  "shrink-0 transition-[translate] duration-(--motion-duration) ease-(--motion-ease) motion-safe:[@media(hover:hover)]:group-[&:not(:disabled):hover]:translate-x-1";
 
 const variants = {
   /** The one thing that stands out: at most one per view. */
@@ -40,18 +44,21 @@ export type ButtonSize = keyof typeof sizes;
 
 /** The look of a button, for a link that is to look like one. */
 export function buttonClass(variant: ButtonVariant, size: ButtonSize = "md"): string {
-  return `inline-flex cursor-pointer items-center justify-center gap-2 rounded-full border font-semibold transition-[translate,box-shadow,background-color] duration-(--motion-duration) ease-(--motion-ease) disabled:cursor-default disabled:opacity-60 ${sizes[size]} ${variants[variant]}`;
+  return `group inline-flex cursor-pointer items-center justify-center gap-2 rounded-full border font-semibold transition-[translate,box-shadow,background-color] duration-(--motion-duration) ease-(--motion-ease) disabled:cursor-default disabled:opacity-60 ${sizes[size]} ${variants[variant]}`;
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: ButtonVariant;
   size?: ButtonSize;
+  /** A small picture after the words, such as an arrow. It says nothing of its own. */
+  trailingIcon?: ReactNode;
 };
 
 export function Button({
   type = "button",
   variant = "primary",
   size,
+  trailingIcon,
   children,
   ...props
 }: ButtonProps) {
@@ -59,6 +66,11 @@ export function Button({
     <button type={type} className={buttonClass(variant, size)} {...props}>
       {/* One flex item, so that the words stay one run of text */}
       <span>{children}</span>
+      {trailingIcon && (
+        <span aria-hidden className={slide}>
+          {trailingIcon}
+        </span>
+      )}
     </button>
   );
 }
