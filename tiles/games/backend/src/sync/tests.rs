@@ -47,8 +47,23 @@ fn calendar(events: &[String]) -> Vec<u8> {
 }
 
 async fn synced(db: &PgPool, season: &Season, feed: Vec<u8>, now: DateTime<Utc>) -> Run {
+    run_of(db, season, feed, false, now).await
+}
+
+async fn run_of(
+    db: &PgPool,
+    season: &Season,
+    feed: Vec<u8>,
+    confirmed: bool,
+    now: DateTime<Utc>,
+) -> Run {
     let feed = async { Ok(feed) };
-    sync(db, season, feed, Trigger::Cli, None, now)
+    let by = By {
+        trigger: Trigger::Cli,
+        actor: None,
+        confirmed,
+    };
+    sync(db, season, feed, by, now)
         .await
         .expect("the sync runs")
 }
@@ -142,6 +157,115 @@ fn a_stored_game_that_the_feed_moved_out_of_the_window_is_deleted() {
         assert_eq!(
             (run.counts, left),
             (counts(0, 0, 0, 2), vec!["a".to_string(), "b".to_string()])
+        );
+    });
+}
+
+#[test]
+fn a_sync_that_would_delete_more_than_half_stops_unless_it_is_confirmed() {
+    run(async {
+        let app = TestApp::new(crate::module()).await;
+        let season = season(app.db(), Half::Autumn).await;
+        let first = calendar(&[
+            game("a", "0910", ""),
+            game("b", "0911", ""),
+            game("c", "0912", ""),
+            game("d", "0913", ""),
+        ]);
+        synced(app.db(), &season, first, on(9, 1)).await;
+        let before = stored(app.db()).await;
+        let second = calendar(&[game("a", "0920", ""), game("new", "0925", "")]);
+        let stopped = synced(app.db(), &season, second.clone(), on(9, 1)).await;
+        let unchanged = stored(app.db()).await == before;
+        let confirmed = run_of(app.db(), &season, second, true, on(9, 1)).await;
+        assert_eq!(
+            (
+                (stopped.result, stopped.counts, stopped.error.as_deref()),
+                unchanged,
+                (
+                    confirmed.result,
+                    confirmed.counts,
+                    stored(app.db()).await.len()
+                )
+            ),
+            (
+                (
+                    Outcome::Stopped,
+                    counts(1, 1, 0, 3),
+                    Some(
+                        "it would delete 3 of the 4 stored games from 2098-08-02 to 2098-12-31, \
+                         which is more than half"
+                    )
+                ),
+                true,
+                (Outcome::Ok, counts(1, 1, 0, 3), 2)
+            )
+        );
+    });
+}
+
+#[test]
+fn a_feed_without_games_does_not_delete_the_only_stored_one() {
+    run(async {
+        let app = TestApp::new(crate::module()).await;
+        let season = season(app.db(), Half::Autumn).await;
+        synced(
+            app.db(),
+            &season,
+            calendar(&[game("a", "0910", "")]),
+            on(9, 1),
+        )
+        .await;
+        let run = synced(app.db(), &season, calendar(&[]), on(9, 1)).await;
+        assert_eq!(
+            (run.result, stored(app.db()).await.len()),
+            (Outcome::Stopped, 1)
+        );
+    });
+}
+
+#[test]
+fn a_stored_game_whose_event_cannot_be_read_is_kept() {
+    run(async {
+        let app = TestApp::new(crate::module()).await;
+        let season = season(app.db(), Half::Autumn).await;
+        let first = calendar(&[game("a", "0910", ""), game("b", "0911", "")]);
+        synced(app.db(), &season, first, on(9, 1)).await;
+        let before = stored(app.db()).await;
+        // No readable start, and no team after //
+        let unread = [
+            game("a", "0910", "").replace("DTSTART:2098", "DTSTART:?"),
+            game("b", "0911", "").replace(" // F11 Example Club", ""),
+        ];
+        let run = synced(app.db(), &season, calendar(&unread), on(9, 1)).await;
+        assert_eq!(
+            (run.result, run.counts, stored(app.db()).await),
+            (Outcome::Ok, counts(0, 0, 0, 0), before)
+        );
+    });
+}
+
+#[test]
+fn a_game_from_before_the_window_that_turns_up_inside_it_is_updated() {
+    run(async {
+        let app = TestApp::new(crate::module()).await;
+        let season = season(app.db(), Half::Autumn).await;
+        synced(
+            app.db(),
+            &season,
+            calendar(&[game("a", "0715", "")]),
+            on(7, 1),
+        )
+        .await;
+        let id = stored(app.db()).await[0].0;
+        let second = calendar(&[game("a", "0920", "")]);
+        let run = synced(app.db(), &season, second, on(9, 1)).await;
+        assert_eq!(
+            (run.counts, stored(app.db()).await),
+            (
+                counts(0, 1, 0, 0),
+                vec![(id, "a".into(), "0920".into(), "scheduled")]
+            )
         );
     });
 }

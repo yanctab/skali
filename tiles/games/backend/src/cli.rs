@@ -16,7 +16,7 @@ use crate::season::{Half, Season, SyncDate};
 use crate::source::{
     default_timezone, FeedError, Game, Games, Invalid, Kind, Reason, Source, Status, Svenskalag,
 };
-use crate::sync::{Run, SyncError};
+use crate::sync::{Outcome, Run, SyncError};
 
 /// `skali games sync`.
 pub fn sync_command() -> Command {
@@ -35,6 +35,12 @@ pub fn sync_command() -> Command {
                 .long("dry-run")
                 .action(ArgAction::SetTrue)
                 .help("Write nothing"),
+        )
+        .arg(
+            Arg::new("confirm")
+                .long("confirm")
+                .action(ArgAction::SetTrue)
+                .help("Delete games also when it is more than half of those on these days"),
         )
         .arg(
             Arg::new("json")
@@ -73,7 +79,8 @@ pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
         std::fs::read(file).map_err(|error| format!("could not read the file: {}", error.kind()))
     };
     if !matches.get_flag("dry-run") {
-        let run = api::sync_season(&ctx, &season, async { read() })
+        let confirmed = matches.get_flag("confirm");
+        let run = api::sync_season(&ctx, &season, async { read() }, confirmed)
             .await
             .map_err(sync_refused)?;
         return synced(&season.name, &run, matches.get_flag("json"));
@@ -113,15 +120,23 @@ fn sync_refused(error: SyncSeasonError) -> String {
     }
 }
 
+/// What a sync that ran says: an error when it changed nothing.
 fn synced(season: &str, run: &Run, as_json: bool) -> CommandResult {
-    if as_json {
-        return serde_json::to_string(run).map_err(|error| error.to_string());
-    }
     let counts = run.counts;
-    Ok(format!(
-        "{season}: synced: {} added, {} updated, {} cancelled, {} deleted.",
-        counts.added, counts.updated, counts.cancelled, counts.deleted
-    ))
+    let why = run.error.as_deref().unwrap_or_default();
+    match run.result {
+        Outcome::Stopped => Err(format!(
+            "{season}: stopped, nothing is changed: {why}. It would add {}, update {}, \
+             cancel {} and delete {}. Run it with --confirm if that is right.",
+            counts.added, counts.updated, counts.cancelled, counts.deleted
+        )),
+        Outcome::Failed => Err(format!("{season}: failed, nothing is changed: {why}")),
+        Outcome::Ok if as_json => serde_json::to_string(run).map_err(|error| error.to_string()),
+        Outcome::Ok => Ok(format!(
+            "{season}: synced: {} added, {} updated, {} cancelled, {} deleted.",
+            counts.added, counts.updated, counts.cancelled, counts.deleted
+        )),
+    }
 }
 
 #[derive(Serialize)]

@@ -1,7 +1,7 @@
 //! A sync: what a feed changes of a season's stored games, and the one
 //! function every kind of sync goes through.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
 use chrono::{DateTime, Utc};
@@ -25,6 +25,16 @@ impl Trigger {
             Trigger::Cli => "cli",
         }
     }
+}
+
+/// Who a sync is for.
+#[derive(Debug, Clone, Copy)]
+pub struct By {
+    pub trigger: Trigger,
+    /// The user who started it, when one did.
+    pub actor: Option<i64>,
+    /// The user has said that many games may be deleted.
+    pub confirmed: bool,
 }
 
 /// How a run ended.
@@ -80,6 +90,8 @@ pub struct Changes {
     pub cancelled: Vec<Stored>,
     pub unchanged: Vec<Stored>,
     pub deleted: Vec<Stored>,
+    /// How many games were stored on the days of the window.
+    pub in_window: usize,
 }
 
 impl Changes {
@@ -91,6 +103,20 @@ impl Changes {
             cancelled: count(self.cancelled.len()),
             deleted: count(self.deleted.len()),
         }
+    }
+
+    /// Why a sync may not make these changes unconfirmed, when it may not:
+    /// it would delete more than half of the games stored on these days.
+    pub fn stop(&self, feed: &Games) -> Option<String> {
+        (self.deleted.len() * 2 > self.in_window).then(|| {
+            format!(
+                "it would delete {} of the {} stored games from {} to {}, which is more than half",
+                self.deleted.len(),
+                self.in_window,
+                feed.from,
+                feed.to,
+            )
+        })
     }
 }
 
@@ -106,10 +132,17 @@ pub fn changes(stored: Vec<Stored>, feed: &Games) -> Changes {
         .map(|game| (game.source_ref.as_str(), game))
         .collect();
     let mut changes = Changes::default();
+    // Events that are there but cannot be read: a stored game of one stays
+    let unread: HashSet<&str> = feed
+        .skipped
+        .iter()
+        .map(|skipped| skipped.source_ref.as_str())
+        .collect();
     for Stored { id, game: old } in stored {
+        let in_window = (feed.from..=feed.to).contains(&old.starts_at.date_naive());
+        changes.in_window += usize::from(in_window);
         let Some(new) = in_feed.remove(old.source_ref.as_str()) else {
-            let day = old.starts_at.date_naive();
-            if (feed.from..=feed.to).contains(&day) {
+            if in_window && !unread.contains(old.source_ref.as_str()) {
                 changes.deleted.push(Stored { id, game: old });
             }
             continue;
@@ -159,8 +192,7 @@ pub async fn sync(
     db: &PgPool,
     season: &Season,
     feed: impl Future<Output = Result<Vec<u8>, String>>,
-    trigger: Trigger,
-    actor: Option<i64>,
+    by: By,
     now: DateTime<Utc>,
 ) -> Result<Run, SyncError> {
     let source = season.source.as_ref().ok_or(SyncError::NoSource)?;
@@ -174,6 +206,11 @@ pub async fn sync(
         ..Filter::default()
     };
     let changes = changes(list_games(&mut *transaction, &filter).await?, &games);
+    if let Some(why) = changes.stop(&games).filter(|_| !by.confirmed) {
+        transaction.rollback().await?;
+        let ended = (Outcome::Stopped, changes.counts(), Some(why.as_str()));
+        return Ok(repo::insert_run(db, season.id, by, (now, now), ended).await?);
+    }
     let deleted: Vec<i64> = changes.deleted.iter().map(|stored| stored.id).collect();
     repo::delete_games(&mut transaction, &deleted).await?;
     let kept = [&changes.updated, &changes.cancelled, &changes.unchanged];
@@ -194,8 +231,7 @@ pub async fn sync(
     let run = repo::insert_run(
         &mut *transaction,
         season.id,
-        trigger,
-        actor,
+        by,
         (now, now),
         (Outcome::Ok, changes.counts(), None),
     )

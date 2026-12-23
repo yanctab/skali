@@ -17,7 +17,7 @@ use skali_module_api::{sqlx, Ctx};
 use crate::repo;
 use crate::season::{Half, Season, YEARS};
 use crate::source::{Invalid, Source};
-use crate::sync::{self, Run, SyncError, Trigger};
+use crate::sync::{self, By, Run, SyncError, Trigger};
 
 /// What an admin picks to make a season.
 #[derive(Debug, Deserialize)]
@@ -142,9 +142,14 @@ pub async fn sync_season(
     ctx: &Ctx,
     season: &Season,
     feed: impl Future<Output = Result<Vec<u8>, String>>,
+    confirmed: bool,
 ) -> Result<Run, SyncSeasonError> {
-    let actor = ctx.actor().user().map(|user| user.id);
-    let run = sync::sync(ctx.db(), season, feed, Trigger::Cli, actor, Utc::now())
+    let by = By {
+        trigger: Trigger::Cli,
+        actor: ctx.actor().user().map(|user| user.id),
+        confirmed,
+    };
+    let run = sync::sync(ctx.db(), season, feed, by, Utc::now())
         .await
         .map_err(SyncSeasonError::Sync)?;
     let id = season.id.to_string();

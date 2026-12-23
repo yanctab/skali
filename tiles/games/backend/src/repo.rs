@@ -8,7 +8,7 @@ use skali_module_api::sqlx::{
 
 use crate::season::{Half, Season, SyncDate};
 use crate::source::{Game, Source};
-use crate::sync::{Counts, Outcome, Run, Trigger};
+use crate::sync::{By, Counts, Outcome, Run};
 
 const COLUMNS: &str = "id, name, half, year, starts_on, ends_on, source_kind, source_settings,
     (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'season_id' ORDER BY p.date), '[]')
@@ -246,8 +246,7 @@ pub async fn delete_games(db: &mut PgConnection, ids: &[i64]) -> Result<(), sqlx
 pub async fn insert_run(
     db: impl PgExecutor<'_>,
     season_id: i64,
-    trigger: Trigger,
-    actor: Option<i64>,
+    by: By,
     (started_at, finished_at): (DateTime<Utc>, DateTime<Utc>),
     (result, counts, error): (Outcome, Counts, Option<&str>),
 ) -> Result<Run, sqlx::Error> {
@@ -258,8 +257,8 @@ pub async fn insert_run(
          RETURNING *",
     )
     .bind(season_id)
-    .bind(trigger.as_str())
-    .bind(actor)
+    .bind(by.trigger.as_str())
+    .bind(by.actor)
     .bind(started_at)
     .bind(finished_at)
     .bind(result.as_str())

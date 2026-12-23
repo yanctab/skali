@@ -34,6 +34,7 @@ pub fn games(
         let date = start.map(|start| start.date_naive());
         let mut skip = |reason| {
             found.skipped.push(Skipped {
+                source_ref: event.uid.clone(),
                 title: title.clone(),
                 date,
                 reason,

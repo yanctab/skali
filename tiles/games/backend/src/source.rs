@@ -115,6 +115,9 @@ pub enum Status {
 #[derive(Debug, Serialize)]
 #[serde(crate = "skali_module_api::serde")]
 pub struct Skipped {
+    /// Empty when the event has no uid.
+    #[serde(skip)]
+    pub source_ref: String,
     pub title: String,
     pub date: Option<NaiveDate>,
     pub reason: Reason,
