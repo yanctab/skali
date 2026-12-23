@@ -1,7 +1,7 @@
 //! The MCP tools of the modules (ADR 0020), from the command line:
 //! `skali mcp list|call`.
 
-use skali_module_api::{Module, Tool};
+use skali_module_api::{Module, Refused, Tool};
 
 use crate::auth::Principal;
 use crate::commands::account;
@@ -57,6 +57,44 @@ pub(crate) async fn list(state: &AppState, acting: Option<&str>) -> Result<Strin
         })
         .collect();
     serde_json::to_string_pretty(&tools).map_err(|error| error.to_string())
+}
+
+/// `skali mcp call`: runs the tool for the caller, when they may call it,
+/// and gives its result as JSON.
+pub(crate) async fn call(
+    state: &AppState,
+    acting: Option<&str>,
+    name: &str,
+    args: &str,
+) -> Result<String, String> {
+    let (module, tool) = state
+        .modules
+        .iter()
+        .flat_map(|module| module.tools.iter().map(move |tool| (module, tool)))
+        .find(|(_, tool)| tool.name == name)
+        .ok_or_else(|| format!("there is no tool '{name}'"))?;
+    let args = serde_json::from_str(args)
+        .map_err(|error| format!("the arguments are not JSON: {error}"))?;
+    let principal = caller(state, acting).await?;
+    let permission = tool.permission.as_str();
+    let ctx = context(
+        state.clone(),
+        principal,
+        module.id.clone(),
+        permission,
+        None,
+    )
+    .await
+    .map_err(|error| match error.refused() {
+        Refused::NotFound => format!("`{name}` is not there: its tile is turned off"),
+        _ => format!(
+            "{} may not call `{name}`: it takes {}",
+            acting.unwrap_or("an anonymous caller"),
+            module.permission_name(permission)
+        ),
+    })?;
+    let result = tool.call(ctx, args).await?;
+    serde_json::to_string_pretty(&result).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
@@ -153,5 +191,43 @@ mod tests {
                     .to_vec()
             )
         );
+    }
+
+    /// The exit code of `skali mcp call <args>` on the database at `url`.
+    fn exit_of_call(url: &str, args: &[&str]) -> String {
+        let build = crate::Build {
+            variant: "test",
+            panel: br#"{"name": "Example Club"}"#,
+            panel_file: "/repo/panel-test.json",
+        };
+        let line = [&["skali", "mcp", "call", "--database-url", url][..], args].concat();
+        format!("{:?}", crate::run_from(line, build, modules()))
+    }
+
+    #[test]
+    fn call_runs_the_tool_as_the_caller_and_refuses_one_who_may_not() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let (db, result) = runtime.block_on(async {
+            let (db, state) = app().await;
+            let ann = Some("ann@club.example");
+            let result = call(&state, ann, "add_note", r#"{"text": "hi"}"#).await;
+            (db, result)
+        });
+        let url = db.url();
+        let printed: Value = serde_json::from_str(&result.unwrap()).unwrap();
+        assert_eq!(
+            (
+                printed,
+                exit_of_call(&url, &["add_note", "{}", "--as", "ann@club.example"]),
+                exit_of_call(&url, &["add_note", "{}"]),
+            ),
+            (
+                json!({ "args": { "text": "hi" }, "anonymous": false }),
+                format!("{:?}", std::process::ExitCode::SUCCESS),
+                format!("{:?}", std::process::ExitCode::FAILURE),
+            )
+        );
+        // Dropped on a runtime, which dropping the database needs
+        runtime.block_on(async { drop(db) });
     }
 }

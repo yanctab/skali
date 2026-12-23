@@ -151,6 +151,13 @@ enum Command {
 enum McpCommand {
     /// Print the tools the caller may call, as JSON
     List,
+    /// Run one tool and print its result, as JSON
+    Call {
+        /// The tool's name
+        tool: String,
+        /// The arguments, as JSON
+        json: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -559,6 +566,9 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>, panel: PanelLayout) -> 
                 let state = cli_state(database_url.as_deref(), modules, panel).await?;
                 match command {
                     McpCommand::List => mcp::list(&state, acting.as_deref()).await,
+                    McpCommand::Call { tool, json } => {
+                        mcp::call(&state, acting.as_deref(), &tool, &json).await
+                    }
                 }
             });
             print_result(result, "the mcp command failed")
