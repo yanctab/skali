@@ -210,3 +210,55 @@ fn a_user_without_games_admin_may_not_set_a_source() {
         assert_eq!(refused(answer), (403, json!("forbidden")));
     });
 }
+
+#[test]
+fn a_saved_source_is_audited_with_the_season_and_without_the_address() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let path = a_season(&app).await;
+        let admin = app.admin().await;
+        let saved = app.send(&admin, "PUT", &path, source(URL)).await;
+        let entries: Vec<(String, Option<String>, Option<String>, String)> = sqlx::query_as(
+            "SELECT action, target_kind, target_id, details::text
+             FROM skali.audit_log WHERE action <> 'games.season.created'",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        assert_eq!(
+            entries,
+            [(
+                "games.season.source_set".to_string(),
+                Some("season".to_string()),
+                Some(saved.body["id"].to_string()),
+                r#"{"source": "svenskalag"}"#.to_string()
+            )]
+        );
+    });
+}
+
+#[test]
+fn no_refusal_repeats_the_address() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let path = a_season(&app).await;
+        let admin = app.admin().await;
+        // An address where a list belongs, which serde would quote
+        let mut misplaced = source(URL);
+        misplaced["cup_words"] = json!(URL);
+        let mut zone = source(URL);
+        zone["timezone"] = json!(URL);
+        let mut answers = Vec::new();
+        for body in [misplaced, zone] {
+            let answer = app.send(&admin, "PUT", &path, body).await;
+            answers.push((answer.status, answer.body));
+        }
+        assert_eq!(
+            answers,
+            [
+                (400, json!({ "reason": "source_invalid" })),
+                (400, json!({ "reason": "timezone_unknown" }))
+            ]
+        );
+    });
+}

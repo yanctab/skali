@@ -127,6 +127,9 @@ async fn set_source(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
             }
             SourceError::SeasonUnknown => "no season has that name",
             SourceError::Database => "could not write the source",
+            SourceError::NotAudited => {
+                "the source was saved, but the audit log could not be written"
+            }
         })?;
     season.hide_address();
     printed(&season, matches.get_flag("json"))

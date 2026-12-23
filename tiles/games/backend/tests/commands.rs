@@ -138,3 +138,37 @@ fn set_source_stores_what_the_route_stores_and_refuses_what_it_refuses() {
         );
     });
 }
+
+#[test]
+fn what_is_typed_wrong_or_printed_does_not_show_the_address() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        app.command(ADMIN, &ADD_AUTUMN).await.unwrap();
+        let typed: [&[&str]; 8] = [
+            // Stored, and then printed
+            &["seasons", "set-source", "HT-27", "--url", URL],
+            &["seasons", "set-source", "HT-27", "--url", URL, "--json"],
+            &["seasons", "list", "--json"],
+            // Wrong ways to give it
+            &["seasons", "set-source", "HT-27", URL],
+            &["seasons", "set-source", URL, "--url", URL],
+            &["seasons", "set-source", "HT-27", "--urll", URL],
+            &["seasons", "set-source", "HT-27", "--url", URL, URL],
+            &[
+                "seasons",
+                "set-source",
+                "HT-27",
+                "--timezone",
+                URL,
+                "--url",
+                URL,
+            ],
+        ];
+        for args in typed {
+            let said = app.command(ADMIN, args).await;
+            let said = said.unwrap_or_else(|error| error);
+            assert!(!said.contains("private-key"), "{args:?} says {said}");
+        }
+    });
+}

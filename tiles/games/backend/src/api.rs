@@ -1,6 +1,7 @@
 //! The routes of the `games` module, served under `/api/modules/games`.
 //! The work is in functions that take a [`Ctx`] and return a result.
 
+use skali_module_api::axum::extract::rejection::JsonRejection;
 use skali_module_api::axum::extract::{Path, Query};
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
@@ -52,16 +53,25 @@ pub enum SourceError {
     /// No season has that id.
     SeasonUnknown,
     Database,
+    /// The source was saved, but the audit log could not be written.
+    NotAudited,
 }
 
 /// Saves where the games of a season come from.
 pub async fn set_source(ctx: &Ctx, id: i64, source: Source) -> Result<Season, SourceError> {
     let source = source.checked().map_err(SourceError::Invalid)?;
-    repo::set_source(ctx.db(), id, &source)
+    let season = repo::set_source(ctx.db(), id, &source)
         .await
         // The database's message is dropped: it can quote the settings
         .map_err(|_| SourceError::Database)?
-        .ok_or(SourceError::SeasonUnknown)
+        .ok_or(SourceError::SeasonUnknown)?;
+    // The kind only: the settings can carry a private key
+    let id = season.id.to_string();
+    let details = json!({ "source": source.kind() });
+    ctx.audit("games.season.source_set", Some(("season", &id)), details)
+        .await
+        .map_err(|_| SourceError::NotAudited)?;
+    Ok(season)
 }
 
 /// Every season, the latest first.
@@ -122,7 +132,15 @@ pub async fn create(ctx: Ctx, Json(new): Json<NewSeason>) -> Response {
 }
 
 /// `PUT /admin/seasons/{id}/source`.
-pub async fn put_source(ctx: Ctx, Path(id): Path<i64>, Json(source): Json<Source>) -> Response {
+pub async fn put_source(
+    ctx: Ctx,
+    Path(id): Path<i64>,
+    body: Result<Json<Source>, JsonRejection>,
+) -> Response {
+    // Not axum's own refusal, which repeats the value it could not read
+    let Ok(Json(source)) = body else {
+        return refused(StatusCode::BAD_REQUEST, "source_invalid");
+    };
     match set_source(&ctx, id, source).await {
         Ok(season) => Json(season).into_response(),
         Err(SourceError::Invalid(Invalid::UrlNotHttps)) => {
@@ -132,7 +150,9 @@ pub async fn put_source(ctx: Ctx, Path(id): Path<i64>, Json(source): Json<Source
             refused(StatusCode::BAD_REQUEST, "timezone_unknown")
         }
         Err(SourceError::SeasonUnknown) => refused(StatusCode::NOT_FOUND, "season_unknown"),
-        Err(SourceError::Database) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        Err(SourceError::Database | SourceError::NotAudited) => {
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
     }
 }
 

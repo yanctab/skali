@@ -1,5 +1,7 @@
 //! Where the games of a season come from: the source kind and its settings.
 
+use std::fmt;
+
 use chrono_tz::Tz;
 use skali_module_api::serde::{Deserialize, Serialize};
 
@@ -17,7 +19,7 @@ pub enum Source {
 }
 
 /// What it takes to read a Svenskalag calendar.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(crate = "skali_module_api::serde")]
 pub struct Svenskalag {
     /// The address of the calendar feed; it can carry a private key.
@@ -33,6 +35,17 @@ pub struct Svenskalag {
     pub timezone: String,
 }
 
+// The address can carry a private key, so no debug output shows it
+impl fmt::Debug for Svenskalag {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Svenskalag")
+            .field("team_suffix", &self.team_suffix)
+            .field("cup_words", &self.cup_words)
+            .field("timezone", &self.timezone)
+            .finish_non_exhaustive()
+    }
+}
+
 pub fn default_timezone() -> String {
     DEFAULT_TIMEZONE.to_string()
 }
@@ -46,6 +59,13 @@ pub enum Invalid {
 }
 
 impl Source {
+    /// The name of its kind, as it is stored.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Source::Svenskalag(_) => "svenskalag",
+        }
+    }
+
     /// The source as it is stored, if its settings are accepted.
     pub fn checked(self) -> Result<Source, Invalid> {
         let Source::Svenskalag(settings) = self;
@@ -141,5 +161,11 @@ mod tests {
                 vec!["Cup".into(), "Summer games".into(), "Final".into()]
             )
         );
+    }
+
+    #[test]
+    fn debug_output_leaves_the_address_out() {
+        let shown = format!("{:?}", source("https://calendar.example/?key=k3y", "UTC"));
+        assert!(!shown.contains("k3y"), "{shown}");
     }
 }
