@@ -313,3 +313,12 @@ pub async fn runs(db: &PgPool, season_id: i64) -> Result<Vec<Run>, sqlx::Error> 
         .await?;
     rows.into_iter().map(run).collect()
 }
+
+/// Deletes a season; its planned dates, games and runs go with it.
+pub async fn delete_season(db: &PgPool, id: i64) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM games.season WHERE id = $1")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}

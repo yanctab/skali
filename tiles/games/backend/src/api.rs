@@ -124,6 +124,11 @@ pub async fn set_source(ctx: &Ctx, id: i64, source: Source) -> Result<Season, So
     Ok(season)
 }
 
+/// Deletes a season with everything stored for it.
+pub async fn remove_season(ctx: &Ctx, id: i64) -> Result<(), sqlx::Error> {
+    repo::delete_season(ctx.db(), id).await
+}
+
 /// Every season, the latest first.
 pub async fn seasons(ctx: &Ctx) -> Result<Vec<Season>, sqlx::Error> {
     repo::list(ctx.db()).await
@@ -473,6 +478,14 @@ pub async fn put_dates(
         Err(DatesError::Database | DatesError::NotAudited) => {
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
+    }
+}
+
+/// `DELETE /admin/seasons/{id}`.
+pub async fn delete(ctx: Ctx, Path(id): Path<i64>) -> Response {
+    match remove_season(&ctx, id).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
 

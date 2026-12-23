@@ -732,3 +732,65 @@ fn each_season_is_listed_with_how_many_games_it_stores_however_old() {
         assert_eq!(listed, [json!(["HT-98", 5]), json!(["HT-27", 0])]);
     });
 }
+
+/// Deletes the season of that name as an admin on the settings page does.
+async fn delete_season(app: &TestApp, name: &str) -> (u16, serde_json::Value) {
+    let seasons = admin_seasons(app).await;
+    let season = seasons.iter().find(|season| season["name"] == name);
+    let id = season.expect("the season")["id"].clone();
+    let admin = app.admin().await;
+    let path = format!("/admin/seasons/{id}");
+    let answer = app.send(&admin, "DELETE", &path, json!(null)).await;
+    (answer.status, answer.body)
+}
+
+/// Whose each season, planned date, game and run is, by the season's name.
+async fn rows(app: &TestApp) -> Vec<(String, String, i64)> {
+    sqlx::query_as(
+        "SELECT s.name, t.kind, count(*) FROM (
+             SELECT id AS season_id, 'season' AS kind FROM games.season
+             UNION ALL SELECT season_id, 'date' FROM games.planned_sync
+             UNION ALL SELECT season_id, 'game' FROM games.game
+             UNION ALL SELECT season_id, 'run' FROM games.run
+         ) t LEFT JOIN games.season s ON s.id = t.season_id
+         GROUP BY s.name, t.kind ORDER BY s.name, t.kind",
+    )
+    .fetch_all(app.db())
+    .await
+    .unwrap()
+}
+
+#[test]
+fn deleting_a_season_removes_its_games_runs_and_dates_and_no_other_seasons() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        season_of_the_fixture(&app).await;
+        app.command(ADMIN, &ADD_AUTUMN).await.unwrap();
+        let other = [
+            "seasons",
+            "set-source",
+            "HT-27",
+            "--url",
+            URL,
+            "--team-suffix",
+            "Example Club",
+        ];
+        app.command(ADMIN, &other).await.unwrap();
+        for season in ["HT-98", "HT-27"] {
+            // HT-27 takes none of the fixture's games, and logs its run
+            app.command(ADMIN, &["sync", season, "--file", FEED])
+                .await
+                .unwrap();
+        }
+        let others = |rows: Vec<(String, String, i64)>| {
+            rows.into_iter()
+                .filter(|row| row.0 == "HT-27")
+                .collect::<Vec<_>>()
+        };
+        let before = others(rows(&app).await);
+        let (status, _) = delete_season(&app, "HT-98").await;
+        // A row left without a season would have no name, and not decode
+        assert_eq!((status, rows(&app).await), (204, before));
+    });
+}
