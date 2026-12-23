@@ -63,6 +63,7 @@ just admin demo audit --as ann@club.example   print the audit log (logins, logou
 just seed demo       load example users with known passwords into the local database
                       (development only; refused in production)
 just describe demo    show what the build contains
+just tiles demo       list its tiles and whether the panel config has them
 just fmt              format the code, the frontend with Prettier
 just lint             format check and static analysis; for the frontend Prettier,
                       ESLint (which keeps tile frontends to their imports) and the type check
@@ -101,7 +102,22 @@ curl http://127.0.0.1:8080/api/panel
 ## The panel config
 
 Each variant has a panel config, `panel-<variant>.json`, that says what
-the panel holds and in which order. `panel-skali.json` is used only when
+the panel holds and in which order. It names tiles by their id, which a
+tile's code declares (`Tile::new("hello-admin")`); one tile folder may
+declare several, so the folder's name is not enough.
+
+```
+just tiles demo         every tile of the build: id, title, description,
+                        declared visibility and whether the config lists it
+just tiles demo --json  the same for tools
+just panel-init club    write a first panel-club.json
+```
+
+`just tiles` also works while the config is missing or does not fit the
+build: it says so, with the problems, and lists the tiles. `just
+panel-init` writes the file in the justfile's folder, with every tile of
+the build in declaration order and a placeholder name; the variant builds
+with it as it is. It never overwrites a file. `panel-skali.json` is used only when
 no variant is given (`just dev`); it does not stand in for a variant
 without its own file. A build looks in the folder `just` was invoked
 from, then in the justfile's folder, takes the first match, and stops if
@@ -123,6 +139,11 @@ section; `header`, `tiles` and `sections` may be left out. The file says
 nothing about users, groups or grants. A build stops, listing every
 problem, on a file that is not valid JSON, has an unknown field, names a
 tile that is not in the build or one twice, or has a blank section title.
+
+A tile may be left out. `just build` and `just dev` name such tiles, and
+the admin pages for users, groups and tile access mark them "Not on the
+panel": the panel has no card for one, but access to it counts all the
+same, so its pages and routes work for whoever was given it.
 
 The config is built into the program, and `just describe <variant>
 --json` shows it with the file it came from. The panel is drawn from it:

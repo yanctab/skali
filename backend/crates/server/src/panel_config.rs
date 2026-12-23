@@ -8,9 +8,7 @@ use std::fmt::Display;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-#[cfg(any(test, feature = "testing"))]
-use skali_module_api::Module;
-use skali_module_api::Visibility;
+use skali_module_api::{Module, Tile, Visibility};
 
 /// The panel's layout: the name, the header, the tiles outside any section
 /// and the sections, each in file order.
@@ -24,6 +22,26 @@ pub struct PanelLayout {
     pub tiles: Vec<TileEntry>,
     #[serde(default)]
     pub sections: Vec<Section>,
+}
+
+impl PanelLayout {
+    /// Whether the panel has the tile with this id.
+    pub fn lists(&self, tile_id: &str) -> bool {
+        let sectioned = self.sections.iter().flat_map(|section| &section.tiles);
+        self.tiles
+            .iter()
+            .chain(sectioned)
+            .any(|entry| entry.id == tile_id)
+    }
+
+    /// The tiles of `modules` that are not on the panel, in the order the
+    /// build declares them.
+    pub fn unlisted<'a>(&'a self, modules: &'a [Module]) -> impl Iterator<Item = &'a Tile> {
+        modules
+            .iter()
+            .flat_map(|module| &module.tiles)
+            .filter(|tile| !self.lists(&tile.id))
+    }
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -370,6 +388,28 @@ mod tests {
         .expect("no tile of the build has to be listed");
         assert!(!layout.header.shown);
         assert_eq!(layout.header.heading.as_deref(), Some("Welcome"));
+    }
+
+    #[test]
+    fn the_tiles_of_the_build_a_layout_does_not_list_come_in_declaration_order() {
+        let modules = [
+            Module::new("games")
+                .tile(Tile::new("results"))
+                .tile(Tile::new("news")),
+            Module::new("chores").tile(Tile::new("chores")),
+        ];
+        let layout = parse(
+            br#"{"name": "Example Club",
+                 "sections": [{"title": "Games", "tiles": [{"id": "news"}]}]}"#,
+            &TILES,
+        )
+        .expect("a valid config");
+
+        let unlisted: Vec<&str> = layout
+            .unlisted(&modules)
+            .map(|tile| tile.id.as_str())
+            .collect();
+        assert_eq!(unlisted, ["results", "chores"]);
     }
 
     #[test]

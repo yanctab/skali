@@ -21,6 +21,7 @@ mod config;
 mod database;
 mod describe;
 mod http;
+mod listing;
 mod logging;
 mod migrate;
 mod panel_config;
@@ -38,6 +39,7 @@ use clap::{Parser, Subcommand};
 use skali_module_api::Module;
 
 pub use describe::describe;
+pub use listing::list;
 pub use migrate::{migrate, pending, MigrateError, Report};
 pub use panel_config::{Header, PanelLayout, Section, TileEntry};
 pub use validate::validate;
@@ -120,6 +122,9 @@ enum Command {
         #[command(subcommand)]
         command: AdminCommand,
     },
+    /// Name, on stderr, the tiles the panel config leaves out (for `just build`)
+    #[command(hide = true)]
+    PanelNote,
     /// Print what this build contains: variant, tiles, permissions, routes
     Describe {
         /// Machine-readable output
@@ -414,6 +419,20 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
     };
 
     match cli.command {
+        Command::PanelNote => {
+            let unlisted: Vec<&str> = panel
+                .unlisted(&modules)
+                .map(|tile| tile.id.as_str())
+                .collect();
+            if !unlisted.is_empty() {
+                eprintln!(
+                    "note: not on the panel, as {} does not list them: {}",
+                    build.panel_file,
+                    unlisted.join(", ")
+                );
+            }
+            ExitCode::SUCCESS
+        }
         Command::Describe { json } => {
             let description = describe(build, &modules, panel);
             if json {
@@ -621,6 +640,7 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>) -> ExitCode {
                 &acting,
                 command,
                 &modules,
+                &panel,
             )) {
                 Ok(json) => {
                     println!("{json}");
@@ -1116,6 +1136,7 @@ async fn admin_tiles(
     acting: &str,
     command: TilesCommand,
     modules: &[Module],
+    layout: &PanelLayout,
 ) -> Result<String, String> {
     database::ensure_migrated(database_url, modules).await?;
     let pool = database::pool(database_url).await?;
@@ -1125,7 +1146,7 @@ async fn admin_tiles(
         .map_err(|error| error.to_string())?;
     match command {
         TilesCommand::List => {
-            let tiles = auth::admin::list_tiles(&pool, modules)
+            let tiles = auth::admin::list_tiles(&pool, modules, layout)
                 .await
                 .map_err(|error| error.to_string())?;
             return serde_json::to_string_pretty(&serde_json::json!({ "tiles": tiles }))
@@ -2027,7 +2048,16 @@ mod tests {
         let run = |acting: &'static str, command: TilesCommand| {
             let url = db.url();
             let modules = modules.clone();
-            async move { admin_tiles(Some(&url), acting, command, &modules).await }
+            async move {
+                admin_tiles(
+                    Some(&url),
+                    acting,
+                    command,
+                    &modules,
+                    &PanelLayout::of_all(&modules),
+                )
+                .await
+            }
         };
         let grant = |tile: &str, kind: &str| TilesCommand::Grant {
             tile: tile.to_string(),
@@ -2080,7 +2110,7 @@ mod tests {
                 serde_json::json!({
                     "id": "hello", "module": "hello", "title": "",
                     "rule": { "kind": "public" }, "enabled": true, "grants": ["public"],
-                    "permission": "hello.read"
+                    "permission": "hello.read", "on_panel": true
                 }),
                 true,
                 ["tile.granted", "tile.revoked"].map(String::from).to_vec()
@@ -2101,7 +2131,16 @@ mod tests {
         let url = db.url();
         let run = |command: TilesCommand| {
             let (url, modules) = (url.clone(), modules.clone());
-            async move { admin_tiles(Some(&url), "ann@club.example", command, &modules).await }
+            async move {
+                admin_tiles(
+                    Some(&url),
+                    "ann@club.example",
+                    command,
+                    &modules,
+                    &PanelLayout::of_all(&modules),
+                )
+                .await
+            }
         };
         let tile = || "board".to_string();
         let granted = run(TilesCommand::Grant {
@@ -2162,7 +2201,16 @@ mod tests {
         let url = db.url();
         let run = |command: TilesCommand| {
             let (url, modules) = (url.clone(), modules.clone());
-            async move { admin_tiles(Some(&url), "ann@club.example", command, &modules).await }
+            async move {
+                admin_tiles(
+                    Some(&url),
+                    "ann@club.example",
+                    command,
+                    &modules,
+                    &PanelLayout::of_all(&modules),
+                )
+                .await
+            }
         };
         let tile = || "board".to_string();
         let grant = |email: &str| TilesCommand::Grant {
@@ -2254,7 +2302,16 @@ mod tests {
         let url = db.url();
         let run = |acting: &'static str, command: TilesCommand| {
             let (url, modules) = (url.clone(), modules.clone());
-            async move { admin_tiles(Some(&url), acting, command, &modules).await }
+            async move {
+                admin_tiles(
+                    Some(&url),
+                    acting,
+                    command,
+                    &modules,
+                    &PanelLayout::of_all(&modules),
+                )
+                .await
+            }
         };
         let tile = || "board".to_string();
         let ann = "ann@club.example";

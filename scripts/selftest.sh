@@ -58,13 +58,18 @@ unset SKALI_DIR REPO_DIR INVOCATION_DIR
 recipes="$(just --summary)"
 has_fixed_recipes() {
     local r
-    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed; do
+    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed tiles panel-init; do
         tr ' ' '\n' <<< "$recipes" | grep -qx "$r" || { echo "missing recipe: $r"; return 1; }
     done
 }
 check "a variant repo gets the fixed recipe names by importing skali.just" has_fixed_recipes
 
 check "new-tile creates a customer tile" just new-tile clubnews
+cp .last-output .new-tile-output
+new_tile_names_both_files() {
+    tail -n 2 .new-tile-output | tr '\n' ' ' | grep -q 'variants/.*panel config, panel-<variant>.json'
+}
+check "new-tile ends by naming the variant file and the panel config" new_tile_names_both_files
 check "the new tile is in the variant repo, not in skali" test -f tiles/clubnews/backend/src/lib.rs -a ! -e skali/tiles/clubnews
 check "the new tile has an empty migrations folder that git keeps" test -d tiles/clubnews/backend/migrations -a -f tiles/clubnews/backend/migrations/.gitkeep
 new_tile_embeds_its_migrations() {
@@ -325,6 +330,73 @@ no_config_names_file_and_folders() {
 check "without a panel config the build stops and names the file and both directories" no_config_names_file_and_folders
 mv panel-club.away panel-club.json
 rm panel-skali.json
+PATH="$fake/bin:$PATH" just db-down > /dev/null
+
+# The tiles of a build are listed also without a panel config
+mv panel-club.json panel-club.away
+listed_without_a_config() {
+    local got
+    got="$(just tiles club --json | jq -c '[.panel_config.state, [.tiles[] | [.id, has("on_panel")]]]')" || return 1
+    [[ "$got" == '["missing",[["hello",false],["hello-admin",false],["clubnews",false]]]' ]] || { echo "$got"; return 1; }
+    just tiles club | grep -q '^panel config: missing$'
+}
+check "just tiles lists the tiles when the panel config is missing" listed_without_a_config
+listed_with_a_config_that_does_not_fit() {
+    local got
+    panel_config panel-club.json "Example Club" nosuch
+    got="$(just tiles club --json | jq -c '[.panel_config.state, (.panel_config.problems | length), (.tiles | length)]')" || return 1
+    [[ "$got" == '["invalid",1,3]' ]] || { echo "$got"; return 1; }
+    just tiles club | grep -q "unknown tile 'nosuch'"
+}
+check "just tiles lists the tiles and the problems of a panel config that does not fit" listed_with_a_config_that_does_not_fit
+rm panel-club.json
+mv panel-club.away panel-club.json
+listed_with_the_panel() {
+    local got
+    got="$(just tiles club --json | jq -c '[.panel_config.state, [.tiles[] | [.id, .on_panel]]]')" || return 1
+    [[ "$got" == '["ok",[["hello",true],["hello-admin",false],["clubnews",true]]]' ]] || { echo "$got"; return 1; }
+}
+check "just tiles says which tiles the panel config lists" listed_with_the_panel
+
+# The first panel config
+mv panel-club.json panel-club.away
+printf '{ "name": "Shadow", "tiles": [] }\n' > elsewhere/panel-club.json
+refuses "just panel-init refuses when a config where just is invoked would be taken first" \
+    "elsewhere/panel-club.json" env -C elsewhere just panel-init club
+check "and writes none in the justfile's folder" test ! -e panel-club.json
+rm elsewhere/panel-club.json
+creates_a_config_that_builds() {
+    local got
+    (cd elsewhere && just panel-init club) || return 1
+    got="$(jq -c '[(keys), [.tiles[] | .id]]' panel-club.json)" || return 1
+    [[ "$got" == '[["name","tiles"],["hello","hello-admin","clubnews"]]' ]] || { echo "$got"; return 1; }
+    just build club --quiet
+}
+check "just panel-init writes every tile in declaration order and the variant builds with it" creates_a_config_that_builds
+printf '\n' >> panel-club.json
+cp panel-club.json .panel-written
+refuses "just panel-init refuses to overwrite" "already exists" just panel-init club
+check "and leaves the file as it was" cmp panel-club.json .panel-written
+mv panel-club.away panel-club.json
+
+# The build note on tiles the config leaves out: hello-admin here
+noted() { grep -c '^note: not on the panel.*: hello-admin$' "$1"; }
+build_names_unlisted_tiles() {
+    just build club --quiet > .note-out 2> .note-err || return 1
+    [[ "$(noted .note-err)" == 1 ]] && ! grep -q 'not on the panel' .note-out || { cat .note-err; return 1; }
+}
+check "just build names the tiles that are not on the panel, once, on stderr" build_names_unlisted_tiles
+describe_stays_json() {
+    just describe club --json 2> .note-err | jq -e '.variant == "club"' > /dev/null || return 1
+    ! grep -q 'not on the panel' .note-err
+}
+check "just describe --json stays valid JSON and gives no note" describe_stays_json
+dev_names_unlisted_tiles() {
+    # stops at the database, after the build
+    ! SKALI_DATABASE_URL=no-database PATH="$fake/bin:$PATH" just dev club > .note-out 2> .note-err || return 1
+    [[ "$(noted .note-err)" == 1 ]] && ! grep -q 'not on the panel' .note-out || { cat .note-err; return 1; }
+}
+check "just dev names them too" dev_names_unlisted_tiles
 PATH="$fake/bin:$PATH" just db-down > /dev/null
 
 dev_brings_up_the_database_migrates_then_serves() {

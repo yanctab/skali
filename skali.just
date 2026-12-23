@@ -32,7 +32,7 @@ seed variant:
 
 # build the skali program and the frontend for a variant (add --release for an optimized build)
 build variant *flags:
-    @"{{ skali_dir }}/scripts/build.sh" {{ variant }} {{ flags }}
+    @"{{ skali_dir }}/scripts/build.sh" {{ variant }} --panel-note {{ flags }}
 
 # format the code, so that the format check in lint passes
 fmt:
@@ -76,6 +76,14 @@ new-tile id:
 describe variant *flags:
     @"{{ skali_dir }}/scripts/build.sh" {{ variant }} --quiet > /dev/null
     @"{{ justfile_directory() }}/target/variant/{{ variant }}/debug/skali" describe {{ flags }}
+
+# list the tiles of a variant and whether its panel config has them (add --json for tools)
+tiles variant *flags:
+    @"{{ skali_dir }}/scripts/tiles.sh" {{ variant }} {{ flags }}
+
+# write a first panel-<variant>.json with every tile of the variant; never overwrites
+panel-init variant:
+    @"{{ skali_dir }}/scripts/panel-init.sh" {{ variant }}
 
 # generate the API documentation of the crates
 docs:

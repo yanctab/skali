@@ -1,5 +1,6 @@
 //! `skali admin create`: the way the first admin comes to exist.
 
+use crate::PanelLayout;
 use std::net::IpAddr;
 
 use chrono::{DateTime, Utc};
@@ -658,12 +659,16 @@ pub struct TileEntry {
     pub grants: Vec<Grant>,
     /// The permission that makes the tile available.
     pub permission: Option<String>,
+    /// False when the panel config does not list the tile: the panel has no
+    /// card for it, but access to it counts all the same.
+    pub on_panel: bool,
 }
 
 /// Every tile of the build with its declared rule, settings and grants.
 pub async fn list_tiles(
     pool: &PgPool,
     modules: &[skali_module_api::Module],
+    layout: &PanelLayout,
 ) -> Result<Vec<TileEntry>, sqlx::Error> {
     let settings = store::load_tile_settings(pool).await?;
     Ok(modules
@@ -683,6 +688,7 @@ pub async fn list_tiles(
                 enabled: setting.is_none_or(|s| s.enabled),
                 grants: setting.map(|s| s.grants.clone()).unwrap_or_default(),
                 permission: tile.available_with.clone(),
+                on_panel: layout.lists(&tile.id),
             }
         })
         .collect())
@@ -703,6 +709,8 @@ pub struct UserTile {
     pub title: String,
     /// False while the tile is switched off, when nobody can use it.
     pub enabled: bool,
+    /// False when the panel config does not list the tile.
+    pub on_panel: bool,
     pub reasons: Vec<Reason>,
 }
 
@@ -711,13 +719,14 @@ pub struct UserTile {
 pub async fn user_tiles(
     pool: &PgPool,
     modules: &[skali_module_api::Module],
+    layout: &PanelLayout,
     user: store::UserId,
 ) -> Result<Option<UserTiles>, sqlx::Error> {
     let Some(admin) = store::admin_flag(pool, user).await? else {
         return Ok(None);
     };
     let groups = store::groups_of(pool, user).await?;
-    let tiles = list_tiles(pool, modules)
+    let tiles = list_tiles(pool, modules, layout)
         .await?
         .into_iter()
         .filter_map(|tile| {
@@ -727,6 +736,7 @@ pub async fn user_tiles(
                 module: tile.module,
                 title: tile.title,
                 enabled: tile.enabled,
+                on_panel: tile.on_panel,
                 reasons,
             })
         })

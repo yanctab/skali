@@ -319,7 +319,7 @@ async fn change_tile(
 }
 
 async fn list_tiles(State(state): State<AppState>) -> Response {
-    match admin::list_tiles(&state.pool, &state.modules).await {
+    match admin::list_tiles(&state.pool, &state.modules, &state.layout).await {
         Ok(tiles) => Json(serde_json::json!({ "tiles": tiles })).into_response(),
         Err(error) => {
             tracing::error!(%error, "could not list the tiles");
@@ -574,7 +574,7 @@ async fn list_users(State(state): State<AppState>) -> Response {
 }
 
 async fn user_tiles(State(state): State<AppState>, Path(user): Path<store::UserId>) -> Response {
-    match admin::user_tiles(&state.pool, &state.modules, user).await {
+    match admin::user_tiles(&state.pool, &state.modules, &state.layout, user).await {
         Ok(Some(tiles)) => Json(tiles).into_response(),
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(error) => {
@@ -1874,7 +1874,14 @@ mod tests {
     async fn a_users_tiles_are_listed_with_every_reason_they_have_them() {
         use crate::auth::access::Grant;
         let db = crate::testdb::TestDb::new().await;
-        let state = state_with_admin(&db, "correct horse").await;
+        let mut state = state_with_admin(&db, "correct horse").await;
+        // Only board is on this panel
+        state.layout = Arc::new(
+            serde_json::from_value(serde_json::json!({
+                "name": "Example Club", "tiles": [{ "id": "board" }]
+            }))
+            .unwrap(),
+        );
         store::record_tiles_seen(&state.pool, &state.modules)
             .await
             .unwrap();
@@ -1894,14 +1901,23 @@ mod tests {
             store::add_grant(&state.pool, tile, &grant).await.unwrap();
         }
         let listed = json_get(&state, &format!("/api/admin/users/{bob}/tiles"), &cookie).await;
+        let all = json_get(&state, "/api/admin/tiles", &cookie).await;
+        let on_panel: Vec<bool> = all["tiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tile| tile["on_panel"].as_bool().unwrap())
+            .collect();
         let unknown = get_with_cookie(&state, "/api/admin/users/999/tiles", Some(&cookie)).await;
         assert_eq!(
-            (listed, unknown.0),
+            (listed, on_panel, unknown.0),
             (
                 serde_json::json!({ "admin": false, "tiles": [
                     { "id": "hello", "module": "hello", "title": "Hello", "enabled": true,
+                      "on_panel": false,
                       "reasons": ["direct", { "group": "staff" }, "logged_in", "public"] },
                 ] }),
+                vec![false, true, false],
                 StatusCode::NOT_FOUND
             )
         );
@@ -2039,13 +2055,13 @@ mod tests {
             serde_json::json!({ "tiles": [
                 { "id": "hello", "module": "hello", "title": "Hello",
                   "rule": { "kind": "public" }, "enabled": true, "grants": ["public"],
-                  "permission": "hello.read" },
+                  "permission": "hello.read", "on_panel": true },
                 { "id": "board", "module": "board", "title": "Board",
                   "rule": { "kind": "logged_in" }, "enabled": true, "grants": [],
-                  "permission": "board.read" },
+                  "permission": "board.read", "on_panel": true },
                 { "id": "board-secret", "module": "board", "title": "",
                   "rule": { "kind": "role", "role": "board" }, "enabled": true, "grants": [],
-                  "permission": "board.secret" },
+                  "permission": "board.secret", "on_panel": true },
             ] })
         );
     }

@@ -219,4 +219,5 @@ if [[ ! -f "$REPO_DIR/Cargo.toml" ]]; then
 fi
 
 echo "created tiles/$id/"
-echo "next: fill in tiles/$id/README.md, and add \"$id\" to the tiles list of a file in variants/"
+echo "next: fill in tiles/$id/README.md, add \"$id\" to the tiles list of a file in variants/,"
+echo "      and add the tile to that variant's panel config, panel-<variant>.json"

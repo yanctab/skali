@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Builds the skali program and the frontend for one variant.
 #
-#   build.sh <variant> [--default-panel] [--release]
+#   build.sh <variant> [--default-panel] [--panel-note] [--release]
+#
+# --panel-note ends by naming, on stderr, the tiles of the build that the
+# panel config does not list; `just build` and `just dev` give it.
 #
 # The program ends up at target/variant/<variant>/{debug,release}/skali, the
 # frontend's static files at target/variant/<variant>/frontend.
@@ -15,6 +18,11 @@ shift
 panel_flags=()
 if [[ "${1:-}" == --default-panel ]]; then
     panel_flags=(--default-panel)
+    shift
+fi
+panel_note=false
+if [[ "${1:-}" == --panel-note ]]; then
+    panel_note=true
     shift
 fi
 
@@ -37,3 +45,7 @@ vite_flags=()
     SKALI_PAGES="$pages" node_modules/.bin/vite build --outDir "$REPO_DIR/target/variant/$variant/frontend" --emptyOutDir "${vite_flags[@]}"
 )
 echo "built: target/variant/$variant/frontend"
+
+if $panel_note; then
+    "$REPO_DIR/target/variant/$variant/$profile/skali" panel-note
+fi
