@@ -46,6 +46,10 @@
 
 - **`hero`, `primary`, `accent` and `secondary` must each reach 4.5:1** (WCAG AA) with white or
   with the dark text.
+- **`accent` must also reach 4.5:1 on `hero`**, since it is text there, such as the label over a
+  title. A change of either is checked against the other as stored, or as skali's default. The
+  glow on the hero lightens it, so a narrow screen, with text all the way across, has the glow
+  above the text.
 - **`page` must reach 4.5:1 against the fixed text colour `#1c2430`.** There are no dark pages.
 - A change that does not is refused with the reason, as in ADR 0017 §4.
 - A bright colour that is too weak as text on the page is still accepted as a role: coloured text
