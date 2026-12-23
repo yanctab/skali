@@ -1,5 +1,6 @@
 //! The season routes, called through skali's real router.
 
+use skali_module_api::sqlx;
 use skali_testing::{json, run, Answer, TestApp};
 
 const SEASONS: &str = "/admin/seasons";
@@ -72,6 +73,32 @@ fn a_user_without_games_admin_may_neither_read_nor_create_seasons() {
         assert_eq!(
             (refused(read), refused(created)),
             ((403, json!("forbidden")), (403, json!("forbidden")))
+        );
+    });
+}
+
+#[test]
+fn creating_a_season_is_audited_with_the_user_and_the_season() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+        let season = json!({ "half": "autumn", "year": 2027, "name": "HT-27" });
+        let created = app.send(&admin, "POST", SEASONS, season).await;
+        let entries: Vec<(String, bool, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT a.action, u.is_admin, a.target_kind, a.target_id
+             FROM skali.audit_log a LEFT JOIN skali.users u ON u.id = a.actor_user_id",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        assert_eq!(
+            entries,
+            [(
+                "games.season.created".to_string(),
+                true,
+                Some("season".to_string()),
+                Some(created.body["id"].to_string())
+            )]
         );
     });
 }

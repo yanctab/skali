@@ -31,11 +31,12 @@
 //!
 //! # The context
 //!
-//! A handler that takes a [`Ctx`] gets three things: who is acting
+//! A handler that takes a [`Ctx`] gets four things: who is acting
 //! ([`Ctx::actor`]), the permission check for a further action
-//! ([`Ctx::authorize`]), and the database ([`Ctx::db`]). It is skali's
-//! one pool; a tile names its tables with its schema, which is its id
-//! (`hello.greeting`). sqlx is re-exported as [`sqlx`].
+//! ([`Ctx::authorize`]), the database ([`Ctx::db`]) and the audit log
+//! ([`Ctx::audit`]). The database is skali's one pool; a tile names its
+//! tables with its schema, which is its id (`hello.greeting`). sqlx is
+//! re-exported as [`sqlx`].
 
 use serde::{Deserialize, Serialize};
 
@@ -46,7 +47,9 @@ pub use sqlx;
 
 mod ctx;
 
-pub use ctx::{Actor, Authorize, Ctx, Refused, Scope, ScopedRole, User, UserId};
+pub use ctx::{
+    Actor, Audit, AuditError, Authorize, Ctx, Refused, Scope, ScopedRole, User, UserId,
+};
 pub use skali_module_api_macros::embed_migrations;
 
 /// Who may perform an action.

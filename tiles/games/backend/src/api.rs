@@ -30,6 +30,8 @@ pub enum CreateError {
     /// No season can be in that year.
     YearInvalid,
     Database,
+    /// The season was created, but the audit log could not be written.
+    NotAudited,
 }
 
 /// Every season, the latest first.
@@ -44,12 +46,18 @@ pub async fn create_season(ctx: &Ctx, new: NewSeason) -> Result<Season, CreateEr
         return Err(CreateError::NameEmpty);
     }
     let dates = new.half.dates(new.year).ok_or(CreateError::YearInvalid)?;
-    repo::insert(ctx.db(), name, new.half, new.year, dates)
+    let season = repo::insert(ctx.db(), name, new.half, new.year, dates)
         .await
         .map_err(|error| match error.as_database_error() {
             Some(error) if error.is_unique_violation() => CreateError::NameTaken,
             _ => CreateError::Database,
-        })
+        })?;
+    // Ids only: the log holds no names (ADR 0016)
+    let id = season.id.to_string();
+    ctx.audit("games.season.created", Some(("season", &id)), json!({}))
+        .await
+        .map_err(|_| CreateError::NotAudited)?;
+    Ok(season)
 }
 
 /// `GET /admin/seasons`.
@@ -67,7 +75,9 @@ pub async fn create(ctx: Ctx, Json(new): Json<NewSeason>) -> Response {
         Err(CreateError::NameEmpty) => refused(StatusCode::BAD_REQUEST, "name_empty"),
         Err(CreateError::NameTaken) => refused(StatusCode::CONFLICT, "name_taken"),
         Err(CreateError::YearInvalid) => refused(StatusCode::BAD_REQUEST, "year_invalid"),
-        Err(CreateError::Database) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        Err(CreateError::Database | CreateError::NotAudited) => {
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
     }
 }
 
