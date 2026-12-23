@@ -63,6 +63,8 @@ describe("the MCP page", () => {
   it("shows the refusal of a value out of range at the field", async () => {
     const refuse = () => Promise.reject(new ApiError(400, "invalid_requests_per_minute"));
     const refusal = await saveLimit(refuse, "5");
-    expect(view(refusal)).toMatch(/aria-invalid="true"[\s\S]*Choose a whole number from 10 to 600\./);
+    expect(view(refusal)).toMatch(
+      /aria-invalid="true"[\s\S]*Choose a whole number from 10 to 600\./,
+    );
   });
 });

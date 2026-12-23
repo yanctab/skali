@@ -771,7 +771,9 @@ mod tests {
         let read = || api(&state, "eva@club.example", "GET", Value::Null);
         let before = read().await.1["requests_per_minute"].clone();
         let change = json!({ "requests_per_minute": 120 });
-        let changed = api(&state, "eva@club.example", "PATCH", change.clone()).await.0;
+        let changed = api(&state, "eva@club.example", "PATCH", change.clone())
+            .await
+            .0;
         let after = read().await.1["requests_per_minute"].clone();
         assert_eq!(
             (before, changed, after, audited_changes(&state).await),
@@ -804,7 +806,13 @@ mod tests {
                 audited,
                 accepted
             ),
-            (vec![(400, refusal); 4], &json!(false), &json!(60), 0, vec![204, 204])
+            (
+                vec![(400, refusal); 4],
+                &json!(false),
+                &json!(60),
+                0,
+                vec![204, 204]
+            )
         );
     }
 
