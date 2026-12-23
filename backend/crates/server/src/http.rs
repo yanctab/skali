@@ -3407,7 +3407,7 @@ mod tests {
         let state = state_with_admin(&db, "correct horse").await;
         let cookie = ann_cookie(&state).await;
         let mut addresses = Vec::new();
-        for last in [b'1', b'2'] {
+        for last in *b"12" {
             put_logo(&state, &cookie, [PNG, &[last]].concat()).await;
             addresses.push(theme_as_visitor(&state).await["logo"].clone());
         }
