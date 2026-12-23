@@ -1,5 +1,5 @@
-// The one list of admin sections: the shell's menu and the router's admin
-// pages both come from it. It is the platform's own; tiles never add entries
+// The admin pages: the shell's menu comes from the sections, the router's admin
+// pages from the sections and their sub-pages. It is the platform's own; tiles never add entries
 // (ADR 0012).
 
 import type { IconName } from "lucide-react/dynamic";
@@ -7,6 +7,7 @@ import type { ComponentType } from "react";
 import { GroupsPage } from "./GroupsPage";
 import { PanelPage } from "./PanelPage";
 import { ThemePage } from "./ThemePage";
+import { TileAccessPage } from "./TileAccessPage";
 import { UsersPage } from "./UsersPage";
 
 export type Viewer = "anonymous" | "member" | "admin";
@@ -27,12 +28,21 @@ export const adminSections: AdminSection[] = [
   { id: "theme", label: "Theme", icon: "palette", path: "/admin/theme", page: ThemePage },
 ];
 
+/** Admin pages reached from a section's page, without a menu entry of their own. */
+export const adminSubPages: Pick<AdminSection, "path" | "page">[] = [
+  { path: "/admin/groups/tile-access", page: TileAccessPage },
+];
+
 /** The menu entries, in order. Only an admin has any. */
 export function adminMenu(viewer: Viewer, sections = adminSections): AdminSection[] {
   return viewer === "admin" ? sections : [];
 }
 
 /** The pages to mount. All but the panel, at "/", are for admins only. */
-export function adminRoutes(sections = adminSections) {
-  return sections.map(({ path, page }) => ({ path, page, adminOnly: path !== "/" }));
+export function adminRoutes(sections = adminSections, subPages = adminSubPages) {
+  return [...sections, ...subPages].map(({ path, page }) => ({
+    path,
+    page,
+    adminOnly: path !== "/",
+  }));
 }

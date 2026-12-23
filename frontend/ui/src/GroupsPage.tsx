@@ -1,6 +1,15 @@
 import { ApiError, type AdminTile, type Group, type UserSummary } from "@skali/client";
-import { Button, ConfirmDialog, FormField, Message, PageLayout, TextInput } from "@skali/kit";
+import {
+  Button,
+  buttonClass,
+  ConfirmDialog,
+  FormField,
+  Message,
+  PageLayout,
+  TextInput,
+} from "@skali/kit";
 import { useEffect, useState, type FormEvent } from "react";
+import { Link } from "react-router";
 import { client } from "./client";
 import { groupMembers, nonMembers } from "./groupMembers";
 import { groupGone } from "./groupRefusals";
@@ -365,7 +374,14 @@ export function GroupsPage() {
   }
 
   return (
-    <PageLayout title="Groups">
+    <PageLayout
+      title="Groups"
+      actions={
+        <Link to="/admin/groups/tile-access" className={`${buttonClass("outline")} no-underline`}>
+          Tile access
+        </Link>
+      }
+    >
       <CreateGroup onChanged={reload} onGone={setGone} />
       {failed && <Message>The groups could not be loaded.</Message>}
       {gone && (

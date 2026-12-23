@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { adminMenu, adminRoutes, adminSections, type AdminSection } from "./adminSections";
+import { TileAccessPage } from "./TileAccessPage";
 
 describe("admin sections", () => {
   it.each(["anonymous", "member"] as const)("offers no menu entries to: %s", (viewer) => {
@@ -24,9 +25,20 @@ describe("admin sections", () => {
       page: () => null,
     };
     const list = [...adminSections, audit];
-    expect({ menu: adminMenu("admin", list), routes: adminRoutes(list) }).toEqual({
+    expect({ menu: adminMenu("admin", list), routes: adminRoutes(list, []) }).toEqual({
       menu: [...adminMenu("admin"), audit],
-      routes: [...adminRoutes(), { path: "/admin/audit", page: audit.page, adminOnly: true }],
+      routes: [
+        ...adminRoutes(adminSections, []),
+        { path: "/admin/audit", page: audit.page, adminOnly: true },
+      ],
     });
+  });
+
+  it("routes a sub-page for admins only, without a menu entry", () => {
+    const path = "/admin/groups/tile-access";
+    expect({
+      route: adminRoutes().find((route) => route.path === path),
+      inMenu: adminMenu("admin").some((entry) => entry.path === path),
+    }).toEqual({ route: { path, page: TileAccessPage, adminOnly: true }, inMenu: false });
   });
 });
