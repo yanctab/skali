@@ -1,9 +1,13 @@
-//! Where the games of a season come from: the source kind and its settings.
+//! Where the games of a season come from: the source kind and its settings,
+//! and what reading a feed of it gives.
 
 use std::fmt;
 
+use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use chrono_tz::Tz;
-use skali_module_api::serde::{Deserialize, Serialize};
+use skali_module_api::serde::{Deserialize, Serialize, Serializer};
+
+use crate::{ical, svenskalag};
 
 const DEFAULT_TIMEZONE: &str = "Europe/Stockholm";
 
@@ -50,6 +54,90 @@ pub fn default_timezone() -> String {
     DEFAULT_TIMEZONE.to_string()
 }
 
+/// The games of a feed within a window of days, and what was left out.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Games {
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+    /// The earliest first.
+    pub games: Vec<Game>,
+    /// Events that look like games but cannot be read as one.
+    pub skipped: Vec<Skipped>,
+    /// How many events are not games by their title.
+    pub other_events: usize,
+    /// How many games are on days outside the window.
+    pub outside_window: usize,
+}
+
+/// A game as a source gives it, its times in the source's timezone.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Game {
+    /// What the source calls the event.
+    #[serde(serialize_with = "no_link")]
+    pub source_ref: String,
+    pub kind: Kind,
+    pub status: Status,
+    pub team: String,
+    pub home: Option<String>,
+    pub away: Option<String>,
+    pub series: Option<String>,
+    pub title: String,
+    pub starts_at: DateTime<Tz>,
+    pub ends_at: DateTime<Tz>,
+    pub all_day: bool,
+    pub gathers_at: DateTime<Tz>,
+    pub venue: String,
+}
+
+/// A reference can be an address, which may be the feed's own.
+fn no_link<S: Serializer>(source_ref: &str, serializer: S) -> Result<S::Ok, S::Error> {
+    let hidden = source_ref.contains("://");
+    serializer.serialize_str(if hidden { "[link]" } else { source_ref })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(crate = "skali_module_api::serde", rename_all = "lowercase")]
+pub enum Kind {
+    Match,
+    Cup,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(crate = "skali_module_api::serde", rename_all = "lowercase")]
+pub enum Status {
+    Scheduled,
+    Cancelled,
+}
+
+/// An event that was left out although its title says it is a game.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Skipped {
+    pub title: String,
+    pub date: Option<NaiveDate>,
+    pub reason: Reason,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(crate = "skali_module_api::serde", rename_all = "snake_case")]
+pub enum Reason {
+    NoStart,
+    NoUid,
+    NoTeam,
+    /// Another game of the feed has the same uid.
+    SameUid,
+}
+
+/// Why a feed could not be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FeedError {
+    Unreadable(ical::Unreadable),
+    /// The stored timezone is not one.
+    TimezoneUnknown,
+}
+
 /// Why a source is not accepted. It names no value: what was typed can
 /// carry a private key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,6 +152,31 @@ impl Source {
         match self {
             Source::Svenskalag(_) => "svenskalag",
         }
+    }
+
+    /// The games of a feed of this source for a season from `starts_on` to
+    /// `ends_on`, as seen at `now`. The window starts 30 days before today,
+    /// but not before the season does, and ends with it.
+    pub fn games(
+        &self,
+        feed: &[u8],
+        (starts_on, ends_on): (NaiveDate, NaiveDate),
+        now: DateTime<Utc>,
+    ) -> Result<Games, FeedError> {
+        let Source::Svenskalag(settings) = self;
+        let timezone: Tz = settings
+            .timezone
+            .parse()
+            .map_err(|_| FeedError::TimezoneUnknown)?;
+        let today = now.with_timezone(&timezone).date_naive();
+        let from = starts_on.max(today - TimeDelta::days(30));
+        let events = ical::parse(feed).map_err(FeedError::Unreadable)?;
+        Ok(svenskalag::games(
+            &events,
+            settings,
+            timezone,
+            (from, ends_on),
+        ))
     }
 
     /// The source as it is stored, if its settings are accepted.

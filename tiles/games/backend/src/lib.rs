@@ -8,6 +8,7 @@ mod ical;
 mod repo;
 mod season;
 mod source;
+mod svenskalag;
 
 pub fn module() -> Module {
     Module::new("games")
