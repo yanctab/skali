@@ -68,6 +68,9 @@ one needs a new decision record, not a quiet exception.
   writes the first one.
 - Write the test first: one failing test per acceptance criterion, then
   the code that makes it pass.
+- Any change to `frontend/` or `tiles/*/frontend` loads the
+  frontend-design skill first, and keeps to the kit catalogue
+  (`frontend/kit/README.md`). See ADR 0019.
 - Whenever a task needs a new external tool, add it to
   `scripts/setup.sh`.
 - The Rust version is pinned in `rust-toolchain.toml`, for development
