@@ -1389,12 +1389,14 @@ mod tests {
                 .tile(
                     Tile::new("board")
                         .title("Board")
-                        .available_with("board.read"),
+                        .available_with("board.read")
+                        .route("/board"),
                 )
                 .tile(
                     Tile::new("board-secret")
                         .available_with("board.secret")
-                        .visibility(Visibility::Hidden),
+                        .visibility(Visibility::Hidden)
+                        .route("/board/secret"),
                 )
                 .permissions([
                     Permission::new("read", Rule::LoggedIn),
@@ -1768,6 +1770,49 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    #[tokio::test]
+    async fn a_tile_without_a_page_is_on_the_panel_of_an_admin_only_even_when_granted() {
+        let db = crate::testdb::TestDb::new().await;
+        let mut modules = modules();
+        modules.push(
+            Module::new("library")
+                .tile(Tile::new("library").available_with("library.read"))
+                .permissions([Permission::new("read", Rule::LoggedIn)]),
+        );
+        let state = AppState {
+            layout: Arc::new(PanelLayout::of_all(&modules)),
+            modules: Arc::new(modules),
+            ..state_with_admin(&db, "correct horse").await
+        };
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        store::add_grant(
+            &state.pool,
+            "library",
+            &crate::auth::access::Grant::LoggedIn,
+        )
+        .await
+        .unwrap();
+        let bob = bob_cookie(&state).await;
+        let ann = session_cookie(&login_as_ann(&state).await);
+        let ann = ann.split(';').next().unwrap();
+        let ids =
+            |panel: Vec<(String, String)>| panel.into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+        assert_eq!(
+            (
+                ids(panel_states(&state, Some(&bob)).await),
+                ids(panel_states(&state, Some(ann)).await),
+            ),
+            (
+                vec!["hello".to_string(), "board".to_string()],
+                ["hello", "board", "board-secret", "library"]
+                    .map(String::from)
+                    .to_vec()
+            )
+        );
     }
 
     #[tokio::test]
@@ -5274,7 +5319,7 @@ mod tests {
             "heading": null, "description": null, "show_welcome": false, "sections": [
                 { "id": null, "title": "Games", "tiles": [
                     { "id": "board", "module": "board", "title": "Board", "description": "",
-                      "icon": null, "route": null, "state": "not_permitted",
+                      "icon": null, "route": "/board", "state": "not_permitted",
                       "enabled": true, "section": null }
                 ] }
             ] })
@@ -5793,11 +5838,16 @@ mod tests {
     /// user by rule, so only the grants tell them apart.
     fn games() -> Module {
         Module::new("games")
-            .tile(Tile::new("games").available_with("games.read"))
+            .tile(
+                Tile::new("games")
+                    .available_with("games.read")
+                    .route("/games"),
+            )
             .tile(
                 Tile::new("games-admin")
                     .available_with("games.configure")
-                    .visibility(Visibility::Hidden),
+                    .visibility(Visibility::Hidden)
+                    .route("/games/admin"),
             )
             .permissions([
                 Permission::new("read", Rule::LoggedIn).tile("games"),

@@ -209,8 +209,8 @@ export function PanelPage() {
         {panel.admin && !editing && (
           <div className="mb-5">
             <Note>
-              This is your view as an admin, not what every member sees. Switched-off tiles are left
-              out.
+              This is your view as an admin, not what every member sees. Switched-off tiles and
+              tiles without a page are left out.
             </Note>
           </div>
         )}

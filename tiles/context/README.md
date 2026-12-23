@@ -25,6 +25,9 @@ MCP tools are not built yet.
 
 Granting one of the tiles gives nothing of the others.
 
+The `context` tile has no page, so members never see it on the panel. An admin grants it in the
+panel's edit view, the only place the panel draws it.
+
 ## The Svenskalag source
 
 One source per deployment, set up on the Svenskalag tab of `context-admin`.

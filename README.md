@@ -187,8 +187,9 @@ same, so its pages and routes work for whoever was given it.
 The config is built into the program, and `just describe <variant>
 --json` shows it with the file it came from. The panel is drawn from it:
 the name, the header, the sections and the order of the tiles. A tile it
-does not list is not on the panel, for admins either; a section with
-nothing to show is left out; a blank name or header text counts as none,
+does not list is not on the panel, for admins either; a tile without a
+page is drawn only in the admin's edit view, where its access is set; a
+section with nothing to show is left out; a blank name or header text counts as none,
 and without a name the panel goes by skali's. Only whether a tile is on
 (a listed tile starts on) and who may use it come from the database. An
 admin switches a tile on or off, and says who may use it, in the panel's

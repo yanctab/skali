@@ -60,8 +60,8 @@ pub struct Panel {
 /// The panel of `layout` for `principal`: every tile it lists with its state,
 /// in the layout's sections and order. Only whether a tile is on and who was granted it comes
 /// from `settings`. A hidden tile is left out for whoever may not use it, a
-/// switched-off one for whoever is not an admin, and an empty section for
-/// everyone.
+/// switched-off one and one without a page for whoever is not an admin, and an
+/// empty section for everyone.
 pub fn panel_for(
     principal: &Principal,
     modules: &[Module],
@@ -83,7 +83,9 @@ pub fn panel_for(
         let setting = settings.get(&tile.id);
         let grants = setting.map_or(&[][..], |setting| setting.grants.as_slice());
         let enabled = setting.is_none_or(|setting| setting.enabled);
-        if !enabled && !is_admin {
+        // A tile without a page is there to be granted, which an admin does on
+        // the panel's edit view
+        if (!enabled || tile.route.is_none()) && !is_admin {
             return None;
         }
         let state = match decide_tile(principal, rule, grants) {
@@ -150,11 +152,12 @@ mod tests {
     use skali_module_api::Tile;
 
     fn modules() -> Vec<Module> {
+        let tile = |id: &str| Tile::new(id).route(format!("/{id}"));
         vec![Module::new("club")
-            .tile(Tile::new("board"))
-            .tile(Tile::new("secret").visibility(Visibility::Hidden))
-            .tile(Tile::new("news"))
-            .tile(Tile::new("unlisted"))]
+            .tile(tile("board"))
+            .tile(tile("secret").visibility(Visibility::Hidden))
+            .tile(tile("news"))
+            .tile(tile("unlisted"))]
     }
 
     /// Not in the order the build declares the tiles.
