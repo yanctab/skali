@@ -3771,7 +3771,7 @@ mod tests {
         let after = audit_log_of(&state).await;
         let mut expected = before.clone();
         for entry in &mut expected {
-            let about_bea = entry["target_id"] == bea.to_string()
+            let about_bea = entry["target_id"].as_str() == Some(&bea.to_string())
                 || entry["details"]["email"] == "bea@club.example";
             if about_bea {
                 let details = entry["details"].as_object_mut().unwrap();
