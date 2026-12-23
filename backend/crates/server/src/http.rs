@@ -86,6 +86,7 @@ fn platform_routes(routes: Routes) -> Routes {
         .patch("/api/admin/theme", change_theme, RouteRule::Admin)
         .delete("/api/admin/theme", reset_theme, RouteRule::Admin)
         .put("/api/admin/theme/logo", set_logo, RouteRule::Admin)
+        .delete("/api/admin/theme/logo", remove_logo, RouteRule::Admin)
         .get("/api/images/logo", get_logo, RouteRule::Public)
         .get("/api/me", me, RouteRule::LoggedIn)
         .post("/api/auth/login", login, RouteRule::Public)
@@ -411,6 +412,16 @@ async fn set_logo(State(state): State<AppState>, body: Result<Bytes, BytesReject
         Err(ImageError::UnsupportedType) => ApiError::unsupported_image().into_response(),
         Err(ImageError::Database(error)) => {
             tracing::error!(%error, "could not store the logo");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn remove_logo(State(state): State<AppState>) -> Response {
+    match images::remove_logo(&state.pool).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not remove the logo");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -1315,6 +1326,11 @@ mod tests {
                 ("PATCH".to_string(), "/api/admin/theme", RouteRule::Admin),
                 ("DELETE".to_string(), "/api/admin/theme", RouteRule::Admin),
                 ("PUT".to_string(), "/api/admin/theme/logo", RouteRule::Admin),
+                (
+                    "DELETE".to_string(),
+                    "/api/admin/theme/logo",
+                    RouteRule::Admin
+                ),
                 ("GET".to_string(), "/api/images/logo", RouteRule::Public),
                 ("GET".to_string(), "/api/me", RouteRule::LoggedIn),
                 ("POST".to_string(), "/api/auth/login", RouteRule::Public),
@@ -3382,6 +3398,26 @@ mod tests {
             addresses.iter().all(named) && addresses[0] != addresses[1],
             "{addresses:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn removing_the_logo_or_resetting_the_theme_gives_the_default_logo() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let mut answers = Vec::new();
+        for path in ["/api/admin/theme/logo", "/api/admin/theme"] {
+            put_logo(&state, &cookie, PNG).await;
+            let status = delete_with_cookie(&state, path, &cookie).await;
+            let named = theme_as_visitor(&state).await["logo"].clone();
+            answers.push((status, named, logo_as_visitor(&state).await.0));
+        }
+        let default = (
+            StatusCode::NO_CONTENT,
+            serde_json::Value::Null,
+            StatusCode::NOT_FOUND,
+        );
+        assert_eq!(answers, vec![default; 2]);
     }
 
     async fn ann_cookie(state: &AppState) -> String {

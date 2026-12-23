@@ -538,7 +538,7 @@ test("the theme is read, changed and reset", async () => {
   ]);
 });
 
-test("an uploaded logo is sent as the file it is", async () => {
+test("a logo is uploaded as the file it is, and removed", async () => {
   const calls: unknown[] = [];
   const fakeFetch: typeof fetch = async (input, init) => {
     calls.push([init?.method, String(input), init?.body, init?.headers]);
@@ -546,7 +546,12 @@ test("an uploaded logo is sent as the file it is", async () => {
   };
   const file = new Blob(["png"], { type: "image/png" });
 
-  await createClient(fakeFetch).uploadLogo(file);
+  const client = createClient(fakeFetch);
+  await client.uploadLogo(file);
+  await client.removeLogo();
 
-  expect(calls).toEqual([["PUT", "/api/admin/theme/logo", file, undefined]]);
+  expect(calls).toEqual([
+    ["PUT", "/api/admin/theme/logo", file, undefined],
+    ["DELETE", "/api/admin/theme/logo", undefined, undefined],
+  ]);
 });

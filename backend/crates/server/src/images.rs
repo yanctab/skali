@@ -78,3 +78,11 @@ pub async fn logo_url(pool: &PgPool) -> Result<Option<String>, sqlx::Error> {
     .fetch_optional(pool)
     .await
 }
+
+/// Brings skali's default logo back.
+pub async fn remove_logo(pool: &PgPool) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM skali.images WHERE kind = 'logo'")
+        .execute(pool)
+        .await?;
+    Ok(())
+}
