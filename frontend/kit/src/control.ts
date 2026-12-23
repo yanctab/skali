@@ -16,6 +16,8 @@ export const controlMotion = "transition-colors duration-(--motion-duration) eas
 /** A box to write or choose in. */
 export const fieldClass = [
   "min-w-0 rounded-md border border-border bg-surface px-3 py-2 text-text",
+  // One line with its padding and border: a `<select>` is lower by itself
+  "min-h-[calc(1.5em+--spacing(4)+2px)]",
   "disabled:opacity-60",
   controlMotion,
   focusRing,
