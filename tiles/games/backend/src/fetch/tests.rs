@@ -9,6 +9,8 @@ use tokio_rustls::rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 use tokio_rustls::rustls::ServerConfig;
 use tokio_rustls::TlsAcceptor;
 
+use super::calendar;
+
 static CERTIFICATE: LazyLock<rcgen::CertifiedKey> = LazyLock::new(|| {
     rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_string()])
         .expect("a certificate is made")
@@ -92,4 +94,122 @@ impl Server {
     pub fn requests(&self) -> Vec<String> {
         self.requests.lock().unwrap().clone()
     }
+}
+
+/// Runs on one thread, so that the clock can be paused and every log line
+/// is written where the test reads it.
+fn on_one_thread<F: std::future::Future>(test: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime is built")
+        .block_on(test)
+}
+
+fn redirect(to: &str) -> Vec<u8> {
+    answer("302 Found", &format!("Location: {to}\r\n"), b"")
+}
+
+/// A server that redirects `times` times before it gives the calendar.
+async fn redirecting(times: usize) -> Server {
+    Server::start(move |path| {
+        let at: usize = path.trim_start_matches('/').parse().unwrap_or(0);
+        if at < times {
+            redirect(&format!("/{}", at + 1))
+        } else {
+            calendar_answer(b"the calendar")
+        }
+    })
+    .await
+}
+
+#[test]
+fn the_fetch_gives_the_answer_and_says_who_asks_but_not_from_where() {
+    on_one_thread(async {
+        let server = redirecting(1).await;
+        let got = calendar(&format!("{}/0?key=k3y", server.address)).await;
+        let requests = server.requests().concat().to_lowercase();
+        let agent = format!("user-agent: skali-games/{}\r\n", env!("CARGO_PKG_VERSION"));
+        assert_eq!(
+            (got, requests.matches(&agent).count(), requests.contains("referer")),
+            (Ok(b"the calendar".to_vec()), 2, false)
+        );
+    });
+}
+
+#[test]
+fn only_https_is_fetched_after_a_redirect_too_and_at_most_five_redirects() {
+    on_one_thread(async {
+        let plain = Server::start(|_| redirect("http://127.0.0.1:1/calendar")).await;
+        let five = redirecting(5).await;
+        let six = redirecting(6).await;
+        let leads_elsewhere = "the calendar address redirects to one that is not https, \
+                               or more than 5 times";
+        assert_eq!(
+            (
+                calendar("http://127.0.0.1:1/calendar").await,
+                calendar(&plain.address).await,
+                calendar(&five.address).await.is_ok(),
+                calendar(&six.address).await,
+            ),
+            (
+                Err("the calendar address is not an https address".to_string()),
+                Err(leads_elsewhere.to_string()),
+                true,
+                Err(leads_elsewhere.to_string()),
+            )
+        );
+    });
+}
+
+#[test]
+fn an_answer_that_is_not_2xx_is_a_failed_fetch() {
+    on_one_thread(async {
+        let server = Server::start(|_| answer("404 Not Found", "", b"the calendar")).await;
+        assert_eq!(
+            calendar(&server.address).await,
+            Err("the calendar server answered 404".to_string())
+        );
+    });
+}
+
+/// The cap is counted while reading: these answers do not say their length.
+#[test]
+fn an_answer_of_more_than_20_mb_is_refused() {
+    on_one_thread(async {
+        const CAP: usize = 20 * 1024 * 1024;
+        let server = Server::start(|path| {
+            let length = CAP + usize::from(path == "/more");
+            let head = b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".to_vec();
+            [head, vec![b'x'; length]].concat()
+        })
+        .await;
+        assert_eq!(
+            (
+                calendar(&server.address).await.map(|body| body.len()),
+                calendar(&format!("{}/more", server.address)).await,
+            ),
+            (Ok(CAP), Err("the calendar is larger than 20 MB".to_string()))
+        );
+    });
+}
+
+#[test]
+fn a_server_that_does_not_answer_is_given_up_on_after_60_seconds() {
+    on_one_thread(async {
+        // Connections are taken by the system and never answered
+        let silent = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+        let address = format!("https://{}/", silent.local_addr().expect("an address"));
+        // The clock jumps to the next timer when there is nothing to do
+        tokio::time::pause();
+        let start = tokio::time::Instant::now();
+        let got = calendar(&address).await;
+        assert_eq!(
+            (got, start.elapsed().as_secs()),
+            (
+                Err("the calendar server did not answer within 60 seconds".to_string()),
+                60
+            )
+        );
+    });
 }
