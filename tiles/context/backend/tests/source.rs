@@ -45,26 +45,22 @@ fn the_default_excludes_leave_out_the_pages_about_people_and_those_without_text(
         assert_eq!(
             defaults.body["excludes"],
             json!([
-                "/*/truppen*",
-                "/*/spelare*",
-                "/*/profil*",
-                "/*/statistik*",
-                "/*/bilder*",
-                "/*/galleri*",
+                "/*/znvy*",
+                "/znvy*",
+                "/*/profil/*",
                 "/*/kalender/*",
-                "/*/match/*",
-                "/*/matcher/*",
+                "/*/statistik*",
+                "/*/bildgalleri*",
+                "*:*",
                 "/*/aktivitet/*",
-                "/formular/*",
+                "/*/truppen*",
+                "/*/match/*",
                 "/*/formular/*",
-                "/cdn-cgi/*",
                 "/cookies",
-                "/juridik/cookies",
                 "/css/*",
-                "/js/*",
                 "/libs/*",
                 "/features/*",
-                "*:*"
+                "/js/*"
             ])
         );
     });
@@ -116,6 +112,7 @@ fn a_new_source_has_the_default_pace_content_and_user_agent() {
             "user_agent",
             "content_id",
             "cut_at",
+            "remove",
         ]
         .map(|setting| saved[setting].clone());
         assert_eq!(
@@ -125,7 +122,8 @@ fn a_new_source_has_the_default_pace_content_and_user_agent() {
                 json!(400),
                 json!("skali-crawler/0.1.0 (+https://club.example)"),
                 json!("contentContainer"),
-                json!(["Skriv ut", "Levererat av"]),
+                json!(["Skriv ut", "Tjäna pengar till föreningen", "Levererat av"]),
+                json!(["×", "Redigera sidrubrik", "Spara", "Avbryt"]),
             ]
         );
     });

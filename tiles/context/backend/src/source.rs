@@ -185,26 +185,22 @@ fn section(name: &str, description: &str, patterns: &[&str], interval: Interval)
 
 /// The pages about people, and what is no text to read.
 const EXCLUDES: &[&str] = &[
-    "/*/truppen*",
-    "/*/spelare*",
-    "/*/profil*",
-    "/*/statistik*",
-    "/*/bilder*",
-    "/*/galleri*",
+    "/*/znvy*",
+    "/znvy*",
+    "/*/profil/*",
     "/*/kalender/*",
-    "/*/match/*",
-    "/*/matcher/*",
+    "/*/statistik*",
+    "/*/bildgalleri*",
+    "*:*",
     "/*/aktivitet/*",
-    "/formular/*",
+    "/*/truppen*",
+    "/*/match/*",
     "/*/formular/*",
-    "/cdn-cgi/*",
     "/cookies",
-    "/juridik/cookies",
     "/css/*",
-    "/js/*",
     "/libs/*",
     "/features/*",
-    "*:*",
+    "/js/*",
 ];
 
 /// What a new source starts with: what holds for any Svenskalag site. There
@@ -250,7 +246,7 @@ pub fn defaults() -> Source {
         max_pages: 400,
         user_agent: String::new(),
         content_id: "contentContainer".to_string(),
-        cut_at: strings(&["Skriv ut", "Levererat av"]),
-        remove: Vec::new(),
+        cut_at: strings(&["Skriv ut", "Tjäna pengar till föreningen", "Levererat av"]),
+        remove: strings(&["×", "Redigera sidrubrik", "Spara", "Avbryt"]),
     }
 }

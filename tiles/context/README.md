@@ -38,8 +38,8 @@ One source per deployment, set up on the Svenskalag tab of `context-admin`.
 | Most pages in one run | `max_pages` | `400` |
 | User-Agent | `user_agent` | `skali-crawler/<version> (+<start address>)`; filled in when saved blank, and may be extended with a contact address |
 | Content element id (Advanced) | `content_id` | `contentContainer` |
-| "Cut at" lines (Advanced): from such a line on, the text is left out | `cut_at` | `Skriv ut`, `Levererat av` |
-| "Remove" lines (Advanced) | `remove` | none |
+| "Cut at" lines (Advanced): from such a line on, the text is left out | `cut_at` | `Skriv ut`, `Tjäna pengar till föreningen`, `Levererat av` |
+| "Remove" lines (Advanced) | `remove` | `×`, `Redigera sidrubrik`, `Spara`, `Avbryt` |
 
 The default sections. There is no catch-all section, so a page that matches no section is not
 fetched; an admin adds the patterns of the organization's own teams.
@@ -57,19 +57,17 @@ The default excludes leave out the pages about people and those that are no text
 | What | Patterns |
 |---|---|
 | squad | `/*/truppen*` |
-| profiles | `/*/spelare*`, `/*/profil*` |
+| profiles | `/*/profil/*` |
 | statistics | `/*/statistik*` |
-| galleries | `/*/bilder*`, `/*/galleri*` |
+| galleries | `/*/bildgalleri*` |
 | team month calendars | `/*/kalender/*` |
-| single matches | `/*/match/*`, `/*/matcher/*` |
+| single matches | `/*/match/*` |
 | activities | `/*/aktivitet/*` |
-| forms | `/formular/*`, `/*/formular/*` |
-| obfuscated e-mail links | `/cdn-cgi/*` |
-| cookie page | `/cookies`, `/juridik/cookies` |
+| forms | `/*/formular/*` |
+| obfuscated e-mail links | `/*/znvy*`, `/znvy*` |
+| cookie page | `/cookies` |
 | technical paths | `/css/*`, `/js/*`, `/libs/*`, `/features/*` |
 | a scheme in the path | `*:*` |
-
-The paths of the pages about people have not been checked against a live site.
 
 Saving refuses an address that is not `http` or `https`, a pattern that does not start with `/`
 (`*:*` apart), an unknown interval, and a section without a name or with another's name. Spaces
