@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
-use axum::extract::{ConnectInfo, Path, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, State};
+use axum::handler::Handler;
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
@@ -90,7 +91,10 @@ fn platform_routes(routes: Routes) -> Routes {
         .get("/api/images/logo", get_logo, RouteRule::Public)
         .put(
             "/api/admin/theme/background-image",
-            set_background_image,
+            // axum's own limit for a body is below the background's
+            set_background_image.layer(DefaultBodyLimit::max(
+                ImageKind::Background.max_bytes() + 1024,
+            )),
             RouteRule::Admin,
         )
         .get(
@@ -443,7 +447,7 @@ async fn set_image(
     let ip = state.config.client_ip(&headers, peer);
     let bytes = match body {
         Ok(bytes) => bytes,
-        // Over axum's own limit for a body, which no image's limit is above
+        // Over the route's limit for a body, which is not below the image's
         Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
             return ApiError::image_too_large().into_response()
         }
@@ -3574,6 +3578,44 @@ mod tests {
                 StatusCode::NO_CONTENT,
                 (StatusCode::OK, cache, PNG.to_vec())
             )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_background_that_is_no_image_or_over_two_megabytes_is_refused() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let svg: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>"#;
+        let png_of = |size: usize| {
+            let mut bytes = PNG.to_vec();
+            bytes.resize(size, 0);
+            bytes
+        };
+        let mut answers = Vec::new();
+        for bytes in [svg.to_vec(), b"a text".to_vec()] {
+            answers.push(put_background(&state, &cookie, bytes).await);
+        }
+        // one byte more than allowed, then the largest allowed
+        for size in [2 * 1024 * 1024 + 1, 2 * 1024 * 1024] {
+            answers.push(put_background(&state, &cookie, png_of(size)).await);
+        }
+        let unsupported = (
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            json!({ "reason": "unsupported_image" }),
+        );
+        let too_large = (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            json!({ "reason": "image_too_large" }),
+        );
+        assert_eq!(
+            answers,
+            [
+                unsupported.clone(),
+                unsupported,
+                too_large,
+                (StatusCode::NO_CONTENT, serde_json::Value::Null),
+            ]
         );
     }
 

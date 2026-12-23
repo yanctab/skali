@@ -8,9 +8,6 @@ use sqlx::PgPool;
 use crate::auth::audit::{self, Actor};
 use crate::auth::store::UserId;
 
-/// The most a logo may weigh: 1 MB.
-const MAX_LOGO_BYTES: usize = 1024 * 1024;
-
 /// Which of the panel's images; there is at most one of each.
 #[derive(Debug, Clone, Copy)]
 pub enum ImageKind {
@@ -24,6 +21,14 @@ impl ImageKind {
         match self {
             ImageKind::Logo => "logo",
             ImageKind::Background => "background",
+        }
+    }
+
+    /// The most an image of the kind may weigh: 1 MB a logo, 2 MB a background.
+    pub fn max_bytes(self) -> usize {
+        match self {
+            ImageKind::Logo => 1024 * 1024,
+            ImageKind::Background => 2 * 1024 * 1024,
         }
     }
 }
@@ -68,7 +73,7 @@ pub async fn set(
     bytes: &[u8],
     ip: Option<IpAddr>,
 ) -> Result<(), ImageError> {
-    if bytes.len() > MAX_LOGO_BYTES {
+    if bytes.len() > kind.max_bytes() {
         return Err(ImageError::TooLarge);
     }
     let content_type = content_type(bytes).ok_or(ImageError::UnsupportedType)?;
