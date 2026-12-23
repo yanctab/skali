@@ -1,12 +1,15 @@
 //! The MCP tools of the modules (ADR 0020): over MCP at `/mcp`, and from
 //! the command line with `skali mcp list|call`.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Instant;
 
 use axum::body::Body;
-use axum::extract::{Request, State};
+use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{header, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
+use axum::Extension;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
     ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, ToolAnnotations,
@@ -20,6 +23,7 @@ use skali_module_api::{Module, Refused, Tool};
 use crate::auth::Principal;
 use crate::commands::account;
 use crate::http::{context, AppState};
+use crate::mcp_limit::{self, Limiter};
 use crate::mcp_settings;
 
 /// What answers the MCP requests of one HTTP request.
@@ -105,7 +109,20 @@ fn unknown_tool(name: &str) -> McpError {
 
 /// `/mcp`: streamable HTTP, without sessions. The settings are read for each
 /// request, so that a change takes effect at once.
-pub(crate) async fn serve(State(state): State<AppState>, request: Request) -> Response {
+pub(crate) async fn serve(
+    State(state): State<AppState>,
+    Extension(limiter): Extension<Arc<Limiter>>,
+    request: Request,
+) -> Response {
+    // A request made in a test may have no peer, and so no address
+    let address = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|peer| state.config.client_ip(request.headers(), peer.0));
+    if !limiter.admit(address, Instant::now()) {
+        let wait = mcp_limit::WINDOW.as_secs().to_string();
+        return (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, wait)]).into_response();
+    }
     let settings = match mcp_settings::load(&state.pool).await {
         Ok(settings) => settings,
         Err(error) => {
@@ -248,10 +265,13 @@ pub(crate) async fn call(
 
 #[cfg(test)]
 mod tests {
+    use std::net::SocketAddr;
     use std::sync::Arc;
 
     use axum::body::Body;
+    use axum::extract::ConnectInfo;
     use axum::http::Request;
+    use axum::Router;
     use serde_json::{json, Value};
     use skali_module_api::{Module, Permission, Rule, Tile, Tool};
     use tower::ServiceExt;
@@ -404,6 +424,17 @@ mod tests {
 
     /// A JSON-RPC request to `/mcp` through the router, as a client sends it.
     async fn post(state: &AppState, headers: &[(&str, &str)], body: Value) -> (u16, Value) {
+        send(&router(state.clone()), "203.0.113.7", headers, body).await
+    }
+
+    /// Like `post`, from the address `peer` to a router that keeps what it
+    /// remembers between requests.
+    async fn send(
+        app: &Router,
+        peer: &str,
+        headers: &[(&str, &str)],
+        body: Value,
+    ) -> (u16, Value) {
         let mut request = Request::post("/mcp")
             .header("host", "club.example")
             .header("content-type", "application/json")
@@ -411,10 +442,10 @@ mod tests {
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
-        let response = router(state.clone())
-            .oneshot(request.body(Body::from(body.to_string())).unwrap())
-            .await
-            .unwrap();
+        let mut request = request.body(Body::from(body.to_string())).unwrap();
+        let peer = SocketAddr::new(peer.parse().unwrap(), 4000);
+        request.extensions_mut().insert(ConnectInfo(peer));
+        let response = app.clone().oneshot(request).await.unwrap();
         let status = response.status().as_u16();
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
             .await
@@ -603,5 +634,19 @@ mod tests {
                 1
             )
         );
+    }
+
+    #[tokio::test]
+    async fn more_than_60_requests_a_minute_from_one_address_are_refused() {
+        let (_db, state) = app_with_mcp(true).await;
+        let app = router(state);
+        let list = || request("tools/list", json!({}));
+        let mut first_60 = Vec::new();
+        for _ in 0..60 {
+            first_60.push(send(&app, "203.0.113.7", &[], list()).await.0);
+        }
+        let next = send(&app, "203.0.113.7", &[], list()).await.0;
+        let another = send(&app, "203.0.113.8", &[], list()).await.0;
+        assert_eq!((first_60, next, another), (vec![200; 60], 429, 200));
     }
 }

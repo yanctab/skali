@@ -31,6 +31,7 @@ use crate::auth::{hashing, password_rules, sessions, store, throttle, Principal}
 use crate::config::Config;
 use crate::images::{self, ImageError, ImageKind};
 use crate::mcp;
+use crate::mcp_limit::Limiter;
 use crate::mcp_settings::{self, McpSettings, McpSettingsChange};
 use crate::theme::{self, Part, ThemeChange, ThemeError};
 use crate::PanelLayout;
@@ -62,7 +63,10 @@ pub fn router(state: AppState) -> Router {
             csrf::same_origin,
         ))
         // Outside the check above: an MCP client sends no Origin, and reads only
-        .route("/mcp", any(mcp::serve))
+        .route(
+            "/mcp",
+            any(mcp::serve).layer(Extension(Arc::new(Limiter::default()))),
+        )
         .with_state(state)
 }
 
