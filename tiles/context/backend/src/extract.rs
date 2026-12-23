@@ -21,9 +21,32 @@ const SKIPPED: &[&str] = &["script", "style", "noscript", "form", "button", "sel
 
 /// Elements that start and end a line.
 const BLOCKS: &[&str] = &[
-    "address", "article", "aside", "blockquote", "br", "caption", "dd", "div", "dl", "dt",
-    "figcaption", "figure", "footer", "header", "hr", "main", "nav", "ol", "p", "pre", "section",
-    "table", "tbody", "tfoot", "thead", "ul",
+    "address",
+    "article",
+    "aside",
+    "blockquote",
+    "br",
+    "caption",
+    "dd",
+    "div",
+    "dl",
+    "dt",
+    "figcaption",
+    "figure",
+    "footer",
+    "header",
+    "hr",
+    "main",
+    "nav",
+    "ol",
+    "p",
+    "pre",
+    "section",
+    "table",
+    "tbody",
+    "tfoot",
+    "thead",
+    "ul",
 ];
 
 /// The page at `base`, or `None` when it has no content element.
@@ -109,7 +132,8 @@ impl<'a> Writer<'a> {
         let line = one_line(&self.line);
         self.line.clear();
         if !line.is_empty() {
-            self.lines.push(format!("{}{line}", std::mem::take(&mut self.mark)));
+            self.lines
+                .push(format!("{}{line}", std::mem::take(&mut self.mark)));
         }
     }
 
@@ -187,7 +211,8 @@ impl<'a> Writer<'a> {
         }
         self.lines.push(format!("| {} |", cells.join(" | ")));
         if std::mem::take(&mut self.first_row) {
-            self.lines.push(format!("|{}", " --- |".repeat(cells.len())));
+            self.lines
+                .push(format!("|{}", " --- |".repeat(cells.len())));
         }
     }
 

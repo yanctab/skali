@@ -113,7 +113,10 @@ mod tests {
                 .unwrap();
             assert_eq!(
                 told,
-                ["[1/2] /sida/1: new", "[2/2] /closed: left out by robots.txt"]
+                [
+                    "[1/2] /sida/1: new",
+                    "[2/2] /closed: left out by robots.txt"
+                ]
             );
         });
     }

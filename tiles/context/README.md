@@ -3,8 +3,9 @@
 A library of the organization's own pages in Markdown, filled by a crawler of its Svenskalag
 website and read by an LLM over MCP (ADR 0006, 0010, 0020).
 
-So far the module has its three tiles and the settings of the Svenskalag source. Crawling, the
-library's pages, search and the MCP tools are not built yet.
+So far the module has its three tiles, the settings of the Svenskalag source and a command that
+crawls named pages into the library. Crawling the whole site, showing the pages, search and the
+MCP tools are not built yet.
 
 ## Tiles
 
@@ -18,7 +19,7 @@ library's pages, search and the MCP tools are not built yet.
 
 | Action | Allows | Rule | Tile |
 |---|---|---|---|
-| `context.configure` | set up the source | logged in | `context-admin` |
+| `context.configure` | set up the source and crawl | logged in | `context-admin` |
 | `context.search` | search the library in the panel | logged in | `context-search` |
 | `context.read` | read the library over MCP | public | `context` |
 
@@ -75,7 +76,30 @@ around values and blank lines are removed.
 
 ## Data
 
-In the schema `context`: `source` (one row), `section` and `exclude`.
+In the schema `context`: `source` (one row), `section`, `exclude` and `page`: a page's path on the
+site, URL, title, Markdown, the SHA-256 of the Markdown, when it was last `fetched` and when the
+Markdown last `changed`.
+
+## Crawling
+
+`skali context crawl --page PATH --as <email>` fetches the page at `PATH` of the source's site,
+such as `/sida/1`, and stores it in the library; `--page` may be repeated. Locally:
+`just run demo context crawl --page /sida/1 --as <email>`. It takes `context.configure`. How each
+page went is told on stderr; stdout ends with how many were new, changed and unchanged. The
+command does not look at the sections and excludes.
+
+**Fetching.** The requests carry the source's User-Agent, each page waits the source's pause
+first, and a page is given up on after 30 seconds. No redirect is followed. `robots.txt` is read
+first and its rules for `User-agent: *` are followed, with `*` and `$`; the longest rule that
+matches wins, and of two as long the one that allows. If `robots.txt` cannot be read (any answer
+but success), nothing is fetched. A page that cannot be fetched or has no content element ends the
+command; the pages before it stay stored.
+
+**Extracting.** The text of the content element becomes Markdown: headings (one level down, so
+that `#` is free for the page's title), lists, tables and links as `[text](absolute URL)`. Of a
+`mailto:`, `tel:`, `javascript:` or obfuscated e-mail (ROT13 `znvy`) link only the text is kept,
+as of a link within the page. Scripts, forms and buttons are left out, as are the "remove" lines
+and everything from a "cut at" line on.
 
 ## API
 

@@ -59,7 +59,7 @@ impl Robots {
             .iter()
             .filter(|rule| matches(&rule.pattern, &path))
             .max_by_key(|rule| (rule.pattern.len(), rule.allow))
-            .map_or(true, |rule| rule.allow)
+            .is_none_or(|rule| rule.allow)
     }
 }
 
@@ -127,7 +127,13 @@ mod tests {
         .collect();
         assert_eq!(
             allowed,
-            ["/", "/admin/help/start", "/print", "/files/a.pdf.html", "/tie"]
+            [
+                "/",
+                "/admin/help/start",
+                "/print",
+                "/files/a.pdf.html",
+                "/tie"
+            ]
         );
     }
 }

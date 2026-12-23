@@ -34,9 +34,12 @@ fn a_page_robots_txt_disallows_is_not_fetched() {
         site.serve("/robots.txt", 200, "User-agent: *\nDisallow: /closed");
         site.serve("/sida/1", 200, &page("<p>Open</p>"));
         let app = app_crawling(&site).await;
-        app.command(ADMIN, &["crawl", "--page", "/closed/1", "--page", "/sida/1"])
-            .await
-            .unwrap();
+        app.command(
+            ADMIN,
+            &["crawl", "--page", "/closed/1", "--page", "/sida/1"],
+        )
+        .await
+        .unwrap();
         assert_eq!(site.requested(), ["/robots.txt", "/sida/1"]);
     });
 }

@@ -74,12 +74,20 @@ impl Site {
     /// The User-Agent of each request, in order.
     pub fn agents(&self) -> Vec<String> {
         let state = self.state.lock().unwrap();
-        state.requests.iter().map(|(_, agent)| agent.clone()).collect()
+        state
+            .requests
+            .iter()
+            .map(|(_, agent)| agent.clone())
+            .collect()
     }
 
     /// The paths asked for, in order.
     pub fn requested(&self) -> Vec<String> {
         let state = self.state.lock().unwrap();
-        state.requests.iter().map(|(path, _)| path.clone()).collect()
+        state
+            .requests
+            .iter()
+            .map(|(path, _)| path.clone())
+            .collect()
     }
 }

@@ -42,3 +42,38 @@ fn reason(error: reqwest::Error) -> String {
     };
     reason.to_string()
 }
+
+#[cfg(test)]
+mod tests {
+    use tokio::net::TcpListener;
+    use tokio::time::{self, Instant};
+
+    use super::*;
+
+    #[test]
+    fn a_page_that_does_not_come_is_given_up_on_after_30_seconds() {
+        // One thread, so that the clock can be paused
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        runtime.block_on(async {
+            // Connections are taken by the system and never answered
+            let silent = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+            let address = format!("http://{}/", silent.local_addr().expect("an address"));
+            let url = Url::parse(&address).expect("a URL");
+            let client = client("example-crawler/1").expect("a client");
+            // The clock jumps to the next timer when there is nothing to do
+            time::pause();
+            let start = Instant::now();
+            let got = time::timeout(Duration::from_secs(120), fetch(&client, &url)).await;
+            assert_eq!(
+                (got.ok(), start.elapsed().as_secs()),
+                (
+                    Some(Err("the site did not answer within 30 seconds".to_string())),
+                    30
+                )
+            );
+        });
+    }
+}
