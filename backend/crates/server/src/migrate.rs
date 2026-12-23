@@ -167,6 +167,16 @@ fn platform_migrations() -> Vec<Migration> {
             );
             INSERT INTO skali.panel DEFAULT VALUES;",
         ),
+        Migration::new(
+            10,
+            "let an account be anonymised",
+            "ALTER TABLE skali.users
+                ALTER COLUMN email DROP NOT NULL,
+                ALTER COLUMN display_name DROP NOT NULL,
+                ADD COLUMN deleted_at timestamptz,
+                ADD CONSTRAINT users_deleted_has_no_email
+                    CHECK (status <> 'deleted' OR email IS NULL);",
+        ),
     ]
 }
 
@@ -537,8 +547,8 @@ mod tests {
             migrate(&mut second, &modules)
         );
         let applied = a.unwrap().applied.len() + b.unwrap().applied.len();
-        // the platform's migrations 1 to 8 and the club's migration 1
-        assert_eq!(applied, 10);
+        // the platform's migrations 1 to 10 and the club's migration 1
+        assert_eq!(applied, 11);
     }
 
     #[tokio::test]
@@ -565,6 +575,7 @@ mod tests {
             ("skali", 7, "create scoped roles"),
             ("skali", 8, "create panel sections"),
             ("skali", 9, "create panel texts"),
+            ("skali", 10, "let an account be anonymised"),
             ("club", 1, "create teams"),
             ("shop", 1, "create items"),
         ]
@@ -597,7 +608,7 @@ mod tests {
                 true
             )
         );
-        assert_eq!(rows.len(), 10);
+        assert_eq!(rows.len(), 11);
     }
 
     fn club_with(sql: &str) -> Module {
