@@ -528,6 +528,7 @@ pub async fn sync_now(ctx: Ctx, Path(id): Path<i64>, Json(asked): Json<SyncNow>)
     let Some(season) = seasons.into_iter().find(|season| season.id == id) else {
         return refused(StatusCode::NOT_FOUND, "season_unknown");
     };
+    let timezone = timezone_of(&season);
     // A task of its own: a closed page drops the request, and the sync must
     // still come to its end, logged and audited
     let done = tokio::spawn(async move {
@@ -536,7 +537,7 @@ pub async fn sync_now(ctx: Ctx, Path(id): Path<i64>, Json(asked): Json<SyncNow>)
     });
     match done.await {
         // Also a run that failed or stopped: the body says how it ended
-        Ok(Ok(run)) => Json(run).into_response(),
+        Ok(Ok(run)) => Json(listed_run(run, timezone)).into_response(),
         Ok(Err(SyncSeasonError::Sync(SyncError::AlreadyRunning))) => {
             refused(StatusCode::CONFLICT, "sync_running")
         }

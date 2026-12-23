@@ -244,6 +244,60 @@ fn only_an_admin_is_told_that_the_caller_is_one() {
     });
 }
 
+#[test]
+fn a_run_shows_its_trigger_and_nothing_of_who_started_it_also_after_the_account_is_deleted() {
+    run(async {
+        let server = Server::start(|_| calendar_answer(&calendar(&["a"]))).await;
+        let (app, user) = app_with_season(&server.address).await;
+        let id = season_id(&app, &user, "HT-98").await;
+        let (_, pressed) = sync_now(&app, &user, id, false).await;
+        app.command(ADMIN, &["sync", "HT-98"]).await.unwrap();
+        // What deleting an account leaves of it (ADR 0016)
+        sqlx::query(
+            "UPDATE skali.users SET status = 'deleted', deleted_at = now(), email = NULL,
+                 display_name = NULL WHERE email = $1",
+        )
+        .bind(USER)
+        .execute(app.db())
+        .await
+        .unwrap();
+        let admin = app.admin().await;
+        let (_, season) = status_of(&app, &admin, id).await;
+        let fields = |run: &Value| {
+            let run = run.as_object().expect("a run");
+            run.keys().cloned().collect::<Vec<_>>()
+        };
+        let shown = [
+            "added",
+            "cancelled",
+            "deleted",
+            "error",
+            "finished_at",
+            "id",
+            "result",
+            "started_at",
+            "trigger",
+            "updated",
+        ];
+        let runs = season["runs"].as_array().expect("runs");
+        let listed: Vec<_> = runs
+            .iter()
+            .map(|run| (run["trigger"].clone(), fields(run)))
+            .collect();
+        let shown: Vec<String> = shown.map(String::from).to_vec();
+        assert_eq!(
+            (listed, fields(&pressed)),
+            (
+                vec![
+                    (json!("cli"), shown.clone()),
+                    (json!("manual"), shown.clone())
+                ],
+                shown
+            )
+        );
+    });
+}
+
 /// A server that answers once `release` is sent to, so that a sync is held
 /// in its fetch.
 async fn held_server() -> (Server, mpsc::Sender<()>) {
