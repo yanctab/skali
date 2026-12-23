@@ -21,7 +21,7 @@ An early skeleton. What works today:
 - the program: `skali describe [--json]`, `skali serve` and
   `skali admin create`, with a health check, login for an admin created
   from the command line, and the panel as each visitor sees it;
-- groups and grants, through the admin API and `skali admin`: who is in
+- groups and grants, through the Groups page, the admin API and `skali admin`: who is in
   which group and which groups get which tile;
 - the `hello` demo tile, and `just new-tile <id>`, which creates a tile with a backend and one
   page;
