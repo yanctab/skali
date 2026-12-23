@@ -165,16 +165,21 @@ fn last_in_parentheses(text: &str) -> (&str, Option<&str>) {
     (text, None)
 }
 
-/// The time of `Samling: kl HH:MM` in a description.
+/// The time of `Samling: kl HH:MM` in a description, also when a place is
+/// named before it: `Samling: North Hall, Town, kl HH:MM`.
 fn gathering(description: &str) -> Option<NaiveTime> {
     let description = description.to_lowercase();
-    let (_, rest) = description.split_once("samling: kl")?;
-    let time: String = rest
-        .trim_start()
-        .chars()
-        .take_while(|c| c.is_ascii_digit() || *c == ':')
-        .collect();
-    NaiveTime::parse_from_str(time.trim_end_matches(':'), "%H:%M").ok()
+    let (_, rest) = description.split_once("samling:")?;
+    rest.split(',').find_map(|part| {
+        let time: String = part
+            .trim_start()
+            .strip_prefix("kl")?
+            .trim_start()
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == ':')
+            .collect();
+        NaiveTime::parse_from_str(time.trim_end_matches(':'), "%H:%M").ok()
+    })
 }
 
 /// A start or end as a time in `timezone`; a date is its midnight.
@@ -348,6 +353,12 @@ mod tests {
                 ]
             )
         );
+    }
+
+    #[test]
+    fn a_gathering_place_before_the_time_may_be_named_commas_and_all() {
+        let game = game("match-3@calendar.example");
+        assert_eq!(game.gathers_at.to_rfc3339(), "2098-11-02T17:45:00+01:00");
     }
 
     #[test]

@@ -285,7 +285,7 @@ fn a_dry_run_prints_the_games_as_text_and_json_and_writes_nothing() {
                  CANCELLED\n\
                  2098-08-23 to 2098-08-24, all day  cup  P12  Example Summer Cup\n\
                  2098-09-06, all day  cup  F11  HÖSTTRÄFFEN\n\
-                 2098-11-02 18:30-19:30  match  F11  Example Club - Northern Club\n\
+                 2098-11-02 18:30-19:30  match  F11  Example Club - Northern Club, gathers 17:45\n\
                  Skipped, though the title says a game:\n\
                  \x20 2098-09-13  Match: Example Club - Southern Club (Autumn series): \
                  no team after //\n\
