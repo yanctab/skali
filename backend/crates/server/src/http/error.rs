@@ -52,6 +52,15 @@ impl ApiError {
         }
     }
 
+    /// 400: a theme colour is not `#rrggbb`; the reason names the colour.
+    pub fn invalid_colour(reason: &'static str) -> Self {
+        ApiError {
+            status: StatusCode::BAD_REQUEST,
+            reason,
+            weakness: None,
+        }
+    }
+
     /// 401: the visitor has to log in.
     pub fn login_required() -> Self {
         ApiError {
@@ -129,6 +138,16 @@ impl ApiError {
         ApiError {
             status: StatusCode::CONFLICT,
             reason: "name_taken",
+            weakness: None,
+        }
+    }
+
+    /// 422: the text on a theme colour would be hard to read; the reason
+    /// names the colour.
+    pub fn low_contrast(reason: &'static str) -> Self {
+        ApiError {
+            status: StatusCode::UNPROCESSABLE_ENTITY,
+            reason,
             weakness: None,
         }
     }

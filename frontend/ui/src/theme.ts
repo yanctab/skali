@@ -3,7 +3,9 @@
 // The fonts are built into the frontend: nothing is fetched from another host.
 import "@fontsource-variable/figtree";
 import "@fontsource/schibsted-grotesk/800.css";
+import type { Theme } from "@skali/client";
 import logo from "./logo.svg";
+import { themeVars } from "./themeVars";
 
 export const theme = {
   name: "skali",
@@ -30,18 +32,15 @@ export const theme = {
 };
 
 /** Puts the theme on the document, where the styles read it. */
-export function applyTheme(root: HTMLElement) {
+export function applyTheme(root: HTMLElement, stored: Theme | null = null) {
   document.querySelector<HTMLLinkElement>("link[rel=icon]")!.href = theme.logo;
-  root.style.setProperty("--theme-primary", theme.colors.primary);
-  root.style.setProperty("--theme-on-primary", theme.colors.onPrimary);
   root.style.setProperty("--theme-background", theme.colors.background);
   root.style.setProperty("--theme-text", theme.colors.text);
   root.style.setProperty("--theme-surface", theme.colors.surface);
   root.style.setProperty("--theme-danger", theme.colors.danger);
-  root.style.setProperty("--theme-hero", theme.colors.hero);
-  root.style.setProperty("--theme-on-hero", theme.colors.onHero);
-  root.style.setProperty("--theme-accent", theme.colors.accent);
-  root.style.setProperty("--theme-on-accent", theme.colors.onAccent);
+  for (const [name, value] of Object.entries(themeVars(stored, theme.colors))) {
+    root.style.setProperty(name, value);
+  }
   root.style.setProperty("--theme-font-display", theme.fonts.display);
   root.style.setProperty("--theme-font-body", theme.fonts.body);
 }

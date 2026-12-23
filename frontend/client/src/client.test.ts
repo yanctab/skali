@@ -553,3 +553,26 @@ test.each([
     expect(error).toMatchObject({ status, reason });
   },
 );
+
+test("the theme is read, changed and reset", async () => {
+  const calls: unknown[] = [];
+  const stored = { hero: "#17402f", accent: null, primary: null };
+  const fakeFetch: typeof fetch = async (input, init) => {
+    calls.push([init?.method ?? "GET", String(input), init?.body]);
+    return init?.method ? new Response(null, { status: 204 }) : Response.json(stored);
+  };
+  const client = createClient(fakeFetch);
+
+  const theme = await client.theme();
+  await client.updateTheme({ hero: "#17402f" });
+  await client.resetTheme();
+
+  expect([theme, calls]).toEqual([
+    stored,
+    [
+      ["GET", "/api/theme", undefined],
+      ["PATCH", "/api/admin/theme", JSON.stringify({ hero: "#17402f" })],
+      ["DELETE", "/api/admin/theme", undefined],
+    ],
+  ]);
+});

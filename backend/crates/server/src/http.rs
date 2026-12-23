@@ -28,6 +28,7 @@ use crate::auth::store::PanelText;
 use crate::auth::ScopedRole;
 use crate::auth::{hashing, password_rules, sessions, store, throttle, Principal};
 use crate::config::Config;
+use crate::theme::{self, Part, ThemeChange, ThemeError};
 use routes::Routes;
 use skali_module_api::Module;
 
@@ -78,6 +79,9 @@ fn platform_routes(routes: Routes) -> Routes {
     routes
         .get("/api/healthz", healthz, RouteRule::Public)
         .get("/api/panel", panel, RouteRule::Public)
+        .get("/api/theme", get_theme, RouteRule::Public)
+        .patch("/api/admin/theme", change_theme, RouteRule::Admin)
+        .delete("/api/admin/theme", reset_theme, RouteRule::Admin)
         .get("/api/me", me, RouteRule::LoggedIn)
         .post("/api/auth/login", login, RouteRule::Public)
         .post("/api/auth/links/redeem", redeem_link, RouteRule::Public)
@@ -458,6 +462,69 @@ async fn change_panel(
         .into_response(),
         Err(PanelError::Database(error)) => {
             tracing::error!(%error, "could not change the panel's texts");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn get_theme(State(state): State<AppState>) -> Response {
+    match theme::load(&state.pool).await {
+        Ok(theme) => Json(theme).into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not load the theme");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn change_theme(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Json(body): Json<ThemeChange>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    match theme::change(&state.pool, admin.id, &body, Some(ip)).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(ThemeError::InvalidColour(part)) => ApiError::invalid_colour(match part {
+            Part::Hero => "invalid_colour_hero",
+            Part::Accent => "invalid_colour_accent",
+            Part::Primary => "invalid_colour_primary",
+        })
+        .into_response(),
+        Err(ThemeError::LowContrast(part)) => ApiError::low_contrast(match part {
+            Part::Hero => "low_contrast_hero",
+            Part::Accent => "low_contrast_accent",
+            Part::Primary => "low_contrast_primary",
+        })
+        .into_response(),
+        Err(ThemeError::Database(error)) => {
+            tracing::error!(%error, "could not change the theme");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn reset_theme(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    match theme::reset(&state.pool, admin.id, Some(ip)).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not reset the theme");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -1329,6 +1396,9 @@ mod tests {
             [
                 ("GET".to_string(), "/api/healthz", RouteRule::Public),
                 ("GET".to_string(), "/api/panel", RouteRule::Public),
+                ("GET".to_string(), "/api/theme", RouteRule::Public),
+                ("PATCH".to_string(), "/api/admin/theme", RouteRule::Admin),
+                ("DELETE".to_string(), "/api/admin/theme", RouteRule::Admin),
                 ("GET".to_string(), "/api/me", RouteRule::LoggedIn),
                 ("POST".to_string(), "/api/auth/login", RouteRule::Public),
                 (
@@ -3025,6 +3095,148 @@ mod tests {
         .filter(|needle| rows.iter().any(|row| row.contains(needle)))
         .collect();
         assert_eq!(leaked, Vec::<&str>::new());
+    }
+
+    async fn theme_as_visitor(state: &AppState) -> serde_json::Value {
+        get_with_cookie(state, "/api/theme", None).await.1
+    }
+
+    #[tokio::test]
+    async fn colours_an_admin_sets_are_served_to_a_visitor() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (status, _) = send_json(
+            &state,
+            "PATCH",
+            "/api/admin/theme",
+            &cookie,
+            json!({ "hero": "#17402F", "accent": "#f5cf5b" }),
+        )
+        .await;
+        assert_eq!(
+            (status, theme_as_visitor(&state).await),
+            (
+                StatusCode::NO_CONTENT,
+                json!({ "hero": "#17402f", "accent": "#f5cf5b", "primary": null })
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn an_invalid_colour_is_refused_with_a_reason_naming_it() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let answer = send_json(
+            &state,
+            "PATCH",
+            "/api/admin/theme",
+            &cookie,
+            json!({ "hero": "#17402f", "accent": "red" }),
+        )
+        .await;
+        assert_eq!(
+            answer,
+            (
+                StatusCode::BAD_REQUEST,
+                json!({ "reason": "invalid_colour_accent" })
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_colour_whose_text_is_hard_to_read_is_refused_and_nothing_is_saved() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        // a grey that neither light nor dark text reaches 4.5:1 on
+        let mut answers = Vec::new();
+        for part in ["hero", "accent", "primary"] {
+            let mut change = json!({ "hero": "#17402f", "accent": "#f5cf5b" });
+            change[part] = json!("#777777");
+            answers.push(send_json(&state, "PATCH", "/api/admin/theme", &cookie, change).await);
+        }
+        let refused = |reason: &str| {
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({ "reason": reason }),
+            )
+        };
+        assert_eq!(
+            (answers, theme_as_visitor(&state).await),
+            (
+                vec![
+                    refused("low_contrast_hero"),
+                    refused("low_contrast_accent"),
+                    refused("low_contrast_primary")
+                ],
+                json!({ "hero": null, "accent": null, "primary": null })
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn resetting_the_theme_gives_the_defaults() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        send_json(
+            &state,
+            "PATCH",
+            "/api/admin/theme",
+            &cookie,
+            json!({ "hero": "#17402f", "accent": "#f5cf5b" }),
+        )
+        .await;
+        let status = delete_with_cookie(&state, "/api/admin/theme", &cookie).await;
+        assert_eq!(
+            (status, theme_as_visitor(&state).await),
+            (
+                StatusCode::NO_CONTENT,
+                json!({ "hero": null, "accent": null, "primary": null })
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn only_an_admin_may_change_or_reset_the_theme() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (_, member) = dee_with_session(&state, &cookie).await;
+        let mut answers = Vec::new();
+        for method in ["PATCH", "DELETE"] {
+            for cookie in ["", member.as_str()] {
+                let body = json!({ "hero": "#17402f" });
+                answers.push(
+                    send_json(&state, method, "/api/admin/theme", cookie, body)
+                        .await
+                        .0,
+                );
+            }
+        }
+        let refused = [StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN];
+        assert_eq!(answers, [refused, refused].concat());
+    }
+
+    #[tokio::test]
+    async fn every_theme_change_and_reset_is_audited() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let change = json!({ "hero": "#17402f" });
+        send_json(&state, "PATCH", "/api/admin/theme", &cookie, change.clone()).await;
+        delete_with_cookie(&state, "/api/admin/theme", &cookie).await;
+        let set = audit_entries(&state, "theme.colours_set").await;
+        let reset = audit_entries(&state, "theme.reset").await;
+        assert_eq!(
+            (
+                set.iter().map(|e| e.details.clone()).collect::<Vec<_>>(),
+                reset.len()
+            ),
+            (vec![change], 1)
+        );
     }
 
     async fn ann_cookie(state: &AppState) -> String {

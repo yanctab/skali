@@ -69,7 +69,7 @@
   .hero-glow {
     background-image: radial-gradient(
       circle 23rem at calc(100% - 9rem) 9rem,
-      color-mix(in srgb, var(--theme-accent) 18%, transparent),
+      var(--theme-glow),
       transparent
     );
   }

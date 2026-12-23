@@ -92,6 +92,20 @@ export interface PanelTextsChange {
   show_welcome?: boolean;
 }
 
+/** The colours an admin chose, each `#rrggbb`; null is skali's default. */
+export interface Theme {
+  hero: string | null;
+  accent: string | null;
+  primary: string | null;
+}
+
+/** What is left out stays as it is. */
+export interface ThemeChange {
+  hero?: string;
+  accent?: string;
+  primary?: string;
+}
+
 export interface Group {
   name: string;
   title: string;
@@ -155,6 +169,12 @@ async function failure(response: Response): Promise<Error> {
 export interface Client {
   /** Every tile the visitor may see, with its state. */
   panel(): Promise<Panel>;
+  /** The colours an admin chose; for visitors too. */
+  theme(): Promise<Theme>;
+  /** For admins, as is the one below. */
+  updateTheme(change: ThemeChange): Promise<void>;
+  /** Back to skali's defaults. */
+  resetTheme(): Promise<void>;
   /** Reads from a module: `path` is the route's, under `/api/modules/<id>`. */
   readModule<T>(moduleId: string, path: string): Promise<T>;
   /** Writes to a module; `path` as for `readModule`. */
@@ -308,6 +328,9 @@ export function createClient(
 
   return {
     panel: () => get<Panel>("/api/panel"),
+    theme: () => get<Theme>("/api/theme"),
+    updateTheme: (change) => write("/api/admin/theme", change, refused, "PATCH"),
+    resetTheme: () => write("/api/admin/theme", undefined, refused, "DELETE"),
     readModule: <T>(moduleId: string, path: string) => get<T>(modulePath(moduleId, path)),
     writeModule: (moduleId, method, path, body) =>
       write(modulePath(moduleId, path), body, refused, method),
