@@ -115,11 +115,19 @@
 
   /*
    * A soft round glow of the accent in the top right corner of the panel. Under
-   * it an image background, if the theme has one, veiled by the overlay
+   * it an image background, if the theme has one, veiled by the overlay.
+   *
+   * The glow lightens the hero, and accent text is only sure to be readable on
+   * the hero itself. A narrow screen has text all the way across, so there the
+   * glow is a strip of light above it.
    */
   .hero-glow {
+    --hero-glow-shape: ellipse 16rem 2.5rem at 100% 0;
+    @media (width >= 48rem) {
+      --hero-glow-shape: circle 23rem at calc(100% - 9rem) 9rem;
+    }
     background-image:
-      radial-gradient(circle 23rem at calc(100% - 9rem) 9rem, var(--theme-hero-glow), transparent),
+      radial-gradient(var(--hero-glow-shape), var(--theme-hero-glow), transparent),
       linear-gradient(var(--theme-overlay), var(--theme-overlay)), var(--theme-background-image);
     background-position:
       0 0,
