@@ -59,20 +59,19 @@ pub async fn insert(
     (starts_on, ends_on): (NaiveDate, NaiveDate),
     sync_dates: &[NaiveDate],
 ) -> Result<Season, sqlx::Error> {
-    let query = format!(
+    let mut transaction = db.begin().await?;
+    let id: i64 = sqlx::query_scalar(
         "INSERT INTO games.season (name, half, year, starts_on, ends_on)
          VALUES ($1, $2, $3, $4, $5)
-         RETURNING id"
-    );
-    let mut transaction = db.begin().await?;
-    let id: i64 = sqlx::query_scalar(&query)
-        .bind(name)
-        .bind(half.as_str())
-        .bind(year)
-        .bind(starts_on)
-        .bind(ends_on)
-        .fetch_one(&mut *transaction)
-        .await?;
+         RETURNING id",
+    )
+    .bind(name)
+    .bind(half.as_str())
+    .bind(year)
+    .bind(starts_on)
+    .bind(ends_on)
+    .fetch_one(&mut *transaction)
+    .await?;
     add_dates(&mut transaction, id, sync_dates).await?;
     // Read after the dates are in, so that it has them
     let season = get(&mut transaction, id).await?;
