@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { client } from "./client";
 import { Reveal } from "./Reveal";
+import { notOnPanel } from "./tileMarks";
 import { tileGone, tileRefusal } from "./tileRefusals";
 
 type Everyone = "logged_in" | "public";
@@ -145,6 +146,7 @@ export function TileAccessPage() {
                     {!tile.enabled && (
                       <p className="text-sm text-text/70">Switched off: nobody can use it.</p>
                     )}
+                    {!tile.on_panel && <p className="text-sm text-text/70">{notOnPanel}</p>}
                   </div>
                   {box(tile, "logged_in", "All logged-in users")}
                   {publicAllowed && box(tile, "public", "The public: anyone, without logging in")}

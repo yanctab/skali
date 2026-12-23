@@ -47,6 +47,11 @@ export interface AdminTile {
   grants: Grant[];
   /** The permission that makes the tile available. */
   permission: string | null;
+  /**
+   * False when the panel config does not list the tile: the panel has no card
+   * for it, but access to it counts all the same.
+   */
+  on_panel: boolean;
 }
 
 /** Why a user has a tile: their own grant, a group's by name, or one for more people. */
@@ -59,6 +64,8 @@ export interface UserTile {
   title: string;
   /** False while the tile is switched off, when nobody can use it. */
   enabled: boolean;
+  /** False when the panel config does not list the tile. */
+  on_panel: boolean;
   reasons: TileReason[];
 }
 

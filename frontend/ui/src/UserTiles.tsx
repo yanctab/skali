@@ -10,6 +10,7 @@ import {
 import { Button, FormField, Message } from "@skali/kit";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { client } from "./client";
+import { notOnPanel } from "./tileMarks";
 import { tileRefusal } from "./tileRefusals";
 import { userGone } from "./userRefusals";
 
@@ -24,6 +25,14 @@ function reasonText(reason: TileReason, groups: Group[]): string {
     return "The public";
   }
   return `Group: ${groups.find((group) => group.name === reason.group)?.title ?? reason.group}`;
+}
+
+/** A tile to choose, with what is worth knowing before giving it. */
+function tileOption(tile: AdminTile): string {
+  const marks = [!tile.enabled && "switched off", !tile.on_panel && "not on the panel"].filter(
+    Boolean,
+  );
+  return marks.length > 0 ? `${tile.title} (${marks.join(", ")})` : tile.title;
 }
 
 interface UserTilesProps {
@@ -153,6 +162,7 @@ export function UserTiles({ user, groups, onChanged, onGone }: UserTilesProps) {
                     {!tile.enabled && (
                       <p className="text-sm text-text/70">Switched off: nobody can use it.</p>
                     )}
+                    {!tile.on_panel && <p className="text-sm text-text/70">{notOnPanel}</p>}
                   </div>
                   {tile.reasons.includes("direct") && (
                     <Button
@@ -179,7 +189,7 @@ export function UserTiles({ user, groups, onChanged, onGone }: UserTilesProps) {
                     <option value="">Choose a tile</option>
                     {others.map((tile) => (
                       <option key={tile.id} value={tile.id}>
-                        {tile.enabled ? tile.title : `${tile.title} (switched off)`}
+                        {tileOption(tile)}
                       </option>
                     ))}
                   </select>

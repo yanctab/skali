@@ -270,6 +270,7 @@ test("listing the admin tiles returns them with their settings and grants", asyn
       grants: ["public", "logged_in", { group: "board" }, { user: 7 }],
       rule: { kind: "public" },
       permission: "hello.view",
+      on_panel: true,
     },
   ];
   const fakeFetch: typeof fetch = async (input) =>
@@ -469,7 +470,16 @@ test.each<[string, (client: Client) => Promise<void>, string, string, unknown]>(
 test("userTiles calls GET /api/admin/users/{id}/tiles and returns the answer", async () => {
   const answer = {
     admin: false,
-    tiles: [{ id: "hello", module: "hello", title: "Hello", enabled: true, reasons: ["direct"] }],
+    tiles: [
+      {
+        id: "hello",
+        module: "hello",
+        title: "Hello",
+        enabled: true,
+        on_panel: false,
+        reasons: ["direct"],
+      },
+    ],
   };
   const fakeFetch: typeof fetch = async (input, init) =>
     input === "/api/admin/users/7/tiles" && !init?.method

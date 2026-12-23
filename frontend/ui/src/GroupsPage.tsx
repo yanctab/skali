@@ -15,6 +15,7 @@ import { groupMembers, nonMembers } from "./groupMembers";
 import { groupGone } from "./groupRefusals";
 import { Reveal } from "./Reveal";
 import { useSession } from "./session";
+import { notOnPanel } from "./tileMarks";
 import { tileGone, tileRefusal } from "./tileRefusals";
 import { useGroupChange, type Lists } from "./useGroupChange";
 
@@ -229,6 +230,7 @@ function Tiles({ group, tiles, onChanged, onGone }: TilesProps) {
                     <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
                       <span>{tile.title}</span>
                       {!tile.enabled && <span className="text-sm text-text/70">Switched off</span>}
+                      {!tile.on_panel && <span className="text-sm text-text/70">{notOnPanel}</span>}
                       {openTo(tile) && <span className="text-sm text-text/70">{openTo(tile)}</span>}
                     </span>
                   </label>
