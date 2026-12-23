@@ -8,6 +8,8 @@ use std::fmt::Display;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+#[cfg(any(test, feature = "testing"))]
+use skali_module_api::Module;
 use skali_module_api::Visibility;
 
 /// The panel's layout: the name, the header, the tiles outside any section
@@ -22,6 +24,26 @@ pub struct PanelLayout {
     pub tiles: Vec<TileEntry>,
     #[serde(default)]
     pub sections: Vec<Section>,
+}
+
+#[cfg(any(test, feature = "testing"))]
+impl PanelLayout {
+    /// Every tile of `modules` without a section, for tests.
+    pub(crate) fn of_all(modules: &[Module]) -> PanelLayout {
+        PanelLayout {
+            name: "Example Club".to_string(),
+            header: Header::default(),
+            tiles: modules
+                .iter()
+                .flat_map(|module| &module.tiles)
+                .map(|tile| TileEntry {
+                    id: tile.id.clone(),
+                    visibility: None,
+                })
+                .collect(),
+            sections: Vec::new(),
+        }
+    }
 }
 
 /// The welcome section. Its texts are kept while it is not shown.

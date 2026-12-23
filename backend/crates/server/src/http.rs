@@ -29,6 +29,7 @@ use crate::auth::ScopedRole;
 use crate::auth::{hashing, password_rules, sessions, store, throttle, Principal};
 use crate::config::Config;
 use crate::theme::{self, Part, ThemeChange, ThemeError};
+use crate::PanelLayout;
 use routes::Routes;
 use skali_module_api::Module;
 
@@ -42,6 +43,8 @@ pub use routes::{Declared, RouteRule};
 #[derive(Clone)]
 pub struct AppState {
     pub modules: Arc<Vec<Module>>,
+    /// The panel config of the build.
+    pub layout: Arc<PanelLayout>,
     pub pool: PgPool,
     pub config: Config,
 }
@@ -1265,13 +1268,12 @@ async fn healthz() -> Json<serde_json::Value> {
 async fn panel(State(state): State<AppState>, principal: Principal) -> Response {
     let loaded = async {
         let settings = store::load_tile_settings(&state.pool).await?;
-        let sections = store::list_sections(&state.pool).await?;
         let texts = store::load_panel_texts(&state.pool).await?;
-        Ok::<_, sqlx::Error>((settings, sections, texts))
+        Ok::<_, sqlx::Error>((settings, texts))
     };
     match loaded.await {
-        Ok((settings, sections, texts)) => {
-            let panel = panel_for(&principal, &state.modules, &sections, &settings);
+        Ok((settings, texts)) => {
+            let panel = panel_for(&principal, &state.modules, &state.layout, &settings);
             Json(with_texts(panel, texts)).into_response()
         }
         Err(error) => {
@@ -1326,6 +1328,7 @@ mod tests {
     fn test_state(pool: PgPool) -> AppState {
         AppState {
             modules: Arc::new(modules()),
+            layout: Arc::new(PanelLayout::of_all(&modules())),
             pool,
             config: Config {
                 public_url: "http://localhost:8080".to_string(),
@@ -4749,39 +4752,35 @@ mod tests {
     #[tokio::test]
     async fn the_panel_answers_a_non_admin_with_sections_and_their_tiles() {
         let db = crate::testdb::TestDb::new().await;
-        let state = state_with_admin(&db, "correct horse").await;
+        // Office holds only a switched-off tile, so bob sees nothing under it
+        let layout = serde_json::from_value(serde_json::json!({
+            "name": "Example Club",
+            "sections": [
+                { "title": "Games", "tiles": [{ "id": "board" }] },
+                { "title": "Office", "tiles": [{ "id": "hello" }] }
+            ]
+        }))
+        .unwrap();
+        let state = AppState {
+            layout: Arc::new(layout),
+            ..state_with_admin(&db, "correct horse").await
+        };
         store::record_tiles_seen(&state.pool, &state.modules)
             .await
             .unwrap();
         let cookie = ann_cookie(&state).await;
         let bob = cookie_of(&state, "bob@club.example").await;
-        let mut sections = Vec::new();
-        for title in ["AI", "Admin"] {
-            let body = serde_json::json!({ "title": title });
-            let (_, section) =
-                send_json(&state, "POST", "/api/admin/sections", &cookie, body).await;
-            sections.push(section["id"].as_i64().unwrap());
-        }
-        // Admin holds only a switched-off tile, so bob sees nothing under it
-        for (tile, body) in [
-            ("board", serde_json::json!({ "section": sections[0] })),
-            (
-                "hello",
-                serde_json::json!({ "section": sections[1], "enabled": false }),
-            ),
-        ] {
-            let path = format!("/api/admin/tiles/{tile}");
-            send_json(&state, "PATCH", &path, &cookie, body).await;
-        }
+        let off = serde_json::json!({ "enabled": false });
+        send_json(&state, "PATCH", "/api/admin/tiles/hello", &cookie, off).await;
         let panel = json_get(&state, "/api/panel", &bob).await;
         assert_eq!(
             panel,
             serde_json::json!({ "admin": false, "name": null, "label": null, "heading": null,
             "description": null, "show_welcome": true, "sections": [
-                { "id": sections[0], "title": "AI", "tiles": [
+                { "id": null, "title": "Games", "tiles": [
                     { "id": "board", "module": "board", "title": "Board", "description": "",
                       "icon": null, "route": null, "state": "not_permitted",
-                      "enabled": true, "section": sections[0] }
+                      "enabled": true, "section": null }
                 ] }
             ] })
         );
@@ -4796,7 +4795,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn patching_a_tile_turns_it_off_and_on_hides_it_orders_it_and_is_audited() {
+    async fn patching_a_tile_turns_it_off_and_on_is_audited_and_its_stored_layout_is_not_drawn() {
         let db = crate::testdb::TestDb::new().await;
         let state = state_with_admin(&db, "correct horse").await;
         store::record_tiles_seen(&state.pool, &state.modules)
@@ -4824,7 +4823,7 @@ mod tests {
         let bob_on = board_ids_for(&state, &bob).await;
         let hidden = patch(serde_json::json!({ "visibility": "hidden" })).await.0;
         let bob_hidden = board_ids_for(&state, &bob).await;
-        // Below the 0 that the first move gives the first tile of the build
+        // Before every tile without a position
         let ordered = patch(serde_json::json!({ "position": -1 })).await.0;
         let admin_order = board_ids_for(&state, &cookie).await;
         let unknown = send_json(
@@ -4870,8 +4869,9 @@ mod tests {
                 vec!["hello".to_string()],
                 Some(serde_json::json!(false)),
                 true,
-                false,
-                Some("board".to_string()),
+                // Stored visibility and position: the panel follows the config
+                true,
+                Some("hello".to_string()),
                 vec![
                     "tile.disabled",
                     "tile.enabled",
@@ -5229,6 +5229,7 @@ mod tests {
     async fn games_state(db: &crate::testdb::TestDb) -> (AppState, String) {
         let state = AppState {
             modules: Arc::new(vec![games()]),
+            layout: Arc::new(PanelLayout::of_all(&[games()])),
             ..state_with_admin(db, "correct horse").await
         };
         store::record_tiles_seen(&state.pool, &state.modules)
