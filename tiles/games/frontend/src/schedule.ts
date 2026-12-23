@@ -57,3 +57,13 @@ export function byDay(games: Game[]): [string, Game[]][] {
   // Sorted: seasons in different timezones can mix the days up
   return [...days].sort(([a], [b]) => a.localeCompare(b));
 }
+
+/** A date in words, such as `1 July 2027`. */
+export function longDate(date: string): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${date}T00:00:00Z`));
+}

@@ -15,10 +15,10 @@ use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
 use crate::games::{list_games, Filter, Listed, Stored};
-use crate::{fetch, repo};
 use crate::season::{Half, Season, YEARS};
 use crate::source::{Invalid, Source, Status};
 use crate::sync::{self, By, Preview, Run, SyncError, Trigger};
+use crate::{fetch, repo};
 
 /// What an admin picks to make a season.
 #[derive(Debug, Deserialize)]
@@ -175,7 +175,10 @@ pub async fn sync_season(
 
 /// The calendar of a season's source, fetched when the sync reads it.
 pub fn fetched(season: &Season) -> impl Future<Output = Result<Vec<u8>, String>> {
-    let url = season.source.as_ref().map(|source| source.url().to_string());
+    let url = season
+        .source
+        .as_ref()
+        .map(|source| source.url().to_string());
     async move {
         // The sync has refused a season without a source before it gets here
         let url = url.ok_or("the season has no source")?;

@@ -69,7 +69,13 @@ async fn sync_now(app: &TestApp, caller: &Caller, id: i64, confirm: bool) -> (u1
 
 /// Result and counts of a run.
 fn ended(run: &Value) -> Value {
-    json!([run["result"], run["added"], run["updated"], run["cancelled"], run["deleted"]])
+    json!([
+        run["result"],
+        run["added"],
+        run["updated"],
+        run["cancelled"],
+        run["deleted"]
+    ])
 }
 
 #[test]
@@ -235,7 +241,12 @@ fn a_calendar_that_cannot_be_fetched_gives_a_failed_run_and_changes_no_game() {
         app.command(ADMIN, &source).await.unwrap();
         let (status, run) = sync_now(&app, &user, id, false).await;
         assert_eq!(
-            (status, &run["result"], &run["error"], stored().await.unwrap()),
+            (
+                status,
+                &run["result"],
+                &run["error"],
+                stored().await.unwrap()
+            ),
             (
                 200,
                 &json!("failed"),
@@ -261,10 +272,7 @@ fn a_manual_sync_is_in_the_audit_log_with_the_user_who_pressed() {
         .fetch_all(app.db())
         .await
         .unwrap();
-        assert_eq!(
-            audited,
-            [(USER.to_string(), synced["id"].to_string())]
-        );
+        assert_eq!(audited, [(USER.to_string(), synced["id"].to_string())]);
     });
 }
 

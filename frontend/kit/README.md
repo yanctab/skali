@@ -105,6 +105,12 @@ All of these are for light surfaces.
 A `Badge` is not a button. An `IconChip` and its icon say nothing to a screen
 reader, so put the words beside it.
 
+## Numbers
+
+| Component | Use when                                                                                                                                         |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Figures` | What happened or what there is comes down to a few counts that are read side by side, such as what a sync added and deleted. For light surfaces. |
+
 ## Tile pages
 
 | Export          | Use when                                                                                    |

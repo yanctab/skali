@@ -431,9 +431,7 @@ fn without_a_file_sync_fetches_the_calendar_for_a_user_with_games_sync() {
         let dry = app
             .command("sam@club.example", &["sync", "HT-98", "--dry-run"])
             .await;
-        let sync = app
-            .command("sam@club.example", &["sync", "HT-98"])
-            .await;
+        let sync = app.command("sam@club.example", &["sync", "HT-98"]).await;
         let runs = app.command("sam@club.example", &["runs", "HT-98"]).await;
         assert_eq!(
             (dry, sync, runs),

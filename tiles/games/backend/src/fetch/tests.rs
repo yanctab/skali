@@ -54,7 +54,10 @@ impl Server {
             .with_safe_default_protocol_versions()
             .expect("the versions are supported")
             .with_no_client_auth()
-            .with_single_cert(vec![CERTIFICATE.cert.der().clone()], PrivateKeyDer::from(key))
+            .with_single_cert(
+                vec![CERTIFICATE.cert.der().clone()],
+                PrivateKeyDer::from(key),
+            )
             .expect("the certificate is usable");
         let acceptor = TlsAcceptor::from(Arc::new(config));
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
@@ -131,7 +134,11 @@ fn the_fetch_gives_the_answer_and_says_who_asks_but_not_from_where() {
         let requests = server.requests().concat().to_lowercase();
         let agent = format!("user-agent: skali-games/{}\r\n", env!("CARGO_PKG_VERSION"));
         assert_eq!(
-            (got, requests.matches(&agent).count(), requests.contains("referer")),
+            (
+                got,
+                requests.matches(&agent).count(),
+                requests.contains("referer")
+            ),
             (Ok(b"the calendar".to_vec()), 2, false)
         );
     });
@@ -189,7 +196,10 @@ fn an_answer_of_more_than_20_mb_is_refused() {
                 calendar(&server.address).await.map(|body| body.len()),
                 calendar(&format!("{}/more", server.address)).await,
             ),
-            (Ok(CAP), Err("the calendar is larger than 20 MB".to_string()))
+            (
+                Ok(CAP),
+                Err("the calendar is larger than 20 MB".to_string())
+            )
         );
     });
 }
