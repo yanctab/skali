@@ -19,7 +19,11 @@ An early skeleton. What works today:
   one's permission;
 - MCP tools in that contract ([ADR 0020](docs/adr/0020-mcp-tools-in-the-module-contract.md)):
   `describe` lists them, and `skali mcp list` and `skali mcp call` try them from the command line,
-  as a user or as an anonymous caller. The `/mcp` endpoint is not there yet;
+  as a user or as an anonymous caller;
+- MCP at `/mcp` (streamable HTTP, stateless, read-only), for anonymous callers: an admin turns it
+  on, allows anonymous access, names the server and writes its instructions on the MCP page at
+  `/admin/mcp`, which also has the address to paste into an LLM client. Login over MCP is not
+  there yet;
 - build variants: `variants/<name>.toml` lists the tiles, and
   `just build <name>` builds a `skali` program with exactly those;
 - the program: `skali describe [--json]`, `skali serve` and
@@ -42,7 +46,7 @@ An early skeleton. What works today:
   shows switched-off tiles too and opens an edit box on a tile, to switch it on or off and to
   choose who may use it: groups, single users, all logged-in users or the public
   ([ADR 0017](docs/adr/0017-panel-layout-in-build-theme-in-admin.md)); admin pages for users,
-  groups, tile access and the theme; login and logout, a page at `/setup`
+  groups, tile access, the theme and MCP; login and logout, a page at `/setup`
   where an invitation, setup or reset
   link sets a password, an account page at `/account` with the password
   change, and a not found page (`frontend/client`, `frontend/kit`,
@@ -60,7 +64,7 @@ take their colours from a theme of five roles (hero, primary, accent, secondary 
 `just lint` refuses hard-coded ones
 ([ADR 0019](docs/adr/0019-colour-roles-and-form-language.md)).
 
-Not there yet: the first real tile, context, the MCP endpoint, and deployment. The order is in
+Not there yet: the first real tile, context, login over MCP, and deployment. The order is in
 [ADR 0010](docs/adr/0010-single-frontend-built-in-tiles.md), section 5.
 
 ## Getting started
