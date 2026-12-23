@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 
-
 use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 use skali_module_api::sqlx::{self, PgPool, Row};
@@ -39,10 +38,9 @@ pub struct Known {
 
 /// Every page the library knows, by path.
 pub async fn known(db: &PgPool) -> Result<BTreeMap<String, Known>, sqlx::Error> {
-    let rows =
-        sqlx::query("SELECT path, status, fetched, redirect_to, links FROM context.page")
-            .fetch_all(db)
-            .await?;
+    let rows = sqlx::query("SELECT path, status, fetched, redirect_to, links FROM context.page")
+        .fetch_all(db)
+        .await?;
     rows.into_iter()
         .map(|row| {
             let status: String = row.try_get("status")?;

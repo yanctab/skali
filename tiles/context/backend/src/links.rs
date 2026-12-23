@@ -8,13 +8,10 @@ use crate::source::Source;
 const FILES: &[&str] = &[
     // Pictures and what a page is made of
     "avif", "bmp", "css", "gif", "ico", "jpeg", "jpg", "js", "json", "png", "svg", "tif", "tiff",
-    "webp", "woff", "woff2", "xml",
-    // Documents, Office files and calendars
-    "csv", "doc", "docm", "docx", "dot", "dotx", "ics", "odp", "ods", "odt", "pdf", "pps",
-    "ppt", "pptx", "rtf", "txt", "vcf", "xls", "xlsm", "xlsx",
-    // Archives and programs
-    "7z", "apk", "dmg", "exe", "gz", "msi", "rar", "tar", "zip",
-    // Sound and film
+    "webp", "woff", "woff2", "xml", // Documents, Office files and calendars
+    "csv", "doc", "docm", "docx", "dot", "dotx", "ics", "odp", "ods", "odt", "pdf", "pps", "ppt",
+    "pptx", "rtf", "txt", "vcf", "xls", "xlsm", "xlsx", // Archives and programs
+    "7z", "apk", "dmg", "exe", "gz", "msi", "rar", "tar", "zip", // Sound and film
     "aac", "avi", "flac", "m4a", "m4v", "mkv", "mov", "mp3", "mp4", "mpeg", "mpg", "ogg", "wav",
     "webm", "wmv",
 ];

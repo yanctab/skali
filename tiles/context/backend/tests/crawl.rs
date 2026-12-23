@@ -388,3 +388,67 @@ fn a_run_stops_at_the_page_limit_and_the_next_carries_on() {
         );
     });
 }
+
+/// A library of the start page and two pages of other sections.
+async fn crawled_site() -> (Site, TestApp) {
+    let site = site_of(&[
+        ("/", &["/sida/1", "/nyheter"]),
+        ("/sida/1", &[]),
+        ("/nyheter", &[]),
+    ])
+    .await;
+    let app = app_crawling(&site).await;
+    app.command(ADMIN, &["crawl"]).await.unwrap();
+    (site, app)
+}
+
+#[test]
+fn a_dry_run_lists_what_would_be_fetched_and_fetches_nothing() {
+    run(async {
+        let (site, app) = crawled_site().await;
+        // An excluded page stays too: a dry run changes nothing
+        set(&app, "excludes", json!(["/nyheter"])).await;
+        let before = site.requested();
+        let said = app
+            .command(ADMIN, &["crawl", "--all", "--dry-run"])
+            .await
+            .unwrap();
+        assert_eq!(
+            (said.as_str(), site.requested(), library(&app).await.len()),
+            (
+                "Team and start pages: /\nFixed pages: /sida/1\n2 pages would be fetched",
+                before,
+                3
+            )
+        );
+    });
+}
+
+#[test]
+fn a_run_for_a_section_fetches_only_its_pages() {
+    run(async {
+        let (site, app) = crawled_site().await;
+        assert_eq!(
+            fetched_by(&app, &site, &["crawl", "--all", "--section", "Fixed pages"]).await,
+            ["/sida/1"]
+        );
+    });
+}
+
+#[test]
+fn a_run_says_what_it_did_as_json() {
+    run(async {
+        let (_site, app) = crawled_site().await;
+        let said = app
+            .command(ADMIN, &["crawl", "--all", "--json"])
+            .await
+            .unwrap();
+        assert_eq!(
+            skali_module_api::serde_json::from_str::<Value>(&said).unwrap(),
+            json!({
+                "new": 0, "changed": 0, "unchanged": 3, "removed": 0,
+                "errors": [], "limit_reached": false
+            })
+        );
+    });
+}

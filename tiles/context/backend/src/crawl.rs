@@ -5,13 +5,14 @@ use std::time::Duration;
 
 use chrono::Utc;
 use reqwest::Client;
+use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::PgPool;
 use url::Url;
 
-use crate::store::{self, Away, Outcome, Page};
 use crate::fetch::Answer;
 use crate::robots::Robots;
 use crate::source::{Section, Source};
+use crate::store::{self, Away, Outcome, Page};
 use crate::{due, extract, fetch, links, repo, robots};
 
 #[cfg(test)]
@@ -29,7 +30,8 @@ fn asked(path: &str, start: &Url, source: &Source) -> Result<String, String> {
 }
 
 /// What a run did.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
 pub struct Counts {
     pub new: u32,
     pub changed: u32,
@@ -40,6 +42,16 @@ pub struct Counts {
     pub errors: Vec<String>,
     /// The page limit stopped the run with pages still to fetch.
     pub limit_reached: bool,
+    /// Of a dry run: the pages it would fetch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub would_fetch: Option<Vec<Planned>>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Planned {
+    pub section: String,
+    pub path: String,
 }
 
 /// Which pages a run is about.
@@ -51,6 +63,24 @@ pub struct Options {
     pub all: bool,
     /// The most pages to fetch, in place of the source's.
     pub max: Option<u32>,
+    /// Fetch the pages of this section only.
+    pub section: Option<String>,
+    /// Only say what would be fetched: nothing is asked for or written.
+    pub dry_run: bool,
+}
+
+/// The rules of the site; without them nothing is fetched.
+async fn robots_of(client: &Client, start: &Url) -> Result<Robots, String> {
+    let url = start
+        .join("/robots.txt")
+        .map_err(|_| "the start address is not valid")?;
+    fetch::fetch(client, &url)
+        .await
+        .and_then(|answer| match answer {
+            Answer::Text(text) => Ok(robots::parse(&text)),
+            Answer::Gone | Answer::Moved(_) => Err("the site has none there".to_string()),
+        })
+        .map_err(|error| format!("could not read robots.txt, nothing is fetched: {error}"))
 }
 
 /// What asking for a page led to.
@@ -92,7 +122,11 @@ async fn ask(client: &Client, url: &Url, path: &str, source: &Source) -> Result<
 }
 
 /// The section of a page that may be fetched, or why it may not.
-fn wanted<'a>(path: &str, source: &'a Source, robots: &Robots) -> Result<&'a Section, &'static str> {
+fn wanted<'a>(
+    path: &str,
+    source: &'a Source,
+    robots: &Robots,
+) -> Result<&'a Section, &'static str> {
     if !robots.allows(path) {
         Err("left out by robots.txt")
     } else if due::excluded(path, source) {
@@ -139,6 +173,11 @@ pub async fn crawl(
         .map_err(|_| "could not read the source")?
         .ok_or("set up the Svenskalag source first")?;
     let start = Url::parse(&source.start_url).map_err(|_| "the start address is not valid")?;
+    if let Some(name) = &options.section {
+        if !source.sections.iter().any(|section| &section.name == name) {
+            return Err(format!("there is no section named {name}"));
+        }
+    }
     let named = !options.pages.is_empty();
     let mut queue = Queue::default();
     for path in &options.pages {
@@ -149,21 +188,19 @@ pub async fn crawl(
         .map_err(|_| "could not read the library")?;
     let now = Utc::now();
     let client = fetch::client(&source.user_agent)?;
-    let robots_url = start
-        .join("/robots.txt")
-        .map_err(|_| "the start address is not valid")?;
-    let robots = fetch::fetch(&client, &robots_url)
-        .await
-        .and_then(|answer| match answer {
-            Answer::Text(text) => Ok(text),
-            Answer::Gone | Answer::Moved(_) => Err("the site has none there".to_string()),
-        })
-        .map_err(|error| format!("could not read robots.txt, nothing is fetched: {error}"))?;
-    let robots = robots::parse(&robots);
-    let mut counts = Counts::default();
+    let robots = if options.dry_run {
+        // Not even robots.txt is fetched
+        robots::parse("")
+    } else {
+        robots_of(&client, &start).await?
+    };
+    let mut counts = Counts {
+        would_fetch: options.dry_run.then(Vec::new),
+        ..Counts::default()
+    };
     let excluded: Vec<String> = known
         .keys()
-        .filter(|path| due::excluded(path, &source))
+        .filter(|path| !options.dry_run && due::excluded(path, &source))
         .cloned()
         .collect();
     for path in excluded {
@@ -199,23 +236,33 @@ pub async fn crawl(
         };
         let before = known.get(&path);
         let fetched = before.map(|page| page.fetched);
-        if !due::due(fetched, section.interval, now, options.all || named) {
-            // What it led to last time may still be to fetch
-            if let Some(page) = before {
-                if !named {
-                    page.links
-                        .iter()
-                        .chain(&page.redirect_to)
-                        .for_each(|path| queue.add(path.clone()));
-                }
-            }
-            continue;
-        }
-        if asked_for == max {
+        let fetch_now = options
+            .section
+            .as_ref()
+            .is_none_or(|name| name == &section.name)
+            && due::due(fetched, section.interval, now, options.all || named);
+        if fetch_now && asked_for == max {
             counts.limit_reached = true;
             break;
         }
-        asked_for += 1;
+        asked_for += u32::from(fetch_now);
+        let planned = counts.would_fetch.as_mut().filter(|_| fetch_now);
+        if let Some(planned) = planned {
+            planned.push(Planned {
+                section: section.name.clone(),
+                path: path.clone(),
+            });
+        }
+        if !fetch_now || options.dry_run {
+            // What it led to last time may still be to fetch
+            if let Some(page) = before.filter(|_| !named) {
+                page.links
+                    .iter()
+                    .chain(&page.redirect_to)
+                    .for_each(|path| queue.add(path.clone()));
+            }
+            continue;
+        }
         let url = start
             .join(&path)
             .map_err(|_| format!("{path} is no address"))?;
@@ -318,6 +365,8 @@ mod tests {
                 pages: paths.to_vec(),
                 all: false,
                 max: None,
+                section: None,
+                dry_run: false,
             };
             crawl(app.db(), &options, |line| told.push(line.to_string()))
                 .await
