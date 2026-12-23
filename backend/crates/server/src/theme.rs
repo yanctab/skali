@@ -159,7 +159,7 @@ pub async fn reset(pool: &PgPool, actor: UserId, ip: Option<IpAddr>) -> Result<(
     sqlx::query("UPDATE skali.theme SET hero = NULL, accent = NULL, primary_colour = NULL")
         .execute(pool)
         .await?;
-    images::remove_logo(pool).await?;
+    images::remove_logo(pool, actor, ip).await?;
     let details = serde_json::json!({});
     audit::record(pool, Actor::User(actor), "theme.reset", None, details, ip).await
 }

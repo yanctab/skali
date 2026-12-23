@@ -1,7 +1,12 @@
 //! The images an admin uploads for the panel's look (ADR 0017 §4). The
 //! platform stores them in the database and serves them itself.
 
+use std::net::IpAddr;
+
 use sqlx::PgPool;
+
+use crate::auth::audit::{self, Actor};
+use crate::auth::store::UserId;
 
 /// The most a logo may weigh: 1 MB.
 const MAX_LOGO_BYTES: usize = 1024 * 1024;
@@ -39,7 +44,12 @@ pub struct Image {
 }
 
 /// Puts the image in the place of the logo there was.
-pub async fn set_logo(pool: &PgPool, bytes: &[u8]) -> Result<(), ImageError> {
+pub async fn set_logo(
+    pool: &PgPool,
+    actor: UserId,
+    bytes: &[u8],
+    ip: Option<IpAddr>,
+) -> Result<(), ImageError> {
     if bytes.len() > MAX_LOGO_BYTES {
         return Err(ImageError::TooLarge);
     }
@@ -55,7 +65,21 @@ pub async fn set_logo(pool: &PgPool, bytes: &[u8]) -> Result<(), ImageError> {
     .bind(bytes.len() as i32)
     .execute(pool)
     .await?;
+    record(pool, actor, "theme.logo_set", content_type, bytes.len(), ip).await?;
     Ok(())
+}
+
+/// Says what kind of image it was and how big, never the bytes.
+async fn record(
+    pool: &PgPool,
+    actor: UserId,
+    action: &str,
+    content_type: &str,
+    size: usize,
+    ip: Option<IpAddr>,
+) -> Result<(), sqlx::Error> {
+    let details = serde_json::json!({ "content_type": content_type, "size": size });
+    audit::record(pool, Actor::User(actor), action, None, details, ip).await
 }
 
 pub async fn logo(pool: &PgPool) -> Result<Option<Image>, sqlx::Error> {
@@ -79,10 +103,19 @@ pub async fn logo_url(pool: &PgPool) -> Result<Option<String>, sqlx::Error> {
     .await
 }
 
-/// Brings skali's default logo back.
-pub async fn remove_logo(pool: &PgPool) -> Result<(), sqlx::Error> {
-    sqlx::query("DELETE FROM skali.images WHERE kind = 'logo'")
-        .execute(pool)
-        .await?;
+/// Brings skali's default logo back. Nothing is recorded when it already was.
+pub async fn remove_logo(
+    pool: &PgPool,
+    actor: UserId,
+    ip: Option<IpAddr>,
+) -> Result<(), sqlx::Error> {
+    let removed: Option<(String, i32)> =
+        sqlx::query_as("DELETE FROM skali.images WHERE kind = 'logo' RETURNING content_type, size")
+            .fetch_optional(pool)
+            .await?;
+    if let Some((content_type, size)) = removed {
+        let size = size as usize;
+        record(pool, actor, "theme.logo_removed", &content_type, size, ip).await?;
+    }
     Ok(())
 }

@@ -397,7 +397,18 @@ async fn reset_theme(
     }
 }
 
-async fn set_logo(State(state): State<AppState>, body: Result<Bytes, BytesRejection>) -> Response {
+async fn set_logo(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
     let bytes = match body {
         Ok(bytes) => bytes,
         // Over axum's own limit for a body, which is above the logo's
@@ -406,7 +417,7 @@ async fn set_logo(State(state): State<AppState>, body: Result<Bytes, BytesReject
         }
         Err(rejection) => return rejection.into_response(),
     };
-    match images::set_logo(&state.pool, &bytes).await {
+    match images::set_logo(&state.pool, admin.id, &bytes, Some(ip)).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(ImageError::TooLarge) => ApiError::image_too_large().into_response(),
         Err(ImageError::UnsupportedType) => ApiError::unsupported_image().into_response(),
@@ -417,8 +428,18 @@ async fn set_logo(State(state): State<AppState>, body: Result<Bytes, BytesReject
     }
 }
 
-async fn remove_logo(State(state): State<AppState>) -> Response {
-    match images::remove_logo(&state.pool).await {
+async fn remove_logo(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    match images::remove_logo(&state.pool, admin.id, Some(ip)).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => {
             tracing::error!(%error, "could not remove the logo");
@@ -3418,6 +3439,41 @@ mod tests {
             StatusCode::NOT_FOUND,
         );
         assert_eq!(answers, vec![default; 2]);
+    }
+
+    #[tokio::test]
+    async fn only_an_admin_may_upload_or_remove_the_logo() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (_, member) = dee_with_session(&state, &cookie).await;
+        let mut answers = Vec::new();
+        for cookie in ["", member.as_str()] {
+            answers.push(put_logo(&state, cookie, PNG).await.0);
+            answers.push(delete_with_cookie(&state, "/api/admin/theme/logo", cookie).await);
+        }
+        let [anonymous, forbidden] = [StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN];
+        assert_eq!(answers, [anonymous, anonymous, forbidden, forbidden]);
+    }
+
+    #[tokio::test]
+    async fn every_logo_upload_and_removal_is_audited_without_the_bytes() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        put_logo(&state, &cookie, PNG).await;
+        delete_with_cookie(&state, "/api/admin/theme/logo", &cookie).await;
+        // there is nothing to remove, so nothing to tell
+        delete_with_cookie(&state, "/api/admin/theme/logo", &cookie).await;
+        put_logo(&state, &cookie, PNG).await;
+        delete_with_cookie(&state, "/api/admin/theme", &cookie).await;
+        let mut details = Vec::new();
+        for action in ["theme.logo_set", "theme.logo_removed"] {
+            let entries = audit_entries(&state, action).await;
+            details.push(entries.into_iter().map(|e| e.details).collect::<Vec<_>>());
+        }
+        let logo = json!({ "content_type": "image/png", "size": PNG.len() });
+        assert_eq!(details, vec![vec![logo; 2]; 2]);
     }
 
     async fn ann_cookie(state: &AppState) -> String {
