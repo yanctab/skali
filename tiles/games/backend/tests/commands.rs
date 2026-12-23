@@ -311,3 +311,59 @@ fn a_dry_run_prints_the_games_as_text_and_json_and_writes_nothing() {
         );
     });
 }
+
+#[test]
+fn a_feed_that_cannot_be_read_and_a_season_without_a_source_are_refused_clearly() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        season_of_the_fixture(&app).await;
+        let add = ["seasons", "add", "--half", "spring", "--year", "2098"];
+        app.command(ADMIN, &add).await.unwrap();
+        let sync = |season: &'static str, file: &'static str| {
+            let app = &app;
+            async move {
+                let args = ["sync", season, "--file", file, "--dry-run"];
+                app.command(ADMIN, &args).await.unwrap_err()
+            }
+        };
+        assert_eq!(
+            (
+                sync("HT-98", concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).await,
+                sync("HT-98", "no-such-file.ics").await,
+                // An address in place of the file is not repeated
+                sync("HT-98", URL).await,
+                sync("VT-98", FEED).await,
+                sync("HT-99", FEED).await,
+            ),
+            (
+                "the file is not a calendar, or it is cut off".into(),
+                "could not read the file: entity not found".into(),
+                "could not read the file: entity not found".into(),
+                "that season has no source: set it with `games seasons set-source`".into(),
+                "no season has that name".into(),
+            )
+        );
+    });
+}
+
+#[test]
+fn what_sync_is_typed_wrong_does_not_show_the_address() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        season_of_the_fixture(&app).await;
+        let typed: [&[&str]; 5] = [
+            &["sync", "HT-98", URL],
+            &["sync", URL, "--file", FEED, "--dry-run"],
+            &["sync", "HT-98", "--url", URL],
+            &["sync", "HT-98", "--file", FEED, URL, "--dry-run"],
+            &["sync", "HT-98", "--file", FEED, "--dry-run", "--json"],
+        ];
+        for args in typed {
+            let said = app.command(ADMIN, args).await;
+            let said = said.unwrap_or_else(|error| error);
+            assert!(!said.contains("private-key"), "{args:?} says {said}");
+        }
+    });
+}

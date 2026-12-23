@@ -11,9 +11,10 @@ use skali_module_api::serde_json::{self, json};
 use skali_module_api::{CommandResult, Ctx};
 
 use crate::api::{self, CreateError, DatesError, NewSeason, SourceError};
+use crate::ical::Unreadable;
 use crate::season::{Half, Season, SyncDate};
 use crate::source::{
-    default_timezone, Game, Games, Invalid, Kind, Reason, Source, Status, Svenskalag,
+    default_timezone, FeedError, Game, Games, Invalid, Kind, Reason, Source, Status, Svenskalag,
 };
 
 /// `skali games sync`.
@@ -25,6 +26,7 @@ pub fn sync_command() -> Command {
             Arg::new("file")
                 .long("file")
                 .value_parser(value_parser!(std::path::PathBuf))
+                .allow_hyphen_values(true)
                 .help("A saved calendar file of the season's source"),
         )
         .arg(
@@ -39,10 +41,20 @@ pub fn sync_command() -> Command {
                 .action(ArgAction::SetTrue)
                 .help("Print JSON"),
         )
+        // What was typed is repeated in no message: see `set-source`
+        .arg(
+            Arg::new("extra")
+                .hide(true)
+                .num_args(1..)
+                .allow_hyphen_values(true),
+        )
 }
 
 /// Reads the games of a saved feed and prints them. It writes nothing.
 pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
+    if matches.contains_id("extra") {
+        return Err("sync takes one season and its options; see --help".to_string());
+    }
     let name = matches
         .get_one::<String>("season")
         .ok_or("the season is missing")?;
@@ -50,11 +62,24 @@ pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
         .get_one::<std::path::PathBuf>("file")
         .ok_or("--file is missing")?;
     let season = named(&ctx, name).await?;
-    let source = season.source.as_ref().ok_or("no source")?;
-    let feed = std::fs::read(file).map_err(|error| error.to_string())?;
+    let source = season
+        .source
+        .as_ref()
+        .ok_or("that season has no source: set it with `games seasons set-source`")?;
+    // The path is not repeated: it may be the feed's address
+    let feed = std::fs::read(file)
+        .map_err(|error| format!("could not read the file: {}", error.kind()))?;
     let games = source
         .games(&feed, (season.starts_on, season.ends_on), Utc::now())
-        .map_err(|_| "unreadable")?;
+        .map_err(|error| match error {
+            FeedError::Unreadable(Unreadable::NotACalendar) => {
+                "the file is not a calendar, or it is cut off"
+            }
+            FeedError::Unreadable(Unreadable::NotUtf8) => "the file is not UTF-8 text",
+            FeedError::TimezoneUnknown => {
+                "the season's timezone is not known: set its source again"
+            }
+        })?;
     if matches.get_flag("json") {
         let preview = Preview {
             season: &season.name,
