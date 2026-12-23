@@ -13,6 +13,12 @@
 - Revised: 2026-12-22 (§3: a tile's icon is optional)
 - Revised by: ADR 0017 (§7: section, order and visibility are set at build time, and the admin
   interface sets the look; §10: the `brand` tile is deferred)
+- Revised by: ADR 0018 (§4: the context has an audit call that the module makes, there is no
+  automatic entry, and the system may do every action of the module whose tick is running; §9: a
+  module declares its own commands, each with a permission and run with `--as`, and one tick
+  function that `skali tick` calls, instead of platform jobs, recorded runs and generated job
+  commands; §1, §5 and §13: the tick is called whether tiles are on or off and names no
+  permission)
 - Date: 2026-12-19
 
 ## Context
