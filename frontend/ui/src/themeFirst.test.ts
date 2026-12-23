@@ -6,6 +6,8 @@ describe("the first draw", () => {
     hero: "#17402f",
     accent: null,
     primary: null,
+    secondary: null,
+    page: null,
     logo: null,
     background: "plain" as const,
     background_image: null,
