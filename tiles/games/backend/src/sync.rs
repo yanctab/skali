@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use chrono::{DateTime, Utc};
 use skali_module_api::serde::Serialize;
-use skali_module_api::sqlx::{self, PgExecutor, PgPool, Postgres, Transaction};
+use skali_module_api::sqlx::{self, PgConnection, PgExecutor, PgPool};
 
 use crate::games::{list_games, Filter, Stored};
 use crate::repo;
@@ -214,12 +214,25 @@ pub async fn sync(
     {
         return Err(SyncError::AlreadyRunning);
     }
-    let (outcome, counts, error) =
-        match apply(transaction, season, source, feed, by, (now, clock)).await {
-            Ok(run) => return Ok(run),
-            Err(Undone::Stopped(counts, why)) => (Outcome::Stopped, counts, why),
-            Err(Undone::Failed(why)) => (Outcome::Failed, Counts::default(), why),
-        };
+    let times = (now, clock);
+    let done = match apply(&mut transaction, season, source, feed, by, times).await {
+        Ok(run) => transaction
+            .commit()
+            .await
+            .map(|()| run)
+            .map_err(Undone::from),
+        Err(undone) => {
+            // Undone before the run that says so is written. Should this
+            // fail, dropping the transaction still commits nothing
+            let _ = transaction.rollback().await;
+            Err(undone)
+        }
+    };
+    let (outcome, counts, error) = match done {
+        Ok(run) => return Ok(run),
+        Err(Undone::Stopped(counts, why)) => (Outcome::Stopped, counts, why),
+        Err(Undone::Failed(why)) => (Outcome::Failed, Counts::default(), why),
+    };
     let ended = (outcome, counts, Some(error.as_str()));
     repo::insert_run(db, season.id, by, (now, finished(now, clock)), ended)
         .await
@@ -305,10 +318,10 @@ impl From<sqlx::Error> for Undone {
     }
 }
 
-/// Changes the games and writes the run, and commits both. When it does not
-/// get that far the transaction is dropped, which undoes it.
+/// Changes the games and writes the run in `transaction`, which the caller
+/// commits, or undoes when this does not get that far.
 async fn apply(
-    mut transaction: Transaction<'_, Postgres>,
+    transaction: &mut PgConnection,
     season: &Season,
     source: &Source,
     feed: impl Future<Output = Result<Vec<u8>, String>>,
@@ -320,24 +333,21 @@ async fn apply(
         .map_err(Undone::Failed)?;
     let changes = compare(&mut *transaction, season, &games).await?;
     if let Some(why) = changes.stop(&games).filter(|_| !by.confirmed) {
-        // Undone before the run that says it stopped is written
-        transaction.rollback().await?;
         return Err(Undone::Stopped(changes.counts(), why));
     }
     let deleted: Vec<i64> = changes.deleted.iter().map(|stored| stored.id).collect();
-    repo::delete_games(&mut transaction, &deleted).await?;
+    repo::delete_games(transaction, &deleted).await?;
     let kept = [&changes.updated, &changes.cancelled, &changes.unchanged];
     for stored in kept.into_iter().flatten() {
         let (id, game) = (stored.id, &stored.game);
-        repo::update_game(&mut transaction, id, source.kind(), game, now).await?;
+        repo::update_game(transaction, id, source.kind(), game, now).await?;
     }
     for game in &changes.added {
-        repo::insert_game(&mut transaction, season.id, source.kind(), game, now).await?;
+        repo::insert_game(transaction, season.id, source.kind(), game, now).await?;
     }
     let ended = (Outcome::Ok, changes.counts(), None);
     let times = (now, finished(now, clock));
     let run = repo::insert_run(&mut *transaction, season.id, by, times, ended).await?;
-    transaction.commit().await?;
     Ok(run)
 }
 
