@@ -23,6 +23,10 @@ pub struct NewSeason {
 /// Why a season was not created.
 #[derive(Debug)]
 pub enum CreateError {
+    /// The name is blank.
+    NameEmpty,
+    /// Another season has the name.
+    NameTaken,
     /// No season can be in that year.
     YearInvalid,
     Database,
@@ -35,10 +39,17 @@ pub async fn seasons(ctx: &Ctx) -> Result<Vec<Season>, sqlx::Error> {
 
 /// Creates a season with the dates of its half year.
 pub async fn create_season(ctx: &Ctx, new: NewSeason) -> Result<Season, CreateError> {
+    let name = new.name.trim();
+    if name.is_empty() {
+        return Err(CreateError::NameEmpty);
+    }
     let dates = new.half.dates(new.year).ok_or(CreateError::YearInvalid)?;
-    repo::insert(ctx.db(), &new.name, new.half, new.year, dates)
+    repo::insert(ctx.db(), name, new.half, new.year, dates)
         .await
-        .map_err(|_| CreateError::Database)
+        .map_err(|error| match error.as_database_error() {
+            Some(error) if error.is_unique_violation() => CreateError::NameTaken,
+            _ => CreateError::Database,
+        })
 }
 
 /// `GET /admin/seasons`.
@@ -53,6 +64,8 @@ pub async fn list(ctx: Ctx) -> Response {
 pub async fn create(ctx: Ctx, Json(new): Json<NewSeason>) -> Response {
     match create_season(&ctx, new).await {
         Ok(season) => (StatusCode::CREATED, Json(season)).into_response(),
+        Err(CreateError::NameEmpty) => refused(StatusCode::BAD_REQUEST, "name_empty"),
+        Err(CreateError::NameTaken) => refused(StatusCode::CONFLICT, "name_taken"),
         Err(CreateError::YearInvalid) => refused(StatusCode::BAD_REQUEST, "year_invalid"),
         Err(CreateError::Database) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
