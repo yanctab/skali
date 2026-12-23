@@ -621,6 +621,6 @@ test("a module delete sends no body", async () => {
 
   expect(sent).toEqual([
     "/api/modules/games/admin/seasons/1",
-    expect.objectContaining({ method: "DELETE", body: undefined }),
+    { method: "DELETE", mode: "same-origin", credentials: "same-origin" },
   ]);
 });
