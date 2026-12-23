@@ -14,9 +14,11 @@ and the decision records in [docs/adr/](docs/adr/).
 An early skeleton. What works today:
 
 - the module contract: a tile is a crate that declares its id, tiles,
-  permissions, routes and commands (`backend/crates/module-api`); skali serves the
-  routes under `/api/modules/<id>`, mounts the commands as `skali <id> ...` and checks each
-  one's permission;
+  permissions, routes, commands and at most one tick function (`backend/crates/module-api`); skali
+  serves the routes under `/api/modules/<id>`, mounts the commands as `skali <id> ...` and checks
+  each one's permission;
+- `skali tick`, which calls the tick function of every module once, as the system, and ends
+  ([ADR 0018](docs/adr/0018-module-commands-and-tick.md)); see [Running the tick](#running-the-tick);
 - MCP tools in that contract ([ADR 0020](docs/adr/0020-mcp-tools-in-the-module-contract.md)):
   `describe` lists them, and `skali mcp list` and `skali mcp call` try them from the command line,
   as a user or as an anonymous caller;
@@ -36,11 +38,12 @@ An early skeleton. What works today:
   which group and which groups get which tile;
 - the `hello` demo tile, and `just new-tile <id>`, which creates a tile with a backend and one
   page;
-- the `games` module, as far as its seasons and a sync of their calendars: an admin
+- the `games` module, as far as its seasons and the sync of their calendars: an admin
   creates and deletes the seasons and sets their source on the page at `/games/admin` or with
   `skali games seasons`, those who are given the sync tile fetch a season's games on the page at
   `/games/sync` or with `skali games sync` (which also reads a saved file), each run logged, and
-  see there, to read only, each season's settings, sync dates and last runs; `skali games games`
+  see there, to read only, each season's settings, sync dates and last runs; `skali tick` syncs
+  the seasons on their planned dates; `skali games games`
   and `runs` print the games and the run log ([spec](tiles/games/README.md));
 - the `context` module, as far as the settings of its Svenskalag source: an admin sets up the
   organization's website on the page at `/context/admin`; crawling and search are not built yet
@@ -103,6 +106,7 @@ just run demo games seasons list --as ann@club.example
 just run demo mcp list
                       the MCP tools an anonymous caller may call, or with `--as` a user's;
                       `mcp call <tool> '<json>'` runs one
+just tick demo        run what is due in every module once, on the local database
 just seed demo       load example users with known passwords into the local database
                       (development only; refused in production)
 just describe demo    show what the build contains
@@ -141,6 +145,18 @@ one-time setup link (the only link ever logged).
 curl http://127.0.0.1:8080/api/healthz
 curl http://127.0.0.1:8080/api/panel
 ```
+
+## Running the tick
+
+Work that is planned for a day, such as the games module's syncs, is done by `skali tick` and by
+nothing else: no worker runs in between. Something outside skali has to run it, **once a day**;
+there is no cron job, timer or Helm chart for it yet. It needs `SKALI_DATABASE_URL` and a
+migrated database, takes no `--as`, prints nothing on stdout and logs to stderr.
+
+It exits with zero when every module's tick did its work, also when some of that work failed and
+the module recorded it, such as a calendar that did not answer: look on the module's own pages for
+that. It exits non-zero when it cannot start, or when a module's tick returned an error or
+panicked; the other modules' ticks have run all the same.
 
 ## The panel config
 
