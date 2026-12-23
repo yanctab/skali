@@ -69,7 +69,10 @@ export function SyncPage({ client, moduleId }: TilePageProps) {
         )}
         {seasons?.length === 0 && <p>No seasons yet. An admin adds them in Games settings.</p>}
         {seasons && seasons.length > 0 && (
-          <p>A sync reads the season's calendar and brings its games up to date.</p>
+          <p>
+            A sync reads the season's calendar and brings its games up to date. It goes on if you
+            leave the page.
+          </p>
         )}
         {seasons?.map((season) => (
           <SeasonSync
@@ -124,34 +127,37 @@ function SeasonSync({ season, sync }: SeasonSyncProps) {
 
   return (
     <Panel>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <SectionTitle as="h2">{season.name}</SectionTitle>
-          <p className="text-sm text-muted">
-            {longDate(season.starts_on)} to {longDate(season.ends_on)}
-          </p>
+      {/* One part of the panel, so that the status takes no room while empty */}
+      <div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <SectionTitle as="h2">{season.name}</SectionTitle>
+            <p className="text-sm text-muted">
+              {longDate(season.starts_on)} to {longDate(season.ends_on)}
+            </p>
+          </div>
+          <div ref={button}>
+            <Button disabled={running || !season.source_set} onClick={() => start(false)}>
+              {running ? "Syncing" : "Sync now"}
+              <span className="sr-only"> {season.name}</span>
+            </Button>
+          </div>
         </div>
-        <div ref={button}>
-          <Button disabled={running || !season.source_set} onClick={() => start(false)}>
-            {running ? "Syncing" : "Sync now"}
-            <span className="sr-only"> {season.name}</span>
-          </Button>
+        {/* There from the start, so that a screen reader hears it fill */}
+        <div role="status">
+          {running && <p className="pt-3">Fetching the calendar. This can take a minute.</p>}
+          {run?.result === "ok" && <p className="pt-3 font-semibold">Synced.</p>}
+          {run?.result === "stopped" && (
+            <p className="pt-3">
+              <strong>Stopped, nothing is changed.</strong> The sync would have deleted{" "}
+              {games(run.deleted)}.
+            </p>
+          )}
         </div>
       </div>
       {!season.source_set && (
         <p className="text-muted">No calendar address yet. An admin sets it in Games settings.</p>
       )}
-      {/* There from the start, so that a screen reader hears it fill */}
-      <div role="status" className="empty:hidden">
-        {running && <p>Fetching the calendar. This can take a minute.</p>}
-        {run?.result === "ok" && <p className="font-semibold">Synced.</p>}
-        {run?.result === "stopped" && (
-          <p>
-            <strong>Stopped, nothing is changed.</strong> The sync would have deleted{" "}
-            {games(run.deleted)}.
-          </p>
-        )}
-      </div>
       {run?.result === "ok" && (
         <Figures
           figures={[
