@@ -428,6 +428,22 @@ ci_takes_rust_from_the_toolchain_file() {
 }
 check "CI takes the Rust version from rust-toolchain.toml only" ci_takes_rust_from_the_toolchain_file
 
+# The Rust step of setup, against a stand-in for rustup (a system boundary)
+setup_installs_the_pinned_toolchain() {
+    local bin="$PWD/.fake-rust" log="$PWD/.rustup-calls" channel
+    mkdir -p "$bin"
+    : > "$log"
+    printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n' "$log" > "$bin/rustup"
+    chmod +x "$bin/rustup"
+    channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' skali/rust-toolchain.toml)"
+    grep -q 'scripts/rust-toolchain.sh' skali/scripts/setup.sh || { echo "setup does not call it"; return 1; }
+    (cd skali && PATH="$bin:$PATH" scripts/rust-toolchain.sh) || return 1
+    [[ "$(cat "$log")" == "toolchain install $channel --no-self-update --component rustfmt,clippy" ]] ||
+        { cat "$log"; return 1; }
+}
+check "setup installs the pinned toolchain and its components" setup_installs_the_pinned_toolchain
+rm -rf .fake-rust .rustup-calls
+
 setup_installs_docker_ce_from_docker() {
     grep -q 'https://download.docker.com/linux/' skali/scripts/setup.sh &&
         grep -q 'apt-get install -y docker-ce docker-ce-cli containerd.io' skali/scripts/setup.sh &&
