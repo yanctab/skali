@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use skali_module_api::serde_json::Value;
 use skali_module_api::sqlx;
-use skali_testing::{json, run, Caller, TestApp};
+use skali_testing::{json, run, Answer, Caller, TestApp};
 
 use crate::fetch::tests::{answer, calendar_answer, Server};
 use crate::sync::{self, By, SyncError, Trigger};
@@ -234,12 +234,12 @@ fn only_an_admin_is_told_that_the_caller_is_one() {
     run(async {
         let (app, user) = app_with_season("https://calendar.example/feed.ics").await;
         let admin = app.admin().await;
-        let id = season_id(&app, &user, "HT-98").await;
-        let told = |answer: (u16, Value)| answer.1["is_admin"].clone();
+        // With the list, so that the page knows it also without a season
+        let told = |answer: Answer| answer.body["is_admin"].clone();
         assert_eq!(
             (
-                told(status_of(&app, &user, id).await),
-                told(status_of(&app, &admin, id).await)
+                told(app.get(&user, "/sync/seasons").await),
+                told(app.get(&admin, "/sync/seasons").await)
             ),
             (json!(false), json!(true))
         );

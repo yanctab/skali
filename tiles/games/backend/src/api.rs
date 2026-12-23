@@ -382,8 +382,6 @@ pub struct SeasonStatus {
     pub sync_dates: Vec<SyncDate>,
     /// The latest first.
     pub runs: Vec<ListedRun>,
-    /// Whether the caller is an admin: the page then links to the settings.
-    pub is_admin: bool,
 }
 
 /// How many runs the sync page shows.
@@ -419,7 +417,6 @@ pub async fn season_status(ctx: &Ctx, id: i64) -> Result<Option<SeasonStatus>, s
             .map(|run| listed_run(run, timezone))
             .collect(),
         season: ListedSeason::from(season),
-        is_admin: ctx.actor().user().is_some_and(|user| user.is_admin),
     }))
 }
 
@@ -495,10 +492,12 @@ pub async fn read_season_list(ctx: Ctx) -> Response {
     }
 }
 
-/// `GET /sync/seasons`.
+/// `GET /sync/seasons`: with whether the caller is an admin, for the page to
+/// link to the settings.
 pub async fn sync_list(ctx: Ctx) -> Response {
+    let is_admin = ctx.actor().user().is_some_and(|user| user.is_admin);
     match syncable_seasons(&ctx).await {
-        Ok(seasons) => Json(json!({ "seasons": seasons })).into_response(),
+        Ok(seasons) => Json(json!({ "seasons": seasons, "is_admin": is_admin })).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
