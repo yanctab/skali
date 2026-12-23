@@ -412,3 +412,30 @@ fn a_user_without_games_admin_may_not_set_sync_dates() {
         assert_eq!(refused(answer), (403, json!("forbidden")));
     });
 }
+
+#[test]
+fn a_change_of_sync_dates_is_audited_with_the_season_as_target() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let path = a_season_ahead(&app).await;
+        let admin = app.admin().await;
+        let dates = json!({ "dates": ["2098-08-01"] });
+        let saved = app.send(&admin, "PUT", &path, dates).await;
+        let entries: Vec<(String, Option<String>, Option<String>, String)> = sqlx::query_as(
+            "SELECT action, target_kind, target_id, details::text
+             FROM skali.audit_log WHERE action <> 'games.season.created'",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        assert_eq!(
+            entries,
+            [(
+                "games.season.dates_set".to_string(),
+                Some("season".to_string()),
+                Some(saved.body["id"].to_string()),
+                "{}".to_string()
+            )]
+        );
+    });
+}

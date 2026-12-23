@@ -93,10 +93,15 @@ pub async fn set_sync_dates(
     if dates.iter().collect::<HashSet<_>>().len() < dates.len() {
         return Err(DatesError::Twice);
     }
-    repo::set_sync_dates(ctx.db(), id, &dates)
+    let season = repo::set_sync_dates(ctx.db(), id, &dates)
         .await
         .map_err(|_| DatesError::Database)?
-        .ok_or(DatesError::SeasonUnknown)
+        .ok_or(DatesError::SeasonUnknown)?;
+    let id = season.id.to_string();
+    ctx.audit("games.season.dates_set", Some(("season", &id)), json!({}))
+        .await
+        .map_err(|_| DatesError::NotAudited)?;
+    Ok(season)
 }
 
 /// Saves where the games of a season come from.
