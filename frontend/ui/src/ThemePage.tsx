@@ -6,9 +6,9 @@ import { Button, FormField, Message, PageLayout, TextInput } from "@skali/kit";
 import { useEffect, useState, type ChangeEvent, type CSSProperties, type FormEvent } from "react";
 import { client } from "./client";
 import { imageProblem, imageTypes, type ImageKind } from "./imageFile";
-import { applyTheme, theme, useLogo } from "./theme";
-import { fromPreset, previewed, shownColours, type Draft, type Part } from "./themeDraft";
-import { presets, themeVars } from "./themeVars";
+import { applyTheme, useLogo } from "./theme";
+import { fromPreset, sampleVars, shownColours, type Draft, type Part } from "./themeDraft";
+import { presets } from "./themeVars";
 
 const labels: Record<Part, string> = {
   hero: "Dark surface (hero)",
@@ -33,7 +33,7 @@ function Preview({ draft, stored }: { draft: Draft; stored: Theme }) {
     <div
       aria-label="Preview"
       role="group"
-      style={themeVars(previewed(draft, stored), theme.colors) as CSSProperties}
+      style={sampleVars(draft, stored) as CSSProperties}
       className="overflow-hidden rounded-2xl border border-text/20"
     >
       <div className="surface-dark hero-glow p-6">
