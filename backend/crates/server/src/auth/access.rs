@@ -35,24 +35,53 @@ pub enum Grant {
     Public,
 }
 
+/// Why a user has a tile. Serialised as `"direct"`, `{"group": name}`,
+/// `"logged_in"` or `"public"`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reason {
+    /// Granted to the user themselves.
+    Direct,
+    /// Granted to the named group, which the user is in.
+    Group(String),
+    LoggedIn,
+    Public,
+}
+
+/// A public grant counts only for a tile whose rule is Public.
+fn open_to_public(rule: Option<&Rule>, grants: &[Grant]) -> bool {
+    grants.contains(&Grant::Public) && matches!(rule, Some(Rule::Public))
+}
+
+/// Every grant that gives the user a tile whose availability rule is `rule`
+/// and which carries `grants`, the admin flag aside.
+pub fn tile_reasons(
+    user_id: UserId,
+    groups: &[String],
+    rule: Option<&Rule>,
+    grants: &[Grant],
+) -> Vec<Reason> {
+    grants
+        .iter()
+        .filter_map(|grant| match grant {
+            Grant::User(id) => (*id == user_id).then_some(Reason::Direct),
+            Grant::Group(name) => groups.contains(name).then(|| Reason::Group(name.clone())),
+            Grant::LoggedIn => Some(Reason::LoggedIn),
+            Grant::Public => open_to_public(rule, grants).then_some(Reason::Public),
+        })
+        .collect()
+}
+
 /// Whether `principal` may use a tile whose availability rule is `rule`
 /// and which carries `grants`. Admins may use every tile.
 pub fn decide_tile(principal: &Principal, rule: Option<&Rule>, grants: &[Grant]) -> Decision {
-    let public = grants.contains(&Grant::Public) && matches!(rule, Some(Rule::Public));
-    let logged_in = grants.contains(&Grant::LoggedIn);
     match principal {
         Principal::User(user) if user.is_admin => Decision::Allow,
-        _ if public => Decision::Allow,
-        Principal::User(_) if logged_in => Decision::Allow,
-        Principal::User(user) if grants.contains(&Grant::User(user.id)) => Decision::Allow,
-        Principal::User(user)
-            if grants
-                .iter()
-                .any(|grant| matches!(grant, Grant::Group(name) if user.groups.contains(name))) =>
-        {
+        Principal::User(user) if !tile_reasons(user.id, &user.groups, rule, grants).is_empty() => {
             Decision::Allow
         }
         Principal::User(_) => Decision::Forbidden,
+        Principal::Anonymous if open_to_public(rule, grants) => Decision::Allow,
         Principal::Anonymous => Decision::LoginRequired,
     }
 }

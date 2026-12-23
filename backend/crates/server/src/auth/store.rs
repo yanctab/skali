@@ -410,7 +410,7 @@ pub async fn invite_user(
 }
 
 /// The names of the groups a user is a member of, in a stable order.
-async fn groups_of(pool: &PgPool, user: UserId) -> Result<Vec<String>, sqlx::Error> {
+pub(crate) async fn groups_of(pool: &PgPool, user: UserId) -> Result<Vec<String>, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT g.name FROM skali.groups g
          JOIN skali.group_members m ON m.group_id = g.id
@@ -436,6 +436,14 @@ async fn summary_of(
         scoped_roles: scoped_roles_of(pool, id).await?,
         last_login_at: row.get("last_login_at"),
     })
+}
+
+/// The admin flag of an account; `None` when there is no such account.
+pub async fn admin_flag(pool: &PgPool, user: UserId) -> Result<Option<bool>, sqlx::Error> {
+    sqlx::query_scalar("SELECT is_admin FROM skali.users WHERE id = $1 AND status <> 'deleted'")
+        .bind(user)
+        .fetch_optional(pool)
+        .await
 }
 
 pub async fn user_exists(pool: &PgPool, user: UserId) -> Result<bool, sqlx::Error> {
