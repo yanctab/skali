@@ -414,18 +414,19 @@ ci_uses_same_version() {
 check "CI runs the same Postgres major version" ci_uses_same_version
 
 ci_passes_url_and_runs_only_just_ci_gate() {
-    grep -q 'SKALI_DATABASE_URL:' skali/.github/workflows/ci.yml &&
-        [[ "$(grep -c '^ *- run:' skali/.github/workflows/ci.yml)" == 1 ]] &&
-        grep -q -- '- run: just ci-gate$' skali/.github/workflows/ci.yml
+    local workflow=skali/.github/workflows/ci.yml
+    grep -q 'SKALI_DATABASE_URL:' "$workflow" &&
+        [[ "$(sed -n 's/^ *\(- \)\?run: //p' "$workflow")" == $'rustup toolchain install --no-self-update\njust ci-gate' ]]
 }
-check "CI passes SKALI_DATABASE_URL and runs only just ci-gate" ci_passes_url_and_runs_only_just_ci_gate
+check "CI passes SKALI_DATABASE_URL and, after installing the toolchain, runs only just ci-gate" \
+    ci_passes_url_and_runs_only_just_ci_gate
 
-toolchain_pins_an_exact_version() {
-    local file=skali/rust-toolchain.toml
-    grep -qE '^channel = "[0-9]+\.[0-9]+\.[0-9]+"$' "$file" &&
-        grep -qE '^components = .*"rustfmt"' "$file" && grep -qE '^components = .*"clippy"' "$file"
+ci_takes_rust_from_the_toolchain_file() {
+    local workflow=skali/.github/workflows/ci.yml
+    grep -q 'run: rustup toolchain install' "$workflow" &&
+        ! grep -qE 'rust-toolchain@|toolchain:|RUSTUP_TOOLCHAIN|[0-9]+\.[0-9]+\.[0-9]+' "$workflow"
 }
-check "rust-toolchain.toml pins an exact Rust version with rustfmt and clippy" toolchain_pins_an_exact_version
+check "CI takes the Rust version from rust-toolchain.toml only" ci_takes_rust_from_the_toolchain_file
 
 setup_installs_docker_ce_from_docker() {
     grep -q 'https://download.docker.com/linux/' skali/scripts/setup.sh &&
