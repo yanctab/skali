@@ -38,6 +38,8 @@ pub struct Counts {
     pub removed: u32,
     /// The pages that could not be fetched or read, and why.
     pub errors: Vec<String>,
+    /// The page limit stopped the run with pages still to fetch.
+    pub limit_reached: bool,
 }
 
 /// Which pages a run is about.
@@ -47,6 +49,8 @@ pub struct Options {
     /// Whether intervals are ignored. Pages that are named are fetched in
     /// any case.
     pub all: bool,
+    /// The most pages to fetch, in place of the source's.
+    pub max: Option<u32>,
 }
 
 /// What asking for a page led to.
@@ -176,6 +180,8 @@ pub async fn crawl(
             .for_each(|(path, _)| queue.add(path.clone()));
     }
     let mut told = 0;
+    let mut asked_for = 0;
+    let max = options.max.unwrap_or(source.max_pages);
     while let Some(path) = queue.paths.pop_front() {
         let mut tell = |left: usize, went: &str| {
             told += 1;
@@ -194,11 +200,22 @@ pub async fn crawl(
         let before = known.get(&path);
         let fetched = before.map(|page| page.fetched);
         if !due::due(fetched, section.interval, now, options.all || named) {
-            if let Some(target) = before.and_then(|page| page.redirect_to.clone()) {
-                queue.add(target);
+            // What it led to last time may still be to fetch
+            if let Some(page) = before {
+                if !named {
+                    page.links
+                        .iter()
+                        .chain(&page.redirect_to)
+                        .for_each(|path| queue.add(path.clone()));
+                }
             }
             continue;
         }
+        if asked_for == max {
+            counts.limit_reached = true;
+            break;
+        }
+        asked_for += 1;
         let url = start
             .join(&path)
             .map_err(|_| format!("{path} is no address"))?;
@@ -237,11 +254,15 @@ pub async fn crawl(
                 continue;
             }
         };
+        // Each once, in the order of the page
+        let mut linked = HashSet::new();
+        let links: Vec<String> = extract::links(&html)
+            .iter()
+            .filter_map(|href| links::normalise(href, &url, &source))
+            .filter(|path| linked.insert(path.clone()))
+            .collect();
         if !named {
-            extract::links(&html)
-                .iter()
-                .filter_map(|href| links::normalise(href, &url, &source))
-                .for_each(|found| queue.add(found));
+            links.iter().for_each(|found| queue.add(found.clone()));
         }
         let Some(extracted) = extract::extract(&html, &url, &source) else {
             let error = format!("no element with id {}", source.content_id);
@@ -255,6 +276,7 @@ pub async fn crawl(
             title: &extracted.title,
             markdown: &extracted.markdown,
             section: &section.name,
+            links: &links,
             fetched: now,
         };
         let stored = store::store(db, &page)
@@ -295,6 +317,7 @@ mod tests {
             let options = Options {
                 pages: paths.to_vec(),
                 all: false,
+                max: None,
             };
             crawl(app.db(), &options, |line| told.push(line.to_string()))
                 .await

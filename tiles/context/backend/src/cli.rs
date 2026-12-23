@@ -1,6 +1,6 @@
 //! The commands of the `context` module: `skali context ...`.
 
-use skali_module_api::clap::{Arg, ArgAction, ArgMatches, Command};
+use skali_module_api::clap::{value_parser, Arg, ArgAction, ArgMatches, Command};
 use skali_module_api::{CommandResult, Ctx};
 
 use crate::crawl::{self, Counts, Options};
@@ -22,6 +22,13 @@ pub fn crawl_command() -> Command {
                 .action(ArgAction::SetTrue)
                 .help("Fetch every page, whether its interval has run out or not"),
         )
+        .arg(
+            Arg::new("max")
+                .long("max")
+                .value_name("N")
+                .value_parser(value_parser!(u32).range(1..))
+                .help("Fetch at most this many pages, in place of the source's limit"),
+        )
 }
 
 pub async fn crawl(ctx: Ctx, matches: ArgMatches) -> CommandResult {
@@ -32,6 +39,7 @@ pub async fn crawl(ctx: Ctx, matches: ArgMatches) -> CommandResult {
             .cloned()
             .collect(),
         all: matches.get_flag("all"),
+        max: matches.get_one::<u32>("max").copied(),
     };
     // Progress goes to stderr, so that stdout holds the result only
     let counts = crawl::crawl(ctx.db(), &options, |line| eprintln!("{line}")).await?;
@@ -48,5 +56,8 @@ fn said(counts: &Counts) -> String {
         counts.errors.len()
     )];
     lines.extend(counts.errors.iter().map(|error| format!("error: {error}")));
+    if counts.limit_reached {
+        lines.push("the page limit was reached: run again to carry on".to_string());
+    }
     lines.join("\n")
 }

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
-use skali_module_api::sqlx::{self, PgPool};
+use skali_module_api::sqlx::{self, PgPool, Row};
 
 /// What a page was to the library.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +21,7 @@ pub struct Page<'a> {
     pub title: &'a str,
     pub markdown: &'a str,
     pub section: &'a str,
+    pub links: &'a [String],
     pub fetched: DateTime<Utc>,
 }
 
@@ -33,26 +34,28 @@ pub struct Known {
     pub fetched: DateTime<Utc>,
     /// Where its redirect leads.
     pub redirect_to: Option<String>,
+    pub links: Vec<String>,
 }
 
 /// Every page the library knows, by path.
 pub async fn known(db: &PgPool) -> Result<BTreeMap<String, Known>, sqlx::Error> {
-    let rows: Vec<(String, String, DateTime<Utc>, Option<String>)> =
-        sqlx::query_as("SELECT path, status, fetched, redirect_to FROM context.page")
+    let rows =
+        sqlx::query("SELECT path, status, fetched, redirect_to, links FROM context.page")
             .fetch_all(db)
             .await?;
-    Ok(rows
-        .into_iter()
-        .map(|(path, status, fetched, redirect_to)| {
+    rows.into_iter()
+        .map(|row| {
+            let status: String = row.try_get("status")?;
             let known = Known {
                 gone: status == "gone",
                 held: status == "ok",
-                fetched,
-                redirect_to,
+                fetched: row.try_get("fetched")?,
+                redirect_to: row.try_get("redirect_to")?,
+                links: row.try_get("links")?,
             };
-            (path, known)
+            Ok((row.try_get("path")?, known))
         })
-        .collect())
+        .collect()
 }
 
 /// Forgets a page.
@@ -90,7 +93,7 @@ pub async fn away(
          ON CONFLICT (path) DO UPDATE SET
              url = EXCLUDED.url, title = '', markdown = '', hash = '',
              fetched = EXCLUDED.fetched, changed = EXCLUDED.changed, status = EXCLUDED.status,
-             redirect_to = EXCLUDED.redirect_to",
+             redirect_to = EXCLUDED.redirect_to, links = '{}'",
     )
     .bind(path)
     .bind(url)
@@ -111,11 +114,11 @@ pub async fn store(db: &PgPool, page: &Page<'_>) -> Result<Outcome, sqlx::Error>
         "WITH before AS (SELECT hash FROM context.page WHERE path = $1 AND status = 'ok'),
          stored AS (
              INSERT INTO context.page (path, url, title, markdown, hash, fetched, changed,
-                 section)
-             VALUES ($1, $2, $3, $4, $5, $6, $6, $7)
+                 section, links)
+             VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8)
              ON CONFLICT (path) DO UPDATE SET
                  url = EXCLUDED.url, title = EXCLUDED.title, markdown = EXCLUDED.markdown,
-                 hash = EXCLUDED.hash, fetched = EXCLUDED.fetched, section = EXCLUDED.section,
+                 hash = EXCLUDED.hash, fetched = EXCLUDED.fetched, section = EXCLUDED.section, links = EXCLUDED.links,
                  status = 'ok', redirect_to = NULL,
                  changed = CASE WHEN page.hash = EXCLUDED.hash THEN page.changed
                            ELSE EXCLUDED.changed END
@@ -129,6 +132,7 @@ pub async fn store(db: &PgPool, page: &Page<'_>) -> Result<Outcome, sqlx::Error>
     .bind(&hash)
     .bind(page.fetched)
     .bind(page.section)
+    .bind(page.links)
     .fetch_one(db)
     .await?;
     Ok(match before {

@@ -357,3 +357,34 @@ fn a_redirect_to_the_same_page_written_otherwise_is_followed() {
         );
     });
 }
+
+#[test]
+fn a_run_stops_at_the_page_limit_and_the_next_carries_on() {
+    run(async {
+        let site = site_of(&[
+            ("/", &["/sida/1", "/sida/2", "/sida/3"]),
+            ("/sida/1", &["/sida/4"]),
+            ("/sida/2", &[]),
+            ("/sida/3", &[]),
+            ("/sida/4", &[]),
+        ])
+        .await;
+        let app = app_crawling(&site).await;
+        set(&app, "max_pages", json!(2)).await;
+        let runs = [
+            fetched_by(&app, &site, &["crawl"]).await,
+            fetched_by(&app, &site, &["crawl", "--max", "1"]).await,
+            fetched_by(&app, &site, &["crawl"]).await,
+            fetched_by(&app, &site, &["crawl"]).await,
+        ];
+        assert_eq!(
+            runs,
+            [
+                vec!["/", "/sida/1"],
+                vec!["/sida/2"],
+                vec!["/sida/3", "/sida/4"],
+                vec![],
+            ]
+        );
+    });
+}
