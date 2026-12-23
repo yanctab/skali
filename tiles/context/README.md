@@ -4,8 +4,8 @@ A library of the organization's own pages in Markdown, filled by a crawler of it
 website and read by an LLM over MCP (ADR 0006, 0010, 0020).
 
 So far the module has its three tiles, the settings of the Svenskalag source and a command that
-crawls named pages into the library. Crawling the whole site, showing the pages, search and the
-MCP tools are not built yet.
+crawls the site into the library. Showing the pages, search and the MCP tools are not built yet,
+and nothing crawls on a schedule.
 
 ## Tiles
 
@@ -80,23 +80,51 @@ around values and blank lines are removed.
 ## Data
 
 In the schema `context`: `source` (one row), `section`, `exclude` and `page`: a page's path on the
-site, URL, title, Markdown, the SHA-256 of the Markdown, when it was last `fetched` and when the
-Markdown last `changed`.
+site, URL, section, title, Markdown, the SHA-256 of the Markdown, the pages it links to, when the
+run that last asked for it started (`fetched`), when the Markdown last `changed`, and its
+`status`: `ok` is a page of the library; `gone` (404 or 410) and `redirect` (with where it leads)
+hold no text and are kept so that they are not asked for again before they are due.
 
 ## Crawling
 
-`skali context crawl --page PATH --as <email>` fetches the page at `PATH` of the source's site,
-such as `/sida/1`, and stores it in the library; `--page` may be repeated. Locally:
-`just run demo context crawl --page /sida/1 --as <email>`. It takes `context.configure`. How each
-page went is told on stderr; stdout ends with how many were new, changed and unchanged. The
-command does not look at the sections and excludes.
+`skali context crawl --as <email>` crawls the site into the library. Locally:
+`just run demo context crawl --as <email>`. It takes `context.configure`.
+
+| Option | Does |
+|---|---|
+| `--section NAME` | fetches the pages of this section only |
+| `--page PATH` | fetches only the page at `PATH`, such as `/sida/1`, due or not; may be repeated |
+| `--all` | ignores the intervals |
+| `--max N` | fetches at most `N` pages, in place of the source's limit |
+| `--dry-run` | only lists what would be fetched, from what the library knows; asks the site for nothing, `robots.txt` neither, and writes nothing |
+| `--json` | prints the result as JSON: `new`, `changed`, `unchanged`, `removed`, `errors`, `limit_reached`, and `would_fetch` of a dry run |
+
+How each page went is told on stderr; stdout ends with how many pages were new, changed,
+unchanged and removed, and which could not be fetched.
+
+**Which pages.** A run starts at `/` and every page the library knows, and follows the links to
+pages of the same site: an address under one of the other addresses counts as the start address,
+a slash at the end makes no difference, and addresses with a query and links to files (pictures,
+documents, Office files, archives, sound, film) are skipped. A page is fetched when a section has
+a pattern for it (the first such section), no exclude does, `robots.txt` allows it, and the
+section's interval has run out since it was last fetched (`once`: only the first time). In a
+pattern `*` stands for any text, `/` too.
+
+**Removing and moving.** A page that answers 404 or 410 leaves the library, and so does every page
+that an exclude now leaves out. Of a redirect the page leaves the library, where it leads is
+remembered and that page is fetched instead, if it is one to crawl. A redirect that only writes
+the same address otherwise, such as with a slash at the end, is followed at once. A page that
+cannot be fetched for another reason, or has no content element, is counted as an error and what
+the library holds of it stays; the run goes on.
+
+**Page limit.** A run fetches at most the source's "most pages in one run". It then stops and says
+so; the next run carries on with what is left.
 
 **Fetching.** The requests carry the source's User-Agent, each page waits the source's pause
-first, and a page is given up on after 30 seconds. No redirect is followed. `robots.txt` is read
-first and its rules for `User-agent: *` are followed, with `*` and `$`; the longest rule that
-matches wins, and of two as long the one that allows. If `robots.txt` cannot be read (any answer
-but success), nothing is fetched. A page that cannot be fetched or has no content element ends the
-command; the pages before it stay stored.
+first, and a page is given up on after 30 seconds. `robots.txt` is read first and its rules for
+`User-agent: *` are followed, with `*` and `$`; the longest rule that matches wins, and of two as
+long the one that allows. If `robots.txt` cannot be read (any answer but success), nothing is
+fetched or removed.
 
 **Extracting.** The text of the content element becomes Markdown: headings (one level down, so
 that `#` is free for the page's title), lists, tables and links as `[text](absolute URL)`. Of a
