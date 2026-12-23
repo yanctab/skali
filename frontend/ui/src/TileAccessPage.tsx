@@ -2,7 +2,7 @@
 // or the public.
 
 import { ApiError, type AdminTile } from "@skali/client";
-import { buttonClass, Message, PageLayout } from "@skali/kit";
+import { buttonClass, Checkbox, Message, PageLayout } from "@skali/kit";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { client } from "./client";
@@ -89,18 +89,14 @@ export function TileAccessPage() {
   }
 
   function box(tile: AdminTile, grant: Everyone, label: string) {
+    // Not `disabled`, which would take the keyboard focus off the box
     return (
-      <label className="flex items-start gap-2">
-        {/* Not `disabled`, which would take the keyboard focus off the box */}
-        <input
-          type="checkbox"
-          className="mt-1 size-4 shrink-0 aria-disabled:opacity-50"
-          checked={tile.grants.includes(grant)}
-          aria-disabled={waiting}
-          onChange={(event) => void tick(tile, grant, event.target.checked)}
-        />
-        <span className="min-w-0">{label}</span>
-      </label>
+      <Checkbox
+        label={label}
+        checked={tile.grants.includes(grant)}
+        aria-disabled={waiting}
+        onChange={(event) => void tick(tile, grant, event.target.checked)}
+      />
     );
   }
 

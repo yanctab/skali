@@ -1,5 +1,13 @@
 import { ApiError, type Group, type UserStatus, type UserSummary } from "@skali/client";
-import { Button, ConfirmDialog, FormField, Message, PageLayout, TextInput } from "@skali/kit";
+import {
+  Button,
+  ConfirmDialog,
+  FormField,
+  Message,
+  PageLayout,
+  Select,
+  TextInput,
+} from "@skali/kit";
 import { useEffect, useState } from "react";
 import { client } from "./client";
 import { InviteForm } from "./InviteForm";
@@ -251,10 +259,9 @@ export function UsersPage() {
           <TextInput type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
         </FormField>
         <FormField label="Status">
-          <select
+          <Select
             value={status ?? ""}
             onChange={(e) => setStatus((e.target.value || undefined) as UserStatus | undefined)}
-            className="rounded-md border border-text/30 bg-surface px-3 py-2"
           >
             <option value="">All statuses</option>
             {Object.entries(statuses).map(([value, label]) => (
@@ -262,7 +269,7 @@ export function UsersPage() {
                 {label}
               </option>
             ))}
-          </select>
+          </Select>
         </FormField>
       </div>
       {failed && <Message>The users could not be loaded.</Message>}

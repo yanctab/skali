@@ -50,7 +50,7 @@ export function Switch({ label, ...props }: CheckboxProps) {
   const field = useField();
   return (
     <label className="flex items-start gap-2">
-      <span className="relative mt-0.5 flex h-6 w-11 shrink-0">
+      <span className="relative flex h-6 w-11 shrink-0">
         <input
           {...field}
           {...props}

@@ -2,10 +2,12 @@ import { ApiError, type AdminTile, type Group, type UserSummary } from "@skali/c
 import {
   Button,
   buttonClass,
+  Checkbox,
   ConfirmDialog,
   FormField,
   Message,
   PageLayout,
+  Select,
   TextInput,
 } from "@skali/kit";
 import { useEffect, useState, type FormEvent } from "react";
@@ -123,19 +125,14 @@ function Members({ group, users, onChanged, onGone }: GroupProps) {
         {others.length > 0 && (
           <form onSubmit={add} className="flex flex-col gap-2 sm:flex-row sm:items-end">
             <FormField label="Add a member">
-              <select
-                name="user"
-                required
-                defaultValue=""
-                className="min-w-0 rounded-md border border-text/30 bg-surface px-3 py-2"
-              >
+              <Select name="user" required defaultValue="">
                 <option value="">Choose a user</option>
                 {others.map((user) => (
                   <option key={user.id} value={user.id}>
                     {user.display_name} ({user.email})
                   </option>
                 ))}
-              </select>
+              </Select>
             </FormField>
             <Button type="submit" disabled={waiting}>
               Add
@@ -218,22 +215,26 @@ function Tiles({ group, tiles, onChanged, onGone }: TilesProps) {
             <ul className="flex flex-col gap-2">
               {tiles.map((tile) => (
                 <li key={tile.id}>
-                  <label className="flex items-start gap-2">
-                    {/* Not `disabled`, which would take the keyboard focus off the box */}
-                    <input
-                      type="checkbox"
-                      className="mt-1 size-4 shrink-0 aria-disabled:opacity-50"
-                      checked={group.tiles.includes(tile.id)}
-                      aria-disabled={waiting}
-                      onChange={(event) => void tick(tile, event.target.checked)}
-                    />
-                    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                      <span>{tile.title}</span>
-                      {!tile.enabled && <span className="text-sm text-text/70">Switched off</span>}
-                      {!tile.on_panel && <span className="text-sm text-text/70">{notOnPanel}</span>}
-                      {openTo(tile) && <span className="text-sm text-text/70">{openTo(tile)}</span>}
-                    </span>
-                  </label>
+                  {/* Not `disabled`, which would take the keyboard focus off the box */}
+                  <Checkbox
+                    checked={group.tiles.includes(tile.id)}
+                    aria-disabled={waiting}
+                    onChange={(event) => void tick(tile, event.target.checked)}
+                    label={
+                      <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                        <span>{tile.title}</span>
+                        {!tile.enabled && (
+                          <span className="text-sm text-text/70">Switched off</span>
+                        )}
+                        {!tile.on_panel && (
+                          <span className="text-sm text-text/70">{notOnPanel}</span>
+                        )}
+                        {openTo(tile) && (
+                          <span className="text-sm text-text/70">{openTo(tile)}</span>
+                        )}
+                      </span>
+                    }
+                  />
                 </li>
               ))}
             </ul>

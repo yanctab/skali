@@ -1,5 +1,5 @@
 import type { Group, UserSummary } from "@skali/client";
-import { Button, FormField, Message } from "@skali/kit";
+import { Button, FormField, Message, Select } from "@skali/kit";
 import type { FormEvent } from "react";
 import { client } from "./client";
 import { useGroupChange, type Lists } from "./useGroupChange";
@@ -61,19 +61,14 @@ export function UserGroups({ user, groups, onChanged, onGone }: UserGroupsProps)
         {others.length > 0 && (
           <form onSubmit={add} className="flex flex-col gap-2 sm:flex-row sm:items-end">
             <FormField label="Add to a group">
-              <select
-                name="group"
-                required
-                defaultValue=""
-                className="min-w-0 rounded-md border border-text/30 bg-surface px-3 py-2"
-              >
+              <Select name="group" required defaultValue="">
                 <option value="">Choose a group</option>
                 {others.map((group) => (
                   <option key={group.name} value={group.name}>
                     {group.title}
                   </option>
                 ))}
-              </select>
+              </Select>
             </FormField>
             <Button type="submit" disabled={waiting}>
               Add
