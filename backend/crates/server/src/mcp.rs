@@ -1,26 +1,42 @@
 //! The MCP tools of the modules (ADR 0020): over MCP at `/mcp`, and from
 //! the command line with `skali mcp list|call`.
 
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
+use std::time::Instant;
 
 use axum::body::Body;
-use axum::extract::{Request, State};
+use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{header, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
+use axum::Extension;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, ToolAnnotations,
+    ListToolsResult, MetaObject, PaginatedRequestParams, ServerCapabilities, ServerConfig,
+    ToolAnnotations,
 };
 use rmcp::service::{RequestContext, RoleServer};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use rmcp::{ErrorData as McpError, ServerHandler};
-use skali_module_api::{Module, Refused, Tool};
+use skali_module_api::{Module, Refused, Tool, ToolResult};
 
+use crate::auth::csrf::origin_of;
 use crate::auth::Principal;
 use crate::commands::account;
-use crate::http::{context, AppState};
+use crate::http::{context, ApiError, AppState};
+use crate::mcp_limit::{self, Limiter};
 use crate::mcp_settings;
+
+/// The most bytes of a result one answer carries; a longer one comes in parts.
+const PART_BYTES: usize = 30_000;
+
+/// The argument that asks for a later part of a result. It is the service's
+/// own: a tool neither declares it nor gets it.
+const NEXT_PART: &str = "next_part";
+
+/// How many characters of a call's arguments are logged.
+const LOGGED_ARGUMENTS: usize = 200;
 
 /// What answers the MCP requests of one HTTP request.
 #[derive(Clone)]
@@ -30,6 +46,9 @@ struct McpServer {
     anonymous: bool,
     name: String,
     instructions: String,
+    /// The address the request came from, and its `User-Agent`.
+    address: Option<IpAddr>,
+    user_agent: String,
 }
 
 impl McpServer {
@@ -40,6 +59,26 @@ impl McpServer {
             return Vec::new();
         }
         visible_tools(&self.state, &Principal::Anonymous).await
+    }
+
+    /// Runs the tool, when the caller may call it.
+    async fn run(&self, name: &str, args: serde_json::Value) -> Result<ToolResult, McpError> {
+        let (module, tool) = self
+            .tools()
+            .await
+            .into_iter()
+            .find(|(_, tool)| tool.name == name)
+            .ok_or_else(|| unknown_tool(name))?;
+        let ctx = context(
+            self.state.clone(),
+            Principal::Anonymous,
+            module.id.clone(),
+            &tool.permission,
+            self.address,
+        )
+        .await
+        .map_err(|_| unknown_tool(name))?;
+        Ok(tool.call(ctx, args).await)
     }
 }
 
@@ -65,34 +104,96 @@ impl ServerHandler for McpServer {
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
-        let allowed = self.tools().await;
-        let (module, tool) = allowed
-            .into_iter()
-            .find(|(_, tool)| tool.name == request.name)
-            .ok_or_else(|| unknown_tool(&request.name))?;
-        let ctx = context(
-            self.state.clone(),
-            Principal::Anonymous,
-            module.id.clone(),
-            &tool.permission,
-            None,
-        )
-        .await
-        .map_err(|_| unknown_tool(&request.name))?;
-        let args = serde_json::Value::Object(request.arguments.unwrap_or_default());
-        let result = match tool.call(ctx, args).await {
-            Ok(result) => CallToolResult::success(vec![ContentBlock::text(result.to_string())]),
-            Err(error) => CallToolResult::error(vec![ContentBlock::text(error)]),
+        let mut args = request.arguments.unwrap_or_default();
+        let logged = shortened(&serde_json::Value::Object(args.clone()).to_string());
+        let marker = args.remove(NEXT_PART);
+        let outcome = self
+            .run(&request.name, serde_json::Value::Object(args))
+            .await;
+        let outcome = outcome.map(|result| match result {
+            Ok(result) => (result.to_string(), false),
+            Err(error) => (error, true),
+        });
+        // A client names itself in `_meta`, or else only in `User-Agent`
+        let client = context.meta.client_info().map(|info| info.name);
+        tracing::info!(
+            entry = "mcp",
+            tool = %request.name,
+            arguments = %logged,
+            result_size = outcome.as_ref().map_or(0, |(text, _)| text.len()),
+            client = %client.as_deref().unwrap_or(&self.user_agent),
+            actor = "anonymous",
+            address = %self.address.map(|ip| ip.to_string()).unwrap_or_default(),
+            "MCP call"
+        );
+        let (text, failed) = outcome?;
+        let (part, next) = part(&text, marker.as_ref())?;
+        let mut content = vec![ContentBlock::text(part)];
+        let mut meta = MetaObject::new();
+        if let Some(next) = next {
+            content.push(ContentBlock::text(format!(
+                "This is not the whole result. For the next part, call `{}` again with the \
+                 same arguments and `{NEXT_PART}` set to \"{next}\".",
+                request.name
+            )));
+            meta.0
+                .insert(NEXT_PART.to_string(), next.to_string().into());
+        }
+        let result = if failed {
+            CallToolResult::error(content)
+        } else {
+            CallToolResult::success(content)
         };
-        Ok(result.into())
+        Ok(result
+            .with_meta((!meta.0.is_empty()).then_some(meta))
+            .into())
+    }
+}
+
+/// The part of `text` that `marker` asks for, the first without one, and the
+/// marker of the part after it. A marker is where its part begins.
+fn part<'a>(
+    text: &'a str,
+    marker: Option<&serde_json::Value>,
+) -> Result<(&'a str, Option<usize>), McpError> {
+    let start = match marker {
+        None => Some(0),
+        Some(marker) => marker
+            .as_str()
+            .and_then(|marker| marker.parse().ok())
+            .filter(|start| *start < text.len() && text.is_char_boundary(*start)),
+    };
+    let start = start
+        .ok_or_else(|| McpError::invalid_params("there is no such part of the result", None))?;
+    let end = text.floor_char_boundary(start + PART_BYTES);
+    Ok((&text[start..end], (end < text.len()).then_some(end)))
+}
+
+/// The start of a call's arguments, as much as the log keeps.
+fn shortened(arguments: &str) -> String {
+    match arguments.char_indices().nth(LOGGED_ARGUMENTS) {
+        Some((end, _)) => format!("{}…", &arguments[..end]),
+        None => arguments.to_string(),
     }
 }
 
 /// A tool as `tools/list` gives it.
 fn listed(tool: &Tool) -> rmcp::model::Tool {
-    let schema = tool.input_schema.as_object().cloned().unwrap_or_default();
+    let mut schema = tool.input_schema.as_object().cloned().unwrap_or_default();
+    // A client that holds to the schema has to find the argument in it
+    let properties = schema
+        .entry("properties")
+        .or_insert_with(|| serde_json::json!({}));
+    if let Some(properties) = properties.as_object_mut() {
+        let marker = serde_json::json!({
+            "type": "string",
+            "description": "For a result that comes in parts: the marker of the next part. \
+                Leave it out in a first call.",
+        });
+        properties.insert(NEXT_PART.to_string(), marker);
+    }
     rmcp::model::Tool::new(tool.name.clone(), tool.description.clone(), schema)
         .with_annotations(ToolAnnotations::new().read_only(tool.read_only))
 }
@@ -105,7 +206,20 @@ fn unknown_tool(name: &str) -> McpError {
 
 /// `/mcp`: streamable HTTP, without sessions. The settings are read for each
 /// request, so that a change takes effect at once.
-pub(crate) async fn serve(State(state): State<AppState>, request: Request) -> Response {
+pub(crate) async fn serve(
+    State(state): State<AppState>,
+    Extension(limiter): Extension<Arc<Limiter>>,
+    request: Request,
+) -> Response {
+    // A request made in a test may have no peer, and so no address
+    let address = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|peer| state.config.client_ip(request.headers(), peer.0));
+    if !limiter.admit(address, Instant::now()) {
+        let wait = mcp_limit::WINDOW.as_secs().to_string();
+        return (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, wait)]).into_response();
+    }
     let settings = match mcp_settings::load(&state.pool).await {
         Ok(settings) => settings,
         Err(error) => {
@@ -115,6 +229,13 @@ pub(crate) async fn serve(State(state): State<AppState>, request: Request) -> Re
     };
     if !settings.enabled {
         return StatusCode::NOT_FOUND.into_response();
+    }
+    // A browser names the site whose page asks; an MCP client names none
+    let origin = request.headers().get(header::ORIGIN);
+    if origin
+        .is_some_and(|origin| origin.as_bytes() != origin_of(&state.config.public_url).as_bytes())
+    {
+        return ApiError::cross_site().into_response();
     }
     // skali cannot check it, and answering as anonymous would look like a
     // login that worked
@@ -126,6 +247,13 @@ pub(crate) async fn serve(State(state): State<AppState>, request: Request) -> Re
         instructions: settings.effective_instructions(&name),
         name,
         anonymous: settings.anonymous,
+        address,
+        user_agent: request
+            .headers()
+            .get(header::USER_AGENT)
+            .and_then(|agent| agent.to_str().ok())
+            .unwrap_or_default()
+            .to_string(),
         state: state.clone(),
     };
     let config = StreamableHttpServerConfig::default()
@@ -248,10 +376,14 @@ pub(crate) async fn call(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::io::Write;
+    use std::net::SocketAddr;
+    use std::sync::{Arc, Mutex, OnceLock};
 
     use axum::body::Body;
+    use axum::extract::ConnectInfo;
     use axum::http::Request;
+    use axum::Router;
     use serde_json::{json, Value};
     use skali_module_api::{Module, Permission, Rule, Tile, Tool};
     use tower::ServiceExt;
@@ -404,6 +536,12 @@ mod tests {
 
     /// A JSON-RPC request to `/mcp` through the router, as a client sends it.
     async fn post(state: &AppState, headers: &[(&str, &str)], body: Value) -> (u16, Value) {
+        send(&router(state.clone()), "203.0.113.7", headers, body).await
+    }
+
+    /// Like `post`, from the address `peer` to a router that keeps what it
+    /// remembers between requests.
+    async fn send(app: &Router, peer: &str, headers: &[(&str, &str)], body: Value) -> (u16, Value) {
         let mut request = Request::post("/mcp")
             .header("host", "club.example")
             .header("content-type", "application/json")
@@ -411,10 +549,10 @@ mod tests {
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
-        let response = router(state.clone())
-            .oneshot(request.body(Body::from(body.to_string())).unwrap())
-            .await
-            .unwrap();
+        let mut request = request.body(Body::from(body.to_string())).unwrap();
+        let peer = SocketAddr::new(peer.parse().unwrap(), 4000);
+        request.extensions_mut().insert(ConnectInfo(peer));
+        let response = app.clone().oneshot(request).await.unwrap();
         let status = response.status().as_u16();
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
             .await
@@ -601,6 +739,167 @@ mod tests {
                     "address": "https://club.example/mcp",
                 }),
                 1
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn more_than_60_requests_a_minute_from_one_address_are_refused() {
+        let (_db, state) = app_with_mcp(true).await;
+        let app = router(state);
+        let list = || request("tools/list", json!({}));
+        let mut first_60 = Vec::new();
+        for _ in 0..60 {
+            first_60.push(send(&app, "203.0.113.7", &[], list()).await.0);
+        }
+        let next = send(&app, "203.0.113.7", &[], list()).await.0;
+        let another = send(&app, "203.0.113.8", &[], list()).await.0;
+        assert_eq!((first_60, next, another), (vec![200; 60], 429, 200));
+    }
+
+    #[tokio::test]
+    async fn a_request_from_another_origin_is_refused() {
+        let (_db, state) = app_with_mcp(true).await;
+        let list = || request("tools/list", json!({}));
+        let foreign = [("origin", "https://evil.example")];
+        let own = [("origin", "https://club.example")];
+        assert_eq!(
+            (
+                post(&state, &foreign, list()).await.0,
+                post(&state, &own, list()).await.0,
+                post(&state, &[], list()).await.0,
+            ),
+            (403, 200, 200)
+        );
+    }
+
+    /// What is logged while it lives, as JSON lines.
+    #[derive(Clone, Default)]
+    struct Logs(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Logs {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Logs {
+        fn capture(&self) -> tracing::subscriber::DefaultGuard {
+            // With one subscriber only, a test on another thread that
+            // reaches a log line first turns it off for every thread
+            static SECOND: OnceLock<tracing::Dispatch> = OnceLock::new();
+            SECOND.get_or_init(|| {
+                let subscriber = tracing_subscriber::fmt().with_writer(std::io::sink);
+                tracing::Dispatch::new(subscriber.finish())
+            });
+            let logs = self.clone();
+            let subscriber = tracing_subscriber::fmt()
+                .json()
+                .with_writer(move || logs.clone())
+                .finish();
+            tracing::subscriber::set_default(subscriber)
+        }
+
+        /// The fields of every line about an MCP call.
+        fn calls(&self) -> Vec<Value> {
+            String::from_utf8(self.0.lock().unwrap().clone())
+                .unwrap()
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap()["fields"].clone())
+                .filter(|fields| fields["entry"] == "mcp")
+                .collect()
+        }
+    }
+
+    async fn audit_entries(state: &AppState) -> usize {
+        let filter = audit::Filter {
+            user: None,
+            action: None,
+            before: None,
+            limit: 100,
+        };
+        audit::list(&state.pool, &filter).await.unwrap().len()
+    }
+
+    #[tokio::test]
+    async fn every_call_writes_one_log_line_and_nothing_to_the_audit_log() {
+        let (_db, state) = app_with_mcp(true).await;
+        let audited = audit_entries(&state).await;
+        let logs = Logs::default();
+        let guard = logs.capture();
+        let arguments = json!({ "text": "a".repeat(500) });
+        let named = json!({ "name": "search_notes", "arguments": arguments,
+            "_meta": { "io.modelcontextprotocol/clientInfo":
+                { "name": "club-client", "version": "1" } } });
+        post(&state, &[], request("tools/call", named)).await;
+        let headers = [("user-agent", "other-client/2")];
+        let unknown = json!({ "name": "add_note", "arguments": {} });
+        post(&state, &headers, request("tools/call", unknown)).await;
+        drop(guard);
+        let result = json!({ "args": arguments, "anonymous": true }).to_string();
+        let short = format!("{}…", &arguments.to_string()[..200]);
+        assert_eq!(
+            (logs.calls(), audit_entries(&state).await),
+            (
+                vec![
+                    json!({ "message": "MCP call", "entry": "mcp", "tool": "search_notes",
+                        "arguments": short, "result_size": result.len(),
+                        "client": "club-client", "actor": "anonymous",
+                        "address": "203.0.113.7" }),
+                    json!({ "message": "MCP call", "entry": "mcp", "tool": "add_note",
+                        "arguments": "{}", "result_size": 0,
+                        "client": "other-client/2", "actor": "anonymous",
+                        "address": "203.0.113.7" }),
+                ],
+                audited
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_long_result_comes_in_parts_until_it_is_complete() {
+        let (_db, state) = app_with_mcp(true).await;
+        let text = "å".repeat(35_000);
+        let mut whole = String::new();
+        let mut parts = 0;
+        let mut marker = None;
+        while parts == 0 || (marker.is_some() && parts < 10) {
+            let mut arguments = json!({ "text": text });
+            if let Some(marker) = marker {
+                arguments["next_part"] = marker;
+            }
+            let called = call_over_mcp(&state, "search_notes", arguments).await;
+            let result = &called["result"];
+            whole.push_str(result["content"][0]["text"].as_str().unwrap());
+            parts += 1;
+            marker = result["_meta"].get("next_part").cloned();
+            // The LLM reads the marker in the result itself
+            if let Some(marker) = &marker {
+                let note = result["content"][1]["text"].as_str().unwrap();
+                assert!(note.contains(&format!("`next_part` set to {marker}")));
+            }
+        }
+        let no_such = json!({ "next_part": "far" });
+        let refused = call_over_mcp(&state, "search_notes", no_such).await;
+        let listed = post(&state, &[], request("tools/list", json!({}))).await.1;
+        let schema = &listed["result"]["tools"][0]["inputSchema"];
+        assert_eq!(
+            (
+                whole,
+                parts,
+                &refused["error"]["message"],
+                &schema["properties"]["next_part"]["type"],
+            ),
+            (
+                json!({ "args": { "text": text }, "anonymous": true }).to_string(),
+                3,
+                &json!("there is no such part of the result"),
+                &json!("string"),
             )
         );
     }
