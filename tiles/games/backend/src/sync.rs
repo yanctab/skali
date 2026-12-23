@@ -241,11 +241,7 @@ pub async fn sync(
     let times = (now, clock);
     let mut games = transaction.begin().await.map_err(not_written)?;
     let done = match apply(&mut games, season, source, feed, by, times).await {
-        Ok(run) => games
-            .commit()
-            .await
-            .map(|()| run)
-            .map_err(Undone::from),
+        Ok(run) => games.commit().await.map(|()| run).map_err(Undone::from),
         Err(undone) => {
             // Undone before the run that says so is written. Should this
             // fail, so does that write, and nothing is committed

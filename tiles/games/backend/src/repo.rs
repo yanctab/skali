@@ -338,10 +338,7 @@ pub struct Removed {
 ///
 /// The caller holds the season's sync lock, so that no sync adds a game
 /// between the count and the deletion.
-pub async fn delete_season(
-    db: &mut PgConnection,
-    id: i64,
-) -> Result<Option<Removed>, sqlx::Error> {
+pub async fn delete_season(db: &mut PgConnection, id: i64) -> Result<Option<Removed>, sqlx::Error> {
     let name: Option<String> = sqlx::query_scalar("SELECT name FROM games.season WHERE id = $1")
         .bind(id)
         .fetch_optional(&mut *db)

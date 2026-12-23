@@ -387,9 +387,11 @@ fn a_season_whose_sync_is_running_is_not_deleted() {
             (
                 409,
                 json!({ "reason": "sync_running" }),
-                Err("HT-98: a sync of the season is running, so nothing is deleted. \
+                Err(
+                    "HT-98: a sync of the season is running, so nothing is deleted. \
                      Try again in a minute."
-                    .to_string()),
+                        .to_string()
+                ),
                 (1, 0)
             )
         );

@@ -819,11 +819,15 @@ fn deleting_takes_configure_and_an_unknown_season_is_not_found() {
         let unknown = app
             .send(&admin, "DELETE", "/admin/seasons/999", json!(null))
             .await;
-        let said = |email: &str| {
-            format!("{email} may not run `games seasons`: it takes games.configure")
-        };
+        let said =
+            |email: &str| format!("{email} may not run `games seasons`: it takes games.configure");
         assert_eq!(
-            (refused, unknown.status, unknown.body, admin_seasons(&app).await.len()),
+            (
+                refused,
+                unknown.status,
+                unknown.body,
+                admin_seasons(&app).await.len()
+            ),
             (
                 vec![
                     (403, said("sam@club.example")),
@@ -856,10 +860,12 @@ fn seasons_remove_says_how_many_games_would_go_and_deletes_only_with_yes() {
         assert_eq!(
             (asked, kept, done, left),
             (
-                Err("HT-98: nothing is deleted. Removing it deletes the season with its \
+                Err(
+                    "HT-98: nothing is deleted. Removing it deletes the season with its \
                      5 stored games, its sync dates and its run log, for good. Run it \
                      again with --yes if that is right."
-                    .to_string()),
+                        .to_string()
+                ),
                 true,
                 Ok("HT-98: removed, with 5 stored games.".to_string()),
                 Ok(String::new())
