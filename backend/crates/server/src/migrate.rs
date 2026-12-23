@@ -213,6 +213,17 @@ fn platform_migrations() -> Vec<Migration> {
             DROP TABLE skali.sections;
             DROP TABLE skali.panel;",
         ),
+        Migration::new(
+            14,
+            "create the uploaded images",
+            "CREATE TABLE skali.images (
+                kind text PRIMARY KEY CHECK (kind IN ('logo', 'background')),
+                bytes bytea NOT NULL,
+                content_type text NOT NULL,
+                size integer NOT NULL,
+                updated_at timestamptz NOT NULL DEFAULT now()
+            );",
+        ),
     ]
 }
 
@@ -583,8 +594,8 @@ mod tests {
             migrate(&mut second, &modules)
         );
         let applied = a.unwrap().applied.len() + b.unwrap().applied.len();
-        // the platform's migrations 1 to 13 and the club's migration 1
-        assert_eq!(applied, 14);
+        // the platform's migrations 1 to 14 and the club's migration 1
+        assert_eq!(applied, 15);
     }
 
     #[tokio::test]
@@ -615,6 +626,7 @@ mod tests {
             ("skali", 11, "let a tile be granted to one user"),
             ("skali", 12, "create the theme"),
             ("skali", 13, "drop the stored panel layout"),
+            ("skali", 14, "create the uploaded images"),
             ("club", 1, "create teams"),
             ("shop", 1, "create items"),
         ]
@@ -647,7 +659,7 @@ mod tests {
                 true
             )
         );
-        assert_eq!(rows.len(), 14);
+        assert_eq!(rows.len(), 15);
     }
 
     fn club_with(sql: &str) -> Module {

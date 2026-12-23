@@ -1,0 +1,63 @@
+//! The images an admin uploads for the panel's look (ADR 0017 §4). The
+//! platform stores them in the database and serves them itself.
+
+use sqlx::PgPool;
+
+/// The media type the content is, by its first bytes. The name a file came
+/// with says nothing, and SVG is none of these: it can carry script.
+fn content_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+#[derive(Debug)]
+pub enum ImageError {
+    UnsupportedType,
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for ImageError {
+    fn from(error: sqlx::Error) -> Self {
+        ImageError::Database(error)
+    }
+}
+
+pub struct Image {
+    pub content_type: String,
+    pub bytes: Vec<u8>,
+}
+
+/// Puts the image in the place of the logo there was.
+pub async fn set_logo(pool: &PgPool, bytes: &[u8]) -> Result<(), ImageError> {
+    let content_type = content_type(bytes).ok_or(ImageError::UnsupportedType)?;
+    sqlx::query(
+        "INSERT INTO skali.images (kind, bytes, content_type, size)
+         VALUES ('logo', $1, $2, $3)
+         ON CONFLICT (kind) DO UPDATE
+         SET bytes = $1, content_type = $2, size = $3, updated_at = now()",
+    )
+    .bind(bytes)
+    .bind(content_type)
+    .bind(bytes.len() as i32)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn logo(pool: &PgPool) -> Result<Option<Image>, sqlx::Error> {
+    let row: Option<(String, Vec<u8>)> =
+        sqlx::query_as("SELECT content_type, bytes FROM skali.images WHERE kind = 'logo'")
+            .fetch_optional(pool)
+            .await?;
+    Ok(row.map(|(content_type, bytes)| Image {
+        content_type,
+        bytes,
+    }))
+}

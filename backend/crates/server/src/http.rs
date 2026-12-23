@@ -5,6 +5,7 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+use axum::body::Bytes;
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware;
@@ -25,6 +26,7 @@ use crate::auth::panel::panel_for;
 use crate::auth::ScopedRole;
 use crate::auth::{hashing, password_rules, sessions, store, throttle, Principal};
 use crate::config::Config;
+use crate::images::{self, ImageError};
 use crate::theme::{self, Part, ThemeChange, ThemeError};
 use crate::PanelLayout;
 use routes::Routes;
@@ -82,6 +84,8 @@ fn platform_routes(routes: Routes) -> Routes {
         .get("/api/theme", get_theme, RouteRule::Public)
         .patch("/api/admin/theme", change_theme, RouteRule::Admin)
         .delete("/api/admin/theme", reset_theme, RouteRule::Admin)
+        .put("/api/admin/theme/logo", set_logo, RouteRule::Admin)
+        .get("/api/images/logo", get_logo, RouteRule::Public)
         .get("/api/me", me, RouteRule::LoggedIn)
         .post("/api/auth/login", login, RouteRule::Public)
         .post("/api/auth/links/redeem", redeem_link, RouteRule::Public)
@@ -386,6 +390,37 @@ async fn reset_theme(
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => {
             tracing::error!(%error, "could not reset the theme");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn set_logo(State(state): State<AppState>, bytes: Bytes) -> Response {
+    match images::set_logo(&state.pool, &bytes).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(ImageError::UnsupportedType) => StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response(),
+        Err(ImageError::Database(error)) => {
+            tracing::error!(%error, "could not store the logo");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// The theme names the logo with its version, so it may be kept for good.
+async fn get_logo(State(state): State<AppState>) -> Response {
+    match images::logo(&state.pool).await {
+        Ok(Some(image)) => (
+            [
+                (header::CONTENT_TYPE, image.content_type.as_str()),
+                (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            image.bytes,
+        )
+            .into_response(),
+        Ok(None) => ApiError::not_found().into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not load the logo");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -1269,6 +1304,8 @@ mod tests {
                 ("GET".to_string(), "/api/theme", RouteRule::Public),
                 ("PATCH".to_string(), "/api/admin/theme", RouteRule::Admin),
                 ("DELETE".to_string(), "/api/admin/theme", RouteRule::Admin),
+                ("PUT".to_string(), "/api/admin/theme/logo", RouteRule::Admin),
+                ("GET".to_string(), "/api/images/logo", RouteRule::Public),
                 ("GET".to_string(), "/api/me", RouteRule::LoggedIn),
                 ("POST".to_string(), "/api/auth/login", RouteRule::Public),
                 (
@@ -3187,6 +3224,79 @@ mod tests {
             ),
             (vec![change], 1)
         );
+    }
+
+    /// The smallest content skali takes for a PNG: its magic bytes.
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\nlogo";
+
+    async fn put_logo(
+        state: &AppState,
+        cookie: &str,
+        bytes: impl Into<Body>,
+    ) -> (StatusCode, serde_json::Value) {
+        let request = Request::put("/api/admin/theme/logo");
+        let response = router(state.clone())
+            .oneshot(
+                request
+                    .header("origin", state.config.public_url.as_str())
+                    .header(header::COOKIE, cookie)
+                    .body(bytes.into())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        (response.status(), body_of(response).await)
+    }
+
+    /// The logo as a visitor gets it: status, the headers that matter and
+    /// the bytes.
+    async fn logo_as_visitor(state: &AppState) -> (StatusCode, [String; 3], Vec<u8>) {
+        let response = router(state.clone())
+            .oneshot(Request::get("/api/images/logo").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let headers = [
+            header::CONTENT_TYPE,
+            header::CACHE_CONTROL,
+            header::X_CONTENT_TYPE_OPTIONS,
+        ]
+        .map(|name| {
+            let value = response.headers().get(name);
+            value.map_or_else(String::new, |v| v.to_str().unwrap().to_string())
+        });
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (status, headers, bytes.to_vec())
+    }
+
+    #[tokio::test]
+    async fn a_logo_an_admin_uploads_is_served_to_a_visitor() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let formats: [(&[u8], &str); 3] = [
+            (PNG, "image/png"),
+            (b"RIFF\x04\0\0\0WEBPlogo", "image/webp"),
+            (b"\xff\xd8\xfflogo", "image/jpeg"),
+        ];
+        for (bytes, content_type) in formats {
+            let (status, _) = put_logo(&state, &cookie, bytes).await;
+            let headers = [
+                content_type,
+                "public, max-age=31536000, immutable",
+                "nosniff",
+            ]
+            .map(String::from);
+            assert_eq!(
+                (status, logo_as_visitor(&state).await),
+                (
+                    StatusCode::NO_CONTENT,
+                    (StatusCode::OK, headers, bytes.to_vec())
+                )
+            );
+        }
     }
 
     async fn ann_cookie(state: &AppState) -> String {

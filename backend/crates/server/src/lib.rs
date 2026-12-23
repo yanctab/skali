@@ -21,6 +21,7 @@ mod config;
 mod database;
 mod describe;
 mod http;
+mod images;
 mod listing;
 mod logging;
 mod migrate;
