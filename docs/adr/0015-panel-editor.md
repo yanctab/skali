@@ -27,7 +27,11 @@
   place, and a click selects a tile instead of opening it. With it off, the admin sees the panel
   without switched-off tiles and without empty sections. That is still **an admin's view**, not
   what each member sees, and the panel says so.
-- Each change is saved by itself and audited. `skali admin` can make the same changes.
+- The edit view also edits the panel's **name** and the texts of its **welcome section** (label,
+  heading, short description), and turns that section off and on. Off keeps the texts.
+- Each change of a tile or a section is saved by itself. The name, the welcome texts and the
+  section's switch are saved together, with one button. Every change is audited, and
+  `skali admin` can make the same changes.
 
 ### 2. The panel has sections
 
@@ -38,10 +42,12 @@
 - A section only arranges the panel. It gives no access: who may use a tile is still decided per
   tile (ADR 0011). Removing a section removes no tile and no grant.
 
-### 3. Section titles are user content
+### 3. Section titles and the panel's texts are user content
 
 - A section title is written by the admin, so it is **stored as written and never translated**
   (ADR 0005 §12). The platform's own texts around it are translated as usual.
+- The same goes for the panel's name and welcome texts, except that line breaks in them become
+  spaces.
 
 ## Consequences
 
@@ -49,4 +55,5 @@
 - Positive: the admin interface has one page less to build.
 - Negative: the panel page has two modes, and admin controls live in the page every member uses.
 - Negative: two admins who edit at the same time overwrite each other; the last change wins.
-- Negative: a deployment with another UI language still shows section titles as typed.
+- Negative: a deployment with another UI language still shows section titles and the
+  panel's texts as typed.

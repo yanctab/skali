@@ -7,6 +7,7 @@ import { panelCards, type Card as PanelCard, type CardSign, type CardState } fro
 import { client } from "./client";
 import { EditSwitch } from "./EditSwitch";
 import { Icon } from "./Icon";
+import { PanelTexts } from "./PanelTexts";
 import { preview } from "./preview";
 import { AddSection, SectionHeading } from "./SectionManager";
 import { useSession } from "./session";
@@ -116,7 +117,7 @@ export function PanelPage() {
   const [changes, setChanges] = useState(0);
 
   const { user } = useSession();
-  const { name } = useSiteName();
+  const { name, refresh } = useSiteName();
 
   // Asked again at login and logout: the tiles' states depend on who asks.
   // And after a change in the edit view
@@ -136,15 +137,17 @@ export function PanelPage() {
     };
   }, [user?.id, changes]);
 
-  if (failed) {
+  // The server says who is an admin; for anyone else there is nothing to edit
+  const editing = panel.admin && edit && user !== null;
+
+  // The edit view stays, with what was typed there and not yet saved
+  if (failed && !editing) {
     return (
       <PageLayout title="Panel">
         <Message>The panel could not be loaded.</Message>
       </PageLayout>
     );
   }
-  // The server says who is an admin; for anyone else there is nothing to edit
-  const editing = panel.admin && edit;
   const groups = panelCards({
     panel: editing ? panel : preview(panel),
     session: user,
@@ -160,9 +163,10 @@ export function PanelPage() {
   const columns = opened === null ? "sm:grid-cols-2 lg:grid-cols-3" : "md:grid-cols-2";
   // The sections with a heading, which can change places with each other
   const headed = groups.filter((group) => group.id !== null);
-  // With the section off, or none of its texts set, there is no space for it
+  // With the section off, or none of its texts set, there is no space for it.
+  // In the edit view its fields take its place
   const welcomed =
-    panel.show_welcome && (panel.label ?? panel.heading ?? panel.description) !== null;
+    !editing && panel.show_welcome && (panel.label ?? panel.heading ?? panel.description) !== null;
 
   function switchEdit(on: boolean) {
     setEdit(on);
@@ -172,7 +176,7 @@ export function PanelPage() {
   return (
     // It reaches at least the bottom of the window, under the 4rem of the menu bar
     <div
-      className={`surface-dark hero-glow min-h-[calc(100dvh-4rem)] px-4 pb-20 sm:px-6 ${welcomed ? "pt-[clamp(2.75rem,8vw,6.5rem)]" : "pt-12"}`}
+      className={`surface-dark hero-glow min-h-[calc(100dvh-4rem)] px-4 pb-20 sm:px-6 ${welcomed || editing ? "pt-[clamp(2.75rem,8vw,6.5rem)]" : "pt-12"}`}
     >
       <div className="mx-auto max-w-6xl">
         {/* The visible heading takes its place */}
@@ -187,6 +191,20 @@ export function PanelPage() {
             This is your view as an admin, not what every member sees. Switched-off tiles are left
             out.
           </p>
+        )}
+        {failed && (
+          <div className="mb-5">
+            <Message>The panel could not be loaded again. It may have changed.</Message>
+          </div>
+        )}
+        {editing && (
+          <PanelTexts
+            panel={panel}
+            onSaved={() => {
+              changed();
+              void refresh();
+            }}
+          />
         )}
         {welcomed && <Welcome panel={panel} />}
         <div className="flex items-start gap-6">

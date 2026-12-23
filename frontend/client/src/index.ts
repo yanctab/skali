@@ -74,6 +74,15 @@ export interface Panel {
   sections: PanelSection[];
 }
 
+/** What is left out stays as it is; an empty text clears the value. */
+export interface PanelTextsChange {
+  name?: string;
+  label?: string;
+  heading?: string;
+  description?: string;
+  show_welcome?: boolean;
+}
+
 export interface Group {
   name: string;
   title: string;
@@ -150,6 +159,8 @@ export interface Client {
   redeemLink(secret: string, password: string): Promise<void>;
   /** Changes the logged-in user's password; this session stays logged in. */
   changePassword(current: string, password: string): Promise<void>;
+  /** Changes the panel's name and its welcome section. For admins. */
+  updatePanelTexts(change: PanelTextsChange): Promise<void>;
   /** Every section in panel order, the empty ones too. For admins. */
   listSections(): Promise<Section[]>;
   /** Adds a section after the last one. For admins, as are the two below. */
@@ -286,6 +297,7 @@ export function createClient(
     logout: () => write("/api/auth/logout", undefined, failure),
     redeemLink: (secret, password) => write("/api/auth/links/redeem", { secret, password }),
     changePassword: (current, password) => write("/api/me/password", { current, new: password }),
+    updatePanelTexts: (change) => write("/api/admin/panel", change, refused, "PATCH"),
     listSections: async () => (await get<{ sections: Section[] }>("/api/admin/sections")).sections,
     createSection: (section) => write("/api/admin/sections", section),
     updateSection: (id, change) => write(sectionPath(id), change, refused, "PATCH"),
