@@ -1,7 +1,8 @@
 import type { ComponentProps } from "react";
+import { fieldClass } from "./control";
+import { useField } from "./FormField";
 
 export function TextInput(props: ComponentProps<"input">) {
-  return (
-    <input className="rounded-md border border-text/30 bg-surface px-3 py-2 text-text" {...props} />
-  );
+  const field = useField();
+  return <input className={fieldClass} {...field} {...props} />;
 }

@@ -10,7 +10,7 @@ import {
   type UserStatus,
   type UserSummary,
 } from "@skali/client";
-import { Button, FormField, Message, TextInput } from "@skali/kit";
+import { Button, Checkbox, FormField, Message, Switch, TextInput } from "@skali/kit";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { client } from "./client";
 import { groupGone } from "./groupRefusals";
@@ -212,18 +212,14 @@ export function TileEditBox(props: TileEditBoxProps) {
 
   /** A box ticked when the tile has the grant. */
   function tick(tile: AdminTile, grant: Grant, label: string) {
+    // Not `disabled`, which would take the keyboard focus off the box
     return (
-      <label className="flex items-start gap-2">
-        {/* Not `disabled`, which would take the keyboard focus off the box */}
-        <input
-          type="checkbox"
-          className="mt-1 size-4 shrink-0 accent-primary aria-disabled:opacity-50"
-          checked={holds(tile, grant)}
-          aria-disabled={waiting}
-          onChange={(event) => void set(grant, event.target.checked)}
-        />
-        <span className="min-w-0 break-words">{label}</span>
-      </label>
+      <Checkbox
+        label={label}
+        checked={holds(tile, grant)}
+        aria-disabled={waiting}
+        onChange={(event) => void set(grant, event.target.checked)}
+      />
     );
   }
 
@@ -339,20 +335,15 @@ export function TileEditBox(props: TileEditBoxProps) {
     const publicAllowed = tile.rule?.kind === "public";
     return (
       <>
-        <label className="flex cursor-pointer items-center gap-2 font-semibold">
-          <input
-            type="checkbox"
-            role="switch"
-            checked={tile.enabled}
-            aria-disabled={waiting}
-            onChange={(event) => {
-              const enabled = event.target.checked;
-              void change(() => client.changeTile(id, { enabled }));
-            }}
-            className="size-4 accent-primary aria-disabled:opacity-50"
-          />
-          Switched on
-        </label>
+        <Switch
+          label={<span className="font-semibold">Switched on</span>}
+          checked={tile.enabled}
+          aria-disabled={waiting}
+          onChange={(event) => {
+            const enabled = event.target.checked;
+            void change(() => client.changeTile(id, { enabled }));
+          }}
+        />
         {!tile.enabled && <p className="text-sm text-text/70">Switched off: nobody can use it.</p>}
         {tile.grants.length === 0 && (
           <p className="text-sm text-text/70">No grant yet: only admins may use it.</p>

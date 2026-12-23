@@ -7,7 +7,7 @@ import {
   type UserSummary,
   type UserTileList,
 } from "@skali/client";
-import { Button, FormField, Message } from "@skali/kit";
+import { Button, FormField, Message, Select } from "@skali/kit";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { client } from "./client";
 import { notOnPanel } from "./tileMarks";
@@ -180,19 +180,14 @@ export function UserTiles({ user, groups, onChanged, onGone }: UserTilesProps) {
             {others && others.length > 0 && (
               <form onSubmit={add} className="flex flex-col gap-2 sm:flex-row sm:items-end">
                 <FormField label="Give a tile directly">
-                  <select
-                    name="tile"
-                    required
-                    defaultValue=""
-                    className="min-w-0 rounded-md border border-text/30 bg-surface px-3 py-2"
-                  >
+                  <Select name="tile" required defaultValue="">
                     <option value="">Choose a tile</option>
                     {others.map((tile) => (
                       <option key={tile.id} value={tile.id}>
                         {tileOption(tile)}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </FormField>
                 <Button type="submit" disabled={waiting}>
                   Add

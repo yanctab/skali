@@ -4,6 +4,7 @@
 export { Button, buttonClass } from "./Button";
 export type { ButtonSize, ButtonVariant } from "./Button";
 export { Card } from "./Card";
+export { Checkbox, Switch } from "./Checkbox";
 export { ConfirmDialog } from "./ConfirmDialog";
 export { CopyField } from "./CopyField";
 export { FormField } from "./FormField";
