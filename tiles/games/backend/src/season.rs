@@ -29,6 +29,8 @@ pub struct Season {
     pub source: Option<Source>,
     /// The planned syncs, the earliest first.
     pub sync_dates: Vec<SyncDate>,
+    /// How many games are stored for it.
+    pub games: i64,
 }
 
 /// A date a season is planned to sync on.

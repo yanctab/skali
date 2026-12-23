@@ -12,7 +12,8 @@ use crate::sync::{By, Counts, Outcome, Run};
 
 const COLUMNS: &str = "id, name, half, year, starts_on, ends_on, source_kind, source_settings,
     (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'season_id' ORDER BY p.date), '[]')
-       FROM games.planned_sync p WHERE p.season_id = season.id) AS sync_dates";
+       FROM games.planned_sync p WHERE p.season_id = season.id) AS sync_dates,
+    (SELECT count(*) FROM games.game g WHERE g.season_id = season.id) AS games";
 
 fn season(row: PgRow) -> Result<Season, sqlx::Error> {
     let half = match row.try_get::<&str, _>("half")? {
@@ -28,6 +29,7 @@ fn season(row: PgRow) -> Result<Season, sqlx::Error> {
         ends_on: row.try_get("ends_on")?,
         source: source(&row)?,
         sync_dates: row.try_get::<Json<Vec<SyncDate>>, _>("sync_dates")?.0,
+        games: row.try_get("games")?,
     })
 }
 

@@ -44,6 +44,7 @@ fn an_added_season_gets_its_default_name_and_is_listed_as_text_and_json() {
                     "source": null,
                     // What is planned depends on the day the test runs
                     "sync_dates": listed["seasons"][1]["sync_dates"],
+                    "games": 0,
                 })
             )
         );
@@ -695,5 +696,39 @@ fn a_dry_run_lists_the_titles_it_did_not_recognise_and_stores_none_of_them() {
                 Ok(String::new())
             )
         );
+    });
+}
+
+/// The seasons as the settings page gets them.
+async fn admin_seasons(app: &TestApp) -> Vec<serde_json::Value> {
+    let admin = app.admin().await;
+    let answer = app.get(&admin, "/admin/seasons").await;
+    answer.body["seasons"].as_array().expect("seasons").clone()
+}
+
+#[test]
+fn each_season_is_listed_with_how_many_games_it_stores_however_old() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        season_of_the_fixture(&app).await;
+        app.command(ADMIN, &["sync", "HT-98", "--file", FEED])
+            .await
+            .unwrap();
+        // One from long before the window, which no sync can make by itself
+        sqlx::query(
+            "UPDATE games.game SET starts_at = '2000-01-01', ends_at = '2000-01-01',
+                 gathers_at = '2000-01-01' WHERE source_ref = 'match-1@calendar.example'",
+        )
+        .execute(app.db())
+        .await
+        .unwrap();
+        app.command(ADMIN, &ADD_AUTUMN).await.unwrap();
+        let listed: Vec<serde_json::Value> = admin_seasons(&app)
+            .await
+            .iter()
+            .map(|season| json!([season["name"], season["games"]]))
+            .collect();
+        assert_eq!(listed, [json!(["HT-98", 5]), json!(["HT-27", 0])]);
     });
 }
