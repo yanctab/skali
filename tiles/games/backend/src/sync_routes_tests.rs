@@ -192,6 +192,41 @@ fn a_user_with_games_sync_sees_a_seasons_settings_dates_and_last_ten_runs_newest
     });
 }
 
+#[test]
+fn a_failed_and_a_stopped_run_are_listed_with_their_error_text() {
+    run(async {
+        let feed = Arc::new(Mutex::new(calendar_answer(&calendar(&["a", "b", "c"]))));
+        let served = feed.clone();
+        let server = Server::start(move |_| served.lock().unwrap().clone()).await;
+        let (app, user) = app_with_season(&server.address).await;
+        let id = season_id(&app, &user, "HT-98").await;
+        sync_now(&app, &user, id, false).await;
+        *feed.lock().unwrap() = calendar_answer(&calendar(&["a"]));
+        sync_now(&app, &user, id, false).await;
+        *feed.lock().unwrap() = calendar_answer(b"<html>Log in</html>");
+        sync_now(&app, &user, id, false).await;
+        let (_, season) = status_of(&app, &user, id).await;
+        let runs = season["runs"].as_array().expect("runs");
+        let said: Vec<Value> = runs
+            .iter()
+            .map(|run| json!([run["result"], run["deleted"], run["error"]]))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                json!(["failed", 0, "the feed is not a calendar, or it is cut off"]),
+                json!([
+                    "stopped",
+                    2,
+                    "it would delete 2 of the 3 stored games from 2098-07-01 \
+                       to 2098-12-31, which is more than half"
+                ]),
+                json!(["ok", 0, null]),
+            ]
+        );
+    });
+}
+
 /// A server that answers once `release` is sent to, so that a sync is held
 /// in its fetch.
 async fn held_server() -> (Server, mpsc::Sender<()>) {
