@@ -175,11 +175,7 @@ pub async fn change(
         hero: colour(Part::Hero, &change.hero)?,
         accent: colour(Part::Accent, &change.accent)?,
         primary: colour(Part::Primary, &change.primary)?,
-        secondary: change
-            .secondary
-            .as_deref()
-            .map(|c| parse_hex(c).ok_or(ThemeError::InvalidColour(Part::Secondary)))
-            .transpose()?,
+        secondary: colour(Part::Secondary, &change.secondary)?,
         page: change
             .page
             .as_deref()

@@ -3329,6 +3329,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_secondary_colour_whose_text_is_hard_to_read_is_refused_and_nothing_is_saved() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let change = json!({ "hero": "#17402f", "secondary": "#777777" });
+        let answer = send_json(&state, "PATCH", "/api/admin/theme", &cookie, change).await;
+        assert_eq!(
+            (answer, theme_as_visitor(&state).await["hero"].clone()),
+            (
+                (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({ "reason": "low_contrast_secondary" })
+                ),
+                json!(null)
+            )
+        );
+    }
+
+    #[tokio::test]
     async fn resetting_the_theme_gives_the_defaults() {
         let db = crate::testdb::TestDb::new().await;
         let state = state_with_admin(&db, "correct horse").await;
