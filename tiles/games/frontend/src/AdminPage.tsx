@@ -70,7 +70,7 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
     const query = new URLSearchParams({ half, year });
     client.readModule<Defaults>(moduleId, `/admin/seasons/defaults?${query}`).then(
       (answer) => current && setDefaults(answer),
-      // A year no season can be in: sending the form says so
+      // A year no season can be in: the year field says so on sending
       () => {},
     );
     return () => {
@@ -97,7 +97,7 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
 
   return (
     <PageLayout title="Games settings">
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-4">
         {failed && <Message>The seasons could not be loaded.</Message>}
         {seasons?.length === 0 && <p>No seasons yet.</p>}
         {seasons && seasons.length > 0 && (
@@ -120,6 +120,8 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
           <FormField label="Year">
             <TextInput
               type="number"
+              min={2000}
+              max={2099}
               required
               value={year}
               onChange={(event) => setYear(event.target.value)}
@@ -134,7 +136,7 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
             </p>
           )}
           <div>
-            <Button type="submit" disabled={waiting || (name === null && !defaults)}>
+            <Button type="submit" disabled={waiting}>
               Create season
             </Button>
           </div>
