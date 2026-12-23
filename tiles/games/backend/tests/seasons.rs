@@ -382,3 +382,22 @@ fn dates_that_cannot_be_read_or_a_season_that_is_not_there_are_refused() {
         );
     });
 }
+
+#[test]
+fn the_same_date_twice_is_refused_and_changes_nothing() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let path = a_season_ahead(&app).await;
+        let admin = app.admin().await;
+        let dates = json!({ "dates": ["2098-08-01", "2098-09-01", "2098-08-01"] });
+        let answer = app.send(&admin, "PUT", &path, dates).await;
+        let listed = app.get(&admin, SEASONS).await;
+        assert_eq!(
+            (refused(answer), &listed.body["seasons"][0]["sync_dates"]),
+            (
+                (400, json!("date_twice")),
+                &json!([planned("2098-07-01"), planned("2098-10-01")])
+            )
+        );
+    });
+}

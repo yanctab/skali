@@ -1,6 +1,8 @@
 //! The routes of the `games` module, served under `/api/modules/games`.
 //! The work is in functions that take a [`Ctx`] and return a result.
 
+use std::collections::HashSet;
+
 use chrono::{Datelike, NaiveDate, Utc};
 use skali_module_api::axum::extract::rejection::JsonRejection;
 use skali_module_api::axum::extract::{Path, Query};
@@ -70,6 +72,8 @@ pub struct NewDates {
 pub enum DatesError {
     /// A date is in no year a season can be in.
     Invalid,
+    /// A date is given more than once.
+    Twice,
     /// No season has that id.
     SeasonUnknown,
     Database,
@@ -85,6 +89,9 @@ pub async fn set_sync_dates(
 ) -> Result<Season, DatesError> {
     if !dates.iter().all(|date| YEARS.contains(&date.year())) {
         return Err(DatesError::Invalid);
+    }
+    if dates.iter().collect::<HashSet<_>>().len() < dates.len() {
+        return Err(DatesError::Twice);
     }
     repo::set_sync_dates(ctx.db(), id, &dates)
         .await
@@ -211,6 +218,7 @@ pub async fn put_dates(
     match set_sync_dates(&ctx, id, new.dates).await {
         Ok(season) => Json(season).into_response(),
         Err(DatesError::Invalid) => refused(StatusCode::BAD_REQUEST, "date_invalid"),
+        Err(DatesError::Twice) => refused(StatusCode::BAD_REQUEST, "date_twice"),
         Err(DatesError::SeasonUnknown) => refused(StatusCode::NOT_FOUND, "season_unknown"),
         Err(DatesError::Database | DatesError::NotAudited) => {
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
