@@ -138,7 +138,15 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
             ))}
           </ul>
         )}
-        <form onSubmit={submit} className="flex max-w-sm flex-col gap-4">
+        <form
+          onSubmit={submit}
+          aria-labelledby="new-season"
+          className="flex max-w-sm flex-col gap-4"
+        >
+          {/* Apart from the settings of the season that may be open above */}
+          <h2 id="new-season" className="mt-4 text-lg font-semibold">
+            New season
+          </h2>
           {message && <Message>{message}</Message>}
           <FormField label="Half">
             <Select value={half} onChange={(event) => setHalf(event.target.value)}>
