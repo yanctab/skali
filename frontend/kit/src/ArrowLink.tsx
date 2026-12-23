@@ -5,7 +5,7 @@ const link = [
   "group/arrow -mx-1.5 inline-flex w-fit items-center gap-1.5 rounded-md px-1.5 font-semibold text-primary-ink",
   "underline decoration-current/40 underline-offset-4",
   "transition-[background-color,text-decoration-color,text-underline-offset] duration-(--motion-duration) ease-(--motion-ease)",
-  "hover:bg-primary-tint hover:underline-offset-6",
+  "hover:bg-primary-tint motion-safe:hover:underline-offset-6",
   "hover:decoration-current",
 ].join(" ");
 
