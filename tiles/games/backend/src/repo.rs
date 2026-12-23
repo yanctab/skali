@@ -1,6 +1,7 @@
 //! The queries of the `games` module. Its tables are in the schema `games`.
 
 use chrono::{DateTime, NaiveDate, Utc};
+use skali_module_api::serde::Serialize;
 use skali_module_api::serde_json;
 use skali_module_api::sqlx::{
     self, postgres::PgRow, types::Json, PgConnection, PgExecutor, PgPool, Row,
@@ -314,12 +315,37 @@ pub async fn runs(db: &PgPool, season_id: i64) -> Result<Vec<Run>, sqlx::Error> 
     rows.into_iter().map(run).collect()
 }
 
-/// Deletes a season; its planned dates, games and runs go with it. False
+/// A season that was deleted.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Removed {
+    pub id: i64,
+    pub name: String,
+    /// How many stored games went with it.
+    pub games: i64,
+}
+
+/// Deletes a season; its planned dates, games and runs go with it. None
 /// when there is no season with that id.
-pub async fn delete_season(db: &PgPool, id: i64) -> Result<bool, sqlx::Error> {
-    let deleted = sqlx::query("DELETE FROM games.season WHERE id = $1")
+pub async fn delete_season(db: &PgPool, id: i64) -> Result<Option<Removed>, sqlx::Error> {
+    let mut transaction = db.begin().await?;
+    // Locked, so that no game can be added between the count and the delete
+    let name: Option<String> =
+        sqlx::query_scalar("SELECT name FROM games.season WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *transaction)
+            .await?;
+    let Some(name) = name else {
+        return Ok(None);
+    };
+    let games = sqlx::query_scalar("SELECT count(*) FROM games.game WHERE season_id = $1")
         .bind(id)
-        .execute(db)
+        .fetch_one(&mut *transaction)
         .await?;
-    Ok(deleted.rows_affected() > 0)
+    sqlx::query("DELETE FROM games.season WHERE id = $1")
+        .bind(id)
+        .execute(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(Some(Removed { id, name, games }))
 }

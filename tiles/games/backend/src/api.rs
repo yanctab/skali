@@ -15,6 +15,7 @@ use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
 use crate::games::{list_games, Filter, Listed, Stored};
+use crate::repo::Removed;
 use crate::season::{Half, Season, YEARS};
 use crate::source::{Invalid, Source, Status};
 use crate::sync::{self, By, Preview, Run, SyncError, Trigger};
@@ -133,14 +134,11 @@ pub async fn set_source(ctx: &Ctx, id: i64, source: Source) -> Result<Season, So
 }
 
 /// Deletes a season with everything stored for it.
-pub async fn remove_season(ctx: &Ctx, id: i64) -> Result<(), RemoveError> {
-    let found = repo::delete_season(ctx.db(), id)
+pub async fn remove_season(ctx: &Ctx, id: i64) -> Result<Removed, RemoveError> {
+    repo::delete_season(ctx.db(), id)
         .await
-        .map_err(|_| RemoveError::Database)?;
-    if !found {
-        return Err(RemoveError::SeasonUnknown);
-    }
-    Ok(())
+        .map_err(|_| RemoveError::Database)?
+        .ok_or(RemoveError::SeasonUnknown)
 }
 
 /// Every season, the latest first.
@@ -498,7 +496,7 @@ pub async fn put_dates(
 /// `DELETE /admin/seasons/{id}`.
 pub async fn delete(ctx: Ctx, Path(id): Path<i64>) -> Response {
     match remove_season(&ctx, id).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
         Err(RemoveError::SeasonUnknown) => refused(StatusCode::NOT_FOUND, "season_unknown"),
         Err(RemoveError::Database) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }

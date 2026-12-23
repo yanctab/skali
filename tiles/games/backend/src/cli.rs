@@ -10,7 +10,9 @@ use skali_module_api::serde::Serialize;
 use skali_module_api::serde_json::{self, json};
 use skali_module_api::{CommandResult, Ctx};
 
-use crate::api::{self, CreateError, DatesError, NewSeason, SourceError, SyncSeasonError};
+use crate::api::{
+    self, CreateError, DatesError, NewSeason, RemoveError, SourceError, SyncSeasonError,
+};
 use crate::games::{Filter, Stored};
 use crate::season::{Half, Season, SyncDate};
 use crate::source::{default_timezone, Game, Invalid, Kind, Reason, Source, Status, Svenskalag};
@@ -362,7 +364,7 @@ fn run_line(run: &Run, timezone: Tz) -> String {
     line
 }
 
-/// `skali games seasons list|add|set-source|set-dates`.
+/// `skali games seasons list|add|remove|set-source|set-dates`.
 pub fn seasons_command() -> Command {
     let as_json = Arg::new("json")
         .long("json")
@@ -413,6 +415,15 @@ pub fn seasons_command() -> Command {
                 .num_args(1..)
                 .allow_hyphen_values(true),
         );
+    let remove = Command::new("remove")
+        .about("Delete a season with its games, sync dates and run log, for good")
+        .arg(Arg::new("season").required(true).help("The season's name"))
+        .arg(
+            Arg::new("yes")
+                .long("yes")
+                .action(ArgAction::SetTrue)
+                .help("Delete; without it, only say what would be deleted"),
+        );
     let set_dates = Command::new("set-dates")
         .about("Set the dates a season is planned to sync on; done ones stay")
         .arg(Arg::new("season").required(true).help("The season's name"))
@@ -430,6 +441,7 @@ pub fn seasons_command() -> Command {
         .arg_required_else_help(true)
         .subcommand(Command::new("list").about("Print every season, the latest first"))
         .subcommand(add)
+        .subcommand(remove)
         .subcommand(set_source)
         .subcommand(set_dates)
 }
@@ -438,9 +450,10 @@ pub async fn seasons(ctx: Ctx, matches: ArgMatches) -> CommandResult {
     match matches.subcommand() {
         Some(("list", matches)) => list(&ctx, matches.get_flag("json")).await,
         Some(("add", matches)) => add(&ctx, matches).await,
+        Some(("remove", matches)) => remove(&ctx, matches).await,
         Some(("set-source", matches)) => set_source(&ctx, matches).await,
         Some(("set-dates", matches)) => set_dates(&ctx, matches).await,
-        _ => Err("seasons takes list, add, set-source or set-dates".to_string()),
+        _ => Err("seasons takes list, add, remove, set-source or set-dates".to_string()),
     }
 }
 
@@ -465,6 +478,42 @@ async fn named(ctx: &Ctx, name: &str) -> Result<Season, String> {
         .into_iter()
         .find(|season| season.name == name.trim())
         .ok_or_else(|| "no season has that name".to_string())
+}
+
+/// Deletes a season when `--yes` is given; refuses and says what would go
+/// when it is not.
+async fn remove(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
+    let name = matches
+        .get_one::<String>("season")
+        .ok_or("the season is missing")?;
+    let season = named(ctx, name).await?;
+    if !matches.get_flag("yes") {
+        return Err(format!(
+            "{}: nothing is deleted. Removing it deletes the season with its {}, its sync \
+             dates and its run log, for good. Run it again with --yes if that is right.",
+            season.name,
+            stored_games(season.games)
+        ));
+    }
+    let removed = api::remove_season(ctx, season.id)
+        .await
+        .map_err(|error| match error {
+            RemoveError::SeasonUnknown => "no season has that name",
+            RemoveError::Database => "could not delete the season",
+        })?;
+    if matches.get_flag("json") {
+        return serde_json::to_string(&removed).map_err(|error| error.to_string());
+    }
+    Ok(format!(
+        "{}: removed, with {}.",
+        removed.name,
+        stored_games(removed.games)
+    ))
+}
+
+fn stored_games(count: i64) -> String {
+    let count = usize::try_from(count).unwrap_or_default();
+    counted(count, "stored game", "stored games")
 }
 
 async fn set_dates(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {

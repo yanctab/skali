@@ -811,19 +811,58 @@ fn deleting_takes_configure_and_an_unknown_season_is_not_found() {
             let user = app.user(email).await;
             app.grant_to_user(tile, email).await;
             let route = app.send(&user, "DELETE", &path, json!(null)).await;
-            refused.push(route.status);
+            let command = ["seasons", "remove", "HT-27", "--yes"];
+            let command = app.command(email, &command).await;
+            refused.push((route.status, command.unwrap_err()));
         }
         let admin = app.admin().await;
         let unknown = app
             .send(&admin, "DELETE", "/admin/seasons/999", json!(null))
             .await;
+        let said = |email: &str| {
+            format!("{email} may not run `games seasons`: it takes games.configure")
+        };
         assert_eq!(
             (refused, unknown.status, unknown.body, admin_seasons(&app).await.len()),
             (
-                vec![403, 403],
+                vec![
+                    (403, said("sam@club.example")),
+                    (403, said("bob@club.example"))
+                ],
                 404,
                 json!({ "reason": "season_unknown" }),
                 1
+            )
+        );
+    });
+}
+
+#[test]
+fn seasons_remove_says_how_many_games_would_go_and_deletes_only_with_yes() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        season_of_the_fixture(&app).await;
+        app.command(ADMIN, &["sync", "HT-98", "--file", FEED])
+            .await
+            .unwrap();
+        let before = stored(&app).await;
+        let asked = app.command(ADMIN, &["seasons", "remove", "HT-98"]).await;
+        let kept = stored(&app).await == before;
+        let done = app
+            .command(ADMIN, &["seasons", "remove", "HT-98", "--yes"])
+            .await;
+        let left = app.command(ADMIN, &["seasons", "list"]).await;
+        assert_eq!(
+            (asked, kept, done, left),
+            (
+                Err("HT-98: nothing is deleted. Removing it deletes the season with its \
+                     5 stored games, its sync dates and its run log, for good. Run it \
+                     again with --yes if that is right."
+                    .to_string()),
+                true,
+                Ok("HT-98: removed, with 5 stored games.".to_string()),
+                Ok(String::new())
             )
         );
     });
