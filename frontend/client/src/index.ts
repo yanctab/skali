@@ -189,6 +189,10 @@ export interface Client {
   uploadLogo(file: Blob): Promise<void>;
   /** Back to skali's default logo. For admins. */
   removeLogo(): Promise<void>;
+  /** A PNG, WebP or JPEG of at most 2 MB, in the place of the background image. For admins. */
+  uploadBackgroundImage(file: Blob): Promise<void>;
+  /** Which leaves the background plain. For admins. */
+  removeBackgroundImage(): Promise<void>;
   /** Reads from a module: `path` is the route's, under `/api/modules/<id>`. */
   readModule<T>(moduleId: string, path: string): Promise<T>;
   /** Writes to a module; `path` as for `readModule`. */
@@ -341,6 +345,10 @@ export function createClient(
     resetTheme: () => write("/api/admin/theme", undefined, refused, "DELETE"),
     uploadLogo: (file) => write("/api/admin/theme/logo", file, refused, "PUT"),
     removeLogo: () => write("/api/admin/theme/logo", undefined, refused, "DELETE"),
+    uploadBackgroundImage: (file) =>
+      write("/api/admin/theme/background-image", file, refused, "PUT"),
+    removeBackgroundImage: () =>
+      write("/api/admin/theme/background-image", undefined, refused, "DELETE"),
     readModule: <T>(moduleId: string, path: string) => get<T>(modulePath(moduleId, path)),
     writeModule: (moduleId, method, path, body) =>
       write(modulePath(moduleId, path), body, refused, method),

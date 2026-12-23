@@ -1,11 +1,11 @@
-// The panel's colours and logo. The preview is styled by the same mapping as the panel,
+// The panel's colours, logo and background. The preview is styled by the same mapping as the panel,
 // and the server says which colours it refuses.
 
 import { ApiError, type Theme, type ThemeChange } from "@skali/client";
 import { Button, FormField, Message, PageLayout, TextInput } from "@skali/kit";
 import { useEffect, useState, type ChangeEvent, type CSSProperties, type FormEvent } from "react";
 import { client } from "./client";
-import { logoProblem, logoTypes } from "./logoFile";
+import { imageProblem, imageTypes, type ImageKind } from "./imageFile";
 import { applyTheme, theme, useLogo } from "./theme";
 import { presets, themeVars } from "./themeVars";
 
@@ -73,21 +73,21 @@ function Preview({ draft, stored }: { draft: Draft; stored: Theme }) {
   );
 }
 
-/** Why a logo was refused, by the reason. */
-const logoRefusals: Record<string, string> = {
-  unsupported_image: "The logo must be a PNG, WebP or JPEG image.",
-  image_too_large: "The logo may be at most 1 MB.",
+/** Why an image or a background was refused, by the reason. */
+const imageRefusals: Record<ImageKind, Record<string, string>> = {
+  logo: {
+    unsupported_image: "The logo must be a PNG, WebP or JPEG image.",
+    image_too_large: "The logo may be at most 1 MB.",
+  },
+  background: {
+    unsupported_image: "The background must be a PNG, WebP or JPEG image.",
+    image_too_large: "The background may be at most 2 MB.",
+    no_background_image: "Upload an image first.",
+  },
 };
 
-/** A chosen file is uploaded at once: there is nothing more to fill in. */
-function LogoSettings({
-  uploaded,
-  onChange,
-}: {
-  uploaded: boolean;
-  onChange: () => Promise<void>;
-}) {
-  const logo = useLogo();
+/** The changes of one of the images, and what to say about them. */
+function useImageChange(kind: ImageKind, onChange: () => Promise<void>) {
   const [message, setMessage] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
@@ -102,28 +102,44 @@ function LogoSettings({
       setDone(said);
     } catch (error) {
       const reason = error instanceof ApiError ? error.reason : null;
-      setMessage(logoRefusals[reason ?? ""] ?? "Could not change the logo. Try again.");
+      setMessage(imageRefusals[kind][reason ?? ""] ?? `Could not change the ${kind}. Try again.`);
     } finally {
       setWaiting(false);
     }
   }
 
-  function upload(event: ChangeEvent<HTMLInputElement>) {
-    const input = event.target;
-    const file = input.files?.[0];
-    // So that choosing the same file again is a change too
-    input.value = "";
-    if (!file) {
-      return;
-    }
-    const problem = logoProblem(file);
-    if (problem) {
-      setDone(null);
-      setMessage(logoRefusals[problem]);
-      return;
-    }
-    void send(() => client.uploadLogo(file), "Logo uploaded.");
+  /** A chosen file is uploaded at once: there is nothing more to fill in. */
+  function chosen(write: (file: File) => Promise<void>, said: string) {
+    return (event: ChangeEvent<HTMLInputElement>) => {
+      const input = event.target;
+      const file = input.files?.[0];
+      // So that choosing the same file again is a change too
+      input.value = "";
+      if (!file) {
+        return;
+      }
+      const problem = imageProblem(kind, file);
+      if (problem) {
+        setDone(null);
+        setMessage(imageRefusals[kind][problem]);
+        return;
+      }
+      void send(() => write(file), said);
+    };
   }
+
+  return { message, done, waiting, send, chosen };
+}
+
+function LogoSettings({
+  uploaded,
+  onChange,
+}: {
+  uploaded: boolean;
+  onChange: () => Promise<void>;
+}) {
+  const logo = useLogo();
+  const { message, done, waiting, send, chosen } = useImageChange("logo", onChange);
 
   return (
     <section className="mb-8 flex flex-col items-start gap-3">
@@ -131,7 +147,12 @@ function LogoSettings({
       <p>Shown in the menu bar and as the browser tab's icon.</p>
       <img src={logo} alt="Current logo" className="size-16 object-contain" />
       <FormField label="Upload a PNG, WebP or JPEG of at most 1 MB">
-        <input type="file" accept={logoTypes.join(",")} disabled={waiting} onChange={upload} />
+        <input
+          type="file"
+          accept={imageTypes.join(",")}
+          disabled={waiting}
+          onChange={chosen((file) => client.uploadLogo(file), "Logo uploaded.")}
+        />
       </FormField>
       {uploaded && (
         <Button
@@ -140,6 +161,60 @@ function LogoSettings({
           onClick={() => void send(() => client.removeLogo(), "Logo removed.")}
         >
           Remove logo
+        </Button>
+      )}
+      {message && <Message>{message}</Message>}
+      <p role="status">{done}</p>
+    </section>
+  );
+}
+
+/** Plain or image is saved as it is chosen. */
+function BackgroundSettings({
+  stored,
+  onChange,
+}: {
+  stored: Theme;
+  onChange: () => Promise<void>;
+}) {
+  const { message, done, waiting, send, chosen } = useImageChange("background", onChange);
+  const uploaded = stored.background_image !== null;
+
+  return (
+    <section className="mb-8 flex flex-col items-start gap-3">
+      <h2 className="font-display text-xl font-extrabold">Background</h2>
+      <p>What is behind the panel. An image is shown under a veil of the hero colour.</p>
+      <div role="radiogroup" aria-label="Background" className="flex flex-wrap gap-4">
+        {(["plain", "image"] as const).map((background) => (
+          <label key={background} className="flex items-center gap-2">
+            <input
+              type="radio"
+              name="background"
+              checked={stored.background === background}
+              disabled={waiting || (background === "image" && !uploaded)}
+              onChange={() =>
+                void send(() => client.updateTheme({ background }), "Background saved.")
+              }
+            />
+            {background === "plain" ? "Plain" : "Image"}
+          </label>
+        ))}
+      </div>
+      <FormField label="Upload a PNG, WebP or JPEG of at most 2 MB">
+        <input
+          type="file"
+          accept={imageTypes.join(",")}
+          disabled={waiting}
+          onChange={chosen((file) => client.uploadBackgroundImage(file), "Image uploaded.")}
+        />
+      </FormField>
+      {uploaded && (
+        <Button
+          variant="outline"
+          disabled={waiting}
+          onClick={() => void send(() => client.removeBackgroundImage(), "Image removed.")}
+        >
+          Remove image
         </Button>
       )}
       {message && <Message>{message}</Message>}
@@ -164,7 +239,7 @@ export function ThemePage() {
     return now;
   }
 
-  /** The colours being edited too. A logo change leaves them as they are. */
+  /** The colours being edited too. An image change leaves them as they are. */
   async function load() {
     setDraft(shownColours(await takeOver()));
   }
@@ -213,6 +288,9 @@ export function ThemePage() {
           uploaded={stored.logo !== null}
           onChange={async () => void (await takeOver())}
         />
+      )}
+      {stored && (
+        <BackgroundSettings stored={stored} onChange={async () => void (await takeOver())} />
       )}
       {draft && (
         <div className="grid gap-8 lg:grid-cols-2">
