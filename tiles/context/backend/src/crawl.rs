@@ -3,11 +3,13 @@
 use std::collections::{HashSet, VecDeque};
 use std::time::Duration;
 
+use chrono::Utc;
 use skali_module_api::sqlx::PgPool;
 use url::Url;
 
 use crate::store::{self, Outcome, Page};
-use crate::source::Source;
+use crate::robots::Robots;
+use crate::source::{Section, Source};
 use crate::{due, extract, fetch, links, repo, robots};
 
 #[cfg(test)]
@@ -38,6 +40,20 @@ pub struct Counts {
 pub struct Options {
     /// These pages only, or else the whole site.
     pub pages: Vec<String>,
+    /// Whether intervals are ignored. Pages that are named are fetched in
+    /// any case.
+    pub all: bool,
+}
+
+/// The section of a page that may be fetched, or why it may not.
+fn wanted<'a>(path: &str, source: &'a Source, robots: &Robots) -> Result<&'a Section, &'static str> {
+    if !robots.allows(path) {
+        Err("left out by robots.txt")
+    } else if due::excluded(path, source) {
+        Err("left out by the excludes")
+    } else {
+        due::section_of(path, source).ok_or("in no section")
+    }
 }
 
 /// The pages still to be looked at, each only once.
@@ -56,8 +72,9 @@ impl Queue {
 }
 
 /// Fetches pages one at a time with the source's pause before each, and
-/// tells `progress` how each one went. A whole crawl starts at `/` and
-/// follows the links it finds. Nothing is fetched when a path is none of the
+/// tells `progress` how each one went. A whole crawl starts at `/` and every
+/// page the library knows, follows the links it finds and fetches the pages
+/// that are due. Nothing is fetched when a path is none of the
 /// site's or robots.txt cannot be read.
 pub async fn crawl(
     db: &PgPool,
@@ -74,9 +91,14 @@ pub async fn crawl(
     for path in &options.pages {
         queue.add(asked(path, &start, &source)?);
     }
+    let known = store::known(db)
+        .await
+        .map_err(|_| "could not read the library")?;
     if !named {
         queue.add("/".to_string());
+        known.keys().for_each(|path| queue.add(path.clone()));
     }
+    let now = Utc::now();
     let client = fetch::client(&source.user_agent)?;
     let robots_url = start
         .join("/robots.txt")
@@ -92,20 +114,18 @@ pub async fn crawl(
             told += 1;
             progress(&format!("[{told}/{}] {path}: {went}", told + left));
         };
-        let left_out = if !robots.allows(&path) {
-            Some("left out by robots.txt")
-        } else if due::excluded(&path, &source) {
-            Some("left out by the excludes")
-        } else if due::section_of(&path, &source).is_none() {
-            Some("in no section")
-        } else {
-            None
-        };
-        if let Some(why) = left_out {
-            // Of a whole site only what is fetched is worth telling
-            if named {
-                tell(queue.paths.len(), why);
+        let section = match wanted(&path, &source, &robots) {
+            Ok(section) => section,
+            Err(why) => {
+                // Of a whole site only what is fetched is worth telling
+                if named {
+                    tell(queue.paths.len(), why);
+                }
+                continue;
             }
+        };
+        let fetched = known.get(&path).map(|page| page.fetched);
+        if !due::due(fetched, section.interval, now, options.all || named) {
             continue;
         }
         let url = start
@@ -137,6 +157,8 @@ pub async fn crawl(
             url: url.as_str(),
             title: &extracted.title,
             markdown: &extracted.markdown,
+            section: &section.name,
+            fetched: now,
         };
         let stored = store::store(db, &page)
             .await
@@ -175,6 +197,7 @@ mod tests {
             let paths = ["/sida/1".to_string(), "/closed".to_string()];
             let options = Options {
                 pages: paths.to_vec(),
+                all: false,
             };
             crawl(app.db(), &options, |line| told.push(line.to_string()))
                 .await

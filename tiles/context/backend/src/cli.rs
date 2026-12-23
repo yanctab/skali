@@ -16,6 +16,12 @@ pub fn crawl_command() -> Command {
                 .action(ArgAction::Append)
                 .help("Fetch only the page at this path, like /sida/1; repeat it for more"),
         )
+        .arg(
+            Arg::new("all")
+                .long("all")
+                .action(ArgAction::SetTrue)
+                .help("Fetch every page, whether its interval has run out or not"),
+        )
 }
 
 pub async fn crawl(ctx: Ctx, matches: ArgMatches) -> CommandResult {
@@ -25,6 +31,7 @@ pub async fn crawl(ctx: Ctx, matches: ArgMatches) -> CommandResult {
             .unwrap_or_default()
             .cloned()
             .collect(),
+        all: matches.get_flag("all"),
     };
     // Progress goes to stderr, so that stdout holds the result only
     let counts = crawl::crawl(ctx.db(), &options, |line| eprintln!("{line}")).await?;

@@ -204,3 +204,71 @@ fn a_crawl_follows_links_to_the_pages_of_a_section_that_no_exclude_leaves_out() 
         );
     });
 }
+
+/// Makes every page of the library look fetched `days` earlier. Time is what
+/// a test cannot wait for.
+async fn pass_days(app: &TestApp, days: i32) {
+    sqlx::query("UPDATE context.page SET fetched = fetched - make_interval(days => $1)")
+        .bind(days)
+        .execute(app.db())
+        .await
+        .unwrap();
+}
+
+/// Changes one setting of the saved source.
+async fn set(app: &TestApp, key: &str, value: Value) {
+    let admin = app.admin().await;
+    let mut source = app.get(&admin, "/admin/source").await.body["source"].clone();
+    source[key] = value;
+    let saved = app.send(&admin, "PUT", "/admin/source", source).await;
+    assert_eq!(saved.status, 200);
+}
+
+fn section(name: &str, patterns: &[&str], interval: &str) -> Value {
+    json!({ "name": name, "description": "", "patterns": patterns, "interval": interval })
+}
+
+#[test]
+fn a_page_is_fetched_again_only_when_its_sections_interval_has_run_out() {
+    run(async {
+        let site = site_of(&[
+            ("/", &["/day", "/week", "/month", "/once"]),
+            ("/day", &[]),
+            ("/week", &[]),
+            ("/month", &[]),
+            ("/once", &[]),
+        ])
+        .await;
+        let app = app_crawling(&site).await;
+        set(
+            &app,
+            "sections",
+            json!([
+                section("Day", &["/", "/day"], "1d"),
+                section("Week", &["/week"], "7d"),
+                section("Month", &["/month"], "30d"),
+                section("Once", &["/once"], "once"),
+            ]),
+        )
+        .await;
+        let mut runs = vec![fetched_by(&app, &site, &["crawl"]).await];
+        runs.push(fetched_by(&app, &site, &["crawl"]).await);
+        // Each fetch starts the page's interval anew
+        for days in [2, 8, 31] {
+            pass_days(&app, days).await;
+            runs.push(fetched_by(&app, &site, &["crawl"]).await);
+        }
+        runs.push(fetched_by(&app, &site, &["crawl", "--all"]).await);
+        assert_eq!(
+            runs,
+            [
+                vec!["/", "/day", "/week", "/month", "/once"],
+                vec![],
+                vec!["/", "/day"],
+                vec!["/", "/day", "/week"],
+                vec!["/", "/day", "/month", "/week"],
+                vec!["/", "/day", "/month", "/once", "/week"],
+            ]
+        );
+    });
+}
