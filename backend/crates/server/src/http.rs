@@ -384,6 +384,7 @@ async fn change_theme(
             Part::Primary => "low_contrast_primary",
         })
         .into_response(),
+        Err(ThemeError::NoBackgroundImage) => ApiError::no_background_image().into_response(),
         Err(ThemeError::Database(error)) => {
             tracing::error!(%error, "could not change the theme");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -3206,7 +3207,7 @@ mod tests {
             (status, theme_as_visitor(&state).await),
             (
                 StatusCode::NO_CONTENT,
-                json!({ "hero": "#17402f", "accent": "#f5cf5b", "primary": null, "logo": null, "background_image": null })
+                json!({ "hero": "#17402f", "accent": "#f5cf5b", "primary": null, "logo": null, "background_image": null, "background": "plain" })
             )
         );
     }
@@ -3259,7 +3260,7 @@ mod tests {
                     refused("low_contrast_accent"),
                     refused("low_contrast_primary")
                 ],
-                json!({ "hero": null, "accent": null, "primary": null, "logo": null, "background_image": null })
+                json!({ "hero": null, "accent": null, "primary": null, "logo": null, "background_image": null, "background": "plain" })
             )
         );
     }
@@ -3282,7 +3283,7 @@ mod tests {
             (status, theme_as_visitor(&state).await),
             (
                 StatusCode::NO_CONTENT,
-                json!({ "hero": null, "accent": null, "primary": null, "logo": null, "background_image": null })
+                json!({ "hero": null, "accent": null, "primary": null, "logo": null, "background_image": null, "background": "plain" })
             )
         );
     }
@@ -3616,6 +3617,29 @@ mod tests {
                 too_large,
                 (StatusCode::NO_CONTENT, serde_json::Value::Null),
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_image_background_is_refused_until_an_image_is_stored() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let choose = json!({ "background": "image", "hero": "#17402f" });
+        let refused = send_json(&state, "PATCH", "/api/admin/theme", &cookie, choose.clone()).await;
+        let unchanged = theme_as_visitor(&state).await;
+        put_background(&state, &cookie, PNG).await;
+        let (accepted, _) = send_json(&state, "PATCH", "/api/admin/theme", &cookie, choose).await;
+        let chosen = theme_as_visitor(&state).await["background"].clone();
+        let reason = json!({ "reason": "no_background_image" });
+        assert_eq!(
+            (refused, unchanged["hero"].clone(), accepted, chosen),
+            (
+                (StatusCode::CONFLICT, reason),
+                serde_json::Value::Null,
+                StatusCode::NO_CONTENT,
+                json!("image")
+            )
         );
     }
 

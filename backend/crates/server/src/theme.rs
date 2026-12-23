@@ -21,6 +21,25 @@ pub struct Theme {
     pub logo: Option<String>,
     /// The address of the uploaded background image.
     pub background_image: Option<String>,
+    pub background: Background,
+}
+
+/// What is behind the panel.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Background {
+    Plain,
+    Image,
+}
+
+impl Background {
+    /// As the database has it.
+    fn name(self) -> &'static str {
+        match self {
+            Background::Plain => "plain",
+            Background::Image => "image",
+        }
+    }
 }
 
 /// What is left out stays as it is.
@@ -33,11 +52,13 @@ pub struct ThemeChange {
     pub accent: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub primary: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background: Option<Background>,
 }
 
 pub async fn load(pool: &PgPool) -> Result<Theme, sqlx::Error> {
-    let (hero, accent, primary) =
-        sqlx::query_as("SELECT hero, accent, primary_colour FROM skali.theme")
+    let (hero, accent, primary, background): (_, _, _, String) =
+        sqlx::query_as("SELECT hero, accent, primary_colour, background_kind FROM skali.theme")
             .fetch_one(pool)
             .await?;
     Ok(Theme {
@@ -46,6 +67,11 @@ pub async fn load(pool: &PgPool) -> Result<Theme, sqlx::Error> {
         primary,
         logo: images::url(pool, ImageKind::Logo).await?,
         background_image: images::url(pool, ImageKind::Background).await?,
+        background: if background == Background::Image.name() {
+            Background::Image
+        } else {
+            Background::Plain
+        },
     })
 }
 
@@ -62,6 +88,8 @@ pub enum ThemeError {
     InvalidColour(Part),
     /// The text on the colour would be below [`MIN_CONTRAST`].
     LowContrast(Part),
+    /// An image background while no background image is stored.
+    NoBackgroundImage,
     Database(sqlx::Error),
 }
 
@@ -117,7 +145,7 @@ fn check(part: Part, colour: &str) -> Result<String, ThemeError> {
     Ok(colour)
 }
 
-/// Every colour is checked before any is saved.
+/// Everything is checked before anything is saved.
 pub async fn change(
     pool: &PgPool,
     actor: UserId,
@@ -134,14 +162,22 @@ pub async fn change(
         hero: colour(Part::Hero, &change.hero)?,
         accent: colour(Part::Accent, &change.accent)?,
         primary: colour(Part::Primary, &change.primary)?,
+        background: change.background,
     };
+    if matches!(change.background, Some(Background::Image))
+        && images::url(pool, ImageKind::Background).await?.is_none()
+    {
+        return Err(ThemeError::NoBackgroundImage);
+    }
     sqlx::query(
         "UPDATE skali.theme SET hero = COALESCE($1, hero), accent = COALESCE($2, accent),
-             primary_colour = COALESCE($3, primary_colour)",
+             primary_colour = COALESCE($3, primary_colour),
+             background_kind = COALESCE($4, background_kind)",
     )
     .bind(&checked.hero)
     .bind(&checked.accent)
     .bind(&checked.primary)
+    .bind(checked.background.map(Background::name))
     .execute(pool)
     .await?;
     let details = serde_json::json!(checked);

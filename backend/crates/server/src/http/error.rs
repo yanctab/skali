@@ -43,6 +43,15 @@ impl ApiError {
         }
     }
 
+    /// 409: an image background was chosen while no image is stored.
+    pub fn no_background_image() -> Self {
+        ApiError {
+            status: StatusCode::CONFLICT,
+            reason: "no_background_image",
+            weakness: None,
+        }
+    }
+
     /// 401: the visitor has to log in.
     pub fn login_required() -> Self {
         ApiError {

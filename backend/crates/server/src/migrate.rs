@@ -224,6 +224,12 @@ fn platform_migrations() -> Vec<Migration> {
                 updated_at timestamptz NOT NULL DEFAULT now()
             );",
         ),
+        Migration::new(
+            15,
+            "give the theme a background kind",
+            "ALTER TABLE skali.theme ADD COLUMN background_kind text NOT NULL DEFAULT 'plain'
+                CHECK (background_kind IN ('plain', 'image'));",
+        ),
     ]
 }
 
@@ -594,8 +600,8 @@ mod tests {
             migrate(&mut second, &modules)
         );
         let applied = a.unwrap().applied.len() + b.unwrap().applied.len();
-        // the platform's migrations 1 to 14 and the club's migration 1
-        assert_eq!(applied, 15);
+        // the platform's migrations 1 to 15 and the club's migration 1
+        assert_eq!(applied, 16);
     }
 
     #[tokio::test]
@@ -627,6 +633,7 @@ mod tests {
             ("skali", 12, "create the theme"),
             ("skali", 13, "drop the stored panel layout"),
             ("skali", 14, "create the uploaded images"),
+            ("skali", 15, "give the theme a background kind"),
             ("club", 1, "create teams"),
             ("shop", 1, "create items"),
         ]
@@ -659,7 +666,7 @@ mod tests {
                 true
             )
         );
-        assert_eq!(rows.len(), 15);
+        assert_eq!(rows.len(), 16);
     }
 
     fn club_with(sql: &str) -> Module {
