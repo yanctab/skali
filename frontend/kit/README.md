@@ -32,6 +32,7 @@ go; use them rather than setting the three yourself.
 | `Panel clickable` | light                                 | The whole panel leads somewhere. `clickable` is only for a panel inside a link or a button, and such a panel must have it.                                                                   |
 | `Card`            | dark                                  | One of a grid of places to go. It takes `icon`, `title`, `description`, `sign`, `status`, `disabled`, `switchedOff` and `selected`; to make it lead somewhere, put it in a link or a button. |
 | `RowList`, `Row`  | light                                 | Like things are read one under the other, each led by a time or the like. `struck` for what is off; say so in a mark too.                                                                    |
+| `Summary`         | light                                 | A part of a page is opened only when asked for: `<Summary>` is the first child of a `<details>`, and its words the heading.                                                                  |
 | `Tabs`            | light                                 | One page has a few views of the same subject, and one is read at a time. A hidden view keeps what was typed in it.                                                                           |
 
 A link around a `Panel` or a `Card` needs a class of its own, such as

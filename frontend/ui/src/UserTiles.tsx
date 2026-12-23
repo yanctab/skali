@@ -7,7 +7,7 @@ import {
   type UserSummary,
   type UserTileList,
 } from "@skali/client";
-import { Badge, Button, FormField, Message, Select } from "@skali/kit";
+import { Badge, Button, FormField, Message, Select, Summary } from "@skali/kit";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { client } from "./client";
 import { notOnPanel } from "./tileMarks";
@@ -130,7 +130,7 @@ export function UserTiles({ user, groups, onChanged, onGone }: UserTilesProps) {
 
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="cursor-pointer font-semibold">Manage tiles</summary>
+      <Summary>Manage tiles</Summary>
       <div className="mt-3 flex flex-col gap-3">
         {failed && <Message>The tiles could not be loaded. Close and open to try again.</Message>}
         {!failed && !answer && <p>Loading the tiles.</p>}

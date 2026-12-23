@@ -46,7 +46,8 @@ function watchLogo(changed: () => void) {
 
 /** The logo to show, which follows what `applyTheme` was last given. */
 export function useLogo(): string {
-  return useSyncExternalStore(watchLogo, () => shownLogo);
+  const shown = () => shownLogo;
+  return useSyncExternalStore(watchLogo, shown, shown);
 }
 
 /** Puts the theme on the document, where the styles read it. */

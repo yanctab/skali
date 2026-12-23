@@ -72,7 +72,10 @@ export function MenuBar({ name, entries, back, actions }: MenuBarProps) {
     <header className="surface-dark sticky top-0 z-20 h-16 border-b border-on-hero/20 px-4 sm:px-6">
       <div className="mx-auto flex h-full max-w-6xl items-center gap-2">
         {/* A long name is cut off rather than push the bar wider or taller */}
-        <Link to="/" className="flex min-w-0 items-center gap-3 text-on-hero no-underline">
+        <Link
+          to="/"
+          className="-mx-3 flex min-w-0 items-center gap-3 rounded-full px-3 py-1 text-on-hero no-underline transition-[background-color] duration-(--motion-duration) ease-(--motion-ease) hover:bg-on-hero/10"
+        >
           <img src={logo} alt="" className="size-8 object-contain" />
           <span title={name ?? undefined} className="truncate font-display text-lg font-extrabold">
             {name}
