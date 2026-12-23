@@ -18,14 +18,14 @@ test("members are joined to users by id, and ids with no matching user are left 
     user(2, "bo@club.example"),
     user(3, "cy@club.example"),
   ];
-  const board = { name: "board", title: "Board", members: [3, 1, 99] };
+  const board = { name: "board", title: "Board", members: [3, 1, 99], tiles: [] };
 
   expect(groupMembers(board, [ann, bo, cy])).toEqual([ann, cy]);
 });
 
 test("a membership change tells which of the user and the group has been deleted", () => {
   const ann = user(1, "ann@club.example");
-  const board = { name: "board", title: "Board", members: [] };
+  const board = { name: "board", title: "Board", members: [], tiles: [] };
 
   expect(missingFromMembership(1, "board", [ann], [board])).toBeNull();
   expect(missingFromMembership(2, "board", [ann], [board])).toBe("user");
@@ -33,7 +33,7 @@ test("a membership change tells which of the user and the group has been deleted
 });
 
 test("a membership change calls no user deleted when the users could not be read", () => {
-  const board = { name: "board", title: "Board", members: [] };
+  const board = { name: "board", title: "Board", members: [], tiles: [] };
 
   expect(missingFromMembership(1, "board", null, [board])).toBeNull();
   expect(missingFromMembership(1, "coaches", null, [board])).toBe("group");
