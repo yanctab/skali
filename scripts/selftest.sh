@@ -58,7 +58,7 @@ unset SKALI_DIR REPO_DIR INVOCATION_DIR
 recipes="$(just --summary)"
 has_fixed_recipes() {
     local r
-    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed tiles panel-init; do
+    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed run tiles panel-init; do
         tr ' ' '\n' <<< "$recipes" | grep -qx "$r" || { echo "missing recipe: $r"; return 1; }
     done
 }
@@ -184,6 +184,9 @@ hello_scope_types() {
 check "describe lists the hello module's scope types" hello_scope_types
 
 refuses "admin forwards its arguments to skali admin" "needs --as" just admin club audit
+
+# one argument with a space stays one; the program answers before any database
+refuses "run passes its arguments to the program as they are" "unrecognized subcommand 'two words'" just run club "two words"
 
 refuses "seed is refused in production" "seeding is refused in production" env SKALI_ENVIRONMENT=production just seed club
 

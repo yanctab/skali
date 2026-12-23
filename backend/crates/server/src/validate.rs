@@ -5,11 +5,14 @@ use std::collections::HashSet;
 
 use skali_module_api::{Module, Rule, ADMIN_ROLE, PLATFORM_ID};
 
+use crate::auth::audit::PLATFORM_ACTION_PARTS;
+
 /// Returns every problem found; an empty list means the set is valid.
 pub fn validate(modules: &[Module]) -> Vec<String> {
     let mut problems = Vec::new();
     let mut module_ids = HashSet::new();
     let mut tile_ids = HashSet::new();
+    let platform_commands = crate::platform_commands();
 
     for module in modules {
         if !is_module_id(&module.id) {
@@ -22,6 +25,20 @@ pub fn validate(modules: &[Module]) -> Vec<String> {
             problems.push(format!(
                 "module id '{}' is reserved; it clashes with a database schema",
                 module.id
+            ));
+        }
+        let id = &module.id;
+        let command = platform_commands
+            .contains(id)
+            .then(|| "has a command of that name".to_string());
+        let audited = PLATFORM_ACTION_PARTS
+            .contains(&id.as_str())
+            .then(|| format!("writes audit entries named '{id}.*'"));
+        let reasons: Vec<String> = command.into_iter().chain(audited).collect();
+        if !reasons.is_empty() {
+            problems.push(format!(
+                "module id '{id}' is reserved: skali {}",
+                reasons.join(" and ")
             ));
         }
         if !module_ids.insert(module.id.as_str()) {
@@ -141,6 +158,27 @@ pub fn validate(modules: &[Module]) -> Vec<String> {
             }
         }
 
+        let mut commands = HashSet::new();
+        for command in &module.commands {
+            let name = command.name();
+            if !actions.contains(command.permission.as_str()) {
+                problems.push(format!(
+                    "{}: command '{name}' names the permission '{}', which {} does not declare",
+                    module.id, command.permission, module.id
+                ));
+            }
+            if !commands.insert(name) {
+                problems.push(format!("{}: command '{name}' is declared twice", module.id));
+            }
+            // clap panics on a second subcommand of that name
+            if name == "help" {
+                problems.push(format!(
+                    "{}: command 'help' has the name of clap's own help command",
+                    module.id
+                ));
+            }
+        }
+
         for tile in &module.tiles {
             if !is_tile_id(&tile.id) {
                 problems.push(format!(
@@ -205,7 +243,7 @@ fn is_action(action: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use skali_module_api::{Migration, Permission, Route, Rule, ScopeType, Tile};
+    use skali_module_api::{Command, Migration, Permission, Route, Rule, ScopeType, Tile};
 
     fn hello() -> Module {
         Module::new("hello")
@@ -403,6 +441,57 @@ mod tests {
                 "id {id:?}: {problems}"
             );
         }
+    }
+
+    #[test]
+    fn a_module_id_that_is_a_platform_command_is_refused() {
+        for id in [
+            "serve", "migrate", "seed", "admin", "describe", "tick", "help",
+        ] {
+            let problems = problems_of(&[Module::new(id)]);
+            assert!(
+                problems.contains(&format!(
+                    "module id '{id}' is reserved: skali has a command of that name"
+                )),
+                "id {id:?}: {problems}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_command_with_an_undeclared_permission_or_a_taken_name_is_refused() {
+        let command = |name: &'static str, permission| {
+            Command::new(clap::Command::new(name), permission, |_, _| async {
+                Ok(String::new())
+            })
+        };
+        let module = hello().commands([
+            command("show", "write"),
+            command("list", "read"),
+            command("list", "read"),
+            command("help", "read"),
+        ]);
+        assert_eq!(
+            validate(&[module]),
+            [
+                "hello: command 'show' names the permission 'write', which hello does not declare",
+                "hello: command 'list' is declared twice",
+                "hello: command 'help' has the name of clap's own help command",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_module_id_that_skalis_audit_entries_start_with_is_refused() {
+        let problems = validate(&[Module::new("theme"), Module::new("admin")]);
+        assert_eq!(
+            problems,
+            [
+                "module id 'theme' is reserved: skali writes audit entries named 'theme.*'",
+                "module id 'admin' is reserved: skali has a command of that name \
+                 and writes audit entries named 'admin.*'",
+            ]
+        );
     }
 
     #[test]

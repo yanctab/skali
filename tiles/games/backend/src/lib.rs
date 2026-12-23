@@ -1,8 +1,9 @@
 //! The `games` module. See the tile spec in `../../README.md`.
 
-use skali_module_api::{Module, Permission, Route, Rule, Tile, Visibility};
+use skali_module_api::{Command, Module, Permission, Route, Rule, Tile, Visibility};
 
 mod api;
+mod cli;
 mod repo;
 mod season;
 
@@ -26,6 +27,11 @@ pub fn module() -> Module {
             Route::post("/admin/seasons", "configure", api::create),
             Route::get("/admin/seasons/defaults", "configure", api::defaults),
         ])
+        .commands([Command::new(
+            cli::seasons_command(),
+            "configure",
+            cli::seasons,
+        )])
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }
 

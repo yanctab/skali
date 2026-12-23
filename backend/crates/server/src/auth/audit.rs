@@ -17,9 +17,46 @@ pub enum Actor {
     Anonymous,
 }
 
-/// Writes one entry. `action` is a dotted name such as `login.succeeded`;
+/// The first part of every action name skali itself writes. No module may
+/// have one as its id, so that a module's entries cannot look like skali's
+/// (a module's action names start with its id).
+pub const PLATFORM_ACTION_PARTS: &[&str] = &[
+    "admin",
+    "group",
+    "link",
+    "login",
+    "scoped_role",
+    "session",
+    "theme",
+    "tile",
+    "user",
+];
+
+/// Writes one entry of skali's own. `action` is a dotted name such as
+/// `login.succeeded`, whose first part is in [`PLATFORM_ACTION_PARTS`];
 /// `target` is the kind and id of what the action was done to.
 pub async fn record<'e>(
+    executor: impl PgExecutor<'e>,
+    actor: Actor,
+    action: &str,
+    target: Option<(&str, &str)>,
+    details: serde_json::Value,
+    ip: Option<IpAddr>,
+) -> Result<(), sqlx::Error> {
+    // Fails the test of a new entry whose first part is not reserved
+    debug_assert!(
+        action
+            .split('.')
+            .next()
+            .is_some_and(|part| PLATFORM_ACTION_PARTS.contains(&part)),
+        "add the first part of '{action}' to PLATFORM_ACTION_PARTS"
+    );
+    write(executor, actor, action, target, details, ip).await
+}
+
+/// Writes one entry, whoever's action it is: for a module's, which starts
+/// with its id.
+pub(crate) async fn write<'e>(
     executor: impl PgExecutor<'e>,
     actor: Actor,
     action: &str,
@@ -136,4 +173,19 @@ pub async fn list(pool: &PgPool, filter: &Filter) -> Result<Vec<Entry>, sqlx::Er
             ip: row.get("ip"),
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // What keeps PLATFORM_ACTION_PARTS complete: a test of a new entry of
+    // skali's with another first part fails here
+    #[tokio::test]
+    #[should_panic(expected = "PLATFORM_ACTION_PARTS")]
+    async fn skali_cannot_write_an_action_whose_first_part_is_not_reserved() {
+        let pool = PgPool::connect_lazy("postgres://nobody@127.0.0.1:1/none").unwrap();
+        let details = serde_json::json!({});
+        let _ = record(&pool, Actor::System, "billing.paid", None, details, None).await;
+    }
 }

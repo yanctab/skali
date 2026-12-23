@@ -30,7 +30,7 @@ pub struct PlatformRouteView {
 
 /// A module as `describe` shows it: the descriptor, each permission with
 /// its full name and the tile it belongs to, the routes with their full
-/// paths, and the role names the rules use.
+/// paths, the commands as they are typed, and the role names the rules use.
 #[derive(Debug, Serialize)]
 pub struct ModuleView<'a> {
     pub id: &'a str,
@@ -40,6 +40,7 @@ pub struct ModuleView<'a> {
     pub scope_types: &'a [ScopeType],
     pub migrations: &'a [Migration],
     pub routes: Vec<RouteView>,
+    pub commands: Vec<CommandView>,
     pub roles: Vec<&'a str>,
 }
 
@@ -60,6 +61,14 @@ pub struct RouteView {
     /// The path as served: `/api/modules/<module id><path>`.
     pub path: String,
     /// The full name of the permission that guards the route.
+    pub permission: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CommandView {
+    /// What follows `skali`: `<module id> <command> ...`.
+    pub command: String,
+    /// The full name of the permission that guards the command.
     pub permission: String,
 }
 
@@ -111,8 +120,34 @@ fn view(module: &Module) -> ModuleView<'_> {
                 permission: module.permission_name(&route.permission),
             })
             .collect(),
+        commands: module
+            .commands
+            .iter()
+            .flat_map(|command| {
+                let permission = module.permission_name(&command.permission);
+                typed(&module.id, &command.clap)
+                    .into_iter()
+                    .map(move |command| CommandView {
+                        command,
+                        permission: permission.clone(),
+                    })
+            })
+            .collect(),
         roles: module.roles(),
     }
+}
+
+/// Every way to type `command` after `before`: one line per subcommand
+/// that has none of its own.
+fn typed(before: &str, command: &clap::Command) -> Vec<String> {
+    let name = format!("{before} {}", command.get_name());
+    if !command.has_subcommands() {
+        return vec![name];
+    }
+    command
+        .get_subcommands()
+        .flat_map(|subcommand| typed(&name, subcommand))
+        .collect()
 }
 
 pub fn as_text(description: &Description) -> String {
@@ -140,6 +175,12 @@ pub fn as_text(description: &Description) -> String {
             out.push_str(&format!(
                 "  route       {} {} ({})\n",
                 route.method, route.path, route.permission
+            ));
+        }
+        for command in &module.commands {
+            out.push_str(&format!(
+                "  command     {} ({})\n",
+                command.command, command.permission
             ));
         }
         for scope_type in module.scope_types {
@@ -194,7 +235,7 @@ fn panel_as_text(out: &mut String, panel: &PanelLayout, file: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use skali_module_api::{Migration, Permission, Route, Rule, ScopeType, Tile};
+    use skali_module_api::{clap, Command, Migration, Permission, Route, Rule, ScopeType, Tile};
 
     fn build(variant: &'static str) -> Build {
         Build {
@@ -309,7 +350,14 @@ mod tests {
             .routes([
                 Route::get("/list", "read", nothing),
                 Route::put("/schedule", "configure", nothing),
-            ])]
+            ])
+            .commands([Command::new(
+                clap::Command::new("seasons")
+                    .subcommand(clap::Command::new("list"))
+                    .subcommand(clap::Command::new("add")),
+                "configure",
+                |_, _| async { Ok(String::new()) },
+            )])]
     }
 
     #[test]
@@ -366,6 +414,29 @@ mod tests {
         );
         assert!(
             text.contains("route       PUT /api/modules/games/schedule (games.configure)"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn the_json_lists_each_command_as_it_is_typed_with_its_permission() {
+        let modules = games();
+        let json = serde_json::to_value(describe(build("demo"), &modules, layout())).unwrap();
+        assert_eq!(
+            json["modules"][0]["commands"],
+            serde_json::json!([
+                { "command": "games seasons list", "permission": "games.configure" },
+                { "command": "games seasons add", "permission": "games.configure" }
+            ])
+        );
+    }
+
+    #[test]
+    fn the_text_lists_commands() {
+        let modules = games();
+        let text = as_text(&describe(build("demo"), &modules, layout()));
+        assert!(
+            text.contains("command     games seasons add (games.configure)"),
             "{text}"
         );
     }
