@@ -413,10 +413,12 @@ pub fn seasons_command() -> Command {
     let set_dates = Command::new("set-dates")
         .about("Set the dates a season is planned to sync on; done ones stay")
         .arg(Arg::new("season").required(true).help("The season's name"))
+        .arg(Arg::new("date").num_args(0..).help("Like 2027-07-01"))
         .arg(
-            Arg::new("date")
-                .num_args(0..)
-                .help("Like 2027-07-01; with none, every planned date is removed"),
+            Arg::new("none")
+                .long("none")
+                .action(ArgAction::SetTrue)
+                .help("Remove every planned date; takes no dates"),
         );
     Command::new("seasons")
         .about("The seasons of the games")
@@ -472,6 +474,14 @@ async fn set_dates(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
         .map(|date| date.parse::<NaiveDate>())
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| BAD_DATE)?;
+    // Removing them all has to be asked for, not come from a forgotten date
+    match (dates.is_empty(), matches.get_flag("none")) {
+        (true, false) => {
+            return Err("give the dates, or --none to remove every planned date".to_string())
+        }
+        (false, true) => return Err("--none cannot be combined with dates".to_string()),
+        _ => {}
+    }
     let id = named(ctx, name).await?.id;
     let mut season = api::set_sync_dates(ctx, id, dates)
         .await

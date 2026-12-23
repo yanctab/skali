@@ -191,14 +191,18 @@ fn set_dates_stores_what_the_route_stores_and_refuses_what_it_refuses() {
         let twice = app
             .command(ADMIN, &set(&["2098-08-01", "2098-08-01"]))
             .await;
-        let bob = app.command("bob@club.example", &set(&[])).await;
+        let bob = app.command("bob@club.example", &set(&["--none"])).await;
+        let neither = app.command(ADMIN, &set(&[])).await;
+        let both = app.command(ADMIN, &set(&["2098-08-01", "--none"])).await;
         let stored = app.get(&admin, "/admin/seasons").await;
-        let none = app.command(ADMIN, &set(&[])).await;
+        let none = app.command(ADMIN, &set(&["--none"])).await;
         assert_eq!(
             (
                 said,
                 twice,
                 bob,
+                neither,
+                both,
                 &stored.body["seasons"][0]["sync_dates"],
                 none
             ),
@@ -208,6 +212,8 @@ fn set_dates_stores_what_the_route_stores_and_refuses_what_it_refuses() {
                 Err("bob@club.example may not run `games seasons`: \
                      it takes games.configure"
                     .to_string()),
+                Err("give the dates, or --none to remove every planned date".to_string()),
+                Err("--none cannot be combined with dates".to_string()),
                 &json!([
                     { "date": "2098-06-15", "status": "planned" },
                     { "date": "2098-09-01", "status": "planned" },
