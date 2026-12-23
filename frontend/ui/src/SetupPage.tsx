@@ -9,9 +9,10 @@ import {
   TextInput,
 } from "@skali/kit";
 import { useState, type FormEvent } from "react";
-import { Link, useLocation } from "react-router";
+import { useLocation } from "react-router";
 import { client } from "./client";
 import { weaknesses } from "./passwordRefusals";
+import { RouteArrowLink } from "./RouteArrowLink";
 
 /** Why a link no longer works, by the server's reason, in words. */
 const deadLinks: Record<string, string> = {
@@ -45,9 +46,10 @@ function SetPassword({ secret }: { secret: string }) {
 
   if (done) {
     return (
-      <p>
-        Your password is set. <Link to="/login">Log in</Link>
-      </p>
+      <>
+        <p role="status">Your password is set.</p>
+        <RouteArrowLink to="/login">Log in</RouteArrowLink>
+      </>
     );
   }
   if (dead) {

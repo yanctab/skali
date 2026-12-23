@@ -1,11 +1,15 @@
-import { PageLayout } from "@skali/kit";
-import { Link } from "react-router";
+import { PageLayout, Panel } from "@skali/kit";
+import { RouteArrowLink } from "./RouteArrowLink";
 
 export function NotPermittedPage() {
   return (
     <PageLayout title="Not permitted">
-      <p>You do not have access to this page.</p>
-      <Link to="/">Back to the panel</Link>
+      <div className="max-w-md">
+        <Panel>
+          <p>You do not have access to this page.</p>
+          <RouteArrowLink to="/">Back to the panel</RouteArrowLink>
+        </Panel>
+      </div>
     </PageLayout>
   );
 }

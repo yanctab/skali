@@ -1,10 +1,12 @@
-import { Panel } from "@skali/kit";
+import { ArrowLink, Panel } from "@skali/kit";
 import { createElement as h, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { AccountPage } from "./AccountPage";
 import { LoginPage } from "./LoginPage";
+import { NotFoundPage } from "./NotFoundPage";
+import { NotPermittedPage } from "./NotPermittedPage";
 import { SessionProvider, useSession } from "./session";
 import { SetupPage } from "./SetupPage";
 
@@ -23,6 +25,11 @@ function render(Page: ComponentType, address: string): string {
 /** What the opening tag of a Panel looks like. */
 const panel = /^<div class="[^"]*">/.exec(renderToStaticMarkup(h(Panel, null, "x")))![0];
 
+/** The classes of a kit link. */
+const arrowLink = /class="[^"]*"/.exec(
+  renderToStaticMarkup(h(ArrowLink, { href: "/" }, "x")),
+)![0];
+
 describe("the login and setup pages", () => {
   it.each([
     ["login", LoginPage, "/login"],
@@ -39,5 +46,16 @@ describe("the account page", () => {
     vi.mocked(useSession).mockReturnValueOnce(session);
     const [, onPanel] = render(AccountPage, "/account").split(panel);
     expect(onPanel).toMatch(/<h2[^]*<form/);
+  });
+});
+
+describe("the not-found and not-permitted pages", () => {
+  it.each([
+    ["not-found", NotFoundPage],
+    ["not-permitted", NotPermittedPage],
+  ])("lead back to the panel with a kit link: %s", (_name, Page) => {
+    const [link] = /<a [^>]*>/.exec(render(Page, "/nowhere"))!;
+    expect(link).toContain(arrowLink);
+    expect(link).toContain('href="/"');
   });
 });
