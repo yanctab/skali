@@ -23,7 +23,7 @@ interface Change {
   /** Shown if the server gives no account of a failure. */
   failed: string;
   /** Asked first, when the change is not to be made by one click. */
-  confirm?: { question: string; label: string };
+  confirm?: { question: string; label: string; destructive?: boolean };
 }
 
 interface UserProps {
@@ -143,6 +143,7 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
             confirm: {
               question: `Delete ${user.email}? Their name, email and logins are erased. This cannot be undone.`,
               label: "Delete",
+              destructive: true,
             },
           })}
       </div>
@@ -150,6 +151,7 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
       {asking?.confirm && (
         <ConfirmDialog
           confirmLabel={asking.confirm.label}
+          destructive={asking.confirm.destructive}
           onCancel={() => setAsking(undefined)}
           onConfirm={() => {
             setAsking(undefined);

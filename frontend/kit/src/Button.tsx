@@ -16,7 +16,7 @@ const variants = {
   /** The main action of a form or a page. */
   primary: `border-transparent bg-primary text-on-primary [@media(hover:hover)]:not-disabled:hover:bg-primary-hover ${lift}`,
   /** A second action beside the main one that still has to be seen. */
-  secondary: `border-transparent bg-secondary text-on-secondary ${lift}`,
+  secondary: `border-transparent bg-secondary text-on-secondary [@media(hover:hover)]:not-disabled:hover:bg-secondary-hover ${lift}`,
   /** For dark surfaces and the band: takes their text colour. */
   ghost: "border-current [@media(hover:hover)]:not-disabled:hover:bg-current/12",
   /** The least of them, on light surfaces: cancel, remove and the like. */
@@ -30,7 +30,7 @@ const variants = {
     "motion-safe:after:scale-x-0 motion-safe:[@media(hover:hover)]:not-disabled:hover:after:scale-x-100",
   ].join(" "),
   /** For what cannot be undone. */
-  danger: `border-transparent bg-danger text-surface ${lift}`,
+  danger: `border-transparent bg-danger text-surface [@media(hover:hover)]:not-disabled:hover:bg-[color-mix(in_srgb,var(--theme-danger)_85%,var(--theme-text))] ${lift}`,
 };
 
 const sizes = {

@@ -320,6 +320,7 @@ function GroupItem({
       {deleting && (
         <ConfirmDialog
           confirmLabel="Delete group"
+          destructive
           onCancel={() => setDeleting(false)}
           onConfirm={() => {
             setDeleting(false);

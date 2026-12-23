@@ -19,6 +19,10 @@ describe("buttonClass", () => {
         const classes = buttonClass(variant, size).split(" ");
         expect(classes).toContain(looks[variant]);
         expect(classes).toContain(sizes[size]);
+        // Something answers the pointer also without motion
+        expect(classes).toContainEqual(
+          expect.stringMatching(/^\[@media\(hover:hover\)\]:.*hover:(bg|shadow)-/),
+        );
         for (const name of classes) {
           // Movement: not for those who asked for none
           if (/(translate|scale)-/.test(name)) expect(name).toMatch(/^motion-safe:/);

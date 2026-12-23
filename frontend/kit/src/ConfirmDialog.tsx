@@ -4,6 +4,8 @@ import { Button } from "./Button";
 interface ConfirmDialogProps {
   /** The word on the button that goes ahead. */
   confirmLabel: string;
+  /** Going ahead cannot be undone: the button is the danger one. */
+  destructive?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
   /** The question. */
@@ -11,7 +13,13 @@ interface ConfirmDialogProps {
 }
 
 /** A question that has to be answered before anything else. Escape cancels. */
-export function ConfirmDialog({ confirmLabel, onConfirm, onCancel, children }: ConfirmDialogProps) {
+export function ConfirmDialog({
+  confirmLabel,
+  destructive = false,
+  onConfirm,
+  onCancel,
+  children,
+}: ConfirmDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
 
   // Only showModal keeps the rest of the page out of reach
@@ -33,7 +41,9 @@ export function ConfirmDialog({ confirmLabel, onConfirm, onCancel, children }: C
         <Button variant="quiet" onClick={onCancel}>
           Cancel
         </Button>
-        <Button onClick={onConfirm}>{confirmLabel}</Button>
+        <Button variant={destructive ? "danger" : "primary"} onClick={onConfirm}>
+          {confirmLabel}
+        </Button>
       </div>
     </dialog>
   );
