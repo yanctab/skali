@@ -141,10 +141,12 @@ fn a_season_without_a_source_and_an_unknown_one_are_refused_with_a_reason() {
         let without = season_id(&app, &user, "VT-98").await;
         let without = sync_now(&app, &user, without, false).await;
         let unknown = sync_now(&app, &user, 999, false).await;
+        let status_unknown = status_of(&app, &user, 999).await;
         assert_eq!(
-            (without, unknown),
+            (without, unknown, status_unknown),
             (
                 (400, json!({ "reason": "no_source" })),
+                (404, json!({ "reason": "season_unknown" })),
                 (404, json!({ "reason": "season_unknown" }))
             )
         );
