@@ -115,14 +115,38 @@ function fromOklch(lightness: number, chroma: number, hue: number): string {
   )}${channel(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s)}`;
 }
 
+/** How much of a role there is in its tint, in per cent. */
+const tintShare = 10;
+
 /**
- * The colour as coloured text on the page: darkened, its hue kept, only as far
- * as it takes to reach 4.5:1. The page is light, so black at the latest does.
+ * The `#rrggbb` colour the role's tint shows as on the page, which it lets
+ * through. A browser may paint it a level darker than the exact mix, so this is
+ * that much darker.
+ */
+function tintOn(colour: string, page: string): string {
+  const channel = (from: number) => {
+    const [over, under] = [colour, page].map((hex) => parseInt(hex.slice(from, from + 2), 16));
+    const exact = (over * tintShare + under * (100 - tintShare)) / 100;
+    return Math.max(0, Math.floor(exact) - 1)
+      .toString(16)
+      .padStart(2, "0");
+  };
+  return `#${channel(1)}${channel(3)}${channel(5)}`;
+}
+
+/**
+ * The colour as coloured text: darkened, its hue kept, only as far as it takes
+ * to reach 4.5:1 both on the page and on the role's tint over the page. The page
+ * is light, so black at the latest does.
  */
 function ink(colour: string, page: string): string {
+  const backgrounds = [page, tintOn(colour, page)];
   const [from, chroma, hue] = toOklch(colour);
   let shade = colour;
-  for (let lightness = from; contrast(shade, page) < 4.5 && lightness > 0;) {
+  for (
+    let lightness = from;
+    backgrounds.some((background) => contrast(shade, background) < 4.5) && lightness > 0;
+  ) {
     lightness -= 0.005;
     shade = fromOklch(lightness, chroma, hue);
   }
@@ -135,13 +159,13 @@ function mix(colour: string, share: number, other = "transparent"): string {
 }
 
 /**
- * What a role gives besides itself: its ink on the page, the tint under what is
- * hovered or marked in the role, and the fill of a hovered button.
+ * What a role gives besides itself: its ink on the page and the tint, the tint
+ * under what is hovered or marked in the role, and the fill of a hovered button.
  */
 function shades(role: string, colour: string, on: string, page: string) {
   return {
     [`--theme-${role}-ink`]: ink(colour, page),
-    [`--theme-${role}-tint`]: mix(colour, 10),
+    [`--theme-${role}-tint`]: mix(colour, tintShare),
     // Away from the text on the fill, which so only gets easier to read
     [`--theme-${role}-hover`]: mix(colour, 88, on === light ? dark : light),
   };
