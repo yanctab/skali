@@ -17,9 +17,11 @@ interface CardProps {
 }
 
 // In a link or a button the card answers to the pointer. The link's hover, not
-// the card's own: a lifted card would slip from under the pointer at its edge
+// the card's own: a lifted card would slip from under the pointer at its edge.
+// Only where there is a pointer to hover with: a touch screen keeps the hover on
+// the card that was tapped last
 const interactive =
-  "motion-safe:transition-[translate,background-color] motion-safe:in-[a:hover,button:hover]:-translate-y-0.5 in-[a:hover,button:hover]:bg-on-hero/13";
+  "motion-safe:transition-[translate,background-color] motion-safe:[@media(hover:hover)]:in-[a:hover,button:hover]:-translate-y-0.5 [@media(hover:hover)]:in-[a:hover,button:hover]:bg-on-hero/13";
 
 /**
  * One see-through card of a grid on a dark surface. To make it lead somewhere,
@@ -43,7 +45,9 @@ export function Card({
     : disabled
       ? "border-on-hero/14"
       : "border-on-hero/18 bg-on-hero/7";
-  const colour = faded ? "text-on-hero/66 in-[button:hover]:text-on-hero/85" : "text-on-hero";
+  const colour = faded
+    ? "text-on-hero/66 [@media(hover:hover)]:in-[button:hover]:text-on-hero/85"
+    : "text-on-hero";
   const mark = faded ? "" : "text-accent";
   // Spans only, so that a card may be put in a button
   return (
