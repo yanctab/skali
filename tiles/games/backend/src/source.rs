@@ -60,18 +60,31 @@ pub fn default_timezone() -> String {
 pub struct Games {
     pub from: NaiveDate,
     pub to: NaiveDate,
-    /// The earliest first.
+    /// The earliest first. A preview prints what they change instead.
+    #[serde(skip)]
     pub games: Vec<Game>,
     /// Events that look like games but cannot be read as one.
     pub skipped: Vec<Skipped>,
     /// How many events are not games by their title.
     pub other_events: usize,
+    /// The titles of those events, for a preview to show what may have been
+    /// missed.
+    pub unrecognised: Vec<Unrecognised>,
     /// How many games are on days outside the window.
     pub outside_window: usize,
 }
 
-/// A game as a source gives it, its times in the source's timezone.
+/// A title of events that are not games.
 #[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Unrecognised {
+    pub title: String,
+    /// How many events have it.
+    pub count: usize,
+}
+
+/// A game as a source gives it, its times in the source's timezone.
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(crate = "skali_module_api::serde")]
 pub struct Game {
     /// What the source calls the event.
@@ -115,6 +128,9 @@ pub enum Status {
 #[derive(Debug, Serialize)]
 #[serde(crate = "skali_module_api::serde")]
 pub struct Skipped {
+    /// Empty when the event has no uid.
+    #[serde(skip)]
+    pub source_ref: String,
     pub title: String,
     pub date: Option<NaiveDate>,
     pub reason: Reason,
@@ -138,6 +154,20 @@ pub enum FeedError {
     TimezoneUnknown,
 }
 
+impl fmt::Display for FeedError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            FeedError::Unreadable(ical::Unreadable::NotACalendar) => {
+                "the file is not a calendar, or it is cut off"
+            }
+            FeedError::Unreadable(ical::Unreadable::NotUtf8) => "the file is not UTF-8 text",
+            FeedError::TimezoneUnknown => {
+                "the season's timezone is not known: set its source again"
+            }
+        })
+    }
+}
+
 /// Why a source is not accepted. It names no value: what was typed can
 /// carry a private key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,12 +176,38 @@ pub enum Invalid {
     TimezoneUnknown,
 }
 
+impl Kind {
+    /// The kind as it is stored.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Kind::Match => "match",
+            Kind::Cup => "cup",
+        }
+    }
+}
+
+impl Status {
+    /// The status as it is stored.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Status::Scheduled => "scheduled",
+            Status::Cancelled => "cancelled",
+        }
+    }
+}
+
 impl Source {
     /// The name of its kind, as it is stored.
     pub fn kind(&self) -> &'static str {
         match self {
             Source::Svenskalag(_) => "svenskalag",
         }
+    }
+
+    /// The timezone of its times; none when the stored one is not known.
+    pub fn timezone(&self) -> Option<Tz> {
+        let Source::Svenskalag(settings) = self;
+        settings.timezone.parse().ok()
     }
 
     /// The games of a feed of this source for a season from `starts_on` to
@@ -164,10 +220,7 @@ impl Source {
         now: DateTime<Utc>,
     ) -> Result<Games, FeedError> {
         let Source::Svenskalag(settings) = self;
-        let timezone: Tz = settings
-            .timezone
-            .parse()
-            .map_err(|_| FeedError::TimezoneUnknown)?;
+        let timezone = self.timezone().ok_or(FeedError::TimezoneUnknown)?;
         let today = now.with_timezone(&timezone).date_naive();
         let from = starts_on.max(today - TimeDelta::days(30));
         let events = ical::parse(feed).map_err(FeedError::Unreadable)?;

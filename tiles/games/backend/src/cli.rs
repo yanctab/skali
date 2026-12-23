@@ -3,24 +3,23 @@
 
 use std::fmt::Write;
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate};
 use chrono_tz::Tz;
 use skali_module_api::clap::{value_parser, Arg, ArgAction, ArgMatches, Command};
 use skali_module_api::serde::Serialize;
 use skali_module_api::serde_json::{self, json};
 use skali_module_api::{CommandResult, Ctx};
 
-use crate::api::{self, CreateError, DatesError, NewSeason, SourceError};
-use crate::ical::Unreadable;
+use crate::api::{self, CreateError, DatesError, NewSeason, SourceError, SyncSeasonError};
+use crate::games::{Filter, Stored};
 use crate::season::{Half, Season, SyncDate};
-use crate::source::{
-    default_timezone, FeedError, Game, Games, Invalid, Kind, Reason, Source, Status, Svenskalag,
-};
+use crate::source::{default_timezone, Game, Invalid, Kind, Reason, Source, Status, Svenskalag};
+use crate::sync::{Outcome, Preview, Run, SyncError};
 
 /// `skali games sync`.
 pub fn sync_command() -> Command {
     Command::new("sync")
-        .about("Print the games a sync of a season would add")
+        .about("Bring a season's stored games up to date with its source")
         .arg(Arg::new("season").required(true).help("The season's name"))
         .arg(
             Arg::new("file")
@@ -34,6 +33,12 @@ pub fn sync_command() -> Command {
                 .long("dry-run")
                 .action(ArgAction::SetTrue)
                 .help("Write nothing"),
+        )
+        .arg(
+            Arg::new("confirm")
+                .long("confirm")
+                .action(ArgAction::SetTrue)
+                .help("Delete games also when it is more than half of those on these days"),
         )
         .arg(
             Arg::new("json")
@@ -50,7 +55,8 @@ pub fn sync_command() -> Command {
         )
 }
 
-/// Reads the games of a saved feed and prints them. It writes nothing.
+/// Syncs a season from a saved feed; with `--dry-run` it only prints what
+/// that would change.
 pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
     if matches.contains_id("extra") {
         return Err("sync takes one season and its options; see --help".to_string());
@@ -61,60 +67,117 @@ pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
     let file = matches
         .get_one::<std::path::PathBuf>("file")
         .ok_or("fetching the calendar is not available yet: give a saved file with --file")?;
-    if !matches.get_flag("dry-run") {
-        return Err("storing games is not available yet: run with --dry-run".to_string());
-    }
     let season = named(&ctx, name).await?;
-    let source = season
-        .source
-        .as_ref()
-        .ok_or("that season has no source: set it with `games seasons set-source`")?;
-    // The path is not repeated: it may be the feed's address
-    let feed = std::fs::read(file)
-        .map_err(|error| format!("could not read the file: {}", error.kind()))?;
-    let games = source
-        .games(&feed, (season.starts_on, season.ends_on), Utc::now())
-        .map_err(|error| match error {
-            FeedError::Unreadable(Unreadable::NotACalendar) => {
-                "the file is not a calendar, or it is cut off"
-            }
-            FeedError::Unreadable(Unreadable::NotUtf8) => "the file is not UTF-8 text",
-            FeedError::TimezoneUnknown => {
-                "the season's timezone is not known: set its source again"
-            }
-        })?;
-    if matches.get_flag("json") {
-        let preview = Preview {
-            season: &season.name,
-            games: &games,
-        };
-        return serde_json::to_string(&preview).map_err(|error| error.to_string());
+    // Read only once the sync asks for it. The path is not repeated: it may
+    // be the feed's address
+    let feed = async {
+        std::fs::read(file).map_err(|error| format!("could not read the file: {}", error.kind()))
+    };
+    let confirmed = matches.get_flag("confirm");
+    let as_json = matches.get_flag("json");
+    if !matches.get_flag("dry-run") {
+        let run = api::sync_season(&ctx, &season, feed, confirmed)
+            .await
+            .map_err(|error| match error {
+                SyncSeasonError::Sync(error) => sync_refused(error),
+                SyncSeasonError::NotAudited => {
+                    "the sync is logged, but the audit log could not be written".to_string()
+                }
+            })?;
+        return synced(&season.name, &run, as_json);
     }
-    Ok(preview_text(&season.name, &games))
+    let preview = api::preview_sync(&ctx, &season, feed, confirmed)
+        .await
+        .map_err(sync_refused)?;
+    if as_json {
+        let printed = NamedPreview {
+            season: &season.name,
+            preview: &preview,
+        };
+        return serde_json::to_string(&printed).map_err(|error| error.to_string());
+    }
+    Ok(preview_text(&season.name, &preview))
+}
+
+fn sync_refused(error: SyncError) -> String {
+    match error {
+        SyncError::NoSource => {
+            "that season has no source: set it with `games seasons set-source`".to_string()
+        }
+        SyncError::AlreadyRunning => "a sync is already running".to_string(),
+        SyncError::Feed(error) => error,
+        SyncError::Database => "could not sync the season".to_string(),
+    }
+}
+
+/// What a sync that ran says: an error when it changed nothing.
+fn synced(season: &str, run: &Run, as_json: bool) -> CommandResult {
+    let counts = run.counts;
+    let why = run.error.as_deref().unwrap_or_default();
+    match run.result {
+        Outcome::Stopped => Err(format!(
+            "{season}: stopped, nothing is changed: {why}. It would add {}, update {}, \
+             cancel {} and delete {}. Run it with --confirm if that is right.",
+            counts.added, counts.updated, counts.cancelled, counts.deleted
+        )),
+        Outcome::Failed => Err(format!("{season}: failed, nothing is changed: {why}")),
+        Outcome::Ok if as_json => serde_json::to_string(run).map_err(|error| error.to_string()),
+        Outcome::Ok => Ok(format!(
+            "{season}: synced: {} added, {} updated, {} cancelled, {} deleted.",
+            counts.added, counts.updated, counts.cancelled, counts.deleted
+        )),
+    }
 }
 
 #[derive(Serialize)]
 #[serde(crate = "skali_module_api::serde")]
-struct Preview<'a> {
+struct NamedPreview<'a> {
     season: &'a str,
     #[serde(flatten)]
-    games: &'a Games,
+    preview: &'a Preview,
 }
 
-fn preview_text(season: &str, games: &Games) -> String {
+fn of(stored: &[Stored]) -> Vec<&Game> {
+    stored.iter().map(|stored| &stored.game).collect()
+}
+
+fn preview_text(season: &str, preview: &Preview) -> String {
+    let Preview {
+        feed,
+        changes,
+        would_stop,
+    } = preview;
+    let counts = changes.counts();
     let mut text = format!(
-        "{season}: {} to add, on the days {} to {}. A dry run: nothing is written.",
-        counted(games.games.len(), "game", "games"),
-        games.from,
-        games.to,
+        "{season}: a sync would add {}, update {}, cancel {} and delete {}, on the days \
+         {} to {}. A dry run: nothing is written.",
+        counts.added, counts.updated, counts.cancelled, counts.deleted, feed.from, feed.to,
     );
-    for game in &games.games {
-        let _ = write!(text, "\n{}", game_line(game));
+    let added = changes.added.iter().collect::<Vec<_>>();
+    for (heading, games) in [
+        ("To add:", added),
+        ("To update:", of(&changes.updated)),
+        ("To cancel:", of(&changes.cancelled)),
+        ("To delete:", of(&changes.deleted)),
+    ] {
+        if !games.is_empty() {
+            let _ = write!(text, "\n{heading}");
+        }
+        for game in games {
+            let _ = write!(text, "\n{}", game_line(game));
+        }
     }
-    if !games.skipped.is_empty() {
+    if let Some(why) = would_stop {
+        let _ = write!(
+            text,
+            "\nA sync would stop and change nothing: {why}. Run it with --confirm if that \
+             is right."
+        );
+    }
+    if !feed.skipped.is_empty() {
         text.push_str("\nSkipped, though the title says a game:");
     }
-    for skipped in &games.skipped {
+    for skipped in &feed.skipped {
         let date = skipped.date.map(|date| date.to_string());
         let reason = match skipped.reason {
             Reason::NoStart => "no readable start",
@@ -125,13 +188,23 @@ fn preview_text(season: &str, games: &Games) -> String {
         let date = date.as_deref().unwrap_or("no date");
         let _ = write!(text, "\n  {date}  {}: {reason}", skipped.title);
     }
+    if !feed.unrecognised.is_empty() {
+        text.push_str("\nNot taken as games, by title:");
+    }
+    for other in &feed.unrecognised {
+        let title = match other.title.as_str() {
+            "" => "(no title)",
+            title => title,
+        };
+        let _ = write!(text, "\n  {} x {title}", other.count);
+    }
     let other = counted(
-        games.other_events,
+        feed.other_events,
         "event that is not a game",
         "events that are not games",
     );
     let outside = counted(
-        games.outside_window,
+        feed.outside_window,
         "game on other days",
         "games on other days",
     );
@@ -178,6 +251,111 @@ fn game_line(game: &Game) -> String {
     if !game.venue.is_empty() {
         let _ = write!(line, ", at {}", game.venue);
     }
+    line
+}
+
+/// `skali games games <season>`.
+pub fn games_command() -> Command {
+    listing("games", "Print the stored games of a season").arg(
+        Arg::new("team")
+            .long("team")
+            .allow_hyphen_values(true)
+            .help("Only the games of this team"),
+    )
+}
+
+/// `skali games runs <season>`.
+pub fn runs_command() -> Command {
+    listing("runs", "Print the syncs of a season, the latest first")
+}
+
+/// A command that prints something of one season.
+fn listing(name: &'static str, about: &'static str) -> Command {
+    Command::new(name)
+        .about(about)
+        .arg(Arg::new("season").required(true).help("The season's name"))
+        .arg(
+            Arg::new("json")
+                .long("json")
+                .action(ArgAction::SetTrue)
+                .help("Print JSON"),
+        )
+        // What was typed is repeated in no message: see `set-source`
+        .arg(
+            Arg::new("extra")
+                .hide(true)
+                .num_args(1..)
+                .allow_hyphen_values(true),
+        )
+}
+
+/// The season a listing command names.
+async fn listed(ctx: &Ctx, matches: &ArgMatches) -> Result<Season, String> {
+    if matches.contains_id("extra") {
+        return Err("this takes one season and its options; see --help".to_string());
+    }
+    let name = matches
+        .get_one::<String>("season")
+        .ok_or("the season is missing")?;
+    named(ctx, name).await
+}
+
+pub async fn games(ctx: Ctx, matches: ArgMatches) -> CommandResult {
+    let filter = Filter {
+        season: Some(listed(&ctx, &matches).await?.id),
+        team: matches.get_one::<String>("team").cloned(),
+        ..Filter::default()
+    };
+    let games = api::games(&ctx, &filter)
+        .await
+        .map_err(|_| "could not read the games")?;
+    if matches.get_flag("json") {
+        return Ok(json!({ "games": games }).to_string());
+    }
+    let lines: Vec<String> = of(&games).into_iter().map(game_line).collect();
+    Ok(lines.join("\n"))
+}
+
+pub async fn runs(ctx: Ctx, matches: ArgMatches) -> CommandResult {
+    let season = listed(&ctx, &matches).await?;
+    let runs = api::runs(&ctx, season.id)
+        .await
+        .map_err(|_| "could not read the runs")?;
+    if matches.get_flag("json") {
+        return Ok(json!({ "runs": runs }).to_string());
+    }
+    let timezone = season
+        .source
+        .as_ref()
+        .and_then(Source::timezone)
+        .unwrap_or(chrono_tz::Europe::Stockholm);
+    let lines: Vec<String> = runs.iter().map(|run| run_line(run, timezone)).collect();
+    Ok(lines.join("\n"))
+}
+
+/// When a sync ran, who started it and how it ended.
+fn run_line(run: &Run, timezone: Tz) -> String {
+    let started = run.started_at.with_timezone(&timezone);
+    let mut line = format!("{}  {}", started.format("%Y-%m-%d %H:%M"), run.trigger);
+    if let Some(user) = run.actor_user_id {
+        let _ = write!(line, " by user {user}");
+    }
+    let counts = run.counts;
+    let why = run.error.as_deref().unwrap_or_default();
+    let _ = match run.result {
+        Outcome::Ok => write!(
+            line,
+            "  ok: {} added, {} updated, {} cancelled, {} deleted",
+            counts.added, counts.updated, counts.cancelled, counts.deleted
+        ),
+        // Its counts are of what it did not do
+        Outcome::Stopped => write!(
+            line,
+            "  stopped: {why}; would have added {}, updated {}, cancelled {}, deleted {}",
+            counts.added, counts.updated, counts.cancelled, counts.deleted
+        ),
+        Outcome::Failed => write!(line, "  failed: {why}"),
+    };
     line
 }
 
@@ -235,10 +413,12 @@ pub fn seasons_command() -> Command {
     let set_dates = Command::new("set-dates")
         .about("Set the dates a season is planned to sync on; done ones stay")
         .arg(Arg::new("season").required(true).help("The season's name"))
+        .arg(Arg::new("date").num_args(0..).help("Like 2027-07-01"))
         .arg(
-            Arg::new("date")
-                .num_args(0..)
-                .help("Like 2027-07-01; with none, every planned date is removed"),
+            Arg::new("none")
+                .long("none")
+                .action(ArgAction::SetTrue)
+                .help("Remove every planned date; takes no dates"),
         );
     Command::new("seasons")
         .about("The seasons of the games")
@@ -294,6 +474,14 @@ async fn set_dates(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
         .map(|date| date.parse::<NaiveDate>())
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| BAD_DATE)?;
+    // Removing them all has to be asked for, not come from a forgotten date
+    match (dates.is_empty(), matches.get_flag("none")) {
+        (true, false) => {
+            return Err("give the dates, or --none to remove every planned date".to_string())
+        }
+        (false, true) => return Err("--none cannot be combined with dates".to_string()),
+        _ => {}
+    }
     let id = named(ctx, name).await?.id;
     let mut season = api::set_sync_dates(ctx, id, dates)
         .await

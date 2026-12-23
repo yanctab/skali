@@ -1,11 +1,14 @@
 //! The queries of the `games` module. Its tables are in the schema `games`.
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use skali_module_api::serde_json;
-use skali_module_api::sqlx::{self, postgres::PgRow, types::Json, PgConnection, PgPool, Row};
+use skali_module_api::sqlx::{
+    self, postgres::PgRow, types::Json, PgConnection, PgExecutor, PgPool, Row,
+};
 
 use crate::season::{Half, Season, SyncDate};
-use crate::source::Source;
+use crate::source::{Game, Source};
+use crate::sync::{By, Counts, Outcome, Run};
 
 const COLUMNS: &str = "id, name, half, year, starts_on, ends_on, source_kind, source_settings,
     (SELECT coalesce(jsonb_agg(to_jsonb(p) - 'season_id' ORDER BY p.date), '[]')
@@ -161,4 +164,150 @@ pub async fn set_source(
         .fetch_optional(db)
         .await?;
     row.map(season).transpose()
+}
+
+/// Stores a game the season did not have.
+pub async fn insert_game(
+    db: &mut PgConnection,
+    season_id: i64,
+    source: &str,
+    game: &Game,
+    now: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    let query = sqlx::query(
+        "INSERT INTO games.game (kind, status, team, home, away, series, title, starts_at,
+             ends_at, all_day, gathers_at, venue, source, source_ref, synced_at, season_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+    );
+    write_game(query, source, game, now)
+        .bind(season_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Replaces what is stored of the game with that id.
+pub async fn update_game(
+    db: &mut PgConnection,
+    id: i64,
+    source: &str,
+    game: &Game,
+    now: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    let query = sqlx::query(
+        "UPDATE games.game SET kind = $1, status = $2, team = $3, home = $4, away = $5,
+             series = $6, title = $7, starts_at = $8, ends_at = $9, all_day = $10,
+             gathers_at = $11, venue = $12, source = $13, source_ref = $14, synced_at = $15
+         WHERE id = $16",
+    );
+    write_game(query, source, game, now)
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+type Query<'q> = sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments>;
+
+/// The values of a game, as `$1` to `$15`.
+fn write_game<'q>(
+    query: Query<'q>,
+    source: &'q str,
+    game: &'q Game,
+    now: DateTime<Utc>,
+) -> Query<'q> {
+    query
+        .bind(game.kind.as_str())
+        .bind(game.status.as_str())
+        .bind(&game.team)
+        .bind(&game.home)
+        .bind(&game.away)
+        .bind(&game.series)
+        .bind(&game.title)
+        .bind(game.starts_at.to_utc())
+        .bind(game.ends_at.to_utc())
+        .bind(game.all_day)
+        .bind(game.gathers_at.to_utc())
+        .bind(&game.venue)
+        .bind(source)
+        .bind(&game.source_ref)
+        .bind(now)
+}
+
+pub async fn delete_games(db: &mut PgConnection, ids: &[i64]) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM games.game WHERE id = ANY($1)")
+        .bind(ids)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Writes a run to the log and returns it as stored.
+pub async fn insert_run(
+    db: impl PgExecutor<'_>,
+    season_id: i64,
+    by: By,
+    (started_at, finished_at): (DateTime<Utc>, DateTime<Utc>),
+    (result, counts, error): (Outcome, Counts, Option<&str>),
+) -> Result<Run, sqlx::Error> {
+    let row = sqlx::query(
+        "INSERT INTO games.run (season_id, trigger, actor_user_id, started_at, finished_at,
+             result, added, updated, cancelled, deleted, error)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         RETURNING *",
+    )
+    .bind(season_id)
+    .bind(by.trigger.as_str())
+    .bind(by.actor)
+    .bind(started_at)
+    .bind(finished_at)
+    .bind(result.as_str())
+    .bind(counts.added)
+    .bind(counts.updated)
+    .bind(counts.cancelled)
+    .bind(counts.deleted)
+    .bind(error)
+    .fetch_one(db)
+    .await?;
+    run(row)
+}
+
+fn run(row: PgRow) -> Result<Run, sqlx::Error> {
+    Ok(Run {
+        id: row.try_get("id")?,
+        trigger: row.try_get("trigger")?,
+        actor_user_id: row.try_get("actor_user_id")?,
+        started_at: row.try_get("started_at")?,
+        finished_at: row.try_get("finished_at")?,
+        result: match row.try_get::<&str, _>("result")? {
+            "ok" => Outcome::Ok,
+            "stopped" => Outcome::Stopped,
+            _ => Outcome::Failed,
+        },
+        counts: Counts {
+            added: row.try_get("added")?,
+            updated: row.try_get("updated")?,
+            cancelled: row.try_get("cancelled")?,
+            deleted: row.try_get("deleted")?,
+        },
+        error: row.try_get("error")?,
+    })
+}
+
+/// Takes the lock on syncing a season until the transaction ends; false when
+/// another has it.
+pub async fn lock_sync(db: &mut PgConnection, season_id: i64) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended('games.sync', $1))")
+        .bind(season_id)
+        .fetch_one(db)
+        .await
+}
+
+/// The runs of a season, the latest first.
+pub async fn runs(db: &PgPool, season_id: i64) -> Result<Vec<Run>, sqlx::Error> {
+    let rows = sqlx::query("SELECT * FROM games.run WHERE season_id = $1 ORDER BY id DESC")
+        .bind(season_id)
+        .fetch_all(db)
+        .await?;
+    rows.into_iter().map(run).collect()
 }

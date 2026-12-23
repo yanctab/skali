@@ -2,6 +2,7 @@
 //! The work is in functions that take a [`Ctx`] and return a result.
 
 use std::collections::HashSet;
+use std::future::Future;
 
 use chrono::{Datelike, NaiveDate, Utc};
 use skali_module_api::axum::extract::rejection::JsonRejection;
@@ -13,9 +14,11 @@ use skali_module_api::serde::Deserialize;
 use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
+use crate::games::{list_games, Filter, Stored};
 use crate::repo;
 use crate::season::{Half, Season, YEARS};
 use crate::source::{Invalid, Source};
+use crate::sync::{self, By, Preview, Run, SyncError, Trigger};
 
 /// What an admin picks to make a season.
 #[derive(Debug, Deserialize)]
@@ -124,6 +127,59 @@ pub async fn set_source(ctx: &Ctx, id: i64, source: Source) -> Result<Season, So
 /// Every season, the latest first.
 pub async fn seasons(ctx: &Ctx) -> Result<Vec<Season>, sqlx::Error> {
     repo::list(ctx.db()).await
+}
+
+/// What a sync of a season would change now; nothing is written, not to the
+/// audit log either.
+pub async fn preview_sync(
+    ctx: &Ctx,
+    season: &Season,
+    feed: impl Future<Output = Result<Vec<u8>, String>>,
+    confirmed: bool,
+) -> Result<Preview, SyncError> {
+    sync::preview(ctx.db(), season, feed, confirmed, Utc::now()).await
+}
+
+/// Why a sync started by a user did not end as it should.
+#[derive(Debug)]
+pub enum SyncSeasonError {
+    Sync(SyncError),
+    /// The run was logged, but the audit log could not be written.
+    NotAudited,
+}
+
+/// Syncs a season for the user of `ctx`, who goes into the run and the audit
+/// log by id.
+pub async fn sync_season(
+    ctx: &Ctx,
+    season: &Season,
+    feed: impl Future<Output = Result<Vec<u8>, String>>,
+    confirmed: bool,
+) -> Result<Run, SyncSeasonError> {
+    let by = By {
+        trigger: Trigger::Cli,
+        actor: ctx.actor().user().map(|user| user.id),
+        confirmed,
+    };
+    let run = sync::sync(ctx.db(), season, feed, by, Utc::now())
+        .await
+        .map_err(SyncSeasonError::Sync)?;
+    let id = season.id.to_string();
+    let details = json!({ "run": run.id, "result": run.result });
+    ctx.audit("games.season.synced", Some(("season", &id)), details)
+        .await
+        .map_err(|_| SyncSeasonError::NotAudited)?;
+    Ok(run)
+}
+
+/// The stored games that match, the earliest first.
+pub async fn games(ctx: &Ctx, filter: &Filter) -> Result<Vec<Stored>, sqlx::Error> {
+    list_games(ctx.db(), filter).await
+}
+
+/// The log of a season's syncs, the latest first.
+pub async fn runs(ctx: &Ctx, season_id: i64) -> Result<Vec<Run>, sqlx::Error> {
+    repo::runs(ctx.db(), season_id).await
 }
 
 /// The date in Sweden, by which planned syncs are counted.

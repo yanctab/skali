@@ -191,14 +191,18 @@ fn set_dates_stores_what_the_route_stores_and_refuses_what_it_refuses() {
         let twice = app
             .command(ADMIN, &set(&["2098-08-01", "2098-08-01"]))
             .await;
-        let bob = app.command("bob@club.example", &set(&[])).await;
+        let bob = app.command("bob@club.example", &set(&["--none"])).await;
+        let neither = app.command(ADMIN, &set(&[])).await;
+        let both = app.command(ADMIN, &set(&["2098-08-01", "--none"])).await;
         let stored = app.get(&admin, "/admin/seasons").await;
-        let none = app.command(ADMIN, &set(&[])).await;
+        let none = app.command(ADMIN, &set(&["--none"])).await;
         assert_eq!(
             (
                 said,
                 twice,
                 bob,
+                neither,
+                both,
                 &stored.body["seasons"][0]["sync_dates"],
                 none
             ),
@@ -208,6 +212,8 @@ fn set_dates_stores_what_the_route_stores_and_refuses_what_it_refuses() {
                 Err("bob@club.example may not run `games seasons`: \
                      it takes games.configure"
                     .to_string()),
+                Err("give the dates, or --none to remove every planned date".to_string()),
+                Err("--none cannot be combined with dates".to_string()),
                 &json!([
                     { "date": "2098-06-15", "status": "planned" },
                     { "date": "2098-09-01", "status": "planned" },
@@ -248,7 +254,9 @@ async fn stored(app: &TestApp) -> Vec<String> {
     sqlx::query_scalar(
         "SELECT to_json(s)::text FROM games.season s
          UNION ALL SELECT to_json(p)::text FROM games.planned_sync p
-         UNION ALL SELECT to_json(a)::text FROM skali.audit_log a",
+         UNION ALL SELECT to_json(a)::text FROM skali.audit_log a
+         UNION ALL SELECT to_json(g)::text FROM games.game g
+         UNION ALL SELECT to_json(r)::text FROM games.run r",
     )
     .fetch_all(app.db())
     .await
@@ -273,12 +281,13 @@ fn a_dry_run_prints_the_games_as_text_and_json_and_writes_nothing() {
             (
                 text.as_str(),
                 &printed["season"],
-                &printed["games"][0],
+                &printed["added"][0],
                 stored(&app).await
             ),
             (
-                "HT-98: 5 games to add, on the days 2098-07-01 to 2098-12-31. \
-                 A dry run: nothing is written.\n\
+                "HT-98: a sync would add 5, update 0, cancel 0 and delete 0, on the days \
+                 2098-07-01 to 2098-12-31. A dry run: nothing is written.\n\
+                 To add:\n\
                  2098-08-16 10:00-11:30  match  P12  Example Club - Visiting Club (Autumn series), \
                  gathers 09:15, at Example Field, pitch 2\n\
                  2098-08-17 14:00-15:00  match  F11  Neighbour Club - Example Club (Autumn series)  \
@@ -289,6 +298,8 @@ fn a_dry_run_prints_the_games_as_text_and_json_and_writes_nothing() {
                  Skipped, though the title says a game:\n\
                  \x20 2098-09-13  Match: Example Club - Southern Club (Autumn series): \
                  no team after //\n\
+                 Not taken as games, by title:\n\
+                 \x20 1 x Träning // P12 Example Club\n\
                  Left out: 1 event that is not a game, 1 game on other days.",
                 &json!("HT-98"),
                 &json!({
@@ -353,7 +364,11 @@ fn what_sync_is_typed_wrong_does_not_show_the_address() {
         let app = TestApp::new(tile_games::module()).await;
         app.admin().await;
         season_of_the_fixture(&app).await;
-        let typed: [&[&str]; 5] = [
+        let typed: [&[&str]; 9] = [
+            &["games", "HT-98", URL],
+            &["games", URL],
+            &["runs", "HT-98", URL],
+            &["runs", URL],
             &["sync", "HT-98", URL],
             &["sync", URL, "--file", FEED, "--dry-run"],
             &["sync", "HT-98", "--url", URL],
@@ -369,25 +384,297 @@ fn what_sync_is_typed_wrong_does_not_show_the_address() {
 }
 
 #[test]
-fn sync_without_dry_run_or_without_a_file_is_not_available_yet() {
+fn a_sync_stores_the_games_says_what_it_did_and_is_audited_with_the_user_id() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        season_of_the_fixture(&app).await;
+        let said = app.command(ADMIN, &["sync", "HT-98", "--file", FEED]).await;
+        let audited: (i64, String) = sqlx::query_as(
+            "SELECT count(*) OVER (), a.details::text
+             FROM skali.audit_log a
+             JOIN games.run r ON a.details->>'run' = r.id::text
+             WHERE a.action = 'games.season.synced' AND a.actor_user_id = r.actor_user_id",
+        )
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+        let audited_details: serde_json::Value = serde_json::from_str(&audited.1).unwrap();
+        assert_eq!(
+            (said, audited.0, &audited_details["result"]),
+            (
+                Ok("HT-98: synced: 5 added, 0 updated, 0 cancelled, 0 deleted.".to_string()),
+                1,
+                &json!("ok")
+            )
+        );
+    });
+}
+
+#[test]
+fn a_sync_without_a_file_is_not_available_yet() {
     run(async {
         let app = TestApp::new(tile_games::module()).await;
         app.admin().await;
         season_of_the_fixture(&app).await;
         let before = stored(&app).await;
-        let stores = app.command(ADMIN, &["sync", "HT-98", "--file", FEED]).await;
         let fetches = app.command(ADMIN, &["sync", "HT-98", "--dry-run"]).await;
         let both = app.command(ADMIN, &["sync", "HT-98"]).await;
         let no_file = Err("fetching the calendar is not available yet: \
                            give a saved file with --file"
             .to_string());
         assert_eq!(
-            (stores, fetches, both, stored(&app).await),
+            (fetches, both, stored(&app).await),
+            (no_file.clone(), no_file, before)
+        );
+    });
+}
+
+/// The fixture changed: the first match moved, the first cup cancelled, the
+/// second one gone and a match added. It is saved in the temporary folder.
+fn changed_feed(name: &str) -> String {
+    let feed = std::fs::read_to_string(FEED).unwrap();
+    let cup = "UID:cup-2@calendar.example";
+    let feed = feed
+        .replace("Stockholm:20980816T1", "Stockholm:20980830T1")
+        .replace(
+            "UID:cup-1@calendar.example",
+            "UID:cup-1@calendar.example\nSTATUS:CANCELLED",
+        )
+        .replace(cup, "UID:gone")
+        .replace("SUMMARY:HÖSTTRÄFFEN", "SUMMARY:Träning")
+        .replace(
+            "END:VCALENDAR",
+            "BEGIN:VEVENT\nUID:new\nSUMMARY:Match // F11 Example Club\n\
+             DTSTART:20981201T100000\nEND:VEVENT\nEND:VCALENDAR",
+        );
+    let file = format!("skali-games-{name}-{}.ics", std::process::id());
+    let path = std::env::temp_dir().join(file);
+    std::fs::write(&path, feed).unwrap();
+    path.to_str().unwrap().to_string()
+}
+
+#[test]
+fn a_dry_run_prints_what_a_sync_would_change_of_the_stored_games_and_writes_nothing() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        season_of_the_fixture(&app).await;
+        app.command(ADMIN, &["sync", "HT-98", "--file", FEED])
+            .await
+            .unwrap();
+        let before = stored(&app).await;
+        let feed = changed_feed("dry-run");
+        let empty = format!("{feed}.empty");
+        std::fs::write(&empty, "BEGIN:VCALENDAR\nEND:VCALENDAR\n").unwrap();
+        let sync = ["sync", "HT-98", "--file", &feed, "--dry-run"];
+        let text = app.command(ADMIN, &sync).await.unwrap();
+        let stops = ["sync", "HT-98", "--file", &empty, "--dry-run"];
+        let stops_said = app.command(ADMIN, &stops).await.unwrap();
+        let confirmed = app
+            .command(ADMIN, &[&stops[..], &["--confirm", "--json"]].concat())
+            .await
+            .unwrap();
+        let confirmed: serde_json::Value = serde_json::from_str(&confirmed).unwrap();
+        std::fs::remove_file(&feed).unwrap();
+        std::fs::remove_file(&empty).unwrap();
+        let line = |start: &str| text.lines().skip_while(|line| *line != start).nth(1);
+        assert_eq!(
             (
-                Err("storing games is not available yet: run with --dry-run".to_string()),
-                no_file.clone(),
-                no_file,
+                text.lines().next().unwrap(),
+                [line("To add:"), line("To update:"), line("To cancel:"), line("To delete:")],
+                text.contains("would stop"),
+                stops_said.contains(
+                    "A sync would stop and change nothing: it would delete 5 of the 5 stored games"
+                ),
+                (&confirmed["would_stop"], confirmed["deleted"].as_array().unwrap().len()),
+                stored(&app).await
+            ),
+            (
+                "HT-98: a sync would add 1, update 1, cancel 1 and delete 1, on the days \
+                 2098-07-01 to 2098-12-31. A dry run: nothing is written.",
+                [
+                    Some("2098-12-01 10:00-11:00  match  F11  Match"),
+                    Some(
+                        "2098-08-30 10:00-11:30  match  P12  Example Club - Visiting Club \
+                         (Autumn series), gathers 09:15, at Example Field, pitch 2"
+                    ),
+                    Some("2098-08-23 to 2098-08-24, all day  cup  P12  Example Summer Cup  CANCELLED"),
+                    Some("2098-09-06, all day  cup  F11  HÖSTTRÄFFEN"),
+                ],
+                false,
+                true,
+                (&serde_json::Value::Null, 5),
                 before
+            )
+        );
+    });
+}
+
+#[test]
+fn the_stored_games_are_printed_as_text_and_json_and_by_team() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        season_of_the_fixture(&app).await;
+        app.command(ADMIN, &["sync", "HT-98", "--file", FEED])
+            .await
+            .unwrap();
+        let team = ["games", "HT-98", "--team", "P12"];
+        let text = app.command(ADMIN, &team).await.unwrap();
+        let printed = app
+            .command(ADMIN, &["games", "HT-98", "--json"])
+            .await
+            .unwrap();
+        let printed: serde_json::Value = serde_json::from_str(&printed).unwrap();
+        let first = &printed["games"][0];
+        assert_eq!(
+            (
+                text.as_str(),
+                printed["games"].as_array().unwrap().len(),
+                first["id"].is_i64(),
+                &first["source_ref"],
+                &first["starts_at"]
+            ),
+            (
+                "2098-08-16 10:00-11:30  match  P12  Example Club - Visiting Club (Autumn series), \
+                 gathers 09:15, at Example Field, pitch 2\n\
+                 2098-08-23 to 2098-08-24, all day  cup  P12  Example Summer Cup",
+                5,
+                true,
+                &json!("match-1@calendar.example"),
+                &json!("2098-08-16T10:00:00+02:00")
+            )
+        );
+    });
+}
+
+#[test]
+fn every_run_is_logged_with_who_when_how_it_ended_and_its_counts() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        season_of_the_fixture(&app).await;
+        let admin: i64 = sqlx::query_scalar("SELECT id FROM skali.users WHERE email = $1")
+            .bind(ADMIN)
+            .fetch_one(app.db())
+            .await
+            .unwrap();
+        app.command(ADMIN, &["sync", "HT-98", "--file", FEED])
+            .await
+            .unwrap();
+        let failed = app
+            .command(ADMIN, &["sync", "HT-98", "--file", "no-such-file.ics"])
+            .await
+            .unwrap_err();
+        let text = app.command(ADMIN, &["runs", "HT-98"]).await.unwrap();
+        let printed = app
+            .command(ADMIN, &["runs", "HT-98", "--json"])
+            .await
+            .unwrap();
+        let printed: serde_json::Value = serde_json::from_str(&printed).unwrap();
+        let (latest, first) = (&printed["runs"][0], &printed["runs"][1]);
+        let time = |run: &serde_json::Value, key: &str| {
+            run[key].as_str().expect("a time is given").to_string()
+        };
+        // Each line starts with the date and time
+        let said: Vec<&str> = text.lines().map(|line| &line[18..]).collect();
+        assert_eq!(
+            (
+                failed.as_str(),
+                said,
+                time(first, "started_at") <= time(first, "finished_at"),
+                first,
+                (&latest["result"], &latest["error"])
+            ),
+            (
+                "HT-98: failed, nothing is changed: could not read the file: entity not found",
+                vec![
+                    format!(
+                        "cli by user {admin}  failed: could not read the file: entity not found"
+                    )
+                    .as_str(),
+                    format!("cli by user {admin}  ok: 5 added, 0 updated, 0 cancelled, 0 deleted")
+                        .as_str(),
+                ],
+                true,
+                &json!({
+                    "id": first["id"],
+                    "trigger": "cli",
+                    "actor_user_id": admin,
+                    "started_at": first["started_at"],
+                    "finished_at": first["finished_at"],
+                    "result": "ok",
+                    "added": 5,
+                    "updated": 0,
+                    "cancelled": 0,
+                    "deleted": 0,
+                    "error": null,
+                }),
+                (
+                    &json!("failed"),
+                    &json!("could not read the file: entity not found")
+                )
+            )
+        );
+    });
+}
+
+#[test]
+fn a_dry_run_lists_the_titles_it_did_not_recognise_and_stores_none_of_them() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        season_of_the_fixture(&app).await;
+        let event = |title: &str| {
+            format!("BEGIN:VEVENT\nSUMMARY:{title}\nDTSTART:20980901T180000\nEND:VEVENT\n")
+        };
+        let feed = [
+            "BEGIN:VCALENDAR\n".to_string(),
+            event("Training"),
+            event("Example Club P12 - Visitors"),
+            event("Training"),
+            event("Meeting webcal://calendar.example/?key=private-key"),
+            "END:VCALENDAR\n".to_string(),
+        ]
+        .concat();
+        let file = format!("skali-games-titles-{}.ics", std::process::id());
+        let path = std::env::temp_dir().join(file);
+        std::fs::write(&path, feed).unwrap();
+        let path = path.to_str().unwrap();
+        let sync = ["sync", "HT-98", "--file", path];
+        let text = app
+            .command(ADMIN, &[&sync[..], &["--dry-run"]].concat())
+            .await
+            .unwrap();
+        let printed = app
+            .command(ADMIN, &[&sync[..], &["--dry-run", "--json"]].concat())
+            .await
+            .unwrap();
+        let printed: serde_json::Value = serde_json::from_str(&printed).unwrap();
+        app.command(ADMIN, &sync).await.unwrap();
+        std::fs::remove_file(path).unwrap();
+        let games = app.command(ADMIN, &["games", "HT-98"]).await;
+        assert_eq!(
+            (
+                text.split_once("Not taken as games, by title:\n")
+                    .map(|(_, titles)| titles),
+                &printed["unrecognised"],
+                games
+            ),
+            (
+                Some(
+                    "  1 x Example Club P12 - Visitors\n\
+                     \x20 1 x Meeting\n\
+                     \x20 2 x Training\n\
+                     Left out: 4 events that are not games, 0 games on other days."
+                ),
+                &json!([
+                    { "title": "Example Club P12 - Visitors", "count": 1 },
+                    { "title": "Meeting", "count": 1 },
+                    { "title": "Training", "count": 2 },
+                ]),
+                Ok(String::new())
             )
         );
     });
