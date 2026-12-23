@@ -122,7 +122,7 @@ function fromOklch(lightness: number, chroma: number, hue: number): string {
 function ink(colour: string, page: string): string {
   const [from, chroma, hue] = toOklch(colour);
   let shade = colour;
-  for (let lightness = from; contrast(shade, page) < 4.5 && lightness > 0; ) {
+  for (let lightness = from; contrast(shade, page) < 4.5 && lightness > 0;) {
     lightness -= 0.005;
     shade = fromOklch(lightness, chroma, hue);
   }
