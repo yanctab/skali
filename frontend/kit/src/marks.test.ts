@@ -43,4 +43,23 @@ describe("the text marks and light surfaces", () => {
     // A panel that leads nowhere stays put
     expect(classes(kit.Panel({ children: "x" })).join(" ")).not.toMatch(/hover|translate/);
   });
+
+  it("come in their tones, and the eyebrow in a light and a dark look", () => {
+    const badges = {
+      neutral: "text-text",
+      primary: "text-primary-ink",
+      secondary: "text-secondary-ink",
+      accent: "text-accent-ink",
+      danger: "text-danger",
+    } as const;
+    for (const [tone, colour] of Object.entries(badges)) {
+      const badge = kit.Badge({ children: "x", tone: tone as keyof typeof badges });
+      expect(classes(badge)).toContain(colour);
+    }
+    for (const tone of ["primary", "secondary", "accent"] as const) {
+      expect(classes(kit.IconChip({ children: "x", tone }))).toContain(`bg-${tone}-tint`);
+    }
+    expect(classes(kit.Eyebrow({ children: "x" }))).toContain("text-secondary-ink");
+    expect(classes(kit.Eyebrow({ children: "x", on: "dark" }))).toContain("text-accent");
+  });
 });
