@@ -164,12 +164,14 @@ fn platform_routes(routes: Routes) -> Routes {
 struct GrantBody {
     kind: GrantKind,
     group: Option<String>,
+    user: Option<store::UserId>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum GrantKind {
     Group,
+    User,
     LoggedIn,
     Public,
 }
@@ -178,6 +180,7 @@ impl GrantBody {
     fn grant(self) -> Option<Grant> {
         match self.kind {
             GrantKind::Group => self.group.map(Grant::Group),
+            GrantKind::User => self.user.map(Grant::User),
             GrantKind::LoggedIn => Some(Grant::LoggedIn),
             GrantKind::Public => Some(Grant::Public),
         }
@@ -1727,6 +1730,112 @@ mod tests {
                 ("not_permitted".to_string(), "not_permitted".to_string())
             )
         );
+    }
+
+    async fn id_of(state: &AppState, email: &str) -> store::UserId {
+        store::find_user_id(&state.pool, email)
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
+    async fn grant_board_to_user(
+        state: &AppState,
+        cookie: &str,
+        user: store::UserId,
+    ) -> StatusCode {
+        send_json(
+            state,
+            "POST",
+            "/api/admin/tiles/board/grants",
+            cookie,
+            serde_json::json!({ "kind": "user", "user": user }),
+        )
+        .await
+        .0
+    }
+
+    #[tokio::test]
+    async fn a_tile_granted_to_a_user_is_available_to_that_user_and_to_no_one_else() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        let cookie = ann_cookie(&state).await;
+        let bob = cookie_of(&state, "bob@club.example").await;
+        let cy = cookie_of(&state, "cy@club.example").await;
+        let bob_id = id_of(&state, "bob@club.example").await;
+        // Granting twice keeps one grant.
+        let granted = (
+            grant_board_to_user(&state, &cookie, bob_id).await,
+            grant_board_to_user(&state, &cookie, bob_id).await,
+        );
+        let listed = json_get(&state, "/api/admin/tiles", &cookie).await;
+        let visitor = panel_states(&state, None)
+            .await
+            .into_iter()
+            .find(|(id, _)| id == "board")
+            .unwrap()
+            .1;
+        assert_eq!(
+            (
+                granted,
+                listed["tiles"][1]["grants"].clone(),
+                board_state_for(&state, &bob).await.as_str(),
+                board_state_for(&state, &cy).await.as_str(),
+                visitor.as_str(),
+            ),
+            (
+                (StatusCode::NO_CONTENT, StatusCode::NO_CONTENT),
+                serde_json::json!([{ "user": bob_id }]),
+                "available",
+                "not_permitted",
+                "login_required"
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_grant_to_an_unknown_or_deleted_user_is_refused() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        let cookie = ann_cookie(&state).await;
+        cookie_of(&state, "bob@club.example").await;
+        let bob = id_of(&state, "bob@club.example").await;
+        delete_with_cookie(&state, &format!("/api/admin/users/{bob}"), &cookie).await;
+        assert_eq!(
+            (
+                grant_board_to_user(&state, &cookie, 999).await,
+                grant_board_to_user(&state, &cookie, bob).await,
+            ),
+            (StatusCode::NOT_FOUND, StatusCode::NOT_FOUND)
+        );
+    }
+
+    #[tokio::test]
+    async fn deleting_a_user_row_removes_the_users_tile_grants() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        store::record_tiles_seen(&state.pool, &state.modules)
+            .await
+            .unwrap();
+        let cookie = ann_cookie(&state).await;
+        let bob = store::create_or_get_user(&state.pool, "bob@club.example", None)
+            .await
+            .unwrap();
+        grant_board_to_user(&state, &cookie, bob).await;
+        // Nothing in skali removes a user row, so the test does it itself.
+        sqlx::query("DELETE FROM skali.users WHERE id = $1")
+            .bind(bob)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        let listed = json_get(&state, "/api/admin/tiles", &cookie).await;
+        assert_eq!(listed["tiles"][1]["grants"], serde_json::json!([]));
     }
 
     #[tokio::test]

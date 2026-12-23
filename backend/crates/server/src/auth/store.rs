@@ -676,7 +676,7 @@ pub async fn load_tile_settings(
         })
         .collect();
     let grants = sqlx::query(
-        "SELECT t.tile_id, t.grantee_kind, g.name AS group_name
+        "SELECT t.tile_id, t.grantee_kind, g.name AS group_name, t.user_id
          FROM skali.tile_grants t LEFT JOIN skali.groups g ON g.id = t.group_id
          ORDER BY t.id",
     )
@@ -686,6 +686,7 @@ pub async fn load_tile_settings(
         let grant = match row.get::<String, _>("grantee_kind").as_str() {
             "public" => super::access::Grant::Public,
             "group" => super::access::Grant::Group(row.get("group_name")),
+            "user" => super::access::Grant::User(row.get("user_id")),
             _ => super::access::Grant::LoggedIn,
         };
         if let Some(setting) = settings.get_mut(row.get::<&str, _>("tile_id")) {
@@ -907,7 +908,7 @@ pub async fn remove_section(pool: &PgPool, id: i64) -> Result<bool, sqlx::Error>
 }
 
 /// Gives `grant` on a tile; false when the tile has no settings or the
-/// group does not exist.
+/// group or user does not exist. A deleted account does not exist.
 pub async fn add_grant(
     pool: &PgPool,
     tile: &str,
@@ -939,7 +940,24 @@ pub async fn add_grant(
                     .await?;
             Ok(group_exists)
         }
-        super::access::Grant::User(_) => Ok(false),
+        super::access::Grant::User(user) => {
+            sqlx::query(
+                "INSERT INTO skali.tile_grants (tile_id, grantee_kind, user_id)
+                 SELECT $1, 'user', id FROM skali.users WHERE id = $2 AND status <> 'deleted'
+                 ON CONFLICT DO NOTHING",
+            )
+            .bind(tile)
+            .bind(user)
+            .execute(pool)
+            .await?;
+            let user_exists = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM skali.users WHERE id = $1 AND status <> 'deleted')",
+            )
+            .bind(user)
+            .fetch_one(pool)
+            .await?;
+            Ok(user_exists)
+        }
         flat => {
             sqlx::query(
                 "INSERT INTO skali.tile_grants (tile_id, grantee_kind) VALUES ($1, $2)

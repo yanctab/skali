@@ -207,8 +207,20 @@ mod action_tests {
             ("anonymous", &visitors[0].1, &public, &own_grant, L),
             ("admin", &visitors[4].1, &public, &others_grant, A),
             ("not the holder", &visitors[1].1, &public, &others_grant, F),
-            ("holder lacking the role", &visitors[1].1, &office, &own_grant, F),
-            ("holder with the role", &visitors[2].1, &office, &own_grant, A),
+            (
+                "holder lacking the role",
+                &visitors[1].1,
+                &office,
+                &own_grant,
+                F,
+            ),
+            (
+                "holder with the role",
+                &visitors[2].1,
+                &office,
+                &own_grant,
+                A,
+            ),
         ] {
             assert_eq!(
                 decide_action(principal, rule, Some(&Rule::Public), grants, None),
