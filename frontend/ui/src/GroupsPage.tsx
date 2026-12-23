@@ -1,5 +1,6 @@
 import { ApiError, type AdminTile, type Group, type UserSummary } from "@skali/client";
 import {
+  Badge,
   Button,
   buttonClass,
   Checkbox,
@@ -7,6 +8,8 @@ import {
   FormField,
   Message,
   PageLayout,
+  Panel,
+  SectionTitle,
   Select,
   TextInput,
 } from "@skali/kit";
@@ -48,22 +51,22 @@ function CreateGroup({ onChanged, onGone }: ChangeProps) {
   }
 
   return (
-    <section aria-labelledby="create-group" className="mb-6 flex flex-col gap-3">
-      <h2 id="create-group" className="text-lg font-semibold">
-        Create a group
-      </h2>
-      <form onSubmit={create} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-        <FormField label="Name">
-          <TextInput name="name" required autoCapitalize="none" />
-        </FormField>
-        <FormField label="Title (optional)">
-          <TextInput name="title" />
-        </FormField>
-        <Button type="submit" disabled={waiting}>
-          Create
-        </Button>
-      </form>
-      {message && <Message>{message}</Message>}
+    <section aria-label="Create a group" className="mb-6">
+      <Panel>
+        <SectionTitle>Create a group</SectionTitle>
+        <form onSubmit={create} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <FormField label="Name">
+            <TextInput name="name" required autoCapitalize="none" />
+          </FormField>
+          <FormField label="Title (optional)">
+            <TextInput name="title" />
+          </FormField>
+          <Button type="submit" disabled={waiting}>
+            Create
+          </Button>
+        </form>
+        {message && <Message>{message}</Message>}
+      </Panel>
     </section>
   );
 }
@@ -103,10 +106,11 @@ function Members({ group, users, onChanged, onGone }: GroupProps) {
             <li key={user.id} className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <p>{user.display_name}</p>
-                <p className="text-sm text-text/70">{user.email}</p>
+                <p className="text-sm text-muted">{user.email}</p>
               </div>
               <Button
                 variant="quiet"
+                size="sm"
                 aria-label={`Remove ${user.email}`}
                 disabled={waiting}
                 onClick={() =>
@@ -209,7 +213,7 @@ function Tiles({ group, tiles, onChanged, onGone }: TilesProps) {
         {tiles?.length === 0 && <p>This build has no tiles.</p>}
         {tiles && tiles.length > 0 && (
           <fieldset className="min-w-0">
-            <legend className="mb-2 text-sm text-text/70">
+            <legend className="mb-2 text-sm text-muted">
               Tiles the group {group.title} may see
             </legend>
             <ul className="flex flex-col gap-2">
@@ -223,15 +227,9 @@ function Tiles({ group, tiles, onChanged, onGone }: TilesProps) {
                     label={
                       <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
                         <span>{tile.title}</span>
-                        {!tile.enabled && (
-                          <span className="text-sm text-text/70">Switched off</span>
-                        )}
-                        {!tile.on_panel && (
-                          <span className="text-sm text-text/70">{notOnPanel}</span>
-                        )}
-                        {openTo(tile) && (
-                          <span className="text-sm text-text/70">{openTo(tile)}</span>
-                        )}
+                        {!tile.enabled && <Badge tone="danger">Switched off</Badge>}
+                        {openTo(tile) && <Badge tone="accent">{openTo(tile)}</Badge>}
+                        {!tile.on_panel && <span className="text-sm text-muted">{notOnPanel}</span>}
                       </span>
                     }
                   />
@@ -281,59 +279,70 @@ function GroupItem({
   }
 
   return (
-    <li className="flex flex-col gap-3 rounded-lg border border-text/15 bg-surface p-4 break-words">
-      <div>
-        <p className="font-semibold">{group.title}</p>
-        <p className="text-sm text-text/70">
-          {group.name} · {count} {count === 1 ? "member" : "members"}
-        </p>
-      </div>
-      <div role="group" aria-label={`Actions for ${group.name}`} className="flex flex-wrap gap-2">
-        <Button variant="quiet" disabled={waiting} onClick={() => setRenaming(true)}>
-          Rename
-        </Button>
-        <Button variant="quiet" disabled={waiting} onClick={() => setDeleting(true)}>
-          Delete
-        </Button>
-      </div>
-      {renaming && (
-        <form onSubmit={rename} className="flex flex-wrap items-end gap-2">
-          <FormField label="New name">
-            <TextInput
-              name="name"
-              defaultValue={group.name}
-              required
-              autoCapitalize="none"
-              autoFocus
-            />
-          </FormField>
-          <Button type="submit" disabled={waiting}>
-            Save
-          </Button>
-          <Button variant="quiet" onClick={() => setRenaming(false)}>
-            Cancel
-          </Button>
-        </form>
-      )}
-      {message && <Message>{message}</Message>}
-      <Members group={group} users={users} onChanged={onChanged} onGone={onGone} />
-      <Tiles group={group} tiles={tiles} onChanged={onChanged} onGone={onGone} />
-      {deleting && (
-        <ConfirmDialog
-          confirmLabel="Delete group"
-          destructive
-          onCancel={() => setDeleting(false)}
-          onConfirm={() => {
-            setDeleting(false);
-            void change(
-              () => client.deleteGroup(group.name),
-              "Could not delete the group. Try again.",
-            );
-          }}
+    <li className="break-words">
+      <Panel>
+        <div className="flex flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <p className="min-w-0 text-lg font-semibold">{group.title}</p>
+            <Badge>
+              {count} {count === 1 ? "member" : "members"}
+            </Badge>
+          </div>
+          <p className="text-sm text-muted">{group.name}</p>
+        </div>
+        <div
+          role="group"
+          aria-label={`Actions for ${group.name}`}
+          className="-mx-3 flex flex-wrap gap-2"
         >
-          Delete the group "{group.title}"? Its members lose the access it gives them.
-        </ConfirmDialog>
-      )}
+          <Button variant="quiet" size="sm" disabled={waiting} onClick={() => setRenaming(true)}>
+            Rename
+          </Button>
+          <Button variant="quiet" size="sm" disabled={waiting} onClick={() => setDeleting(true)}>
+            Delete
+          </Button>
+        </div>
+        {renaming && (
+          <form onSubmit={rename} className="flex flex-wrap items-end gap-2">
+            <FormField label="New name">
+              <TextInput
+                name="name"
+                defaultValue={group.name}
+                required
+                autoCapitalize="none"
+                autoFocus
+              />
+            </FormField>
+            <Button type="submit" disabled={waiting}>
+              Save
+            </Button>
+            <Button variant="quiet" onClick={() => setRenaming(false)}>
+              Cancel
+            </Button>
+          </form>
+        )}
+        {message && <Message>{message}</Message>}
+        <div className="flex flex-col gap-3 border-t border-border pt-3">
+          <Members group={group} users={users} onChanged={onChanged} onGone={onGone} />
+          <Tiles group={group} tiles={tiles} onChanged={onChanged} onGone={onGone} />
+        </div>
+        {deleting && (
+          <ConfirmDialog
+            confirmLabel="Delete group"
+            destructive
+            onCancel={() => setDeleting(false)}
+            onConfirm={() => {
+              setDeleting(false);
+              void change(
+                () => client.deleteGroup(group.name),
+                "Could not delete the group. Try again.",
+              );
+            }}
+          >
+            Delete the group "{group.title}"? Its members lose the access it gives them.
+          </ConfirmDialog>
+        )}
+      </Panel>
     </li>
   );
 }
@@ -383,7 +392,8 @@ export function GroupsPage() {
       actions={
         <Link
           to="/admin/groups/tile-access"
-          className={`${buttonClass("ghost")} text-on-hero no-underline`}
+          // The band's colour, not the one a link has
+          className={`${buttonClass("ghost")} text-inherit no-underline`}
         >
           Tile access
         </Link>

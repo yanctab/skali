@@ -7,7 +7,7 @@ import {
   type UserSummary,
   type UserTileList,
 } from "@skali/client";
-import { Button, FormField, Message, Select } from "@skali/kit";
+import { Badge, Button, FormField, Message, Select } from "@skali/kit";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { client } from "./client";
 import { notOnPanel } from "./tileMarks";
@@ -156,17 +156,26 @@ export function UserTiles({ user, groups, onChanged, onGone }: UserTilesProps) {
                 <li key={tile.id} className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p>{tile.title}</p>
-                    <p className="text-sm text-text/70">
-                      {tile.reasons.map((reason) => reasonText(reason, groups)).join(", ")}
+                    <p className="flex flex-wrap gap-1">
+                      {tile.reasons.map((reason) => {
+                        const text = reasonText(reason, groups);
+                        return (
+                          // A direct grant is the one that can be removed here
+                          <Badge key={text} tone={reason === "direct" ? "primary" : "neutral"}>
+                            {text}
+                          </Badge>
+                        );
+                      })}
                     </p>
                     {!tile.enabled && (
-                      <p className="text-sm text-text/70">Switched off: nobody can use it.</p>
+                      <p className="text-sm text-muted">Switched off: nobody can use it.</p>
                     )}
-                    {!tile.on_panel && <p className="text-sm text-text/70">{notOnPanel}</p>}
+                    {!tile.on_panel && <p className="text-sm text-muted">{notOnPanel}</p>}
                   </div>
                   {tile.reasons.includes("direct") && (
                     <Button
                       variant="quiet"
+                      size="sm"
                       aria-label={`Remove the direct grant of ${tile.title} from ${user.email}`}
                       disabled={waiting}
                       onClick={() => void change(tile.id, "revoke")}

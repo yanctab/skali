@@ -1,4 +1,4 @@
-import { Button, FormField, Message, TextInput } from "@skali/kit";
+import { Button, FormField, Message, Panel, SectionTitle, TextInput } from "@skali/kit";
 import { useState, type FormEvent } from "react";
 import { client } from "./client";
 import type { NewLink } from "./SetupLink";
@@ -30,22 +30,22 @@ export function InviteForm({ onInvited }: { onInvited: (link: NewLink) => void }
   }
 
   return (
-    <section aria-labelledby="invite" className="mb-6 flex flex-col gap-3">
-      <h2 id="invite" className="text-lg font-semibold">
-        Invite a user
-      </h2>
-      <form onSubmit={invite} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-        <FormField label="Email">
-          <TextInput name="email" type="email" required />
-        </FormField>
-        <FormField label="Name (optional)">
-          <TextInput name="name" />
-        </FormField>
-        <Button type="submit" disabled={waiting}>
-          Invite
-        </Button>
-      </form>
-      {message && <Message>{message}</Message>}
+    <section aria-label="Invite a user" className="mb-6">
+      <Panel>
+        <SectionTitle>Invite a user</SectionTitle>
+        <form onSubmit={invite} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <FormField label="Email">
+            <TextInput name="email" type="email" required />
+          </FormField>
+          <FormField label="Name (optional)">
+            <TextInput name="name" />
+          </FormField>
+          <Button type="submit" disabled={waiting}>
+            Invite
+          </Button>
+        </form>
+        {message && <Message>{message}</Message>}
+      </Panel>
     </section>
   );
 }

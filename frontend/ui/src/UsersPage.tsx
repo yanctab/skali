@@ -1,10 +1,12 @@
 import { ApiError, type Group, type UserStatus, type UserSummary } from "@skali/client";
 import {
+  Badge,
   Button,
   ConfirmDialog,
   FormField,
   Message,
   PageLayout,
+  Panel,
   Select,
   TextInput,
 } from "@skali/kit";
@@ -25,6 +27,13 @@ const statuses: Record<UserStatus, string> = {
   active: "Active",
   disabled: "Disabled",
 };
+
+// An account that waits for its owner, or cannot be used, is what to notice
+const statusTones = {
+  invited: "accent",
+  active: "secondary",
+  disabled: "danger",
+} as const;
 
 interface Change {
   call: () => Promise<void>;
@@ -84,6 +93,7 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
   const action = (label: string, change: Change) => (
     <Button
       variant="quiet"
+      size="sm"
       disabled={waiting}
       onClick={() => (change.confirm ? setAsking(change) : void make(change))}
     >
@@ -92,9 +102,13 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
   );
 
   return (
-    <div className="mt-3 flex flex-col gap-3">
-      <div role="group" aria-label={`Actions for ${user.email}`} className="flex flex-wrap gap-2">
-        <Button variant="quiet" disabled={waiting} onClick={() => void makeLink()}>
+    <div className="flex flex-col gap-3">
+      <div
+        role="group"
+        aria-label={`Actions for ${user.email}`}
+        className="-mx-3 flex flex-wrap gap-2"
+      >
+        <Button variant="quiet" size="sm" disabled={waiting} onClick={() => void makeLink()}>
           Password link
         </Button>
         {user.status === "disabled"
@@ -175,33 +189,38 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
 
 function UserItem({ groups, ...props }: UserProps & { groups: Group[] }) {
   const { user, onChanged, onGone } = props;
-  const facts = [
-    ["Status", statuses[user.status]],
-    ["Admin", user.is_admin ? "Yes" : "No"],
-    ["Groups", user.groups.join(", ") || "None"],
-    [
-      "Last login",
-      user.last_login_at === null ? "Never" : new Date(user.last_login_at).toLocaleString(),
-    ],
-  ];
+  const lastLogin =
+    user.last_login_at === null ? "Never" : new Date(user.last_login_at).toLocaleString();
   return (
-    <li className="rounded-lg border border-text/15 bg-surface p-4 break-words">
-      <p className="font-semibold">{user.display_name}</p>
-      <p>{user.email}</p>
-      {/* One under the other on a phone, beside each other where there is room */}
-      <dl className="mt-2 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
-        {facts.map(([name, value]) => (
-          <div key={name} className="flex gap-2 sm:flex-col sm:gap-0">
-            <dt className="text-text/70">{name}</dt>
-            <dd>{value}</dd>
+    <li className="break-words">
+      <Panel>
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <p className="min-w-0 text-lg font-semibold">{user.display_name}</p>
+            <Badge tone={statusTones[user.status]}>{statuses[user.status]}</Badge>
+            {user.is_admin && <Badge tone="primary">Admin</Badge>}
           </div>
-        ))}
-      </dl>
-      <UserActions {...props} />
-      <div className="mt-3 flex flex-col gap-3">
-        <UserGroups user={user} groups={groups} onChanged={onChanged} onGone={onGone} />
-        <UserTiles user={user} groups={groups} onChanged={onChanged} onGone={onGone} />
-      </div>
+          <p>{user.email}</p>
+          <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
+            {user.groups.length === 0 ? (
+              "In no group"
+            ) : (
+              <>
+                <span>Groups</span>
+                {user.groups.map((name) => (
+                  <Badge key={name}>{name}</Badge>
+                ))}
+              </>
+            )}
+          </p>
+          <p className="text-sm text-muted">Last login: {lastLogin}</p>
+        </div>
+        <UserActions {...props} />
+        <div className="flex flex-col gap-3 border-t border-border pt-3">
+          <UserGroups user={user} groups={groups} onChanged={onChanged} onGone={onGone} />
+          <UserTiles user={user} groups={groups} onChanged={onChanged} onGone={onGone} />
+        </div>
+      </Panel>
     </li>
   );
 }

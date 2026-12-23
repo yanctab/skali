@@ -1,5 +1,5 @@
 import type { Group, UserSummary } from "@skali/client";
-import { Button, FormField, Message, Select } from "@skali/kit";
+import { Badge, Button, FormField, Message, Select } from "@skali/kit";
 import type { FormEvent } from "react";
 import { client } from "./client";
 import { useGroupChange, type Lists } from "./useGroupChange";
@@ -36,13 +36,16 @@ export function UserGroups({ user, groups, onChanged, onGone }: UserGroupsProps)
     <details>
       <summary className="cursor-pointer font-semibold">Manage groups</summary>
       <div className="mt-3 flex flex-col gap-3">
-        {own.length === 0 && <p>In no group.</p>}
+        {own.length === 0 && <p className="text-muted">In no group.</p>}
         <ul aria-label={`Groups of ${user.email}`} className="flex flex-col gap-2">
           {own.map((group) => (
             <li key={group.name} className="flex flex-wrap items-center justify-between gap-2">
-              <span className="min-w-0">{group.title}</span>
+              <span className="min-w-0">
+                <Badge>{group.title}</Badge>
+              </span>
               <Button
                 variant="quiet"
+                size="sm"
                 aria-label={`Remove ${user.email} from ${group.name}`}
                 disabled={waiting}
                 onClick={() =>
