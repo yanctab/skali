@@ -7,6 +7,7 @@ mod cli;
 mod crawl;
 mod extract;
 mod fetch;
+mod links;
 mod repo;
 mod robots;
 mod source;
