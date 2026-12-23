@@ -125,6 +125,9 @@ const MIN_CONTRAST: f64 = 4.5;
 /// The two text colours the frontend picks between, see `themeVars.ts`.
 const TEXT_COLOURS: [&str; 2] = ["#ffffff", "#1d130d"];
 
+/// The text colour of the page, which `page` is the background of, see `theme.ts`.
+const PAGE_TEXT: &str = "#1c2430";
+
 /// The relative luminance of a `#rrggbb` colour, as WCAG defines it.
 fn luminance(colour: &str) -> f64 {
     let channel = |from: usize| {
@@ -143,8 +146,12 @@ fn contrast(a: &str, b: &str) -> f64 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-fn is_readable(colour: &str) -> bool {
-    TEXT_COLOURS
+fn is_readable(part: Part, colour: &str) -> bool {
+    let texts: &[&str] = match part {
+        Part::Page => &[PAGE_TEXT],
+        _ => &TEXT_COLOURS,
+    };
+    texts
         .iter()
         .any(|text| contrast(colour, text) >= MIN_CONTRAST)
 }
@@ -152,7 +159,7 @@ fn is_readable(colour: &str) -> bool {
 /// The colour as it is stored, or why it is refused.
 fn check(part: Part, colour: &str) -> Result<String, ThemeError> {
     let colour = parse_hex(colour).ok_or(ThemeError::InvalidColour(part))?;
-    if !is_readable(&colour) {
+    if !is_readable(part, &colour) {
         return Err(ThemeError::LowContrast(part));
     }
     Ok(colour)
@@ -176,11 +183,7 @@ pub async fn change(
         accent: colour(Part::Accent, &change.accent)?,
         primary: colour(Part::Primary, &change.primary)?,
         secondary: colour(Part::Secondary, &change.secondary)?,
-        page: change
-            .page
-            .as_deref()
-            .map(|c| parse_hex(c).ok_or(ThemeError::InvalidColour(Part::Page)))
-            .transpose()?,
+        page: colour(Part::Page, &change.page)?,
         background: change.background,
     };
     if matches!(change.background, Some(Background::Image))

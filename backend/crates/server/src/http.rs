@@ -3348,6 +3348,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_page_colour_too_close_to_the_text_is_refused_and_nothing_is_saved() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        // white text reads well on this blue, but the page's text is dark
+        let change = json!({ "hero": "#17402f", "page": "#1f5f8b" });
+        let answer = send_json(&state, "PATCH", "/api/admin/theme", &cookie, change).await;
+        assert_eq!(
+            (answer, theme_as_visitor(&state).await["hero"].clone()),
+            (
+                (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({ "reason": "low_contrast_page" })
+                ),
+                json!(null)
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unknown_field_in_a_theme_change_is_refused() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let change = json!({ "hero": "#17402f", "surface": "#ffffff" });
+        let (status, _) = send_json(&state, "PATCH", "/api/admin/theme", &cookie, change).await;
+        assert_eq!(
+            (status, theme_as_visitor(&state).await["hero"].clone()),
+            (StatusCode::UNPROCESSABLE_ENTITY, json!(null))
+        );
+    }
+
+    #[tokio::test]
     async fn resetting_the_theme_gives_the_defaults() {
         let db = crate::testdb::TestDb::new().await;
         let state = state_with_admin(&db, "correct horse").await;
