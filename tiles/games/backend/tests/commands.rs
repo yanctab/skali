@@ -217,3 +217,97 @@ fn set_dates_stores_what_the_route_stores_and_refuses_what_it_refuses() {
         );
     });
 }
+
+const FEED: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/example-club.ics"
+);
+
+/// A season far ahead, as the fixture's events are, with its source set.
+async fn season_of_the_fixture(app: &TestApp) {
+    let add = ["seasons", "add", "--half", "autumn", "--year", "2098"];
+    app.command(ADMIN, &add).await.unwrap();
+    let source = [
+        "seasons",
+        "set-source",
+        "HT-98",
+        "--url",
+        URL,
+        "--team-suffix",
+        "Example Club",
+        "--cup-word",
+        "cup",
+        "--cup-word",
+        "träffen",
+    ];
+    app.command(ADMIN, &source).await.unwrap();
+}
+
+/// Every row the module or the audit log holds.
+async fn stored(app: &TestApp) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT to_json(s)::text FROM games.season s
+         UNION ALL SELECT to_json(p)::text FROM games.planned_sync p
+         UNION ALL SELECT to_json(a)::text FROM skali.audit_log a",
+    )
+    .fetch_all(app.db())
+    .await
+    .unwrap()
+}
+
+#[test]
+fn a_dry_run_prints_the_games_as_text_and_json_and_writes_nothing() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        season_of_the_fixture(&app).await;
+        let before = stored(&app).await;
+        let sync = ["sync", "HT-98", "--file", FEED, "--dry-run"];
+        let text = app.command(ADMIN, &sync).await.unwrap();
+        let printed = app
+            .command(ADMIN, &[&sync[..], &["--json"]].concat())
+            .await
+            .unwrap();
+        let printed: serde_json::Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(
+            (
+                text.as_str(),
+                &printed["season"],
+                &printed["games"][0],
+                stored(&app).await
+            ),
+            (
+                "HT-98: 5 games to add, on the days 2098-07-01 to 2098-12-31. \
+                 A dry run: nothing is written.\n\
+                 2098-08-16 10:00-11:30  match  P12  Example Club - Visiting Club (Autumn series), \
+                 gathers 09:15, at Example Field, pitch 2\n\
+                 2098-08-17 14:00-15:00  match  F11  Neighbour Club - Example Club (Autumn series)  \
+                 CANCELLED\n\
+                 2098-08-23 to 2098-08-24, all day  cup  P12  Example Summer Cup\n\
+                 2098-09-06, all day  cup  F11  HÖSTTRÄFFEN\n\
+                 2098-11-02 18:30-19:30  match  F11  Example Club - Northern Club\n\
+                 Skipped, though the title says a game:\n\
+                 \x20 2098-09-13  Match: Example Club - Southern Club (Autumn series): \
+                 no team after //\n\
+                 Left out: 1 event that is not a game, 1 game on other days.",
+                &json!("HT-98"),
+                &json!({
+                    "source_ref": "match-1@calendar.example",
+                    "kind": "match",
+                    "status": "scheduled",
+                    "team": "P12",
+                    "home": "Example Club",
+                    "away": "Visiting Club",
+                    "series": "Autumn series",
+                    "title": "Match: Example Club - Visiting Club (Autumn series)",
+                    "starts_at": "2098-08-16T10:00:00+02:00",
+                    "ends_at": "2098-08-16T11:30:00+02:00",
+                    "all_day": false,
+                    "gathers_at": "2098-08-16T09:15:00+02:00",
+                    "venue": "Example Field, pitch 2",
+                }),
+                before
+            )
+        );
+    });
+}
