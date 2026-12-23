@@ -283,6 +283,15 @@ mod tests {
     }
 
     #[test]
+    fn a_module_with_the_id_mcp_is_refused() {
+        let problems = problems_of(&[Module::new("mcp")]);
+        assert!(
+            problems.contains("module id 'mcp' is reserved: skali has a command of that name"),
+            "{problems}"
+        );
+    }
+
+    #[test]
     fn a_tool_name_used_by_two_modules_is_refused_naming_both() {
         let other = Module::new("other")
             .tile(Tile::new("other").available_with("other.read"))

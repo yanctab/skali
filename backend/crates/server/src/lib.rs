@@ -392,8 +392,9 @@ pub(crate) fn platform_commands() -> Vec<String> {
     let own = Cli::command();
     own.get_subcommands()
         .map(|command| command.get_name().to_string())
-        // clap adds `help` itself; `tick` comes with the tick (ADR 0018)
-        .chain(["help", "tick"].map(String::from))
+        // clap adds `help` itself; `tick` comes with the tick (ADR 0018),
+        // `mcp` with the MCP service (ADR 0020)
+        .chain(["help", "mcp", "tick"].map(String::from))
         .collect()
 }
 
