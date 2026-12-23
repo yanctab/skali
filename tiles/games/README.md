@@ -2,7 +2,8 @@
 
 The games of a club's seasons. So far an admin creates and deletes the seasons, sets where their
 games come from and plans when they are to sync, those who are given the sync tile fetch a season's
-calendar with a button, and those who are given the game schedule see the upcoming games.
+calendar with a button and see whether it is current, and those who are given the game schedule
+see the upcoming games.
 Nothing runs on the planned dates yet.
 
 ## Tiles
@@ -19,7 +20,8 @@ Nothing runs on the planned dates yet.
 |---|---|---|---|
 | `games.read` | read the games and the seasons | logged in | `games` |
 | `games.sync` | list the seasons with whether they have a source, and sync them | logged in | `games-sync` |
-| `games.configure` | list, create and delete seasons, set their source and sync dates, read the run log | logged in | `games-admin` |
+| `games.runs.read` | read a season's source settings without the calendar address, its sync dates and its run log | logged in | `games-sync` |
+| `games.configure` | list, create and delete seasons, set their source and sync dates | logged in | `games-admin` |
 
 All are open to any logged-in user by rule: it is the grant of the tile that decides.
 `games-admin` is meant to stay without grants, which is what keeps other users out of
@@ -84,7 +86,8 @@ A season's games come from one source, chosen by kind. `svenskalag` is the only 
 
 The address can carry a private key. It is not put in the audit log, in logs or in error
 messages, and the commands do not print it. The settings form shows it, to those with
-`games.configure`.
+`games.configure`. The sync page is not given it, by anyone's login: it says only that a calendar
+is set.
 
 ### Reading a Svenskalag calendar
 
@@ -166,14 +169,22 @@ Under `/api/modules/games`. Refusals are 400, 401, 403, 404 or 409 with `{"reaso
 |---|---|---|
 | `GET /games?season=&team=&from=&to=&status=` | `games.read` | `200 {"games": [...]}`, see [Reading games](#reading-games) |
 | `GET /seasons` | `games.read` | `200 {"seasons": [{"id", "name", "starts_on", "ends_on"}]}`, the latest first; nothing about source or sync |
-| `GET /sync/seasons` | `games.sync` | `200 {"seasons": [{"id", "name", "starts_on", "ends_on", "source_set"}]}`, the latest first |
-| `POST /sync/seasons/{id}` with `{"confirm": false}` | `games.sync` | fetches and syncs the season: `200` with the run, whether its `result` is `ok`, `failed` or `stopped`; `409 {"reason": "sync_running"}`; `400 {"reason": "no_source"}`; `404 {"reason": "season_unknown"}`, also when the season is deleted as the sync starts. `confirm` lets it delete more than half. The run is `{"id", "trigger", "actor_user_id", "started_at", "finished_at", "result", "added", "updated", "cancelled", "deleted", "error"}`; the counts of a `stopped` run are of what it did not do |
+| `GET /sync/seasons` | `games.sync` | `200 {"seasons": [{"id", "name", "starts_on", "ends_on", "source_set"}], "is_admin"}`, the latest first; `is_admin` says whether the caller is an admin |
+| `GET /sync/seasons/{id}` | `games.runs.read` | `200 {"id", "name", "starts_on", "ends_on", "source", "sync_dates", "runs"}`; `404 {"reason": "season_unknown"}`. `source` is `null` or `{"kind", "team_suffix", "cup_words", "timezone"}`, without the calendar address; `sync_dates` is `[{"date", "status"}]`, the earliest first; `runs` are the last ten, the latest first, see [Runs](#runs) |
+| `POST /sync/seasons/{id}` with `{"confirm": false}` | `games.sync` | fetches and syncs the season: `200` with the run, whether its `result` is `ok`, `failed` or `stopped`; `409 {"reason": "sync_running"}`; `400 {"reason": "no_source"}`; `404 {"reason": "season_unknown"}`, also when the season is deleted as the sync starts. `confirm` lets it delete more than half. The run is as in [Runs](#runs); the counts of a `stopped` run are of what it did not do |
 | `GET /admin/seasons` | `games.configure` | `200 {"seasons": [{"id", "name", "half", "year", "starts_on", "ends_on", "source", "sync_dates", "games"}]}`, the latest first; `source` is `null` or `{"kind", "url", "team_suffix", "cup_words", "timezone"}`; `sync_dates` is `[{"date", "status"}]`, the earliest first; `games` is the number of stored games |
 | `GET /admin/seasons/defaults?half=&year=` | `games.configure` | `200 {"name", "starts_on", "ends_on"}`, the name being `VT-<yy>` or `HT-<yy>`; `400 {"reason": "year_invalid"}` |
 | `POST /admin/seasons` with `{"half", "year", "name"}` | `games.configure` | `201` with the season; `400 {"reason": "name_empty"}` or `"year_invalid"` (outside 2000 to 2099); `409 {"reason": "name_taken"}`. Spaces around the name are removed |
 | `DELETE /admin/seasons/{id}` | `games.configure` | `204`; `404 {"reason": "season_unknown"}`; `409 {"reason": "sync_running"}`, see [Deleting a season](#deleting-a-season) |
 | `PUT /admin/seasons/{id}/source` with `{"kind": "svenskalag", "url", "team_suffix", "cup_words", "timezone"}` | `games.configure` | `200` with the season; `400 {"reason": "url_not_https"}`, `"timezone_unknown"` or `"source_invalid"` (not of this shape); `404 {"reason": "season_unknown"}`. Settings left out are empty, the timezone the default |
 | `PUT /admin/seasons/{id}/dates` with `{"dates": ["2027-07-01", ...]}` | `games.configure` | `200` with the season; `400 {"reason": "date_twice"}` or `"date_invalid"` (not a date, or outside 2000 to 2099); `404 {"reason": "season_unknown"}` |
+
+### Runs
+
+The routes answer a run as `{"id", "trigger", "started_at", "finished_at", "result", "added",
+"updated", "cancelled", "deleted", "error"}`, the times with their offset, in the timezone of the
+season's source. They do not say who started it: the run log keeps the user's id, and only the
+command `games runs` prints it. A run stays when that account is deleted.
 
 ### Reading games
 
@@ -222,7 +233,7 @@ as the user given with `--as <email>`, and need an active account with the permi
 | `games sync <name> [--file <path>] [--confirm] [--dry-run] [--json]` | `games.sync` | fetches the season's calendar and syncs it, or reads it from a saved file with `--file`. Prints the counts, or the run with `--json`; a `stopped` or `failed` run is said on stderr with a non-zero exit. `--confirm` lets it delete more than half |
 | `games sync <name> [--file <path>] --dry-run` | `games.sync` | prints what the sync would add, update, cancel and delete, whether it would stop, the games it skipped, and the titles it did not take as games, each with a count, of the events in the sync window or without a readable start. It writes nothing, no run and no audit entry either |
 | `games games <name> [--team <team>] [--json]` | `games.read` | prints the stored games of the season, the earliest first |
-| `games runs <name> [--json]` | `games.configure` | prints the log of the season's syncs, the latest first |
+| `games runs <name> [--json]` | `games.runs.read` | prints the log of the season's syncs, the latest first, each with the id of the user who started it |
 
 With `--json`, a dry run prints `{"season", "from", "to", "added", "updated", "cancelled",
 "deleted", "would_stop", "skipped", "other_events", "unrecognised", "outside_window"}`,
@@ -246,7 +257,7 @@ In `frontend/` (ADR 0014).
 | Route | Tile | Page |
 |---|---|---|
 | `/games` | `games` | the games from today on, the day of the reader's device, grouped by the day they start and filtered by team among those listed: time, teams or title, team, cup, gathering time, venue and series, with a cancelled game struck through and marked "Cancelled". Says so when there are none. Reads `GET /games` only |
-| `/games/sync` | `games-sync` | every season with a **Sync now** button, off while its sync runs and for a season without a source. Shows the counts, or why it failed; after a `stopped` run it asks, with the number of games that would be deleted, and on yes syncs again with `confirm`. The calendar is then fetched anew, so the number deleted can differ. Calls `/sync/...` only |
+| `/games/sync` | `games-sync` | every season with a **Sync now** button, off while its sync runs and for a season without a source. Shows the counts, or why it failed; after a `stopped` run it asks, with the number of games that would be deleted, and on yes syncs again with `confirm`. The calendar is then fetched anew, so the number deleted can differ. Under each season, to read only: the last ten runs with time, what started it (Sync now, the command or a planned date), result, counts and error; the sync dates with their status; and the source settings, with "Calendar: set" for the address. The runs are read again after each sync, also one that was refused or not answered. Admins get a link to `/games/admin`. Calls `/sync/...` only |
 | `/games/admin` | `games-admin` | the seasons with their dates, the source settings of each on a tab per source kind and its sync dates, a **Delete season** button that first asks, with the season's name and its number of stored games as of then, and a form for a new one: half and year give the dates and pre-fill the name; shows why a season is refused |
 
 ## MCP

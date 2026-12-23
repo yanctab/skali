@@ -2,21 +2,29 @@ import { ApiError } from "@skali/client";
 import { Button, FormField, Message, Tabs, TextInput } from "@skali/kit";
 import { useState, type FormEvent } from "react";
 
-/** Where the games of a season come from. */
-export interface Source {
+/** The settings of a source, without its calendar address. */
+export interface SourceSettings {
   kind: "svenskalag";
-  url: string;
   team_suffix: string;
   cup_words: string[];
   timezone: string;
 }
 
-interface SeasonConfigProps {
+/** Where the games of a season come from. */
+export interface Source extends SourceSettings {
+  /** It can carry a private key, so only an admin is given it. */
+  url: string;
+}
+
+interface FormProps {
   /** Null until an admin has chosen it. */
   source: Source | null;
-  /** Stores a source and gives it as stored. Without it the form is read-only. */
-  save?: (source: Source) => Promise<Source>;
+  /** Stores a source and gives it as stored. */
+  save: (source: Source) => Promise<Source>;
 }
+
+/** Without `save` the settings are only shown, and there is no address to show. */
+type SeasonConfigProps = FormProps | { source: SourceSettings | null; save?: undefined };
 
 /** Why the server refused a source, by its reason. */
 const refusals: Record<string, string> = {
@@ -39,8 +47,36 @@ function fields(source: Source | null) {
   };
 }
 
-/** The settings of a season: a tab for each source kind. */
-export function SeasonConfig({ source, save }: SeasonConfigProps) {
+/** The settings of a season: to fill in, a tab for each source kind, or only to read. */
+export function SeasonConfig(props: SeasonConfigProps) {
+  return props.save ? <SourceForm {...props} /> : <SourceShown source={props.source} />;
+}
+
+function SourceShown({ source }: { source: SourceSettings | null }) {
+  if (!source) return <p>Not set yet. An admin sets it in Games settings.</p>;
+  const settings = [
+    ["Source", "Svenskalag"],
+    ["Calendar", "Set"],
+    ["Team suffix", source.team_suffix || "None"],
+    ["Cup words", source.cup_words.join(", ") || "None"],
+    ["Timezone", source.timezone],
+  ];
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-muted">Set by an admin.</p>
+      <dl className="flex flex-col gap-2">
+        {settings.map(([label, value]) => (
+          <div key={label}>
+            <dt className="font-semibold">{label}</dt>
+            <dd className="break-words">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+function SourceForm({ source, save }: FormProps) {
   const [values, setValues] = useState(() => fields(source));
   const [saved, setSaved] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -49,7 +85,6 @@ export function SeasonConfig({ source, save }: SeasonConfigProps) {
   function input(name: keyof typeof values) {
     return {
       value: values[name],
-      readOnly: !save,
       spellCheck: false,
       autoComplete: "off",
       onChange: (event: { target: { value: string } }) => {
@@ -61,7 +96,6 @@ export function SeasonConfig({ source, save }: SeasonConfigProps) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!save) return;
     setSaved(false);
     setMessage(null);
     setWaiting(true);
@@ -96,15 +130,13 @@ export function SeasonConfig({ source, save }: SeasonConfigProps) {
       <FormField label="Timezone">
         <TextInput autoCapitalize="none" {...input("timezone")} />
       </FormField>
-      {save && (
-        <div className="flex items-center gap-4">
-          <Button type="submit" disabled={waiting}>
-            Save source
-          </Button>
-          {/* There from the start, so that a screen reader hears it fill */}
-          <span role="status">{saved && "Saved."}</span>
-        </div>
-      )}
+      <div className="flex items-center gap-4">
+        <Button type="submit" disabled={waiting}>
+          Save source
+        </Button>
+        {/* There from the start, so that a screen reader hears it fill */}
+        <span role="status">{saved && "Saved."}</span>
+      </div>
     </form>
   );
 

@@ -1,6 +1,7 @@
 import { ApiError } from "@skali/client";
 import {
   Button,
+  buttonClass,
   ConfirmDialog,
   Figures,
   Message,
@@ -11,6 +12,7 @@ import {
 } from "@skali/kit";
 import { useEffect, useRef, useState } from "react";
 import { longDate } from "./schedule";
+import { SeasonStatus, type Run, type Status } from "./SeasonStatus";
 
 interface Season {
   id: number;
@@ -18,16 +20,6 @@ interface Season {
   starts_on: string;
   ends_on: string;
   source_set: boolean;
-}
-
-/** How a sync ended. The counts of a stopped one are of what it did not do. */
-interface Run {
-  result: "ok" | "failed" | "stopped";
-  added: number;
-  updated: number;
-  cancelled: number;
-  deleted: number;
-  error: string | null;
 }
 
 /** Why the server did not sync, by its reason. */
@@ -49,20 +41,36 @@ function refusal(error: unknown): string {
 
 const games = (count: number) => `${count} ${count === 1 ? "game" : "games"}`;
 
-/** The seasons, each with its button. Only `/sync/...` is called: see the tile's README. */
+/** The seasons, each with its button and its status. Only `/sync/...` is called: see the tile's README. */
 export function SyncPage({ client, moduleId }: TilePageProps) {
   const [seasons, setSeasons] = useState<Season[] | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    client.readModule<{ seasons: Season[] }>(moduleId, "/sync/seasons").then(
-      (answer) => setSeasons(answer.seasons),
+    client.readModule<{ seasons: Season[]; is_admin: boolean }>(moduleId, "/sync/seasons").then(
+      (answer) => {
+        setSeasons(answer.seasons);
+        setIsAdmin(answer.is_admin);
+      },
       () => setFailed(true),
     );
   }, [client, moduleId]);
 
   return (
-    <PageLayout title="Sync games">
+    <PageLayout
+      title="Sync games"
+      actions={
+        isAdmin && (
+          <a
+            href="/games/admin"
+            className={`${buttonClass("ghost", "sm")} no-underline text-on-hero`}
+          >
+            Games settings
+          </a>
+        )
+      }
+    >
       <div className="flex max-w-2xl flex-col gap-4">
         {failed && (
           <Message>The seasons could not be loaded. Reload the page to try again.</Message>
@@ -81,6 +89,7 @@ export function SyncPage({ client, moduleId }: TilePageProps) {
             sync={(confirm) =>
               client.postModule<Run>(moduleId, `/sync/seasons/${season.id}`, { confirm })
             }
+            read={() => client.readModule<Status>(moduleId, `/sync/seasons/${season.id}`)}
           />
         ))}
       </div>
@@ -91,9 +100,14 @@ export function SyncPage({ client, moduleId }: TilePageProps) {
 interface SeasonSyncProps {
   season: Season;
   sync: (confirm: boolean) => Promise<Run>;
+  read: () => Promise<Status>;
 }
 
-function SeasonSync({ season, sync }: SeasonSyncProps) {
+function SeasonSync({ season, sync, read }: SeasonSyncProps) {
+  const [status, setStatus] = useState<Status | null>(null);
+  const [unread, setUnread] = useState(false);
+  // Only the answer to the latest read counts
+  const reads = useRef(0);
   const [running, setRunning] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -109,6 +123,21 @@ function SeasonSync({ season, sync }: SeasonSyncProps) {
     button.current?.querySelector("button")?.focus();
   }, [running, asking]);
 
+  function load() {
+    const latest = ++reads.current;
+    read().then(
+      (answer) => {
+        if (latest !== reads.current) return;
+        setStatus(answer);
+        setUnread(false);
+      },
+      () => latest === reads.current && setUnread(true),
+    );
+  }
+
+  // Once, when the season appears
+  useEffect(load, []);
+
   async function start(confirm: boolean) {
     setAsking(false);
     setRun(null);
@@ -122,6 +151,8 @@ function SeasonSync({ season, sync }: SeasonSyncProps) {
     } catch (error) {
       setMessage(refusal(error));
     }
+    // Also after a sync that was refused or not answered: the log says what ran
+    load();
     setRunning(false);
   }
 
@@ -172,6 +203,7 @@ function SeasonSync({ season, sync }: SeasonSyncProps) {
         <Message>The sync failed, nothing is changed: {run.error}.</Message>
       )}
       {message && <Message>{message}</Message>}
+      <SeasonStatus name={season.name} status={status} failed={unread} />
       {asking && run && (
         <ConfirmDialog
           destructive
