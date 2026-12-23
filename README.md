@@ -30,7 +30,7 @@ An early skeleton. What works today:
 - the `hello` demo tile, and `just new-tile <id>`, which creates a tile with a backend and one
   page;
 - the `games` module, as far as its seasons and a sync of their calendars: an admin
-  creates the seasons and sets their source on the page at `/games/admin` or with
+  creates and deletes the seasons and sets their source on the page at `/games/admin` or with
   `skali games seasons`, those who are given the sync tile fetch a season's games on the page at
   `/games/sync` or with `skali games sync` (which also reads a saved file), each run logged, and
   `skali games games` and `runs` print them ([spec](tiles/games/README.md));
