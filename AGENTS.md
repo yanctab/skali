@@ -44,8 +44,10 @@ one needs a new decision record, not a quiet exception.
   cargo, npm, pnpm, sqlx, helm or docker compose directly.
 - While working, run `just test <target>` (a tile or a crate, for
   example `just test hello`); run `just test` before a pull request. CI
-  also runs `just selftest`, which tests the recipes the way a variant
-  repo uses them; run it when you change a recipe or a script.
+  runs lint and test (`just ci-gate`), not selftest. Whenever you change
+  a recipe or a script, you must run `just selftest`, which tests the
+  recipes the way a variant repo uses them, locally before the pull
+  request.
 - Recipes are thin: logic goes in a script or in the skali program.
   Recipe arguments are positional (`just build demo`); further options
   are flags handed to the script.
