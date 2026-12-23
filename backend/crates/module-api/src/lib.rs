@@ -37,6 +37,15 @@
 //! as the user given with `--as`, and checks the permission first. clap is
 //! re-exported as [`clap`], for its builder.
 //!
+//! # MCP tools
+//!
+//! A tile declares the tools it offers to an LLM, each with one of its
+//! permissions: `.tools([Tool::new("search_notes", "Searches the notes",
+//! input_schema, "read", search)])`. skali checks the permission before the
+//! handler runs, as for a route. All modules of a build share the tool
+//! names. `skali mcp list` and `skali mcp call` try them from the command
+//! line.
+//!
 //! # The context
 //!
 //! A handler that takes a [`Ctx`] gets four things: who is acting
@@ -56,10 +65,12 @@ pub use sqlx;
 
 mod command;
 mod ctx;
+mod tool;
 
 pub use command::{Command, CommandResult};
 pub use ctx::{Actor, Audit, AuditError, Authorize, Ctx, Refused, Scope, ScopedRole, User, UserId};
 pub use skali_module_api_macros::embed_migrations;
+pub use tool::{Tool, ToolResult};
 
 /// Who may perform an action.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -386,6 +397,9 @@ pub struct Module {
     /// Not serialized here; `describe` lists them with their full names.
     #[serde(skip)]
     pub commands: Vec<Command>,
+    /// Not serialized here; `describe` lists them.
+    #[serde(skip)]
+    pub tools: Vec<Tool>,
 }
 
 impl Module {
@@ -399,6 +413,7 @@ impl Module {
             migrations: Vec::new(),
             routes: Vec::new(),
             commands: Vec::new(),
+            tools: Vec::new(),
         }
     }
 
@@ -435,6 +450,11 @@ impl Module {
 
     pub fn commands(mut self, commands: impl IntoIterator<Item = Command>) -> Self {
         self.commands.extend(commands);
+        self
+    }
+
+    pub fn tools(mut self, tools: impl IntoIterator<Item = Tool>) -> Self {
+        self.tools.extend(tools);
         self
     }
 

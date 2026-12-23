@@ -34,6 +34,9 @@
   - the MCP **read-only annotation**.
 - **Each tool names one of the module's own permissions**, as a route and a command do (ADR 0018).
   A build with a tool without a declared permission does not start.
+- **Tool names are shared by every tile in a build** over MCP. Two tools with the same name in one
+  build, from any tiles, also a variant's own, stop the program from starting, with a message
+  naming both modules.
 - skali checks a call the same way as a request to a route: the tile the action belongs to has to
   be turned on and granted to the caller, and the action's own rule has to hold (ADR 0011,
   ADR 0012 §5).

@@ -1,7 +1,7 @@
 //! Checks the set of tiles a build was given. Run at every start, so a
 //! mistake in a tile stops the program with a clear message.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use skali_module_api::{Module, Rule, ADMIN_ROLE, PLATFORM_ID};
 
@@ -12,6 +12,8 @@ pub fn validate(modules: &[Module]) -> Vec<String> {
     let mut problems = Vec::new();
     let mut module_ids = HashSet::new();
     let mut tile_ids = HashSet::new();
+    // Over MCP all modules share the tool names: the name and who has it
+    let mut tool_names = HashMap::new();
     let platform_commands = crate::platform_commands();
 
     for module in modules {
@@ -179,6 +181,21 @@ pub fn validate(modules: &[Module]) -> Vec<String> {
             }
         }
 
+        for tool in &module.tools {
+            if !actions.contains(tool.permission.as_str()) {
+                problems.push(format!(
+                    "{}: tool '{}' names the permission '{}', which {} does not declare",
+                    module.id, tool.name, tool.permission, module.id
+                ));
+            }
+            if let Some(first) = tool_names.insert(tool.name.as_str(), module.id.as_str()) {
+                problems.push(format!(
+                    "tool '{}' is declared by both {first} and {}; a build's modules share the tool names",
+                    tool.name, module.id
+                ));
+            }
+        }
+
         for tile in &module.tiles {
             if !is_tile_id(&tile.id) {
                 problems.push(format!(
@@ -243,7 +260,7 @@ fn is_action(action: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use skali_module_api::{Command, Migration, Permission, Route, Rule, ScopeType, Tile};
+    use skali_module_api::{Command, Migration, Permission, Route, Rule, ScopeType, Tile, Tool};
 
     fn hello() -> Module {
         Module::new("hello")
@@ -253,6 +270,49 @@ mod tests {
 
     fn problems_of(modules: &[Module]) -> String {
         validate(modules).join("\n")
+    }
+
+    fn tool(name: &str, permission: &str) -> Tool {
+        Tool::new(
+            name,
+            "Finds things",
+            serde_json::json!({ "type": "object" }),
+            permission,
+            |_, _| async { Ok(serde_json::Value::Null) },
+        )
+    }
+
+    #[test]
+    fn a_module_with_the_id_mcp_is_refused() {
+        let problems = problems_of(&[Module::new("mcp")]);
+        assert!(
+            problems.contains("module id 'mcp' is reserved: skali has a command of that name"),
+            "{problems}"
+        );
+    }
+
+    #[test]
+    fn a_tool_name_used_by_two_modules_is_refused_naming_both() {
+        let other = Module::new("other")
+            .tile(Tile::new("other").available_with("other.read"))
+            .permissions([Permission::new("read", Rule::Public)])
+            .tools([tool("find", "read")]);
+        let problems = problems_of(&[hello().tools([tool("find", "read")]), other]);
+        assert!(
+            problems.contains("tool 'find' is declared by both hello and other"),
+            "{problems}"
+        );
+    }
+
+    #[test]
+    fn a_tool_naming_an_undeclared_permission_is_refused() {
+        let problems = problems_of(&[hello().tools([tool("find", "write")])]);
+        assert!(
+            problems.contains(
+                "hello: tool 'find' names the permission 'write', which hello does not declare"
+            ),
+            "{problems}"
+        );
     }
 
     #[test]

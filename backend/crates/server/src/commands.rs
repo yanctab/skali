@@ -32,6 +32,20 @@ pub(crate) fn subcommand(module: &Module) -> Option<clap::Command> {
     Some(command)
 }
 
+/// The account a command line acts as with `--as`: an active one.
+pub(crate) async fn account(pool: &sqlx::PgPool, email: &str) -> Result<Principal, String> {
+    let inactive = || format!("{email} is not an active account");
+    let user = store::find_user_id(pool, email)
+        .await
+        .map_err(|error| error.to_string())?
+        .ok_or_else(inactive)?;
+    store::load_principal(pool, user)
+        .await
+        .map_err(|error| error.to_string())?
+        .map(Principal::User)
+        .ok_or_else(inactive)
+}
+
 /// Runs the command `matches` (those of `skali <module-id>`) picked, as the
 /// user with the email `acting`.
 pub(crate) async fn run(
@@ -49,16 +63,7 @@ pub(crate) async fn run(
         .find(|command| command.name() == name)
         .ok_or_else(|| format!("{module_id} has no command '{name}'"))?
         .clone();
-    let inactive = || format!("{acting} is not an active account");
-    let user = store::find_user_id(&state.pool, acting)
-        .await
-        .map_err(|error| error.to_string())?
-        .ok_or_else(inactive)?;
-    let principal = store::load_principal(&state.pool, user)
-        .await
-        .map_err(|error| error.to_string())?
-        .map(Principal::User)
-        .ok_or_else(inactive)?;
+    let principal = account(&state.pool, acting).await?;
     let permission = command.permission.as_str();
     let ctx = context(state, principal, module_id.to_string(), permission, None)
         .await
