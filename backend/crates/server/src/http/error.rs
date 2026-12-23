@@ -115,6 +115,15 @@ impl ApiError {
         }
     }
 
+    /// 409: an admin cannot delete their own account.
+    pub fn own_account() -> Self {
+        ApiError {
+            status: StatusCode::CONFLICT,
+            reason: "own_account",
+            weakness: None,
+        }
+    }
+
     /// 409: another group already has the name.
     pub fn name_taken() -> Self {
         ApiError {

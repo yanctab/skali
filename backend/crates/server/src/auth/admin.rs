@@ -190,6 +190,33 @@ pub async fn set_admin(
     Ok(store::Change::Done)
 }
 
+/// An admin deletes an account: it is anonymised for good (ADR 0016).
+/// The erasure and its audit entry are one transaction. The only active
+/// admin cannot be deleted, and no admin their own account.
+pub async fn delete_user(
+    pool: &PgPool,
+    actor: store::UserId,
+    user: store::UserId,
+    ip: Option<IpAddr>,
+) -> Result<store::Erasure, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let erasure = store::erase_account(&mut tx, actor, user).await?;
+    if erasure != store::Erasure::Done {
+        return Ok(erasure);
+    }
+    audit::record(
+        &mut *tx,
+        Actor::User(actor),
+        "user.deleted",
+        Some(("user", &user.to_string())),
+        serde_json::json!({}),
+        ip,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(erasure)
+}
+
 /// An admin ends every session of a user; the account stays active.
 /// The step is audited. False when there is no such user.
 pub async fn logout_everywhere(

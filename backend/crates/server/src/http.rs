@@ -88,6 +88,7 @@ fn platform_routes(routes: Routes) -> Routes {
         .get("/api/admin/audit", audit_log, RouteRule::Admin)
         .post("/api/admin/users", invite_user, RouteRule::Admin)
         .get("/api/admin/users", list_users, RouteRule::Admin)
+        .delete("/api/admin/users/{id}", delete_user, RouteRule::Admin)
         .post(
             "/api/admin/users/{id}/password-link",
             make_password_link,
@@ -761,6 +762,30 @@ fn change_response(change: store::Change) -> Response {
     }
 }
 
+async fn delete_user(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Path(user): Path<store::UserId>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    match admin::delete_user(&state.pool, admin.id, user, Some(ip)).await {
+        Ok(store::Erasure::Done) => StatusCode::NO_CONTENT.into_response(),
+        Ok(store::Erasure::NotFound) => StatusCode::NOT_FOUND.into_response(),
+        Ok(store::Erasure::LastAdmin) => ApiError::last_admin().into_response(),
+        Ok(store::Erasure::OwnAccount) => ApiError::own_account().into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not delete the user");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
 async fn logout_user_everywhere(
     State(state): State<AppState>,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
@@ -1297,6 +1322,11 @@ mod tests {
                 ("GET".to_string(), "/api/admin/audit", RouteRule::Admin),
                 ("POST".to_string(), "/api/admin/users", RouteRule::Admin),
                 ("GET".to_string(), "/api/admin/users", RouteRule::Admin),
+                (
+                    "DELETE".to_string(),
+                    "/api/admin/users/{id}",
+                    RouteRule::Admin
+                ),
                 (
                     "POST".to_string(),
                     "/api/admin/users/{id}/password-link",
@@ -3596,6 +3626,241 @@ mod tests {
                 StatusCode::OK
             )
         );
+    }
+
+    async fn redeem_link_for(state: &AppState, link: &str, password: &str) {
+        let secret = link.split_once('#').unwrap().1;
+        assert_eq!(
+            redeem(state, secret, password).await,
+            StatusCode::NO_CONTENT
+        );
+    }
+
+    /// The whole log, oldest first, as JSON.
+    async fn audit_log_of(state: &AppState) -> Vec<serde_json::Value> {
+        let filter = crate::auth::audit::Filter {
+            limit: 200,
+            ..Default::default()
+        };
+        let mut entries = crate::auth::audit::list(&state.pool, &filter)
+            .await
+            .unwrap();
+        entries.reverse();
+        entries
+            .iter()
+            .map(|entry| serde_json::to_value(entry).unwrap())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn deleting_an_account_erases_the_person_and_keeps_who_did_what() {
+        let db = crate::testdb::TestDb::new().await;
+        crate::database::migrate_command(Some(&db.url()), &[])
+            .await
+            .unwrap();
+        let state = test_state(crate::database::pool(Some(&db.url())).await.unwrap());
+        let url = "http://localhost:8080";
+
+        // Bea is the bootstrapped admin, Ann a second one.
+        let link = crate::auth::admin::bootstrap(&state.pool, "bea@club.example", url, Utc::now())
+            .await
+            .unwrap()
+            .unwrap();
+        redeem_link_for(&state, &link, "beas own passphrase").await;
+        let link =
+            crate::auth::admin::create(&state.pool, "ann@club.example", None, url, Utc::now())
+                .await
+                .unwrap();
+        redeem_link_for(&state, &link, "correct horse").await;
+        let ann_cookie = ann_cookie(&state).await;
+        let ann = store::find_user_id(&state.pool, "ann@club.example")
+            .await
+            .unwrap()
+            .unwrap();
+        let bea = store::find_user_id(&state.pool, "bea@club.example")
+            .await
+            .unwrap()
+            .unwrap();
+
+        // Bea leaves traces: a session, a failed login and an invitation.
+        let bea_login = serde_json::json!(
+            { "email": "bea@club.example", "password": "beas own passphrase" }
+        );
+        let logged_in = post_json(&state, "/api/auth/login", bea_login.clone()).await;
+        let bea_cookie = session_cookie(&logged_in);
+        let bea_cookie = bea_cookie.split(';').next().unwrap().to_string();
+        post_json(
+            &state,
+            "/api/auth/login",
+            serde_json::json!({ "email": "bea@club.example", "password": "wrong" }),
+        )
+        .await;
+        invite(&state, &bea_cookie, "cal@club.example").await;
+
+        // Ann gives Bea a group, a scoped role and a password link.
+        let group = serde_json::json!({ "name": "board" });
+        send_json(&state, "POST", "/api/admin/groups", &ann_cookie, group).await;
+        let member = format!("/api/admin/groups/board/members/{bea}");
+        let none = serde_json::json!({});
+        send_json(&state, "PUT", &member, &ann_cookie, none.clone()).await;
+        let roles = format!("/api/admin/users/{bea}/scoped-roles");
+        let role =
+            serde_json::json!({ "role": "coach", "scope_type": "team", "scope_id": "u12-white" });
+        send_json(&state, "POST", &roles, &ann_cookie, role.clone()).await;
+        admin_action(&state, &ann_cookie, bea, "password-link").await;
+        let (_, dee_cookie) = dee_with_session(&state, &ann_cookie).await;
+
+        let traces = "SELECT concat_ws(' ',
+                (SELECT count(*) FROM skali.password_credentials WHERE user_id = $1),
+                (SELECT count(*) FROM skali.sessions WHERE user_id = $1),
+                (SELECT count(*) FROM skali.one_time_links WHERE user_id = $1),
+                (SELECT count(*) FROM skali.group_members WHERE user_id = $1),
+                (SELECT count(*) FROM skali.scoped_roles WHERE user_id = $1),
+                (SELECT count(*) FROM skali.login_throttle
+                 WHERE kind = 'account' AND key = 'bea@club.example'))";
+        let traces_of_bea = || async {
+            sqlx::query_scalar::<_, String>(traces)
+                .bind(bea)
+                .fetch_one(&state.pool)
+                .await
+                .unwrap()
+        };
+        assert_eq!(traces_of_bea().await, "1 1 2 1 1 1");
+        let before = audit_log_of(&state).await;
+
+        let path = |id: i64| format!("/api/admin/users/{id}");
+        let bare_404 = (StatusCode::NOT_FOUND, serde_json::Value::Null);
+        assert_eq!(
+            delete_with_cookie(&state, &path(bea), &dee_cookie).await,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            delete_with_cookie_body(&state, &path(ann), &ann_cookie).await,
+            (
+                StatusCode::CONFLICT,
+                serde_json::json!({ "reason": "own_account" })
+            )
+        );
+        assert_eq!(
+            delete_with_cookie_body(&state, &path(999_999), &ann_cookie).await,
+            bare_404
+        );
+        assert_eq!(
+            delete_with_cookie(&state, &path(bea), &ann_cookie).await,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            delete_with_cookie_body(&state, &path(bea), &ann_cookie).await,
+            bare_404
+        );
+
+        // Nothing personal is left, the row is.
+        assert_eq!(traces_of_bea().await, "0 0 0 0 0 0");
+        let row: (String, Option<String>, Option<String>, bool, bool) = sqlx::query_as(
+            "SELECT status, email, display_name, is_admin, deleted_at IS NOT NULL
+             FROM skali.users WHERE id = $1",
+        )
+        .bind(bea)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(row, ("deleted".to_string(), None, None, false, true));
+
+        // Older entries lose only Bea's email and name; the entries of
+        // the people she invited stay as they were.
+        let after = audit_log_of(&state).await;
+        let mut expected = before.clone();
+        for entry in &mut expected {
+            let about_bea = entry["target_id"] == bea.to_string()
+                || entry["details"]["email"] == "bea@club.example";
+            if about_bea {
+                let details = entry["details"].as_object_mut().unwrap();
+                details.remove("email");
+                details.remove("display_name");
+            }
+            if entry["action"] == "admin.bootstrapped" {
+                entry["target_id"] = bea.to_string().into();
+            }
+        }
+        assert_eq!(after[..before.len()], expected[..]);
+        assert!(after.iter().any(|e| e["action"] == "user.created"
+            && e["actor_user_id"] == bea
+            && e["details"]
+                == serde_json::json!({ "email": "cal@club.example", "display_name": "cal" })));
+        let by_email = json_get(
+            &state,
+            "/api/admin/audit?user=bea@club.example",
+            &ann_cookie,
+        )
+        .await;
+        assert_eq!(by_email["entries"], serde_json::json!([]));
+        let deletion = &after[before.len()..];
+        assert_eq!(deletion.len(), 1);
+        assert_eq!(
+            (
+                &deletion[0]["action"],
+                &deletion[0]["actor_user_id"],
+                &deletion[0]["target_kind"],
+                &deletion[0]["target_id"],
+                &deletion[0]["details"],
+            ),
+            (
+                &serde_json::json!("user.deleted"),
+                &serde_json::json!(ann),
+                &serde_json::json!("user"),
+                &serde_json::json!(bea.to_string()),
+                &serde_json::json!({}),
+            )
+        );
+
+        // The account is gone for its owner and for every admin action.
+        let login = post_json(&state, "/api/auth/login", bea_login).await;
+        assert_eq!(
+            (login.status(), body_of(login).await),
+            (
+                StatusCode::UNAUTHORIZED,
+                serde_json::json!({ "reason": "invalid_credentials" })
+            )
+        );
+        let me = status_with_cookie(&state, Request::get("/api/me"), &bea_cookie).await;
+        assert_eq!(me.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            json_get(&state, "/api/panel", &bea_cookie).await,
+            get_with_cookie(&state, "/api/panel", None).await.1
+        );
+        let users = json_get(&state, "/api/admin/users", &ann_cookie).await;
+        assert!(users["users"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|u| u["id"] != bea));
+        for action in [
+            "disable",
+            "enable",
+            "admin",
+            "password-link",
+            "logout-everywhere",
+        ] {
+            assert_eq!(
+                admin_action(&state, &ann_cookie, bea, action).await,
+                StatusCode::NOT_FOUND,
+                "{action}"
+            );
+        }
+        let unmake = format!("{}/admin", path(bea));
+        assert_eq!(
+            delete_with_cookie(&state, &unmake, &ann_cookie).await,
+            StatusCode::NOT_FOUND
+        );
+        let added = send_json(&state, "PUT", &member, &ann_cookie, none).await;
+        assert_eq!(added.0, StatusCode::NOT_FOUND);
+        let given = send_json(&state, "POST", &roles, &ann_cookie, role).await;
+        assert_eq!(given.0, StatusCode::NOT_FOUND);
+        assert_eq!(traces_of_bea().await, "0 0 0 0 0 1");
+
+        let (status, invited) = invite(&state, &ann_cookie, "bea@club.example").await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_ne!(invited["user"]["id"], bea);
     }
 
     async fn delete_with_cookie_body(

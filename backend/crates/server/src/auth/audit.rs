@@ -5,7 +5,7 @@ use std::net::IpAddr;
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
-use sqlx::{PgPool, Row};
+use sqlx::{PgConnection, PgExecutor, PgPool, Row};
 
 use super::store::UserId;
 
@@ -19,8 +19,8 @@ pub enum Actor {
 
 /// Writes one entry. `action` is a dotted name such as `login.succeeded`;
 /// `target` is the kind and id of what the action was done to.
-pub async fn record(
-    pool: &PgPool,
+pub async fn record<'e>(
+    executor: impl PgExecutor<'e>,
     actor: Actor,
     action: &str,
     target: Option<(&str, &str)>,
@@ -44,7 +44,36 @@ pub async fn record(
     .bind(target.map(|(_, id)| id))
     .bind(details)
     .bind(ip.map(|ip| ip.to_string()))
-    .execute(pool)
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// Takes the email and display name of a deleted account out of the
+/// entries already written. This is the one change the log ever sees
+/// (ADR 0016).
+pub(super) async fn erase_user(
+    conn: &mut PgConnection,
+    user: UserId,
+    email: &str,
+) -> Result<(), sqlx::Error> {
+    let id = user.to_string();
+    sqlx::query(
+        "UPDATE skali.audit_log SET details = details - 'email' - 'display_name'
+         WHERE (target_kind = 'user' AND target_id = $1) OR details->>'email' = $2",
+    )
+    .bind(&id)
+    .bind(email)
+    .execute(&mut *conn)
+    .await?;
+    // The one entry that names its target by email.
+    sqlx::query(
+        "UPDATE skali.audit_log SET target_id = $1
+         WHERE action = 'admin.bootstrapped' AND target_kind = 'user' AND target_id = $2",
+    )
+    .bind(&id)
+    .bind(email)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
