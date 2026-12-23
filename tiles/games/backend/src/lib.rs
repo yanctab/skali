@@ -20,7 +20,8 @@ pub fn module() -> Module {
                 .title("Game schedule")
                 .description("The upcoming games of every team")
                 .icon("calendar-days")
-                .available_with("games.read"),
+                .available_with("games.read")
+                .route("/games"),
         )
         .tile(
             Tile::new("games-admin")

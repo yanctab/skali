@@ -1,0 +1,24 @@
+import type { ReactElement, ReactNode } from "react";
+import { describe, expect, it } from "vitest";
+import * as kit from "./index";
+
+/** Every class an element and what is inside it carry. */
+function classes(node: ReactNode): string[] {
+  if (Array.isArray(node)) return node.flatMap(classes);
+  if (!node || typeof node !== "object" || !("props" in node)) return [];
+  const { className, children } = (
+    node as ReactElement<{ className?: string; children?: ReactNode }>
+  ).props;
+  return [...(className?.split(" ") ?? []), ...classes(children)];
+}
+
+describe("the rows of a list", () => {
+  it("are struck through only when what they tell of is off", () => {
+    const row = { lead: "10:00", title: "Home - Away" };
+    expect([
+      classes(kit.Row({ ...row, struck: true })).includes("line-through"),
+      classes(kit.Row(row)).includes("line-through"),
+      typeof kit.RowList,
+    ]).toEqual([true, false, "function"]);
+  });
+});

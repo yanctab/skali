@@ -16,6 +16,7 @@ export { Message } from "./Message";
 export { Note } from "./Note";
 export { PageLayout } from "./PageLayout";
 export { Panel } from "./Panel";
+export { Row, RowList } from "./RowList";
 export { SectionTitle } from "./SectionTitle";
 export { Select } from "./Select";
 export { Tabs } from "./Tabs";
