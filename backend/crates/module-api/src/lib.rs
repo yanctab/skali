@@ -37,6 +37,19 @@
 //! as the user given with `--as`, and checks the permission first. clap is
 //! re-exported as [`clap`], for its builder.
 //!
+//! # The tick
+//!
+//! A tile with work to do without anyone asking declares one tick function:
+//! `.tick(run_due)`, where `async fn run_due(ctx: Ctx) -> TickResult`.
+//! `skali tick` calls each module's function once, one after the other,
+//! whether its tiles are on or off, and ends. Nothing runs in between and
+//! skali stores no schedules: the module decides what is due, and guards
+//! itself against two ticks at once. The context is the system's
+//! ([`Actor::System`]): it may do every action of this module, on every
+//! scope, and nothing else, and it has no user. A failure the module records
+//! itself is not an error; one it returns, or a panic, makes `skali tick`
+//! exit non-zero after the other modules have had their turn.
+//!
 //! # MCP tools
 //!
 //! A tile declares the tools it offers to an LLM, each with one of its
@@ -49,7 +62,7 @@
 //!
 //! # The context
 //!
-//! A handler that takes a [`Ctx`] gets four things: who is acting
+//! A handler, command or tick that takes a [`Ctx`] gets four things: who is acting
 //! ([`Ctx::actor`]), the permission check for a further action
 //! ([`Ctx::authorize`]), the database ([`Ctx::db`]) and the audit log
 //! ([`Ctx::audit`]). The database is skali's one pool; a tile names its
@@ -66,11 +79,13 @@ pub use sqlx;
 
 mod command;
 mod ctx;
+mod tick;
 mod tool;
 
 pub use command::{Command, CommandResult};
 pub use ctx::{Actor, Audit, AuditError, Authorize, Ctx, Refused, Scope, ScopedRole, User, UserId};
 pub use skali_module_api_macros::embed_migrations;
+pub use tick::{Tick, TickResult};
 pub use tool::{Tool, ToolResult};
 
 /// Who may perform an action.
@@ -401,6 +416,9 @@ pub struct Module {
     /// Not serialized here; `describe` lists them.
     #[serde(skip)]
     pub tools: Vec<Tool>,
+    /// What `skali tick` calls; `describe` says whether there is one.
+    #[serde(skip)]
+    pub tick: Option<Tick>,
 }
 
 impl Module {
@@ -415,6 +433,7 @@ impl Module {
             routes: Vec::new(),
             commands: Vec::new(),
             tools: Vec::new(),
+            tick: None,
         }
     }
 
@@ -456,6 +475,17 @@ impl Module {
 
     pub fn tools(mut self, tools: impl IntoIterator<Item = Tool>) -> Self {
         self.tools.extend(tools);
+        self
+    }
+
+    /// The function `skali tick` calls, with the context of the system. A
+    /// module has at most one: a second call replaces the first.
+    pub fn tick<H, F>(mut self, handler: H) -> Self
+    where
+        H: Fn(Ctx) -> F + Send + Sync + 'static,
+        F: std::future::Future<Output = TickResult> + Send + 'static,
+    {
+        self.tick = Some(Tick::new(handler));
         self
     }
 

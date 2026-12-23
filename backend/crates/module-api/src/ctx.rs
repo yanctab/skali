@@ -1,4 +1,4 @@
-//! What skali hands a tile's handler or command: who is acting, the permission
+//! What skali hands a tile's handler, command or tick: who is acting, the permission
 //! check, the database, and the audit call.
 
 use std::future::Future;
@@ -40,13 +40,18 @@ pub enum Actor {
     /// A visitor who is not logged in.
     Anonymous,
     User(User),
+    /// skali itself, running the module's tick (`skali tick`). No request,
+    /// command or MCP call is ever the system. It may do every action of
+    /// the module whose tick is running and nothing else.
+    System,
 }
 
 impl Actor {
-    /// The logged-in user, if there is one.
+    /// The logged-in user, if there is one: none for a visitor and for the
+    /// system, which has no id, email or groups.
     pub fn user(&self) -> Option<&User> {
         match self {
-            Actor::Anonymous => None,
+            Actor::Anonymous | Actor::System => None,
             Actor::User(user) => Some(user),
         }
     }
@@ -135,7 +140,8 @@ pub trait Audit: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = Result<(), AuditError>> + Send + 'a>>;
 }
 
-/// The context of one request to a tile's route, or of one command. A
+/// The context of one request to a tile's route, of one command or of the
+/// module's tick. A
 /// handler takes it as an argument: `async fn greeting(ctx: Ctx) -> ...`.
 #[derive(Clone)]
 pub struct Ctx {
@@ -146,7 +152,7 @@ pub struct Ctx {
 }
 
 impl Ctx {
-    /// Made by skali for each request and command; a tile receives it.
+    /// Made by skali for each request, command and tick; a tile receives it.
     pub fn new(
         actor: Actor,
         db: sqlx::PgPool,
