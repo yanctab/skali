@@ -47,7 +47,7 @@ refuses() {
 # keeping the scratch repo's own target/ for speed
 mkdir -p "$repo"
 rm -rf "$repo/skali" "$repo/tiles" "$repo/variants" "$repo/Cargo.toml" "$repo/.skali" "$repo/pnpm-lock.yaml" \
-    "$repo"/panel-*.json "$repo/work \"here\"" "$repo/elsewhere"
+    "$repo"/panel-*.json "$repo/rust-toolchain.toml" "$repo/work \"here\"" "$repo/elsewhere"
 mkdir -p "$repo/skali" "$repo/variants"
 (cd "$skali" && git ls-files -co --exclude-standard -z | xargs -0 cp --parents -t "$repo/skali")
 printf "import 'skali/skali.just'\n" > "$repo/justfile"
@@ -414,11 +414,49 @@ ci_uses_same_version() {
 check "CI runs the same Postgres major version" ci_uses_same_version
 
 ci_passes_url_and_runs_only_just_ci_gate() {
-    grep -q 'SKALI_DATABASE_URL:' skali/.github/workflows/ci.yml &&
-        [[ "$(grep -c '^ *- run:' skali/.github/workflows/ci.yml)" == 1 ]] &&
-        grep -q -- '- run: just ci-gate$' skali/.github/workflows/ci.yml
+    local workflow=skali/.github/workflows/ci.yml
+    grep -q 'SKALI_DATABASE_URL:' "$workflow" &&
+        [[ "$(sed -n 's/^ *\(- \)\?run: //p' "$workflow")" == $'rustup toolchain install --no-self-update\njust ci-gate' ]]
 }
-check "CI passes SKALI_DATABASE_URL and runs only just ci-gate" ci_passes_url_and_runs_only_just_ci_gate
+check "CI passes SKALI_DATABASE_URL and, after installing the toolchain, runs only just ci-gate" \
+    ci_passes_url_and_runs_only_just_ci_gate
+
+ci_takes_rust_from_the_toolchain_file() {
+    local workflow=skali/.github/workflows/ci.yml
+    grep -q 'run: rustup toolchain install' "$workflow" &&
+        ! grep -qE 'rust-toolchain@|toolchain:|RUSTUP_TOOLCHAIN|[0-9]+\.[0-9]+\.[0-9]+' "$workflow"
+}
+check "CI takes the Rust version from rust-toolchain.toml only" ci_takes_rust_from_the_toolchain_file
+
+# The Rust step of setup, against a stand-in for rustup (a system boundary)
+setup_installs_the_pinned_toolchain() {
+    local bin="$PWD/.fake-rust" log="$PWD/.rustup-calls" channel
+    mkdir -p "$bin"
+    : > "$log"
+    printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n' "$log" > "$bin/rustup"
+    chmod +x "$bin/rustup"
+    channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' skali/rust-toolchain.toml)"
+    grep -q 'scripts/rust-toolchain.sh' skali/scripts/setup.sh || { echo "setup does not call it"; return 1; }
+    (cd skali && PATH="$bin:$PATH" scripts/rust-toolchain.sh) || return 1
+    [[ "$(cat "$log")" == "toolchain install $channel --no-self-update --component rustfmt,clippy" ]] ||
+        { cat "$log"; return 1; }
+}
+check "setup installs the pinned toolchain and its components" setup_installs_the_pinned_toolchain
+
+# A variant repo's own folder does not see skali/rust-toolchain.toml: it links it
+a_variant_repo_links_the_pin() {
+    local script="skali/scripts/rust-toolchain.sh" link="ln -s skali/rust-toolchain.toml rust-toolchain.toml" out
+    out="$(SKALI_DIR="$PWD/skali" REPO_DIR="$PWD" PATH="$PWD/.fake-rust:$PATH" "$script" 2>&1)" || return 1
+    grep -qF "$link" <<< "$out" || { echo "no word of the link: $out"; return 1; }
+    $link || return 1
+    out="$(SKALI_DIR="$PWD/skali" REPO_DIR="$PWD" PATH="$PWD/.fake-rust:$PATH" "$script" 2>&1)" || return 1
+    ! grep -q 'warning' <<< "$out" || { echo "$out"; return 1; }
+    rustup show active-toolchain -v 2>&1 | grep -qF "$PWD/rust-toolchain.toml" ||
+        { rustup show active-toolchain -v; return 1; }
+}
+check "a variant repo picks up the pin by linking skali's toolchain file, and setup says so" \
+    a_variant_repo_links_the_pin
+rm -rf .fake-rust .rustup-calls rust-toolchain.toml
 
 setup_installs_docker_ce_from_docker() {
     grep -q 'https://download.docker.com/linux/' skali/scripts/setup.sh &&

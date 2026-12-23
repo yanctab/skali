@@ -51,6 +51,18 @@ Not there yet: the first real tile, context and MCP, and deployment. The order i
 You need [just](https://just.systems); `just setup` installs the rest,
 the Rust toolchain, Node, pnpm and the smoke test's browser among it.
 
+The Rust version is pinned in `rust-toolchain.toml`; bumping it is a pull
+request of its own that changes that file. rustup looks for the file from
+the folder a build runs in, so a variant repo does not see the one inside
+its `skali/` submodule. It links it once, from its root, and commits the
+link; a new skali version then brings its Rust version along:
+
+```
+ln -s skali/rust-toolchain.toml rust-toolchain.toml
+```
+
+A variant's own CI installs that version with `rustup toolchain install`.
+
 ```
 just setup            install tools, the git hooks and the Claude Code plugins
 just build demo       build the demo variant: the program and the frontend

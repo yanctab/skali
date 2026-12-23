@@ -59,12 +59,13 @@ if [[ ! -f /etc/apt/sources.list.d/github-cli.list ]]; then
     sudo apt-get install -y gh
 fi
 
-if ! need cargo; then
+# rustup, not only cargo: a distribution's own Rust cannot follow the pin
+if ! need rustup; then
     curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
     # shellcheck disable=SC1091
     source "$HOME/.cargo/env"
 fi
-rustup component add rustfmt clippy
+"$SKALI_DIR/scripts/rust-toolchain.sh"
 
 # Node from NodeSource's apt repository: Ubuntu's can be too old for Vite
 # and Vitest, which need 22.12 or later

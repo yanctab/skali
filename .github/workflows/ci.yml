@@ -27,9 +27,9 @@ jobs:
       SKALI_DATABASE_URL: postgres://postgres:skali@localhost:5432/skali
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      # the version and the components are in rust-toolchain.toml
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install --no-self-update
       - uses: Swatinem/rust-cache@v2
       - uses: extractions/setup-just@v2
       - uses: pnpm/action-setup@v6
