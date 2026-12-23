@@ -291,3 +291,24 @@ fn the_games_command_takes_read_and_the_other_commands_do_not() {
         );
     });
 }
+
+/// Both panel configs of this repo place the tile without a visibility, so
+/// it has its own: shown, and locked for those who may not use it.
+#[test]
+fn the_game_schedule_is_in_both_panel_configs_and_locked_without_a_grant() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let bob = app.user("bob@club.example").await;
+        let panel = app.panel(&bob).await;
+        let tile = &panel.body["sections"][0]["tiles"][0];
+        let placed = [
+            include_str!("../../../../panel-demo.json"),
+            include_str!("../../../../panel-skali.json"),
+        ]
+        .map(|config| config.contains(r#"{ "id": "games" }"#));
+        assert_eq!(
+            (&tile["id"], &tile["state"], placed),
+            (&json!("games"), &json!("not_permitted"), [true, true])
+        );
+    });
+}
