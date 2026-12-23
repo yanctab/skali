@@ -1,5 +1,13 @@
 import { ApiError } from "@skali/client";
-import { Button, FormField, Message, PageLayout, TextInput } from "@skali/kit";
+import {
+  Button,
+  FormField,
+  Message,
+  PageLayout,
+  Panel,
+  SectionTitle,
+  TextInput,
+} from "@skali/kit";
 import { useState, type FormEvent } from "react";
 import { Link, useLocation } from "react-router";
 import { client } from "./client";
@@ -46,7 +54,7 @@ function SetPassword({ secret }: { secret: string }) {
     return <Message>{dead}</Message>;
   }
   return (
-    <form onSubmit={submit} className="flex max-w-sm flex-col gap-4">
+    <form onSubmit={submit} className="flex flex-col gap-4">
       {message && <Message>{message}</Message>}
       <FormField label="New password">
         <TextInput name="password" type="password" autoComplete="new-password" required />
@@ -64,8 +72,13 @@ export function SetupPage() {
   const secret = useLocation().hash.slice(1);
   return (
     <PageLayout title="Set a password">
-      {/* Another link opened in the same tab starts over */}
-      <SetPassword key={secret} secret={secret} />
+      <div className="max-w-md">
+        <Panel>
+          <SectionTitle>Your new password</SectionTitle>
+          {/* Another link opened in the same tab starts over */}
+          <SetPassword key={secret} secret={secret} />
+        </Panel>
+      </div>
     </PageLayout>
   );
 }
