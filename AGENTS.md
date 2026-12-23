@@ -35,6 +35,7 @@ one needs a new decision record, not a quiet exception.
   variant is given.
 - `skali.just` — the recipes every skali repo has; a variant repo
   imports it.
+- `rust-toolchain.toml` — the one Rust version that builds skali.
 - `scripts/` — the scripts the recipes call.
 - `ywflow.yaml` — the workflows of the ywflow tool for this repo (plan,
   tile, breakdown, execute), run with the skali plugin.
@@ -69,6 +70,9 @@ one needs a new decision record, not a quiet exception.
   the code that makes it pass.
 - Whenever a task needs a new external tool, add it to
   `scripts/setup.sh`.
+- The Rust version is pinned in `rust-toolchain.toml`, for development
+  and CI alike. Bump it by changing that file in a pull request of its
+  own, with the fixes for any new lint.
 - Never commit to main. Feature branch, pull request, squash merge.
 - Commit messages follow Conventional Commits:
   `<type>(<scope>): <summary>`, types `feat`, `fix`, `docs`, `chore`,
