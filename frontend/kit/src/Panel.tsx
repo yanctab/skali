@@ -16,7 +16,7 @@ interface PanelProps {
 
 /**
  * A card on a light page, for what belongs together: a form, a list, one thing
- * of several. To make it lead somewhere, set `clickable` and put it in a link or
+ * of several. It stacks what is in it. To make it lead somewhere, set `clickable` and put it in a link or
  * a button.
  */
 export function Panel({ children, clickable = false }: PanelProps) {
@@ -25,7 +25,7 @@ export function Panel({ children, clickable = false }: PanelProps) {
   // An atomic inline box: a link around it does not underline what is in it
   return (
     <Box
-      className={`surface-light inline-block h-full w-full rounded-3xl p-6 align-top shadow-lg ring-1 shadow-text/5 ring-border ${
+      className={`surface-light inline-flex h-full w-full flex-col gap-3 rounded-3xl p-6 align-top shadow-lg ring-1 shadow-text/5 ring-border ${
         clickable ? lift : ""
       }`}
     >

@@ -2,7 +2,7 @@ import type { ComponentProps } from "react";
 
 // Under the pointer: a tint, the underline drops and darkens, the arrow slides
 const link = [
-  "group/arrow -mx-1.5 inline-flex items-center gap-1.5 rounded-md px-1.5 font-semibold text-primary-ink",
+  "group/arrow -mx-1.5 inline-flex w-fit items-center gap-1.5 rounded-md px-1.5 font-semibold text-primary-ink",
   "underline decoration-current/40 underline-offset-4",
   "transition-[background-color,text-decoration-color,text-underline-offset] duration-(--motion-duration) ease-(--motion-ease)",
   "[@media(hover:hover)]:hover:bg-primary-tint [@media(hover:hover)]:hover:underline-offset-6",
