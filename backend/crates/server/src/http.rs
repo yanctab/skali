@@ -81,6 +81,7 @@ fn platform_routes(routes: Routes) -> Routes {
         .get("/api/panel", panel, RouteRule::Public)
         .get("/api/theme", get_theme, RouteRule::Public)
         .patch("/api/admin/theme", change_theme, RouteRule::Admin)
+        .delete("/api/admin/theme", reset_theme, RouteRule::Admin)
         .get("/api/me", me, RouteRule::LoggedIn)
         .post("/api/auth/login", login, RouteRule::Public)
         .post("/api/auth/links/redeem", redeem_link, RouteRule::Public)
@@ -493,6 +494,16 @@ async fn change_theme(State(state): State<AppState>, Json(body): Json<ThemeChang
         .into_response(),
         Err(ThemeError::Database(error)) => {
             tracing::error!(%error, "could not change the theme");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn reset_theme(State(state): State<AppState>) -> Response {
+    match theme::reset(&state.pool).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not reset the theme");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -1366,6 +1377,7 @@ mod tests {
                 ("GET".to_string(), "/api/panel", RouteRule::Public),
                 ("GET".to_string(), "/api/theme", RouteRule::Public),
                 ("PATCH".to_string(), "/api/admin/theme", RouteRule::Admin),
+                ("DELETE".to_string(), "/api/admin/theme", RouteRule::Admin),
                 ("GET".to_string(), "/api/me", RouteRule::LoggedIn),
                 ("POST".to_string(), "/api/auth/login", RouteRule::Public),
                 (
@@ -3138,6 +3150,29 @@ mod tests {
                     refused("low_contrast_accent"),
                     refused("low_contrast_primary")
                 ],
+                json!({ "hero": null, "accent": null, "primary": null })
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn resetting_the_theme_gives_the_defaults() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        send_json(
+            &state,
+            "PATCH",
+            "/api/admin/theme",
+            &cookie,
+            json!({ "hero": "#17402f", "accent": "#f5cf5b" }),
+        )
+        .await;
+        let status = delete_with_cookie(&state, "/api/admin/theme", &cookie).await;
+        assert_eq!(
+            (status, theme_as_visitor(&state).await),
+            (
+                StatusCode::NO_CONTENT,
                 json!({ "hero": null, "accent": null, "primary": null })
             )
         );

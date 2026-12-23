@@ -124,3 +124,11 @@ pub async fn change(pool: &PgPool, change: &ThemeChange) -> Result<(), ThemeErro
     .await?;
     Ok(())
 }
+
+/// Back to skali's defaults.
+pub async fn reset(pool: &PgPool) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE skali.theme SET hero = NULL, accent = NULL, primary_colour = NULL")
+        .execute(pool)
+        .await?;
+    Ok(())
+}
