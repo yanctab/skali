@@ -104,7 +104,7 @@ function Members({ group, users, onChanged, onGone }: GroupProps) {
                 <p className="text-sm text-text/70">{user.email}</p>
               </div>
               <Button
-                variant="outline"
+                variant="quiet"
                 aria-label={`Remove ${user.email}`}
                 disabled={waiting}
                 onClick={() =>
@@ -288,10 +288,10 @@ function GroupItem({
         </p>
       </div>
       <div role="group" aria-label={`Actions for ${group.name}`} className="flex flex-wrap gap-2">
-        <Button variant="outline" disabled={waiting} onClick={() => setRenaming(true)}>
+        <Button variant="quiet" disabled={waiting} onClick={() => setRenaming(true)}>
           Rename
         </Button>
-        <Button variant="outline" disabled={waiting} onClick={() => setDeleting(true)}>
+        <Button variant="quiet" disabled={waiting} onClick={() => setDeleting(true)}>
           Delete
         </Button>
       </div>
@@ -309,7 +309,7 @@ function GroupItem({
           <Button type="submit" disabled={waiting}>
             Save
           </Button>
-          <Button variant="outline" onClick={() => setRenaming(false)}>
+          <Button variant="quiet" onClick={() => setRenaming(false)}>
             Cancel
           </Button>
         </form>
@@ -381,7 +381,7 @@ export function GroupsPage() {
       actions={
         <Link
           to="/admin/groups/tile-access"
-          className={`${buttonClass("outline")} text-on-hero no-underline`}
+          className={`${buttonClass("ghost")} text-on-hero no-underline`}
         >
           Tile access
         </Link>

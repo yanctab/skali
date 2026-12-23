@@ -284,7 +284,7 @@ export function TileEditBox(props: TileEditBoxProps) {
                   )}
                 </div>
                 <Button
-                  variant="outline"
+                  variant="quiet"
                   aria-label={`Remove ${user?.email ?? name}`}
                   aria-disabled={waiting}
                   onClick={() => remove(id)}

@@ -75,7 +75,7 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
 
   const action = (label: string, change: Change) => (
     <Button
-      variant="outline"
+      variant="quiet"
       disabled={waiting}
       onClick={() => (change.confirm ? setAsking(change) : void make(change))}
     >
@@ -86,7 +86,7 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
   return (
     <div className="mt-3 flex flex-col gap-3">
       <div role="group" aria-label={`Actions for ${user.email}`} className="flex flex-wrap gap-2">
-        <Button variant="outline" disabled={waiting} onClick={() => void makeLink()}>
+        <Button variant="quiet" disabled={waiting} onClick={() => void makeLink()}>
           Password link
         </Button>
         {user.status === "disabled"

@@ -3,6 +3,9 @@
 /* The UI kit's classes are outside this folder */
 @source "../../kit/src";
 
+/* The motion tokens of the kit */
+@import "../../kit/src/motion.css";
+
 /* The colours and fonts come from theme.ts */
 @theme inline {
   --color-primary: var(--theme-primary);

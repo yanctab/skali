@@ -42,7 +42,7 @@ export function UserGroups({ user, groups, onChanged, onGone }: UserGroupsProps)
             <li key={group.name} className="flex flex-wrap items-center justify-between gap-2">
               <span className="min-w-0">{group.title}</span>
               <Button
-                variant="outline"
+                variant="quiet"
                 aria-label={`Remove ${user.email} from ${group.name}`}
                 disabled={waiting}
                 onClick={() =>

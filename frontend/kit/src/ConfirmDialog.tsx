@@ -30,7 +30,7 @@ export function ConfirmDialog({ confirmLabel, onConfirm, onCancel, children }: C
       <p className="mb-4">{children}</p>
       <div className="flex justify-end gap-2">
         {/* The first button gets the focus, so that Enter does no harm */}
-        <Button variant="outline" onClick={onCancel}>
+        <Button variant="quiet" onClick={onCancel}>
           Cancel
         </Button>
         <Button onClick={onConfirm}>{confirmLabel}</Button>

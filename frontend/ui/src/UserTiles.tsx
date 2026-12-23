@@ -166,7 +166,7 @@ export function UserTiles({ user, groups, onChanged, onGone }: UserTilesProps) {
                   </div>
                   {tile.reasons.includes("direct") && (
                     <Button
-                      variant="outline"
+                      variant="quiet"
                       aria-label={`Remove the direct grant of ${tile.title} from ${user.email}`}
                       disabled={waiting}
                       onClick={() => void change(tile.id, "revoke")}
