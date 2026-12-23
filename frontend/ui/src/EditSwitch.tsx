@@ -20,7 +20,9 @@ export function EditSwitch({ on, onChange }: EditSwitchProps) {
       <span
         aria-hidden
         className={`flex h-6 w-11 rounded-full p-0.5 transition-[background-color] duration-(--motion-duration) ease-(--motion-ease) ${
-          on ? "justify-end bg-accent group-hover:bg-accent-hover" : "bg-on-hero/30 group-hover:bg-on-hero/45"
+          on
+            ? "justify-end bg-accent group-hover:bg-accent-hover"
+            : "bg-on-hero/30 group-hover:bg-on-hero/45"
         }`}
       >
         <span className={`size-5 rounded-full ${on ? "bg-on-accent" : "bg-on-hero"}`} />
