@@ -3,6 +3,7 @@
   "tiles": [
     { "id": "hello" },
     { "id": "games" },
+    { "id": "games-sync" },
     { "id": "hello-admin", "visibility": "hidden" },
     { "id": "games-admin", "visibility": "hidden" }
   ]

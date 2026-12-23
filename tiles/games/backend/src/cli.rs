@@ -14,7 +14,7 @@ use crate::api::{self, CreateError, DatesError, NewSeason, SourceError, SyncSeas
 use crate::games::{Filter, Stored};
 use crate::season::{Half, Season, SyncDate};
 use crate::source::{default_timezone, Game, Invalid, Kind, Reason, Source, Status, Svenskalag};
-use crate::sync::{Outcome, Preview, Run, SyncError};
+use crate::sync::{Outcome, Preview, Run, SyncError, Trigger};
 
 /// `skali games sync`.
 pub fn sync_command() -> Command {
@@ -26,7 +26,7 @@ pub fn sync_command() -> Command {
                 .long("file")
                 .value_parser(value_parser!(std::path::PathBuf))
                 .allow_hyphen_values(true)
-                .help("A saved calendar file of the season's source"),
+                .help("A saved calendar file to read instead of fetching the calendar"),
         )
         .arg(
             Arg::new("dry-run")
@@ -64,19 +64,22 @@ pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
     let name = matches
         .get_one::<String>("season")
         .ok_or("the season is missing")?;
-    let file = matches
-        .get_one::<std::path::PathBuf>("file")
-        .ok_or("fetching the calendar is not available yet: give a saved file with --file")?;
+    let file = matches.get_one::<std::path::PathBuf>("file");
     let season = named(&ctx, name).await?;
-    // Read only once the sync asks for it. The path is not repeated: it may
-    // be the feed's address
+    let fetched = api::fetched(&season);
+    // Read or fetched only once the sync asks for it. The path is not
+    // repeated: it may be the feed's address
     let feed = async {
-        std::fs::read(file).map_err(|error| format!("could not read the file: {}", error.kind()))
+        match file {
+            Some(file) => std::fs::read(file)
+                .map_err(|error| format!("could not read the file: {}", error.kind())),
+            None => fetched.await,
+        }
     };
     let confirmed = matches.get_flag("confirm");
     let as_json = matches.get_flag("json");
     if !matches.get_flag("dry-run") {
-        let run = api::sync_season(&ctx, &season, feed, confirmed)
+        let run = api::sync_season(&ctx, &season, Trigger::Cli, feed, confirmed)
             .await
             .map_err(|error| match error {
                 SyncSeasonError::Sync(error) => sync_refused(error),

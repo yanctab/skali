@@ -260,6 +260,26 @@ test("a module write goes through the same-origin helper, a module read does not
   });
 });
 
+test("a module post goes through the same-origin helper and gives the answer", async () => {
+  let sent: [string, RequestInit | undefined] | null = null;
+  const fakeFetch: typeof fetch = async (input, init) => {
+    sent = [String(input), init];
+    return Response.json({ result: "stopped" });
+  };
+
+  const answer = await createClient(fakeFetch).postModule("games", "/sync/seasons/1", {
+    confirm: false,
+  });
+
+  expect([answer, sent]).toEqual([
+    { result: "stopped" },
+    [
+      "/api/modules/games/sync/seasons/1",
+      expect.objectContaining({ method: "POST", mode: "same-origin", body: '{"confirm":false}' }),
+    ],
+  ]);
+});
+
 test("listing the admin tiles returns them with their settings and grants", async () => {
   const tiles = [
     {

@@ -15,10 +15,10 @@ use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
 use crate::games::{list_games, Filter, Listed, Stored};
-use crate::repo;
 use crate::season::{Half, Season, YEARS};
 use crate::source::{Invalid, Source, Status};
 use crate::sync::{self, By, Preview, Run, SyncError, Trigger};
+use crate::{fetch, repo};
 
 /// What an admin picks to make a season.
 #[derive(Debug, Deserialize)]
@@ -153,11 +153,12 @@ pub enum SyncSeasonError {
 pub async fn sync_season(
     ctx: &Ctx,
     season: &Season,
+    trigger: Trigger,
     feed: impl Future<Output = Result<Vec<u8>, String>>,
     confirmed: bool,
 ) -> Result<Run, SyncSeasonError> {
     let by = By {
-        trigger: Trigger::Cli,
+        trigger,
         actor: ctx.actor().user().map(|user| user.id),
         confirmed,
     };
@@ -170,6 +171,40 @@ pub async fn sync_season(
         .await
         .map_err(|_| SyncSeasonError::NotAudited)?;
     Ok(run)
+}
+
+/// The calendar of a season's source, fetched when the sync reads it.
+pub fn fetched(season: &Season) -> impl Future<Output = Result<Vec<u8>, String>> {
+    let url = season
+        .source
+        .as_ref()
+        .map(|source| source.url().to_string());
+    async move {
+        // The sync has refused a season without a source before it gets here
+        let url = url.ok_or("the season has no source")?;
+        fetch::calendar(&url).await
+    }
+}
+
+/// A season as the sync page lists it: of its source, only that there is one.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct SyncableSeason {
+    #[serde(flatten)]
+    pub season: ListedSeason,
+    pub source_set: bool,
+}
+
+/// Every season, the latest first, as the one who syncs may see it.
+pub async fn syncable_seasons(ctx: &Ctx) -> Result<Vec<SyncableSeason>, sqlx::Error> {
+    let seasons = seasons(ctx).await?;
+    Ok(seasons
+        .into_iter()
+        .map(|season| SyncableSeason {
+            source_set: season.source.is_some(),
+            season: ListedSeason::from(season),
+        })
+        .collect())
 }
 
 /// The stored games that match, the earliest first.
@@ -252,15 +287,18 @@ pub struct ListedSeason {
 /// Every season, the latest first, as a reader may see it.
 pub async fn read_seasons(ctx: &Ctx) -> Result<Vec<ListedSeason>, sqlx::Error> {
     let seasons = seasons(ctx).await?;
-    Ok(seasons
-        .into_iter()
-        .map(|season| ListedSeason {
+    Ok(seasons.into_iter().map(ListedSeason::from).collect())
+}
+
+impl From<Season> for ListedSeason {
+    fn from(season: Season) -> Self {
+        ListedSeason {
             id: season.id,
             name: season.name,
             starts_on: season.starts_on,
             ends_on: season.ends_on,
-        })
-        .collect())
+        }
+    }
 }
 
 /// The log of a season's syncs, the latest first.
@@ -316,6 +354,49 @@ pub async fn read_season_list(ctx: Ctx) -> Response {
     match read_seasons(&ctx).await {
         Ok(seasons) => Json(json!({ "seasons": seasons })).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `GET /sync/seasons`.
+pub async fn sync_list(ctx: Ctx) -> Response {
+    match syncable_seasons(&ctx).await {
+        Ok(seasons) => Json(json!({ "seasons": seasons })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// The body of Sync now.
+#[derive(Debug, Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct SyncNow {
+    /// The user has said that many games may be deleted.
+    pub confirm: bool,
+}
+
+/// `POST /sync/seasons/{id}`: fetches the season's calendar and syncs it.
+pub async fn sync_now(ctx: Ctx, Path(id): Path<i64>, Json(asked): Json<SyncNow>) -> Response {
+    let Ok(seasons) = seasons(&ctx).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let Some(season) = seasons.into_iter().find(|season| season.id == id) else {
+        return refused(StatusCode::NOT_FOUND, "season_unknown");
+    };
+    // A task of its own: a closed page drops the request, and the sync must
+    // still come to its end, logged and audited
+    let done = tokio::spawn(async move {
+        let feed = fetched(&season);
+        sync_season(&ctx, &season, Trigger::Manual, feed, asked.confirm).await
+    });
+    match done.await {
+        // Also a run that failed or stopped: the body says how it ended
+        Ok(Ok(run)) => Json(run).into_response(),
+        Ok(Err(SyncSeasonError::Sync(SyncError::AlreadyRunning))) => {
+            refused(StatusCode::CONFLICT, "sync_running")
+        }
+        Ok(Err(SyncSeasonError::Sync(SyncError::NoSource))) => {
+            refused(StatusCode::BAD_REQUEST, "no_source")
+        }
+        _ => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
 

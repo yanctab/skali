@@ -348,7 +348,7 @@ fn a_feed_that_cannot_be_read_and_a_season_without_a_source_are_refused_clearly(
                 sync("HT-99", FEED).await,
             ),
             (
-                "the file is not a calendar, or it is cut off".into(),
+                "the feed is not a calendar, or it is cut off".into(),
                 "could not read the file: entity not found".into(),
                 "could not read the file: entity not found".into(),
                 "that season has no source: set it with `games seasons set-source`".into(),
@@ -412,20 +412,38 @@ fn a_sync_stores_the_games_says_what_it_did_and_is_audited_with_the_user_id() {
 }
 
 #[test]
-fn a_sync_without_a_file_is_not_available_yet() {
+fn without_a_file_sync_fetches_the_calendar_for_a_user_with_games_sync() {
     run(async {
         let app = TestApp::new(tile_games::module()).await;
         app.admin().await;
         season_of_the_fixture(&app).await;
-        let before = stored(&app).await;
-        let fetches = app.command(ADMIN, &["sync", "HT-98", "--dry-run"]).await;
-        let both = app.command(ADMIN, &["sync", "HT-98"]).await;
-        let no_file = Err("fetching the calendar is not available yet: \
-                           give a saved file with --file"
-            .to_string());
+        // Nothing listens there
+        let unreachable = [
+            "seasons",
+            "set-source",
+            "HT-98",
+            "--url",
+            "https://127.0.0.1:1/",
+        ];
+        app.command(ADMIN, &unreachable).await.unwrap();
+        app.user("sam@club.example").await;
+        app.grant_to_user("games-sync", "sam@club.example").await;
+        let dry = app
+            .command("sam@club.example", &["sync", "HT-98", "--dry-run"])
+            .await;
+        let sync = app.command("sam@club.example", &["sync", "HT-98"]).await;
+        let runs = app.command("sam@club.example", &["runs", "HT-98"]).await;
         assert_eq!(
-            (fetches, both, stored(&app).await),
-            (no_file.clone(), no_file, before)
+            (dry, sync, runs),
+            (
+                Err("could not connect to the calendar server".to_string()),
+                Err("HT-98: failed, nothing is changed: \
+                     could not connect to the calendar server"
+                    .to_string()),
+                Err("sam@club.example may not run `games runs`: \
+                     it takes games.configure"
+                    .to_string())
+            )
         );
     });
 }

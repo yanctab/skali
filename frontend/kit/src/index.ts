@@ -10,6 +10,7 @@ export { Checkbox, Switch } from "./Checkbox";
 export { ConfirmDialog } from "./ConfirmDialog";
 export { CopyField } from "./CopyField";
 export { Eyebrow } from "./Eyebrow";
+export { Figures } from "./Figures";
 export { FormField } from "./FormField";
 export { IconChip } from "./IconChip";
 export { Message } from "./Message";

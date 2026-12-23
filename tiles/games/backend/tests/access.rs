@@ -221,6 +221,7 @@ async fn statuses(app: &TestApp, caller: &Caller) -> Vec<u16> {
     let season = json!({ "half": "autumn", "year": 2097, "name": "HT-97" });
     let source = json!({ "kind": "svenskalag", "url": "https://calendar.example/feed.ics" });
     let dates = json!({ "dates": [] });
+    let sync = json!({ "confirm": false });
     let mut statuses = Vec::new();
     for (method, path, body) in [
         ("GET", "/games", None),
@@ -230,6 +231,8 @@ async fn statuses(app: &TestApp, caller: &Caller) -> Vec<u16> {
         ("POST", "/admin/seasons", Some(season)),
         ("PUT", "/admin/seasons/1/source", Some(source)),
         ("PUT", "/admin/seasons/1/dates", Some(dates)),
+        ("GET", "/sync/seasons", None),
+        ("POST", "/sync/seasons/1", Some(sync)),
     ] {
         let answer = match body {
             Some(body) => app.send(caller, method, path, body).await,
@@ -248,7 +251,21 @@ fn a_user_with_the_tile_games_reads_and_is_refused_everything_else() {
         app.grant_to_user("games", "bob@club.example").await;
         assert_eq!(
             statuses(&app, &bob).await,
-            [200, 200, 403, 403, 403, 403, 403]
+            [200, 200, 403, 403, 403, 403, 403, 403, 403]
+        );
+    });
+}
+
+#[test]
+fn a_user_with_the_tile_games_sync_is_refused_every_configure_route() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let sam = app.user("sam@club.example").await;
+        app.grant_to_user("games-sync", "sam@club.example").await;
+        // No season 1 yet: the sync itself is let in, and finds none
+        assert_eq!(
+            statuses(&app, &sam).await,
+            [403, 403, 403, 403, 403, 403, 403, 200, 404]
         );
     });
 }

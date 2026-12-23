@@ -201,6 +201,8 @@ export interface Client {
   readModule<T>(moduleId: string, path: string): Promise<T>;
   /** Writes to a module; `path` as for `readModule`. */
   writeModule(moduleId: string, method: "POST" | "PUT", path: string, body: unknown): Promise<void>;
+  /** A POST to a module whose answer says what happened; `path` as for `readModule`. */
+  postModule<T>(moduleId: string, path: string, body: unknown): Promise<T>;
   /** The logged-in user, or null for a visitor. */
   me(): Promise<User | null>;
   /** Starts a session that stays logged in (ADR 0002). */
@@ -356,6 +358,8 @@ export function createClient(
     readModule: <T>(moduleId: string, path: string) => get<T>(modulePath(moduleId, path)),
     writeModule: (moduleId, method, path, body) =>
       write(modulePath(moduleId, path), body, refused, method),
+    postModule: async <T>(moduleId: string, path: string, body: unknown) =>
+      (await (await send(modulePath(moduleId, path), body)).json()) as T,
     me,
     async login(email, password) {
       await write("/api/auth/login", { email, password, stay_logged_in: true });

@@ -1,0 +1,356 @@
+//! Sync now through skali's real router, the calendar coming from the test
+//! server.
+
+use std::io;
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::Duration;
+
+use skali_module_api::serde_json::Value;
+use skali_module_api::sqlx;
+use skali_testing::{json, run, Caller, TestApp};
+
+use crate::fetch::tests::{answer, calendar_answer, Server};
+
+const ADMIN: &str = "admin@club.example";
+const USER: &str = "sam@club.example";
+
+/// A calendar with a match for each uid, far ahead.
+fn calendar(uids: &[&str]) -> Vec<u8> {
+    let events: String = uids
+        .iter()
+        .map(|uid| {
+            format!(
+                "BEGIN:VEVENT\nUID:{uid}\nSUMMARY:Match // F11 Example Club\n\
+                 DTSTART:20980910T100000\nEND:VEVENT\n"
+            )
+        })
+        .collect();
+    format!("BEGIN:VCALENDAR\n{events}END:VCALENDAR\n").into_bytes()
+}
+
+/// The app with the season HT-98, whose calendar is at `url`, and a user who
+/// has the tile `games-sync` and nothing else.
+async fn app_with_season(url: &str) -> (TestApp, Caller) {
+    let app = TestApp::new(crate::module()).await;
+    app.admin().await;
+    let add = ["seasons", "add", "--half", "autumn", "--year", "2098"];
+    app.command(ADMIN, &add).await.unwrap();
+    let source = [
+        "seasons",
+        "set-source",
+        "HT-98",
+        "--url",
+        url,
+        "--team-suffix",
+        "Example Club",
+    ];
+    app.command(ADMIN, &source).await.unwrap();
+    let user = app.user(USER).await;
+    app.grant_to_user("games-sync", USER).await;
+    (app, user)
+}
+
+/// The id of the season with that name, as the sync page gets it.
+async fn season_id(app: &TestApp, caller: &Caller, name: &str) -> i64 {
+    let answer = app.get(caller, "/sync/seasons").await;
+    let seasons = answer.body["seasons"].as_array().expect("seasons").clone();
+    let season = seasons.iter().find(|season| season["name"] == name);
+    season.expect("the season")["id"].as_i64().expect("an id")
+}
+
+/// Presses Sync now: the status and the body.
+async fn sync_now(app: &TestApp, caller: &Caller, id: i64, confirm: bool) -> (u16, Value) {
+    let path = format!("/sync/seasons/{id}");
+    let answer = app
+        .send(caller, "POST", &path, json!({ "confirm": confirm }))
+        .await;
+    (answer.status, answer.body)
+}
+
+/// Result and counts of a run.
+fn ended(run: &Value) -> Value {
+    json!([
+        run["result"],
+        run["added"],
+        run["updated"],
+        run["cancelled"],
+        run["deleted"]
+    ])
+}
+
+#[test]
+fn a_user_with_games_sync_syncs_a_season_and_is_told_the_counts() {
+    run(async {
+        let server = Server::start(|_| calendar_answer(&calendar(&["a", "b"]))).await;
+        let (app, user) = app_with_season(&format!("{}/feed.ics", server.address)).await;
+        let seasons = app.get(&user, "/sync/seasons").await;
+        let id = season_id(&app, &user, "HT-98").await;
+        let (status, run) = sync_now(&app, &user, id, false).await;
+        assert_eq!(
+            (&seasons.body["seasons"], status, ended(&run)),
+            (
+                &json!([{ "id": id, "name": "HT-98", "starts_on": "2098-07-01",
+                          "ends_on": "2098-12-31", "source_set": true }]),
+                200,
+                json!(["ok", 2, 0, 0, 0])
+            )
+        );
+    });
+}
+
+#[test]
+fn a_run_is_answered_with_200_however_it_ended_and_confirming_runs_a_stopped_one_through() {
+    run(async {
+        let feed = Arc::new(Mutex::new(calendar_answer(&calendar(&["a", "b", "c"]))));
+        let served = feed.clone();
+        let server = Server::start(move |_| served.lock().unwrap().clone()).await;
+        let (app, user) = app_with_season(&server.address).await;
+        let id = season_id(&app, &user, "HT-98").await;
+        sync_now(&app, &user, id, false).await;
+        *feed.lock().unwrap() = calendar_answer(&calendar(&["a"]));
+        let (stopped_status, stopped) = sync_now(&app, &user, id, false).await;
+        let (confirmed_status, confirmed) = sync_now(&app, &user, id, true).await;
+        *feed.lock().unwrap() = calendar_answer(b"<html>Log in</html>");
+        let (failed_status, failed) = sync_now(&app, &user, id, false).await;
+        assert_eq!(
+            (
+                (stopped_status, ended(&stopped), &stopped["trigger"]),
+                (confirmed_status, ended(&confirmed)),
+                (failed_status, ended(&failed), &failed["error"]),
+            ),
+            (
+                (200, json!(["stopped", 0, 0, 0, 2]), &json!("manual")),
+                (200, json!(["ok", 0, 0, 0, 2])),
+                (
+                    200,
+                    json!(["failed", 0, 0, 0, 0]),
+                    &json!("the feed is not a calendar, or it is cut off")
+                ),
+            )
+        );
+    });
+}
+
+#[test]
+fn a_season_without_a_source_and_an_unknown_one_are_refused_with_a_reason() {
+    run(async {
+        let (app, user) = app_with_season("https://calendar.example/feed.ics").await;
+        let add = ["seasons", "add", "--half", "spring", "--year", "2098"];
+        app.command(ADMIN, &add).await.unwrap();
+        let without = season_id(&app, &user, "VT-98").await;
+        let without = sync_now(&app, &user, without, false).await;
+        let unknown = sync_now(&app, &user, 999, false).await;
+        assert_eq!(
+            (without, unknown),
+            (
+                (400, json!({ "reason": "no_source" })),
+                (404, json!({ "reason": "season_unknown" }))
+            )
+        );
+    });
+}
+
+/// A server that answers once `release` is sent to, so that a sync is held
+/// in its fetch.
+async fn held_server() -> (Server, mpsc::Sender<()>) {
+    let (release, released) = mpsc::channel();
+    let released = Mutex::new(released);
+    let server = Server::start(move |_| {
+        // Ends also when the sender is gone
+        let _ = released.lock().unwrap().recv();
+        calendar_answer(&calendar(&["a"]))
+    })
+    .await;
+    (server, release)
+}
+
+/// Returns once the server has been asked for the calendar.
+async fn asked(server: &Server) {
+    while server.requests().is_empty() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[test]
+fn a_second_sync_while_one_fetches_is_answered_409() {
+    run(async {
+        let (server, release) = held_server().await;
+        let (app, user) = app_with_season(&server.address).await;
+        let id = season_id(&app, &user, "HT-98").await;
+        let (first, second) = tokio::join!(sync_now(&app, &user, id, false), async {
+            asked(&server).await;
+            let second = sync_now(&app, &user, id, false).await;
+            release.send(()).unwrap();
+            second
+        });
+        assert_eq!(
+            (first.0, second),
+            (200, (409, json!({ "reason": "sync_running" })))
+        );
+    });
+}
+
+/// A closed page drops the request: the sync goes on, is logged and audited.
+#[test]
+fn a_sync_runs_to_its_end_when_the_request_is_dropped() {
+    run(async {
+        let (server, release) = held_server().await;
+        let (app, user) = app_with_season(&server.address).await;
+        let id = season_id(&app, &user, "HT-98").await;
+        tokio::select! {
+            answer = sync_now(&app, &user, id, false) => panic!("answered {answer:?}"),
+            () = asked(&server) => {}
+        }
+        release.send(()).unwrap();
+        let done = "SELECT count(*) FROM games.run r
+             JOIN skali.audit_log a ON a.details->>'run' = r.id::text
+             WHERE r.result = 'ok'";
+        let mut logged = 0;
+        for _ in 0..500 {
+            logged = sqlx::query_scalar::<_, i64>(done)
+                .fetch_one(app.db())
+                .await
+                .unwrap();
+            if logged > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(logged, 1);
+    });
+}
+
+#[test]
+fn a_calendar_that_cannot_be_fetched_gives_a_failed_run_and_changes_no_game() {
+    run(async {
+        let server = Server::start(|_| calendar_answer(&calendar(&["a"]))).await;
+        let (app, user) = app_with_season(&server.address).await;
+        let id = season_id(&app, &user, "HT-98").await;
+        sync_now(&app, &user, id, false).await;
+        let games = "SELECT to_json(g)::text FROM games.game g";
+        let stored = || sqlx::query_scalar::<_, String>(games).fetch_all(app.db());
+        let before = stored().await.unwrap();
+        // Nothing listens there
+        let source = [
+            "seasons",
+            "set-source",
+            "HT-98",
+            "--url",
+            "https://127.0.0.1:1/",
+        ];
+        app.command(ADMIN, &source).await.unwrap();
+        let (status, run) = sync_now(&app, &user, id, false).await;
+        assert_eq!(
+            (
+                status,
+                &run["result"],
+                &run["error"],
+                stored().await.unwrap()
+            ),
+            (
+                200,
+                &json!("failed"),
+                &json!("could not connect to the calendar server"),
+                before
+            )
+        );
+    });
+}
+
+#[test]
+fn a_manual_sync_is_in_the_audit_log_with_the_user_who_pressed() {
+    run(async {
+        let server = Server::start(|_| calendar_answer(&calendar(&["a"]))).await;
+        let (app, user) = app_with_season(&server.address).await;
+        let id = season_id(&app, &user, "HT-98").await;
+        let (_, synced) = sync_now(&app, &user, id, false).await;
+        let audited: Vec<(String, String)> = sqlx::query_as(
+            "SELECT u.email, a.details->>'run' FROM skali.audit_log a
+             JOIN skali.users u ON u.id = a.actor_user_id
+             WHERE a.action = 'games.season.synced'",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        assert_eq!(audited, [(USER.to_string(), synced["id"].to_string())]);
+    });
+}
+
+/// Every log line of the thread, at the most talkative level.
+#[derive(Clone, Default)]
+struct Logged(Arc<Mutex<Vec<u8>>>);
+
+impl io::Write for Logged {
+    fn write(&mut self, line: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(line);
+        Ok(line.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn no_answer_log_line_run_or_audit_entry_holds_the_address_or_a_redirect_target() {
+    let logged = Logged::default();
+    let writer = logged.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_writer(move || writer.clone())
+        .finish();
+    // reqwest and rustls log through `log`
+    tracing_log::LogTracer::init().expect("no other logger in this test binary");
+    let _default = tracing::subscriber::set_default(subscriber);
+    // On one thread, so that the lines of every task are caught
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let said = runtime.block_on(async {
+        let server = Server::start(|path| match path {
+            "/path-s3cret?key=query-s3cret" => answer(
+                "302 Found",
+                "Location: /target-s3cret?key=other-s3cret\r\n",
+                b"",
+            ),
+            "/fails-s3cret" => answer("500 Internal Server Error", "", b""),
+            _ => calendar_answer(&calendar(&["a"])),
+        })
+        .await;
+        let url = format!("{}/path-s3cret?key=query-s3cret", server.address);
+        let (app, user) = app_with_season(&url).await;
+        let id = season_id(&app, &user, "HT-98").await;
+        let mut said = Vec::new();
+        let sync = ["sync", "HT-98"];
+        for url in [
+            url,
+            format!("{}/fails-s3cret", server.address),
+            "https://127.0.0.1:1/path-s3cret?key=query-s3cret".to_string(),
+        ] {
+            let source = ["seasons", "set-source", "HT-98", "--url", &url];
+            said.push(format!("{:?}", app.command(ADMIN, &source).await));
+            said.push(format!("{:?}", sync_now(&app, &user, id, false).await));
+            said.push(format!("{:?}", app.command(ADMIN, &sync).await));
+        }
+        let kept: Vec<String> = sqlx::query_scalar(
+            "SELECT to_json(a)::text FROM skali.audit_log a
+             UNION ALL SELECT to_json(r)::text FROM games.run r",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        said.extend(kept);
+        assert_eq!(server.requests().len(), 6, "each sync asked the server");
+        said.join("\n")
+    });
+    let lines = String::from_utf8(logged.0.lock().unwrap().clone()).unwrap();
+    assert!(
+        lines.contains("starting new connection"),
+        "the libraries' lines are caught"
+    );
+    for (name, text) in [("output", &said), ("log", &lines)] {
+        let leak = text.lines().find(|line| line.contains("s3cret"));
+        assert_eq!(leak, None, "in the {name}");
+    }
+}

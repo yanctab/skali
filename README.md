@@ -29,9 +29,10 @@ An early skeleton. What works today:
   which group and which groups get which tile;
 - the `hello` demo tile, and `just new-tile <id>`, which creates a tile with a backend and one
   page;
-- the `games` module, as far as its seasons and a sync from a saved calendar file: an admin
+- the `games` module, as far as its seasons and a sync of their calendars: an admin
   creates the seasons and sets their source on the page at `/games/admin` or with
-  `skali games seasons`, `skali games sync` stores the games of a file and logs the run, and
+  `skali games seasons`, those who are given the sync tile fetch a season's games on the page at
+  `/games/sync` or with `skali games sync` (which also reads a saved file), each run logged, and
   `skali games games` and `runs` print them ([spec](tiles/games/README.md));
 - a first frontend: the panel as cards under section headings in the browser, with its name,
   welcome section, sections and order from the panel config, and an edit switch for admins that

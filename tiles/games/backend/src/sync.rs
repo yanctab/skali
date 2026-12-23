@@ -17,12 +17,15 @@ use crate::source::{Game, Games, Source, Status};
 /// Who or what started a sync.
 #[derive(Debug, Clone, Copy)]
 pub enum Trigger {
+    /// The button Sync now.
+    Manual,
     Cli,
 }
 
 impl Trigger {
     pub fn as_str(self) -> &'static str {
         match self {
+            Trigger::Manual => "manual",
             Trigger::Cli => "cli",
         }
     }
