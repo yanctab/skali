@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use skali_module_api::serde_json::Value;
 use skali_module_api::sqlx;
-use skali_testing::{json, run, Caller, TestApp};
+use skali_testing::{json, run, Answer, Caller, TestApp};
 
 use crate::fetch::tests::{answer, calendar_answer, Server};
 use crate::sync::{self, By, SyncError, Trigger};
@@ -141,11 +141,160 @@ fn a_season_without_a_source_and_an_unknown_one_are_refused_with_a_reason() {
         let without = season_id(&app, &user, "VT-98").await;
         let without = sync_now(&app, &user, without, false).await;
         let unknown = sync_now(&app, &user, 999, false).await;
+        let status_unknown = status_of(&app, &user, 999).await;
         assert_eq!(
-            (without, unknown),
+            (without, unknown, status_unknown),
             (
                 (400, json!({ "reason": "no_source" })),
+                (404, json!({ "reason": "season_unknown" })),
                 (404, json!({ "reason": "season_unknown" }))
+            )
+        );
+    });
+}
+
+/// What the sync page is told of one season.
+async fn status_of(app: &TestApp, caller: &Caller, id: i64) -> (u16, Value) {
+    let answer = app.get(caller, &format!("/sync/seasons/{id}")).await;
+    (answer.status, answer.body)
+}
+
+#[test]
+fn a_user_with_games_sync_sees_a_seasons_settings_dates_and_last_ten_runs_newest_first() {
+    run(async {
+        let server = Server::start(|_| calendar_answer(&calendar(&["a"]))).await;
+        let (app, user) = app_with_season(&format!("{}/?key=s3cret", server.address)).await;
+        let id = season_id(&app, &user, "HT-98").await;
+        let mut synced = Vec::new();
+        for _ in 0..11 {
+            synced.push(sync_now(&app, &user, id, false).await.1["id"].clone());
+        }
+        let (status, season) = status_of(&app, &user, id).await;
+        let runs = season["runs"].as_array().expect("runs");
+        let listed: Vec<Value> = runs.iter().map(|run| run["id"].clone()).collect();
+        synced.reverse();
+        synced.truncate(10);
+        assert_eq!(
+            (status, &season["source"], &season["sync_dates"], listed),
+            (
+                200,
+                &json!({ "kind": "svenskalag", "team_suffix": "Example Club",
+                         "cup_words": [], "timezone": "Europe/Stockholm" }),
+                &json!([{ "date": "2098-07-01", "status": "planned" },
+                        { "date": "2098-10-01", "status": "planned" }]),
+                synced
+            )
+        );
+        // Not the calendar's address, to anyone
+        let admin = app.admin().await;
+        for caller in [&user, &admin] {
+            let body = status_of(&app, caller, id).await.1.to_string();
+            assert!(!body.contains("s3cret") && !body.contains("url"), "{body}");
+        }
+    });
+}
+
+#[test]
+fn a_failed_and_a_stopped_run_are_listed_with_their_error_text() {
+    run(async {
+        let feed = Arc::new(Mutex::new(calendar_answer(&calendar(&["a", "b", "c"]))));
+        let served = feed.clone();
+        let server = Server::start(move |_| served.lock().unwrap().clone()).await;
+        let (app, user) = app_with_season(&server.address).await;
+        let id = season_id(&app, &user, "HT-98").await;
+        sync_now(&app, &user, id, false).await;
+        *feed.lock().unwrap() = calendar_answer(&calendar(&["a"]));
+        sync_now(&app, &user, id, false).await;
+        *feed.lock().unwrap() = calendar_answer(b"<html>Log in</html>");
+        sync_now(&app, &user, id, false).await;
+        let (_, season) = status_of(&app, &user, id).await;
+        let runs = season["runs"].as_array().expect("runs");
+        let said: Vec<Value> = runs
+            .iter()
+            .map(|run| json!([run["result"], run["deleted"], run["error"]]))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                json!(["failed", 0, "the feed is not a calendar, or it is cut off"]),
+                json!([
+                    "stopped",
+                    2,
+                    "it would delete 2 of the 3 stored games from 2098-07-01 \
+                       to 2098-12-31, which is more than half"
+                ]),
+                json!(["ok", 0, null]),
+            ]
+        );
+    });
+}
+
+#[test]
+fn only_an_admin_is_told_that_the_caller_is_one() {
+    run(async {
+        let (app, user) = app_with_season("https://calendar.example/feed.ics").await;
+        let admin = app.admin().await;
+        // With the list, so that the page knows it also without a season
+        let told = |answer: Answer| answer.body["is_admin"].clone();
+        assert_eq!(
+            (
+                told(app.get(&user, "/sync/seasons").await),
+                told(app.get(&admin, "/sync/seasons").await)
+            ),
+            (json!(false), json!(true))
+        );
+    });
+}
+
+#[test]
+fn a_run_shows_its_trigger_and_nothing_of_who_started_it_also_after_the_account_is_deleted() {
+    run(async {
+        let server = Server::start(|_| calendar_answer(&calendar(&["a"]))).await;
+        let (app, user) = app_with_season(&server.address).await;
+        let id = season_id(&app, &user, "HT-98").await;
+        let (_, pressed) = sync_now(&app, &user, id, false).await;
+        app.command(ADMIN, &["sync", "HT-98"]).await.unwrap();
+        // What deleting an account leaves of it (ADR 0016)
+        sqlx::query(
+            "UPDATE skali.users SET status = 'deleted', deleted_at = now(), email = NULL,
+                 display_name = NULL WHERE email = $1",
+        )
+        .bind(USER)
+        .execute(app.db())
+        .await
+        .unwrap();
+        let admin = app.admin().await;
+        let (_, season) = status_of(&app, &admin, id).await;
+        let fields = |run: &Value| {
+            let run = run.as_object().expect("a run");
+            run.keys().cloned().collect::<Vec<_>>()
+        };
+        let shown = [
+            "added",
+            "cancelled",
+            "deleted",
+            "error",
+            "finished_at",
+            "id",
+            "result",
+            "started_at",
+            "trigger",
+            "updated",
+        ];
+        let runs = season["runs"].as_array().expect("runs");
+        let listed: Vec<_> = runs
+            .iter()
+            .map(|run| (run["trigger"].clone(), fields(run)))
+            .collect();
+        let shown: Vec<String> = shown.map(String::from).to_vec();
+        assert_eq!(
+            (listed, fields(&pressed)),
+            (
+                vec![
+                    (json!("cli"), shown.clone()),
+                    (json!("manual"), shown.clone())
+                ],
+                shown
             )
         );
     });

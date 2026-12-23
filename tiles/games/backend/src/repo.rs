@@ -314,10 +314,16 @@ pub async fn season_exists(db: &mut PgConnection, id: i64) -> Result<bool, sqlx:
         .await
 }
 
-/// The runs of a season, the latest first.
-pub async fn runs(db: &PgPool, season_id: i64) -> Result<Vec<Run>, sqlx::Error> {
-    let rows = sqlx::query("SELECT * FROM games.run WHERE season_id = $1 ORDER BY id DESC")
+/// The runs of a season, the latest first: all of them when `latest` is none.
+pub async fn runs(
+    db: &PgPool,
+    season_id: i64,
+    latest: Option<i64>,
+) -> Result<Vec<Run>, sqlx::Error> {
+    let query = "SELECT * FROM games.run WHERE season_id = $1 ORDER BY id DESC LIMIT $2";
+    let rows = sqlx::query(query)
         .bind(season_id)
+        .bind(latest)
         .fetch_all(db)
         .await?;
     rows.into_iter().map(run).collect()

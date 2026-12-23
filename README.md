@@ -37,7 +37,8 @@ An early skeleton. What works today:
   creates and deletes the seasons and sets their source on the page at `/games/admin` or with
   `skali games seasons`, those who are given the sync tile fetch a season's games on the page at
   `/games/sync` or with `skali games sync` (which also reads a saved file), each run logged, and
-  `skali games games` and `runs` print them ([spec](tiles/games/README.md));
+  see there, to read only, each season's settings, sync dates and last runs; `skali games games`
+  and `runs` print the games and the run log ([spec](tiles/games/README.md));
 - the `context` module, as far as the settings of its Svenskalag source: an admin sets up the
   organization's website on the page at `/context/admin`; crawling and search are not built yet
   ([spec](tiles/context/README.md));

@@ -233,10 +233,13 @@ async fn statuses(app: &TestApp, caller: &Caller) -> Vec<u16> {
         ("PUT", "/admin/seasons/1/dates", Some(dates)),
         ("GET", "/sync/seasons", None),
         ("POST", "/sync/seasons/1", Some(sync)),
+        ("GET", "/sync/seasons/1", None),
+        ("DELETE", "/admin/seasons/1", None),
     ] {
         let answer = match body {
             Some(body) => app.send(caller, method, path, body).await,
-            None => app.get(caller, path).await,
+            None if method == "GET" => app.get(caller, path).await,
+            None => app.send(caller, method, path, json!(null)).await,
         };
         statuses.push(answer.status);
     }
@@ -251,7 +254,7 @@ fn a_user_with_the_tile_games_reads_and_is_refused_everything_else() {
         app.grant_to_user("games", "bob@club.example").await;
         assert_eq!(
             statuses(&app, &bob).await,
-            [200, 200, 403, 403, 403, 403, 403, 403, 403]
+            [200, 200, 403, 403, 403, 403, 403, 403, 403, 403, 403]
         );
     });
 }
@@ -262,10 +265,10 @@ fn a_user_with_the_tile_games_sync_is_refused_every_configure_route() {
         let app = TestApp::new(tile_games::module()).await;
         let sam = app.user("sam@club.example").await;
         app.grant_to_user("games-sync", "sam@club.example").await;
-        // No season 1 yet: the sync itself is let in, and finds none
+        // No season 1 yet: the sync and its status are let in, and find none
         assert_eq!(
             statuses(&app, &sam).await,
-            [403, 403, 403, 403, 403, 403, 403, 200, 404]
+            [403, 403, 403, 403, 403, 403, 403, 200, 404, 404, 403]
         );
     });
 }
@@ -302,7 +305,7 @@ fn the_games_command_takes_read_and_the_other_commands_do_not() {
             (
                 Ok(3),
                 Err("bob@club.example may not run `games runs`: \
-                     it takes games.configure"
+                     it takes games.runs.read"
                     .to_string())
             )
         );

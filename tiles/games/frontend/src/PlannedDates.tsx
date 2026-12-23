@@ -1,6 +1,7 @@
 import { ApiError } from "@skali/client";
-import { Button, Message, TextInput } from "@skali/kit";
+import { Badge, Button, Message, TextInput } from "@skali/kit";
 import { useId, useRef, useState, type FormEvent } from "react";
+import { longDate } from "./schedule";
 
 /** A date a season is planned to sync on. */
 export interface SyncDate {
@@ -27,6 +28,12 @@ function refusal(error: unknown): string {
   const reason = error instanceof ApiError ? error.reason : null;
   return refusals[reason ?? ""] ?? "Could not save the sync dates. Try again.";
 }
+
+const statuses = {
+  planned: { said: "Planned", tone: "neutral" },
+  done: { said: "Done", tone: "primary" },
+  failed: { said: "Failed", tone: "danger" },
+} as const;
 
 /** The dates a season is planned to sync on: a done one stays as it is. */
 export function PlannedDates({ dates, save }: PlannedDatesProps) {
@@ -69,17 +76,25 @@ export function PlannedDates({ dates, save }: PlannedDatesProps) {
 
   return (
     <section aria-labelledby={heading} className="flex max-w-sm flex-col gap-2">
-      <h3 id={heading} className="font-semibold">
+      {/* Only shown, it stands under a tab that says the same */}
+      <h3 id={heading} className={save ? "font-semibold" : "sr-only"}>
         Sync dates
       </h3>
-      {dates.length === 0 && editable.length === 0 && <p>No sync dates.</p>}
+      {dates.length === 0 && (!save || editable.length === 0) && <p>No sync dates.</p>}
       {shown.length > 0 && (
         <ul className="flex flex-col gap-1">
-          {shown.map((date) => (
-            <li key={date.date}>
-              {date.date}, {date.status}
-            </li>
-          ))}
+          {shown.map((date) =>
+            save ? (
+              <li key={date.date}>
+                {date.date}, {date.status}
+              </li>
+            ) : (
+              <li key={date.date} className="flex flex-wrap items-center gap-2">
+                {longDate(date.date)}
+                <Badge tone={statuses[date.status].tone}>{statuses[date.status].said}</Badge>
+              </li>
+            ),
+          )}
         </ul>
       )}
       {save && (

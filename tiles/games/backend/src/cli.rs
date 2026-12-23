@@ -324,17 +324,13 @@ pub async fn games(ctx: Ctx, matches: ArgMatches) -> CommandResult {
 
 pub async fn runs(ctx: Ctx, matches: ArgMatches) -> CommandResult {
     let season = listed(&ctx, &matches).await?;
-    let runs = api::runs(&ctx, season.id)
+    let runs = api::runs(&ctx, season.id, None)
         .await
         .map_err(|_| "could not read the runs")?;
     if matches.get_flag("json") {
         return Ok(json!({ "runs": runs }).to_string());
     }
-    let timezone = season
-        .source
-        .as_ref()
-        .and_then(Source::timezone)
-        .unwrap_or(chrono_tz::Europe::Stockholm);
+    let timezone = api::timezone_of(&season);
     let lines: Vec<String> = runs.iter().map(|run| run_line(run, timezone)).collect();
     Ok(lines.join("\n"))
 }
