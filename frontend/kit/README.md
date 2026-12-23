@@ -92,7 +92,9 @@ one of your own replaces the look. Wrap them to place them.
 
 ## Links and marks
 
-All of these are for light surfaces.
+Each takes `on="light"` (default) or `on="dark"`, the surface it is on, as
+`Eyebrow` does. On `dark` the tones are the same roles, lightened or darkened
+as far as the hero asks.
 
 | Component                           | Use when                                                                                                                             |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -136,24 +138,25 @@ Each name works with `bg-`, `text-`, `border-`, `ring-` and `outline-`, as in
 `bg-page`, `text-secondary-ink`, `text-muted` and `border-border`, and can be
 thinned as in `bg-danger/10`.
 
-| Name                                               | Use when                                                                           |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `page`                                             | The light background of a page.                                                    |
-| `surface`                                          | A card, a form or a box on the page.                                               |
-| `text`                                             | Ordinary text on a light surface.                                                  |
-| `muted`                                            | Text that helps and is not the matter itself, on a light surface.                  |
-| `border`                                           | Lines and edges on a light surface.                                                |
-| `danger`                                           | Something is wrong or cannot be undone.                                            |
-| `hero`                                             | The dark surface.                                                                  |
-| `on-hero`                                          | Text on `hero`.                                                                    |
-| `primary`                                          | A fill or a line in the main colour.                                               |
-| `secondary`                                        | A fill or a line for a second highlight.                                           |
-| `accent`                                           | What stands out on the dark surface; too weak as text on light ones.               |
-| `on-primary`, `on-secondary`, `on-accent`          | Text on a fill of that role.                                                       |
-| `primary-ink`, `secondary-ink`, `accent-ink`       | Coloured text on a light surface.                                                  |
-| `primary-tint`, `secondary-tint`, `accent-tint`    | A faint fill under what is marked or under the pointer, with the role's ink on it. |
-| `primary-hover`, `secondary-hover`, `accent-hover` | A filled part of that role under the pointer.                                      |
-| `hero-glow`, `accent-glow`                         | A glow or a shadow; never under text that depends on it.                           |
+| Name                                                                       | Use when                                                                           |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `page`                                                                     | The light background of a page.                                                    |
+| `surface`                                                                  | A card, a form or a box on the page.                                               |
+| `text`                                                                     | Ordinary text on a light surface.                                                  |
+| `muted`                                                                    | Text that helps and is not the matter itself, on a light surface.                  |
+| `border`                                                                   | Lines and edges on a light surface.                                                |
+| `danger`                                                                   | Something is wrong or cannot be undone.                                            |
+| `hero`                                                                     | The dark surface.                                                                  |
+| `on-hero`                                                                  | Text on `hero`.                                                                    |
+| `primary`                                                                  | A fill or a line in the main colour.                                               |
+| `secondary`                                                                | A fill or a line for a second highlight.                                           |
+| `accent`                                                                   | What stands out on the dark surface; too weak as text on light ones.               |
+| `on-primary`, `on-secondary`, `on-accent`                                  | Text on a fill of that role.                                                       |
+| `primary-ink`, `secondary-ink`, `accent-ink`                               | Coloured text on a light surface.                                                  |
+| `primary-on-dark`, `secondary-on-dark`, `accent-on-dark`, `danger-on-dark` | Coloured text on the hero, or on a `/10` tint of the same name over it.            |
+| `primary-tint`, `secondary-tint`, `accent-tint`                            | A faint fill under what is marked or under the pointer, with the role's ink on it. |
+| `primary-hover`, `secondary-hover`, `accent-hover`                         | A filled part of that role under the pointer.                                      |
+| `hero-glow`, `accent-glow`                                                 | A glow or a shadow; never under text that depends on it.                           |
 
 `transparent` and `current` are fine too.
 
@@ -177,7 +180,3 @@ Put movement under `motion-safe:`; a change of colour happens either way.
 Use `hover:` for an element's own hover, and `link-hover:` for the hover of the
 link or button around it. Both answer only a pointer that can hover, and not a
 finger. There is no decorative motion.
-
-## Known gaps
-
-- `ArrowLink`, `Badge` and `IconChip` have no look for dark surfaces.

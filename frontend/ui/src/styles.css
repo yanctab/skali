@@ -16,6 +16,7 @@
   --color-border: var(--theme-border);
   --color-muted: var(--theme-muted);
   --color-danger: var(--theme-danger);
+  --color-danger-on-dark: var(--theme-danger-on-dark);
   --color-hero: var(--theme-hero);
   --color-on-hero: var(--theme-on-hero);
   --color-accent: var(--theme-accent);
@@ -25,12 +26,15 @@
   --color-primary-ink: var(--theme-primary-ink);
   --color-primary-tint: var(--theme-primary-tint);
   --color-primary-hover: var(--theme-primary-hover);
+  --color-primary-on-dark: var(--theme-primary-on-dark);
   --color-secondary-ink: var(--theme-secondary-ink);
   --color-secondary-tint: var(--theme-secondary-tint);
   --color-secondary-hover: var(--theme-secondary-hover);
+  --color-secondary-on-dark: var(--theme-secondary-on-dark);
   --color-accent-ink: var(--theme-accent-ink);
   --color-accent-tint: var(--theme-accent-tint);
   --color-accent-hover: var(--theme-accent-hover);
+  --color-accent-on-dark: var(--theme-accent-on-dark);
   --color-hero-glow: var(--theme-hero-glow);
   --color-accent-glow: var(--theme-accent-glow);
   --font-display: var(--theme-font-display);
