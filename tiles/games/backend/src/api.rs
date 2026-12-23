@@ -10,7 +10,7 @@ use skali_module_api::axum::extract::{Path, Query};
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
-use skali_module_api::serde::Deserialize;
+use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
@@ -239,6 +239,30 @@ pub async fn read_games(ctx: &Ctx, asked: Asked) -> Result<Vec<Listed>, ReadErro
     Ok(games.into_iter().map(Listed::from).collect())
 }
 
+/// A season as the read API answers it: nothing of its source or its sync.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct ListedSeason {
+    pub id: i64,
+    pub name: String,
+    pub starts_on: NaiveDate,
+    pub ends_on: NaiveDate,
+}
+
+/// Every season, the latest first, as a reader may see it.
+pub async fn read_seasons(ctx: &Ctx) -> Result<Vec<ListedSeason>, sqlx::Error> {
+    let seasons = seasons(ctx).await?;
+    Ok(seasons
+        .into_iter()
+        .map(|season| ListedSeason {
+            id: season.id,
+            name: season.name,
+            starts_on: season.starts_on,
+            ends_on: season.ends_on,
+        })
+        .collect())
+}
+
 /// The log of a season's syncs, the latest first.
 pub async fn runs(ctx: &Ctx, season_id: i64) -> Result<Vec<Run>, sqlx::Error> {
     repo::runs(ctx.db(), season_id).await
@@ -284,6 +308,14 @@ pub async fn read(ctx: Ctx, asked: Result<Query<Asked>, QueryRejection>) -> Resp
         Err(ReadError::StatusInvalid) => refused(StatusCode::BAD_REQUEST, "status_invalid"),
         Err(ReadError::SeasonUnknown) => refused(StatusCode::NOT_FOUND, "season_unknown"),
         Err(ReadError::Database) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `GET /seasons`.
+pub async fn read_season_list(ctx: Ctx) -> Response {
+    match read_seasons(&ctx).await {
+        Ok(seasons) => Json(json!({ "seasons": seasons })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
 

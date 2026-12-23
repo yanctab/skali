@@ -193,3 +193,25 @@ fn a_game_is_answered_with_what_a_reader_needs() {
 fn refused(answer: Answer) -> (u16, Value) {
     (answer.status, answer.body["reason"].clone())
 }
+
+#[test]
+fn seasons_are_answered_with_id_name_and_dates_and_nothing_of_source_or_sync() {
+    run(async {
+        let app = with_games().await;
+        let admin = app.admin().await;
+        let answer = app.get(&admin, "/seasons").await;
+        let id = |index: usize| answer.body["seasons"][index]["id"].clone();
+        assert_eq!(
+            (answer.status, &answer.body),
+            (
+                200,
+                &json!({ "seasons": [
+                    { "id": id(0), "name": "VT-99",
+                      "starts_on": "2099-01-01", "ends_on": "2099-06-30" },
+                    { "id": id(1), "name": "HT-98",
+                      "starts_on": "2098-07-01", "ends_on": "2098-12-31" },
+                ] })
+            )
+        );
+    });
+}

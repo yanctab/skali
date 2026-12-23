@@ -29,6 +29,7 @@ pub fn module() -> Module {
         .permissions([Permission::new("configure", Rule::LoggedIn).tile("games-admin")])
         .routes([
             Route::get("/games", "configure", api::read),
+            Route::get("/seasons", "configure", api::read_season_list),
             Route::get("/admin/seasons", "configure", api::list),
             Route::post("/admin/seasons", "configure", api::create),
             Route::get("/admin/seasons/defaults", "configure", api::defaults),
