@@ -1,11 +1,12 @@
-import type { AdminTile, Group, UserSummary } from "@skali/client";
+import { ApiError, type AdminTile, type Group, type UserSummary } from "@skali/client";
 import { Button, ConfirmDialog, FormField, Message, PageLayout, TextInput } from "@skali/kit";
 import { useEffect, useState, type FormEvent } from "react";
 import { client } from "./client";
-import { grantedTiles } from "./grantedTiles";
 import { groupMembers, nonMembers } from "./groupMembers";
+import { groupGone } from "./groupRefusals";
 import { Reveal } from "./Reveal";
 import { useSession } from "./session";
+import { tileGone, tileRefusal } from "./tileRefusals";
 import { useGroupChange, type Lists } from "./useGroupChange";
 
 interface ChangeProps {
@@ -137,27 +138,109 @@ function Members({ group, users, onChanged, onGone }: GroupProps) {
   );
 }
 
-/** What the group has been let use; grants are not edited here. */
-function GrantedTiles({ group, tiles }: { group: Group; tiles: AdminTile[] | null }) {
-  const granted = tiles && grantedTiles(tiles, group.name);
+/** The page's lists after reading anew; the tiles are null if they could not be read. */
+type PageLists = Lists & { tiles: AdminTile[] | null };
+
+interface TilesProps extends Pick<ChangeProps, "onGone"> {
+  group: Group;
+  /** Every tile of the build. Null if they could not be loaded. */
+  tiles: AdminTile[] | null;
+  onChanged: () => Promise<PageLists | undefined>;
+}
+
+/** A box per tile of the build, ticked when the group has the tile. */
+function Tiles({ group, tiles, onChanged, onGone }: TilesProps) {
+  const [message, setMessage] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState(false);
+
+  async function tick(tile: AdminTile, granted: boolean) {
+    if (waiting) {
+      return;
+    }
+    setMessage(null);
+    onGone(null);
+    setWaiting(true);
+    let refused: { error: unknown } | null = null;
+    try {
+      const grant = { group: group.name };
+      await (granted ? client.grantTile(tile.id, grant) : client.revokeTile(tile.id, grant));
+    } catch (error) {
+      refused = { error };
+    }
+    const lists = await onChanged();
+    if (refused) {
+      explain(refused.error, tile.id, granted, lists);
+    }
+    setWaiting(false);
+  }
+
+  /**
+   * The server's 404 does not tell whether the group, the tile or the grant is
+   * missing, so the lists read after it have to.
+   */
+  function explain(error: unknown, tileId: string, granted: boolean, lists?: PageLists) {
+    if (!(error instanceof ApiError && error.status === 404)) {
+      setMessage(tileRefusal(error));
+      return;
+    }
+    const current = lists?.groups.find((other) => other.name === group.name);
+    if (lists && !current) {
+      onGone(groupGone);
+    } else if (lists?.tiles && !lists.tiles.some((tile) => tile.id === tileId)) {
+      setMessage(tileGone);
+    } else if (current?.tiles.includes(tileId) !== granted) {
+      // Without an answer to go by, no more can be said
+      setMessage(tileRefusal(null));
+    }
+  }
 
   return (
     <details>
       <summary className="cursor-pointer font-semibold">Tiles</summary>
-      <div className="mt-3">
-        {!granted && <Message>The tiles could not be loaded.</Message>}
-        {granted?.length === 0 && <p>No tiles are granted to this group.</p>}
-        <ul aria-label={`Tiles granted to ${group.name}`} className="flex flex-col gap-1">
-          {granted?.map((tile) => (
-            <li key={tile.id} className="flex flex-wrap items-baseline gap-2">
-              <span>{tile.title}</span>
-              {!tile.enabled && <span className="text-sm text-text/70">Switched off</span>}
-            </li>
-          ))}
-        </ul>
+      <div className="mt-3 flex flex-col gap-3">
+        {!tiles && <Message>The tiles could not be loaded.</Message>}
+        {tiles?.length === 0 && <p>This build has no tiles.</p>}
+        {tiles && tiles.length > 0 && (
+          <fieldset className="min-w-0">
+            <legend className="mb-2 text-sm text-text/70">
+              Tiles the group {group.title} may see
+            </legend>
+            <ul className="flex flex-col gap-2">
+              {tiles.map((tile) => (
+                <li key={tile.id}>
+                  <label className="flex items-start gap-2">
+                    {/* Not `disabled`, which would take the keyboard focus off the box */}
+                    <input
+                      type="checkbox"
+                      className="mt-1 size-4 shrink-0 aria-disabled:opacity-50"
+                      checked={group.tiles.includes(tile.id)}
+                      aria-disabled={waiting}
+                      onChange={(event) => void tick(tile, event.target.checked)}
+                    />
+                    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                      <span>{tile.title}</span>
+                      {!tile.enabled && <span className="text-sm text-text/70">Switched off</span>}
+                      {openTo(tile) && <span className="text-sm text-text/70">{openTo(tile)}</span>}
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </fieldset>
+        )}
+        {message && <Message>{message}</Message>}
       </div>
     </details>
   );
+}
+
+/** Said of a tile that the group's members have whether or not it is ticked. */
+function openTo(tile: AdminTile): string | null {
+  // A public grant only counts for a tile whose rule is public
+  if (tile.grants.includes("public") && tile.rule?.kind === "public") {
+    return "Open to the public";
+  }
+  return tile.grants.includes("logged_in") ? "Open to all logged-in users" : null;
 }
 
 function GroupItem({
@@ -166,7 +249,7 @@ function GroupItem({
   tiles,
   onChanged,
   onGone,
-}: GroupProps & { tiles: AdminTile[] | null }) {
+}: GroupProps & Pick<TilesProps, "tiles" | "onChanged">) {
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const { message, waiting, change } = useGroupChange(onChanged, onGone);
@@ -222,7 +305,7 @@ function GroupItem({
       )}
       {message && <Message>{message}</Message>}
       <Members group={group} users={users} onChanged={onChanged} onGone={onGone} />
-      <GrantedTiles group={group} tiles={tiles} />
+      <Tiles group={group} tiles={tiles} onChanged={onChanged} onGone={onGone} />
       {deleting && (
         <ConfirmDialog
           confirmLabel="Delete group"

@@ -2,6 +2,8 @@
 
 import { ApiError } from "@skali/client";
 
+export const tileGone = "That tile no longer exists.";
+
 /** By the server's reason. */
 const refusals: Record<string, string> = {
   tile_not_public: "This tile cannot be given to the public.",
