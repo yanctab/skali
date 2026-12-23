@@ -269,3 +269,53 @@ fn a_game_from_before_the_window_that_turns_up_inside_it_is_updated() {
         );
     });
 }
+
+#[test]
+fn a_feed_that_cannot_be_parsed_is_logged_as_failed_and_changes_nothing() {
+    run(async {
+        let app = TestApp::new(crate::module()).await;
+        let season = season(app.db(), Half::Autumn).await;
+        let whole = calendar(&[game("a", "0910", ""), game("b", "0911", "")]);
+        synced(app.db(), &season, whole.clone(), on(9, 1)).await;
+        let before = stored(app.db()).await;
+        let cut = whole[..whole.len() - 20].to_vec();
+        let run = synced(app.db(), &season, cut, on(9, 1)).await;
+        assert_eq!(
+            (
+                run.result,
+                run.counts,
+                run.error.as_deref(),
+                stored(app.db()).await
+            ),
+            (
+                Outcome::Failed,
+                counts(0, 0, 0, 0),
+                Some("the file is not a calendar, or it is cut off"),
+                before
+            )
+        );
+    });
+}
+
+#[test]
+fn games_that_cannot_all_be_written_are_none_of_them_changed() {
+    run(async {
+        let app = TestApp::new(crate::module()).await;
+        let season = season(app.db(), Half::Autumn).await;
+        let first = calendar(&[game("a", "0910", ""), game("b", "0911", "")]);
+        synced(app.db(), &season, first, on(9, 1)).await;
+        let before = stored(app.db()).await;
+        // The database takes no NUL character, so the last game fails after
+        // one has been deleted and one moved
+        let second = calendar(&[game("a", "0920", ""), game("new\0", "0925", "")]);
+        let run = synced(app.db(), &season, second, on(9, 1)).await;
+        assert_eq!(
+            (run.result, run.error.as_deref(), stored(app.db()).await),
+            (
+                Outcome::Failed,
+                Some("the games could not be written"),
+                before
+            )
+        );
+    });
+}

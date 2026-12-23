@@ -6,12 +6,12 @@ use std::future::Future;
 
 use chrono::{DateTime, Utc};
 use skali_module_api::serde::Serialize;
-use skali_module_api::sqlx::{self, PgPool};
+use skali_module_api::sqlx::{self, PgPool, Postgres, Transaction};
 
 use crate::games::{list_games, Filter, Stored};
 use crate::repo;
 use crate::season::Season;
-use crate::source::{Game, Games, Status};
+use crate::source::{Game, Games, Source, Status};
 
 /// Who or what started a sync.
 #[derive(Debug, Clone, Copy)]
@@ -174,20 +174,16 @@ pub fn changes(stored: Vec<Stored>, feed: &Games) -> Changes {
 #[derive(Debug)]
 pub enum SyncError {
     NoSource,
-    /// The feed could not be read.
-    Feed(String),
+    /// The log could not be written, or the database could not be reached.
+    /// No game has changed.
     Database,
-}
-
-impl From<sqlx::Error> for SyncError {
-    // The database's message is dropped: it can quote a feed's values
-    fn from(_: sqlx::Error) -> Self {
-        SyncError::Database
-    }
 }
 
 /// Brings the stored games of a season up to date with its source, and
 /// writes the run to the log. `feed` gives the feed, or why it cannot be had.
+///
+/// The games change in one transaction, together with the run that says so.
+/// A run that changes none is written once that transaction is undone.
 pub async fn sync(
     db: &PgPool,
     season: &Season,
@@ -196,46 +192,68 @@ pub async fn sync(
     now: DateTime<Utc>,
 ) -> Result<Run, SyncError> {
     let source = season.source.as_ref().ok_or(SyncError::NoSource)?;
-    let feed = feed.await.map_err(SyncError::Feed)?;
+    let not_written = |_: sqlx::Error| SyncError::Database;
+    let transaction = db.begin().await.map_err(not_written)?;
+    let (outcome, counts, error) = match apply(transaction, season, source, feed, by, now).await {
+        Ok(run) => return Ok(run),
+        Err(Undone::Stopped(counts, why)) => (Outcome::Stopped, counts, why),
+        Err(Undone::Failed(why)) => (Outcome::Failed, Counts::default(), why),
+    };
+    let ended = (outcome, counts, Some(error.as_str()));
+    repo::insert_run(db, season.id, by, (now, now), ended)
+        .await
+        .map_err(not_written)
+}
+
+/// Why a sync left the games as they were.
+enum Undone {
+    Stopped(Counts, String),
+    Failed(String),
+}
+
+impl From<sqlx::Error> for Undone {
+    // The database's message is dropped: it can quote a feed's values
+    fn from(_: sqlx::Error) -> Self {
+        Undone::Failed("the games could not be written".to_string())
+    }
+}
+
+/// Changes the games and writes the run, and commits both. When it does not
+/// get that far the transaction is dropped, which undoes it.
+async fn apply(
+    mut transaction: Transaction<'_, Postgres>,
+    season: &Season,
+    source: &Source,
+    feed: impl Future<Output = Result<Vec<u8>, String>>,
+    by: By,
+    now: DateTime<Utc>,
+) -> Result<Run, Undone> {
+    let feed = feed.await.map_err(Undone::Failed)?;
     let games = source
         .games(&feed, (season.starts_on, season.ends_on), now)
-        .map_err(|_| SyncError::Feed("the feed could not be read".to_string()))?;
-    let mut transaction = db.begin().await?;
+        .map_err(|error| Undone::Failed(error.to_string()))?;
     let filter = Filter {
         season: Some(season.id),
         ..Filter::default()
     };
     let changes = changes(list_games(&mut *transaction, &filter).await?, &games);
     if let Some(why) = changes.stop(&games).filter(|_| !by.confirmed) {
+        // Undone before the run that says it stopped is written
         transaction.rollback().await?;
-        let ended = (Outcome::Stopped, changes.counts(), Some(why.as_str()));
-        return Ok(repo::insert_run(db, season.id, by, (now, now), ended).await?);
+        return Err(Undone::Stopped(changes.counts(), why));
     }
     let deleted: Vec<i64> = changes.deleted.iter().map(|stored| stored.id).collect();
     repo::delete_games(&mut transaction, &deleted).await?;
     let kept = [&changes.updated, &changes.cancelled, &changes.unchanged];
     for stored in kept.into_iter().flatten() {
-        repo::update_game(
-            &mut transaction,
-            stored.id,
-            source.kind(),
-            &stored.game,
-            now,
-        )
-        .await?;
+        let (id, game) = (stored.id, &stored.game);
+        repo::update_game(&mut transaction, id, source.kind(), game, now).await?;
     }
     for game in &changes.added {
         repo::insert_game(&mut transaction, season.id, source.kind(), game, now).await?;
     }
-    // The run is written with the changes: neither is stored without the other
-    let run = repo::insert_run(
-        &mut *transaction,
-        season.id,
-        by,
-        (now, now),
-        (Outcome::Ok, changes.counts(), None),
-    )
-    .await?;
+    let ended = (Outcome::Ok, changes.counts(), None);
+    let run = repo::insert_run(&mut *transaction, season.id, by, (now, now), ended).await?;
     transaction.commit().await?;
     Ok(run)
 }

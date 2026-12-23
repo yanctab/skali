@@ -11,10 +11,9 @@ use skali_module_api::serde_json::{self, json};
 use skali_module_api::{CommandResult, Ctx};
 
 use crate::api::{self, CreateError, DatesError, NewSeason, SourceError, SyncSeasonError};
-use crate::ical::Unreadable;
 use crate::season::{Half, Season, SyncDate};
 use crate::source::{
-    default_timezone, FeedError, Game, Games, Invalid, Kind, Reason, Source, Status, Svenskalag,
+    default_timezone, Game, Games, Invalid, Kind, Reason, Source, Status, Svenskalag,
 };
 use crate::sync::{Outcome, Run, SyncError};
 
@@ -88,15 +87,7 @@ pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
     let feed = read()?;
     let games = source
         .games(&feed, (season.starts_on, season.ends_on), Utc::now())
-        .map_err(|error| match error {
-            FeedError::Unreadable(Unreadable::NotACalendar) => {
-                "the file is not a calendar, or it is cut off"
-            }
-            FeedError::Unreadable(Unreadable::NotUtf8) => "the file is not UTF-8 text",
-            FeedError::TimezoneUnknown => {
-                "the season's timezone is not known: set its source again"
-            }
-        })?;
+        .map_err(|error| error.to_string())?;
     if matches.get_flag("json") {
         let preview = Preview {
             season: &season.name,
@@ -112,7 +103,6 @@ fn sync_refused(error: SyncSeasonError) -> String {
         SyncSeasonError::Sync(SyncError::NoSource) => {
             "that season has no source: set it with `games seasons set-source`".to_string()
         }
-        SyncSeasonError::Sync(SyncError::Feed(error)) => error,
         SyncSeasonError::Sync(SyncError::Database) => "could not sync the season".to_string(),
         SyncSeasonError::NotAudited => {
             "the sync is logged, but the audit log could not be written".to_string()
