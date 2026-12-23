@@ -113,6 +113,7 @@ fn every_request_has_the_sources_user_agent_and_pages_wait_the_sources_pause() {
         let site = Site::start().await;
         site.serve("/robots.txt", 200, "");
         site.serve("/sida/1", 200, &page("<p>One</p>"));
+        site.serve("/sida/2", 200, &page("<p>Two</p>"));
         let app = app_crawling(&site).await;
         let admin = app.admin().await;
         let mut source = app.get(&admin, "/admin/source").await.body["source"].clone();
@@ -120,7 +121,7 @@ fn every_request_has_the_sources_user_agent_and_pages_wait_the_sources_pause() {
         source["user_agent"] = json!("example-crawler/1");
         app.send(&admin, "PUT", "/admin/source", source).await;
         let start = std::time::Instant::now();
-        app.command(ADMIN, &["crawl", "--page", "/sida/1", "--page", "/sida/1"])
+        app.command(ADMIN, &["crawl", "--page", "/sida/1", "--page", "/sida/2"])
             .await
             .unwrap();
         assert_eq!(
@@ -147,6 +148,59 @@ fn a_user_without_context_configure_may_not_crawl() {
                     .to_string()),
                 Vec::new()
             )
+        );
+    });
+}
+
+/// A page that links to each of `paths`.
+fn linking(paths: &[&str]) -> String {
+    let links: String = paths
+        .iter()
+        .map(|path| format!("<a href=\"{path}\">{path}</a> "))
+        .collect();
+    page(&links)
+}
+
+/// A site with an empty robots.txt and these pages, each linking on.
+async fn site_of(pages: &[(&str, &[&str])]) -> Site {
+    let site = Site::start().await;
+    site.serve("/robots.txt", 200, "");
+    for (path, links) in pages {
+        site.serve(path, 200, &linking(links));
+    }
+    site
+}
+
+/// The paths a run asked for, `robots.txt` left out.
+async fn fetched_by(app: &TestApp, site: &Site, args: &[&str]) -> Vec<String> {
+    let before = site.requested().len();
+    app.command(ADMIN, args).await.unwrap();
+    site.requested()
+        .into_iter()
+        .skip(before)
+        .filter(|path| path != "/robots.txt")
+        .collect()
+}
+
+#[test]
+fn a_crawl_follows_links_to_the_pages_of_a_section_that_no_exclude_leaves_out() {
+    run(async {
+        let site = site_of(&[
+            (
+                "/",
+                &["/sida/1", "/elsewhere", "/x/truppen", "/x/nyheter/2"],
+            ),
+            ("/sida/1", &["/", "/sida/2"]),
+            ("/sida/2", &[]),
+            ("/elsewhere", &[]),
+            ("/x/truppen", &[]),
+            ("/x/nyheter/2", &[]),
+        ])
+        .await;
+        let app = app_crawling(&site).await;
+        assert_eq!(
+            fetched_by(&app, &site, &["crawl"]).await,
+            ["/", "/sida/1", "/x/nyheter/2", "/sida/2"]
         );
     });
 }

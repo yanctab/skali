@@ -70,6 +70,15 @@ pub fn extract(html: &str, base: &Url, source: &Source) -> Option<Extracted> {
     })
 }
 
+/// Where the page's links lead, the menus' too: they are how pages are found.
+pub fn links(html: &str) -> Vec<String> {
+    let linked = Selector::parse("a[href]").expect("a selector");
+    Html::parse_document(html)
+        .select(&linked)
+        .filter_map(|link| link.attr("href").map(str::to_string))
+        .collect()
+}
+
 /// The lines before the first "cut at" line, without the "remove" lines. A
 /// heading's or a list item's mark does not count.
 fn kept(lines: Vec<String>, source: &Source) -> Vec<String> {
