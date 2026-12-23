@@ -65,7 +65,8 @@ pub struct Games {
     pub games: Vec<Game>,
     /// Events that look like games but cannot be read as one.
     pub skipped: Vec<Skipped>,
-    /// How many events are not games by their title.
+    /// How many events are not games by their title, on the days of the
+    /// window or without a readable start.
     pub other_events: usize,
     /// The titles of those events, for a preview to show what may have been
     /// missed.

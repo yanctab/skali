@@ -28,13 +28,19 @@ pub fn games(
     let mut unrecognised = BTreeMap::new();
     for event in events {
         let title = plain(&event.title);
-        let Some(kind) = kind(&title, &settings.cup_words) else {
+        let kind = kind(&title, &settings.cup_words);
+        let start = event.start.and_then(|start| instant(start, timezone));
+        let date = start.map(|start| start.date_naive());
+        // An event without a date stays, so that it is said and not lost
+        if date.is_some_and(|date| date < from || date > to) {
+            found.outside_window += usize::from(kind.is_some());
+            continue;
+        }
+        let Some(kind) = kind else {
             found.other_events += 1;
             *unrecognised.entry(title).or_insert(0) += 1;
             continue;
         };
-        let start = event.start.and_then(|start| instant(start, timezone));
-        let date = start.map(|start| start.date_naive());
         let mut skip = |reason| {
             found.skipped.push(Skipped {
                 source_ref: event.uid.clone(),
@@ -47,10 +53,6 @@ pub fn games(
             skip(Reason::NoStart);
             continue;
         };
-        if date < from || date > to {
-            found.outside_window += 1;
-            continue;
-        }
         if event.uid.is_empty() {
             skip(Reason::NoUid);
             continue;
@@ -440,6 +442,32 @@ mod tests {
                 (day(2098, 7, 1), day(2098, 12, 31), 1),
                 (day(2098, 8, 18), vec!["cup-1", "cup-2", "match-3"], 3)
             )
+        );
+    }
+
+    #[test]
+    fn an_unrecognised_event_is_listed_only_in_the_window_or_without_a_start() {
+        let event = |title, lines| format!("BEGIN:VEVENT\nSUMMARY:{title}\n{lines}END:VEVENT\n");
+        let feed = [
+            "BEGIN:VCALENDAR\n".to_string(),
+            event("Before", "DTSTART:20261231T180000\n"),
+            event("First day", "DTSTART:20270101T000000\n"),
+            event("Last day", "DTSTART:20271231T235900\n"),
+            event("After", "DTSTART:20280101T000000\n"),
+            event("No start", ""),
+            "END:VCALENDAR\n".to_string(),
+        ]
+        .concat();
+        let year = (day(2027, 1, 1), day(2027, 12, 31));
+        let games = read(feed.as_bytes(), year, day(2027, 1, 1));
+        let titles: Vec<&str> = games
+            .unrecognised
+            .iter()
+            .map(|other| other.title.as_str())
+            .collect();
+        assert_eq!(
+            (titles, games.other_events, games.outside_window),
+            (vec!["First day", "Last day", "No start"], 3, 0)
         );
     }
 
