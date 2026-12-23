@@ -151,10 +151,17 @@ describe("theme presets", () => {
     }
   });
 
+  // The accent is also text on the hero
+  it("has an accent that reaches 4.5:1 on its hero", () => {
+    for (const { name, hero, accent } of presets) {
+      expect(contrast(accent, hero), name).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it("offers wine", () => {
     expect(presets).toContainEqual({
       name: "Wine",
-      hero: "#6e1e2d",
+      hero: "#641b29",
       primary: "#862638",
       accent: "#f2882b",
       secondary: "#2e5e4e",

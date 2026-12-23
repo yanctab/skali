@@ -36,7 +36,7 @@ describe("theme draft", () => {
   it("fills all five pickers from a preset", () => {
     const wine = presets.find(({ name }) => name === "Wine")!;
     expect(fromPreset(wine)).toEqual({
-      hero: "#6e1e2d",
+      hero: "#641b29",
       primary: "#862638",
       accent: "#f2882b",
       secondary: "#2e5e4e",
