@@ -2,7 +2,7 @@
 // or the public.
 
 import { ApiError, type AdminTile } from "@skali/client";
-import { buttonClass, Checkbox, Message, PageLayout } from "@skali/kit";
+import { Badge, buttonClass, Checkbox, Message, PageLayout, Panel } from "@skali/kit";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { client } from "./client";
@@ -88,18 +88,6 @@ export function TileAccessPage() {
     }
   }
 
-  function box(tile: AdminTile, grant: Everyone, label: string) {
-    // Not `disabled`, which would take the keyboard focus off the box
-    return (
-      <Checkbox
-        label={label}
-        checked={tile.grants.includes(grant)}
-        aria-disabled={waiting}
-        onChange={(event) => void tick(tile, grant, event.target.checked)}
-      />
-    );
-  }
-
   return (
     <PageLayout
       title="Tile access"
@@ -122,43 +110,68 @@ export function TileAccessPage() {
         )}
         {tiles?.length === 0 && <p>This build has no tiles.</p>}
         <ul aria-label="Tiles" className="flex flex-col gap-3">
-          {tiles?.map((tile) => {
-            // A public grant only counts for a tile whose rule is public
-            const publicAllowed = tile.rule?.kind === "public";
-            return (
-              <li
-                key={tile.id}
-                className="rounded-lg border border-text/15 bg-surface p-4 break-words"
-              >
-                <div
-                  role="group"
-                  aria-labelledby={`tile-${tile.id}`}
-                  className="flex flex-col gap-2"
-                >
-                  <div className="flex flex-wrap items-baseline gap-x-2">
-                    <h2 id={`tile-${tile.id}`} className="font-semibold">
-                      {tile.title}
-                    </h2>
-                    {!tile.enabled && (
-                      <p className="text-sm text-text/70">Switched off: nobody can use it.</p>
-                    )}
-                    {!tile.on_panel && <p className="text-sm text-text/70">{notOnPanel}</p>}
-                  </div>
-                  {box(tile, "logged_in", "All logged-in users")}
-                  {publicAllowed && box(tile, "public", "The public: anyone, without logging in")}
-                  {publicAllowed && tile.grants.includes("public") && (
-                    <p className="text-sm text-text/70">
-                      The public includes logged-in users: they may use this tile whether or not
-                      they are ticked.
-                    </p>
-                  )}
-                  {refusal?.tileId === tile.id && <Message>{refusal.message}</Message>}
-                </div>
-              </li>
-            );
-          })}
+          {tiles?.map((tile) => (
+            <li key={tile.id} className="break-words">
+              <AccessTile
+                tile={tile}
+                waiting={waiting}
+                refusal={refusal?.tileId === tile.id ? refusal.message : null}
+                onTick={(grant, granted) => void tick(tile, grant, granted)}
+              />
+            </li>
+          ))}
         </ul>
       </div>
     </PageLayout>
+  );
+}
+
+interface AccessTileProps {
+  tile: AdminTile;
+  /** True while a change waits for the server. */
+  waiting: boolean;
+  /** Why the server refused the last change of this tile. */
+  refusal: string | null;
+  onTick: (grant: Everyone, granted: boolean) => void;
+}
+
+export function AccessTile({ tile, waiting, refusal, onTick }: AccessTileProps) {
+  // A public grant only counts for a tile whose rule is public
+  const publicAllowed = tile.rule?.kind === "public";
+
+  function box(grant: Everyone, label: string) {
+    // Not `disabled`, which would take the keyboard focus off the box
+    return (
+      <Checkbox
+        label={label}
+        checked={tile.grants.includes(grant)}
+        aria-disabled={waiting}
+        onChange={(event) => onTick(grant, event.target.checked)}
+      />
+    );
+  }
+
+  return (
+    <Panel>
+      <div role="group" aria-labelledby={`tile-${tile.id}`} className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-x-2">
+          <h2 id={`tile-${tile.id}`} className="font-semibold">
+            {tile.title}
+          </h2>
+          {!tile.enabled && <Badge tone="danger">Switched off</Badge>}
+          {!tile.on_panel && <p className="text-sm text-muted">{notOnPanel}</p>}
+        </div>
+        {!tile.enabled && <p className="text-sm text-muted">Nobody can use it.</p>}
+        {box("logged_in", "All logged-in users")}
+        {publicAllowed && box("public", "The public: anyone, without logging in")}
+        {publicAllowed && tile.grants.includes("public") && (
+          <p className="text-sm text-muted">
+            The public includes logged-in users: they may use this tile whether or not they are
+            ticked.
+          </p>
+        )}
+        {refusal && <Message>{refusal}</Message>}
+      </div>
+    </Panel>
   );
 }
