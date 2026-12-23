@@ -1,9 +1,10 @@
 import { ApiError } from "@skali/client";
-import { Button, FormField, Message, PageLayout, TextInput } from "@skali/kit";
+import { Button, FormField, Message, PageLayout, Panel, SectionTitle, TextInput } from "@skali/kit";
 import { useState, type FormEvent } from "react";
-import { Link, useLocation } from "react-router";
+import { useLocation } from "react-router";
 import { client } from "./client";
 import { weaknesses } from "./passwordRefusals";
+import { RouteArrowLink } from "./RouteArrowLink";
 
 /** Why a link no longer works, by the server's reason, in words. */
 const deadLinks: Record<string, string> = {
@@ -37,16 +38,17 @@ function SetPassword({ secret }: { secret: string }) {
 
   if (done) {
     return (
-      <p>
-        Your password is set. <Link to="/login">Log in</Link>
-      </p>
+      <>
+        <p role="status">Your password is set.</p>
+        <RouteArrowLink to="/login">Log in</RouteArrowLink>
+      </>
     );
   }
   if (dead) {
     return <Message>{dead}</Message>;
   }
   return (
-    <form onSubmit={submit} className="flex max-w-sm flex-col gap-4">
+    <form onSubmit={submit} className="flex flex-col gap-4">
       {message && <Message>{message}</Message>}
       <FormField label="New password">
         <TextInput name="password" type="password" autoComplete="new-password" required />
@@ -64,8 +66,13 @@ export function SetupPage() {
   const secret = useLocation().hash.slice(1);
   return (
     <PageLayout title="Set a password">
-      {/* Another link opened in the same tab starts over */}
-      <SetPassword key={secret} secret={secret} />
+      <div className="max-w-md">
+        <Panel>
+          <SectionTitle>Your new password</SectionTitle>
+          {/* Another link opened in the same tab starts over */}
+          <SetPassword key={secret} secret={secret} />
+        </Panel>
+      </div>
     </PageLayout>
   );
 }

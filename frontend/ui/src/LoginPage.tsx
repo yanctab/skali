@@ -1,5 +1,5 @@
 import { ApiError } from "@skali/client";
-import { Button, FormField, Message, PageLayout, TextInput } from "@skali/kit";
+import { Button, FormField, Message, PageLayout, Panel, SectionTitle, TextInput } from "@skali/kit";
 import { useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { returnAddress } from "./returnAddress";
@@ -40,18 +40,23 @@ export function LoginPage() {
 
   return (
     <PageLayout title="Log in">
-      <form onSubmit={submit} className="flex max-w-sm flex-col gap-4">
-        {message && <Message>{message}</Message>}
-        <FormField label="Email">
-          <TextInput name="email" type="email" autoComplete="username" required />
-        </FormField>
-        <FormField label="Password">
-          <TextInput name="password" type="password" autoComplete="current-password" required />
-        </FormField>
-        <Button type="submit" disabled={waiting}>
-          Log in
-        </Button>
-      </form>
+      <div className="max-w-md">
+        <Panel>
+          <SectionTitle>Your account</SectionTitle>
+          <form onSubmit={submit} className="flex flex-col gap-4">
+            {message && <Message>{message}</Message>}
+            <FormField label="Email">
+              <TextInput name="email" type="email" autoComplete="username" required />
+            </FormField>
+            <FormField label="Password">
+              <TextInput name="password" type="password" autoComplete="current-password" required />
+            </FormField>
+            <Button type="submit" disabled={waiting}>
+              Log in
+            </Button>
+          </form>
+        </Panel>
+      </div>
     </PageLayout>
   );
 }
