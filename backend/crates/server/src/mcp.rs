@@ -1,7 +1,7 @@
 //! The MCP tools of the modules (ADR 0020): over MCP at `/mcp`, and from
 //! the command line with `skali mcp list|call`.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -18,7 +18,7 @@ use rmcp::service::{RequestContext, RoleServer};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use rmcp::{ErrorData as McpError, ServerHandler};
-use skali_module_api::{Module, Refused, Tool};
+use skali_module_api::{Module, Refused, Tool, ToolResult};
 
 use crate::auth::csrf::origin_of;
 use crate::auth::Principal;
@@ -26,6 +26,9 @@ use crate::commands::account;
 use crate::http::{context, ApiError, AppState};
 use crate::mcp_limit::{self, Limiter};
 use crate::mcp_settings;
+
+/// How many characters of a call's arguments are logged.
+const LOGGED_ARGUMENTS: usize = 200;
 
 /// What answers the MCP requests of one HTTP request.
 #[derive(Clone)]
@@ -35,6 +38,9 @@ struct McpServer {
     anonymous: bool,
     name: String,
     instructions: String,
+    /// The address the request came from, and its `User-Agent`.
+    address: Option<IpAddr>,
+    user_agent: String,
 }
 
 impl McpServer {
@@ -45,6 +51,26 @@ impl McpServer {
             return Vec::new();
         }
         visible_tools(&self.state, &Principal::Anonymous).await
+    }
+
+    /// Runs the tool, when the caller may call it.
+    async fn run(&self, name: &str, args: serde_json::Value) -> Result<ToolResult, McpError> {
+        let (module, tool) = self
+            .tools()
+            .await
+            .into_iter()
+            .find(|(_, tool)| tool.name == name)
+            .ok_or_else(|| unknown_tool(name))?;
+        let ctx = context(
+            self.state.clone(),
+            Principal::Anonymous,
+            module.id.clone(),
+            &tool.permission,
+            self.address,
+        )
+        .await
+        .map_err(|_| unknown_tool(name))?;
+        Ok(tool.call(ctx, args).await)
     }
 }
 
@@ -70,28 +96,43 @@ impl ServerHandler for McpServer {
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
-        let allowed = self.tools().await;
-        let (module, tool) = allowed
-            .into_iter()
-            .find(|(_, tool)| tool.name == request.name)
-            .ok_or_else(|| unknown_tool(&request.name))?;
-        let ctx = context(
-            self.state.clone(),
-            Principal::Anonymous,
-            module.id.clone(),
-            &tool.permission,
-            None,
-        )
-        .await
-        .map_err(|_| unknown_tool(&request.name))?;
         let args = serde_json::Value::Object(request.arguments.unwrap_or_default());
-        let result = match tool.call(ctx, args).await {
-            Ok(result) => CallToolResult::success(vec![ContentBlock::text(result.to_string())]),
-            Err(error) => CallToolResult::error(vec![ContentBlock::text(error)]),
-        };
-        Ok(result.into())
+        let logged = shortened(&args.to_string());
+        let outcome = self.run(&request.name, args).await;
+        let outcome = outcome.map(|result| match result {
+            Ok(result) => (result.to_string(), false),
+            Err(error) => (error, true),
+        });
+        // A client names itself in `_meta`, or else only in `User-Agent`
+        let client = context.meta.client_info().map(|info| info.name);
+        tracing::info!(
+            entry = "mcp",
+            tool = %request.name,
+            arguments = %logged,
+            result_size = outcome.as_ref().map_or(0, |(text, _)| text.len()),
+            client = %client.as_deref().unwrap_or(&self.user_agent),
+            actor = "anonymous",
+            address = %self.address.map(|ip| ip.to_string()).unwrap_or_default(),
+            "MCP call"
+        );
+        let (text, failed) = outcome?;
+        let content = vec![ContentBlock::text(text)];
+        Ok(if failed {
+            CallToolResult::error(content)
+        } else {
+            CallToolResult::success(content)
+        }
+        .into())
+    }
+}
+
+/// The start of a call's arguments, as much as the log keeps.
+fn shortened(arguments: &str) -> String {
+    match arguments.char_indices().nth(LOGGED_ARGUMENTS) {
+        Some((end, _)) => format!("{}…", &arguments[..end]),
+        None => arguments.to_string(),
     }
 }
 
@@ -136,7 +177,8 @@ pub(crate) async fn serve(
     }
     // A browser names the site whose page asks; an MCP client names none
     let origin = request.headers().get(header::ORIGIN);
-    if origin.is_some_and(|origin| origin.as_bytes() != origin_of(&state.config.public_url).as_bytes())
+    if origin
+        .is_some_and(|origin| origin.as_bytes() != origin_of(&state.config.public_url).as_bytes())
     {
         return ApiError::cross_site().into_response();
     }
@@ -150,6 +192,13 @@ pub(crate) async fn serve(
         instructions: settings.effective_instructions(&name),
         name,
         anonymous: settings.anonymous,
+        address,
+        user_agent: request
+            .headers()
+            .get(header::USER_AGENT)
+            .and_then(|agent| agent.to_str().ok())
+            .unwrap_or_default()
+            .to_string(),
         state: state.clone(),
     };
     let config = StreamableHttpServerConfig::default()
@@ -272,8 +321,9 @@ pub(crate) async fn call(
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
     use std::net::SocketAddr;
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex, OnceLock};
 
     use axum::body::Body;
     use axum::extract::ConnectInfo;
@@ -436,12 +486,7 @@ mod tests {
 
     /// Like `post`, from the address `peer` to a router that keeps what it
     /// remembers between requests.
-    async fn send(
-        app: &Router,
-        peer: &str,
-        headers: &[(&str, &str)],
-        body: Value,
-    ) -> (u16, Value) {
+    async fn send(app: &Router, peer: &str, headers: &[(&str, &str)], body: Value) -> (u16, Value) {
         let mut request = Request::post("/mcp")
             .header("host", "club.example")
             .header("content-type", "application/json")
@@ -670,6 +715,94 @@ mod tests {
                 post(&state, &[], list()).await.0,
             ),
             (403, 200, 200)
+        );
+    }
+
+    /// What is logged while it lives, as JSON lines.
+    #[derive(Clone, Default)]
+    struct Logs(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Logs {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Logs {
+        fn capture(&self) -> tracing::subscriber::DefaultGuard {
+            // With one subscriber only, a test on another thread that
+            // reaches a log line first turns it off for every thread
+            static SECOND: OnceLock<tracing::Dispatch> = OnceLock::new();
+            SECOND.get_or_init(|| {
+                let subscriber = tracing_subscriber::fmt().with_writer(std::io::sink);
+                tracing::Dispatch::new(subscriber.finish())
+            });
+            let logs = self.clone();
+            let subscriber = tracing_subscriber::fmt()
+                .json()
+                .with_writer(move || logs.clone())
+                .finish();
+            tracing::subscriber::set_default(subscriber)
+        }
+
+        /// The fields of every line about an MCP call.
+        fn calls(&self) -> Vec<Value> {
+            String::from_utf8(self.0.lock().unwrap().clone())
+                .unwrap()
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap()["fields"].clone())
+                .filter(|fields| fields["entry"] == "mcp")
+                .collect()
+        }
+    }
+
+    async fn audit_entries(state: &AppState) -> usize {
+        let filter = audit::Filter {
+            user: None,
+            action: None,
+            before: None,
+            limit: 100,
+        };
+        audit::list(&state.pool, &filter).await.unwrap().len()
+    }
+
+    #[tokio::test]
+    async fn every_call_writes_one_log_line_and_nothing_to_the_audit_log() {
+        let (_db, state) = app_with_mcp(true).await;
+        let audited = audit_entries(&state).await;
+        let logs = Logs::default();
+        let guard = logs.capture();
+        let arguments = json!({ "text": "a".repeat(500) });
+        let named = json!({ "name": "search_notes", "arguments": arguments,
+            "_meta": { "io.modelcontextprotocol/clientInfo":
+                { "name": "club-client", "version": "1" } } });
+        post(&state, &[], request("tools/call", named)).await;
+        let headers = [("user-agent", "other-client/2")];
+        let unknown = json!({ "name": "add_note", "arguments": {} });
+        post(&state, &headers, request("tools/call", unknown)).await;
+        drop(guard);
+        let result = json!({ "args": arguments, "anonymous": true }).to_string();
+        let short = format!("{}…", &arguments.to_string()[..200]);
+        assert_eq!(
+            (logs.calls(), audit_entries(&state).await),
+            (
+                vec![
+                    json!({ "message": "MCP call", "entry": "mcp", "tool": "search_notes",
+                        "arguments": short, "result_size": result.len(),
+                        "client": "club-client", "actor": "anonymous",
+                        "address": "203.0.113.7" }),
+                    json!({ "message": "MCP call", "entry": "mcp", "tool": "add_note",
+                        "arguments": "{}", "result_size": 0,
+                        "client": "other-client/2", "actor": "anonymous",
+                        "address": "203.0.113.7" }),
+                ],
+                audited
+            )
         );
     }
 }
