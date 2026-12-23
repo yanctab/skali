@@ -1,0 +1,79 @@
+//! The module's own HTTP client. It follows no redirect: where one leads has
+//! not been checked against robots.txt or the source.
+
+use std::time::Duration;
+
+use reqwest::redirect::Policy;
+use reqwest::Client;
+use url::Url;
+
+/// For one page, its body included.
+const TIMEOUT: Duration = Duration::from_secs(30);
+
+/// A client that says it is `user_agent`.
+pub fn client(user_agent: &str) -> Result<Client, String> {
+    Client::builder()
+        .timeout(TIMEOUT)
+        .redirect(Policy::none())
+        .user_agent(user_agent)
+        .build()
+        .map_err(reason)
+}
+
+/// The text at `url`, or why it cannot be had.
+pub async fn fetch(client: &Client, url: &Url) -> Result<String, String> {
+    let answer = client.get(url.clone()).send().await.map_err(reason)?;
+    let status = answer.status();
+    if !status.is_success() {
+        return Err(format!("the site answered {}", status.as_u16()));
+    }
+    answer.text().await.map_err(reason)
+}
+
+fn reason(error: reqwest::Error) -> String {
+    let reason = if error.is_timeout() {
+        "the site did not answer within 30 seconds"
+    } else if error.is_connect() {
+        "could not connect to the site"
+    } else if error.is_builder() {
+        "the User-Agent cannot be sent"
+    } else {
+        "could not fetch from the site"
+    };
+    reason.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::net::TcpListener;
+    use tokio::time::{self, Instant};
+
+    use super::*;
+
+    #[test]
+    fn a_page_that_does_not_come_is_given_up_on_after_30_seconds() {
+        // One thread, so that the clock can be paused
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        runtime.block_on(async {
+            // Connections are taken by the system and never answered
+            let silent = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+            let address = format!("http://{}/", silent.local_addr().expect("an address"));
+            let url = Url::parse(&address).expect("a URL");
+            let client = client("example-crawler/1").expect("a client");
+            // The clock jumps to the next timer when there is nothing to do
+            time::pause();
+            let start = Instant::now();
+            let got = time::timeout(Duration::from_secs(120), fetch(&client, &url)).await;
+            assert_eq!(
+                (got.ok(), start.elapsed().as_secs()),
+                (
+                    Some(Err("the site did not answer within 30 seconds".to_string())),
+                    30
+                )
+            );
+        });
+    }
+}

@@ -6,7 +6,15 @@ publish = false
 
 [dependencies]
 skali-module-api = { path = "../../../backend/crates/module-api" }
+percent-encoding = "2"
+# TLS is rustls with its own root certificates: no system library is needed
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+scraper = "0.23"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt", "time"] }
 url = "2"
 
 [dev-dependencies]
 skali-testing = { path = "../../../backend/crates/testing" }
+# The site of the crawl tests, on 127.0.0.1
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "test-util"] }

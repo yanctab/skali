@@ -1,0 +1,152 @@
+//! `skali context crawl`, run like the program runs it, against a local site.
+
+#[path = "support/site.rs"]
+mod site;
+
+use site::Site;
+use skali_module_api::serde_json::Value;
+use skali_module_api::sqlx::{self, Row};
+use skali_testing::{json, run, TestApp};
+
+const ADMIN: &str = "admin@club.example";
+
+/// The module with a source at `site`, without a pause between requests.
+async fn app_crawling(site: &Site) -> TestApp {
+    let app = TestApp::new(tile_context::module()).await;
+    let admin = app.admin().await;
+    let mut source: Value = app.get(&admin, "/admin/source/defaults").await.body;
+    source["start_url"] = json!(site.address);
+    source["pause_ms"] = json!(0);
+    let saved = app.send(&admin, "PUT", "/admin/source", source).await;
+    assert_eq!(saved.status, 200);
+    app
+}
+
+/// A page whose content element holds `text`.
+fn page(text: &str) -> String {
+    format!("<html><head><title>Page</title></head><body><div id=\"contentContainer\">{text}</div></body></html>")
+}
+
+#[test]
+fn a_page_robots_txt_disallows_is_not_fetched() {
+    run(async {
+        let site = Site::start().await;
+        site.serve("/robots.txt", 200, "User-agent: *\nDisallow: /closed");
+        site.serve("/sida/1", 200, &page("<p>Open</p>"));
+        let app = app_crawling(&site).await;
+        app.command(
+            ADMIN,
+            &["crawl", "--page", "/closed/1", "--page", "/sida/1"],
+        )
+        .await
+        .unwrap();
+        assert_eq!(site.requested(), ["/robots.txt", "/sida/1"]);
+    });
+}
+
+#[test]
+fn nothing_is_fetched_when_robots_txt_cannot_be_read() {
+    run(async {
+        let site = Site::start().await;
+        site.serve("/robots.txt", 500, "");
+        site.serve("/sida/1", 200, &page("<p>Open</p>"));
+        let app = app_crawling(&site).await;
+        let crawled = app.command(ADMIN, &["crawl", "--page", "/sida/1"]).await;
+        assert_eq!(
+            (crawled.is_err(), site.requested()),
+            (true, vec!["/robots.txt".to_string()])
+        );
+    });
+}
+
+/// The stored text of `/sida/1` and when it changed. No route shows pages yet.
+async fn stored(app: &TestApp) -> (String, String) {
+    let row = sqlx::query(
+        "SELECT markdown, changed::text AS changed FROM context.page WHERE path = '/sida/1'",
+    )
+    .fetch_one(app.db())
+    .await
+    .unwrap();
+    (row.get("markdown"), row.get("changed"))
+}
+
+#[test]
+fn a_page_is_stored_as_new_and_changed_moves_only_when_its_text_does() {
+    run(async {
+        let site = Site::start().await;
+        site.serve("/robots.txt", 200, "");
+        site.serve("/sida/1", 200, &page("<p>Fee 900</p>"));
+        let app = app_crawling(&site).await;
+        let crawl = ["crawl", "--page", "/sida/1"];
+        let mut seen = Vec::new();
+        for text in ["Fee 900", "Fee 900", "Fee 950"] {
+            site.serve("/sida/1", 200, &page(&format!("<p>{text}</p>")));
+            let said = app.command(ADMIN, &crawl).await.unwrap();
+            seen.push((said, stored(&app).await));
+        }
+        let first = seen[0].1 .1.clone();
+        let last = seen[2].1 .1.clone();
+        assert!(last > first, "{last} is not after {first}");
+        assert_eq!(
+            seen,
+            [
+                (
+                    "1 new, 0 changed, 0 unchanged".to_string(),
+                    ("Fee 900".to_string(), first.clone())
+                ),
+                (
+                    "0 new, 0 changed, 1 unchanged".to_string(),
+                    ("Fee 900".to_string(), first)
+                ),
+                (
+                    "0 new, 1 changed, 0 unchanged".to_string(),
+                    ("Fee 950".to_string(), last)
+                ),
+            ]
+        );
+    });
+}
+
+#[test]
+fn every_request_has_the_sources_user_agent_and_pages_wait_the_sources_pause() {
+    run(async {
+        let site = Site::start().await;
+        site.serve("/robots.txt", 200, "");
+        site.serve("/sida/1", 200, &page("<p>One</p>"));
+        let app = app_crawling(&site).await;
+        let admin = app.admin().await;
+        let mut source = app.get(&admin, "/admin/source").await.body["source"].clone();
+        source["pause_ms"] = json!(200);
+        source["user_agent"] = json!("example-crawler/1");
+        app.send(&admin, "PUT", "/admin/source", source).await;
+        let start = std::time::Instant::now();
+        app.command(ADMIN, &["crawl", "--page", "/sida/1", "--page", "/sida/1"])
+            .await
+            .unwrap();
+        assert_eq!(
+            (site.agents(), start.elapsed().as_millis() >= 400),
+            (vec!["example-crawler/1".to_string(); 3], true)
+        );
+    });
+}
+
+#[test]
+fn a_user_without_context_configure_may_not_crawl() {
+    run(async {
+        let site = Site::start().await;
+        let app = app_crawling(&site).await;
+        app.user("bob@club.example").await;
+        let crawled = app
+            .command("bob@club.example", &["crawl", "--page", "/sida/1"])
+            .await;
+        assert_eq!(
+            (crawled, site.requested()),
+            (
+                Err("bob@club.example may not run `context crawl`: \
+                     it takes context.configure"
+                    .to_string()),
+                Vec::new()
+            )
+        );
+    });
+}
