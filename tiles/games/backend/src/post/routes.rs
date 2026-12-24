@@ -18,6 +18,7 @@ use super::look::Look;
 use super::names::Language;
 use super::render::render_png;
 use super::rows::{rows, Input, Rows};
+use super::saved::{self, Fields};
 use super::settings::{self, Change, Settings};
 use super::{image, weekend, zone};
 use crate::api;
@@ -188,6 +189,34 @@ pub async fn put_settings(ctx: Ctx, body: Result<Json<Change>, JsonRejection>) -
         return failed();
     }
     Json(settings).into_response()
+}
+
+/// `GET /admin/weekend-post/look`.
+pub async fn read_look(ctx: Ctx) -> Response {
+    match saved::load(ctx.db()).await {
+        Ok(look) => Json(look).into_response(),
+        Err(_) => failed(),
+    }
+}
+
+/// `PUT /admin/weekend-post/look`.
+pub async fn put_look(ctx: Ctx, body: Result<Json<Fields>, JsonRejection>) -> Response {
+    let Ok(Json(mut fields)) = body else {
+        return refused(StatusCode::BAD_REQUEST, "look_invalid");
+    };
+    let Ok(look) = fields.look() else {
+        return refused(StatusCode::BAD_REQUEST, "look_invalid");
+    };
+    // As the font files name it, which the page's list does too
+    fields.font = look.font.family().to_string();
+    if saved::save(ctx.db(), &fields).await.is_err() {
+        return failed();
+    }
+    let action = "games.weekend_post.look_updated";
+    if ctx.audit(action, None, json!({})).await.is_err() {
+        return failed();
+    }
+    Json(fields).into_response()
 }
 
 /// `GET /admin/weekend-post/venues`: the venues of the games of the next

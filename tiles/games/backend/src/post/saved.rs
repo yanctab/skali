@@ -1,0 +1,97 @@
+//! The saved look of the weekend post.
+
+use skali_module_api::serde::{Deserialize, Serialize};
+use skali_module_api::serde_json::{self, json, Value};
+use skali_module_api::sqlx::{self, PgPool};
+
+use super::look::{self, Look, LookInput};
+
+/// The settings of the look as the routes take, answer and store them. A
+/// number is kept as written, so that one that is not a number is refused and
+/// not taken for the default.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(crate = "skali_module_api::serde", default)]
+pub struct Fields {
+    pub area_left: Value,
+    pub area_top: Value,
+    pub area_width: Value,
+    pub area_height: Value,
+    pub font: String,
+    pub colour1: String,
+    pub colour2: String,
+    pub text_colour: String,
+    /// Comma-separated.
+    pub team_prefixes: String,
+}
+
+impl Default for Fields {
+    fn default() -> Fields {
+        let look = Look::default();
+        Fields {
+            area_left: json!(look.area.left),
+            area_top: json!(look.area.top),
+            area_width: json!(look.area.width),
+            area_height: json!(look.area.height),
+            font: look.font.family().to_string(),
+            colour1: look.colour1,
+            colour2: look.colour2,
+            text_colour: look.text_colour,
+            team_prefixes: look.team_prefixes.join(", "),
+        }
+    }
+}
+
+/// A number as `validate` reads it.
+fn written(number: &Value) -> String {
+    match number {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+impl Fields {
+    pub fn look(&self) -> Result<Look, String> {
+        let area = [
+            &self.area_left,
+            &self.area_top,
+            &self.area_width,
+            &self.area_height,
+        ]
+        .map(written)
+        .join(",");
+        look::validate(LookInput {
+            area: Some(&area),
+            font: Some(&self.font),
+            colour1: Some(&self.colour1),
+            colour2: Some(&self.colour2),
+            text_colour: Some(&self.text_colour),
+            team_prefixes: Some(&self.team_prefixes),
+            ..LookInput::default()
+        })
+    }
+}
+
+/// The saved look, or the default one.
+pub async fn load(db: &PgPool) -> Result<Fields, sqlx::Error> {
+    let stored: Option<Option<String>> =
+        sqlx::query_scalar("SELECT look::text FROM games.post_settings WHERE id = 1")
+            .fetch_optional(db)
+            .await?;
+    match stored.flatten() {
+        Some(stored) => {
+            serde_json::from_str(&stored).map_err(|error| sqlx::Error::Decode(error.into()))
+        }
+        None => Ok(Fields::default()),
+    }
+}
+
+pub async fn save(db: &PgPool, fields: &Fields) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO games.post_settings (id, look) VALUES (1, $1::jsonb)
+         ON CONFLICT (id) DO UPDATE SET look = excluded.look, updated_at = now()",
+    )
+    .bind(json!(fields).to_string())
+    .execute(db)
+    .await?;
+    Ok(())
+}
