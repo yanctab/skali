@@ -34,6 +34,7 @@ go; use them rather than setting the three yourself.
 | `RowList`, `Row`  | light                                 | Like things are read one under the other, each led by a time or the like. `struck` for what is off; say so in a mark too.                                                                    |
 | `Summary`         | light                                 | A part of a page is opened only when asked for: `<Summary>` is the first child of a `<details>`, and its words the heading.                                                                  |
 | `Tabs`            | light                                 | One page has a few views of the same subject, and one is read at a time. A hidden view keeps what was typed in it.                                                                           |
+| `Menu`            | dark                                  | Whose menu the bar holds: a button with the name and initials that opens links and actions, in groups. There is one, in the menu bar; a page does not add its own.                           |
 
 A link around a `Panel` or a `Card` needs a class of its own, such as
 `block h-full`, or it gets the look of a plain link under the pointer.
