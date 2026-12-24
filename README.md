@@ -25,8 +25,9 @@ An early skeleton. What works today:
 - MCP at `/mcp` (streamable HTTP, stateless, read-only), for anonymous callers: an admin turns it
   on, allows anonymous access, names the server and writes its instructions on the MCP page at
   `/admin/mcp`, which also has the address to paste into an LLM client. Login over MCP is not
-  there yet. The endpoint answers 60 requests a minute per address (then 429; behind a proxy,
-  set `SKALI_CLIENT_IP_HEADER`), refuses a request whose `Origin` is not the deployment's own,
+  there yet. The endpoint answers 60 requests a minute per address unless an admin sets another
+  limit on that page, from 10 to 600 (then 429; behind a proxy, set
+  `SKALI_CLIENT_IP_HEADER`), refuses a request whose `Origin` is not the deployment's own,
   writes one log line per tool call (not to the audit log), and returns a result above 30 000
   bytes in parts: the answer names the marker to pass as `next_part` in the next call;
 - build variants: `variants/<name>.toml` lists the tiles, and

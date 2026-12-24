@@ -1,6 +1,7 @@
 //! The MCP settings an admin keeps for skali's `/mcp` (ADR 0020 §4).
 
 use std::net::IpAddr;
+use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
@@ -8,6 +9,9 @@ use sqlx::{PgPool, Row};
 use crate::auth::audit::{self, Actor};
 use crate::auth::store::UserId;
 use crate::PanelLayout;
+
+/// What `requests_per_minute` may be set to.
+const REQUESTS_PER_MINUTE: RangeInclusive<i32> = 10..=600;
 
 #[derive(Debug, Serialize)]
 pub struct McpSettings {
@@ -17,6 +21,8 @@ pub struct McpSettings {
     pub server_name: Option<String>,
     /// `None` is the template.
     pub instructions: Option<String>,
+    /// What one address may ask of `/mcp`.
+    pub requests_per_minute: i32,
 }
 
 impl McpSettings {
@@ -56,37 +62,61 @@ pub struct McpSettingsChange {
     /// Empty goes back to the template.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub requests_per_minute: Option<i32>,
 }
 
 pub async fn load(pool: &PgPool) -> Result<McpSettings, sqlx::Error> {
-    let row =
-        sqlx::query("SELECT enabled, anonymous, server_name, instructions FROM skali.mcp_settings")
-            .fetch_one(pool)
-            .await?;
+    let row = sqlx::query(
+        "SELECT enabled, anonymous, server_name, instructions, requests_per_minute
+         FROM skali.mcp_settings",
+    )
+    .fetch_one(pool)
+    .await?;
     Ok(McpSettings {
         enabled: row.try_get("enabled")?,
         anonymous: row.try_get("anonymous")?,
         server_name: row.try_get("server_name")?,
         instructions: row.try_get("instructions")?,
+        requests_per_minute: row.try_get("requests_per_minute")?,
     })
 }
 
+#[derive(Debug)]
+pub enum ChangeError {
+    RequestsPerMinuteOutOfRange,
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for ChangeError {
+    fn from(error: sqlx::Error) -> Self {
+        ChangeError::Database(error)
+    }
+}
+
+/// A change with a value that is refused stores nothing.
 pub async fn change(
     pool: &PgPool,
     actor: UserId,
     change: &McpSettingsChange,
     ip: Option<IpAddr>,
-) -> Result<(), sqlx::Error> {
+) -> Result<(), ChangeError> {
+    let limit = change.requests_per_minute;
+    if limit.is_some_and(|limit| !REQUESTS_PER_MINUTE.contains(&limit)) {
+        return Err(ChangeError::RequestsPerMinuteOutOfRange);
+    }
     sqlx::query(
         "UPDATE skali.mcp_settings SET enabled = COALESCE($1, enabled),
              anonymous = COALESCE($2, anonymous),
              server_name = CASE WHEN $3 IS NULL THEN server_name ELSE NULLIF($3, '') END,
-             instructions = CASE WHEN $4 IS NULL THEN instructions ELSE NULLIF($4, '') END",
+             instructions = CASE WHEN $4 IS NULL THEN instructions ELSE NULLIF($4, '') END,
+             requests_per_minute = COALESCE($5, requests_per_minute)",
     )
     .bind(change.enabled)
     .bind(change.anonymous)
     .bind(change.server_name.as_deref().map(str::trim))
     .bind(change.instructions.as_deref().map(str::trim))
+    .bind(change.requests_per_minute)
     .execute(pool)
     .await?;
     let details = serde_json::json!(change);

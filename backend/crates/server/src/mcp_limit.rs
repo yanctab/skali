@@ -6,8 +6,6 @@ use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// The requests one address may make in a window.
-const REQUESTS: u32 = 60;
 pub(crate) const WINDOW: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
@@ -24,8 +22,9 @@ struct Windows {
 }
 
 impl Limiter {
-    /// Counts a request from `address` and says whether it may be answered.
-    pub(crate) fn admit(&self, address: Option<IpAddr>, now: Instant) -> bool {
+    /// Counts a request from `address` and says whether it may be answered,
+    /// when a window holds `limit` of them.
+    pub(crate) fn admit(&self, address: Option<IpAddr>, now: Instant, limit: u32) -> bool {
         // A count is right also after a panic elsewhere
         let mut windows = self
             .windows
@@ -41,7 +40,7 @@ impl Limiter {
             (*began, *requests) = (now, 0);
         }
         *requests = requests.saturating_add(1);
-        *requests <= REQUESTS
+        *requests <= limit
     }
 }
 
@@ -54,14 +53,14 @@ mod tests {
         let limiter = Limiter::default();
         let address = Some("203.0.113.7".parse().unwrap());
         let start = Instant::now();
-        for _ in 0..REQUESTS {
-            assert!(limiter.admit(address, start));
+        for _ in 0..10 {
+            assert!(limiter.admit(address, start, 10));
         }
         let just_before = start + WINDOW - Duration::from_secs(1);
         assert_eq!(
             (
-                limiter.admit(address, just_before),
-                limiter.admit(address, start + WINDOW),
+                limiter.admit(address, just_before, 10),
+                limiter.admit(address, start + WINDOW, 10),
             ),
             (false, true)
         );

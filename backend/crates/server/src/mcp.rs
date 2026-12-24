@@ -216,10 +216,6 @@ pub(crate) async fn serve(
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .map(|peer| state.config.client_ip(request.headers(), peer.0));
-    if !limiter.admit(address, Instant::now()) {
-        let wait = mcp_limit::WINDOW.as_secs().to_string();
-        return (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, wait)]).into_response();
-    }
     let settings = match mcp_settings::load(&state.pool).await {
         Ok(settings) => settings,
         Err(error) => {
@@ -227,6 +223,12 @@ pub(crate) async fn serve(
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
     };
+    // Stored within 10 to 600
+    let limit = settings.requests_per_minute.unsigned_abs();
+    if !limiter.admit(address, Instant::now(), limit) {
+        let wait = mcp_limit::WINDOW.as_secs().to_string();
+        return (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, wait)]).into_response();
+    }
     if !settings.enabled {
         return StatusCode::NOT_FOUND.into_response();
     }
@@ -734,11 +736,82 @@ mod tests {
                     "anonymous": false,
                     "server_name": null,
                     "instructions": null,
+                    "requests_per_minute": 60,
                     "default_name": "Example Club",
                     "default_instructions": mcp_settings::default_instructions("Example Club"),
                     "address": "https://club.example/mcp",
                 }),
                 1
+            )
+        );
+    }
+
+    async fn make_admin(state: &AppState, email: &str) {
+        let admin = store::create_or_get_user(&state.pool, email, None)
+            .await
+            .unwrap();
+        store::set_admin(&state.pool, admin).await.unwrap();
+    }
+
+    async fn audited_changes(state: &AppState) -> Vec<Value> {
+        let filter = audit::Filter {
+            user: None,
+            action: Some("mcp.settings.updated".to_string()),
+            before: None,
+            limit: 10,
+        };
+        let entries = audit::list(&state.pool, &filter).await.unwrap();
+        entries.into_iter().map(|entry| entry.details).collect()
+    }
+
+    #[tokio::test]
+    async fn the_rate_limit_is_60_until_an_admin_changes_it_which_is_audited() {
+        let (_db, state) = app().await;
+        make_admin(&state, "eva@club.example").await;
+        let read = || api(&state, "eva@club.example", "GET", Value::Null);
+        let before = read().await.1["requests_per_minute"].clone();
+        let change = json!({ "requests_per_minute": 120 });
+        let changed = api(&state, "eva@club.example", "PATCH", change.clone())
+            .await
+            .0;
+        let after = read().await.1["requests_per_minute"].clone();
+        assert_eq!(
+            (before, changed, after, audited_changes(&state).await),
+            (json!(60), 204, json!(120), vec![change])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_rate_limit_outside_10_to_600_is_refused_and_nothing_is_stored() {
+        let (_db, state) = app().await;
+        make_admin(&state, "eva@club.example").await;
+        let mut refused = Vec::new();
+        for limit in [-1, 0, 9, 601] {
+            let change = json!({ "enabled": true, "requests_per_minute": limit });
+            refused.push(api(&state, "eva@club.example", "PATCH", change).await);
+        }
+        let stored = api(&state, "eva@club.example", "GET", Value::Null).await.1;
+        let audited = audited_changes(&state).await.len();
+        let mut accepted = Vec::new();
+        for limit in [10, 600] {
+            let change = json!({ "requests_per_minute": limit });
+            accepted.push(api(&state, "eva@club.example", "PATCH", change).await.0);
+        }
+        let refusal = json!({ "reason": "invalid_requests_per_minute" });
+        assert_eq!(
+            (
+                refused,
+                &stored["enabled"],
+                &stored["requests_per_minute"],
+                audited,
+                accepted
+            ),
+            (
+                vec![(400, refusal); 4],
+                &json!(false),
+                &json!(60),
+                0,
+                vec![204, 204]
             )
         );
     }
@@ -755,6 +828,25 @@ mod tests {
         let next = send(&app, "203.0.113.7", &[], list()).await.0;
         let another = send(&app, "203.0.113.8", &[], list()).await.0;
         assert_eq!((first_60, next, another), (vec![200; 60], 429, 200));
+    }
+
+    #[tokio::test]
+    async fn a_lowered_rate_limit_holds_for_the_window_that_has_begun() {
+        let (_db, state) = app_with_mcp(true).await;
+        let app = router(state.clone());
+        let list = || request("tools/list", json!({}));
+        let mut before = Vec::new();
+        for _ in 0..9 {
+            before.push(send(&app, "203.0.113.7", &[], list()).await.0);
+        }
+        let change = McpSettingsChange {
+            requests_per_minute: Some(10),
+            ..Default::default()
+        };
+        set(&state, change).await;
+        let tenth = send(&app, "203.0.113.7", &[], list()).await.0;
+        let eleventh = send(&app, "203.0.113.7", &[], list()).await.0;
+        assert_eq!((before, tenth, eleventh), (vec![200; 9], 200, 429));
     }
 
     #[tokio::test]

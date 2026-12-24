@@ -247,6 +247,12 @@ fn platform_migrations() -> Vec<Migration> {
             );
             INSERT INTO skali.mcp_settings DEFAULT VALUES;",
         ),
+        Migration::new(
+            18,
+            "give the MCP settings a rate limit",
+            "ALTER TABLE skali.mcp_settings ADD COLUMN requests_per_minute integer NOT NULL
+                DEFAULT 60;",
+        ),
     ]
 }
 
@@ -617,8 +623,8 @@ mod tests {
             migrate(&mut second, &modules)
         );
         let applied = a.unwrap().applied.len() + b.unwrap().applied.len();
-        // the platform's migrations 1 to 17 and the club's migration 1
-        assert_eq!(applied, 18);
+        // the platform's migrations 1 to 18 and the club's migration 1
+        assert_eq!(applied, 19);
     }
 
     #[tokio::test]
@@ -653,6 +659,7 @@ mod tests {
             ("skali", 15, "give the theme a background kind"),
             ("skali", 16, "give the theme secondary and page colours"),
             ("skali", 17, "create the MCP settings"),
+            ("skali", 18, "give the MCP settings a rate limit"),
             ("club", 1, "create teams"),
             ("shop", 1, "create items"),
         ]
@@ -685,7 +692,7 @@ mod tests {
                 true
             )
         );
-        assert_eq!(rows.len(), 18);
+        assert_eq!(rows.len(), 19);
     }
 
     fn club_with(sql: &str) -> Module {

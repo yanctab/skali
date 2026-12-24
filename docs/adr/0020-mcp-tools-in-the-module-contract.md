@@ -67,7 +67,8 @@
 ### 4. The settings are the platform's
 
 - The MCP settings are **stored by the platform** and edited in the admin interface, not on a tile
-  page: MCP on or off, anonymous access on or off, the server name and the server instructions.
+  page: MCP on or off, anonymous access on or off, the server name, the server instructions and
+  the rate limit: the requests one address may make a minute, 60 by default, from 10 to 600.
   Both switches are **off** by default. When MCP is off, `/mcp` answers 404.
 - A change of the settings is written to the audit log, as `mcp.settings.updated`. `mcp` is
   therefore a name that no module may have (ADR 0018 §1).
