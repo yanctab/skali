@@ -59,7 +59,7 @@ if $run_rust; then
     export SKALI_DATABASE_URL
     export RUST_TEST_THREADS="${RUST_TEST_THREADS:-4}"
     if [[ -f "$REPO_DIR/Cargo.toml" ]] && ((${#cargo_scope[@]})); then
-        cargo test "${cargo_scope[@]}" --quiet
+        cargo test "${cargo_scope[@]}" "${SKALI_NO_DEP_DEBUG[@]}" --quiet
     fi
 fi
 

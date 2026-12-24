@@ -1,3 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["backend/crates/*", "tiles/*/backend"]
+
+# Less disk: no debug info for dependencies. The workspace's own crates keep
+# line tables, which the scripts set (scripts/lib.sh).
+[profile.dev.package."*"]
+debug = false

@@ -37,11 +37,20 @@ mkdir -p "$app/src"
 
 deps=""
 calls=""
+# skali's crates and the tiles are dependencies of this program to Cargo, but
+# their backtraces should keep file and line
+own="skali-server skali-module-api"
 for id in $tiles; do
     dir="$(find_tile "$id")"
     [[ -f "$dir/backend/Cargo.toml" ]] || die "tile '$id' has no backend crate: $dir/backend/Cargo.toml"
     deps+="tile-$id = { path = \"$dir/backend\" }"$'\n'
     calls+="            tile_$id::module(),"$'\n'
+    own+=" tile-$id"
+done
+
+profiles='[profile.dev.package."*"]'$'\n''debug = false'$'\n'
+for crate in $own; do
+    profiles+=$'\n'"[profile.dev.package.$crate]"$'\n''debug = "line-tables-only"'$'\n'
 done
 
 if $listing; then
@@ -82,6 +91,7 @@ path = "src/main.rs"
 
 [workspace]
 
+$profiles
 [dependencies]
 skali-server = { path = "$SKALI_DIR/backend/crates/server" }
 $deps
