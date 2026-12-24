@@ -14,10 +14,18 @@ pub struct Converted {
     pub markdown: String,
 }
 
+/// The largest file, and the most text a document may hold, in bytes.
+pub const MOST_FILE_BYTES: usize = 20 * 1024 * 1024;
+pub const MOST_TEXT_BYTES: usize = 1024 * 1024;
+
 /// Why a file cannot be used.
 #[derive(Debug)]
 pub enum Refusal {
     WrongType,
+    NotUtf8,
+    /// The content is not of the file's type.
+    Unreadable,
+    TextTooLarge,
 }
 
 impl Refusal {
@@ -25,6 +33,9 @@ impl Refusal {
     pub fn reason(&self) -> &'static str {
         match self {
             Refusal::WrongType => "file_type_unknown",
+            Refusal::NotUtf8 => "file_not_utf8",
+            Refusal::Unreadable => "file_unreadable",
+            Refusal::TextTooLarge => "text_too_large",
         }
     }
 }
@@ -32,26 +43,35 @@ impl Refusal {
 /// The file `bytes`, of the type that the extension of `name` says.
 pub fn convert(name: &str, bytes: &[u8]) -> Result<Converted, Refusal> {
     let (stem, extension) = name.rsplit_once('.').ok_or(Refusal::WrongType)?;
-    let markdown = match extension.to_ascii_lowercase().as_str() {
-        extension @ ("md" | "txt") => {
-            let text = std::str::from_utf8(bytes).map_err(|_| Refusal::WrongType)?;
-            // The mark some programs start a UTF-8 file with is no text
-            let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-            if extension == "md" {
-                let (title, markdown) = cleaned(text);
-                return Ok(Converted {
-                    title: title.unwrap_or_else(|| stem.to_string()),
-                    markdown,
-                });
+    let converted = match extension.to_ascii_lowercase().as_str() {
+        "md" => {
+            let (title, markdown) = cleaned(utf8(bytes)?);
+            Converted {
+                title: title.unwrap_or_else(|| stem.to_string()),
+                markdown,
             }
-            text.to_string()
         }
+        "txt" => Converted {
+            title: stem.to_string(),
+            markdown: utf8(bytes)?.to_string(),
+        },
         _ => return Err(Refusal::WrongType),
     };
-    Ok(Converted {
-        title: stem.to_string(),
-        markdown,
-    })
+    if converted.markdown.len() > MOST_TEXT_BYTES {
+        return Err(Refusal::TextTooLarge);
+    }
+    Ok(converted)
+}
+
+/// The text of a file that is to be UTF-8.
+fn utf8(bytes: &[u8]) -> Result<&str, Refusal> {
+    let text = std::str::from_utf8(bytes).map_err(|_| Refusal::NotUtf8)?;
+    // The database holds no NUL, and no text has one
+    if text.contains('\0') {
+        return Err(Refusal::Unreadable);
+    }
+    // The mark some programs start a UTF-8 file with is no text
+    Ok(text.strip_prefix('\u{feff}').unwrap_or(text))
 }
 
 /// Whether a link leads to a person rather than a page.

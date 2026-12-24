@@ -218,3 +218,88 @@ fn the_documents_are_listed_by_section_without_their_text() {
         );
     });
 }
+
+/// The largest text the library takes, in bytes.
+const MOST_TEXT: usize = 1024 * 1024;
+
+fn refused(answer: &Answer) -> (u16, &str) {
+    (answer.status, answer.body["reason"].as_str().unwrap_or(""))
+}
+
+#[test]
+fn a_file_of_another_type_is_refused() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let answer = convert(&app, "rules.exe", "Rules").await;
+        assert_eq!(refused(&answer), (400, "file_type_unknown"));
+    });
+}
+
+#[test]
+fn a_file_over_20_mb_is_refused() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let answer = convert(&app, "rules.txt", vec![b'a'; 20 * 1024 * 1024 + 1]).await;
+        assert_eq!(refused(&answer), (413, "file_too_large"));
+    });
+}
+
+#[test]
+fn a_file_that_is_not_utf8_is_refused() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        // "Lön" in Latin-1
+        let answer = convert(&app, "pay.txt", *b"L\xf6n").await;
+        assert_eq!(refused(&answer), (400, "file_not_utf8"));
+    });
+}
+
+#[test]
+fn a_file_with_a_nul_byte_is_refused_as_unreadable() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let answer = convert(&app, "rules.txt", *b"a\0b").await;
+        assert_eq!(refused(&answer), (400, "file_unreadable"));
+    });
+}
+
+#[test]
+fn a_file_of_more_than_1_mb_of_text_is_refused() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let answer = convert(&app, "rules.md", "a".repeat(MOST_TEXT + 1)).await;
+        assert_eq!(refused(&answer), (413, "text_too_large"));
+    });
+}
+
+/// A text of `bytes` bytes that JSON writes as twice as many.
+fn escaped(bytes: usize) -> String {
+    "\"\n".repeat(bytes / 2)
+}
+
+#[test]
+fn a_text_just_under_1_mb_that_json_makes_twice_as_long_is_added() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let mut document = fees();
+        document["markdown"] = json!(escaped(MOST_TEXT));
+        assert_eq!(add(&app, document).await.status, 201);
+    });
+}
+
+#[test]
+fn an_added_text_over_1_mb_is_refused_as_at_convert() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let mut document = fees();
+        document["markdown"] = json!(escaped(MOST_TEXT + 2));
+        let answer = add(&app, document.clone()).await;
+        // Also when the body is larger than the route reads
+        document["markdown"] = json!(escaped(8 * MOST_TEXT));
+        let huge = add(&app, document).await;
+        assert_eq!(
+            (refused(&answer), refused(&huge)),
+            ((413, "text_too_large"), (413, "text_too_large"))
+        );
+    });
+}

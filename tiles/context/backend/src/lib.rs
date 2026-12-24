@@ -1,5 +1,7 @@
 //! The `context` module. See the tile spec in `../../README.md`.
 
+use skali_module_api::axum::extract::DefaultBodyLimit;
+use skali_module_api::axum::handler::Handler;
 use skali_module_api::{Command, Module, Permission, Route, Rule, Tile, Visibility};
 
 /// The SQL that says whether a page may be out of date: fetched more than
@@ -83,10 +85,16 @@ pub fn module() -> Module {
             Route::post(
                 "/admin/documents/convert",
                 "configure",
-                api::convert_document,
+                // axum's own limit of 2 MB is too small for a file
+                api::convert_document.layer(DefaultBodyLimit::max(convert::MOST_FILE_BYTES)),
             ),
             Route::get("/admin/documents", "configure", api::documents),
-            Route::post("/admin/documents", "configure", api::add_document),
+            Route::post(
+                "/admin/documents",
+                "configure",
+                // Room for the largest text as JSON writes it
+                api::add_document.layer(DefaultBodyLimit::max(api::MOST_ADD_BYTES)),
+            ),
             Route::get("/search", "search", api::search_pages),
             // The admin's reader, for who may search
             Route::get("/pages/{id}", "search", api::page),

@@ -2,6 +2,7 @@
 
 use chrono::Utc;
 use skali_module_api::axum::body::Bytes;
+use skali_module_api::axum::extract::rejection::BytesRejection;
 use skali_module_api::axum::extract::rejection::JsonRejection;
 use skali_module_api::axum::extract::{Path, Query};
 use skali_module_api::axum::http::StatusCode;
@@ -11,6 +12,7 @@ use skali_module_api::serde::Deserialize;
 use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
+use crate::convert::Refusal;
 use crate::crawl::{self, NotStarted, Options};
 use crate::documents::{self, Upload};
 use crate::source::{self, Invalid, Source};
@@ -169,12 +171,30 @@ pub struct FileName {
 
 /// `POST /admin/documents/convert?name=`: the title and text of the file
 /// that is the body. Nothing is stored.
-pub async fn convert_document(_ctx: Ctx, Query(file): Query<FileName>, body: Bytes) -> Response {
+pub async fn convert_document(
+    _ctx: Ctx,
+    Query(file): Query<FileName>,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let body = match body {
+        Ok(body) => body,
+        Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            return refused(StatusCode::PAYLOAD_TOO_LARGE, "file_too_large");
+        }
+        Err(rejection) => return rejection.into_response(),
+    };
     match convert::convert(&file.name, &body) {
         Ok(converted) => Json(converted).into_response(),
+        Err(refusal @ Refusal::TextTooLarge) => {
+            refused(StatusCode::PAYLOAD_TOO_LARGE, refusal.reason())
+        }
         Err(refusal) => refused(StatusCode::BAD_REQUEST, refusal.reason()),
     }
 }
+
+/// The largest body of an add: JSON writes a byte of text as up to six, and
+/// the title and the rest come on top.
+pub const MOST_ADD_BYTES: usize = 6 * convert::MOST_TEXT_BYTES + 64 * 1024;
 
 /// `GET /admin/documents`: the uploaded documents, without their text.
 pub async fn documents(ctx: Ctx) -> Response {
@@ -185,7 +205,23 @@ pub async fn documents(ctx: Ctx) -> Response {
 }
 
 /// `POST /admin/documents`: adds a document to the library.
-pub async fn add_document(ctx: Ctx, Json(document): Json<Upload>) -> Response {
+pub async fn add_document(ctx: Ctx, document: Result<Json<Upload>, JsonRejection>) -> Response {
+    let too_large = || {
+        refused(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Refusal::TextTooLarge.reason(),
+        )
+    };
+    let document = match document {
+        Ok(Json(document)) => document,
+        Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            return too_large();
+        }
+        Err(rejection) => return rejection.into_response(),
+    };
+    if document.markdown.len() > convert::MOST_TEXT_BYTES {
+        return too_large();
+    }
     add(&ctx, &document)
         .await
         .unwrap_or_else(|()| StatusCode::INTERNAL_SERVER_ERROR.into_response())
