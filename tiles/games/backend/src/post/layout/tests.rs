@@ -15,6 +15,18 @@ fn measure(text: &str, _weight: Weight, size: f32) -> f32 {
     text.chars().count() as f32 * size * 0.5
 }
 
+/// The heading of the default day template.
+fn saturday() -> Vec<Part> {
+    vec![part("Saturday", true), part(" 6 Feb", false)]
+}
+
+fn part(text: &str, weekday: bool) -> Part {
+    Part {
+        text: text.to_string(),
+        weekday,
+    }
+}
+
 fn rows(count: usize) -> Vec<Row> {
     let row = || Row {
         id: "1".to_string(),
@@ -32,7 +44,7 @@ fn rows(count: usize) -> Vec<Row> {
 fn laid_out(count: usize) -> Result<(f32, bool), &'static str> {
     let rows = rows(count);
     let block = Block {
-        heading: "Saturday 6 Feb".to_string(),
+        heading: saturday(),
         rows: &rows,
     };
     let layout = layout(
@@ -84,7 +96,7 @@ fn margins(count: usize, panel: bool) -> [f32; 4] {
         row.opponent = Some("Northern Harbour IF".to_string());
     }
     let block = Block {
-        heading: "Saturday 6 Feb".to_string(),
+        heading: saturday(),
         rows: &rows,
     };
     let layout = layout(
@@ -146,7 +158,7 @@ fn with_a_panel_the_list_keeps_a_padding_inside_the_area() {
 fn with_panel(count: usize) -> Layout {
     let rows = rows(count);
     let block = Block {
-        heading: "Saturday 6 Feb".to_string(),
+        heading: saturday(),
         rows: &rows,
     };
     layout(
@@ -184,7 +196,7 @@ fn the_panel_gets_taller_with_more_games_and_shorter_with_fewer() {
 fn spaced(count: usize, spacing: u16, panel: bool) -> Layout {
     let rows = rows(count);
     let block = Block {
-        heading: "Saturday 6 Feb".to_string(),
+        heading: saturday(),
         rows: &rows,
     };
     let style = RowStyle {
@@ -267,7 +279,7 @@ fn at_the_smallest_row_spacing_the_chips_of_neighbouring_rows_do_not_overlap() {
 fn headed(heading_size: u16) -> (f32, f32) {
     let rows = rows(1);
     let block = Block {
-        heading: "Saturday 6 Feb".to_string(),
+        heading: saturday(),
         rows: &rows,
     };
     let style = RowStyle {
@@ -291,5 +303,41 @@ fn at_a_heading_size_of_140_the_heading_is_larger_and_the_first_row_lower() {
     assert!(
         (large - 1.4 * usual).abs() < 0.01 && (drop - 0.4 * 19.0).abs() < 0.01,
         "{usual} {large} {drop}"
+    );
+}
+
+/// The text, weight and left end of each run of the heading.
+fn heading_runs(heading: Vec<Part>, date: Weight) -> Vec<(String, Weight, f32)> {
+    let block = Block {
+        heading,
+        rows: &[],
+    };
+    let style = RowStyle {
+        date,
+        ..Weight::Regular.into()
+    };
+    let layout = layout(&[block], AREA, false, style, (10.0, 10.0), &measure).unwrap();
+    layout
+        .items
+        .into_iter()
+        .filter_map(|item| match item {
+            Item::Text {
+                x, weight, text, ..
+            } => Some((text, weight, x)),
+            Item::Chip { .. } => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_regular_date_is_a_run_of_its_own_after_the_bold_weekday() {
+    let weekday = measure("Saturday", Weight::Bold, 10.0 * HEADING_SIZE);
+
+    assert_eq!(
+        heading_runs(saturday(), Weight::Regular),
+        [
+            ("Saturday".to_string(), Weight::Bold, AREA.x),
+            (" 6 Feb".to_string(), Weight::Regular, AREA.x + weekday),
+        ]
     );
 }

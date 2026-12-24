@@ -18,6 +18,18 @@ const LINE_PLACEHOLDERS: &[&str] = &[
 ];
 const DAY_PLACEHOLDERS: &[&str] = &["weekday", "Weekday", "day", "month", "monthnum"];
 
+/// Around the weekday while a heading is filled in: a character that no
+/// template holds.
+const MARK: char = '\0';
+
+/// A piece of a day heading.
+#[derive(Debug, PartialEq)]
+pub struct Part {
+    pub text: String,
+    /// Whether it is the name of the weekday.
+    pub weekday: bool,
+}
+
 #[derive(Debug)]
 pub struct Templates {
     post: String,
@@ -57,15 +69,34 @@ impl Templates {
 
     /// The heading of a day, in the picture and in the text.
     pub fn heading(&self, date: NaiveDate, language: Language) -> String {
+        self.heading_parts(date, language)
+            .into_iter()
+            .map(|part| part.text)
+            .collect()
+    }
+
+    /// The heading of a day, with the weekday apart from the rest.
+    pub fn heading_parts(&self, date: NaiveDate, language: Language) -> Vec<Part> {
         let weekday = weekday(date, language);
-        fill(&self.day, |name| match name {
-            "weekday" => Some(weekday.to_lowercase()),
-            "Weekday" => Some(capitalized(weekday)),
+        let marked = |weekday: String| format!("{MARK}{weekday}{MARK}");
+        let heading = fill(&self.day, |name| match name {
+            "weekday" => Some(marked(weekday.to_lowercase())),
+            "Weekday" => Some(marked(capitalized(weekday))),
             "day" => Some(date.day().to_string()),
             "month" => Some(month_short(date, language).to_string()),
             "monthnum" => Some(date.month().to_string()),
             _ => None,
-        })
+        });
+        heading
+            .split(MARK)
+            .enumerate()
+            .filter(|(_, text)| !text.is_empty())
+            .map(|(at, text)| Part {
+                text: text.to_string(),
+                // Every other piece is between two marks
+                weekday: at % 2 == 1,
+            })
+            .collect()
     }
 
     /// The post text.

@@ -2,6 +2,7 @@
 
 use super::look::Weight;
 use super::rows::Row;
+use super::template::Part;
 
 #[cfg(test)]
 mod tests;
@@ -19,7 +20,7 @@ pub struct Rect {
 
 /// A day of the list: its heading and its rows.
 pub struct Block<'a> {
-    pub heading: String,
+    pub heading: Vec<Part>,
     pub rows: &'a [Row],
 }
 
@@ -32,6 +33,8 @@ pub struct RowStyle {
     pub spacing: u16,
     /// The size of the day headings, in percent of the usual one.
     pub heading_size: u16,
+    /// The weight of the headings' text other than the weekday.
+    pub date: Weight,
 }
 
 /// Headings and rows at their usual sizes.
@@ -41,6 +44,7 @@ impl From<Weight> for RowStyle {
             opponent,
             spacing: 100,
             heading_size: 100,
+            date: Weight::Bold,
         }
     }
 }
@@ -129,6 +133,20 @@ fn inset(area: Rect, by: f32) -> Rect {
     }
 }
 
+/// The heading as runs of text of one weight each: the weekday in bold, the
+/// rest in `date`.
+fn runs(heading: &[Part], date: Weight) -> Vec<(Weight, String)> {
+    let mut runs: Vec<(Weight, String)> = Vec::new();
+    for part in heading {
+        let weight = if part.weekday { Weight::Bold } else { date };
+        match runs.last_mut() {
+            Some((last, text)) if *last == weight => text.push_str(&part.text),
+            _ => runs.push((weight, part.text.clone())),
+        }
+    }
+    runs
+}
+
 fn time(row: &Row) -> String {
     row.starts_at.format("%H:%M").to_string()
 }
@@ -166,14 +184,12 @@ fn place(
         let heading = size * HEADING_SIZE * scale;
         let height = size * HEADING_HEIGHT * scale;
         let baseline = top + height / 2.0 + heading * BASELINE;
-        items.push(text(
-            area.x,
-            baseline,
-            heading,
-            Weight::Bold,
-            &block.heading,
-        ));
-        widest = widest.max(area.x + measure(&block.heading, Weight::Bold, heading));
+        let mut x = area.x;
+        for (weight, run) in runs(&block.heading, style.date) {
+            items.push(text(x, baseline, heading, weight, &run));
+            x += measure(&run, weight, heading);
+        }
+        widest = widest.max(x);
         top += height;
 
         for row in block.rows {
