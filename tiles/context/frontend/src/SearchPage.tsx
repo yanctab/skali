@@ -23,6 +23,7 @@ interface Hit {
   fetched: string;
   changed: string;
   stale: boolean;
+  uploaded: boolean;
 }
 
 /** The most pages a search gives. */
@@ -47,7 +48,7 @@ interface HitsProps {
   open: (id: number) => void;
 }
 
-function Hits({ hits, last, open }: HitsProps) {
+export function Hits({ hits, last, open }: HitsProps) {
   return (
     <Panel>
       <RowList>
@@ -79,10 +80,14 @@ function Hits({ hits, last, open }: HitsProps) {
           >
             {hit.heading_path.length > 0 && <p>Under {hit.heading_path.join(" › ")}</p>}
             <p className="my-1 text-base text-text">{hit.extract}</p>
+            {hit.url && (
+              <p>
+                <Source url={hit.url} />
+              </p>
+            )}
             <p>
-              <Source url={hit.url} />
+              {hit.uploaded ? "Uploaded" : "Fetched"} {at(hit.fetched)}
             </p>
-            <p>Fetched {at(hit.fetched)}</p>
           </Row>
         ))}
       </RowList>

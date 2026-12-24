@@ -10,6 +10,8 @@ export interface Listed {
   url: string;
   fetched: string;
   changed: string;
+  /** An admin uploaded it: `fetched` is when, and `url` may be empty. */
+  uploaded: boolean;
   status: "current" | "stale";
 }
 
@@ -44,6 +46,45 @@ export function Source({ url }: { url: string }) {
 export function Status({ page }: { page: Listed }) {
   const { word, tone } = statuses[page.status];
   return <Badge tone={tone}>{word}</Badge>;
+}
+
+/**
+ * Where a page is from. An uploaded document has a source only if it is
+ * published at an address, and is never out of date.
+ */
+export function Facts({ page }: { page: Listed }) {
+  return (
+    <dl className="flex flex-col gap-3">
+      {page.url && (
+        <div>
+          <dt className="text-sm text-muted">Source</dt>
+          <dd>
+            <Source url={page.url} />
+          </dd>
+        </div>
+      )}
+      <div>
+        <dt className="text-sm text-muted">Section</dt>
+        <dd>{page.section || "No section"}</dd>
+      </div>
+      <div>
+        <dt className="text-sm text-muted">{page.uploaded ? "Uploaded" : "Fetched"}</dt>
+        <dd>{at(page.fetched)}</dd>
+      </div>
+      <div>
+        <dt className="text-sm text-muted">Changed</dt>
+        <dd>{at(page.changed)}</dd>
+      </div>
+      {!page.uploaded && (
+        <div>
+          <dt className="text-sm text-muted">Status</dt>
+          <dd>
+            <Status page={page} />
+          </dd>
+        </div>
+      )}
+    </dl>
+  );
 }
 
 interface ReaderProps {
@@ -84,32 +125,7 @@ export function Reader({ client, moduleId, path, back, close }: ReaderProps) {
           {/* First where there is one column, so that the source is seen before the text */}
           <div className="min-w-0 lg:order-last">
             <Panel>
-              <dl className="flex flex-col gap-3">
-                <div>
-                  <dt className="text-sm text-muted">Source</dt>
-                  <dd>
-                    <Source url={page.url} />
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-sm text-muted">Section</dt>
-                  <dd>{page.section || "No section"}</dd>
-                </div>
-                <div>
-                  <dt className="text-sm text-muted">Fetched</dt>
-                  <dd>{at(page.fetched)}</dd>
-                </div>
-                <div>
-                  <dt className="text-sm text-muted">Changed</dt>
-                  <dd>{at(page.changed)}</dd>
-                </div>
-                <div>
-                  <dt className="text-sm text-muted">Status</dt>
-                  <dd>
-                    <Status page={page} />
-                  </dd>
-                </div>
-              </dl>
+              <Facts page={page} />
             </Panel>
           </div>
           <div className="min-w-0">
