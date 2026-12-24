@@ -291,6 +291,16 @@ fn without_a_grant_a_user_gets_403_and_a_visitor_401() {
 }
 
 #[test]
+fn a_visitor_reads_the_games_and_seasons_once_the_tile_is_public() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.grant_to_public("games").await;
+        let visitor = app.anonymous();
+        assert_eq!(statuses(&app, &visitor).await[..2], [200, 200]);
+    });
+}
+
+#[test]
 fn the_games_command_takes_read_and_the_other_commands_do_not() {
     run(async {
         let app = with_games().await;

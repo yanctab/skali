@@ -44,10 +44,11 @@ pub fn module() -> Module {
                 .available_with("games.sync")
                 .route("/games/sync"),
         )
-        // Any logged-in user by rule, for all: it is the grant of the tile
-        // that decides, and the one of `games-admin` is left to admins.
+        // It is the grant of the tile that decides. `read` is public by rule,
+        // so that `games` can be granted to the public; the others take a
+        // logged-in user, and the grant of `games-admin` is left to admins.
         .permissions([
-            Permission::new("read", Rule::LoggedIn).tile("games"),
+            Permission::new("read", Rule::Public).tile("games"),
             Permission::new("sync", Rule::LoggedIn).tile("games-sync"),
             Permission::new("runs.read", Rule::LoggedIn).tile("games-sync"),
             Permission::new("configure", Rule::LoggedIn).tile("games-admin"),
