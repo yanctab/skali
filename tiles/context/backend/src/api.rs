@@ -1,6 +1,8 @@
 //! The routes of the `context` module, served under `/api/modules/context`.
 
 use chrono::Utc;
+use skali_module_api::axum::body::Bytes;
+use skali_module_api::axum::extract::rejection::BytesRejection;
 use skali_module_api::axum::extract::rejection::JsonRejection;
 use skali_module_api::axum::extract::{Path, Query};
 use skali_module_api::axum::http::StatusCode;
@@ -10,9 +12,11 @@ use skali_module_api::serde::Deserialize;
 use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
+use crate::convert::Refusal;
 use crate::crawl::{self, NotStarted, Options};
+use crate::documents::{self, Upload};
 use crate::source::{self, Invalid, Source};
-use crate::{library, repo, run, search};
+use crate::{convert, library, repo, run, search};
 
 /// `GET /admin/source`: the source, and the pages of the library that go
 /// if it is deleted.
@@ -156,6 +160,101 @@ pub async fn page(ctx: Ctx, Path(id): Path<i64>) -> Response {
         Ok(None) => refused(StatusCode::NOT_FOUND, "no_page"),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
+}
+
+/// The name of the file that is sent.
+#[derive(Debug, Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct FileName {
+    name: String,
+}
+
+/// `POST /admin/documents/convert?name=`: the title and text of the file
+/// that is the body. Nothing is stored.
+pub async fn convert_document(
+    _ctx: Ctx,
+    Query(file): Query<FileName>,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let body = match body {
+        Ok(body) => body,
+        Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            return refused(StatusCode::PAYLOAD_TOO_LARGE, "file_too_large");
+        }
+        Err(rejection) => return rejection.into_response(),
+    };
+    match convert::convert(&file.name, &body) {
+        Ok(converted) => Json(converted).into_response(),
+        Err(refusal @ Refusal::TextTooLarge) => {
+            refused(StatusCode::PAYLOAD_TOO_LARGE, refusal.reason())
+        }
+        Err(refusal) => refused(StatusCode::BAD_REQUEST, refusal.reason()),
+    }
+}
+
+/// The largest body of an add: JSON writes a byte of text as up to six, and
+/// the title and the rest come on top.
+pub const MOST_ADD_BYTES: usize = 6 * convert::MOST_TEXT_BYTES + 64 * 1024;
+
+/// `GET /admin/documents`: the uploaded documents, without their text.
+pub async fn documents(ctx: Ctx) -> Response {
+    match documents::listed(ctx.db()).await {
+        Ok(documents) => Json(json!({ "documents": documents })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `POST /admin/documents`: adds a document to the library.
+pub async fn add_document(ctx: Ctx, document: Result<Json<Upload>, JsonRejection>) -> Response {
+    let too_large = || {
+        refused(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Refusal::TextTooLarge.reason(),
+        )
+    };
+    let document = match document {
+        Ok(Json(document)) => document,
+        Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            return too_large();
+        }
+        Err(rejection) => return rejection.into_response(),
+    };
+    if document.markdown.len() > convert::MOST_TEXT_BYTES {
+        return too_large();
+    }
+    let document = match document.checked() {
+        Ok(document) => document,
+        Err(invalid) => {
+            let reason = match invalid {
+                documents::Invalid::Title => "title_missing",
+                documents::Invalid::Section => "section_missing",
+                documents::Invalid::Url => "url_invalid",
+            };
+            return refused(StatusCode::BAD_REQUEST, reason);
+        }
+    };
+    add(&ctx, &document)
+        .await
+        .unwrap_or_else(|()| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+async fn add(ctx: &Ctx, document: &Upload) -> Result<Response, ()> {
+    let failed = |_| ();
+    let mut transaction = ctx.db().begin().await.map_err(failed)?;
+    let id = documents::add(&mut transaction, document)
+        .await
+        .map_err(failed)?;
+    // Before the add takes hold: one that cannot be audited does not. The id
+    // and the title, never the text
+    ctx.audit(
+        "context.document.added",
+        Some(("document", &id.to_string())),
+        json!({ "id": id, "title": document.title }),
+    )
+    .await
+    .map_err(|_| ())?;
+    transaction.commit().await.map_err(failed)?;
+    Ok((StatusCode::CREATED, Json(json!({ "id": id }))).into_response())
 }
 
 /// What the search page asks for.

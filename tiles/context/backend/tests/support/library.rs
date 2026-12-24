@@ -3,7 +3,7 @@
 // The crawl tests use more of the site than a library's readers do
 #[allow(dead_code)]
 #[path = "site.rs"]
-mod site;
+pub mod site;
 
 use site::Site;
 use skali_module_api::serde_json::Value;

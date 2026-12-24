@@ -103,11 +103,11 @@ pub async fn save(db: &PgPool, source: &Source) -> Result<(), sqlx::Error> {
 }
 
 /// Deletes the source with its sections, excludes and pages; false when none
-/// is set up. The history of runs stays.
+/// is set up. The history of runs and the uploaded documents stay.
 pub async fn delete(transaction: &mut PgConnection) -> Result<bool, sqlx::Error> {
     // A page takes its chunks with it
-    for table in ["page", "section", "exclude"] {
-        sqlx::query(&format!("DELETE FROM context.{table}"))
+    for from in ["page WHERE origin = 'site'", "section", "exclude"] {
+        sqlx::query(&format!("DELETE FROM context.{from}"))
             .execute(&mut *transaction)
             .await?;
     }

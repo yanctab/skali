@@ -1,11 +1,12 @@
 # Module: context
 
-A library of the organization's own pages in Markdown, filled by a crawler of its Svenskalag
-website and read by an LLM over MCP (ADR 0006, 0010, 0020).
+A library of the organization's own pages and documents in Markdown, filled by a crawler of its
+Svenskalag website and by the files an admin uploads, and read by an LLM over MCP (ADR 0006,
+0010, 0020, 0023).
 
 So far the module has its three tiles, the settings of the Svenskalag source, commands that
 crawl the site into the library, show how it stands and search it, Crawl now on the Svenskalag
-tab, a Pages tab that shows what was fetched, a search page, MCP tools that search, list and read
+tab, a Pages tab that shows what was fetched, a [Documents](#documents) tab, a search page, MCP tools that search, list and read
 it, and a [scheduled crawl](#scheduled-crawl) on `skali tick`.
 
 ## Tiles
@@ -76,12 +77,48 @@ The default excludes leave out the pages about people and those that are no text
 
 **Delete source**, at the end of the tab, deletes the source with its sections, excludes, and
 every page and chunk fetched from it, after a question that says how many pages of the library go
-(those with status `ok`). The tab then offers **Set up** again. The run history is kept. While a
+(those with status `ok`). Uploaded [documents](#documents) stay. The tab then offers **Set up** again. The run history is kept. While a
 crawl is running nothing is deleted.
 
 Saving refuses an address that is not `http` or `https`, a pattern that does not start with `/`
 (`*:*` apart), an unknown interval, and a section without a name or with another's name. Spaces
 around values and blank lines are removed.
+
+## Documents
+
+On the Documents tab of `context-admin` an admin uploads a file, sees its text, corrects it and
+adds it to the library. From then on it is searched, listed and read like a crawled page. The tab
+needs no Svenskalag source. **Everyone who may read the library can read a document, and so can
+their LLM**; the preview says so.
+
+**Converting** stores nothing. The type is decided by the extension of the file's name.
+
+| Type | Text | Suggested title |
+|---|---|---|
+| `.md` | as written, but headings move one level down (`#` is free for the title), of a `mailto:` or `tel:` link only the text is kept, and images and raw HTML are removed | its first `#` heading, else the file's name without extension |
+| `.txt` | left untouched | the file's name without extension |
+
+Both are UTF-8.
+
+**The preview** has a title (required), a section (required; it starts as "Documents", or blank if
+the crawler has a section of that name, and the sections of the documents are suggested), a source
+address (optional, `http` or `https`) and the text.
+
+**Limits**, and the reasons of the refusals:
+
+| Refused | Reason |
+|---|---|
+| Another type | `file_type_unknown` |
+| A file over 20 MB | `file_too_large` |
+| A file that is not UTF-8 | `file_not_utf8` |
+| A file with a NUL byte | `file_unreadable` |
+| A text over 1 MB, converted or added | `text_too_large` |
+| No title, no section | `title_missing`, `section_missing` |
+| An address that is not `http` or `https` | `url_invalid` |
+
+**The crawler leaves documents alone.** A crawl, the excludes and `robots.txt`, deleting the
+source, `skali context status`, the count of pages asked about before deleting, and the Pages tab
+are about pages of the site only. A document is never stale.
 
 ## Data
 
@@ -91,6 +128,11 @@ the pages it links to, when the run that last asked for it started (`fetched`), 
 last `changed`, and its `status`: `ok` is a page of the library; `gone` (404 or 410) and
 `redirect` (with where it leads) hold no text and are kept so that they are not asked for again
 before they are due. `chunk` holds what is searched, see below.
+
+`origin` of a page is `site` or `upload`. An uploaded document is a row of `page` too: its `path`
+is `upload:` and a random id, which no path on the site is, its `url` is the source address or
+empty, `file_name` the name of the uploaded file, `fetched` when it was uploaded and `changed`
+when its Markdown last changed. The original file is not kept.
 
 `run` holds the last 20 crawl runs: start, end, who started it (a user's id, or none for skali
 itself), `status`, the counts of new, changed, unchanged and removed pages, the errors, and of a run that
@@ -113,7 +155,7 @@ is going the pages fetched, the queue left and the current page.
 How each page went is told on stderr; stdout ends with how many pages were new, changed,
 unchanged and removed, and which could not be fetched.
 
-**Which pages.** A run starts at `/` and every page the library knows, and follows the links to
+**Which pages.** A run starts at `/` and every page of the site the library knows, and follows the links to
 pages of the same site: an address under one of the other addresses counts as the start address,
 a slash at the end makes no difference, and addresses with a query and links to files (pictures,
 documents, Office files, archives, sound, film) are skipped. A page is fetched when a section has
@@ -194,8 +236,11 @@ before the first; `id`, `started`, `ended`, `started_by`, `status`, `new`, `chan
 ## Search
 
 A page is split into chunks at its `##` and `###` headings, with what comes before the first
-heading as a chunk of its own. A chunk keeps the page's title and the headings it is under, and a
-link's text without its address. A page's chunks are written anew when the crawl stores it.
+heading as a chunk of its own. A part of more than 20 000 bytes is split further, at a paragraph,
+else at a line, else between words, so that also a long text without headings can be searched; a
+heading line of more than 1 000 bytes is read as text. A chunk keeps the page's title and the headings it is under, and a
+link's text without its address. A page's chunks are written anew when the crawl stores it, and a
+document's when it is added.
 
 The search is Postgres full-text search with the `swedish` configuration, so that "avgift" finds
 "avgifterna". The query is read as on the web: all words must match, `"a phrase"`, `or` and
@@ -213,21 +258,25 @@ recently changed page comes first. Only pages with status `ok` are found.
 A hit is a chunk: `page_id`, `title`, `heading_path`, an `extract` of the text around the match,
 the page's `url`, `fetched`, `changed`, and `stale` when the page was fetched more than twice its
 section's interval ago. A page of a section that is fetched `once`, or that is no more, is never
-stale.
+stale, and neither is an uploaded document. The `url` of a document without a source address is an
+empty string.
 
 ## API
 
-Under `/api/modules/context`. Refusals are 400, 401 or 403 with `{"reason": "..."}`.
+Under `/api/modules/context`. Refusals are 400, 401, 403 or 413 with `{"reason": "..."}`.
 
 | Route | Permission | Answers |
 |---|---|---|
-| `GET /admin/source` | `context.configure` | `200 {"source": ..., "page_count": n}`: `source` is `null` before it is set up, `page_count` the pages of the library |
+| `GET /admin/source` | `context.configure` | `200 {"source": ..., "page_count": n}`: `source` is `null` before it is set up, `page_count` the pages of the site in the library |
 | `DELETE /admin/source` | `context.configure` | `204`; `400` with `no_source`; `409` with `crawl_running` |
 | `GET /admin/source/defaults` | `context.configure` | `200` with the source a setup starts from, its address and User-Agent blank |
 | `POST /admin/crawl` with `{"all": bool}` | `context.configure` | `202 {"run": id}` at once; `400` with `no_source`; `409` with `crawl_running` |
 | `GET /admin/runs` | `context.configure` | `200 {"now": ..., "runs": [...]}`, the latest first; each run as `last_run` of the status, one that a user started also with `started_by_name` (the display name, or `a deleted account`), a going one with `progress`: `fetched`, `queue_left`, `current_page` |
-| `GET /admin/pages` | `context.configure` | `200 {"pages": [...]}`, by section and title, only pages with status `ok`: `id`, `title`, `url`, `section`, `fetched`, `changed`, and `status`: `current`, or `stale` by the rule of a [search](#search) hit |
+| `GET /admin/pages` | `context.configure` | `200 {"pages": [...]}`, by section and title, only pages of the site with status `ok`: `id`, `title`, `url`, `section`, `fetched`, `changed`, and `status`: `current`, or `stale` by the rule of a [search](#search) hit |
 | `GET /admin/pages/{id}` | `context.configure` | `200` with the page as in the list and its `markdown`; `404` with `no_page` |
+| `POST /admin/documents/convert?name=` with the file as the body | `context.configure` | `200 {"title": ..., "markdown": ...}`, nothing stored; `400` or `413` with a reason of [documents](#documents). At most 20 MB |
+| `GET /admin/documents` | `context.configure` | `200 {"documents": [...]}`, by section and title, without text: `id`, `title`, `section`, `file_name`, `changed` |
+| `POST /admin/documents` with `{title, section, url, markdown, file_name}` | `context.configure` | `201 {"id": n}`; `400` or `413` with a reason of [documents](#documents). The body may be 6 MB and more, as JSON writes a text of 1 MB longer |
 | `GET /search?q=` | `context.search` | `200 {"hits": [...]}`: the hits of the [search](#search), one per page (its best chunk), at most 20; none without `q` |
 | `GET /pages/{id}` | `context.search` | as `GET /admin/pages/{id}` |
 | `PUT /admin/source` with the source | `context.configure` | `200` with the source as stored; `400` with `start_url_invalid`, `other_url_invalid`, `pattern_invalid`, `interval_unknown`, `section_name_empty`, `section_name_twice` or `source_invalid` (not of this shape) |
@@ -235,7 +284,8 @@ Under `/api/modules/context`. Refusals are 400, 401 or 403 with `{"reason": "...
 ## Audit
 
 `context.source.updated` when the source is saved, `context.source.deleted` when it is deleted
-(with `pages`, how many the library lost), and `context.crawl.started` when a person
+(with `pages`, how many the library lost), `context.document.added` when a document is added
+(with its `id` and `title`, never the text), and `context.crawl.started` when a person
 presses Crawl now (the run's id and whether "Everything" was chosen). A crawl from the command
 line or by `skali tick` is in the run history only.
 
@@ -253,14 +303,14 @@ In `frontend/` (ADR 0014).
 
 | Route | Tile | Page |
 |---|---|---|
-| `/context/admin` | `context-admin` | a tab per kind of source, so far Svenskalag: **Set up** before there is one, then **Crawl now** with the latest run and the run history, then the source's settings, the less used ones folded away under "Advanced", and **Delete source**; says why a save is refused. A Pages tab lists every page of the library by section, with its title, URL, fetched, changed and status ("Up to date" or "Stale"), read again every 10 seconds; a page opened there shows its Markdown beside its source URL, section, dates and status. It has no search box |
+| `/context/admin` | `context-admin` | a tab per kind of source, so far Svenskalag: **Set up** before there is one, then **Crawl now** with the latest run and the run history, then the source's settings, the less used ones folded away under "Advanced", and **Delete source**; says why a save is refused. A Pages tab lists every page of the library by section, with its title, URL, fetched, changed and status ("Up to date" or "Stale"), read again every 10 seconds; a page opened there shows its Markdown beside its source URL, section, dates and status. It has no search box. A Documents tab has the file field, the documents by section with title, file name and changed, and in their place the preview of a chosen file |
 | `/context/search` | `context-search` | a search box; the matching pages, each once with its best chunk (as `search_context` over MCP), with title, heading path, extract, source URL, fetched, changed and a "Stale" mark, at most 20; a hit opened shows the page's Markdown as on the Pages tab |
 
 ## MCP
 
 Three tools, all read-only and all taking `context.read` (ADR 0020). Login over MCP is not there
 yet, so an LLM gets them when the `context` tile is granted to the public and an admin has turned
-on MCP and anonymous access. Only pages with status `ok` are searched, listed or read.
+on MCP and anonymous access. Only pages with status `ok`, uploaded documents among them, are searched, listed or read.
 
 | Tool | Arguments | Gives |
 |---|---|---|

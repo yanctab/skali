@@ -1,10 +1,13 @@
 //! The `context` module. See the tile spec in `../../README.md`.
 
+use skali_module_api::axum::extract::DefaultBodyLimit;
+use skali_module_api::axum::handler::Handler;
 use skali_module_api::{Command, Module, Permission, Route, Rule, Tile, Visibility};
 
 /// The SQL that says whether a page may be out of date: fetched more than
 /// twice its section's interval ago. A query that has it selects `fetched` and
-/// the section's `interval`.
+/// the section's `interval`, which it joins for pages of the site only: an
+/// uploaded document is never stale.
 macro_rules! stale {
     () => {
         "coalesce(now() - fetched > 2 * CASE interval
@@ -18,7 +21,9 @@ macro_rules! stale {
 mod api;
 mod chunk;
 mod cli;
+mod convert;
 mod crawl;
+mod documents;
 mod due;
 mod extract;
 mod fetch;
@@ -78,6 +83,19 @@ pub fn module() -> Module {
             Route::get("/admin/runs", "configure", api::runs),
             Route::get("/admin/pages", "configure", api::pages),
             Route::get("/admin/pages/{id}", "configure", api::page),
+            Route::post(
+                "/admin/documents/convert",
+                "configure",
+                // axum's own limit of 2 MB is too small for a file
+                api::convert_document.layer(DefaultBodyLimit::max(convert::MOST_FILE_BYTES)),
+            ),
+            Route::get("/admin/documents", "configure", api::documents),
+            Route::post(
+                "/admin/documents",
+                "configure",
+                // Room for the largest text as JSON writes it
+                api::add_document.layer(DefaultBodyLimit::max(api::MOST_ADD_BYTES)),
+            ),
             Route::get("/search", "search", api::search_pages),
             // The admin's reader, for who may search
             Route::get("/pages/{id}", "search", api::page),

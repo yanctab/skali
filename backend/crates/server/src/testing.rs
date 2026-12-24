@@ -182,6 +182,14 @@ impl TestApp {
         self.request(caller, method, path, Some(body)).await
     }
 
+    /// A POST of a file's bytes to a route of the tile, as the browser sends
+    /// a file, from the deployment's own origin.
+    pub async fn post_file(&self, caller: &Caller, path: &str, bytes: Vec<u8>) -> Answer {
+        let uri = format!("/api/modules/{}{path}", self.module);
+        let body = Some(("application/octet-stream", bytes));
+        self.call(caller, "POST", uri, body).await
+    }
+
     /// Runs `skali <module-id> <args> --as <email>` as the program does,
     /// and gives what it would print, or why it failed.
     pub async fn command(&self, email: &str, args: &[&str]) -> Result<String, String> {
@@ -252,6 +260,7 @@ impl TestApp {
         body: Option<serde_json::Value>,
     ) -> Answer {
         let uri = format!("/api/modules/{}{path}", self.module);
+        let body = body.map(|body| ("application/json", body.to_string().into_bytes()));
         self.call(caller, method, uri, body).await
     }
 
@@ -260,7 +269,7 @@ impl TestApp {
         caller: &Caller,
         method: &str,
         uri: String,
-        body: Option<serde_json::Value>,
+        body: Option<(&str, Vec<u8>)>,
     ) -> Answer {
         let mut request = Request::builder()
             .method(method)
@@ -270,9 +279,9 @@ impl TestApp {
             request = request.header(header::COOKIE, cookie);
         }
         let request = match body {
-            Some(body) => request
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(body.to_string())),
+            Some((content_type, bytes)) => request
+                .header(header::CONTENT_TYPE, content_type)
+                .body(Body::from(bytes)),
             None => request.body(Body::empty()),
         }
         .expect("the request is well formed");

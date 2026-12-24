@@ -8,6 +8,8 @@ publish = false
 chrono = { version = "0.4", default-features = false, features = ["now", "serde"] }
 skali-module-api = { path = "../../../backend/crates/module-api" }
 percent-encoding = "2"
+# Where the parts of an uploaded Markdown file are
+pulldown-cmark = { version = "0.13", default-features = false }
 # TLS is rustls with its own root certificates: no system library is needed
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 scraper = "0.23"
