@@ -100,10 +100,20 @@ pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Resp
     let Ok(templates) = settings.templates() else {
         return failed();
     };
-    let ticked: HashSet<String> = ticked.rows.into_iter().collect();
+    let ticked: HashSet<&str> = ticked.rows.iter().map(String::as_str).collect();
+    let coming: HashSet<&str> = listed
+        .days
+        .iter()
+        .flat_map(|day| &day.rows)
+        .map(|row| row.id.as_str())
+        .collect();
+    // A sync can take a game away while the page still lists it
+    if !ticked.is_subset(&coming) {
+        return refused(StatusCode::CONFLICT, "rows_changed");
+    }
     let mut days = listed.days;
     for day in &mut days {
-        day.rows.retain(|row| ticked.contains(&row.id));
+        day.rows.retain(|row| ticked.contains(row.id.as_str()));
     }
     days.retain(|day| !day.rows.is_empty());
     // Swedish until an admin can choose the language (#350)

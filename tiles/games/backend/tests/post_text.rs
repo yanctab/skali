@@ -127,3 +127,20 @@ fn a_template_with_an_unknown_placeholder_is_refused_and_a_saved_one_is_read_bac
         );
     });
 }
+
+#[test]
+fn an_id_that_is_not_among_next_weekends_rows_is_rows_changed() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let (_, ids) = two_rows(&app).await;
+        let admin = app.admin().await;
+
+        let ticked = json!({ "rows": [ids[0], "999999"] });
+        let answer = app.send(&admin, "POST", RENDER, ticked).await;
+
+        assert_eq!(
+            (answer.status, answer.body),
+            (409, json!({ "reason": "rows_changed" }))
+        );
+    });
+}
