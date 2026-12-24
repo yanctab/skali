@@ -4,8 +4,8 @@ A library of the organization's own pages in Markdown, filled by a crawler of it
 website and read by an LLM over MCP (ADR 0006, 0010, 0020).
 
 So far the module has its three tiles, the settings of the Svenskalag source and commands that
-crawl the site into the library and search it. Showing the pages, the search page and the MCP
-tools are not built yet, and nothing crawls on a schedule.
+crawl the site into the library, show how it stands and search it. Showing the pages, the search
+page and the MCP tools are not built yet, and nothing crawls on a schedule.
 
 ## Tiles
 
@@ -19,7 +19,7 @@ tools are not built yet, and nothing crawls on a schedule.
 
 | Action | Allows | Rule | Tile |
 |---|---|---|---|
-| `context.configure` | set up the source and crawl | logged in | `context-admin` |
+| `context.configure` | set up the source, crawl and see the status | logged in | `context-admin` |
 | `context.search` | search the library | logged in | `context-search` |
 | `context.read` | read the library over MCP | public | `context` |
 
@@ -86,6 +86,9 @@ last `changed`, and its `status`: `ok` is a page of the library; `gone` (404 or 
 `redirect` (with where it leads) hold no text and are kept so that they are not asked for again
 before they are due. `chunk` holds what is searched, see below.
 
+`run` holds the last 20 crawl runs: start, end, who started it (a user's id, or none for skali
+itself), `status`, the counts of new, changed, unchanged and removed pages, and the errors.
+
 ## Crawling
 
 `skali context crawl --as <email>` crawls the site into the library. Locally:
@@ -127,11 +130,28 @@ first, and a page is given up on after 30 seconds. `robots.txt` is read first an
 long the one that allows. If `robots.txt` cannot be read (any answer but success), nothing is
 fetched or removed.
 
+**Runs.** Every crawl is recorded as a run; a dry run is not. Only one run goes at a time: while
+one is going another is refused with "a crawl is already running" (a Postgres advisory lock). The
+counts and errors are written as the run goes. Its `status` is `running`, `done`,
+`done_with_errors` (some pages could not be fetched or read), `failed` (the run stopped, for
+instance on an unreadable `robots.txt`; the reason is the last of its errors) or `interrupted`: a
+run that is recorded as running while none holds the lock, because of a restart for instance. It
+has no end, and the pages it fetched stay. A crawl that is refused before it starts, such as for
+an unknown section, is no run.
+
 **Extracting.** The text of the content element becomes Markdown: headings (one level down, so
 that `#` is free for the page's title), lists, tables and links as `[text](absolute URL)`. Of a
 `mailto:`, `tel:`, `javascript:` or obfuscated e-mail (ROT13 `znvy`) link only the text is kept,
 as of a link within the page. Scripts, forms and buttons are left out, as are the "remove" lines
 and everything from a "cut at" line on.
+
+## Status
+
+`skali context status --as <email>` shows the last run and, for each section, the pages the
+library holds, when the one fetched longest ago was fetched and how many are due: those a crawl
+starting now would fetch again. It takes `context.configure`. With `--json`: `last_run` (`null`
+before the first; `id`, `started`, `ended`, `started_by`, `status`, `new`, `changed`,
+`unchanged`, `removed`, `errors`) and `sections` (`name`, `pages`, `oldest_fetch`, `due`).
 
 ## Search
 

@@ -1,10 +1,13 @@
 //! The commands of the `context` module: `skali context ...`.
 
+use chrono::{DateTime, Utc};
 use skali_module_api::clap::{value_parser, Arg, ArgAction, ArgMatches, Command};
 use skali_module_api::{serde_json, CommandResult, Ctx};
 
 use crate::crawl::{self, Counts, Options};
+use crate::run::Run;
 use crate::search::{self, Hit};
+use crate::status::{self, Status};
 
 /// `skali context crawl`.
 pub fn crawl_command() -> Command {
@@ -63,11 +66,75 @@ pub async fn crawl(ctx: Ctx, matches: ArgMatches) -> CommandResult {
         dry_run: matches.get_flag("dry-run"),
     };
     // Progress goes to stderr, so that stdout holds the result only
-    let counts = crawl::crawl(ctx.db(), &options, |line| eprintln!("{line}")).await?;
+    let by = ctx.actor().user().map(|user| user.id);
+    let counts = crawl::crawl(ctx.db(), by, &options, |line| eprintln!("{line}")).await?;
     if matches.get_flag("json") {
         return serde_json::to_string(&counts).map_err(|error| error.to_string());
     }
     Ok(said(&counts))
+}
+
+/// `skali context status`.
+pub fn status_command() -> Command {
+    Command::new("status")
+        .about("Show the last crawl and how the library stands")
+        .arg(
+            Arg::new("json")
+                .long("json")
+                .action(ArgAction::SetTrue)
+                .help("Print the result as JSON"),
+        )
+}
+
+pub async fn status(ctx: Ctx, matches: ArgMatches) -> CommandResult {
+    let status = status::status(ctx.db()).await?;
+    if matches.get_flag("json") {
+        return serde_json::to_string(&status).map_err(|error| error.to_string());
+    }
+    Ok(shown(&status))
+}
+
+fn at(time: DateTime<Utc>) -> String {
+    time.format("%Y-%m-%d %H:%M UTC").to_string()
+}
+
+fn last(run: &Run) -> Vec<String> {
+    let mut how = format!("last run: {}, started {}", run.status, at(run.started));
+    if let Some(ended) = run.ended {
+        how.push_str(&format!(", ended {}", at(ended)));
+    }
+    how.push_str(&match run.started_by {
+        Some(user) => format!(", by user {user}"),
+        None => ", by the system".to_string(),
+    });
+    let counted = format!(
+        "{} new, {} changed, {} unchanged, {} removed, {} errors",
+        run.new,
+        run.changed,
+        run.unchanged,
+        run.removed,
+        run.errors.len()
+    );
+    let errors = run.errors.iter().map(|error| format!("error: {error}"));
+    [how, counted].into_iter().chain(errors).collect()
+}
+
+fn shown(status: &Status) -> String {
+    let mut lines = match &status.last_run {
+        Some(run) => last(run),
+        None => vec!["no run yet".to_string()],
+    };
+    lines.extend(status.sections.iter().map(|section| {
+        let oldest = section
+            .oldest_fetch
+            .map(|time| format!(", oldest fetched {}", at(time)))
+            .unwrap_or_default();
+        format!(
+            "{}: {} pages{oldest}, {} due",
+            section.name, section.pages, section.due
+        )
+    }));
+    lines.join("\n")
 }
 
 fn said(counts: &Counts) -> String {

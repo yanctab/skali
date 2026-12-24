@@ -12,8 +12,10 @@ mod fetch;
 mod links;
 mod repo;
 mod robots;
+mod run;
 mod search;
 mod source;
+mod status;
 mod store;
 
 pub fn module() -> Module {
@@ -59,6 +61,7 @@ pub fn module() -> Module {
         .commands([
             Command::new(cli::crawl_command(), "configure", cli::crawl),
             Command::new(cli::search_command(), "search", cli::search),
+            Command::new(cli::status_command(), "configure", cli::status),
         ])
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }
