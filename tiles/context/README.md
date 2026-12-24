@@ -5,8 +5,8 @@ website and read by an LLM over MCP (ADR 0006, 0010, 0020).
 
 So far the module has its three tiles, the settings of the Svenskalag source, commands that
 crawl the site into the library, show how it stands and search it, Crawl now on the Svenskalag
-tab, a Pages tab that shows what was fetched, a search page, and MCP tools that search, list and read it. Nothing
-crawls on a schedule.
+tab, a Pages tab that shows what was fetched, a search page, MCP tools that search, list and read
+it, and a [scheduled crawl](#scheduled-crawl) on `skali tick`.
 
 ## Tiles
 
@@ -118,7 +118,8 @@ pages of the same site: an address under one of the other addresses counts as th
 a slash at the end makes no difference, and addresses with a query and links to files (pictures,
 documents, Office files, archives, sound, film) are skipped. A page is fetched when a section has
 a pattern for it (the first such section), no exclude does, `robots.txt` allows it, and the
-section's interval has run out since it was last fetched (`once`: only the first time). In a
+section's interval has run out since it was last fetched, or runs out within ten minutes, so that
+a daily run that starts a little early misses nothing (`once`: only the first time). In a
 pattern `*` stands for any text, `/` too.
 
 **Removing and moving.** A page that answers 404 or 410 leaves the library, and so does every page
@@ -164,6 +165,14 @@ result stays until the next one: done with its counts, done with page errors wit
 failed with the reason (and "Nothing changed" when no page was stored or removed), or
 interrupted. The status marks use the theme's roles: secondary, accent, danger and neutral. "Run
 history" lists the runs that are kept.
+
+## Scheduled crawl
+
+`skali tick` crawls the site as the system, like `skali context crawl` without options, so only the
+pages that are due are fetched. The run is in the run history with no user, also when nothing was
+due, and is not audited. A run that fails is recorded as failed and the tick still succeeds. While
+a crawl is going the tick starts none, and without a source it does nothing; both succeed. The
+source's page limit holds: what is left is fetched by the next run.
 
 ## Status
 
@@ -219,11 +228,11 @@ Under `/api/modules/context`. Refusals are 400, 401 or 403 with `{"reason": "...
 `context.source.updated` when the source is saved, `context.source.deleted` when it is deleted
 (with `pages`, how many the library lost), and `context.crawl.started` when a person
 presses Crawl now (the run's id and whether "Everything" was chosen). A crawl from the command
-line is in the run history only.
+line or by `skali tick` is in the run history only.
 
 ## Jobs
 
-None.
+One, run by `skali tick`: the [scheduled crawl](#scheduled-crawl).
 
 ## Settings
 
