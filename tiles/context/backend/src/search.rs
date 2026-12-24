@@ -23,7 +23,7 @@ pub struct Hit {
 
 /// The hits of a search that names no number, and the most one gives.
 const DEFAULT_HITS: u32 = 8;
-const MOST_HITS: u32 = 20;
+pub const MOST_HITS: u32 = 20;
 
 /// The chunks of the library's pages that match `query`, the best first:
 /// those of the section `section` if one is named, at most `max` of them.

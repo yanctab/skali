@@ -1,4 +1,5 @@
-//! `skali context search`, on a library crawled from a local site.
+//! `skali context search` and the search page's routes, on a library crawled from a
+//! local site.
 
 #[path = "support/library.rs"]
 mod library;
@@ -6,7 +7,7 @@ mod library;
 use library::{crawl, library_of, page, ADMIN};
 use skali_module_api::serde_json::{self, Value};
 use skali_module_api::sqlx;
-use skali_testing::{json, run, TestApp};
+use skali_testing::{json, run, Caller, TestApp};
 
 /// The hits of `skali context search ... --json`.
 async fn hits(app: &TestApp, args: &[&str]) -> Vec<Value> {
@@ -253,5 +254,101 @@ fn a_user_without_context_search_may_not_search() {
                     .to_string()
             )
         );
+    });
+}
+
+/// A member who has been granted the search tile.
+async fn searcher(app: &TestApp) -> Caller {
+    let bob = app.user("bob@club.example").await;
+    app.grant_to_user("context-search", "bob@club.example")
+        .await;
+    bob
+}
+
+#[test]
+fn the_search_page_gets_each_matching_page_once_with_stale_ones_marked() {
+    run(async {
+        let (site, app) = library_of(&[
+            (
+                "Fees",
+                "<h1>Juniors</h1><p>Bananas</p><h1>Kit</h1><p>Bananas</p>",
+            ),
+            ("Fruit", "<p>Apples and also bananas</p>"),
+        ])
+        .await;
+        sqlx::query(
+            "UPDATE context.page SET fetched = fetched - interval '15 days' WHERE path = '/sida/2'",
+        )
+        .execute(app.db())
+        .await
+        .unwrap();
+        let bob = searcher(&app).await;
+        let mut hits = app.get(&bob, "/search?q=bananas").await.body["hits"].clone();
+        let found = hits.as_array_mut().unwrap();
+        // Which ranks first is the search's own affair
+        found.sort_by_key(|hit| hit["title"].to_string());
+        for hit in found {
+            let hit = hit.as_object_mut().unwrap();
+            assert!(hit.remove("page_id").unwrap().is_i64());
+            assert!(hit.remove("fetched").unwrap().is_string());
+            assert!(hit.remove("changed").unwrap().is_string());
+        }
+        assert_eq!(
+            hits,
+            json!([
+                {
+                    "title": "Fees",
+                    "heading_path": ["Juniors"],
+                    "extract": "Bananas",
+                    "url": format!("{}/sida/1", site.address),
+                    "stale": false,
+                },
+                {
+                    "title": "Fruit",
+                    "heading_path": [],
+                    "extract": "Apples and also bananas",
+                    "url": format!("{}/sida/2", site.address),
+                    "stale": true,
+                },
+            ])
+        );
+    });
+}
+
+#[test]
+fn a_hit_is_opened_as_the_pages_markdown_with_its_source_url() {
+    run(async {
+        let (site, app) = library_of(&[("Fees", "<h1>Juniors</h1><p>Free</p>")]).await;
+        let bob = searcher(&app).await;
+        let hit = app.get(&bob, "/search?q=free").await.body["hits"][0].clone();
+        let page = app.get(&bob, &format!("/pages/{}", hit["page_id"])).await;
+        assert_eq!(
+            (&page.body["markdown"], &page.body["url"]),
+            (
+                &json!("## Juniors\n\nFree"),
+                &json!(format!("{}/sida/1", site.address))
+            )
+        );
+    });
+}
+
+#[test]
+fn a_member_searches_and_reads_only_once_the_search_tile_is_granted() {
+    run(async {
+        let (_site, app) = library_of(&[("Fees", "<p>Bananas</p>")]).await;
+        let bob = app.user("bob@club.example").await;
+        let admin = app.user(ADMIN).await;
+        let id = app.get(&admin, "/admin/pages").await.body["pages"][0]["id"].clone();
+        let asked = ["/search?q=bananas".to_string(), format!("/pages/{id}")];
+        let mut statuses = Vec::new();
+        for path in &asked {
+            statuses.push(app.get(&bob, path).await.status);
+        }
+        app.grant_to_user("context-search", "bob@club.example")
+            .await;
+        for path in &asked {
+            statuses.push(app.get(&bob, path).await.status);
+        }
+        assert_eq!(statuses, [403, 403, 200, 200]);
     });
 }
