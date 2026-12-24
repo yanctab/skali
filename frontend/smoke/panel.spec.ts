@@ -84,7 +84,9 @@ test("the edit box fits its content", async ({ page }) => {
   expect(narrow.y).toBeGreaterThanOrEqual(64);
   expect(narrow.x).toBeGreaterThanOrEqual(0);
   expect(narrow.x + narrow.width).toBeLessThanOrEqual(375);
-  expect(await box.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
+  expect(
+    await box.evaluate((element) => element.scrollHeight - element.clientHeight),
+  ).toBeGreaterThan(0);
 
   // The box of the last card, made tall by the matches of a search, ends
   // above the end of the page
