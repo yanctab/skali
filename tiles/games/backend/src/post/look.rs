@@ -123,10 +123,15 @@ pub fn validate(input: LookInput) -> Result<Look, String> {
         .map(|prefix| prefix.trim().to_lowercase())
         .filter(|prefix| !prefix.is_empty())
         .collect();
-    let panel_opacity = input
-        .panel_opacity
-        .and_then(|written| written.trim().parse().ok())
-        .unwrap_or(defaults.panel_opacity);
+    let panel_opacity = match input.panel_opacity {
+        Some(written) => written
+            .trim()
+            .parse()
+            .ok()
+            .filter(|percent| (0.0..=100.0).contains(percent))
+            .ok_or("the panel opacity is a number from 0 to 100")?,
+        None => defaults.panel_opacity,
+    };
     Ok(Look {
         area,
         font,
