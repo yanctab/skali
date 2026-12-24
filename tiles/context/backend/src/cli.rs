@@ -4,6 +4,7 @@ use skali_module_api::clap::{value_parser, Arg, ArgAction, ArgMatches, Command};
 use skali_module_api::{serde_json, CommandResult, Ctx};
 
 use crate::crawl::{self, Counts, Options};
+use crate::search;
 
 /// `skali context crawl`.
 pub fn crawl_command() -> Command {
@@ -90,4 +91,27 @@ fn said(counts: &Counts) -> String {
         lines.push("the page limit was reached: run again to carry on".to_string());
     }
     lines.join("\n")
+}
+
+/// `skali context search`.
+pub fn search_command() -> Command {
+    Command::new("search")
+        .about("Search the library")
+        .arg(Arg::new("query").required(true).value_name("QUERY"))
+        .arg(
+            Arg::new("json")
+                .long("json")
+                .action(ArgAction::SetTrue)
+                .help("Print the hits as JSON"),
+        )
+}
+
+pub async fn search(ctx: Ctx, matches: ArgMatches) -> CommandResult {
+    let query = matches
+        .get_one::<String>("query")
+        .map_or("", String::as_str);
+    let hits = search::search(ctx.db(), query)
+        .await
+        .map_err(|error| error.to_string())?;
+    serde_json::to_string(&hits).map_err(|error| error.to_string())
 }

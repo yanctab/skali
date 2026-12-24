@@ -3,6 +3,7 @@
 use skali_module_api::{Command, Module, Permission, Route, Rule, Tile, Visibility};
 
 mod api;
+mod chunk;
 mod cli;
 mod crawl;
 mod due;
@@ -11,6 +12,7 @@ mod fetch;
 mod links;
 mod repo;
 mod robots;
+mod search;
 mod source;
 mod store;
 
@@ -54,7 +56,10 @@ pub fn module() -> Module {
             Route::put("/admin/source", "configure", api::put_source),
             Route::get("/admin/source/defaults", "configure", api::defaults),
         ])
-        .commands([Command::new(cli::crawl_command(), "configure", cli::crawl)])
+        .commands([
+            Command::new(cli::crawl_command(), "configure", cli::crawl),
+            Command::new(cli::search_command(), "search", cli::search),
+        ])
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }
 

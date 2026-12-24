@@ -1,0 +1,17 @@
+-- The pieces of a page that are searched: the text under each `##` and `###`
+-- heading, and what comes before the first
+CREATE TABLE chunk (
+    page     text NOT NULL REFERENCES page (path) ON DELETE CASCADE,
+    -- The chunk's place in the page
+    position integer NOT NULL,
+    title    text NOT NULL,
+    -- The headings the chunk is under, a line each
+    headings text NOT NULL,
+    body     text NOT NULL,
+    search   tsvector NOT NULL GENERATED ALWAYS AS (
+        to_tsvector('simple', title || ' ' || headings || ' ' || body)
+    ) STORED,
+    PRIMARY KEY (page, position)
+);
+
+CREATE INDEX chunk_search ON chunk USING gin (search);

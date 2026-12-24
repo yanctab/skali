@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
-use skali_module_api::sqlx::{self, PgPool, Row};
+use skali_module_api::sqlx::{self, PgConnection, PgPool, Row};
+
+use crate::chunk;
 
 /// What a page was to the library.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,8 +86,10 @@ pub async fn away(
         Away::Gone => ("gone", None),
         Away::Moved(to) => ("redirect", to),
     };
+    // A page without text has no chunks
     sqlx::query(
-        "INSERT INTO context.page (path, url, title, markdown, hash, fetched, changed, status,
+        "WITH unchunked AS (DELETE FROM context.chunk WHERE page = $1)
+         INSERT INTO context.page (path, url, title, markdown, hash, fetched, changed, status,
              redirect_to)
          VALUES ($1, $2, '', '', '', $3, $3, $4, $5)
          ON CONFLICT (path) DO UPDATE SET
@@ -107,6 +111,7 @@ pub async fn away(
 /// differs from what was stored.
 pub async fn store(db: &PgPool, page: &Page<'_>) -> Result<Outcome, sqlx::Error> {
     let hash = Sha256::digest(page.markdown).to_vec();
+    let mut transaction = db.begin().await?;
     // `before` sees the table as it was, so it holds the replaced hash
     let before: Option<Vec<u8>> = sqlx::query_scalar(
         "WITH before AS (SELECT hash FROM context.page WHERE path = $1 AND status = 'ok'),
@@ -131,11 +136,36 @@ pub async fn store(db: &PgPool, page: &Page<'_>) -> Result<Outcome, sqlx::Error>
     .bind(page.fetched)
     .bind(page.section)
     .bind(page.links)
-    .fetch_one(db)
+    .fetch_one(&mut *transaction)
     .await?;
+    rechunk(&mut transaction, page).await?;
+    transaction.commit().await?;
     Ok(match before {
         None => Outcome::New,
         Some(before) if before == hash => Outcome::Unchanged,
         Some(_) => Outcome::Changed,
     })
+}
+
+/// Replaces the page's chunks. Also a page whose text is as before gets them
+/// anew: its title may have changed.
+async fn rechunk(db: &mut PgConnection, page: &Page<'_>) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM context.chunk WHERE page = $1")
+        .bind(page.path)
+        .execute(&mut *db)
+        .await?;
+    for (position, chunk) in (0_i32..).zip(chunk::chunks(page.markdown)) {
+        sqlx::query(
+            "INSERT INTO context.chunk (page, position, title, headings, body)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(page.path)
+        .bind(position)
+        .bind(page.title)
+        .bind(chunk.headings.join("\n"))
+        .bind(chunk.body)
+        .execute(&mut *db)
+        .await?;
+    }
+    Ok(())
 }
