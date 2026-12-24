@@ -1,7 +1,116 @@
 //! The module's MCP tools, through `/mcp`.
 
-use skali_module_api::serde_json::Value;
+use chrono::{Datelike, Days, NaiveDate, Utc};
+use skali_module_api::serde_json::{self, Value};
 use skali_testing::{json, run, TestApp};
+
+const ADMIN: &str = "admin@club.example";
+const FEED: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/example-club.ics"
+);
+
+/// Makes the season and syncs it from the feed at `file`.
+async fn synced(app: &TestApp, half: &str, year: &str, name: &str, file: &str) {
+    let commands: [&[&str]; 3] = [
+        &["seasons", "add", "--half", half, "--year", year],
+        &[
+            "seasons",
+            "set-source",
+            name,
+            "--url",
+            "https://calendar.example/feed.ics",
+            "--team-suffix",
+            "Example Club",
+            "--cup-word",
+            "cup",
+        ],
+        &["sync", name, "--file", file],
+    ];
+    for command in commands {
+        app.command(ADMIN, command).await.unwrap();
+    }
+}
+
+/// A day in the past. A sync keeps no game older than 30 days, so it is a
+/// recent one.
+fn past() -> NaiveDate {
+    let now = Utc::now().with_timezone(&chrono_tz::Europe::Stockholm);
+    now.date_naive() - Days::new(10)
+}
+
+/// The half, year and name of the season that `day` is in.
+fn season_of(day: NaiveDate) -> (&'static str, String, String) {
+    let (half, prefix) = match day.month() {
+        1..=6 => ("spring", "VT"),
+        _ => ("autumn", "HT"),
+    };
+    let name = format!("{prefix}-{:02}", day.year() % 100);
+    (half, day.year().to_string(), name)
+}
+
+/// The app with the season of a game in the past and the autumn of 2098, both
+/// synced, and the games granted to the public.
+async fn with_games() -> TestApp {
+    let app = TestApp::new(tile_games::module()).await;
+    app.admin().await;
+    let feed = std::fs::read_to_string(FEED).unwrap();
+    let game = format!(
+        "BEGIN:VEVENT
+UID:past@calendar.example
+SUMMARY:Match: Example Club - Old Club // P10 Example Club
+DTSTART:{}T120000Z
+END:VEVENT
+END:VCALENDAR",
+        past().format("%Y%m%d")
+    );
+    let file = std::env::temp_dir().join(format!(
+        "skali-games-mcp-{}-{:?}.ics",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    std::fs::write(&file, feed.replace("END:VCALENDAR", &game)).unwrap();
+    let file = file.to_str().unwrap();
+    let (half, year, name) = season_of(past());
+    synced(&app, half, &year, &name, file).await;
+    synced(&app, "autumn", "2098", "HT-98", file).await;
+    std::fs::remove_file(file).unwrap();
+    app.mcp_settings(true, true).await;
+    app.grant_to_public("games").await;
+    app
+}
+
+/// The text a call of `tool` gives.
+async fn call(app: &TestApp, tool: &str, arguments: Value) -> String {
+    let params = json!({ "name": tool, "arguments": arguments });
+    let answer = app.mcp("tools/call", params).await;
+    answer.body["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no result: {}", answer.body))
+        .to_string()
+}
+
+/// The games `list_games` gives.
+async fn games(app: &TestApp, arguments: Value) -> Vec<Value> {
+    let text = call(app, "list_games", arguments).await;
+    serde_json::from_str(&text).unwrap_or_else(|_| panic!("no games: {text}"))
+}
+
+/// The day and status of each of the games `list_games` gives.
+async fn days(app: &TestApp, arguments: Value) -> Vec<(String, Value)> {
+    let games = games(app, arguments).await;
+    games
+        .iter()
+        .map(|game| {
+            let day = game["starts_at"].as_str().unwrap()[..10].to_string();
+            (day, game["status"].clone())
+        })
+        .collect()
+}
+
+fn day(day: &str, status: &str) -> (String, Value) {
+    (day.to_string(), json!(status))
+}
 
 /// The name and the read-only hint of every tool an anonymous caller lists.
 async fn tools(app: &TestApp) -> Vec<(Value, Value)> {
@@ -40,6 +149,32 @@ fn an_anonymous_caller_lists_the_two_tools_only_while_the_games_are_public() {
                 ],
                 vec![]
             )
+        );
+    });
+}
+
+#[test]
+fn list_games_starts_today_with_the_cancelled_games_and_stops_at_its_limit() {
+    run(async {
+        let app = with_games().await;
+        assert_eq!(
+            days(&app, json!({ "limit": 2 })).await,
+            [
+                day("2098-08-16", "scheduled"),
+                day("2098-08-17", "cancelled")
+            ]
+        );
+    });
+}
+
+#[test]
+fn list_games_of_a_season_starts_at_its_first_day() {
+    run(async {
+        let app = with_games().await;
+        let (_, _, season) = season_of(past());
+        assert_eq!(
+            days(&app, json!({ "season": season })).await,
+            [day(&past().to_string(), "scheduled")]
         );
     });
 }
