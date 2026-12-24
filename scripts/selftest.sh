@@ -447,12 +447,12 @@ check "CI runs the same Postgres major version" ci_uses_same_version
 
 ci_passes_url_and_runs_only_just_ci_gate() {
     local workflow=skali/.github/workflows/ci.yml
-    # The toolchain and the system package the tests need, then the recipe
-    local expected=$'rustup toolchain install --no-self-update\nsudo apt-get update -q && sudo apt-get install -y pandoc\njust ci-gate'
+    # The toolchain and the system packages the tests need, then the recipe
+    local expected=$'rustup toolchain install --no-self-update\nsudo apt-get update -q && sudo apt-get install -y pandoc poppler-utils\njust ci-gate'
     grep -q 'SKALI_DATABASE_URL:' "$workflow" &&
         [[ "$(sed -n 's/^ *\(- \)\?run: //p' "$workflow")" == "$expected" ]]
 }
-check "CI passes SKALI_DATABASE_URL and, after installing the toolchain and pandoc, runs only just ci-gate" \
+check "CI passes SKALI_DATABASE_URL and, after installing the toolchain, pandoc and poppler, runs only just ci-gate" \
     ci_passes_url_and_runs_only_just_ci_gate
 
 ci_takes_rust_from_the_toolchain_file() {

@@ -97,6 +97,7 @@ their LLM**; the preview says so.
 | Type | Text | Suggested title |
 |---|---|---|
 | `.docx`, `.odt` | read by [pandoc](#the-converter): headings move one level down, lists, tables and links are kept, images and raw HTML are left out, and of a `mailto:` or `tel:` link only the text is kept. A table is written with one line a cell and its first row as the head; a cell that spans others leaves them empty | the paragraph in the style "Title", else the title among the file's properties, else the file's name without extension; a title that begins the text is not repeated in it |
+| `.pdf` | read by [pdftotext](#the-converter), as plain text: headings and tables are mostly lost, and the preview says so. What Markdown would read as a mark is written with a backslash before it, page breaks are left out, and links are not treated as in the other types | the document's own title, else the file's name without extension |
 | `.md` | as written, but headings move one level down (`#` is free for the title), of a `mailto:` or `tel:` link only the text is kept, and images and raw HTML are removed | its first `#` heading, else the file's name without extension |
 | `.txt` | left untouched | the file's name without extension |
 
@@ -104,17 +105,21 @@ their LLM**; the preview says so.
 
 ### The converter
 
-Word and ODT files are read by pandoc, which `just setup` installs. It gets the file through a
-pipe and runs with `--sandbox`, so a file can make it read neither other files nor the network.
-No file is written, and nothing of a document is logged.
+Word and ODT files are read by pandoc, and PDF files by `pdftotext` and `pdfinfo` of poppler;
+`just setup` installs both. A program gets the file through a pipe, never by its name, and no
+file is written. pandoc runs with `--sandbox`, so a file can make it read neither other files nor
+the network; the programs of poppler are started by `prlimit` (util-linux), which limits their
+memory. Nothing of a document is logged.
 
 | Limit | Is |
 |---|---|
 | Time a conversion may take | 60 seconds |
-| Memory pandoc may use | 512 MiB |
+| Memory a converting program may use | 512 MiB |
 | Conversions at a time, in one running program | one; a second one waits up to 30 seconds |
 
-A server without pandoc refuses `.docx` and `.odt` files and takes the others.
+A server without pandoc refuses `.docx` and `.odt` files, one without poppler refuses `.pdf`
+files, and both take the others. A PDF of scanned pages has no text and is refused: there is no
+OCR.
 
 **The preview** has a title (required), a section (required; it starts as "Documents", or blank if
 the crawler has a section of that name, and the sections of the documents are suggested), a source
@@ -143,11 +148,12 @@ that crawled pages may still have. Names are compared as written, without the sp
 | Another type | `file_type_unknown` |
 | A file over 20 MB | `file_too_large` |
 | A file that is not UTF-8 | `file_not_utf8` |
-| A text file with a NUL byte; a Word or ODT file that is broken or not of its type | `file_unreadable` |
+| A text file with a NUL byte; a Word, ODT or PDF file that is broken or not of its type; a PDF that needs a password | `file_unreadable` |
+| A PDF without text, as scanned pages are | `file_scanned` |
 | A conversion that takes too long | `conversion_too_slow` |
 | A conversion that runs out of memory | `conversion_out_of_memory` |
 | A conversion that waits too long for the one before it | `converter_busy` |
-| A Word or ODT file on a server without pandoc | `converter_missing` |
+| A Word or ODT file on a server without pandoc, a PDF on one without poppler | `converter_missing` |
 | A text over 1 MB, converted, added or saved | `text_too_large` |
 | No title, no section | `title_missing`, `section_missing` |
 | An address that is not `http` or `https` | `url_invalid` |

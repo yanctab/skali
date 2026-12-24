@@ -1,6 +1,6 @@
-//! Word and ODT files, converted by pandoc.
+//! Word and ODT files, converted by pandoc, and PDF files, by pdftotext.
 //!
-//! `fixtures/example-club-rules.*` were written from Markdown by pandoc and
+//! `fixtures/example-club-rules.docx` and `.odt` were written from Markdown by pandoc and
 //! saved again by LibreOffice; `example-club-kit.*` by LibreOffice from HTML.
 //! Older versions of pandoc write other Markdown, so the tests read what it
 //! says and not how it is written.
@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
-use skali_testing::{run, Answer, TestApp};
+use skali_testing::{json, run, Answer, TestApp};
 use tile_context::Converting;
 
 /// Uploads a file to be converted, as an admin.
@@ -420,5 +420,204 @@ fn two_lists_that_follow_each_other_have_nothing_between_them() {
         let answer = convert(&app, "rules.docx", SMALL).await;
         let markdown = answer.body["markdown"].as_str().unwrap();
         assert!(!markdown.contains("&nbsp;"), "{markdown}");
+    });
+}
+
+/// The title and the lines of text of a converted file.
+async fn lines(name: &str, bytes: &[u8]) -> (String, Vec<String>) {
+    let app = TestApp::new(tile_context::module()).await;
+    let answer = convert(&app, name, bytes).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    let lines = answer.body["markdown"].as_str().unwrap();
+    assert!(!lines.contains('\u{c}'), "a page break is left");
+    (
+        answer.body["title"].as_str().unwrap().to_string(),
+        lines
+            .lines()
+            .map(|line| line.trim().to_string())
+            .filter(|line| !line.is_empty())
+            .collect(),
+    )
+}
+
+const PDF: &[u8] = include_bytes!("fixtures/example-club-rules.pdf");
+
+#[test]
+fn a_pdf_gives_the_text_of_its_pages_and_its_own_title() {
+    run(async {
+        let (title, lines) = lines("rules.PDF", PDF).await;
+        assert_eq!(
+            (title.as_str(), lines),
+            (
+                "Example Club rules",
+                [
+                    "Example Club rules",
+                    "The fee is due in March.",
+                    "\\# 4 is the room for members.",
+                    "Juniors pay half of the fee.",
+                ]
+                .map(String::from)
+                .to_vec()
+            )
+        );
+    });
+}
+
+#[test]
+fn a_pdf_without_a_title_of_its_own_gets_the_files_name() {
+    run(async {
+        let file = include_bytes!("fixtures/example-club-long.pdf");
+        let (title, _) = lines("hall-duty.pdf", file).await;
+        assert_eq!(title, "hall-duty");
+    });
+}
+
+/// The text of a PDF is plain text: none of it is read as Markdown.
+#[test]
+fn what_looks_like_markdown_in_a_pdf_stays_the_text_it_is() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let file = include_bytes!("fixtures/example-club-marks.pdf");
+        let answer = convert(&app, "marks.pdf", file).await;
+        let markdown = answer.body["markdown"].as_str().unwrap();
+        let mut said = String::new();
+        for event in Parser::new_ext(markdown, marks()) {
+            match event {
+                Event::Start(Tag::Paragraph) | Event::End(TagEnd::Paragraph) => said.push('\n'),
+                Event::Text(words) => said.push_str(&words),
+                Event::SoftBreak => said.push('\n'),
+                other => panic!("{other:?} of {markdown}"),
+            }
+        }
+        // Where pdftotext puts its spaces is its own affair
+        let squeezed = |line: &str| line.replace(' ', "");
+        let said: Vec<String> = said
+            .lines()
+            .map(squeezed)
+            .filter(|line| !line.is_empty())
+            .collect();
+        assert_eq!(
+            said,
+            [
+                "# 4 is the room",
+                "## Not a heading",
+                "> not a quote",
+                "- 5 degrees",
+                "+ extra",
+                "* a star",
+                "1986. A good year",
+                "===",
+                "--- end",
+                "| a | b |",
+                "|---|---|",
+                "Keys *are* kept _here_ and __there__.",
+                "See [the board](later) <b>now</b> &amp; `then` ~~so~~ \\ back",
+                "Write to club_office@club.example",
+                "```",
+                "[1]: note",
+            ]
+            .map(squeezed)
+        );
+    });
+}
+
+/// Every mark of Markdown that the reader of the library could know.
+fn marks() -> Options {
+    Options::ENABLE_TABLES
+        | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
+}
+
+#[test]
+fn a_pdf_without_text_is_refused_as_scanned() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let scan: &[u8] = include_bytes!("fixtures/example-club-scan.pdf");
+        let answer = convert(&app, "scan.pdf", scan).await;
+        assert_eq!(refused(&answer), (400, "file_scanned"));
+    });
+}
+
+#[test]
+fn a_pdf_that_is_broken_or_locked_is_refused_as_unreadable() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let locked: &[u8] = include_bytes!("fixtures/example-club-locked.pdf");
+        let files = [
+            ("cut.pdf", &PDF[..PDF.len() / 2]),
+            ("text.pdf", b"Rules".as_slice()),
+            ("word.pdf", SMALL),
+            ("empty.pdf", b"".as_slice()),
+            ("locked.pdf", locked),
+        ];
+        for (name, bytes) in files {
+            let answer = convert(&app, name, bytes).await;
+            assert_eq!(refused(&answer), (400, "file_unreadable"), "{name}");
+        }
+    });
+}
+
+/// Twelve pages of text and no heading among them, as most PDF files are.
+#[test]
+fn a_long_pdf_without_headings_can_be_added_and_found_by_its_last_line() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let admin = app.admin().await;
+        let file = include_bytes!("fixtures/example-club-long.pdf");
+        let converted = convert(&app, "duty.pdf", file).await.body;
+        assert!(converted["markdown"].as_str().unwrap().len() > 30_000);
+        let document = json!({
+            "title": converted["title"],
+            "section": "Documents",
+            "url": "",
+            "markdown": converted["markdown"],
+            "file_name": "duty.pdf",
+        });
+        let added = app
+            .send(&admin, "POST", "/admin/documents", document)
+            .await
+            .status;
+        let hits = app.get(&admin, "/search?q=sauna").await.body;
+        assert_eq!(
+            (added, &hits["hits"][0]["title"]),
+            (201, &json!("duty")),
+            "{hits}"
+        );
+    });
+}
+
+#[test]
+fn a_server_without_pdftotext_refuses_pdf_files_only() {
+    run(async {
+        let app = app_converting(Converting {
+            pdftotext: PathBuf::from("/nonexistent/pdftotext"),
+            ..Converting::default()
+        })
+        .await;
+        let pdf = convert(&app, "rules.pdf", PDF).await;
+        assert_eq!(refused(&pdf), (415, "converter_missing"));
+        let others = [
+            convert(&app, "rules.docx", SMALL).await.status,
+            convert(&app, "rules.md", "# Rules\n").await.status,
+            convert(&app, "rules.txt", "Rules\n").await.status,
+        ];
+        assert_eq!(others, [200, 200, 200]);
+    });
+}
+
+#[test]
+fn a_pdf_that_needs_more_memory_than_allowed_is_stopped() {
+    run(async {
+        let stand_in = StandIn::new("greedy.sh", "greedy");
+        let app = app_converting(Converting {
+            pdftotext: stand_in.program.clone(),
+            memory_mb: 96,
+            ..Converting::default()
+        })
+        .await;
+        let answer = convert(&app, "rules.pdf", PDF).await;
+        assert_eq!(refused(&answer), (400, "conversion_out_of_memory"));
     });
 }

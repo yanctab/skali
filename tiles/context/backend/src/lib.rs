@@ -33,6 +33,7 @@ mod fetch;
 mod library;
 mod links;
 mod office;
+mod pdf;
 mod process;
 mod repo;
 mod robots;

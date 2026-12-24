@@ -1,6 +1,8 @@
+import { ApiError } from "@skali/client";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { DocumentForm, refusal } from "../../../tiles/context/frontend/src/DocumentForm";
 import { Facts } from "../../../tiles/context/frontend/src/Reader";
 import { Hits } from "../../../tiles/context/frontend/src/SearchPage";
 
@@ -61,5 +63,37 @@ describe("a crawled page", () => {
 
   it("is read with its source, when it was fetched and its status", () => {
     expect(says(facts(crawled))).toEqual(["Fetched", "Source", "Status", "Stale", "href="]);
+  });
+});
+
+/** The form as it shows a converted file that is not added yet. */
+const preview = (fileName: string) =>
+  renderToStaticMarkup(
+    h(DocumentForm, {
+      heading: `Preview of ${fileName}`,
+      previewOf: fileName,
+      draft: { title: "Rules", section: "Documents", url: "", markdown: "x" },
+      sections: [],
+      action: "Add to library",
+      failed: "x",
+      save: async () => {},
+      cancel: () => {},
+    }),
+  );
+
+describe("the preview", () => {
+  it("of a PDF says that headings and tables are mostly lost", () => {
+    expect(preview("Rules.PDF")).toContain("headings and tables are mostly lost");
+  });
+
+  it("of a Word file says nothing of the kind", () => {
+    expect(preview("rules.docx")).not.toContain("mostly lost");
+  });
+});
+
+describe("a refused PDF", () => {
+  it("that is scanned is said to have no text", () => {
+    const error = new ApiError(400, "file_scanned");
+    expect(refusal(error, "x")).toContain("no text");
   });
 });

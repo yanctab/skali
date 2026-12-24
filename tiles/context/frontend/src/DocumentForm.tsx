@@ -13,14 +13,16 @@ export interface Draft {
 /** Why the server refused a file or a document, by its reason. */
 const refusals: Record<string, string> = {
   file_type_unknown:
-    "Only .docx, .odt, .md and .txt files can be used. Save an older .doc file as .docx.",
+    "Only .docx, .odt, .pdf, .md and .txt files can be used. Save an older .doc file as .docx.",
   file_too_large: "The file is larger than 20 MB. Choose a smaller one, or split it.",
   file_not_utf8: "The file is not UTF-8 text. Save it as UTF-8 and choose it again.",
   file_unreadable:
-    "The file could not be read. Check that it opens, and that its name ends as its type does.",
+    "The file could not be read. Check that it opens without a password, and that its name ends as its type does.",
+  file_scanned:
+    "The PDF has no text, only pictures, as scanned pages do. Choose a file with text, such as the one the pages were printed from.",
   text_too_large: "The text is larger than 1 MB. Split it into several documents.",
   converter_missing:
-    "This server has no converter for Word and ODT files. Use a .md or .txt file, or ask whoever runs skali to install pandoc.",
+    "This server has no converter for this type of file. Use a .md or .txt file, or ask whoever runs skali to install pandoc (Word and ODT) or poppler (PDF).",
   converter_busy: "Another file is being read. Choose the file again in a moment.",
   conversion_too_slow: "The file took too long to read. Split it into several documents.",
   conversion_out_of_memory:
@@ -43,6 +45,8 @@ export const fileTooLarge = refusals.file_too_large;
 
 interface DocumentFormProps {
   heading: string;
+  /** The name of the file, when its text is not added yet. */
+  previewOf?: string;
   draft: Draft;
   /** The sections offered to choose from; another may be typed. */
   sections: string[];
@@ -57,6 +61,7 @@ interface DocumentFormProps {
 /** A document's title, section, address and text, to see and correct. */
 export function DocumentForm({
   heading,
+  previewOf,
   draft,
   sections,
   action,
@@ -68,6 +73,7 @@ export function DocumentForm({
   const [message, setMessage] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
   const suggestions = useId();
+  const pdf = previewOf?.toLowerCase().endsWith(".pdf");
 
   function input(name: keyof Draft) {
     return {
@@ -94,6 +100,12 @@ export function DocumentForm({
     <form onSubmit={submit} className="flex max-w-3xl flex-col gap-4">
       <Panel>
         <SectionTitle>{heading}</SectionTitle>
+        {pdf && (
+          <p>
+            A PDF gives plain text: headings and tables are mostly lost. Check the text and correct
+            what came out wrong.
+          </p>
+        )}
         <FormField label="Title">
           <TextInput required autoFocus {...input("title")} />
         </FormField>
