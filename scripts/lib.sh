@@ -15,6 +15,9 @@ export SKALI_DIR REPO_DIR INVOCATION_DIR
 # still give file and line in a backtrace.
 export CARGO_PROFILE_DEV_DEBUG=line-tables-only
 export CARGO_PROFILE_TEST_DEBUG=line-tables-only
+# Tests are built without incremental compilation: the cache takes disk and
+# did not make the rebuild after an edit faster.
+export CARGO_PROFILE_TEST_INCREMENTAL=false
 # And none for dependencies. Cargo has no variable for this, and a variant
 # repo's own Cargo.toml does not say it, so cargo gets it as an option.
 SKALI_NO_DEP_DEBUG=(--config 'profile.dev.package."*".debug=false')
