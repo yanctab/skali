@@ -1,6 +1,10 @@
 //! PDF files, read by poppler: the text by pdftotext, which knows nothing of
 //! headings and tables, and the title by pdfinfo.
 
+use std::path::Path;
+
+use tokio::time::Instant;
+
 use crate::convert::{Converted, Converting, Refusal};
 use crate::process;
 
@@ -11,23 +15,16 @@ pub async fn convert(
     stem: &str,
     bytes: &[u8],
 ) -> Result<Converted, Refusal> {
-    let deadline = process::deadline(converting.time);
-    let info = process::run(
-        &converting.pdfinfo,
-        &["-enc", "UTF-8", "-"],
-        bytes,
-        deadline,
-    )
-    .await
-    .map_err(refusal)?;
-    let text = process::run(
-        &converting.pdftotext,
-        &["-enc", "UTF-8", "-", "-"],
-        bytes,
-        deadline,
-    )
-    .await
-    .map_err(refusal)?;
+    let poppler = Poppler {
+        memory_mb: converting.memory_mb,
+        deadline: process::deadline(converting.time),
+    };
+    let info = poppler
+        .run(&converting.pdfinfo, &["-enc", "UTF-8", "-"], bytes)
+        .await?;
+    let text = poppler
+        .run(&converting.pdftotext, &["-enc", "UTF-8", "-", "-"], bytes)
+        .await?;
     let markdown = markdown(&String::from_utf8_lossy(&text));
     if markdown.is_empty() {
         return Err(Refusal::Scanned);
@@ -38,14 +35,33 @@ pub async fn convert(
     })
 }
 
-fn refusal(failed: process::Failed) -> Refusal {
-    match failed {
-        process::Failed::Missing => Refusal::NoConverter,
-        process::Failed::TooSlow => Refusal::TooSlow,
-        process::Failed::TooMuch => Refusal::TextTooLarge,
-        // A signal is how the system stops a program that takes its memory
-        process::Failed::Status(None) => Refusal::OutOfMemory,
-        process::Failed::Status(_) => Refusal::Unreadable,
+/// The programs of poppler in one conversion.
+struct Poppler {
+    memory_mb: u32,
+    deadline: Instant,
+}
+
+impl Poppler {
+    /// Runs one of them. It has no limit of its own on its memory, so it is
+    /// started by `prlimit`, which sets one and becomes the program.
+    async fn run(&self, program: &Path, args: &[&str], input: &[u8]) -> Result<Vec<u8>, Refusal> {
+        let program = program.to_str().ok_or(Refusal::NoConverter)?;
+        let memory = format!("--as={}", u64::from(self.memory_mb) * 1024 * 1024);
+        let mut all = vec![memory.as_str(), "--", program];
+        all.extend(args);
+        process::run(Path::new("prlimit"), &all, input, self.deadline)
+            .await
+            .map_err(|failed| match failed {
+                process::Failed::Missing => Refusal::NoConverter,
+                // What `prlimit` exits with when it cannot start the program
+                process::Failed::Status(Some(126 | 127)) => Refusal::NoConverter,
+                process::Failed::TooSlow => Refusal::TooSlow,
+                process::Failed::TooMuch => Refusal::TextTooLarge,
+                // A signal is how a program ends that cannot have the memory
+                // it asks for
+                process::Failed::Status(None) => Refusal::OutOfMemory,
+                process::Failed::Status(_) => Refusal::Unreadable,
+            })
     }
 }
 

@@ -21,7 +21,7 @@ pub struct Converting {
     pub pdftotext: PathBuf,
     /// The pdfinfo that reads the title of a PDF file.
     pub pdfinfo: PathBuf,
-    /// The most memory pandoc may use, in MiB.
+    /// The most memory pandoc, or a program of poppler, may use, in MiB.
     pub memory_mb: u32,
     /// The longest a conversion may take.
     pub time: Duration,

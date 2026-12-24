@@ -606,3 +606,18 @@ fn a_server_without_pdftotext_refuses_pdf_files_only() {
         assert_eq!(others, [200, 200, 200]);
     });
 }
+
+#[test]
+fn a_pdf_that_needs_more_memory_than_allowed_is_stopped() {
+    run(async {
+        let stand_in = StandIn::new("greedy.sh", "greedy");
+        let app = app_converting(Converting {
+            pdftotext: stand_in.program.clone(),
+            memory_mb: 96,
+            ..Converting::default()
+        })
+        .await;
+        let answer = convert(&app, "rules.pdf", PDF).await;
+        assert_eq!(refused(&answer), (400, "conversion_out_of_memory"));
+    });
+}
