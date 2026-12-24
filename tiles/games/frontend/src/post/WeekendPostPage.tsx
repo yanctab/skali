@@ -1,6 +1,7 @@
 import { Button, Message, PageLayout, Panel, SectionTitle, type TilePageProps } from "@skali/kit";
 import { useEffect, useState } from "react";
 import { dayName } from "../schedule";
+import { Picture } from "./Picture";
 import { PostRows, type Post } from "./PostRows";
 import { PostText, writeText } from "./PostText";
 
@@ -9,7 +10,7 @@ interface Weekend {
   sunday: string;
 }
 
-/** The weekend the post is about, and on Generate its home games and the text. */
+/** The weekend the post is about, and on Generate its home games and the text and picture. */
 export function WeekendPostPage({ client, moduleId }: TilePageProps) {
   const [weekend, setWeekend] = useState<Weekend | null>(null);
   const [failed, setFailed] = useState(false);
@@ -18,6 +19,9 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
   const [reading, setReading] = useState(false);
   const [unread, setUnread] = useState(false);
   const [text, setText] = useState<string | null>(null);
+  const [picture, setPicture] = useState<{ png: string | null; reason: string | null } | null>(
+    null,
+  );
   const [unwritten, setUnwritten] = useState(false);
   const [changed, setChanged] = useState(false);
 
@@ -36,8 +40,14 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
     writeText(client, moduleId, post, unticked).then(
       (answer) => {
         if (overtaken) return;
+        if (answer === "too_many_games_for_area") {
+          setText(null);
+          setPicture({ png: null, reason: answer });
+          return;
+        }
         if (answer !== "rows_changed") {
           setText(answer?.text ?? null);
+          setPicture(answer && { png: answer.png_base64, reason: answer.picture_reason });
           return;
         }
         setChanged(true);
@@ -46,6 +56,7 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
       () => {
         if (overtaken) return;
         setText(null);
+        setPicture(null);
         setUnwritten(true);
       },
     );
@@ -57,6 +68,7 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
   async function read() {
     setUnread(false);
     setText(null);
+    setPicture(null);
     setReading(true);
     try {
       setPost(await client.readModule<Post>(moduleId, "/weekend-post"));
@@ -114,6 +126,7 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
           <Message>The text could not be written. Press Generate to try again.</Message>
         )}
         {text !== null && <PostText text={text} onText={setText} />}
+        {picture && <Picture {...picture} />}
       </div>
     </PageLayout>
   );

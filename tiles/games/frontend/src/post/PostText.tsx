@@ -3,24 +3,37 @@ import { Button, FormField, Panel, TextArea } from "@skali/kit";
 import { useRef, useState } from "react";
 import type { Post } from "./PostRows";
 
+/** What `POST /weekend-post/render` answers. */
+export interface Written {
+  text: string;
+  png_base64: string | null;
+  picture_reason: string | null;
+}
+
+/** The refusals of a render that the page can act on. */
+const refusals = ["rows_changed", "too_many_games_for_area"] as const;
+
 /**
- * The server's text for the ticked games; null when none is ticked, and
- * `rows_changed` when one of them is no longer a game of the weekend.
+ * The server's text and picture for the ticked games; null when none is ticked,
+ * `rows_changed` when one of them is no longer a game of the weekend, and
+ * `too_many_games_for_area` when the list does not fit the picture.
  */
 export async function writeText(
   client: Client,
   moduleId: string,
   post: Post,
   unticked: ReadonlySet<string>,
-): Promise<{ text: string } | "rows_changed" | null> {
+): Promise<Written | (typeof refusals)[number] | null> {
   const rows = post.days
     .flatMap((day) => day.rows.map((row) => row.id))
     .filter((id) => !unticked.has(id));
   if (rows.length === 0) return null;
   try {
-    return await client.postModule<{ text: string }>(moduleId, "/weekend-post/render", { rows });
+    return await client.postModule<Written>(moduleId, "/weekend-post/render", { rows });
   } catch (error) {
-    if (error instanceof ApiError && error.reason === "rows_changed") return "rows_changed";
+    const reason = error instanceof ApiError ? error.reason : null;
+    const refusal = refusals.find((known) => known === reason);
+    if (refusal) return refusal;
     throw error;
   }
 }
