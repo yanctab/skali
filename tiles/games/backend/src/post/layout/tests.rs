@@ -2,6 +2,8 @@ use chrono::DateTime;
 
 use super::*;
 use crate::post::look::Weight;
+use crate::post::names::Language;
+use crate::post::template::Templates;
 
 const AREA: Rect = Rect {
     x: 500.0,
@@ -339,5 +341,47 @@ fn a_regular_date_is_a_run_of_its_own_after_the_bold_weekday() {
             ("Saturday".to_string(), Weight::Bold, AREA.x),
             (" 6 Feb".to_string(), Weight::Regular, AREA.x + weekday),
         ]
+    );
+}
+
+#[test]
+fn a_heading_without_a_weekday_is_all_in_the_date_weight() {
+    let day = chrono::NaiveDate::from_ymd_opt(2027, 2, 6).unwrap();
+    let heading = Templates::new(None, None, Some("Games {day}/{monthnum}"))
+        .unwrap()
+        .heading_parts(day, Language::English);
+
+    assert_eq!(
+        heading_runs(heading, Weight::Regular),
+        [("Games 6/2".to_string(), Weight::Regular, AREA.x)]
+    );
+}
+
+/// The size of a list whose heading is far wider than its row, or why it is
+/// refused.
+fn long_heading(heading_size: u16) -> Result<f32, &'static str> {
+    let rows = rows(1);
+    let block = Block {
+        heading: vec![part("Saturday", true), part(&" 6 Feb".repeat(7), false)],
+        rows: &rows,
+    };
+    let style = RowStyle {
+        heading_size,
+        date: Weight::Regular,
+        ..Weight::Regular.into()
+    };
+    layout(&[block], AREA, false, style, (10.0, 40.0), &measure).map(|layout| layout.size)
+}
+
+#[test]
+fn the_text_shrinks_until_all_runs_of_the_widest_heading_fit() {
+    // 50 characters, each half as wide as the heading is high
+    let size = long_heading(100).unwrap();
+    let width = 50.0 * 0.5 * size * HEADING_SIZE;
+
+    assert_eq!(
+        (width <= AREA.width, long_heading(200)),
+        (true, Err(TOO_MANY)),
+        "{size}"
     );
 }
