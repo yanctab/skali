@@ -253,3 +253,45 @@ fn with_auto_adjust_the_area_for_many_games_is_used_from_7_rows() {
         [400.0, 1200.0, 400.0]
     );
 }
+
+#[test]
+fn with_auto_adjust_the_list_and_its_panel_are_centred_in_the_area() {
+    let list = |panel_opacity| {
+        listed(
+            3,
+            LookInput {
+                area: Some("10,10,60,80"),
+                panel_opacity: Some(panel_opacity),
+                auto_adjust: true,
+                ..LookInput::default()
+            },
+        )
+    };
+    // The area is from 400 down to 3600
+    let (top, bottom) = (400.0, 3600.0);
+    let bare = list("0");
+    let size = bare.size;
+    // Lines of 1.9 and 1.65 times the text of a row, at 145 and 170 percent,
+    // with the baseline 0.36 of the text's size below the middle
+    let Item::Text {
+        y, size: heading, ..
+    } = &bare.items[0]
+    else {
+        panic!("the heading is first");
+    };
+    let first = y - size * 1.9 * 1.45 / 2.0 - heading * 0.36;
+    let last = match bare.items.last() {
+        Some(Item::Text { y, .. }) => y - size * 0.36 + size * 1.65 * 1.7 / 2.0,
+        _ => panic!("the opponent is last"),
+    };
+    let panel = list("60").panel.unwrap();
+    let off = [
+        (first - top) - (bottom - last),
+        (panel.y - top) - (bottom - panel.y - panel.height),
+    ];
+
+    assert!(
+        off.iter().all(|off| off.abs() <= 1.0) && first > top + 1.0,
+        "{off:?}"
+    );
+}

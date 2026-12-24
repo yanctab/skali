@@ -132,6 +132,7 @@ fn lay_out(
             spacing,
             heading_size,
             date: look.font.weight(look.date_weight),
+            centred: look.auto_adjust,
         },
         (short * SIZES.0, short * SIZES.1),
         measure,
