@@ -192,3 +192,63 @@ fn an_unreadable_robots_txt_fails_the_run_and_changes_nothing() {
         );
     });
 }
+
+#[test]
+fn status_shows_the_last_run_and_how_each_section_stands() {
+    run(async {
+        let site = Site::start().await;
+        site.serve("/robots.txt", 200, "");
+        for path in ["/sida/1", "/sida/2", "/lag"] {
+            site.serve(path, 200, &page("<p>Text</p>"));
+        }
+        let app = app_crawling(&site).await;
+        let admin = app.admin().await;
+        let mut source = app.get(&admin, "/admin/source").await.body["source"].clone();
+        source["sections"] = json!([
+            {"name": "Fixed", "description": "", "patterns": ["/sida/*"], "interval": "7d"},
+            {"name": "Teams", "description": "", "patterns": ["/lag"], "interval": "once"},
+            {"name": "News", "description": "", "patterns": ["/nyheter"], "interval": "1d"},
+        ]);
+        app.send(&admin, "PUT", "/admin/source", source).await;
+        app.command(
+            ADMIN,
+            &[
+                "crawl", "--page", "/sida/1", "--page", "/sida/2", "--page", "/lag",
+            ],
+        )
+        .await
+        .unwrap();
+        // Long past for `7d`, and no matter for `once`
+        sqlx::query(
+            "UPDATE context.page SET fetched = '2026-01-02 03:04:05Z'
+             WHERE path IN ('/sida/1', '/lag')",
+        )
+        .execute(app.db())
+        .await
+        .unwrap();
+        let shown = status(&app).await;
+        assert_eq!(
+            (&shown["last_run"]["status"], &shown["sections"]),
+            (
+                &json!("done"),
+                &json!([
+                    {"name": "Fixed", "pages": 2, "oldest_fetch": "2026-01-02T03:04:05Z", "due": 1},
+                    {"name": "Teams", "pages": 1, "oldest_fetch": "2026-01-02T03:04:05Z", "due": 0},
+                    {"name": "News", "pages": 0, "oldest_fetch": null, "due": 0},
+                ])
+            )
+        );
+        let said = app.command(ADMIN, &["status"]).await.unwrap();
+        let lines: Vec<&str> = said.lines().collect();
+        assert!(lines[0].starts_with("last run: done, started "), "{said}");
+        assert_eq!(
+            lines[1..],
+            [
+                "3 new, 0 changed, 0 unchanged, 0 removed, 0 errors",
+                "Fixed: 2 pages, oldest fetched 2026-01-02 03:04 UTC, 1 due",
+                "Teams: 1 pages, oldest fetched 2026-01-02 03:04 UTC, 0 due",
+                "News: 0 pages, 0 due",
+            ]
+        );
+    });
+}
