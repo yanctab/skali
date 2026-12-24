@@ -33,6 +33,17 @@ const AROUND_A_HEADING: &[&str] = &["header", "form"];
 /// or end with, such as `siteMenu` or `loginModal`.
 const CONTAINERS: &[&str] = &["menu", "login", "modal"];
 
+/// The classes of what Svenskalag puts around a page's text: the banner with
+/// the club's and team's name, the share box and list of other news of an
+/// article, and the footer. They are not the source's to set, so they also
+/// hold for a source saved before them.
+const CHROME: &[&str] = &[
+    "header-desktop",
+    "infobox-share",
+    "list-group-news",
+    "footer-footer",
+];
+
 /// Elements that start and end a line.
 const BLOCKS: &[&str] = &[
     "address",
@@ -217,6 +228,7 @@ fn skipped(element: ElementRef) -> bool {
         || value
             .attr("role")
             .is_some_and(|role| SKIPPED_ROLES.contains(&role))
+        || value.classes().any(|class| CHROME.contains(&class))
         || value.id().into_iter().chain(value.classes()).any(|name| {
             let name = name.to_ascii_lowercase();
             CONTAINERS
@@ -526,5 +538,62 @@ mod tests {
             .markdown,
             "Text.\n\nMore."
         );
+    }
+
+    #[test]
+    fn the_banner_with_the_clubs_and_teams_name_is_left_out() {
+        assert_eq!(
+            extracted(
+                r#"<div id="siteCol"><div class="header header-desktop"><div class="header-text">
+                <h4>Example Club</h4><h5>Juniors</h5></div></div><p>Text.</p></div>"#
+            )
+            .markdown,
+            "Text."
+        );
+    }
+
+    #[test]
+    fn the_sites_footer_is_left_out_whatever_the_cut_lines_are() {
+        let base = Url::parse("https://club.example/sida/1").unwrap();
+        let mut source = source::defaults();
+        source.cut_at.clear();
+        let page = extract(
+            r#"<div id="siteCol"><p>Text.</p><div class="footer"><div class="footer-footer">
+            <a href="https://money.example/">Tjäna pengar till föreningen</a>
+            <a href="https://vendor.example/">Levererat av</a></div></div></div>"#,
+            &base,
+            &source,
+        );
+        assert_eq!(page.markdown, "Text.");
+    }
+
+    #[test]
+    fn the_share_box_of_a_news_article_is_left_out() {
+        assert_eq!(
+            extracted(
+                r#"<div id="siteCol"><div class="infobox-holder infobox-share">Dela nyhet
+                <a href="https://share.example/a">Facebook</a> <a href="/rss">Nyheter via RSS</a>
+                </div><p>Text.</p></div>"#
+            )
+            .markdown,
+            "Text."
+        );
+    }
+
+    /// A parser drops a form inside the form around the page, so the list is
+    /// not left out with it.
+    #[test]
+    fn the_list_of_other_news_is_left_out_also_when_its_form_is_in_another() {
+        let base = Url::parse("https://club.example/lag/nyheter/3").unwrap();
+        let mut unlisted = source::defaults();
+        unlisted.content_ids.clear();
+        let html = include_str!("../tests/fixtures/example-club-chrome-news.html");
+        for source in [&source::defaults(), &unlisted] {
+            assert_eq!(
+                extract(html, &base, source).markdown,
+                "### Cupen är spelad\n\nLaget spelade fyra matcher under helgen och tackar alla \
+                 föräldrar som körde."
+            );
+        }
     }
 }
