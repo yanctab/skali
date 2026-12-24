@@ -354,3 +354,19 @@ fn a_failed_scheduled_run_is_recorded_and_the_tick_succeeds() {
         );
     });
 }
+
+#[test]
+fn a_tick_while_a_crawl_is_going_starts_no_second_one() {
+    run(async {
+        let site = stalling_site().await;
+        let app = app_crawling(&site).await;
+        let admin = app.admin().await;
+        let ticked = while_crawling(&app, &site, async {
+            let ticked = app.tick().await;
+            let runs = app.get(&admin, "/admin/runs").await.body["runs"].clone();
+            (ticked, runs.as_array().map(Vec::len))
+        })
+        .await;
+        assert_eq!(ticked, (Ok(()), Some(1)));
+    });
+}

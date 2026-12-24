@@ -25,9 +25,14 @@ pub async fn run(ctx: Ctx) -> TickResult {
         section: None,
         dry_run: false,
     };
-    let started = crawl::start(ctx.db(), None, &options)
-        .await
-        .map_err(NotStarted::said)?;
+    let started = match crawl::start(ctx.db(), None, &options).await {
+        Ok(started) => started,
+        Err(NotStarted::AlreadyRunning) => {
+            tracing::warn!("not crawled: a crawl is already running");
+            return Ok(());
+        }
+        Err(NotStarted::Refused(why)) => return Err(why),
+    };
     if let Err(error) = started.go(ctx.db(), &options, |_| {}).await? {
         tracing::warn!(%error, "the scheduled crawl failed");
     }
