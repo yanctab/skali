@@ -360,6 +360,8 @@ relative path is taken from the folder the command is run in.
 | `--prefixes <list>` | comma-separated: a team whose name starts with one, ignoring case, gets colour 1 | every team gets colour 2 |
 | `--text-colour <#rrggbb>` | the headings, times and opponents | `#ffffff` |
 | `--opponent-weight regular\|semibold\|bold` | how heavy the opponents' names are; Bebas Neue has no SemiBold and draws `semibold` in bold | `semibold` |
+| `--heading-size <percent>` | the size of the day headings, in percent of the usual one (1.25 times the text of a row), a whole number from 80 to 200. The heading's line grows with it, so the rows keep their distance to it. A large heading can make the text smaller, or the list be refused as too long | `100` |
+| `--date-weight regular\|semibold\|bold` | how heavy the heading's text other than the weekday is: the day number, the month and any text of the day template. `{weekday}` and `{Weekday}` stay bold, so `regular` gives "**Lördag** 6 feb"; a template without a weekday is all in this weight. Bebas Neue has no SemiBold and draws `semibold` in bold. The post text does not change | `bold` |
 | `--panel-colour <#rrggbb>` | the colour of a panel behind the list | `#000000` |
 | `--panel-opacity <0-100>` | how opaque the panel is, in percent. Above 0 it is a rounded rectangle under the text. It has the list area's top and width and follows the list, not the area: it ends a padding below the last row. The list keeps that padding inside it | `0`, no panel |
 | `--row-spacing <percent>` | the height of a game's row, in percent of the usual one, a whole number from 90 to 300 (below 90 the chips of neighbouring rows would touch): `150` gives rows half again as tall. The day headings and the gaps between days stay. With a large spacing on a small area the text gets smaller, or the list is refused as too long | `100` |
@@ -377,7 +379,8 @@ relative path is taken from the folder the command is run in.
 - The text is as large as fits the area. A list that does not fit at the smallest size is refused:
   "too many games for the area: untick some or make the area bigger".
 - A weekend without home games, an unknown placeholder, a bad colour, area, font, panel opacity,
-  opponent weight or row spacing is refused, with a non-zero exit, and nothing is written.
+  opponent weight, row spacing, heading size or date weight is refused, with a non-zero exit, and
+  nothing is written.
 
 ## Jobs
 
