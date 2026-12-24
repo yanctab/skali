@@ -378,4 +378,4 @@ listed or read.
 |---|---|---|
 | `search_context` | `query`, `section?`, `limit?` | the hits of the [search](#search), as a JSON list, one per page: its best chunk. `limit` counts pages: 8 without it, never more than 20 |
 | `list_documents` | `section?` | a JSON list of the pages, by section and title: `id`, `title`, `url`, `section`, `fetched`, `changed`, `uploaded`. Without a source address `url` is an empty string |
-| `get_document` | `id` (of a hit or a listed page) | the page's Markdown, headed by its title, source URL and the days it was fetched and changed; an uploaded document by its title, its source URL if it has one, and the days it was uploaded and changed. A long page comes in parts |
+| `get_document` | `id` (of a hit or a listed page; a number or a string of digits) | the page's Markdown, headed by its title, source URL and the days it was fetched and changed; an uploaded document by its title, its source URL if it has one, and the days it was uploaded and changed. A long page comes in parts |

@@ -278,6 +278,19 @@ fn all_three_tools_are_annotated_as_read_only() {
     });
 }
 
+#[test]
+fn get_document_lists_its_id_as_a_number_or_a_string_of_digits() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        open_to_the_public(&app).await;
+        let id = tools(&app).await[2]["inputSchema"]["properties"]["id"].clone();
+        assert_eq!(
+            (&id["type"], &id["pattern"]),
+            (&json!(["integer", "string"]), &json!("^[0-9]+$"))
+        );
+    });
+}
+
 async fn names(app: &TestApp) -> Vec<Value> {
     let listed = tools(app).await;
     listed.iter().map(|tool| tool["name"].clone()).collect()

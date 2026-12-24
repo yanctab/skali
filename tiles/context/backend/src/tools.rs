@@ -106,8 +106,10 @@ pub fn get_document() -> Tool {
             "type": "object",
             "properties": {
                 "id": {
-                    "type": "integer",
-                    "description": "The id from list_documents or search_context"
+                    "type": ["integer", "string"],
+                    "pattern": "^[0-9]+$",
+                    "description": "The id from list_documents or search_context, a number or \
+                                    a string of digits"
                 }
             },
             "required": ["id"]
