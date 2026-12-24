@@ -219,13 +219,16 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
 
   async function open(id: number) {
     move();
+    const turn = turns.current;
     try {
       const { file_name, ...draft } = await client.readModule<Draft & { file_name: string }>(
         moduleId,
         `/admin/documents/${id}`,
       );
+      if (turn !== turns.current) return;
       setShown({ id, fileName: file_name, draft });
     } catch (error) {
+      if (turn !== turns.current) return;
       setMessage(refusal(error, "The document could not be opened. Try again."));
       list();
     }
