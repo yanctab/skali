@@ -9,13 +9,13 @@ use skali_module_api::serde::Deserialize;
 use skali_module_api::{serde_json, CommandResult, Ctx};
 
 use super::image::{self, Image};
-use super::look::{self, LookInput};
+use super::look::LookInput;
 use super::names::Language;
 use super::render::render_png;
 use super::rows::{rows, Input};
-use super::settings;
 use super::template::Templates;
 use super::weekend;
+use super::{saved, settings};
 use crate::api;
 use crate::games::{Filter, Listed};
 
@@ -25,6 +25,7 @@ pub fn post_command() -> Command {
     let path = |name| option(name).value_parser(value_parser!(PathBuf));
     let render = Command::new("render")
         .about("Draw the home games of a weekend on a background and print the post text")
+        .after_help("What the look options leave out is as saved on the Weekend post tab.")
         .arg(
             path("background")
                 .help("The picture to draw on: PNG, JPEG or WebP. Default: the stored background"),
@@ -49,14 +50,14 @@ pub fn post_command() -> Command {
         )
         .arg(option("colour1").help("The chips of the teams with a prefix, like #f4a582"))
         .arg(option("colour2").help("The chips of the other teams"))
-        .arg(option("text-colour").help("Default: #ffffff"))
-        .arg(option("area").help("left,top,width,height in percent; default 50,0,50,100"))
+        .arg(option("text-colour").help("The headings, times and opponents, like #ffffff"))
+        .arg(option("area").help("left,top,width,height in percent; like 50,0,50,100"))
         .arg(option("panel-colour").help("The panel behind the list, like #000000"))
-        .arg(option("panel-opacity").help("0 to 100; default 0, which is no panel"))
-        .arg(option("opponent-weight").help("regular, semibold or bold; default semibold"))
-        .arg(option("row-spacing").help("90 to 300 percent of the usual row height; default 100"))
-        .arg(option("heading-size").help("80 to 200 percent of the usual heading; default 100"))
-        .arg(option("date-weight").help("regular, semibold or bold; default bold"))
+        .arg(option("panel-opacity").help("0 to 100; 0 is no panel"))
+        .arg(option("opponent-weight").help("regular, semibold or bold"))
+        .arg(option("row-spacing").help("90 to 300 percent of the usual row height"))
+        .arg(option("heading-size").help("80 to 200 percent of the usual heading"))
+        .arg(option("date-weight").help("regular, semibold or bold"))
         .arg(option("prefixes").help("Teams that start with one get colour 1, like F,D"))
         .arg(option("post-template").help("With {days}"))
         .arg(
@@ -89,20 +90,24 @@ pub async fn post(ctx: Ctx, matches: ArgMatches) -> CommandResult {
 /// Writes the picture to `--out` and answers the post text.
 async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
     let text = |name: &str| matches.get_one::<String>(name).map(String::as_str);
-    let look = look::validate(LookInput {
-        area: text("area"),
-        font: text("font"),
-        colour1: text("colour1"),
-        colour2: text("colour2"),
-        text_colour: text("text-colour"),
-        team_prefixes: text("prefixes"),
-        panel_colour: text("panel-colour"),
-        panel_opacity: text("panel-opacity"),
-        opponent_weight: text("opponent-weight"),
-        row_spacing: text("row-spacing"),
-        heading_size: text("heading-size"),
-        date_weight: text("date-weight"),
-    })?;
+    // What the flags leave out is as the saved look has it
+    let look = saved::load(ctx.db())
+        .await
+        .map_err(|_| "could not read the saved look")?
+        .look(LookInput {
+            area: text("area"),
+            font: text("font"),
+            colour1: text("colour1"),
+            colour2: text("colour2"),
+            text_colour: text("text-colour"),
+            team_prefixes: text("prefixes"),
+            panel_colour: text("panel-colour"),
+            panel_opacity: text("panel-opacity"),
+            opponent_weight: text("opponent-weight"),
+            row_spacing: text("row-spacing"),
+            heading_size: text("heading-size"),
+            date_weight: text("date-weight"),
+        })?;
     let saved = settings::load(ctx.db())
         .await
         .map_err(|_| "could not read the settings")?;

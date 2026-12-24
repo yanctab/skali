@@ -62,7 +62,8 @@ fn written(number: &Value) -> String {
 }
 
 impl Fields {
-    pub fn look(&self) -> Result<Look, LookError> {
+    /// The look of these fields, with what `over` gives in their place.
+    pub fn look(&self, over: LookInput) -> Result<Look, LookError> {
         let area = [
             &self.area_left,
             &self.area_top,
@@ -74,18 +75,18 @@ impl Fields {
         let [panel_opacity, row_spacing, heading_size] =
             [&self.panel_opacity, &self.row_spacing, &self.heading_size].map(written);
         look::validate(LookInput {
-            area: Some(&area),
-            font: Some(&self.font),
-            colour1: Some(&self.colour1),
-            colour2: Some(&self.colour2),
-            text_colour: Some(&self.text_colour),
-            team_prefixes: Some(&self.team_prefixes),
-            panel_colour: Some(&self.panel_colour),
-            panel_opacity: Some(&panel_opacity),
-            opponent_weight: Some(&self.opponent_weight),
-            row_spacing: Some(&row_spacing),
-            heading_size: Some(&heading_size),
-            date_weight: Some(&self.date_weight),
+            area: over.area.or(Some(&area)),
+            font: over.font.or(Some(&self.font)),
+            colour1: over.colour1.or(Some(&self.colour1)),
+            colour2: over.colour2.or(Some(&self.colour2)),
+            text_colour: over.text_colour.or(Some(&self.text_colour)),
+            team_prefixes: over.team_prefixes.or(Some(&self.team_prefixes)),
+            panel_colour: over.panel_colour.or(Some(&self.panel_colour)),
+            panel_opacity: over.panel_opacity.or(Some(&panel_opacity)),
+            opponent_weight: over.opponent_weight.or(Some(&self.opponent_weight)),
+            row_spacing: over.row_spacing.or(Some(&row_spacing)),
+            heading_size: over.heading_size.or(Some(&heading_size)),
+            date_weight: over.date_weight.or(Some(&self.date_weight)),
         })
     }
 }

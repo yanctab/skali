@@ -14,7 +14,7 @@ use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
 use super::layout::TOO_MANY;
-use super::look::Look;
+use super::look::{Look, LookInput};
 use super::names::Language;
 use super::render::render_png;
 use super::rows::{rows, Day, Input, Rows};
@@ -108,6 +108,12 @@ pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Resp
     let Ok(templates) = settings.templates() else {
         return failed();
     };
+    let Ok(Ok(look)) = saved::load(ctx.db())
+        .await
+        .map(|fields| fields.look(LookInput::default()))
+    else {
+        return failed();
+    };
     let ticked: HashSet<&str> = ticked.rows.iter().map(String::as_str).collect();
     let coming: HashSet<&str> = listed
         .days
@@ -126,7 +132,7 @@ pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Resp
     days.retain(|day| !day.rows.is_empty());
     // Swedish until an admin can choose the language (#350)
     let text = templates.render(&days, Language::Swedish);
-    let Ok(picture) = draw(&ctx, days, Look::default(), templates).await else {
+    let Ok(picture) = draw(&ctx, days, look, templates).await else {
         return failed();
     };
     Json(json!({
@@ -193,7 +199,7 @@ pub async fn preview(ctx: Ctx, body: Result<Json<Fields>, JsonRejection>) -> Res
     let Ok(Json(fields)) = body else {
         return refused(StatusCode::BAD_REQUEST, "look_invalid");
     };
-    let look = match fields.look() {
+    let look = match fields.look(LookInput::default()) {
         Ok(look) => look,
         Err(error) => return refused(StatusCode::BAD_REQUEST, error.reason),
     };
@@ -251,7 +257,7 @@ pub async fn put_look(ctx: Ctx, body: Result<Json<Fields>, JsonRejection>) -> Re
     let Ok(Json(mut fields)) = body else {
         return refused(StatusCode::BAD_REQUEST, "look_invalid");
     };
-    let look = match fields.look() {
+    let look = match fields.look(LookInput::default()) {
         Ok(look) => look,
         Err(error) => return refused(StatusCode::BAD_REQUEST, error.reason),
     };

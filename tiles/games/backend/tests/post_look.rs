@@ -2,6 +2,8 @@
 
 mod common;
 
+use common::{next_weekend, TWO};
+
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use skali_module_api::serde_json::{json, Value};
@@ -137,6 +139,59 @@ fn the_preview_draws_the_unsaved_look_as_a_png() {
                 plain != changed
             ),
             (true, true, true)
+        );
+    });
+}
+
+#[test]
+fn the_saved_look_is_what_render_draws_on_the_page_and_the_command_line() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let (_, ids) = next_weekend(&app, &TWO).await;
+        let admin = app.admin().await;
+        app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
+        let out = std::env::temp_dir().join(format!("skali-post-look-{}.png", std::process::id()));
+        let command = ["post", "render", "--out", out.to_str().unwrap()];
+        let flags = [
+            "--area",
+            "10,15.5,45,70",
+            "--font",
+            "Oswald",
+            "--colour1",
+            "#f4a582",
+            "--colour2",
+            "#92c5de",
+            "--text-colour",
+            "#fefefe",
+            "--prefixes",
+            "F, D",
+        ];
+        let drawn = |arguments: Vec<&'static str>| {
+            let (app, out) = (&app, &out);
+            let mut command = command.to_vec();
+            command.extend(arguments);
+            async move {
+                app.command("admin@club.example", &command).await.unwrap();
+                std::fs::read(out).unwrap()
+            }
+        };
+
+        let flagged = drawn(flags.to_vec()).await;
+        app.send(&admin, "PUT", LOOK, look()).await;
+        let saved = drawn(Vec::new()).await;
+        let answer = app
+            .send(
+                &admin,
+                "POST",
+                "/weekend-post/render",
+                json!({ "rows": ids }),
+            )
+            .await;
+        std::fs::remove_file(&out).unwrap();
+
+        assert_eq!(
+            (saved == flagged, png(&answer.body) == flagged),
+            (true, true)
         );
     });
 }
