@@ -219,13 +219,14 @@ impl Started {
     }
 
     /// Fetches the pages, as `options` of the start say, and records how the
-    /// run ended.
+    /// run ended. The outer error is a run whose end could not be recorded;
+    /// the inner one is why the run failed, which is also on its record.
     pub async fn go(
         self,
         db: &PgPool,
         options: &Options,
         progress: impl FnMut(&str),
-    ) -> Result<Counts, String> {
+    ) -> Result<Result<Counts, String>, String> {
         let Started { plan, run } = self;
         let mut counts = Counts {
             would_fetch: options.dry_run.then(Vec::new),
@@ -239,7 +240,7 @@ impl Started {
                 .await
                 .map_err(|_| "could not record the run")?;
         }
-        walked.map(|()| counts)
+        Ok(walked.map(|()| counts))
     }
 }
 
@@ -278,7 +279,7 @@ pub async fn crawl(
     progress: impl FnMut(&str),
 ) -> Result<Counts, String> {
     let started = start(db, by, options).await.map_err(NotStarted::said)?;
-    started.go(db, options, progress).await
+    started.go(db, options, progress).await?
 }
 
 async fn walk(

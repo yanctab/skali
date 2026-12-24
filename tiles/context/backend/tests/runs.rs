@@ -340,3 +340,17 @@ fn a_scheduled_run_is_the_systems_and_is_not_audited() {
         );
     });
 }
+
+#[test]
+fn a_failed_scheduled_run_is_recorded_and_the_tick_succeeds() {
+    run(async {
+        let (site, app) = daily_and_weekly_library().await;
+        site.serve("/robots.txt", 500, "");
+        let ticked = app.tick().await;
+        let last = status(&app).await["last_run"].clone();
+        assert_eq!(
+            (ticked, &last["status"], &last["started_by"]),
+            (Ok(()), &json!("failed"), &Value::Null)
+        );
+    });
+}

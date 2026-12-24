@@ -2,11 +2,14 @@
 
 use skali_module_api::{Ctx, TickResult};
 
-use crate::crawl::{self, Options};
+use crate::crawl::{self, NotStarted, Options};
 use crate::repo;
 
 /// The module's tick: a crawl like `skali context crawl`, started by skali
 /// itself. Without a source there is nothing to do.
+///
+/// A run that fails is in the run history and is no error here; one that
+/// cannot be recorded is, as nothing else would show it.
 pub async fn run(ctx: Ctx) -> TickResult {
     if repo::load(ctx.db())
         .await
@@ -22,6 +25,11 @@ pub async fn run(ctx: Ctx) -> TickResult {
         section: None,
         dry_run: false,
     };
-    crawl::crawl(ctx.db(), None, &options, |_| {}).await?;
+    let started = crawl::start(ctx.db(), None, &options)
+        .await
+        .map_err(NotStarted::said)?;
+    if let Err(error) = started.go(ctx.db(), &options, |_| {}).await? {
+        tracing::warn!(%error, "the scheduled crawl failed");
+    }
     Ok(())
 }
