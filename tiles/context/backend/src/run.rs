@@ -10,7 +10,8 @@ use crate::crawl::Counts;
 /// How many runs are kept.
 const KEPT: i64 = 20;
 
-/// The key of the advisory lock that a run holds while it is going.
+/// The key of the advisory lock that a run holds while it is going, and a
+/// delete of the source while it takes place.
 const LOCK: &str = "hashtextextended('context.crawl', 0)";
 
 /// One run, as recorded.
@@ -66,9 +67,11 @@ impl From<sqlx::Error> for NotStarted {
     }
 }
 
-/// Records that a run starts, and forgets the runs before the last ones. Only
-/// one run is going at a time.
-pub async fn start(db: &PgPool, started_by: Option<UserId>) -> Result<Going, NotStarted> {
+/// The lock of the one run that may be going. It is taken before the source
+/// is read, so that the source cannot be deleted from under the run.
+pub struct Lock(PgConnection);
+
+pub async fn lock(db: &PgPool) -> Result<Lock, NotStarted> {
     let mut lock = db.acquire().await?.detach();
     let locked: bool = sqlx::query_scalar(&format!("SELECT pg_try_advisory_lock({LOCK})"))
         .fetch_one(&mut lock)
@@ -76,6 +79,23 @@ pub async fn start(db: &PgPool, started_by: Option<UserId>) -> Result<Going, Not
     if !locked {
         return Err(NotStarted::AlreadyRunning);
     }
+    Ok(Lock(lock))
+}
+
+/// Keeps a run from starting until `transaction` ends; false while one is
+/// going.
+pub async fn hold_back(transaction: &mut PgConnection) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(&format!("SELECT pg_try_advisory_xact_lock({LOCK})"))
+        .fetch_one(transaction)
+        .await
+}
+
+/// Records that a run starts, and forgets the runs before the last ones.
+pub async fn record(
+    db: &PgPool,
+    Lock(mut lock): Lock,
+    started_by: Option<UserId>,
+) -> Result<Going, sqlx::Error> {
     // With the lock held here, no other run can be going
     sqlx::query("UPDATE context.run SET status = 'interrupted' WHERE status = 'running'")
         .execute(&mut lock)

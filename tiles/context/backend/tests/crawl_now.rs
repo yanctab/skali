@@ -149,6 +149,21 @@ fn crawl_now_is_refused_while_a_run_is_going() {
 }
 
 #[test]
+fn the_source_is_not_deleted_while_a_run_is_going() {
+    run(async {
+        let site = stalling_site().await;
+        let (app, admin) = app_crawling(&site).await;
+        crawl_now(&app, &admin, false).await;
+        let refused = app.send(&admin, "DELETE", "/admin/source", json!({})).await;
+        let kept = app.get(&admin, "/admin/source").await.body;
+        assert_eq!(
+            (refused.status, refused.body, kept["source"].is_object()),
+            (409, json!({ "reason": "crawl_running" }), true)
+        );
+    });
+}
+
+#[test]
 fn crawl_now_is_in_the_audit_log_with_the_user_who_pressed() {
     run(async {
         let site = stalling_site().await;

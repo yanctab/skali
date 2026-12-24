@@ -14,12 +14,14 @@ use crate::crawl::{self, NotStarted, Options};
 use crate::source::{self, Invalid, Source};
 use crate::{library, repo, run};
 
-/// `GET /admin/source`.
+/// `GET /admin/source`: the source, and the pages of the library that go
+/// if it is deleted.
 pub async fn get_source(ctx: Ctx) -> Response {
-    match repo::load(ctx.db()).await {
-        Ok(source) => Json(json!({ "source": source })).into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    }
+    let (Ok(source), Ok(page_count)) = (repo::load(ctx.db()).await, library::count(ctx.db()).await)
+    else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    Json(json!({ "source": source, "page_count": page_count })).into_response()
 }
 
 /// `PUT /admin/source`: sets up the source or changes it.
@@ -42,6 +44,32 @@ pub async fn put_source(ctx: Ctx, source: Result<Json<Source>, JsonRejection>) -
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
     Json(source).into_response()
+}
+
+/// `DELETE /admin/source`: deletes the source and everything fetched from
+/// it. Refused while a run is going, which would store pages of it.
+pub async fn delete_source(ctx: Ctx) -> Response {
+    delete(&ctx)
+        .await
+        .unwrap_or_else(|()| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+async fn delete(ctx: &Ctx) -> Result<Response, ()> {
+    let failed = |_| ();
+    let mut transaction = ctx.db().begin().await.map_err(failed)?;
+    if !run::hold_back(&mut transaction).await.map_err(failed)? {
+        return Ok(refused(StatusCode::CONFLICT, "crawl_running"));
+    }
+    let pages = library::count(&mut *transaction).await.map_err(failed)?;
+    if !repo::delete(&mut transaction).await.map_err(failed)? {
+        return Ok(refused(StatusCode::BAD_REQUEST, "no_source"));
+    }
+    // Before the delete takes hold: one that cannot be audited does not
+    ctx.audit("context.source.deleted", None, json!({ "pages": pages }))
+        .await
+        .map_err(|_| ())?;
+    transaction.commit().await.map_err(failed)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 /// `GET /admin/source/defaults`: what setting up a source starts from.

@@ -74,6 +74,11 @@ The default excludes leave out the pages about people and those that are no text
 | technical paths | `/css/*`, `/js/*`, `/libs/*`, `/features/*` |
 | a scheme in the path | `*:*` |
 
+**Delete source**, at the end of the tab, deletes the source with its sections, excludes, and
+every page and chunk fetched from it, after a question that says how many pages of the library go
+(those with status `ok`). The tab then offers **Set up** again. The run history is kept. While a
+crawl is running nothing is deleted.
+
 Saving refuses an address that is not `http` or `https`, a pattern that does not start with `/`
 (`*:*` apart), an unknown interval, and a section without a name or with another's name. Spaces
 around values and blank lines are removed.
@@ -198,7 +203,8 @@ Under `/api/modules/context`. Refusals are 400, 401 or 403 with `{"reason": "...
 
 | Route | Permission | Answers |
 |---|---|---|
-| `GET /admin/source` | `context.configure` | `200 {"source": null}` before it is set up, else the source |
+| `GET /admin/source` | `context.configure` | `200 {"source": ..., "page_count": n}`: `source` is `null` before it is set up, `page_count` the pages of the library |
+| `DELETE /admin/source` | `context.configure` | `204`; `400` with `no_source`; `409` with `crawl_running` |
 | `GET /admin/source/defaults` | `context.configure` | `200` with the source a setup starts from, its address and User-Agent blank |
 | `POST /admin/crawl` with `{"all": bool}` | `context.configure` | `202 {"run": id}` at once; `400` with `no_source`; `409` with `crawl_running` |
 | `GET /admin/runs` | `context.configure` | `200 {"now": ..., "runs": [...]}`, the latest first; each run as `last_run` of the status, a going one with `progress`: `fetched`, `queue_left`, `current_page` |
@@ -208,7 +214,8 @@ Under `/api/modules/context`. Refusals are 400, 401 or 403 with `{"reason": "...
 
 ## Audit
 
-`context.source.updated` when the source is saved, and `context.crawl.started` when a person
+`context.source.updated` when the source is saved, `context.source.deleted` when it is deleted
+(with `pages`, how many the library lost), and `context.crawl.started` when a person
 presses Crawl now (the run's id and whether "Everything" was chosen). A crawl from the command
 line is in the run history only.
 
@@ -226,7 +233,7 @@ In `frontend/` (ADR 0014).
 
 | Route | Tile | Page |
 |---|---|---|
-| `/context/admin` | `context-admin` | a tab per kind of source, so far Svenskalag: **Set up** before there is one, then **Crawl now** with the latest run and the run history, then the source's settings, the less used ones folded away under "Advanced"; says why a save is refused. A Pages tab lists every page of the library by section, with its title, URL, fetched, changed and status ("Up to date" or "Stale"), read again every 10 seconds; a page opened there shows its Markdown beside its source URL, section, dates and status. It has no search box |
+| `/context/admin` | `context-admin` | a tab per kind of source, so far Svenskalag: **Set up** before there is one, then **Crawl now** with the latest run and the run history, then the source's settings, the less used ones folded away under "Advanced", and **Delete source**; says why a save is refused. A Pages tab lists every page of the library by section, with its title, URL, fetched, changed and status ("Up to date" or "Stale"), read again every 10 seconds; a page opened there shows its Markdown beside its source URL, section, dates and status. It has no search box |
 | `/context/search` | `context-search` | says that search is not built yet |
 
 ## MCP

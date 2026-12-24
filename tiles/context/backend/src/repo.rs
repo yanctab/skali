@@ -1,6 +1,6 @@
 //! The queries of the `context` module. Its tables are in the schema `context`.
 
-use skali_module_api::sqlx::{self, postgres::PgRow, PgPool, Row};
+use skali_module_api::sqlx::{self, postgres::PgRow, PgConnection, PgPool, Row};
 
 use crate::source::{Interval, Section, Source};
 
@@ -100,4 +100,19 @@ pub async fn save(db: &PgPool, source: &Source) -> Result<(), sqlx::Error> {
             .await?;
     }
     transaction.commit().await
+}
+
+/// Deletes the source with its sections, excludes and pages; false when none
+/// is set up. The history of runs stays.
+pub async fn delete(transaction: &mut PgConnection) -> Result<bool, sqlx::Error> {
+    // A page takes its chunks with it
+    for table in ["page", "section", "exclude"] {
+        sqlx::query(&format!("DELETE FROM context.{table}"))
+            .execute(&mut *transaction)
+            .await?;
+    }
+    let source = sqlx::query("DELETE FROM context.source")
+        .execute(transaction)
+        .await?;
+    Ok(source.rows_affected() > 0)
 }

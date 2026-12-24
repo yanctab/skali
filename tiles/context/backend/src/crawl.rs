@@ -251,15 +251,18 @@ pub async fn start(
     by: Option<UserId>,
     options: &Options,
 ) -> Result<Started, NotStarted> {
-    let plan = plan(db, options).await.map_err(NotStarted::Refused)?;
-    let run = match options.dry_run {
+    let unrecorded = || NotStarted::Refused("could not record the run".to_string());
+    let lock = match options.dry_run {
         true => None,
-        false => Some(run::start(db, by).await.map_err(|not| match not {
+        false => Some(run::lock(db).await.map_err(|not| match not {
             run::NotStarted::AlreadyRunning => NotStarted::AlreadyRunning,
-            run::NotStarted::Database => {
-                NotStarted::Refused("could not record the run".to_string())
-            }
+            run::NotStarted::Database => unrecorded(),
         })?),
+    };
+    let plan = plan(db, options).await.map_err(NotStarted::Refused)?;
+    let run = match lock {
+        Some(lock) => Some(run::record(db, lock, by).await.map_err(|_| unrecorded())?),
+        None => None,
     };
     Ok(Started { plan, run })
 }
