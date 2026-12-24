@@ -311,7 +311,7 @@ relative path is taken from the folder the command is run in.
 | `--venues <names>` | the home venues, comma-separated. A game is a home game when its venue contains one of them, ignoring case and extra spaces | no game is a home game |
 | `--weekend <date>` | any date of the weekend: a weekday gives the coming one, a Saturday or Sunday its own | the next weekend, as for the tile `weekend-post` |
 | `--games <path>` | the games of this file, as `games games <name> --json` prints them, instead of the stored ones; only those starting that weekend are drawn | the stored games of every season |
-| `--font <name>` | `Inter`, `Montserrat`, `Oswald`, `Roboto Condensed` or `Bebas Neue` | `Inter` |
+| `--font <name>` | `Inter`, `Montserrat`, `Oswald`, `Roboto Condensed`, `Bebas Neue` or `Titillium Web` | `Inter` |
 | `--colour1 <#rrggbb>`, `--colour2 <#rrggbb>` | the chips of the teams with a prefix, and of the others; the text on a chip is dark or white, whichever contrasts better | `#d9dee5`, `#4a5564` |
 | `--prefixes <list>` | comma-separated: a team whose name starts with one, ignoring case, gets colour 1 | every team gets colour 2 |
 | `--text-colour <#rrggbb>` | the headings, times and opponents | `#ffffff` |

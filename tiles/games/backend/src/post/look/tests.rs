@@ -14,6 +14,11 @@ fn the_look_picks_chip_colours_and_refuses_what_is_not_valid() {
         ..LookInput::default()
     })
     .unwrap();
+    let titillium = validate(LookInput {
+        font: Some("titillium web"),
+        ..LookInput::default()
+    })
+    .map(|look| look.font.family());
     let refused = |input: LookInput| validate(input).err();
 
     assert_eq!(
@@ -35,6 +40,7 @@ fn the_look_picks_chip_colours_and_refuses_what_is_not_valid() {
                     ..LookInput::default()
                 }),
             ],
+            titillium,
         ),
         (
             ["#ffff00", "#ffff00", "#101060"],
@@ -48,10 +54,12 @@ fn the_look_picks_chip_colours_and_refuses_what_is_not_valid() {
                         .to_string()
                 ),
                 Some(
-                    "no such font: Inter, Montserrat, Oswald, Roboto Condensed or Bebas Neue"
+                    "no such font: Inter, Montserrat, Oswald, Roboto Condensed, Bebas Neue \
+                     or Titillium Web"
                         .to_string()
                 ),
             ],
+            Ok("Titillium Web"),
         )
     );
 }

@@ -20,6 +20,7 @@ pub enum Font {
     Oswald,
     RobotoCondensed,
     BebasNeue,
+    TitilliumWeb,
 }
 
 #[derive(Debug, PartialEq)]
@@ -66,12 +67,13 @@ impl Default for Look {
 }
 
 impl Font {
-    pub const ALL: [Font; 5] = [
+    pub const ALL: [Font; 6] = [
         Font::Inter,
         Font::Montserrat,
         Font::Oswald,
         Font::RobotoCondensed,
         Font::BebasNeue,
+        Font::TitilliumWeb,
     ];
 
     /// The family name in the font files.
@@ -82,6 +84,7 @@ impl Font {
             Font::Oswald => "Oswald",
             Font::RobotoCondensed => "Roboto Condensed",
             Font::BebasNeue => "Bebas Neue",
+            Font::TitilliumWeb => "Titillium Web",
         }
     }
 }
@@ -99,7 +102,10 @@ pub fn validate(input: LookInput) -> Result<Look, String> {
         Some(name) => Font::ALL
             .into_iter()
             .find(|font| font.family().eq_ignore_ascii_case(name.trim()))
-            .ok_or("no such font: Inter, Montserrat, Oswald, Roboto Condensed or Bebas Neue")?,
+            .ok_or(
+                "no such font: Inter, Montserrat, Oswald, Roboto Condensed, Bebas Neue \
+                 or Titillium Web",
+            )?,
         None => defaults.font,
     };
     let team_prefixes = input

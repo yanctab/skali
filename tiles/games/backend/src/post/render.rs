@@ -18,7 +18,7 @@ use super::template::Templates;
 mod tests;
 
 /// Regular and bold of each font of the look.
-const FONTS: [&[u8]; 10] = [
+const FONTS: [&[u8]; 12] = [
     include_bytes!("../../fonts/Inter-Regular.ttf"),
     include_bytes!("../../fonts/Inter-Bold.ttf"),
     include_bytes!("../../fonts/Montserrat-Regular.ttf"),
@@ -29,6 +29,8 @@ const FONTS: [&[u8]; 10] = [
     include_bytes!("../../fonts/RobotoCondensed-Bold.ttf"),
     include_bytes!("../../fonts/BebasNeue-Regular.ttf"),
     include_bytes!("../../fonts/BebasNeue-Bold.ttf"),
+    include_bytes!("../../fonts/TitilliumWeb-Regular.ttf"),
+    include_bytes!("../../fonts/TitilliumWeb-Bold.ttf"),
 ];
 
 /// The fonts the tile can draw with: those bundled with it, and no other.

@@ -38,3 +38,5 @@ line, is the file OFL-<family>.txt beside the fonts:
   Oswald            https://github.com/googlefonts/OswaldFont
   Roboto Condensed  https://github.com/googlefonts/roboto-3-classic (release 3.016)
   Bebas Neue        https://github.com/dharmatype/Bebas-Neue
+  Titillium Web     https://github.com/google/fonts (ofl/titilliumweb),
+                    licence file OFL-TitilliumWeb.txt

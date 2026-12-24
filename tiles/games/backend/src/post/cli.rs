@@ -43,7 +43,10 @@ pub fn post_command() -> Command {
                      one. Default: the next weekend",
                 ),
         )
-        .arg(option("font").help("Inter, Montserrat, Oswald, Roboto Condensed or Bebas Neue"))
+        .arg(
+            option("font")
+                .help("Inter, Montserrat, Oswald, Roboto Condensed, Bebas Neue or Titillium Web"),
+        )
         .arg(option("colour1").help("The chips of the teams with a prefix, like #f4a582"))
         .arg(option("colour2").help("The chips of the other teams"))
         .arg(option("text-colour").help("Default: #ffffff"))
