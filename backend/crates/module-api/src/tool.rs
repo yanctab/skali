@@ -9,6 +9,7 @@ use serde_json::Value;
 use crate::Ctx;
 
 /// What a tool call ends with: the result for the caller, or why it failed.
+/// Over MCP a result that is a string is given as it is, any other as JSON.
 pub type ToolResult = Result<Value, String>;
 
 type Handler = dyn Fn(Ctx, Value) -> Pin<Box<dyn Future<Output = ToolResult> + Send>> + Send + Sync;

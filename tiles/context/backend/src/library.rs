@@ -40,3 +40,29 @@ pub async fn documents(db: &PgPool, section: Option<&str>) -> Result<Vec<Documen
         })
         .collect()
 }
+
+/// The page `id` as Markdown, headed by its title, source and dates.
+pub async fn document(db: &PgPool, id: i64) -> Result<Option<String>, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT title, url, fetched, changed, markdown FROM context.page
+         WHERE id = $1 AND status = 'ok'",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await?;
+    row.map(|row| {
+        let day = |column| {
+            row.try_get::<DateTime<Utc>, _>(column)
+                .map(|at| at.format("%Y-%m-%d").to_string())
+        };
+        Ok(format!(
+            "# {}\n\nSource: {}\nFetched: {}\nChanged: {}\n\n{}",
+            row.try_get::<String, _>("title")?,
+            row.try_get::<String, _>("url")?,
+            day("fetched")?,
+            day("changed")?,
+            row.try_get::<String, _>("markdown")?
+        ))
+    })
+    .transpose()
+}

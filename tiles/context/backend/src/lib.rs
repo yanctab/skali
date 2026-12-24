@@ -65,7 +65,11 @@ pub fn module() -> Module {
             Command::new(cli::search_command(), "search", cli::search),
             Command::new(cli::status_command(), "configure", cli::status),
         ])
-        .tools([tools::search_context(), tools::list_documents()])
+        .tools([
+            tools::search_context(),
+            tools::list_documents(),
+            tools::get_document(),
+        ])
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }
 

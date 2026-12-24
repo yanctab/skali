@@ -129,3 +129,67 @@ fn list_documents_of_a_section_gives_only_its_pages() {
         assert_eq!(listed, [1, 0]);
     });
 }
+
+/// The id `list_documents` gives the only page of the library.
+async fn only_id(app: &TestApp) -> Value {
+    let text = call(app, "list_documents", json!({})).await;
+    serde_json::from_str::<Vec<Value>>(&text).unwrap()[0]["id"].clone()
+}
+
+#[test]
+fn get_document_gives_the_pages_markdown_headed_by_its_source_and_dates() {
+    run(async {
+        let (site, app) = library_of(&[("Members", "<h1>Fees</h1><p>Bananas</p>")]).await;
+        open_to_the_public(&app).await;
+        let text = call(&app, "list_documents", json!({})).await;
+        let listed = serde_json::from_str::<Vec<Value>>(&text).unwrap().remove(0);
+        let day = |date: &str| listed[date].as_str().unwrap()[..10].to_string();
+        assert_eq!(
+            call(&app, "get_document", json!({ "id": listed["id"] })).await,
+            format!(
+                "# Members\n\nSource: {}/sida/1\nFetched: {}\nChanged: {}\n\n## Fees\n\nBananas",
+                site.address,
+                day("fetched"),
+                day("changed")
+            )
+        );
+    });
+}
+
+#[test]
+fn a_long_document_comes_in_parts() {
+    run(async {
+        let long = "<p>Bananas and more bananas.</p>".repeat(2_000);
+        let (_site, app) = library_of(&[("Members", &format!("{long}<p>The end.</p>"))]).await;
+        open_to_the_public(&app).await;
+        let id = only_id(&app).await;
+        let params = json!({ "name": "get_document", "arguments": { "id": id } });
+        let answer = app.mcp("tools/call", params).await;
+        let next = answer.body["result"]["_meta"]["next_part"].clone();
+        let first = answer.body["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap();
+        let rest = call(&app, "get_document", json!({ "id": id, "next_part": next })).await;
+        assert!(
+            !first.contains("The end.") && rest.ends_with("The end."),
+            "{next}"
+        );
+    });
+}
+
+#[test]
+fn get_document_refuses_an_id_that_is_no_page_of_the_library() {
+    run(async {
+        let (site, app) = library_of(&[("Members", "<p>Bananas</p>")]).await;
+        open_to_the_public(&app).await;
+        let id = only_id(&app).await;
+        site.serve("/sida/1", 404, "");
+        app.command(ADMIN, &["crawl", "--page", "/sida/1"])
+            .await
+            .unwrap();
+        assert_eq!(
+            call(&app, "get_document", json!({ "id": id })).await,
+            format!("there is no document with id {id}")
+        );
+    });
+}

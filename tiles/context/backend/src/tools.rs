@@ -88,6 +88,42 @@ async fn list_library(ctx: Ctx, arguments: Value) -> ToolResult {
     given(&documents)
 }
 
+pub fn get_document() -> Tool {
+    Tool::new(
+        "get_document",
+        "Read one page of the organization's library as Markdown, headed by its title, source \
+         url, and when it was fetched and last changed. Always give the source url. A long page \
+         comes in parts.",
+        json!({
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer",
+                    "description": "The id from list_documents, or the page_id from search_context"
+                }
+            },
+            "required": ["id"]
+        }),
+        PERMISSION,
+        read_document,
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+struct Get {
+    id: i64,
+}
+
+async fn read_document(ctx: Ctx, arguments: Value) -> ToolResult {
+    let Get { id } = parsed(arguments)?;
+    library::document(ctx.db(), id)
+        .await
+        .map_err(|error| error.to_string())?
+        .map(Value::String)
+        .ok_or_else(|| format!("there is no document with id {id}"))
+}
+
 fn parsed<T: DeserializeOwned>(arguments: Value) -> Result<T, String> {
     serde_json::from_value(arguments)
         .map_err(|error| format!("the arguments are not as the tool takes them: {error}"))
