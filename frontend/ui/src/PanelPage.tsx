@@ -3,7 +3,13 @@ import { Button, Card, Eyebrow, Message, Note, PageLayout } from "@skali/kit";
 import { ArrowRight, Lock, LogIn, PowerOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type Ref } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
-import { accessBadge, panelCards, type Card as PanelCard, type CardSign, type CardState } from "./cards";
+import {
+  accessBadge,
+  panelCards,
+  type Card as PanelCard,
+  type CardSign,
+  type CardState,
+} from "./cards";
 import { client } from "./client";
 import { takeEditRequest } from "./editRequest";
 import { useEditView } from "./editView";
