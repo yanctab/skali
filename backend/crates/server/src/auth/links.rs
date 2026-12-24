@@ -172,7 +172,7 @@ mod tests {
         crate::database::migrate_command(Some(&db.url()), &[])
             .await
             .unwrap();
-        let pool = crate::database::pool(Some(&db.url())).await.unwrap();
+        let pool = db.pool().await;
         let user = super::super::store::create_or_get_user(&pool, "ann@club.example", None)
             .await
             .unwrap();

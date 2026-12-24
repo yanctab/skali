@@ -189,7 +189,7 @@ mod tests {
         crate::database::migrate_command(Some(&db.url()), &[])
             .await
             .unwrap();
-        crate::database::pool(Some(&db.url())).await.unwrap()
+        db.pool().await
     }
 
     #[tokio::test]

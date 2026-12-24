@@ -4,8 +4,12 @@
 use std::str::FromStr;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use sqlx::postgres::PgConnectOptions;
-use sqlx::{Connection, Executor, PgConnection};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use sqlx::{Connection, Executor, PgConnection, PgPool};
+
+/// Kept small: the tests run side by side, and so may several test runs,
+/// on one Postgres with a limit on its connections.
+const POOL_CONNECTIONS: u32 = 5;
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
@@ -58,6 +62,15 @@ impl TestDb {
     /// The URL of the test database.
     pub fn url(&self) -> String {
         self.url.clone()
+    }
+
+    /// A small pool of connections to the test database.
+    pub async fn pool(&self) -> PgPool {
+        PgPoolOptions::new()
+            .max_connections(POOL_CONNECTIONS)
+            .connect(&self.url)
+            .await
+            .expect("could not connect to the test database")
     }
 
     /// A new connection to the test database.

@@ -57,9 +57,7 @@ impl TestApp {
         crate::database::migrate_command(Some(&db.url()), &modules)
             .await
             .expect("the migrations apply");
-        let pool = crate::database::pool(Some(&db.url()))
-            .await
-            .expect("the test database is reachable");
+        let pool = db.pool().await;
         store::record_tiles_seen(&pool, &modules)
             .await
             .expect("the tiles are recorded");

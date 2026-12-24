@@ -1464,7 +1464,7 @@ mod tests {
 
     fn any_admin_in(db: &crate::testdb::TestDb) -> bool {
         block_on(async {
-            let pool = database::pool(Some(&db.url())).await.unwrap();
+            let pool = db.pool().await;
             auth::store::any_admin(&pool).await.unwrap()
         })
     }
@@ -1641,7 +1641,7 @@ mod tests {
         database::migrate_command(Some(&db.url()), &[])
             .await
             .unwrap();
-        let pool = database::pool(Some(&db.url())).await.unwrap();
+        let pool = db.pool().await;
         (db, pool)
     }
 
