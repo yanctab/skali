@@ -99,3 +99,20 @@ fn the_opponents_are_drawn_in_the_chosen_weight_semibold_without_one() {
         )
     );
 }
+
+#[test]
+fn the_row_spacing_of_the_look_is_that_of_the_picture() {
+    // The top of the only chip, which a higher row puts further down
+    let chip_top = |spacing| {
+        let look = validate(LookInput {
+            row_spacing: spacing,
+            ..LookInput::default()
+        });
+        let svg = one_game(&look.unwrap()).unwrap();
+        let chip = svg.lines().find(|line| line.starts_with("<rect")).unwrap();
+        let (_, y) = chip.split_once(" y=\"").unwrap();
+        y.split('"').next().unwrap().parse::<f32>().unwrap()
+    };
+
+    assert!(chip_top(Some("150")) > chip_top(None));
+}

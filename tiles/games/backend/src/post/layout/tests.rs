@@ -179,3 +179,85 @@ fn the_panel_gets_taller_with_more_games_and_shorter_with_fewer() {
 
     assert!(few < some && some < more, "{few} {some} {more}");
 }
+
+/// The layout of `count` rows at the size 10, with this row spacing.
+fn spaced(count: usize, spacing: u16, panel: bool) -> Layout {
+    let rows = rows(count);
+    let block = Block {
+        heading: "Saturday 6 Feb".to_string(),
+        rows: &rows,
+    };
+    let style = RowStyle {
+        opponent: Weight::Regular,
+        spacing,
+    };
+    layout(&[block], AREA, panel, style, (10.0, 10.0), &measure).unwrap()
+}
+
+/// The baselines of the opponents, one for each row.
+fn row_baselines(layout: &Layout) -> Vec<f32> {
+    layout
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Text { y, text, .. } if text == "North IF" => Some(*y),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn at_a_row_spacing_of_150_the_rows_are_half_again_as_far_apart() {
+    let [usual, wide] = [100, 150].map(|spacing| {
+        let baselines = row_baselines(&spaced(2, spacing, false));
+        baselines[1] - baselines[0]
+    });
+
+    assert!((wide - 1.5 * usual).abs() < 0.01, "{usual} {wide}");
+}
+
+#[test]
+fn the_chip_stays_in_the_middle_of_its_row_at_any_spacing() {
+    // How far the middle of each chip is from the middle of its row, which
+    // is what the baseline of the row is set from
+    let off = [90, 100, 300].map(|spacing| {
+        let layout = spaced(2, spacing, false);
+        let chips = layout.items.iter().filter_map(|item| match item {
+            Item::Chip { y, height, .. } => Some(y + height / 2.0),
+            _ => None,
+        });
+        chips
+            .zip(row_baselines(&layout))
+            .map(|(middle, baseline)| (baseline - middle - 10.0 * BASELINE).abs())
+            .fold(0.0, f32::max)
+    });
+
+    assert!(off.iter().all(|off| *off < 0.01), "{off:?}");
+}
+
+#[test]
+fn at_another_row_spacing_the_panel_still_ends_a_padding_below_the_last_row() {
+    let panel = spaced(3, 150, true).panel.unwrap();
+    // A padding, the heading, three rows and a padding again
+    let height: f32 = 8.0 + 19.0 + 3.0 * 24.75 + 8.0;
+
+    assert!((panel.height - height).abs() < 0.01, "{panel:?}");
+}
+
+#[test]
+fn at_the_smallest_row_spacing_the_chips_of_neighbouring_rows_do_not_overlap() {
+    let layout = spaced(3, 90, false);
+    let chips: Vec<(f32, f32)> = layout
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Chip { y, height, .. } => Some((*y, y + height)),
+            _ => None,
+        })
+        .collect();
+
+    assert!(
+        chips.windows(2).all(|pair| pair[0].1 <= pair[1].0),
+        "{chips:?}"
+    );
+}
