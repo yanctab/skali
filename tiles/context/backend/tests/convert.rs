@@ -142,3 +142,28 @@ fn a_table_with_paragraphs_lists_and_merged_cells_keeps_its_rows() {
         }
     });
 }
+
+fn refused(answer: &Answer) -> (u16, &str) {
+    (answer.status, answer.body["reason"].as_str().unwrap_or(""))
+}
+
+#[test]
+fn a_file_that_is_broken_or_not_of_its_type_is_refused_as_unreadable() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let word: &[u8] = include_bytes!("fixtures/example-club-rules.docx");
+        let odt: &[u8] = include_bytes!("fixtures/example-club-rules.odt");
+        let files = [
+            ("cut.docx", &word[..word.len() / 2]),
+            ("cut.odt", &odt[..odt.len() / 2]),
+            ("text.docx", b"Rules".as_slice()),
+            ("text.odt", b"Rules".as_slice()),
+            ("odt.docx", odt),
+            ("word.odt", word),
+        ];
+        for (name, bytes) in files {
+            let answer = convert(&app, name, bytes).await;
+            assert_eq!(refused(&answer), (400, "file_unreadable"), "{name}");
+        }
+    });
+}
