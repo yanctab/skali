@@ -106,6 +106,18 @@ fn games_are_listed_in_time_order_and_the_filters_combine() {
     });
 }
 
+#[test]
+fn the_team_filter_ignores_case() {
+    run(async {
+        let app = with_games().await;
+        let admin = app.admin().await;
+        let lower = days(&app, &admin, "?team=p12").await;
+        let upper = days(&app, &admin, "?team=P12").await;
+        assert!(!upper.is_empty());
+        assert_eq!(lower, upper);
+    });
+}
+
 /// `from` and `to` are whole days in the season's timezone, both included,
 /// and a game is on every day from its start to its end.
 #[test]
