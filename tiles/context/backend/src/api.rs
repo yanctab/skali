@@ -144,7 +144,7 @@ pub async fn pages(ctx: Ctx) -> Response {
     }
 }
 
-/// `GET /admin/pages/{id}`: one page with its text.
+/// `GET /admin/pages/{id}` and `GET /pages/{id}`: one page with its text.
 pub async fn page(ctx: Ctx, Path(id): Path<i64>) -> Response {
     match library::page(ctx.db(), id).await {
         Ok(Some(page)) => Json(page).into_response(),

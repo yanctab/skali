@@ -311,3 +311,20 @@ fn the_search_page_gets_each_matching_page_once_with_stale_ones_marked() {
         );
     });
 }
+
+#[test]
+fn a_hit_is_opened_as_the_pages_markdown_with_its_source_url() {
+    run(async {
+        let (site, app) = library_of(&[("Fees", "<h1>Juniors</h1><p>Free</p>")]).await;
+        let bob = searcher(&app).await;
+        let hit = app.get(&bob, "/search?q=free").await.body["hits"][0].clone();
+        let page = app.get(&bob, &format!("/pages/{}", hit["page_id"])).await;
+        assert_eq!(
+            (&page.body["markdown"], &page.body["url"]),
+            (
+                &json!("## Juniors\n\nFree"),
+                &json!(format!("{}/sida/1", site.address))
+            )
+        );
+    });
+}
