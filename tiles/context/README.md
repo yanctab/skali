@@ -217,6 +217,10 @@ element with the role `navigation` or `dialog`; and Svenskalag's menu and login 
 by an id or class that starts or ends with `menu`, `login` or `modal`. The "remove" lines are
 left out too, and everything from a "cut at" line on.
 
+**Titles.** A page's title is its heading: the text of its `pageTitle` element (by id or class),
+also one in a `header`, else of the first `h1` in the content element. Only a page without either
+gets its `<title>`, which on Svenskalag is the same on every page.
+
 **Crawl now.** On the Svenskalag tab, **Crawl now** starts a run like `skali context crawl`, with
 "Everything" as `--all`. The request answers at once and the run goes on in the program. It takes
 `context.configure`.

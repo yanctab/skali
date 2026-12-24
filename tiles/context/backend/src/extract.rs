@@ -9,7 +9,8 @@ use crate::source::Source;
 /// What a page says.
 #[derive(Debug)]
 pub struct Extracted {
-    /// The page's `<title>`.
+    /// The page's heading: its `pageTitle` element, else the first `h1` of the
+    /// content element, else its `<title>`.
     pub title: String,
     /// The text of the content element. Headings are one level down, so that
     /// `#` is free for the title.
@@ -23,6 +24,10 @@ const SKIPPED: &[&str] = &[
 
 /// The roles of elements that are no part of the page's text.
 const SKIPPED_ROLES: &[&str] = &["navigation", "dialog"];
+
+/// The elements that may hold the page's heading although their text is left
+/// out: a `header`, or the one `form` around a whole page.
+const AROUND_A_HEADING: &[&str] = &["header", "form"];
 
 /// What the ids and classes of Svenskalag's menu and login containers start
 /// or end with, such as `siteMenu` or `loginModal`.
@@ -69,15 +74,46 @@ pub fn extract(html: &str, base: &Url, source: &Source) -> Extracted {
         .or_else(|| first(&page, "body"))
         // A frameset has no body
         .unwrap_or_else(|| page.root_element());
-    let title = first(&page, "title")
-        .map(|title| one_line(&title.text().collect::<String>()))
+    let title = heading(&page, content, source)
+        .or_else(|| first(&page, "title").map(|title| one_line(&title.text().collect::<String>())))
         .unwrap_or_default();
-    let mut writer = Writer::new(base);
+    let mut writer = Writer::new(Some(base));
     writer.children(content);
     Extracted {
         title,
         markdown: joined(kept(writer.finish(), source)),
     }
+}
+
+/// The text of the page's `pageTitle` element, else of the first `h1` in its
+/// content element; of neither one that is in a part left out.
+fn heading(page: &Html, content: ElementRef, source: &Source) -> Option<String> {
+    let text = |element: ElementRef| {
+        let mut writer = Writer::new(None);
+        writer.children(element);
+        let lines = kept(writer.finish(), source);
+        let line = lines.first()?.trim_start_matches(['#', '-', ' ']);
+        Some(line.to_string())
+    };
+    // Whether the element, and all around it up to the content element or the
+    // body, is part of the page
+    let shown = |element: ElementRef, around: &[&str]| {
+        std::iter::once(element)
+            .chain(element.ancestors().filter_map(ElementRef::wrap))
+            .take_while(|element| element.value().name() != "body" && *element != content)
+            .all(|element| around.contains(&element.value().name()) || !skipped(element))
+    };
+    let titled = Selector::parse("#pageTitle, .pageTitle").expect("a selector");
+    let headings = Selector::parse("h1").expect("a selector");
+    page.select(&titled)
+        .filter(|element| shown(*element, AROUND_A_HEADING))
+        .find_map(text)
+        .or_else(|| {
+            content
+                .select(&headings)
+                .filter(|element| shown(*element, &[]))
+                .find_map(text)
+        })
 }
 
 fn first<'a>(page: &'a Html, selector: &str) -> Option<ElementRef<'a>> {
@@ -147,7 +183,8 @@ fn skipped(element: ElementRef) -> bool {
 }
 
 struct Writer<'a> {
-    base: &'a Url,
+    /// What the page's links are relative to; without it they are plain text.
+    base: Option<&'a Url>,
     lines: Vec<String>,
     line: String,
     /// What the next line starts with: a heading's or a list item's mark.
@@ -157,7 +194,7 @@ struct Writer<'a> {
 }
 
 impl<'a> Writer<'a> {
-    fn new(base: &'a Url) -> Self {
+    fn new(base: Option<&'a Url>) -> Self {
         Writer {
             base,
             lines: Vec::new(),
@@ -283,7 +320,7 @@ impl<'a> Writer<'a> {
         if href.starts_with('#') || href.contains("znvy") {
             return None;
         }
-        let url = self.base.join(href).ok()?;
+        let url = self.base?.join(href).ok()?;
         matches!(url.scheme(), "http" | "https")
             .then(|| url.as_str().replace('(', "%28").replace(')', "%29"))
     }
@@ -318,7 +355,7 @@ mod tests {
         assert_eq!(
             (page.title.as_str(), page.markdown.as_str()),
             (
-                "Avgifter - Example Club",
+                "Avgifter",
                 "## Avgifter\n\
                  \n\
                  Alla medlemmar betalar en [medlemsavgift](https://club.example/sida/2/medlemskap) \
@@ -373,6 +410,22 @@ mod tests {
         assert_eq!(
             extracted(SITE_COL).markdown,
             "## Medlemsavgifter\n\nAvgiften betalas senast i mars."
+        );
+    }
+
+    #[test]
+    fn a_pages_title_is_its_heading_and_only_then_the_title_element() {
+        let title = |body: &str| extracted(&format!("<title>Example Club</title>{body}")).title;
+        assert_eq!(
+            [
+                title(
+                    r#"<header><div class="pageTitle">Fees <span><button>Edit</button></span>
+                    <div>Spara</div></div></header><h1>Juniors</h1>"#
+                ),
+                title(r#"<div class="modal"><h1>Log in</h1></div><h1>Junior <a href="/a">rules</a></h1>"#),
+                title("<p>No heading</p>"),
+            ],
+            ["Fees", "Junior rules", "Example Club"]
         );
     }
 }

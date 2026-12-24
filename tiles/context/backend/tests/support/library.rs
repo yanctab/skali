@@ -13,7 +13,7 @@ pub const ADMIN: &str = "admin@club.example";
 
 /// A page with this title whose content element holds `text`.
 pub fn page(title: &str, text: &str) -> String {
-    format!("<html><head><title>{title}</title></head><body><div id=\"contentContainer\">{text}</div></body></html>")
+    format!("<html><head><title>{title}</title></head><body><div class=\"pageTitle\">{title}</div><div id=\"contentContainer\">{text}</div></body></html>")
 }
 
 /// A site with these pages at `/sida/1` and on, and a library crawled from
