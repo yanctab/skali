@@ -149,7 +149,9 @@ pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Resp
             _ => return failed(),
         }
     }
-    Json(json!({ "text": text, "png_base64": png })).into_response()
+    // Without a background there is nothing to draw on
+    let reason = png.is_none().then_some("no_background");
+    Json(json!({ "text": text, "png_base64": png, "picture_reason": reason })).into_response()
 }
 
 /// `GET /admin/weekend-post/settings`.

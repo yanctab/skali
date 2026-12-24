@@ -65,3 +65,22 @@ fn a_list_too_long_for_the_area_is_refused() {
         );
     });
 }
+
+#[test]
+fn without_a_background_there_is_no_picture_and_the_reason_is_given() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let (_, ids) = next_weekend(&app, &TWO).await;
+        let admin = app.admin().await;
+
+        let answer = app
+            .send(&admin, "POST", RENDER, json!({ "rows": ids }))
+            .await;
+
+        let body = &answer.body;
+        assert_eq!(
+            (answer.status, &body["png_base64"], &body["picture_reason"]),
+            (200, &json!(null), &json!("no_background"))
+        );
+    });
+}

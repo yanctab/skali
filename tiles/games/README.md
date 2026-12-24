@@ -222,7 +222,7 @@ Under `/api/modules/games`. Refusals are 400, 401, 403, 404 or 409 with `{"reaso
 | `GET /seasons` | `games.read` | `200 {"seasons": [{"id", "name", "starts_on", "ends_on"}]}`, the latest first; nothing about source or sync |
 | `GET /weekend-post/weekend` | `games.post` | `200 {"saturday", "sunday"}`, the days of next weekend: from Monday to Friday the coming one, on Saturday and Sunday the current one. The days are told in the timezone of the season that covers today (the date in Sweden), and in `Europe/Stockholm` when none does |
 | `GET /weekend-post` | `games.post` | `200 {"saturday", "sunday", "days", "left_out", "venues_set"}`, see [Rows of the post](#rows-of-the-post) |
-| `POST /weekend-post/render` with `{"rows": ["123", "130+131"]}` | `games.post` | `200 {"text"}`: the post text of those rows of next weekend, see [Post text](#post-text); `409 {"reason": "rows_changed"}` when an id is not among its rows, as after a sync; `400 {"reason": "rows_invalid"}` when not of this shape |
+| `POST /weekend-post/render` with `{"rows": ["123", "130+131"]}` | `games.post` | `200 {"text", "png_base64", "picture_reason"}`: the post text of those rows of next weekend, see [Post text](#post-text), and the picture of them, see [Post picture](#post-picture); `400 {"reason": "too_many_games_for_area"}` when the list does not fit; `409 {"reason": "rows_changed"}` when an id is not among its rows, as after a sync; `400 {"reason": "rows_invalid"}` when not of this shape |
 | `GET /admin/weekend-post/settings` | `games.configure` | `200 {"home_venues": [...], "post_template", "line_template", "day_template"}`; until saved, the venues are empty and the templates the defaults |
 | `PUT /admin/weekend-post/settings` with any of those fields | `games.configure` | `200` with the settings as stored; a field that is left out stays as it was. Spaces around a venue's name are removed, and blank names and repeats (ignoring case and extra spaces) are dropped. `400 {"reason": "post_placeholder_unknown"}`, `"line_placeholder_unknown"` or `"day_placeholder_unknown"` for a template with a placeholder it does not have, and nothing is saved; `400 {"reason": "settings_invalid"}` when not of this shape |
 | `GET /admin/weekend-post/venues` | `games.configure` | `200 {"venues": [{"venue", "count"}]}`: the venues of the stored games from today (the date in Sweden) to 56 days ahead, of every status, the most used first. A game without a venue is not counted |
@@ -260,6 +260,15 @@ by:
 | day heading, also used in the picture | `{weekday}`, `{Weekday}`, `{day}`, `{month}`, `{monthnum}` | `{Weekday} {day} {month}` |
 
 The names of weekdays and months are Swedish on the page and the route.
+
+### Post picture
+
+`png_base64` is a PNG of the rows, drawn on the stored background and of its size, in base64. The
+day headings are made with the stored day heading template, and the look is the default one of
+[post render](#post-render): the list in the right half. When the list does not fit even at the
+smallest font size, the whole request is refused and there is no text either. Without a stored
+background, `png_base64` is `null` and `picture_reason` is `"no_background"`; otherwise
+`picture_reason` is `null`.
 
 ### Runs
 
