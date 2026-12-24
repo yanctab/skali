@@ -58,6 +58,8 @@ pub struct Look {
     pub opponent_weight: Weight,
     /// The height of a row, in percent of the usual one.
     pub row_spacing: u16,
+    /// The size of the day headings, in percent of the usual one.
+    pub heading_size: u16,
 }
 
 /// The settings as they are written; what is left out has its default.
@@ -73,6 +75,7 @@ pub struct LookInput<'a> {
     pub panel_opacity: Option<&'a str>,
     pub opponent_weight: Option<&'a str>,
     pub row_spacing: Option<&'a str>,
+    pub heading_size: Option<&'a str>,
 }
 
 /// The two colours a chip's text can have.
@@ -97,6 +100,7 @@ impl Default for Look {
             panel_opacity: 0.0,
             opponent_weight: Weight::default(),
             row_spacing: 100,
+            heading_size: 100,
         }
     }
 }
@@ -184,6 +188,10 @@ pub fn validate(input: LookInput) -> Result<Look, String> {
             .ok_or("the row spacing is a whole number from 90 to 300")?,
         None => defaults.row_spacing,
     };
+    let heading_size = input
+        .heading_size
+        .and_then(|written| written.trim().parse().ok())
+        .unwrap_or(defaults.heading_size);
     Ok(Look {
         area,
         font,
@@ -199,6 +207,7 @@ pub fn validate(input: LookInput) -> Result<Look, String> {
         panel_opacity,
         opponent_weight,
         row_spacing,
+        heading_size,
     })
 }
 

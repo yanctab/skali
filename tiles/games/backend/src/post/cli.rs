@@ -55,6 +55,7 @@ pub fn post_command() -> Command {
         .arg(option("panel-opacity").help("0 to 100; default 0, which is no panel"))
         .arg(option("opponent-weight").help("regular, semibold or bold; default semibold"))
         .arg(option("row-spacing").help("90 to 300 percent of the usual row height; default 100"))
+        .arg(option("heading-size").help("80 to 200 percent of the usual heading; default 100"))
         .arg(option("prefixes").help("Teams that start with one get colour 1, like F,D"))
         .arg(option("post-template").help("With {days}"))
         .arg(
@@ -98,6 +99,7 @@ async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
         panel_opacity: text("panel-opacity"),
         opponent_weight: text("opponent-weight"),
         row_spacing: text("row-spacing"),
+        heading_size: text("heading-size"),
     })?;
     let saved = settings::load(ctx.db())
         .await

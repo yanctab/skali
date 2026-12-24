@@ -188,8 +188,8 @@ fn spaced(count: usize, spacing: u16, panel: bool) -> Layout {
         rows: &rows,
     };
     let style = RowStyle {
-        opponent: Weight::Regular,
         spacing,
+        ..Weight::Regular.into()
     };
     layout(&[block], AREA, panel, style, (10.0, 10.0), &measure).unwrap()
 }
@@ -259,5 +259,37 @@ fn at_the_smallest_row_spacing_the_chips_of_neighbouring_rows_do_not_overlap() {
     assert!(
         chips.windows(2).all(|pair| pair[0].1 <= pair[1].0),
         "{chips:?}"
+    );
+}
+
+/// The size of the heading and the baseline of the first row, at the size 10
+/// with this heading size.
+fn headed(heading_size: u16) -> (f32, f32) {
+    let rows = rows(1);
+    let block = Block {
+        heading: "Saturday 6 Feb".to_string(),
+        rows: &rows,
+    };
+    let style = RowStyle {
+        heading_size,
+        ..Weight::Regular.into()
+    };
+    let layout = layout(&[block], AREA, false, style, (10.0, 10.0), &measure).unwrap();
+    let size = layout.items.iter().find_map(|item| match item {
+        Item::Text { size, text, .. } if text == "Saturday 6 Feb" => Some(*size),
+        _ => None,
+    });
+    (size.unwrap(), row_baselines(&layout)[0])
+}
+
+#[test]
+fn at_a_heading_size_of_140_the_heading_is_larger_and_the_first_row_lower() {
+    let ((usual, row), (large, lower)) = (headed(100), headed(140));
+    // The heading's line, 19 at the size 10, grows with it
+    let drop = lower - row;
+
+    assert!(
+        (large - 1.4 * usual).abs() < 0.01 && (drop - 0.4 * 19.0).abs() < 0.01,
+        "{usual} {large} {drop}"
     );
 }

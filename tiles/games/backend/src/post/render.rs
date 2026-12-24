@@ -105,6 +105,7 @@ fn lay_out(
         RowStyle {
             opponent: look.font.weight(look.opponent_weight),
             spacing: look.row_spacing,
+            heading_size: look.heading_size,
         },
         (short * SIZES.0, short * SIZES.1),
         measure,

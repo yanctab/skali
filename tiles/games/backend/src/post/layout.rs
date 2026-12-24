@@ -30,14 +30,17 @@ pub struct RowStyle {
     pub opponent: Weight,
     /// The height of a row, in percent of the usual one.
     pub spacing: u16,
+    /// The size of the day headings, in percent of the usual one.
+    pub heading_size: u16,
 }
 
-/// Rows at the usual spacing.
+/// Headings and rows at their usual sizes.
 impl From<Weight> for RowStyle {
     fn from(opponent: Weight) -> RowStyle {
         RowStyle {
             opponent,
             spacing: 100,
+            heading_size: 100,
         }
     }
 }
@@ -159,8 +162,9 @@ fn place(
         if at > 0 {
             top += size * DAY_GAP;
         }
-        let heading = size * HEADING_SIZE;
-        let height = size * HEADING_HEIGHT;
+        let scale = f32::from(style.heading_size) / 100.0;
+        let heading = size * HEADING_SIZE * scale;
+        let height = size * HEADING_HEIGHT * scale;
         let baseline = top + height / 2.0 + heading * BASELINE;
         items.push(text(
             area.x,
