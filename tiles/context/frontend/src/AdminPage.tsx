@@ -1,6 +1,7 @@
 import { Button, Message, PageLayout, Panel, Tabs, type TilePageProps } from "@skali/kit";
 import { useCallback, useEffect, useState } from "react";
 import { CrawlStatus } from "./CrawlStatus";
+import { PagesTab } from "./PagesTab";
 import { SourceForm, type Source } from "./SourceForm";
 
 export function AdminPage({ client, moduleId }: TilePageProps) {
@@ -61,8 +62,15 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
       <div className="flex flex-col gap-4">
         {message && <Message>{message}</Message>}
         <Tabs
-          label="Source"
-          tabs={[{ id: "svenskalag", label: "Svenskalag", content: svenskalag }]}
+          label="Source and pages"
+          tabs={[
+            { id: "svenskalag", label: "Svenskalag", content: svenskalag },
+            {
+              id: "pages",
+              label: "Pages",
+              content: <PagesTab client={client} moduleId={moduleId} />,
+            },
+          ]}
         />
       </div>
     </PageLayout>
