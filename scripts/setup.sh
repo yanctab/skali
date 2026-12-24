@@ -28,6 +28,10 @@ need jq || sudo apt-get install -y jq
 need psql || sudo apt-get install -y postgresql-client
 # Reads the Word and ODT files that are uploaded to the context library
 need pandoc || sudo apt-get install -y pandoc
+# Reads the PDF files that are uploaded to the context library, each of its
+# programs under a memory limit that prlimit sets
+need pdftotext && need pdfinfo || sudo apt-get install -y poppler-utils
+need prlimit || sudo apt-get install -y util-linux
 
 # Docker from Docker's own apt repository (docker-ce), not Ubuntu's docker.io
 if ! installed docker-ce; then
