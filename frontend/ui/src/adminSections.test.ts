@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { adminMenu, adminRoutes, adminSections, type AdminSection } from "./adminSections";
-import { TileAccessPage } from "./TileAccessPage";
 
 describe("admin sections", () => {
   it.each(["anonymous", "member"] as const)("offers no menu entries to: %s", (viewer) => {
@@ -41,11 +40,8 @@ describe("admin sections", () => {
     });
   });
 
-  it("routes a sub-page for admins only, without a menu entry", () => {
-    const path = "/admin/groups/tile-access";
-    expect({
-      route: adminRoutes().find((route) => route.path === path),
-      inMenu: adminMenu("admin").some((entry) => entry.kind === "link" && entry.target === path),
-    }).toEqual({ route: { path, page: TileAccessPage, adminOnly: true }, inMenu: false });
+  it("has no route for the Tile access page, which leaves its address to the not found page", () => {
+    const paths = adminRoutes().map(({ path }) => path);
+    expect(paths).not.toContain("/admin/groups/tile-access");
   });
 });

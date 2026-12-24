@@ -57,7 +57,7 @@ An early skeleton. What works today:
   switch it on or off and to choose who may use it: groups, single users, all logged-in users or
   the public
   ([ADR 0017](docs/adr/0017-panel-layout-in-build-theme-in-admin.md)); admin pages for users,
-  groups, tile access, the theme and MCP; login and logout, a page at `/setup`
+  groups, the theme and MCP; login and logout, a page at `/setup`
   where an invitation, setup or reset
   link sets a password, an account page at `/account` with the password
   change, and a not found page (`frontend/client`, `frontend/kit`,
@@ -204,7 +204,7 @@ problem, on a file that is not valid JSON, has an unknown field, names a
 tile that is not in the build or one twice, or has a blank section title.
 
 A tile may be left out. `just build` and `just dev` name such tiles, and
-the admin pages for users, groups and tile access mark them "Not on the
+the admin pages for users and groups mark them "Not on the
 panel": the panel has no card for one, but access to it counts all the
 same, so its pages and routes work for whoever was given it.
 
