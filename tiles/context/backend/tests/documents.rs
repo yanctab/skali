@@ -468,3 +468,69 @@ fn a_document_is_never_stale_whatever_its_age_and_section() {
         );
     });
 }
+
+/// Words that are all different, `separator` between them, in just under 1 MB,
+/// and `pineapple` last. Different words make the largest search index.
+fn long_text(separator: &str) -> String {
+    let mut text = String::new();
+    for n in 0.. {
+        if text.len() > MOST_TEXT - 100 {
+            break;
+        }
+        text.push_str(&format!("w{n}{separator}"));
+    }
+    text + "pineapple"
+}
+
+/// Adds the text and searches for its last word.
+async fn add_and_find(markdown: String) -> (u16, Value) {
+    let app = TestApp::new(tile_context::module()).await;
+    let mut document = fees();
+    document["markdown"] = json!(markdown);
+    let added = add(&app, document).await.status;
+    let admin = app.admin().await;
+    let hits = app.get(&admin, "/search?q=pineapple").await.body;
+    (added, hits["hits"][0]["title"].clone())
+}
+
+#[test]
+fn a_long_text_of_paragraphs_without_headings_is_stored_and_found() {
+    run(async {
+        let found = add_and_find(long_text("\n\n")).await;
+        assert_eq!(found, (201, json!("Membership rules")));
+    });
+}
+
+#[test]
+fn a_long_text_of_lines_is_stored_and_found() {
+    run(async {
+        let found = add_and_find(long_text("\n")).await;
+        assert_eq!(found, (201, json!("Membership rules")));
+    });
+}
+
+#[test]
+fn a_long_text_that_is_a_single_line_is_stored_and_found() {
+    run(async {
+        let found = add_and_find(long_text(" ")).await;
+        assert_eq!(found, (201, json!("Membership rules")));
+    });
+}
+
+#[test]
+fn a_long_single_line_that_looks_like_a_heading_is_stored_and_found() {
+    run(async {
+        let found = add_and_find(format!("## {}", long_text(" "))).await;
+        assert_eq!(found, (201, json!("Membership rules")));
+    });
+}
+
+#[test]
+fn a_long_text_without_a_space_is_stored() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let mut document = fees();
+        document["markdown"] = json!("é".repeat(MOST_TEXT / 2));
+        assert_eq!(add(&app, document).await.status, 201);
+    });
+}
