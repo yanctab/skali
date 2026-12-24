@@ -88,7 +88,7 @@ pub struct Given {
 }
 
 /// The settings as they are written; what is left out has its default.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Copy)]
 pub struct LookInput<'a> {
     pub area: Option<&'a str>,
     pub font: Option<&'a str>,

@@ -4,6 +4,7 @@ use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::serde_json::{self, json, Value};
 use skali_module_api::sqlx::{self, PgPool};
 
+use super::auto;
 use super::look::{self, Given, Look, LookError, LookInput};
 
 /// The settings of the look as the routes take, answer and store them. A
@@ -104,10 +105,15 @@ impl Fields {
             row_spacing: over.row_spacing.or(Some(&row_spacing)),
             heading_size: over.heading_size.or(Some(&heading_size)),
             date_weight: over.date_weight.or(Some(&self.date_weight)),
-            auto_adjust: over.auto_adjust,
+            auto_adjust: over.auto_adjust || self.auto_adjust,
             area_many: over.area_many,
         })?;
-        Ok(Look { given, ..look })
+        // The fields are checked as written, used or not
+        let mut look = Look { given, ..look };
+        if look.auto_adjust {
+            auto::standard(&mut look, &over);
+        }
+        Ok(look)
     }
 }
 

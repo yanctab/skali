@@ -1,6 +1,6 @@
 //! What `--auto-adjust` chooses from the number of rows of the weekend.
 
-use super::look::{Area, Look};
+use super::look::{Area, Look, LookInput, Weight};
 
 /// What a list of a number of rows is set with.
 struct Pick {
@@ -23,6 +23,38 @@ const PICKS: [Pick; 6] = [
 
 /// The least bucket that has the area for many games.
 const MANY: usize = 6;
+
+/// The standard layout: made for a square background whose right side is free,
+/// with room for a headline and a logo at the left and the top left. The tab
+/// outlines these areas, and has them in `Preview.tsx`.
+const AREA_FEW: Area = Area {
+    left: 54.0,
+    top: 20.0,
+    width: 42.0,
+    height: 64.0,
+};
+const AREA_MANY: Area = Area {
+    left: 44.0,
+    top: 10.0,
+    width: 52.0,
+    height: 80.0,
+};
+
+/// Sets the areas and weights of the standard layout, but for those `asked`
+/// for by name; [`sizes`] has the matrix. An area asked for is also that of
+/// many games, unless one is asked for them.
+pub fn standard(look: &mut Look, asked: &LookInput) {
+    if asked.area.is_none() {
+        look.area = AREA_FEW;
+        look.area_many = look.area_many.or(Some(AREA_MANY));
+    }
+    if asked.opponent_weight.is_none() {
+        look.opponent_weight = Weight::Regular;
+    }
+    if asked.date_weight.is_none() {
+        look.date_weight = Weight::Regular;
+    }
+}
 
 const fn pick(bucket: usize, row_spacing: u16, heading_size: u16) -> Pick {
     Pick {
