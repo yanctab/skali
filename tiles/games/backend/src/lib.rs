@@ -84,6 +84,7 @@ pub fn module() -> Module {
             Command::new(cli::sync_command(), "sync", cli::sync),
             Command::new(cli::games_command(), "read", cli::games),
             Command::new(cli::runs_command(), "runs.read", cli::runs),
+            Command::new(post::cli::post_command(), "configure", post::cli::post),
         ])
         .tools([tools::list_games(), tools::list_seasons()])
         .tick(tick::run)

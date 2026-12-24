@@ -1,0 +1,193 @@
+//! The picture: an SVG with the background and the list, drawn to PNG.
+
+use std::fmt::Write;
+use std::sync::Arc;
+
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+use resvg::usvg::{self, fontdb};
+use resvg::{tiny_skia, usvg::Transform};
+
+use super::layout::{layout, Block, Item, Layout, Rect};
+use super::look::{chip_colour, chip_text, Font, Look};
+use super::names::Language;
+use super::rows::Day;
+use super::template::Templates;
+
+#[cfg(test)]
+mod tests;
+
+/// Regular and bold of each font of the look.
+const FONTS: [&[u8]; 12] = [
+    include_bytes!("../../fonts/Inter-Regular.ttf"),
+    include_bytes!("../../fonts/Inter-Bold.ttf"),
+    include_bytes!("../../fonts/Montserrat-Regular.ttf"),
+    include_bytes!("../../fonts/Montserrat-Bold.ttf"),
+    include_bytes!("../../fonts/Oswald-Regular.ttf"),
+    include_bytes!("../../fonts/Oswald-Bold.ttf"),
+    include_bytes!("../../fonts/RobotoCondensed-Regular.ttf"),
+    include_bytes!("../../fonts/RobotoCondensed-Bold.ttf"),
+    include_bytes!("../../fonts/BebasNeue-Regular.ttf"),
+    include_bytes!("../../fonts/BebasNeue-Bold.ttf"),
+    include_bytes!("../../fonts/TitilliumWeb-Regular.ttf"),
+    include_bytes!("../../fonts/TitilliumWeb-Bold.ttf"),
+];
+
+/// The fonts the tile can draw with: those bundled with it, and no other.
+pub fn fontdb() -> fontdb::Database {
+    let mut db = fontdb::Database::new();
+    for font in FONTS {
+        db.load_font_data(font.to_vec());
+    }
+    db
+}
+
+/// The sizes of the text of a row, in parts of the shorter side of the
+/// background.
+const SIZES: (f32, f32) = (0.016, 0.045);
+
+/// The days drawn on the background, as a PNG of the background's size.
+pub fn render_png(
+    days: &[Day],
+    look: &Look,
+    templates: &Templates,
+    background: &[u8],
+    content_type: &str,
+    language: Language,
+) -> Result<Vec<u8>, String> {
+    const UNREADABLE: &str = "the background could not be read as a picture";
+    let size = imagesize::blob_size(background).map_err(|_| UNREADABLE)?;
+    let (width, height) = (size.width as u32, size.height as u32);
+    let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or(UNREADABLE)?;
+
+    let db = Arc::new(fontdb());
+    let measure = measure(&db, look.font);
+    let blocks: Vec<Block> = days
+        .iter()
+        .map(|day| Block {
+            heading: templates.heading(day.date, language),
+            rows: &day.rows,
+        })
+        .collect();
+    let (width_px, height_px) = (width as f32, height as f32);
+    let area = Rect {
+        x: width_px * look.area.left / 100.0,
+        y: height_px * look.area.top / 100.0,
+        width: width_px * look.area.width / 100.0,
+        height: height_px * look.area.height / 100.0,
+    };
+    let short = width_px.min(height_px);
+    let layout = layout(&blocks, area, (short * SIZES.0, short * SIZES.1), &measure)?;
+
+    let picture = format!("data:{content_type};base64,{}", STANDARD.encode(background));
+    let svg = svg(&layout, look, &picture, (width, height));
+    let options = usvg::Options {
+        fontdb: db.clone(),
+        ..usvg::Options::default()
+    };
+    let tree = usvg::Tree::from_str(&svg, &options).map_err(|_| "could not draw the picture")?;
+    resvg::render(&tree, Transform::identity(), &mut pixmap.as_mut());
+    pixmap
+        .encode_png()
+        .map_err(|_| "could not write the picture".to_string())
+}
+
+/// The width of a text in the font, from the advances of its glyphs. A
+/// character the font lacks counts as a square.
+fn measure(db: &fontdb::Database, font: Font) -> impl Fn(&str, bool, f32) -> f32 + '_ {
+    let face = |weight| {
+        db.query(&fontdb::Query {
+            families: &[fontdb::Family::Name(font.family())],
+            weight,
+            ..fontdb::Query::default()
+        })
+    };
+    let faces = [face(fontdb::Weight::NORMAL), face(fontdb::Weight::BOLD)];
+    move |text, bold, size| {
+        let width = faces[usize::from(bold)].and_then(|id| {
+            db.with_face_data(id, |data, index| {
+                let face = ttf_parser::Face::parse(data, index).ok()?;
+                let em = f32::from(face.units_per_em());
+                let advance = |letter| {
+                    let glyph = face.glyph_index(letter)?;
+                    face.glyph_hor_advance(glyph).map(f32::from)
+                };
+                let units: f32 = text.chars().map(|c| advance(c).unwrap_or(em)).sum();
+                Some(units / em * size)
+            })?
+        });
+        width.unwrap_or_else(|| text.chars().count() as f32 * size)
+    }
+}
+
+/// The picture as SVG: the background, then what the layout places.
+fn svg(layout: &Layout, look: &Look, background: &str, (width, height): (u32, u32)) -> String {
+    let mut svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">
+<image width="{width}" height="{height}" preserveAspectRatio="none" href="{background}"/>
+"#
+    );
+    let family = look.font.family();
+    let text = |svg: &mut String, x: &f32, y: &f32, size: &f32, bold, fill: &str, text: &str| {
+        let weight = if bold { 700 } else { 400 };
+        let text = escaped(text);
+        let _ = writeln!(
+            svg,
+            r#"<text x="{x}" y="{y}" font-family="'{family}'" font-weight="{weight}" font-size="{size}" fill="{fill}">{text}</text>"#
+        );
+    };
+    for item in &layout.items {
+        match item {
+            Item::Text {
+                x,
+                y,
+                size,
+                bold,
+                text: written,
+            } => text(&mut svg, x, y, size, *bold, &look.text_colour, written),
+            Item::Chip {
+                x,
+                y,
+                width,
+                height,
+                size,
+                text_x,
+                baseline,
+                team,
+            } => {
+                let colour = chip_colour(look, team);
+                let radius = size * 0.25;
+                let _ = writeln!(
+                    svg,
+                    r#"<rect x="{x}" y="{y}" width="{width}" height="{height}" rx="{radius}" fill="{colour}"/>"#
+                );
+                text(
+                    &mut svg,
+                    text_x,
+                    baseline,
+                    size,
+                    true,
+                    chip_text(colour),
+                    team,
+                );
+            }
+        }
+    }
+    svg.push_str("</svg>");
+    svg
+}
+
+/// The text as XML takes it.
+fn escaped(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control())
+        .fold(String::new(), |mut escaped, c| {
+            match c {
+                '&' => escaped.push_str("&amp;"),
+                '<' => escaped.push_str("&lt;"),
+                '>' => escaped.push_str("&gt;"),
+                c => escaped.push(c),
+            }
+            escaped
+        })
+}

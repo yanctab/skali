@@ -1,0 +1,260 @@
+//! `skali games post render`, run like the program runs it.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use chrono::{Datelike, TimeDelta, Utc};
+use chrono_tz::Europe::Stockholm;
+
+use skali_testing::{run, TestApp};
+
+const ADMIN: &str = "admin@club.example";
+
+/// A background of 320 by 240.
+const PNG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/background.png");
+
+/// Saturday 8 and Sunday 9 February 2098, far enough ahead to be synced
+/// whenever the test runs.
+const FEED: &str = "BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:one
+SUMMARY:Match: Example Club - North IF // P12 Example Club
+DTSTART;TZID=Europe/Stockholm:20980208T100000
+LOCATION:Sport Hall
+END:VEVENT
+BEGIN:VEVENT
+UID:two
+SUMMARY:Match: Example Club - South BK // F11 Example Club
+DTSTART;TZID=Europe/Stockholm:20980209T133000
+LOCATION:Sport Hall
+END:VEVENT
+END:VCALENDAR
+";
+
+const POST: &str = "🏀 Helgens hemmamatcher! 🏀\n\n\
+    Lördag 8 feb\n10:00 P12 – North IF\n\n\
+    Söndag 9 feb\n13:30 F11 – South BK\n\n\
+    Kom och heja! 📣";
+
+/// A new directory of its own, removed when dropped.
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new() -> Dir {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("post-render-{}-{number}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(&path).unwrap();
+        Dir(path)
+    }
+
+    fn file(&self, name: &str) -> String {
+        self.0.join(name).to_str().unwrap().to_string()
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// An app with an admin and the games of the feed stored.
+async fn with_games(dir: &Dir) -> TestApp {
+    let app = TestApp::new(tile_games::module()).await;
+    app.admin().await;
+    let feed = dir.file("feed.ics");
+    std::fs::write(&feed, FEED).unwrap();
+    for command in [
+        &["seasons", "add", "--half", "spring", "--year", "2098"][..],
+        &[
+            "seasons",
+            "set-source",
+            "VT-98",
+            "--url",
+            "https://calendar.example/feed.ics",
+            "--team-suffix",
+            "Example Club",
+        ],
+        &["sync", "VT-98", "--file", &feed],
+    ] {
+        app.command(ADMIN, command).await.unwrap();
+    }
+    app
+}
+
+/// `post render` of that weekend onto `background`, to `out`.
+fn render<'a>(background: &'a str, out: &'a str) -> Vec<&'a str> {
+    vec![
+        "post",
+        "render",
+        "--background",
+        background,
+        "--out",
+        out,
+        "--venues",
+        "sport hall",
+        "--weekend",
+        "2098-02-08",
+    ]
+}
+
+/// Width and height of a PNG, from its header.
+fn size_of_png(path: &Path) -> (u32, u32) {
+    let bytes = std::fs::read(path).unwrap();
+    assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"), "not a PNG");
+    let number = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+    (number(16), number(20))
+}
+
+#[test]
+fn the_stored_games_are_drawn_on_the_background_and_the_post_is_printed() {
+    run(async {
+        let dir = Dir::new();
+        let app = with_games(&dir).await;
+        let out = dir.file("post.png");
+
+        let text = app.command(ADMIN, &render(PNG, &out)).await.unwrap();
+
+        assert_eq!(
+            (text.as_str(), size_of_png(Path::new(&out))),
+            (POST, (320, 240))
+        );
+    });
+}
+
+/// As `games games <season> --json` prints them.
+const GAMES: &str = r#"{"games": [
+    {"id": 7, "season_id": 1, "source_ref": "a", "kind": "match", "status": "scheduled",
+     "team": "P12", "home": "Example Club", "away": "North IF", "series": null,
+     "title": "Match: Example Club - North IF", "starts_at": "2098-02-08T10:00:00+01:00",
+     "ends_at": "2098-02-08T11:00:00+01:00", "all_day": false,
+     "gathers_at": "2098-02-08T09:00:00+01:00", "venue": "Sport Hall"},
+    {"id": 8, "status": "scheduled", "team": "F11", "home": "Example Club",
+     "away": "South BK", "series": null, "starts_at": "2098-02-09T13:30:00+01:00",
+     "all_day": false, "venue": "Sport Hall"},
+    {"id": 9, "status": "scheduled", "team": "F11", "home": "Example Club",
+     "away": "Next Week IK", "series": null, "starts_at": "2098-02-15T13:30:00+01:00",
+     "all_day": false, "venue": "Sport Hall"}
+]}"#;
+
+#[test]
+fn with_games_the_games_of_the_file_are_drawn_instead_of_the_stored_ones() {
+    run(async {
+        let dir = Dir::new();
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        let games = dir.file("games.json");
+        std::fs::write(&games, GAMES).unwrap();
+        let out = dir.file("post.png");
+        let mut command = render(PNG, &out);
+        command.extend(["--games", &games]);
+
+        let text = app.command(ADMIN, &command).await;
+
+        assert_eq!(text.as_deref(), Ok(POST));
+    });
+}
+
+/// `post render` of the file's games, for the weekend of `date` or, without
+/// one, the next weekend.
+async fn render_file(games: &str, date: Option<&str>) -> Result<String, String> {
+    let dir = Dir::new();
+    let app = TestApp::new(tile_games::module()).await;
+    app.admin().await;
+    let file = dir.file("games.json");
+    std::fs::write(&file, games).unwrap();
+    let out = dir.file("post.png");
+    let mut command = vec!["post", "render", "--background", PNG, "--out", &out];
+    command.extend(["--venues", "sport hall", "--games", &file]);
+    if let Some(date) = date {
+        command.extend(["--weekend", date]);
+    }
+    app.command(ADMIN, &command).await
+}
+
+#[test]
+fn a_wednesday_gives_the_weekend_after_it_and_a_sunday_its_own() {
+    run(async {
+        let wednesday = render_file(GAMES, Some("2098-02-05")).await;
+        let sunday = render_file(GAMES, Some("2098-02-09")).await;
+
+        assert_eq!(
+            (wednesday.as_deref(), sunday.as_deref()),
+            (Ok(POST), Ok(POST))
+        );
+    });
+}
+
+#[test]
+fn without_a_weekend_the_next_one_is_drawn() {
+    run(async {
+        // No season covers today here, so the weekend is told in Stockholm
+        let today = Utc::now().with_timezone(&Stockholm).date_naive();
+        let until_saturday = 5 - i64::from(today.weekday().num_days_from_monday());
+        let saturday = today + TimeDelta::days(until_saturday);
+        let games = format!(
+            r#"{{"games": [{{"id": 1, "status": "scheduled", "team": "P12",
+                "home": "Example Club", "away": "North IF", "series": null,
+                "starts_at": "{saturday}T12:00:00+01:00", "all_day": false,
+                "venue": "Sport Hall"}}]}}"#
+        );
+
+        let text = render_file(&games, None).await.unwrap();
+
+        assert!(text.contains("12:00 P12 – North IF"), "{text}");
+    });
+}
+
+#[test]
+fn a_jpeg_or_webp_background_is_drawn_on_and_another_file_is_refused() {
+    run(async {
+        let dir = Dir::new();
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        let games = dir.file("games.json");
+        std::fs::write(&games, GAMES).unwrap();
+        let svg = dir.file("background.svg");
+        std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg"/>"#).unwrap();
+        let out = dir.file("post.png");
+        let jpeg = fixture("background.jpg");
+        let webp = fixture("background.webp");
+
+        let mut drawn = Vec::new();
+        for background in [&jpeg, &webp, &svg] {
+            let mut command = render(background, &out);
+            command.extend(["--games", &games]);
+            let printed = app.command(ADMIN, &command).await;
+            drawn.push(printed.map(|_| size_of_png(Path::new(&out))));
+        }
+
+        let refused = "the background has to be a PNG, JPEG or WebP picture";
+        assert_eq!(
+            drawn,
+            [Ok((320, 240)), Ok((320, 240)), Err(refused.to_string())]
+        );
+    });
+}
+
+fn fixture(name: &str) -> String {
+    format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
+}
+
+#[test]
+fn a_user_without_games_configure_may_not_render() {
+    run(async {
+        let dir = Dir::new();
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        app.user("bob@club.example").await;
+        let out = dir.file("post.png");
+
+        let refused = app.command("bob@club.example", &render(PNG, &out)).await;
+
+        assert_eq!(
+            refused,
+            Err("bob@club.example may not run `games post`: it takes games.configure".to_string())
+        );
+    });
+}

@@ -1,0 +1,121 @@
+//! The three text templates and their placeholders.
+
+use chrono::{Datelike, NaiveDate};
+
+use super::names::{capitalized, month_short, weekday, Language};
+use super::rows::{Day, Row};
+
+#[cfg(test)]
+mod tests;
+
+const POST: &str = "🏀 Helgens hemmamatcher! 🏀\n\n{days}\n\nKom och heja! 📣";
+const LINE: &str = "{time} {home} – {away}";
+const DAY: &str = "{Weekday} {day} {month}";
+
+const POST_PLACEHOLDERS: &[&str] = &["days"];
+const LINE_PLACEHOLDERS: &[&str] = &[
+    "time", "home", "away", "team", "opponent", "venue", "series",
+];
+const DAY_PLACEHOLDERS: &[&str] = &["weekday", "Weekday", "day", "month", "monthnum"];
+
+#[derive(Debug)]
+pub struct Templates {
+    post: String,
+    line: String,
+    day: String,
+}
+
+impl Templates {
+    /// The templates, the one of the PRD where none is given.
+    pub fn new(
+        post: Option<&str>,
+        line: Option<&str>,
+        day: Option<&str>,
+    ) -> Result<Templates, String> {
+        let checked = |kind, given: Option<&str>, default, known: &[&str]| {
+            let template = given.unwrap_or(default);
+            let mut unknown = None;
+            fill(template, |name| {
+                if !known.contains(&name) {
+                    unknown.get_or_insert_with(|| name.to_string());
+                }
+                None
+            });
+            match unknown {
+                Some(name) => Err(format!(
+                    "unknown placeholder {{{name}}} in the {kind} template"
+                )),
+                None => Ok(template.to_string()),
+            }
+        };
+        Ok(Templates {
+            post: checked("post", post, POST, POST_PLACEHOLDERS)?,
+            line: checked("line", line, LINE, LINE_PLACEHOLDERS)?,
+            day: checked("day", day, DAY, DAY_PLACEHOLDERS)?,
+        })
+    }
+
+    /// The heading of a day, in the picture and in the text.
+    pub fn heading(&self, date: NaiveDate, language: Language) -> String {
+        let weekday = weekday(date, language);
+        fill(&self.day, |name| match name {
+            "weekday" => Some(weekday.to_lowercase()),
+            "Weekday" => Some(capitalized(weekday)),
+            "day" => Some(date.day().to_string()),
+            "month" => Some(month_short(date, language).to_string()),
+            "monthnum" => Some(date.month().to_string()),
+            _ => None,
+        })
+    }
+
+    /// The post text.
+    pub fn render(&self, days: &[Day], language: Language) -> String {
+        let days: Vec<String> = days
+            .iter()
+            .map(|day| {
+                let mut lines = vec![self.heading(day.date, language)];
+                lines.extend(day.rows.iter().map(|row| self.game_line(row)));
+                lines.join("\n")
+            })
+            .collect();
+        let days = days.join("\n\n");
+        fill(&self.post, |name| (name == "days").then(|| days.clone()))
+    }
+
+    /// The line of a row: `home` is our team and `away` whom it meets, as
+    /// the picture draws them.
+    fn game_line(&self, row: &Row) -> String {
+        let team = row.chips.first().cloned().unwrap_or_default();
+        let opponent = row.opponent.as_ref().or(row.chips.get(1));
+        let opponent = opponent.cloned().unwrap_or_default();
+        fill(&self.line, |name| match name {
+            "time" => Some(row.starts_at.format("%H:%M").to_string()),
+            "home" | "team" => Some(team.clone()),
+            "away" | "opponent" => Some(opponent.clone()),
+            "venue" => Some(row.venue.clone()),
+            "series" => Some(row.series.clone().unwrap_or_default()),
+            _ => None,
+        })
+    }
+}
+
+/// The template with each `{name}` that `value` knows replaced, once: what
+/// is filled in is not read again. The others stay as they are.
+fn fill(template: &str, mut value: impl FnMut(&str) -> Option<String>) -> String {
+    let mut filled = String::new();
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        filled.push_str(&rest[..open]);
+        rest = &rest[open..];
+        let Some(close) = rest.find('}') else {
+            break;
+        };
+        match value(&rest[1..close]) {
+            Some(value) => filled.push_str(&value),
+            None => filled.push_str(&rest[..=close]),
+        }
+        rest = &rest[close + 1..];
+    }
+    filled.push_str(rest);
+    filled
+}

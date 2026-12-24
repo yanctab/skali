@@ -1,0 +1,169 @@
+//! Where everything of the list goes, and how large.
+
+use super::rows::Row;
+
+#[cfg(test)]
+mod tests;
+
+pub const TOO_MANY: &str = "too many games for the area: untick some or make the area bigger";
+
+/// The list area in pixels.
+#[derive(Debug, Clone, Copy)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// A day of the list: its heading and its rows.
+pub struct Block<'a> {
+    pub heading: String,
+    pub rows: &'a [Row],
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Item {
+    /// Text with its left end and baseline.
+    Text {
+        x: f32,
+        y: f32,
+        size: f32,
+        bold: bool,
+        text: String,
+    },
+    /// The box of a team, with the team's name inside.
+    Chip {
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        size: f32,
+        text_x: f32,
+        baseline: f32,
+        team: String,
+    },
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Layout {
+    /// The size of the text of the rows.
+    pub size: f32,
+    pub items: Vec<Item>,
+}
+
+/// The layout at the largest size, from `max` down to `min`, at which every
+/// day and row fits the area. `measure` gives the width of a text.
+pub fn layout(
+    blocks: &[Block],
+    area: Rect,
+    (min, max): (f32, f32),
+    measure: &dyn Fn(&str, bool, f32) -> f32,
+) -> Result<Layout, &'static str> {
+    let mut size = max.max(min);
+    loop {
+        if let Some(items) = place(blocks, area, size, measure) {
+            return Ok(Layout { size, items });
+        }
+        if size <= min {
+            return Err(TOO_MANY);
+        }
+        size = (size * 0.97).max(min);
+    }
+}
+
+// Everything is in proportion to the size of the text of a row
+const HEADING_SIZE: f32 = 1.25;
+const HEADING_HEIGHT: f32 = 1.9;
+const ROW_HEIGHT: f32 = 1.65;
+const DAY_GAP: f32 = 0.8;
+const CHIP_HEIGHT: f32 = 1.35;
+const CHIP_PADDING: f32 = 0.4;
+const SPACE: f32 = 0.45;
+/// From the middle of a line down to its baseline.
+const BASELINE: f32 = 0.36;
+
+fn time(row: &Row) -> String {
+    row.starts_at.format("%H:%M").to_string()
+}
+
+/// Everything at this size, or nothing when it does not fit the area.
+fn place(
+    blocks: &[Block],
+    area: Rect,
+    size: f32,
+    measure: &dyn Fn(&str, bool, f32) -> f32,
+) -> Option<Vec<Item>> {
+    // The times make a column, so that the teams line up
+    let times = blocks.iter().flat_map(|block| block.rows);
+    let time_width = times
+        .map(|row| measure(&time(row), true, size))
+        .fold(0.0, f32::max);
+    let right = area.x + area.width;
+    let mut items = Vec::new();
+    let mut widest = right;
+    let mut top = area.y;
+    let text = |x, y, size, bold, text: &str| Item::Text {
+        x,
+        y,
+        size,
+        bold,
+        text: text.to_string(),
+    };
+    for (at, block) in blocks.iter().enumerate() {
+        if at > 0 {
+            top += size * DAY_GAP;
+        }
+        let heading = size * HEADING_SIZE;
+        let height = size * HEADING_HEIGHT;
+        let baseline = top + height / 2.0 + heading * BASELINE;
+        items.push(text(area.x, baseline, heading, true, &block.heading));
+        widest = widest.max(area.x + measure(&block.heading, true, heading));
+        top += height;
+
+        for row in block.rows {
+            let height = size * ROW_HEIGHT;
+            let baseline = top + height / 2.0 + size * BASELINE;
+            let mut x = area.x;
+            items.push(text(x, baseline, size, true, &time(row)));
+            x += time_width + size * SPACE;
+            let chip = |x: f32, team: &str| {
+                let width = measure(team, true, size) + 2.0 * size * CHIP_PADDING;
+                let item = Item::Chip {
+                    x,
+                    y: top + (height - size * CHIP_HEIGHT) / 2.0,
+                    width,
+                    height: size * CHIP_HEIGHT,
+                    size,
+                    text_x: x + size * CHIP_PADDING,
+                    baseline,
+                    team: team.to_string(),
+                };
+                (item, x + width)
+            };
+            let mut chips = row.chips.iter();
+            if let Some(team) = chips.next() {
+                let (item, end) = chip(x, team);
+                items.push(item);
+                x = end;
+            }
+            let second = chips.next();
+            if second.is_some() || row.opponent.is_some() {
+                x += size * SPACE;
+                items.push(text(x, baseline, size, false, "–"));
+                x += measure("–", false, size) + size * SPACE;
+            }
+            if let Some(team) = second {
+                let (item, end) = chip(x, team);
+                items.push(item);
+                x = end;
+            } else if let Some(opponent) = &row.opponent {
+                items.push(text(x, baseline, size, false, opponent));
+                x += measure(opponent, false, size);
+            }
+            widest = widest.max(x);
+            top += height;
+        }
+    }
+    (widest <= right && top <= area.y + area.height).then_some(items)
+}
