@@ -51,6 +51,24 @@ fn search_context_gives_the_hits_with_their_sources_and_dates() {
 }
 
 #[test]
+fn search_context_names_the_page_id_as_list_documents_does_for_get_document() {
+    run(async {
+        let (_site, app) = library_of(&[("Members", "<p>Bananas</p>")]).await;
+        open_to_the_public(&app).await;
+        let text = call(&app, "search_context", json!({ "query": "bananas" })).await;
+        let hit = serde_json::from_str::<Vec<Value>>(&text).unwrap().remove(0);
+        let described = tools(&app).await[0]["description"]
+            .as_str()
+            .unwrap()
+            .contains("its id (which get_document takes)");
+        assert_eq!(
+            (&hit["id"], hit.get("page_id"), described),
+            (&only_id(&app).await, None, true)
+        );
+    });
+}
+
+#[test]
 fn search_context_gives_a_page_once_and_counts_its_limit_in_pages() {
     run(async {
         let many: String = (1..=22).map(|n| format!("<h1>Bananas {n}</h1>")).collect();
@@ -195,6 +213,48 @@ fn get_document_refuses_an_id_that_is_no_page_of_the_library() {
     });
 }
 
+#[test]
+fn get_document_takes_the_id_as_a_string_of_digits() {
+    run(async {
+        let (_site, app) = library_of(&[("Members", "<p>Bananas</p>")]).await;
+        open_to_the_public(&app).await;
+        let id = only_id(&app).await;
+        assert_eq!(
+            call(&app, "get_document", json!({ "id": id.to_string() })).await,
+            call(&app, "get_document", json!({ "id": id })).await
+        );
+    });
+}
+
+#[test]
+fn get_document_says_what_form_an_id_has_when_given_something_else() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        open_to_the_public(&app).await;
+        let others = [
+            json!({ "id": "Members" }),
+            json!({ "id": "24a" }),
+            json!({ "id": " 24" }),
+            json!({ "id": "+24" }),
+            json!({ "id": "-24" }),
+            json!({ "id": "" }),
+            json!({ "id": "99999999999999999999" }),
+            json!({ "id": 2.5 }),
+            json!({ "id": true }),
+            json!({ "id": null }),
+            json!({ "id": [24] }),
+            json!({}),
+        ];
+        for arguments in others {
+            assert_eq!(
+                call(&app, "get_document", arguments.clone()).await,
+                "`id` must be a page's id, a number or a string of digits, such as 24 or \"24\"",
+                "{arguments}"
+            );
+        }
+    });
+}
+
 /// What `tools/list` gives an anonymous caller.
 async fn tools(app: &TestApp) -> Vec<Value> {
     let answer = app.mcp("tools/list", json!({})).await;
@@ -215,6 +275,19 @@ fn all_three_tools_are_annotated_as_read_only() {
             .map(|tool| tool["annotations"]["readOnlyHint"].clone())
             .collect();
         assert_eq!(hints, [json!(true), json!(true), json!(true)]);
+    });
+}
+
+#[test]
+fn get_document_lists_its_id_as_a_number_or_a_string_of_digits() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        open_to_the_public(&app).await;
+        let id = tools(&app).await[2]["inputSchema"]["properties"]["id"].clone();
+        assert_eq!(
+            (&id["type"], &id["pattern"]),
+            (&json!(["integer", "string"]), &json!("^[0-9]+$"))
+        );
     });
 }
 

@@ -8,7 +8,8 @@ use skali_module_api::sqlx::{self, PgPool, Row};
 #[derive(Debug, Serialize)]
 #[serde(crate = "skali_module_api::serde")]
 pub struct Hit {
-    pub page_id: i64,
+    /// The page's id, as `list_documents` gives it.
+    pub id: i64,
     pub title: String,
     pub heading_path: Vec<String>,
     /// The text around the match.
@@ -90,7 +91,7 @@ async fn matching(
     rows.into_iter()
         .map(|row| {
             Ok(Hit {
-                page_id: row.try_get("id")?,
+                id: row.try_get("id")?,
                 title: row.try_get("title")?,
                 heading_path: row
                     .try_get::<String, _>("headings")?

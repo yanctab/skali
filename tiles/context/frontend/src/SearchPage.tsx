@@ -16,7 +16,7 @@ import { at, dayMonth, Reader, Source } from "./Reader";
 
 /** A page that matches, with its best chunk, as `GET /search` has it. */
 interface Hit {
-  page_id: number;
+  id: number;
   title: string;
   heading_path: string[];
   extract: string;
@@ -55,7 +55,7 @@ export function Hits({ hits, last, open }: HitsProps) {
       <RowList>
         {hits.map((hit) => (
           <Row
-            key={hit.page_id}
+            key={hit.id}
             lead={
               <>
                 <span className="text-sm text-muted">Changed</span>
@@ -70,9 +70,9 @@ export function Hits({ hits, last, open }: HitsProps) {
                 <Button
                   variant="secondary"
                   size="sm"
-                  autoFocus={hit.page_id === last}
+                  autoFocus={hit.id === last}
                   aria-label={`Open ${hit.title || hit.url}`}
-                  onClick={() => open(hit.page_id)}
+                  onClick={() => open(hit.id)}
                 >
                   Open
                 </Button>

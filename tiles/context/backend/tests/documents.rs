@@ -145,7 +145,7 @@ fn an_added_document_is_found_by_search_context() {
         let found = call(&app, "search_context", json!({ "query": "bananas" })).await;
         let hit = parsed(&found)[0].clone();
         assert_eq!(
-            (&hit["page_id"], &hit["title"], &hit["url"]),
+            (&hit["id"], &hit["title"], &hit["url"]),
             (&json!(id), &json!("Membership rules"), &json!(""))
         );
     });
@@ -641,7 +641,7 @@ fn a_saved_edit_is_what_the_search_finds_and_get_document_gives() {
         let text = call(&app, "get_document", json!({ "id": id })).await;
         assert!(
             old == json!([])
-                && new[0]["page_id"] == json!(id)
+                && new[0]["id"] == json!(id)
                 && text.ends_with("\n\nThe fee is due in cherries."),
             "{old} {new} {text}"
         );

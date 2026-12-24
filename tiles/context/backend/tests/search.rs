@@ -154,7 +154,7 @@ fn a_hit_says_which_page_it_is_where_it_is_from_and_shows_the_text_around_the_ma
             extract.contains("pay for bananas lorem") && extract.len() < 300,
             "{extract}"
         );
-        assert!(hit["page_id"].is_i64(), "{hit}");
+        assert!(hit["id"].is_i64(), "{hit}");
         assert_eq!(hit["url"], json!(format!("{}/sida/1", site.address)));
         for date in ["fetched", "changed"] {
             let written = hit[date].as_str().unwrap();
@@ -221,7 +221,7 @@ fn the_command_prints_each_hit_for_a_reader() {
             said,
             format!(
                 "Members > Fees (page {}, stale)\n{}/sida/1\nfetched {}, changed {}\nBananas",
-                hit["page_id"],
+                hit["id"],
                 site.address,
                 day("fetched"),
                 day("changed")
@@ -289,7 +289,7 @@ fn the_search_page_gets_each_matching_page_once_with_stale_ones_marked() {
         found.sort_by_key(|hit| hit["title"].to_string());
         for hit in found {
             let hit = hit.as_object_mut().unwrap();
-            assert!(hit.remove("page_id").unwrap().is_i64());
+            assert!(hit.remove("id").unwrap().is_i64());
             assert!(hit.remove("fetched").unwrap().is_string());
             assert!(hit.remove("changed").unwrap().is_string());
         }
@@ -323,7 +323,7 @@ fn a_hit_is_opened_as_the_pages_markdown_with_its_source_url() {
         let (site, app) = library_of(&[("Fees", "<h1>Juniors</h1><p>Free</p>")]).await;
         let bob = searcher(&app).await;
         let hit = app.get(&bob, "/search?q=free").await.body["hits"][0].clone();
-        let page = app.get(&bob, &format!("/pages/{}", hit["page_id"])).await;
+        let page = app.get(&bob, &format!("/pages/{}", hit["id"])).await;
         assert_eq!(
             (&page.body["markdown"], &page.body["url"]),
             (
@@ -383,7 +383,7 @@ fn the_command_prints_an_uploaded_document_as_uploaded_and_with_the_address_it_h
                 said,
                 format!(
                     "Membership rules (page {})\n{line}uploaded {}, changed {}\nBananas",
-                    hit["page_id"],
+                    hit["id"],
                     day("fetched"),
                     day("changed")
                 )
