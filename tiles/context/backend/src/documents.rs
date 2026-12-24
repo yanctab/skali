@@ -88,7 +88,8 @@ pub async fn add(db: &mut PgConnection, document: &Upload) -> Result<i64, sqlx::
 /// The document, to be edited.
 pub async fn get(db: &PgPool, id: i64) -> Result<Option<Upload>, sqlx::Error> {
     let row = sqlx::query(
-        "SELECT title, section, url, markdown, file_name FROM context.page WHERE id = $1",
+        "SELECT title, section, url, markdown, file_name FROM context.page
+         WHERE id = $1 AND origin = 'upload'",
     )
     .bind(id)
     .fetch_optional(db)
@@ -116,7 +117,7 @@ pub async fn update(
     let row = sqlx::query(
         "UPDATE context.page SET url = $2, title = $3, markdown = $4, hash = $5, section = $6,
              changed = CASE WHEN hash = $5 THEN changed ELSE $7 END
-         WHERE id = $1
+         WHERE id = $1 AND origin = 'upload'
          RETURNING path, fetched",
     )
     .bind(id)
@@ -147,7 +148,7 @@ pub async fn update(
 
 /// Deletes the document with its chunks; false when there is none.
 pub async fn delete(db: &mut PgConnection, id: i64) -> Result<bool, sqlx::Error> {
-    let deleted = sqlx::query("DELETE FROM context.page WHERE id = $1")
+    let deleted = sqlx::query("DELETE FROM context.page WHERE id = $1 AND origin = 'upload'")
         .bind(id)
         .execute(db)
         .await?;

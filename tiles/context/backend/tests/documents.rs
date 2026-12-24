@@ -733,3 +733,27 @@ fn a_deleted_document_is_no_longer_found_listed_or_read() {
         );
     });
 }
+
+#[test]
+fn a_crawled_page_is_not_read_changed_or_deleted_by_the_document_routes() {
+    run(async {
+        let (_site, app) = library_of(&[("News", "<p>Kit</p>")]).await;
+        let id = read(&app, "/admin/pages").await["pages"][0]["id"]
+            .as_i64()
+            .unwrap();
+        let before = read(&app, &format!("/admin/pages/{id}")).await;
+        let admin = app.admin().await;
+        let got = app.get(&admin, &format!("/admin/documents/{id}")).await;
+        let changed = edit(&app, id, "title", "Taken over").await;
+        let deleted = delete(&app, id).await;
+        assert_eq!(
+            (refused(&got), refused(&changed), refused(&deleted)),
+            (
+                (404, "no_document"),
+                (404, "no_document"),
+                (404, "no_document")
+            )
+        );
+        assert_eq!(read(&app, &format!("/admin/pages/{id}")).await, before);
+    });
+}
