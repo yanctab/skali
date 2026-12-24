@@ -130,7 +130,23 @@ just test hello       the tests of one tile or crate (--rust, --frontend and
 just selftest         test the recipes the way a variant repo uses them (skali only)
 just ci               the full run: lint, test, selftest (a variant's CI runs it)
 just ci-gate          what skali's CI runs: lint, then test
+just clean            remove this checkout's build output, target/
+just clean-worktrees  list the git worktrees and remove those whose work is merged
+                      (--dry-run only lists, see below)
 ```
+
+`just clean-worktrees` prints branch, state and size for each worktree. A
+branch or commit on `origin/main`, or with a merged pull request, is removed
+together with its local branch. A branch whose pull request was closed
+unmerged only loses its `target/`; `--closed` removes it too.
+`--targets-only` deletes only `target/` folders. It never touches the main
+checkout, the current worktree, a locked worktree, one with uncommitted
+changes, or one that a running program works in. Without `gh` only the
+`origin/main` rule applies. It does not fetch, so run `git fetch` first.
+
+Worktrees each build their own `target/`. A single agent working alone can
+share one with `CARGO_TARGET_DIR`, but parallel builds then wait for each
+other, so it is not the default.
 
 The program reads the database from `SKALI_DATABASE_URL`. `skali migrate`
 applies the pending migrations; `skali serve` refuses to start while any
