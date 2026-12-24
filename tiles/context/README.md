@@ -244,7 +244,9 @@ one around a whole ASP.NET page does, is read like any other element. The "remov
 left out too, and everything from a "cut at" line on. A line is compared as plain text, so one
 that is a link matches as well.
 
-**Titles.** A page's title is its heading: the text of its `pageTitle` element (by id or class),
+**Titles.** The title of the start page `/` is the site's name, its `og:site_name`, else its
+`<title>`: it has no heading of its own, only those of its news. Any other page's title is its
+heading: the text of its `pageTitle` element (by id or class),
 also one in a `header`, else of the first `h1` in the content element. Only a page without either
 gets its `<title>`, which on Svenskalag is the same on every page.
 

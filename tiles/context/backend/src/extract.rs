@@ -10,7 +10,8 @@ use crate::source::Source;
 #[derive(Debug)]
 pub struct Extracted {
     /// The page's heading: its `pageTitle` element, else the first `h1` of the
-    /// content element, else its `<title>`.
+    /// content element, else its `<title>`. Of the start page it is the site's
+    /// name.
     pub title: String,
     /// The text of the content element. Headings are one level down, so that
     /// `#` is free for the title.
@@ -89,8 +90,16 @@ pub fn extract(html: &str, base: &Url, source: &Source) -> Extracted {
         // A frameset has no body
         .unwrap_or_else(|| page.root_element());
     let wrapper = fallback.then(|| wrapping_form(content)).flatten();
-    let title = heading(&page, content, wrapper, source)
-        .or_else(|| first(&page, "title").map(|title| one_line(&title.text().collect::<String>())))
+    let element_title =
+        || first(&page, "title").map(|title| one_line(&title.text().collect::<String>()));
+    // The start page has no heading of its own: the first it has is a news
+    // item's
+    let site = (base.path() == "/")
+        .then(|| site_name(&page).or_else(element_title))
+        .flatten();
+    let title = site
+        .or_else(|| heading(&page, content, wrapper, source))
+        .or_else(element_title)
         .unwrap_or_default();
     // Without links the lines are the same ones as plain text
     let lines = |base: Option<&Url>| {
@@ -124,6 +133,13 @@ fn wrapping_form(content: ElementRef) -> Option<ElementRef> {
     content
         .select(&forms)
         .find(|form| 2 * length(*form) > whole)
+}
+
+/// The page's `og:site_name`, if it has one.
+fn site_name(page: &Html) -> Option<String> {
+    let meta = first(page, r#"meta[property="og:site_name"]"#)?;
+    let name = one_line(meta.attr("content")?);
+    (!name.is_empty()).then_some(name)
 }
 
 /// The text of the page's `pageTitle` element, else of the first `h1` in its
@@ -595,5 +611,25 @@ mod tests {
                  föräldrar som körde."
             );
         }
+    }
+
+    #[test]
+    fn the_start_pages_title_is_the_sites_name_not_a_news_items_heading() {
+        let title = |head: &str| {
+            let base = Url::parse("https://club.example/").unwrap();
+            let html = format!(
+                "<head>{head}</head><body><div id=\"siteCol\"><h1>Cup won</h1></div></body>"
+            );
+            extract(&html, &base, &source::defaults()).title
+        };
+        assert_eq!(
+            [
+                title(
+                    r#"<meta property="og:site_name" content="Example Club"><title>Start</title>"#
+                ),
+                title("<title>Example Club</title>"),
+            ],
+            ["Example Club", "Example Club"]
+        );
     }
 }
