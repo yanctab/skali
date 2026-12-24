@@ -1375,6 +1375,7 @@ async fn panel(State(state): State<AppState>, principal: Principal) -> Response 
 mod tests {
     use super::*;
     use axum::body::Body;
+    use axum::extract::RawQuery;
     use axum::http::{Request, StatusCode};
     use serde_json::json;
     use skali_module_api::{
@@ -5994,6 +5995,17 @@ mod tests {
         Json(serde_json::json!({ "memos": count }))
     }
 
+    /// The names of the users with the ids in `?ids=1,2`.
+    async fn desk_names(ctx: Ctx, RawQuery(ids): RawQuery) -> Json<serde_json::Value> {
+        let ids: Vec<i64> = ids
+            .unwrap_or_default()
+            .trim_start_matches("ids=")
+            .split(',')
+            .map(|id| id.parse().unwrap())
+            .collect();
+        Json(serde_json::json!(ctx.display_names(&ids).await.unwrap()))
+    }
+
     fn desk() -> Module {
         Module::new("desk")
             .tile(Tile::new("desk").available_with("desk.read"))
@@ -6012,6 +6024,7 @@ mod tests {
                 Route::get("/whoami", "read", desk_whoami),
                 Route::get("/manage", "read", desk_manage),
                 Route::get("/count", "read", desk_count),
+                Route::get("/names", "read", desk_names),
             ])
     }
 
@@ -6086,6 +6099,24 @@ mod tests {
                 StatusCode::NO_CONTENT,
                 (StatusCode::NOT_FOUND, reason("not_found"))
             )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_module_handler_gets_the_display_names_of_users_by_their_ids() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = desk_state(&db).await;
+        let bob = store::create_or_get_user(&state.pool, "bob@club.example", Some("Bob Berg"))
+            .await
+            .unwrap();
+        let eve = store::create_or_get_user(&state.pool, "eve@club.example", Some("Eve Ek"))
+            .await
+            .unwrap();
+        let path = format!("/api/modules/desk/names?ids={bob},{eve}");
+        let answer = get_with_cookie(&state, &path, None).await.1;
+        assert_eq!(
+            answer,
+            serde_json::json!({ bob.to_string(): "Bob Berg", eve.to_string(): "Eve Ek" })
         );
     }
 

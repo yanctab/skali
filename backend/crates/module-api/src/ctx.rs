@@ -1,6 +1,7 @@
 //! What skali hands a tile's handler, command or tick: who is acting, the permission
-//! check, the database, and the audit call.
+//! check, the database, the audit call, and the lookup of display names.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -140,6 +141,15 @@ pub trait Audit: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = Result<(), AuditError>> + Send + 'a>>;
 }
 
+/// The display names of users, provided by skali. A tile asks through
+/// [`Ctx::display_names`] and never implements it.
+pub trait Directory: Send + Sync {
+    fn display_names<'a>(
+        &'a self,
+        ids: &'a [UserId],
+    ) -> Pin<Box<dyn Future<Output = Result<HashMap<UserId, String>, sqlx::Error>> + Send + 'a>>;
+}
+
 /// The context of one request to a tile's route, of one command or of the
 /// module's tick. A
 /// handler takes it as an argument: `async fn greeting(ctx: Ctx) -> ...`.
@@ -149,6 +159,7 @@ pub struct Ctx {
     db: sqlx::PgPool,
     checks: Arc<dyn Authorize>,
     log: Arc<dyn Audit>,
+    directory: Arc<dyn Directory>,
 }
 
 impl Ctx {
@@ -158,12 +169,14 @@ impl Ctx {
         db: sqlx::PgPool,
         checks: Arc<dyn Authorize>,
         log: Arc<dyn Audit>,
+        directory: Arc<dyn Directory>,
     ) -> Self {
         Ctx {
             actor,
             db,
             checks,
             log,
+            directory,
         }
     }
 
@@ -201,6 +214,20 @@ impl Ctx {
         details: serde_json::Value,
     ) -> Result<(), AuditError> {
         self.log.record(action, target, details).await
+    }
+
+    /// The display name of each of the users with these ids, for showing
+    /// who did something. Ask for all of them at once: it is one query.
+    /// This is how a tile gets a name; it never reads the platform's user
+    /// tables itself. A tile stores the id only and asks when it shows it,
+    /// so that nothing of a deleted account is left (ADR 0016). It checks no
+    /// permission: who may see the names is decided by the route or command
+    /// that shows them.
+    pub async fn display_names(
+        &self,
+        ids: &[UserId],
+    ) -> Result<HashMap<UserId, String>, sqlx::Error> {
+        self.directory.display_names(ids).await
     }
 }
 
