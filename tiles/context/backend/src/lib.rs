@@ -96,6 +96,13 @@ pub fn module() -> Module {
                 // Room for the largest text as JSON writes it
                 api::add_document.layer(DefaultBodyLimit::max(api::MOST_ADD_BYTES)),
             ),
+            Route::get("/admin/documents/{id}", "configure", api::document),
+            Route::put(
+                "/admin/documents/{id}",
+                "configure",
+                api::put_document.layer(DefaultBodyLimit::max(api::MOST_ADD_BYTES)),
+            ),
+            Route::delete("/admin/documents/{id}", "configure", api::delete_document),
             Route::get("/search", "search", api::search_pages),
             // The admin's reader, for who may search
             Route::get("/pages/{id}", "search", api::page),

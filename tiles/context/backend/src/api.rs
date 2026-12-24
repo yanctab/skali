@@ -37,6 +37,12 @@ pub async fn put_source(ctx: Ctx, source: Result<Json<Source>, JsonRejection>) -
         Ok(source) => source.named(),
         Err(invalid) => return refused(StatusCode::BAD_REQUEST, reason(invalid)),
     };
+    let names: Vec<&str> = source.sections.iter().map(|s| s.name.as_str()).collect();
+    match documents::in_any_of(ctx.db(), &names).await {
+        Ok(false) => {}
+        Ok(true) => return refused(StatusCode::BAD_REQUEST, "section_name_of_documents"),
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
     if repo::save(ctx.db(), &source).await.is_err() {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
@@ -192,7 +198,7 @@ pub async fn convert_document(
     }
 }
 
-/// The largest body of an add: JSON writes a byte of text as up to six, and
+/// The largest body of an add or an edit: JSON writes a byte of text as up to six, and
 /// the title and the rest come on top.
 pub const MOST_ADD_BYTES: usize = 6 * convert::MOST_TEXT_BYTES + 64 * 1024;
 
@@ -204,38 +210,90 @@ pub async fn documents(ctx: Ctx) -> Response {
     }
 }
 
+/// `GET /admin/documents/{id}`: one document, to be edited.
+pub async fn document(ctx: Ctx, Path(id): Path<i64>) -> Response {
+    match documents::get(ctx.db(), id).await {
+        Ok(Some(document)) => Json(document).into_response(),
+        Ok(None) => refused(StatusCode::NOT_FOUND, "no_document"),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `PUT /admin/documents/{id}`: changes a document.
+pub async fn put_document(
+    ctx: Ctx,
+    Path(id): Path<i64>,
+    document: Result<Json<Upload>, JsonRejection>,
+) -> Response {
+    let document = match checked(&ctx, document).await {
+        Ok(document) => document,
+        Err(refusal) => return *refusal,
+    };
+    update(&ctx, id, &document)
+        .await
+        .unwrap_or_else(|()| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+async fn update(ctx: &Ctx, id: i64, document: &Upload) -> Result<Response, ()> {
+    let failed = |_| ();
+    let mut transaction = ctx.db().begin().await.map_err(failed)?;
+    if !documents::update(&mut transaction, id, document)
+        .await
+        .map_err(failed)?
+    {
+        return Ok(refused(StatusCode::NOT_FOUND, "no_document"));
+    }
+    audit(ctx, "context.document.updated", id, &document.title).await?;
+    transaction.commit().await.map_err(failed)?;
+    Ok(Json(json!({ "id": id })).into_response())
+}
+
 /// `POST /admin/documents`: adds a document to the library.
 pub async fn add_document(ctx: Ctx, document: Result<Json<Upload>, JsonRejection>) -> Response {
-    let too_large = || {
-        refused(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            Refusal::TextTooLarge.reason(),
-        )
-    };
-    let document = match document {
-        Ok(Json(document)) => document,
-        Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
-            return too_large();
-        }
-        Err(rejection) => return rejection.into_response(),
-    };
-    if document.markdown.len() > convert::MOST_TEXT_BYTES {
-        return too_large();
-    }
-    let document = match document.checked() {
+    let document = match checked(&ctx, document).await {
         Ok(document) => document,
-        Err(invalid) => {
-            let reason = match invalid {
-                documents::Invalid::Title => "title_missing",
-                documents::Invalid::Section => "section_missing",
-                documents::Invalid::Url => "url_invalid",
-            };
-            return refused(StatusCode::BAD_REQUEST, reason);
-        }
+        Err(refusal) => return *refusal,
     };
     add(&ctx, &document)
         .await
         .unwrap_or_else(|()| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+/// The document that is sent, tidied, if it is as an added or changed one has
+/// to be; else the answer that refuses it.
+async fn checked(
+    ctx: &Ctx,
+    document: Result<Json<Upload>, JsonRejection>,
+) -> Result<Upload, Box<Response>> {
+    let too_large = || {
+        Box::new(refused(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Refusal::TextTooLarge.reason(),
+        ))
+    };
+    let document = match document {
+        Ok(Json(document)) => document,
+        Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            return Err(too_large());
+        }
+        Err(rejection) => return Err(Box::new(rejection.into_response())),
+    };
+    if document.markdown.len() > convert::MOST_TEXT_BYTES {
+        return Err(too_large());
+    }
+    let refusal = |reason| Box::new(refused(StatusCode::BAD_REQUEST, reason));
+    let document = document.checked().map_err(|invalid| {
+        refusal(match invalid {
+            documents::Invalid::Title => "title_missing",
+            documents::Invalid::Section => "section_missing",
+            documents::Invalid::Url => "url_invalid",
+        })
+    })?;
+    match documents::name_of_the_crawler(ctx.db(), &document.section).await {
+        Ok(false) => Ok(document),
+        Ok(true) => Err(refusal("section_name_taken")),
+        Err(_) => Err(Box::new(StatusCode::INTERNAL_SERVER_ERROR.into_response())),
+    }
 }
 
 async fn add(ctx: &Ctx, document: &Upload) -> Result<Response, ()> {
@@ -244,17 +302,43 @@ async fn add(ctx: &Ctx, document: &Upload) -> Result<Response, ()> {
     let id = documents::add(&mut transaction, document)
         .await
         .map_err(failed)?;
-    // Before the add takes hold: one that cannot be audited does not. The id
-    // and the title, never the text
-    ctx.audit(
-        "context.document.added",
-        Some(("document", &id.to_string())),
-        json!({ "id": id, "title": document.title }),
-    )
-    .await
-    .map_err(|_| ())?;
+    // Before the add takes hold: one that cannot be audited does not
+    audit(ctx, "context.document.added", id, &document.title).await?;
     transaction.commit().await.map_err(failed)?;
     Ok((StatusCode::CREATED, Json(json!({ "id": id }))).into_response())
+}
+
+/// `DELETE /admin/documents/{id}`: deletes a document.
+pub async fn delete_document(ctx: Ctx, Path(id): Path<i64>) -> Response {
+    remove(&ctx, id)
+        .await
+        .unwrap_or_else(|()| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+async fn remove(ctx: &Ctx, id: i64) -> Result<Response, ()> {
+    let failed = |_| ();
+    let mut transaction = ctx.db().begin().await.map_err(failed)?;
+    let Some(title) = documents::delete(&mut transaction, id)
+        .await
+        .map_err(failed)?
+    else {
+        return Ok(refused(StatusCode::NOT_FOUND, "no_document"));
+    };
+    audit(ctx, "context.document.deleted", id, &title).await?;
+    transaction.commit().await.map_err(failed)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Notes in the audit log what was done to a document: its id and title, never
+/// the text.
+async fn audit(ctx: &Ctx, action: &str, id: i64, title: &str) -> Result<(), ()> {
+    ctx.audit(
+        action,
+        Some(("document", &id.to_string())),
+        json!({ "id": id, "title": title }),
+    )
+    .await
+    .map_err(|_| ())
 }
 
 /// What the search page asks for.

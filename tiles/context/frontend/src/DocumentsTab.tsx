@@ -1,6 +1,16 @@
 import type { Client } from "@skali/client";
-import { FormField, Message, Panel, Row, RowList, SectionTitle, TextInput } from "@skali/kit";
+import {
+  Button,
+  FormField,
+  Message,
+  Panel,
+  Row,
+  RowList,
+  SectionTitle,
+  TextInput,
+} from "@skali/kit";
 import { useCallback, useEffect, useState, type ChangeEvent } from "react";
+import { DeleteDocument } from "./DeleteDocument";
 import { DocumentForm, fileTooLarge, refusal, type Draft } from "./DocumentForm";
 import { dayMonth } from "./Reader";
 
@@ -13,8 +23,10 @@ interface Listed {
   changed: string;
 }
 
-/** A converted file that is not added yet. */
-interface Preview {
+/** What the form shows: a converted file that is not added yet, or a document. */
+interface Shown {
+  /** Null for a file that is not added yet. */
+  id: number | null;
   fileName: string;
   draft: Draft;
 }
@@ -26,8 +38,15 @@ const sectionsOf = (documents: Listed[]) => [
   ...new Set(documents.map((document) => document.section)),
 ];
 
+interface ListProps {
+  documents: Listed[];
+  /** The document shown last, whose button gets the focus back. */
+  last: number | null;
+  open: (id: number) => void;
+}
+
 /** The documents by section, in the order the server gives them. */
-function List({ documents }: { documents: Listed[] }) {
+function List({ documents, last, open }: ListProps) {
   return sectionsOf(documents).map((section) => (
     <Panel key={section}>
       <SectionTitle>{section}</SectionTitle>
@@ -49,6 +68,17 @@ function List({ documents }: { documents: Listed[] }) {
                 </>
               }
               title={document.title}
+              marks={
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  autoFocus={document.id === last}
+                  aria-label={`Open ${document.title}`}
+                  onClick={() => open(document.id)}
+                >
+                  Open
+                </Button>
+              }
             >
               <p>{document.file_name}</p>
             </Row>
@@ -63,15 +93,17 @@ interface DocumentsTabProps {
   moduleId: string;
 }
 
-/** The uploaded documents, and the way to add one. */
+/** The uploaded documents, and the ways to add, edit and delete one. */
 export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
   const [documents, setDocuments] = useState<Listed[] | null>(null);
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [shown, setShown] = useState<Shown | null>(null);
   const [reading, setReading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [added, setAdded] = useState<string | null>(null);
-  // A preview has been left, so the focus comes back to the file field
-  const [back, setBack] = useState(false);
+  // What was just done to a document
+  const [done, setDone] = useState<string | null>(null);
+  // The form has been left: the focus comes back to the button of the
+  // document it showed, or to the file field
+  const [left, setLeft] = useState<{ id: number | null } | null>(null);
 
   const list = useCallback(async () => {
     try {
@@ -101,7 +133,7 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
     event.target.value = "";
     if (!file) return;
     setMessage(null);
-    setAdded(null);
+    setDone(null);
     if (file.size > MOST_BYTES) {
       setMessage(fileTooLarge);
       return;
@@ -116,35 +148,71 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
         ),
         startingSection(),
       ]);
-      setPreview({ fileName: file.name, draft: { ...converted, section, url: "" } });
+      setShown({ id: null, fileName: file.name, draft: { ...converted, section, url: "" } });
     } catch (error) {
       setMessage(refusal(error, "The file could not be read. Try again."));
     }
     setReading(false);
   }
 
-  function leave() {
-    setPreview(null);
-    setBack(true);
+  async function open(id: number) {
+    setMessage(null);
+    setDone(null);
+    try {
+      const { file_name, ...draft } = await client.readModule<Draft & { file_name: string }>(
+        moduleId,
+        `/admin/documents/${id}`,
+      );
+      setShown({ id, fileName: file_name, draft });
+    } catch (error) {
+      setMessage(refusal(error, "The document could not be opened. Try again."));
+      list();
+    }
   }
 
-  if (preview) {
+  /** Back to the list, read anew. */
+  function leave(id: number | null) {
+    setShown(null);
+    setLeft({ id });
+    list();
+  }
+
+  if (shown) {
+    const { id, fileName } = shown;
+    const path = `/admin/documents/${id}`;
     return (
-      <DocumentForm
-        heading={`Preview of ${preview.fileName}`}
-        draft={preview.draft}
-        sections={sectionsOf(documents ?? [])}
-        cancel={leave}
-        save={async (draft) => {
-          await client.postModule(moduleId, "/admin/documents", {
-            ...draft,
-            file_name: preview.fileName,
-          });
-          leave();
-          setAdded(draft.title);
-          list();
-        }}
-      />
+      <div className="flex flex-col gap-4">
+        <DocumentForm
+          heading={id === null ? `Preview of ${fileName}` : `Edit ${fileName}`}
+          draft={shown.draft}
+          sections={sectionsOf(documents ?? [])}
+          action={id === null ? "Add to library" : "Save changes"}
+          failed={`The document could not be ${id === null ? "added" : "saved"}. Try again.`}
+          cancel={() => leave(id)}
+          save={async (draft) => {
+            const document = { ...draft, file_name: fileName };
+            if (id === null) {
+              await client.postModule(moduleId, "/admin/documents", document);
+            } else {
+              await client.writeModule(moduleId, "PUT", path, document);
+            }
+            leave(id);
+            setDone(`“${draft.title}” is ${id === null ? "added to the library" : "saved"}.`);
+          }}
+        />
+        {id !== null && (
+          <DeleteDocument
+            title={shown.draft.title}
+            remove={() => client.writeModule(moduleId, "DELETE", path)}
+            onGone={() => {
+              // Out of the list at once: its row would take the focus
+              setDocuments((documents) => documents?.filter((other) => other.id !== id) ?? null);
+              leave(null);
+              setDone(`“${shown.draft.title}” is deleted.`);
+            }}
+          />
+        )}
+      </div>
     );
   }
 
@@ -153,7 +221,7 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
       {/* There from the start, so that a screen reader hears it fill */}
       <p role="status" className="empty:hidden">
         {reading && "Reading the file…"}
-        {added && `“${added}” is added to the library.`}
+        {done}
       </p>
       {message && <Message>{message}</Message>}
       <Panel>
@@ -164,7 +232,7 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
           <TextInput
             type="file"
             accept=".md,.txt"
-            autoFocus={back}
+            autoFocus={left !== null && left.id === null}
             disabled={reading}
             onChange={choose}
           />
@@ -173,7 +241,7 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
       {documents?.length === 0 && (
         <p className="text-muted">No documents yet. Choose a file to add the first.</p>
       )}
-      {documents && <List documents={documents} />}
+      {documents && <List documents={documents} last={left?.id ?? null} open={open} />}
     </div>
   );
 }

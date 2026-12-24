@@ -81,14 +81,15 @@ every page and chunk fetched from it, after a question that says how many pages 
 crawl is running nothing is deleted.
 
 Saving refuses an address that is not `http` or `https`, a pattern that does not start with `/`
-(`*:*` apart), an unknown interval, and a section without a name or with another's name. Spaces
+(`*:*` apart), an unknown interval, and a section without a name, with another's name or with the
+[name of a document's section](#documents). Spaces
 around values and blank lines are removed.
 
 ## Documents
 
 On the Documents tab of `context-admin` an admin uploads a file, sees its text, corrects it and
-adds it to the library. From then on it is searched, listed and read like a crawled page. The tab
-needs no Svenskalag source. **Everyone who may read the library can read a document, and so can
+adds it to the library. From then on it is searched, listed and read like a crawled page, and the
+admin can edit or delete it. The tab needs no Svenskalag source. **Everyone who may read the library can read a document, and so can
 their LLM**; the preview says so.
 
 **Converting** stores nothing. The type is decided by the extension of the file's name.
@@ -104,6 +105,22 @@ Both are UTF-8.
 the crawler has a section of that name, and the sections of the documents are suggested), a source
 address (optional, `http` or `https`) and the text.
 
+**Editing.** **Open** on a document shows it in the same form, with its title, section, address
+and text. **Save changes** is checked as adding is. The id stays, the search follows at once, and
+`changed` moves only when the Markdown differs; when the file was uploaded (`fetched`) and its name
+stay.
+
+**Deleting.** **Delete document**, under that form, asks first, naming the document. It then
+leaves the library with its chunks: it is no longer found, listed or read. This cannot be undone.
+
+The routes of documents change and delete uploaded documents only; the id of a crawled page is
+answered as not found.
+
+**Section names.** A section is either the crawler's or the documents'. A document cannot be
+added or saved with the name of a section of the source, and the source cannot be saved with a
+section name that a document has. Only the source's sections as they are now count, not old names
+that crawled pages may still have. Names are compared as written, without the space around them.
+
 **Limits**, and the reasons of the refusals:
 
 | Refused | Reason |
@@ -112,9 +129,10 @@ address (optional, `http` or `https`) and the text.
 | A file over 20 MB | `file_too_large` |
 | A file that is not UTF-8 | `file_not_utf8` |
 | A file with a NUL byte | `file_unreadable` |
-| A text over 1 MB, converted or added | `text_too_large` |
+| A text over 1 MB, converted, added or saved | `text_too_large` |
 | No title, no section | `title_missing`, `section_missing` |
 | An address that is not `http` or `https` | `url_invalid` |
+| A section name that the source has | `section_name_taken` |
 
 **The crawler leaves documents alone.** A crawl, the excludes and `robots.txt`, deleting the
 source, `skali context status`, the count of pages asked about before deleting, and the Pages tab
@@ -240,7 +258,7 @@ heading as a chunk of its own. A part of more than 20 000 bytes is split further
 else at a line, else between words, so that also a long text without headings can be searched; a
 heading line of more than 1 000 bytes is read as text. A chunk keeps the page's title and the headings it is under, and a
 link's text without its address. A page's chunks are written anew when the crawl stores it, and a
-document's when it is added.
+document's when it is added or saved.
 
 The search is Postgres full-text search with the `swedish` configuration, so that "avgift" finds
 "avgifterna". The query is read as on the web: all words must match, `"a phrase"`, `or` and
@@ -281,15 +299,19 @@ Under `/api/modules/context`. Refusals are 400, 401, 403 or 413 with `{"reason":
 | `POST /admin/documents/convert?name=` with the file as the body | `context.configure` | `200 {"title": ..., "markdown": ...}`, nothing stored; `400` or `413` with a reason of [documents](#documents). At most 20 MB |
 | `GET /admin/documents` | `context.configure` | `200 {"documents": [...]}`, by section and title, without text: `id`, `title`, `section`, `file_name`, `changed` |
 | `POST /admin/documents` with `{title, section, url, markdown, file_name}` | `context.configure` | `201 {"id": n}`; `400` or `413` with a reason of [documents](#documents). The body may be 6 MB and more, as JSON writes a text of 1 MB longer |
+| `GET /admin/documents/{id}` | `context.configure` | `200 {title, section, url, markdown, file_name}`; `404` with `no_document`, also for a crawled page |
+| `PUT /admin/documents/{id}` with the same body | `context.configure` | `200 {"id": n}`; `400` or `413` as for adding; `404` with `no_document`. `file_name` is not changed |
+| `DELETE /admin/documents/{id}` | `context.configure` | `204`; `404` with `no_document` |
 | `GET /search?q=` | `context.search` | `200 {"hits": [...]}`: the hits of the [search](#search), one per page (its best chunk), at most 20; none without `q` |
 | `GET /pages/{id}` | `context.search` | as `GET /admin/pages/{id}` |
-| `PUT /admin/source` with the source | `context.configure` | `200` with the source as stored; `400` with `start_url_invalid`, `other_url_invalid`, `pattern_invalid`, `interval_unknown`, `section_name_empty`, `section_name_twice` or `source_invalid` (not of this shape) |
+| `PUT /admin/source` with the source | `context.configure` | `200` with the source as stored; `400` with `start_url_invalid`, `other_url_invalid`, `pattern_invalid`, `interval_unknown`, `section_name_empty`, `section_name_twice`, `section_name_of_documents` or `source_invalid` (not of this shape) |
 
 ## Audit
 
 `context.source.updated` when the source is saved, `context.source.deleted` when it is deleted
 (with `pages`, how many the library lost), `context.document.added` when a document is added
-(with its `id` and `title`, never the text), and `context.crawl.started` when a person
+(with its `id` and `title`, never the text), `context.document.updated` when one is saved and
+`context.document.deleted` when one is deleted (the same details), and `context.crawl.started` when a person
 presses Crawl now (the run's id and whether "Everything" was chosen). A crawl from the command
 line or by `skali tick` is in the run history only.
 
@@ -307,7 +329,7 @@ In `frontend/` (ADR 0014).
 
 | Route | Tile | Page |
 |---|---|---|
-| `/context/admin` | `context-admin` | a tab per kind of source, so far Svenskalag: **Set up** before there is one, then **Crawl now** with the latest run and the run history, then the source's settings, the less used ones folded away under "Advanced", and **Delete source**; says why a save is refused. A Pages tab lists every page of the library by section, with its title, URL, fetched, changed and status ("Up to date" or "Stale"), read again every 10 seconds; a page opened there shows its Markdown beside its source URL, section, dates and status. It has no search box. A Documents tab has the file field, the documents by section with title, file name and changed, and in their place the preview of a chosen file |
+| `/context/admin` | `context-admin` | a tab per kind of source, so far Svenskalag: **Set up** before there is one, then **Crawl now** with the latest run and the run history, then the source's settings, the less used ones folded away under "Advanced", and **Delete source**; says why a save is refused. A Pages tab lists every page of the library by section, with its title, URL, fetched, changed and status ("Up to date" or "Stale"), read again every 10 seconds; a page opened there shows its Markdown beside its source URL, section, dates and status. It has no search box. A Documents tab has the file field, the documents by section with title, file name, changed and **Open**, and in their place the preview of a chosen file or the opened document, with **Delete document** |
 | `/context/search` | `context-search` | a search box; the matching pages, each once with its best chunk (as `search_context` over MCP), with title, heading path, extract, source URL, fetched, changed and a "Stale" mark, at most 20; a hit opened shows the page's Markdown as on the Pages tab. An uploaded document has "Uploaded" in place of "Fetched", its address as a link only if it has one, and no freshness mark, both as a hit and opened |
 
 ## MCP

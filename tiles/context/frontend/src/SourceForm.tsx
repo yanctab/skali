@@ -41,6 +41,8 @@ const refusals: Record<string, string> = {
   interval_unknown: "A section has an interval that is not known. Choose one from its list.",
   section_name_empty: "Every section needs a name.",
   section_name_twice: "Two sections have the same name. Give each its own.",
+  section_name_of_documents:
+    "Documents already use one of these section names. Rename the section here, or give the documents another section on the Documents tab.",
 };
 
 function refusal(error: unknown): string {
