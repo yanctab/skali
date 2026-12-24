@@ -281,6 +281,7 @@ as the user given with `--as <email>`, and need an active account with the permi
 | `games sync <name> [--file <path>] --dry-run` | `games.sync` | prints what the sync would add, update, cancel and delete, whether it would stop, the games it skipped, and the titles it did not take as games, each with a count, of the events in the sync window or without a readable start. It writes nothing, no run and no audit entry either |
 | `games games <name> [--team <team>] [--json]` | `games.read` | prints the stored games of the season, the earliest first; `--team` ignores case |
 | `games runs <name> [--json]` | `games.runs.read` | prints the log of the season's syncs, the latest first, each with the display name of the user who started it (`a deleted account` when that account is deleted; `--json` gives the user's id) |
+| `games post render --background <path> --out <path> [options]` | `games.configure` | draws the home games of a weekend on the background and prints the post text, see [post render](#post-render) |
 
 With `--json`, a dry run prints `{"season", "from", "to", "added", "updated", "cancelled",
 "deleted", "would_stop", "skipped", "other_events", "unrecognised", "outside_window"}`,
@@ -288,6 +289,47 @@ With `--json`, a dry run prints `{"season", "from", "to", "added", "updated", "c
 `{"games": [...]}` and `runs` `{"runs": [...]}`.
 
 `--json` gives JSON on stdout. A refused or failed command says why on stderr and exits non-zero.
+
+### post render
+
+Draws the weekend post. It reads the stored games of the weekend and stores nothing.
+
+```
+just run demo games post render --as ann@club.example \
+  --background background.png --out post.png \
+  --venues "Sport Hall" --weekend 2027-02-06 \
+  --prefixes F,D --area 50,15,45,75 --font Oswald
+```
+
+The PNG, of the background's width and height, goes to `--out`, and the post text to stdout. A
+relative path is taken from the folder the command is run in.
+
+| Option | Is | Without it |
+|---|---|---|
+| `--background <path>` | required: the picture to draw on, PNG, JPEG or WebP, told by its first bytes; SVG is refused | |
+| `--out <path>` | required: where the PNG is written | |
+| `--venues <names>` | the home venues, comma-separated. A game is a home game when its venue contains one of them, ignoring case and extra spaces | no game is a home game |
+| `--weekend <date>` | any date of the weekend: a weekday gives the coming one, a Saturday or Sunday its own | the next weekend, as for the tile `weekend-post` |
+| `--games <path>` | the games of this file, as `games games <name> --json` prints them, instead of the stored ones; only those starting that weekend are drawn | the stored games of every season |
+| `--font <name>` | `Inter`, `Montserrat`, `Oswald`, `Roboto Condensed` or `Bebas Neue` | `Inter` |
+| `--colour1 <#rrggbb>`, `--colour2 <#rrggbb>` | the chips of the teams with a prefix, and of the others; the text on a chip is dark or white, whichever contrasts better | `#d9dee5`, `#4a5564` |
+| `--prefixes <list>` | comma-separated: a team whose name starts with one, ignoring case, gets colour 1 | every team gets colour 2 |
+| `--text-colour <#rrggbb>` | the headings, times and opponents | `#ffffff` |
+| `--area <left,top,width,height>` | where the list goes, in percent of the picture | `50,0,50,100`, the right half |
+| `--post-template <text>` | with `{days}`: each day's heading and game lines, a blank line between days | `🏀 Helgens hemmamatcher! 🏀`, `{days}`, `Kom och heja! 📣`, a blank line between |
+| `--line-template <text>` | with `{time}`, `{home}`, `{away}`, `{team}`, `{opponent}`, `{venue}` and `{series}`; `{home}` is our team and `{away}` whom it meets, as drawn | `{time} {home} – {away}` |
+| `--day-template <text>` | with `{weekday}`, `{Weekday}`, `{day}`, `{month}` and `{monthnum}`; used in the picture and in the text | `{Weekday} {day} {month}` |
+| `--language sv\|en` | the language of the weekday and month names | `sv` |
+
+- Cancelled and all-day games are left out.
+- The two entries of an internal game (same start, venue, `home` and `away`) are one row with two
+  chips.
+- The opponent is the side of `home` and `away` named in fewer of the weekend's games, since our
+  own club is in all of them; `away` when both are named as often.
+- The text is as large as fits the area. A list that does not fit at the smallest size is refused:
+  "too many games for the area: untick some or make the area bigger".
+- A weekend without home games, an unknown placeholder, a bad colour, area or font is refused,
+  with a non-zero exit, and nothing is written.
 
 ## Jobs
 

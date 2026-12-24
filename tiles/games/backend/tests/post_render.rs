@@ -240,3 +240,21 @@ fn a_jpeg_or_webp_background_is_drawn_on_and_another_file_is_refused() {
 fn fixture(name: &str) -> String {
     format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
 }
+
+#[test]
+fn a_user_without_games_configure_may_not_render() {
+    run(async {
+        let dir = Dir::new();
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        app.user("bob@club.example").await;
+        let out = dir.file("post.png");
+
+        let refused = app.command("bob@club.example", &render(PNG, &out)).await;
+
+        assert_eq!(
+            refused,
+            Err("bob@club.example may not run `games post`: it takes games.configure".to_string())
+        );
+    });
+}
