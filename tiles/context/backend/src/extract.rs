@@ -49,26 +49,34 @@ const BLOCKS: &[&str] = &[
     "ul",
 ];
 
-/// The page at `base`, or `None` when it has no content element.
-pub fn extract(html: &str, base: &Url, source: &Source) -> Option<Extracted> {
+/// The page at `base`. Its content element is the first of the source's ids
+/// that it has, else its `<main>`, else its `<body>`.
+pub fn extract(html: &str, base: &Url, source: &Source) -> Extracted {
     let page = Html::parse_document(html);
     let with_id = Selector::parse("[id]").expect("a selector");
-    let content = source.content_ids.iter().find_map(|id| {
+    let listed = source.content_ids.iter().find_map(|id| {
         page.select(&with_id)
             .find(|element| element.attr("id") == Some(id.as_str()))
-    })?;
-    let titles = Selector::parse("title").expect("a selector");
-    let title = page
-        .select(&titles)
-        .next()
+    });
+    let content = listed
+        .or_else(|| first(&page, "main"))
+        .or_else(|| first(&page, "body"))
+        // A frameset has no body
+        .unwrap_or_else(|| page.root_element());
+    let title = first(&page, "title")
         .map(|title| one_line(&title.text().collect::<String>()))
         .unwrap_or_default();
     let mut writer = Writer::new(base);
     writer.children(content);
-    Some(Extracted {
+    Extracted {
         title,
         markdown: joined(kept(writer.finish(), source)),
-    })
+    }
+}
+
+fn first<'a>(page: &'a Html, selector: &str) -> Option<ElementRef<'a>> {
+    let selector = Selector::parse(selector).expect("a selector");
+    page.select(&selector).next()
 }
 
 /// Where the page's links lead, the menus' too: they are how pages are found.
@@ -270,7 +278,7 @@ mod tests {
 
     fn extracted(html: &str) -> Extracted {
         let base = Url::parse("https://club.example/sida/1/avgifter").unwrap();
-        extract(html, &base, &source::defaults()).expect("the page has its content element")
+        extract(html, &base, &source::defaults())
     }
 
     const NEWS: &str = include_str!("../tests/fixtures/example-club-news.html");
@@ -323,6 +331,17 @@ mod tests {
                 columns(r#"<div id="other">Other</div><div id="siteCol">Column</div>"#),
             ],
             ["Container", "Column"]
+        );
+    }
+
+    #[test]
+    fn a_page_without_a_listed_id_gives_its_main_element_else_its_body() {
+        assert_eq!(
+            [
+                extracted("<body><div>Around</div><main>Main text</main></body>").markdown,
+                extracted("<title>Club</title><body><div>Body text</div></body>").markdown,
+            ],
+            ["Main text", "Body text"]
         );
     }
 }

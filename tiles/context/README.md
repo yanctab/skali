@@ -186,7 +186,7 @@ pattern `*` stands for any text, `/` too.
 that an exclude or `robots.txt` now leaves out. Of a redirect the page leaves the library, where it leads is
 remembered and that page is fetched instead, if it is one to crawl. A redirect that only writes
 the same address otherwise, such as with a slash at the end, is followed at once. A page that
-cannot be fetched for another reason, or has no content element, is counted as an error and what
+cannot be fetched for another reason is counted as an error and what
 the library holds of it stays; the run goes on.
 
 **Page limit.** A run fetches at most the source's "most pages in one run". It then stops and says
@@ -207,7 +207,8 @@ run that is recorded as running while none holds the lock, because of a restart 
 has no end, and the pages it fetched stay. A crawl that is refused before it starts, such as for
 an unknown section, is no run.
 
-**Extracting.** The text of the content element becomes Markdown: headings (one level down, so
+**Extracting.** The content element of a page is the first of the listed ids that it has, else
+its `<main>`, else its `<body>`; no page fails for lacking one. Its text becomes Markdown: headings (one level down, so
 that `#` is free for the page's title), lists, tables and links as `[text](absolute URL)`. Of a
 `mailto:`, `tel:`, `javascript:` or obfuscated e-mail (ROT13 `znvy`) link only the text is kept,
 as of a link within the page. Scripts, forms and buttons are left out, as are the "remove" lines
