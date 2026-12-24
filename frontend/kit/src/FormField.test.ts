@@ -1,7 +1,7 @@
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { FormField, TextInput } from "./index";
+import { FormField, TextArea, TextInput } from "./index";
 
 const input = h(TextInput);
 
@@ -18,6 +18,13 @@ describe("FormField", () => {
 
     // Nothing to say, nothing said
     const plain = renderToStaticMarkup(h(FormField, { label: "Year", children: input }));
-    expect(plain).not.toMatch(/<p[ >]| aria-[a-z]+="/);
+    expect(plain).not.toMatch(/<p[ >]| aria-(invalid|describedby)="/);
+  });
+
+  it("names the control by the label's words alone, whatever the control holds", () => {
+    const box = h(TextArea, { defaultValue: "Such a line" });
+    const markup = renderToStaticMarkup(h(FormField, { label: "Remove", children: box }));
+    const named = /<textarea[^>]* aria-labelledby="([^"]+)"/.exec(markup)?.[1];
+    expect(markup).toContain(`<span id="${named}" class="font-semibold">Remove</span>`);
   });
 });

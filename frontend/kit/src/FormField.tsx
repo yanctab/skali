@@ -2,6 +2,7 @@ import { createContext, type ReactNode, useContext, useId } from "react";
 
 /** What a `FormField` tells the control in it about itself. */
 export const FieldContext = createContext<{
+  "aria-labelledby"?: string;
   "aria-invalid"?: true;
   "aria-describedby"?: string;
 }>({});
@@ -22,15 +23,24 @@ interface FormFieldProps {
 /** An input under its label, with its hint and error under it. */
 export function FormField({ label, hint, error, children }: FormFieldProps) {
   const id = useId();
+  // The label around a control also holds what a textarea or a select shows,
+  // so the control is named by the words alone
+  const labelId = `${id}label`;
   const hintId = hint ? `${id}hint` : undefined;
   const errorId = error ? `${id}error` : undefined;
   const describedBy = [hintId, errorId].filter(Boolean).join(" ") || undefined;
   return (
     <div>
       <label className="flex flex-col gap-1">
-        <span className="font-semibold">{label}</span>
+        <span id={labelId} className="font-semibold">
+          {label}
+        </span>
         <FieldContext
-          value={{ "aria-invalid": error ? true : undefined, "aria-describedby": describedBy }}
+          value={{
+            "aria-labelledby": labelId,
+            "aria-invalid": error ? true : undefined,
+            "aria-describedby": describedBy,
+          }}
         >
           {children}
         </FieldContext>

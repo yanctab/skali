@@ -14,6 +14,8 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
   const [message, setMessage] = useState<string | null>(null);
   // The source was deleted on this visit, and no setup has been begun since
   const [deleted, setDeleted] = useState(false);
+  // How often a source has gone: the Pages tab then starts over, with nothing read
+  const [removals, setRemovals] = useState(0);
 
   const read = useCallback(
     () => client.readModule<{ source: Source | null }>(moduleId, "/admin/source"),
@@ -55,6 +57,7 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
     setSource(null);
     setDefaults(null);
     setDeleted(true);
+    setRemovals((count) => count + 1);
   }
 
   const shown = source ?? defaults;
@@ -101,7 +104,7 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
             {
               id: "pages",
               label: "Pages",
-              content: <PagesTab client={client} moduleId={moduleId} />,
+              content: <PagesTab key={removals} client={client} moduleId={moduleId} />,
             },
             {
               id: "documents",
