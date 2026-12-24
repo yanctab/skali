@@ -28,6 +28,7 @@ pub struct Fields {
     pub row_spacing: Value,
     pub heading_size: Value,
     pub date_weight: String,
+    pub auto_adjust: bool,
 }
 
 impl Default for Fields {
@@ -49,6 +50,7 @@ impl Default for Fields {
             row_spacing: json!(look.row_spacing),
             heading_size: json!(look.heading_size),
             date_weight: look.date_weight.name().to_string(),
+            auto_adjust: true,
         }
     }
 }
@@ -62,6 +64,17 @@ fn written(number: &Value) -> String {
 }
 
 impl Fields {
+    /// A look as it is stored. One saved before there was auto-adjust is not a
+    /// new look, and keeps its own areas and weights.
+    fn stored(written: &str) -> Result<Fields, serde_json::Error> {
+        let stored: Value = serde_json::from_str(written)?;
+        let auto_adjust = stored["auto_adjust"].as_bool().unwrap_or(false);
+        Ok(Fields {
+            auto_adjust,
+            ..serde_json::from_value(stored)?
+        })
+    }
+
     /// The look of these fields, with what `over` gives in their place.
     pub fn look(&self, over: LookInput) -> Result<Look, LookError> {
         let area = [
@@ -105,9 +118,7 @@ pub async fn load(db: &PgPool) -> Result<Fields, sqlx::Error> {
             .fetch_optional(db)
             .await?;
     match stored.flatten() {
-        Some(stored) => {
-            serde_json::from_str(&stored).map_err(|error| sqlx::Error::Decode(error.into()))
-        }
+        Some(stored) => Fields::stored(&stored).map_err(|error| sqlx::Error::Decode(error.into())),
         None => Ok(Fields::default()),
     }
 }
@@ -121,4 +132,16 @@ pub async fn save(db: &PgPool, fields: &Fields) -> Result<(), sqlx::Error> {
     .execute(db)
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_look_saved_before_auto_adjust_keeps_it_off() {
+        let stored = Fields::stored(r#"{"font": "Oswald"}"#).unwrap();
+
+        assert!(!stored.auto_adjust);
+    }
 }

@@ -195,3 +195,21 @@ fn the_saved_look_is_what_render_draws_on_the_page_and_the_command_line() {
         );
     });
 }
+
+#[test]
+fn auto_adjust_is_on_in_a_new_look_and_is_stored() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+
+        let new = app.get(&admin, LOOK).await;
+        app.send(&admin, "PUT", LOOK, json!({ "auto_adjust": false }))
+            .await;
+        let read = app.get(&admin, LOOK).await;
+
+        assert_eq!(
+            (&new.body["auto_adjust"], &read.body["auto_adjust"]),
+            (&json!(true), &json!(false))
+        );
+    });
+}
