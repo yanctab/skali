@@ -399,7 +399,7 @@ column are those of a look that was never saved.
 | `--row-spacing <percent>` | the height of a game's row, in percent of the usual one, a whole number from 90 to 300 (below 90 the chips of neighbouring rows would touch): `150` gives rows half again as tall. The day headings and the gaps between days stay. With a large spacing on a small area the text gets smaller, or the list is refused as too long | `100` |
 | `--area <left,top,width,height>` | where the list goes, in percent of the picture | `50,0,50,100`, the right half |
 | `--auto-adjust` | picks row spacing, heading size and area by the number of rows, and centres the list, see [Auto-adjust](#auto-adjust) | off |
-| `--area-many <left,top,width,height>` | the area of a weekend of 7 rows or more with `--auto-adjust`, written and checked like `--area`. Without `--auto-adjust` it is not used | the area of `--area` |
+| `--area-many <left,top,width,height>` | the area of a weekend of 5 rows or more with `--auto-adjust`, written and checked like `--area`. Without `--auto-adjust` it is not used | the area of `--area` |
 | `--post-template <text>` | the post template, see [Post text](#post-text) | the stored one |
 | `--line-template <text>` | the game line template | the stored one |
 | `--day-template <text>` | the day heading template | the stored one |
@@ -414,7 +414,7 @@ The number of home games differs from weekend to weekend. With `--auto-adjust` t
 |---|---|---|---|
 | 2 | 190 | 150 | `--area` |
 | 4 | 170 | 145 | `--area` |
-| 6 | 140 | 130 | `--area` |
+| 6 | 140 | 130 | `--area-many` |
 | 8 | 130 | 130 | `--area-many` |
 | 10 | 95 | 110 | `--area-many` |
 | 12 | 90 | 105 | `--area-many` |

@@ -22,7 +22,7 @@ const PICKS: [Pick; 6] = [
 ];
 
 /// The least bucket that has the area for many games.
-const MANY: usize = 8;
+const MANY: usize = 6;
 
 const fn pick(bucket: usize, row_spacing: u16, heading_size: u16) -> Pick {
     Pick {

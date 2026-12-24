@@ -52,7 +52,7 @@ pub fn post_command() -> Command {
         .arg(option("colour2").help("The chips of the other teams"))
         .arg(option("text-colour").help("The headings, times and opponents, like #ffffff"))
         .arg(option("area").help("left,top,width,height in percent; like 50,0,50,100"))
-        .arg(option("area-many").help("As --area, for 8 rows and more with --auto-adjust"))
+        .arg(option("area-many").help("As --area, for 5 rows and more with --auto-adjust"))
         .arg(
             Arg::new("auto-adjust")
                 .long("auto-adjust")

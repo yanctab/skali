@@ -229,7 +229,7 @@ fn with_auto_adjust_the_spacing_and_heading_size_follow_the_number_of_rows() {
 }
 
 #[test]
-fn with_auto_adjust_the_area_for_many_games_is_used_from_7_rows() {
+fn with_auto_adjust_the_area_for_many_games_is_used_from_5_rows() {
     // Where the heading starts, which is at the left of the area
     let left = |count, area_many| {
         let layout = listed(
@@ -249,7 +249,7 @@ fn with_auto_adjust_the_area_for_many_games_is_used_from_7_rows() {
     let many = Some("30,0,60,100");
 
     assert_eq!(
-        [left(6, many), left(7, many), left(7, None)],
+        [left(4, many), left(5, many), left(5, None)],
         [400.0, 1200.0, 400.0]
     );
 }
