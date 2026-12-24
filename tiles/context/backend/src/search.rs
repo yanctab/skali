@@ -1,5 +1,6 @@
 //! Full-text search of the library.
 
+use chrono::{DateTime, Utc};
 use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, PgPool, Row};
 
@@ -7,32 +8,68 @@ use skali_module_api::sqlx::{self, PgPool, Row};
 #[derive(Debug, Serialize)]
 #[serde(crate = "skali_module_api::serde")]
 pub struct Hit {
+    pub page_id: i64,
     pub title: String,
     pub heading_path: Vec<String>,
+    /// The text around the match.
+    pub extract: String,
+    pub url: String,
+    pub fetched: DateTime<Utc>,
+    pub changed: DateTime<Utc>,
+    /// The page is more than twice its section's interval old. One fetched
+    /// only once, or of a section that is no more, is never stale.
+    pub stale: bool,
 }
 
-/// The chunks of the library's pages that match `query`.
-pub async fn search(db: &PgPool, query: &str) -> Result<Vec<Hit>, sqlx::Error> {
+/// The hits of a search that names no number, and the most one gives.
+const DEFAULT_HITS: u32 = 8;
+const MOST_HITS: u32 = 20;
+
+/// The chunks of the library's pages that match `query`, the best first:
+/// those of the section `section` if one is named, at most `max` of them.
+pub async fn search(
+    db: &PgPool,
+    query: &str,
+    section: Option<&str>,
+    max: Option<u32>,
+) -> Result<Vec<Hit>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT chunk.title, chunk.headings
+        r#"SELECT page.id, chunk.title, chunk.headings, page.url, page.fetched, page.changed,
+             btrim(regexp_replace(ts_headline('swedish', chunk.body, wanted,
+                 'StartSel="", StopSel="", MaxFragments=1, MinWords=15, MaxWords=35'), '\s+', ' ', 'g')) AS extract,
+             coalesce(now() - page.fetched > 2 * CASE section.interval
+                 WHEN '1d' THEN interval '1 day'
+                 WHEN '7d' THEN interval '7 days'
+                 WHEN '30d' THEN interval '30 days'
+             END, false) AS stale
          FROM context.chunk
-         JOIN context.page ON page.path = chunk.page,
+         JOIN context.page ON page.path = chunk.page
+         LEFT JOIN context.section ON section.name = page.section,
               websearch_to_tsquery('swedish', $1) AS wanted
-         WHERE page.status = 'ok' AND chunk.search @@ wanted
-         ORDER BY ts_rank(chunk.search, wanted) DESC, page.changed DESC, chunk.page, chunk.position",
+         WHERE page.status = 'ok' AND chunk.search @@ wanted AND ($2 IS NULL OR page.section = $2)
+         ORDER BY ts_rank(chunk.search, wanted) DESC, page.changed DESC, chunk.page, chunk.position
+         LIMIT $3"#,
     )
     .bind(query)
+    .bind(section)
+    .bind(i64::from(max.unwrap_or(DEFAULT_HITS).min(MOST_HITS)))
     .fetch_all(db)
     .await?;
     rows.into_iter()
         .map(|row| {
             Ok(Hit {
+                page_id: row.try_get("id")?,
                 title: row.try_get("title")?,
                 heading_path: row
                     .try_get::<String, _>("headings")?
                     .lines()
                     .map(str::to_string)
                     .collect(),
+                extract: row.try_get("extract")?,
+                url: row.try_get("url")?,
+                fetched: row.try_get("fetched")?,
+                changed: row.try_get("changed")?,
+                stale: row.try_get("stale")?,
             })
         })
         .collect()

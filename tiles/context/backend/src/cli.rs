@@ -99,6 +99,19 @@ pub fn search_command() -> Command {
         .about("Search the library")
         .arg(Arg::new("query").required(true).value_name("QUERY"))
         .arg(
+            Arg::new("section")
+                .long("section")
+                .value_name("NAME")
+                .help("Search only the pages of this section"),
+        )
+        .arg(
+            Arg::new("max")
+                .long("max")
+                .value_name("N")
+                .value_parser(value_parser!(u32).range(1..))
+                .help("Give at most this many hits: 8 unless said, at most 20"),
+        )
+        .arg(
             Arg::new("json")
                 .long("json")
                 .action(ArgAction::SetTrue)
@@ -110,7 +123,9 @@ pub async fn search(ctx: Ctx, matches: ArgMatches) -> CommandResult {
     let query = matches
         .get_one::<String>("query")
         .map_or("", String::as_str);
-    let hits = search::search(ctx.db(), query)
+    let section = matches.get_one::<String>("section").map(String::as_str);
+    let max = matches.get_one::<u32>("max").copied();
+    let hits = search::search(ctx.db(), query, section, max)
         .await
         .map_err(|error| error.to_string())?;
     serde_json::to_string(&hits).map_err(|error| error.to_string())

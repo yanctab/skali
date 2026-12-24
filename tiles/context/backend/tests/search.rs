@@ -7,6 +7,7 @@ mod site;
 
 use site::Site;
 use skali_module_api::serde_json::{self, Value};
+use skali_module_api::sqlx;
 use skali_testing::{json, run, TestApp};
 
 const ADMIN: &str = "admin@club.example";
@@ -158,6 +159,88 @@ fn of_two_equal_matches_the_more_recently_changed_page_comes_first() {
                 [json!(["Two", []]), json!(["One", []])],
                 [json!(["One", []]), json!(["Two", []])],
             ]
+        );
+    });
+}
+
+/// Makes every page of the library look fetched `days` earlier. Time is what
+/// a test cannot wait for.
+async fn pass_days(app: &TestApp, days: i32) {
+    sqlx::query("UPDATE context.page SET fetched = fetched - make_interval(days => $1)")
+        .bind(days)
+        .execute(app.db())
+        .await
+        .unwrap();
+}
+
+#[test]
+fn a_hit_says_which_page_it_is_where_it_is_from_and_shows_the_text_around_the_match() {
+    run(async {
+        let filler = "lorem ".repeat(100);
+        let (site, app) = library_of(&[(
+            "Members",
+            &format!(
+                "<h1>Fees</h1><p>{filler} pay for <a href=\"/sida/9\">bananas</a> {filler}</p>"
+            ),
+        )])
+        .await;
+        let hit = hits(&app, &["bananas"]).await.remove(0);
+        let extract = hit["extract"].as_str().unwrap();
+        assert!(
+            extract.contains("pay for bananas lorem") && extract.len() < 300,
+            "{extract}"
+        );
+        assert!(hit["page_id"].is_i64(), "{hit}");
+        assert_eq!(hit["url"], json!(format!("{}/sida/1", site.address)));
+        for date in ["fetched", "changed"] {
+            let written = hit[date].as_str().unwrap();
+            assert!(
+                chrono::DateTime::parse_from_rfc3339(written).is_ok(),
+                "{written}"
+            );
+        }
+    });
+}
+
+#[test]
+fn a_hit_is_stale_when_its_page_is_more_than_twice_its_sections_interval_old() {
+    run(async {
+        // `/sida/*` is fetched every 7 days
+        let (_site, app) = library_of(&[("Members", "<p>Bananas</p>")]).await;
+        let mut stale = Vec::new();
+        for days in [13, 2] {
+            pass_days(&app, days).await;
+            stale.push(hits(&app, &["bananas"]).await[0]["stale"].clone());
+        }
+        assert_eq!(stale, [json!(false), json!(true)]);
+    });
+}
+
+#[test]
+fn a_search_gives_8_hits_by_default_and_at_most_20() {
+    run(async {
+        let headings: String = (1..=22).map(|n| format!("<h1>Bananas {n}</h1>")).collect();
+        let (_site, app) = library_of(&[("Members", &headings)]).await;
+        assert_eq!(
+            [
+                hits(&app, &["bananas"]).await.len(),
+                hits(&app, &["bananas", "--max", "3"]).await.len(),
+                hits(&app, &["bananas", "--max", "50"]).await.len(),
+            ],
+            [8, 3, 20]
+        );
+    });
+}
+
+#[test]
+fn a_search_of_a_section_finds_only_its_pages() {
+    run(async {
+        let (site, app) = library_of(&[("Members", "<p>Bananas</p>")]).await;
+        site.serve("/nyheter", 200, &page("News", "<p>Bananas</p>"));
+        crawl(&app, "/nyheter").await;
+        assert_eq!(
+            found(&app, &["bananas", "--section", "News lists"]).await,
+            [json!(["News", []])]
         );
     });
 }

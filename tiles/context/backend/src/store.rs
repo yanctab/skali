@@ -157,7 +157,7 @@ async fn rechunk(db: &mut PgConnection, page: &Page<'_>) -> Result<(), sqlx::Err
     for (position, chunk) in (0_i32..).zip(chunk::chunks(page.markdown)) {
         sqlx::query(
             "INSERT INTO context.chunk (page, position, title, headings, body)
-             VALUES ($1, $2, $3, $4, $5)",
+             VALUES ($1, $2, $3, $4, regexp_replace($5, '\\[([^]]*)\\]\\([^)]*\\)', '\\1', 'g'))",
         )
         .bind(page.path)
         .bind(position)

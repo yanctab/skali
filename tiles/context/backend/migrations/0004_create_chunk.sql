@@ -1,3 +1,6 @@
+-- What a search hit names its page by
+ALTER TABLE page ADD COLUMN id bigint GENERATED ALWAYS AS IDENTITY UNIQUE;
+
 -- The pieces of a page that are searched: the text under each `##` and `###`
 -- heading, and what comes before the first
 CREATE TABLE chunk (
