@@ -192,7 +192,7 @@ pub async fn convert_document(
     }
 }
 
-/// The largest body of an add: JSON writes a byte of text as up to six, and
+/// The largest body of an add or an edit: JSON writes a byte of text as up to six, and
 /// the title and the rest come on top.
 pub const MOST_ADD_BYTES: usize = 6 * convert::MOST_TEXT_BYTES + 64 * 1024;
 
@@ -214,7 +214,15 @@ pub async fn document(ctx: Ctx, Path(id): Path<i64>) -> Response {
 }
 
 /// `PUT /admin/documents/{id}`: changes a document.
-pub async fn put_document(ctx: Ctx, Path(id): Path<i64>, Json(document): Json<Upload>) -> Response {
+pub async fn put_document(
+    ctx: Ctx,
+    Path(id): Path<i64>,
+    document: Result<Json<Upload>, JsonRejection>,
+) -> Response {
+    let document = match checked(document) {
+        Ok(document) => document,
+        Err(refusal) => return *refusal,
+    };
     update(&ctx, id, &document)
         .await
         .unwrap_or_else(|()| StatusCode::INTERNAL_SERVER_ERROR.into_response())
@@ -235,36 +243,42 @@ async fn update(ctx: &Ctx, id: i64, document: &Upload) -> Result<Response, ()> {
 
 /// `POST /admin/documents`: adds a document to the library.
 pub async fn add_document(ctx: Ctx, document: Result<Json<Upload>, JsonRejection>) -> Response {
-    let too_large = || {
-        refused(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            Refusal::TextTooLarge.reason(),
-        )
-    };
-    let document = match document {
-        Ok(Json(document)) => document,
-        Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
-            return too_large();
-        }
-        Err(rejection) => return rejection.into_response(),
-    };
-    if document.markdown.len() > convert::MOST_TEXT_BYTES {
-        return too_large();
-    }
-    let document = match document.checked() {
+    let document = match checked(document) {
         Ok(document) => document,
-        Err(invalid) => {
-            let reason = match invalid {
-                documents::Invalid::Title => "title_missing",
-                documents::Invalid::Section => "section_missing",
-                documents::Invalid::Url => "url_invalid",
-            };
-            return refused(StatusCode::BAD_REQUEST, reason);
-        }
+        Err(refusal) => return *refusal,
     };
     add(&ctx, &document)
         .await
         .unwrap_or_else(|()| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+/// The document that is sent, tidied, if it is as an added or changed one has
+/// to be; else the answer that refuses it.
+fn checked(document: Result<Json<Upload>, JsonRejection>) -> Result<Upload, Box<Response>> {
+    let too_large = || {
+        Box::new(refused(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Refusal::TextTooLarge.reason(),
+        ))
+    };
+    let document = match document {
+        Ok(Json(document)) => document,
+        Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            return Err(too_large());
+        }
+        Err(rejection) => return Err(Box::new(rejection.into_response())),
+    };
+    if document.markdown.len() > convert::MOST_TEXT_BYTES {
+        return Err(too_large());
+    }
+    document.checked().map_err(|invalid| {
+        let reason = match invalid {
+            documents::Invalid::Title => "title_missing",
+            documents::Invalid::Section => "section_missing",
+            documents::Invalid::Url => "url_invalid",
+        };
+        Box::new(refused(StatusCode::BAD_REQUEST, reason))
+    })
 }
 
 async fn add(ctx: &Ctx, document: &Upload) -> Result<Response, ()> {

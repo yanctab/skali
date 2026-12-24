@@ -675,3 +675,35 @@ fn a_document_is_read_with_its_text_and_details_to_be_edited() {
         assert_eq!(document, fees());
     });
 }
+
+#[test]
+fn an_edit_is_checked_as_an_add_is() {
+    run(async {
+        let (app, id) = with_fees().await;
+        for (field, value, reason) in [
+            ("title", "  ", "title_missing"),
+            ("section", "", "section_missing"),
+            ("url", "club.example", "url_invalid"),
+        ] {
+            let answer = edit(&app, id, field, value).await;
+            assert_eq!(refused(&answer), (400, reason));
+        }
+        let kept = read(&app, &format!("/admin/documents/{id}")).await;
+        assert_eq!(kept, fees());
+    });
+}
+
+#[test]
+fn an_edited_text_just_under_1_mb_is_saved_and_one_over_it_is_refused() {
+    run(async {
+        let (app, id) = with_fees().await;
+        let under = edit(&app, id, "markdown", &escaped(MOST_TEXT)).await;
+        let over = edit(&app, id, "markdown", &escaped(MOST_TEXT + 2)).await;
+        // Also when the body is larger than the route reads
+        let huge = edit(&app, id, "markdown", &escaped(8 * MOST_TEXT)).await;
+        assert_eq!(
+            (under.status, refused(&over), refused(&huge)),
+            (200, (413, "text_too_large"), (413, "text_too_large"))
+        );
+    });
+}

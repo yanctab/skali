@@ -22,7 +22,7 @@ pub struct Upload {
     pub file_name: String,
 }
 
-/// Why a document is not added.
+/// Why a document is not added or changed.
 #[derive(Debug)]
 pub enum Invalid {
     Title,
