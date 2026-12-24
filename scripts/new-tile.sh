@@ -81,6 +81,9 @@ In \`frontend/\` (ADR 0014).
 ## MCP
 
 None.
+
+A tool names one of the module's permissions. An anonymous MCP caller can call it only when
+that permission's tile is granted to the public (ADR 0020).
 MD
 
 cat > "$tile/backend/Cargo.toml" << TOML

@@ -98,6 +98,11 @@ new_tile_spec_splits_setup_and_data() {
     grep -q 'data tile.*read permission.*public.*admin may grant.*to the public' <<< "$section"
 }
 check "the new tile spec describes the setup tile and the data tile" new_tile_spec_splits_setup_and_data
+new_tile_spec_says_who_calls_a_tool() {
+    new_tile_spec_section 'MCP' |
+        grep -q "tool names one of the module's permissions.*anonymous.*only when.*tile is granted to the public"
+}
+check "the new tile spec says when an anonymous caller may call an MCP tool" new_tile_spec_says_who_calls_a_tool
 new_tile_route_is_described() {
     local routes
     routes="$(just describe club --json | jq -c '[.modules[] | select(.id == "clubnews") | .routes[] | [.method, .path, .permission]]')"
