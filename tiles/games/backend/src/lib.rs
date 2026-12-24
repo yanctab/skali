@@ -7,6 +7,7 @@ mod cli;
 mod fetch;
 mod games;
 mod ical;
+mod post;
 mod repo;
 mod season;
 mod source;
