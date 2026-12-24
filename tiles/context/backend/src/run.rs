@@ -43,7 +43,7 @@ pub struct Run {
 pub struct Progress {
     /// The pages asked for before the current one.
     pub fetched: i64,
-    /// The pages still to be looked at after it, due or not.
+    /// The pages found so far that are still to be fetched after it.
     pub queue_left: i64,
     /// The path being asked for.
     pub current_page: Option<String>,

@@ -219,7 +219,8 @@ and everything from a "cut at" line on.
 `context.configure`.
 
 While a run is going the button is off and reads "Crawling…", and the tab shows the pages fetched,
-the pages left in the queue (still to be looked at, due or not), the elapsed time and the current
+the pages left in the queue (found so far and still to be fetched: in a section, not left out and
+due, or all with "Everything"), the elapsed time and the current
 page. It reads them from the run's record every 1.5 seconds, so a reload or another admin sees the
 same; when no run is going it looks every 10 seconds for one started elsewhere. The latest run's
 result stays until the next one: done with its counts, done with page errors with the list,

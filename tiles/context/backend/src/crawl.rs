@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::time::Duration;
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use reqwest::Client;
 use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, PgPool};
@@ -142,6 +142,27 @@ fn wanted<'a>(
     } else {
         due::section_of(path, source).ok_or("in no section")
     }
+}
+
+/// Whether the run fetches a page of `section` that was fetched as `before`
+/// says.
+fn fetches(
+    section: &Section,
+    before: Option<&Known>,
+    options: &Options,
+    now: DateTime<Utc>,
+) -> bool {
+    let named = !options.pages.is_empty();
+    options
+        .section
+        .as_ref()
+        .is_none_or(|name| name == &section.name)
+        && due::due(
+            before.map(|page| page.fetched),
+            section.interval,
+            now,
+            options.all || named,
+        )
 }
 
 /// The pages still to be looked at, each only once.
@@ -293,7 +314,7 @@ pub async fn start_scheduled(
     };
     if let Ok(robots) = &robots {
         // When that cannot be told, the run is what finds out why
-        if let Ok(true) = nothing_to_do(db, &plan.source, robots).await {
+        if let Ok(true) = nothing_to_do(db, &plan.source, robots, options).await {
             return Ok(None);
         }
     }
@@ -347,7 +368,12 @@ fn follow(queue: &mut Queue, page: &Known) {
 }
 
 /// Whether a crawl of the whole site would neither remove nor fetch a page.
-async fn nothing_to_do(db: &PgPool, source: &Source, robots: &Robots) -> Result<bool, sqlx::Error> {
+async fn nothing_to_do(
+    db: &PgPool,
+    source: &Source,
+    robots: &Robots,
+    options: &Options,
+) -> Result<bool, sqlx::Error> {
     let known = store::known(db).await?;
     if !left_out(&known, source, robots).is_empty() {
         return Ok(false);
@@ -360,12 +386,7 @@ async fn nothing_to_do(db: &PgPool, source: &Source, robots: &Robots) -> Result<
             continue;
         };
         let before = known.get(&path);
-        if due::due(
-            before.map(|page| page.fetched),
-            section.interval,
-            now,
-            false,
-        ) {
+        if fetches(section, before, options, now) {
             return Ok(false);
         }
         if let Some(page) = before {
@@ -447,12 +468,7 @@ async fn walk(
             }
         };
         let before = known.get(&path);
-        let fetched = before.map(|page| page.fetched);
-        let fetch_now = options
-            .section
-            .as_ref()
-            .is_none_or(|name| name == &section.name)
-            && due::due(fetched, section.interval, now, options.all || named);
+        let fetch_now = fetches(section, before, options, now);
         if fetch_now && asked_for == max {
             counts.limit_reached = true;
             break;
@@ -476,9 +492,13 @@ async fn walk(
             .map_err(|_| format!("{path} is no address"))?;
         // Readable while the run goes on, and kept if it is cut off
         if let Some(run) = run {
+            let to_fetch = queue.paths.iter().filter(|path| {
+                wanted(path, &source, &robots)
+                    .is_ok_and(|section| fetches(section, known.get(*path), options, now))
+            });
             let progress = run::Progress {
                 fetched: i64::from(asked_for - 1),
-                queue_left: queue.paths.len() as i64,
+                queue_left: to_fetch.count() as i64,
                 current_page: Some(path.clone()),
             };
             run.save(db, counts, &progress)
