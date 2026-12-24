@@ -2,13 +2,16 @@
 
 use chrono::{DateTime, Utc};
 use skali_module_api::serde::Serialize;
-use skali_module_api::sqlx::{self, postgres::PgRow, PgPool, Row};
+use skali_module_api::sqlx::{self, postgres::PgRow, Connection, PgConnection, PgPool, Row};
 use skali_module_api::UserId;
 
 use crate::crawl::Counts;
 
 /// How many runs are kept.
 const KEPT: i64 = 20;
+
+/// The key of the advisory lock that a run holds while it is going.
+const LOCK: &str = "hashtextextended('context.crawl', 0)";
 
 /// One run, as recorded.
 #[derive(Debug, Serialize)]
@@ -30,10 +33,34 @@ pub struct Run {
 /// A run that is going.
 pub struct Going {
     id: i64,
+    /// A connection of its own, outside the pool, that holds the lock. It is
+    /// closed when the run is dropped, which gives the lock up whatever
+    /// happens to the run.
+    lock: PgConnection,
 }
 
-/// Records that a run starts, and forgets the runs before the last ones.
-pub async fn start(db: &PgPool, started_by: Option<UserId>) -> Result<Going, sqlx::Error> {
+/// Why a run did not start.
+pub enum NotStarted {
+    AlreadyRunning,
+    Database,
+}
+
+impl From<sqlx::Error> for NotStarted {
+    fn from(_: sqlx::Error) -> Self {
+        NotStarted::Database
+    }
+}
+
+/// Records that a run starts, and forgets the runs before the last ones. Only
+/// one run is going at a time.
+pub async fn start(db: &PgPool, started_by: Option<UserId>) -> Result<Going, NotStarted> {
+    let mut lock = db.acquire().await?.detach();
+    let locked: bool = sqlx::query_scalar(&format!("SELECT pg_try_advisory_lock({LOCK})"))
+        .fetch_one(&mut lock)
+        .await?;
+    if !locked {
+        return Err(NotStarted::AlreadyRunning);
+    }
     let id = sqlx::query_scalar("INSERT INTO context.run (started_by) VALUES ($1) RETURNING id")
         .bind(started_by)
         .fetch_one(db)
@@ -45,7 +72,7 @@ pub async fn start(db: &PgPool, started_by: Option<UserId>) -> Result<Going, sql
     .bind(KEPT)
     .execute(db)
     .await?;
-    Ok(Going { id })
+    Ok(Going { id, lock })
 }
 
 impl Going {
@@ -70,6 +97,8 @@ impl Going {
         .bind(&counts.errors)
         .execute(db)
         .await?;
+        // Closing gives the lock up too, but only once the database notices
+        self.lock.close().await?;
         Ok(())
     }
 }

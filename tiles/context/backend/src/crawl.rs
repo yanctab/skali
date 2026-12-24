@@ -204,11 +204,10 @@ pub async fn crawl(
     let plan = plan(db, options).await?;
     let run = match options.dry_run {
         true => None,
-        false => Some(
-            run::start(db, by)
-                .await
-                .map_err(|_| "could not record the run")?,
-        ),
+        false => Some(run::start(db, by).await.map_err(|not| match not {
+            run::NotStarted::AlreadyRunning => "a crawl is already running",
+            run::NotStarted::Database => "could not record the run",
+        })?),
     };
     let mut counts = Counts {
         would_fetch: options.dry_run.then(Vec::new),

@@ -6,9 +6,13 @@ use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
+/// The status of a page that is never answered.
+pub const SILENT: u16 = 0;
+
 #[derive(Default)]
 struct State {
-    /// The status and body by path; another path answers 404.
+    /// The status and body by path; another path answers 404. A page with the
+    /// status [`SILENT`] is never answered.
     pages: HashMap<String, (u16, String)>,
     /// The path and User-Agent of every request.
     requests: Vec<(String, String)>,
@@ -26,6 +30,8 @@ impl Site {
         let state = Arc::new(Mutex::new(State::default()));
         let shared = Arc::clone(&state);
         tokio::spawn(async move {
+            // Kept open, so that who asked goes on waiting
+            let mut unanswered = Vec::new();
             while let Ok((mut stream, _)) = listener.accept().await {
                 let mut request = Vec::new();
                 let mut buffer = [0; 1024];
@@ -51,6 +57,10 @@ impl Site {
                         .cloned()
                         .unwrap_or((404, String::new()))
                 };
+                if status == SILENT {
+                    unanswered.push(stream);
+                    continue;
+                }
                 // The body of a redirect is where it leads
                 let (location, body) = match status {
                     300..400 => (format!("Location: {body}\r\n"), String::new()),

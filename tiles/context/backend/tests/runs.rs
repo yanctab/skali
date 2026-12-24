@@ -4,7 +4,10 @@
 #[allow(dead_code)]
 mod site;
 
-use site::Site;
+use std::future::Future;
+use std::time::Duration;
+
+use site::{Site, SILENT};
 use skali_module_api::serde_json::{self, Value};
 use skali_module_api::sqlx;
 use skali_testing::{json, run, TestApp};
@@ -87,5 +90,41 @@ fn the_last_20_runs_are_kept() {
             .await
             .unwrap();
         assert_eq!(kept, (20, 2));
+    });
+}
+
+/// A site with one page, and one that is never answered.
+async fn stalling_site() -> Site {
+    let site = Site::start().await;
+    site.serve("/robots.txt", 200, "");
+    site.serve("/sida/1", 200, &page("<p>One</p>"));
+    site.serve("/sida/2", SILENT, "");
+    site
+}
+
+/// Crawls both pages and, while the run waits for the second, does `then`.
+/// The run is then cut off, as by a restart.
+async fn while_crawling<T>(app: &TestApp, site: &Site, then: impl Future<Output = T>) -> T {
+    tokio::select! {
+        ended = app.command(ADMIN, &["crawl", "--page", "/sida/1", "--page", "/sida/2"]) => {
+            panic!("the crawl ended: {ended:?}")
+        }
+        done = async {
+            while !site.requested().contains(&"/sida/2".to_string()) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            then.await
+        } => done,
+    }
+}
+
+#[test]
+fn a_second_run_is_refused_while_one_is_going() {
+    run(async {
+        let site = stalling_site().await;
+        let app = app_crawling(&site).await;
+        let again = app.command(ADMIN, &["crawl", "--page", "/sida/1"]);
+        let second = while_crawling(&app, &site, again).await;
+        assert_eq!(second, Err("a crawl is already running".to_string()));
     });
 }
