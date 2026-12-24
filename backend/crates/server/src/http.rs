@@ -6121,6 +6121,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_deleted_account_has_a_neutral_label_in_place_of_its_name() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = desk_state(&db).await;
+        let ann = ann_cookie(&state).await;
+        let bob = store::create_or_get_user(&state.pool, "bob@club.example", Some("Bob Berg"))
+            .await
+            .unwrap();
+        delete_with_cookie(&state, &format!("/api/admin/users/{bob}"), &ann).await;
+        // Nor does an id that no account ever had give an error
+        let path = format!("/api/modules/desk/names?ids={bob},999");
+        let answer = get_with_cookie(&state, &path, None).await;
+        assert_eq!(
+            answer,
+            (
+                StatusCode::OK,
+                serde_json::json!({
+                    bob.to_string(): "a deleted account",
+                    "999": "a deleted account"
+                })
+            )
+        );
+    }
+
+    #[tokio::test]
     async fn a_module_handler_reads_its_own_table_through_its_context() {
         let db = crate::testdb::TestDb::new().await;
         let state = desk_state(&db).await;

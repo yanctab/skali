@@ -40,16 +40,21 @@ pub async fn create_or_get_user(
     Ok(row.get("id"))
 }
 
-/// The display names of the accounts with these ids.
+/// What an id with no account is called: a deleted account keeps none of
+/// its names (ADR 0016).
+const DELETED_ACCOUNT: &str = "a deleted account";
+
+/// A display name for each of these ids.
 pub async fn display_names(
     pool: &PgPool,
     ids: &[UserId],
 ) -> Result<HashMap<UserId, String>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT id, display_name FROM skali.users
-         WHERE id = ANY($1) AND display_name IS NOT NULL",
+        "SELECT asked.id, coalesce(u.display_name, $2) AS display_name
+         FROM unnest($1) AS asked(id) LEFT JOIN skali.users u ON u.id = asked.id",
     )
     .bind(ids)
+    .bind(DELETED_ACCOUNT)
     .fetch_all(pool)
     .await?;
     Ok(rows

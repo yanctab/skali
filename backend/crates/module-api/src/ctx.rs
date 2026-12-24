@@ -218,6 +218,8 @@ impl Ctx {
 
     /// The display name of each of the users with these ids, for showing
     /// who did something. Ask for all of them at once: it is one query.
+    /// Every id asked for is in the answer: one with no account, such as a
+    /// deleted one, is `a deleted account`, not an error.
     /// This is how a tile gets a name; it never reads the platform's user
     /// tables itself. A tile stores the id only and asks when it shows it,
     /// so that nothing of a deleted account is left (ADR 0016). It checks no
