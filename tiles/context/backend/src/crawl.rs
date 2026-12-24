@@ -189,39 +189,93 @@ async fn plan(db: &PgPool, options: &Options) -> Result<Plan, String> {
     })
 }
 
+/// Why a crawl does not start.
+pub enum NotStarted {
+    AlreadyRunning,
+    /// What else stands in the way, for a reader.
+    Refused(String),
+}
+
+impl NotStarted {
+    pub fn said(self) -> String {
+        match self {
+            NotStarted::AlreadyRunning => "a crawl is already running".to_string(),
+            NotStarted::Refused(why) => why,
+        }
+    }
+}
+
+/// A crawl that has started: all but a dry run holds the lock of the one run
+/// that may be going, and has its record.
+pub struct Started {
+    plan: Plan,
+    run: Option<run::Going>,
+}
+
+impl Started {
+    /// The id of the run's record; a dry run has none.
+    pub fn run_id(&self) -> Option<i64> {
+        self.run.as_ref().map(run::Going::id)
+    }
+
+    /// Fetches the pages, as `options` of the start say, and records how the
+    /// run ended.
+    pub async fn go(
+        self,
+        db: &PgPool,
+        options: &Options,
+        progress: impl FnMut(&str),
+    ) -> Result<Counts, String> {
+        let Started { plan, run } = self;
+        let mut counts = Counts {
+            would_fetch: options.dry_run.then(Vec::new),
+            ..Counts::default()
+        };
+        let walked = walk(db, plan, options, run.as_ref(), &mut counts, progress).await;
+        if let Some(run) = run {
+            // Why a run failed is kept with what else went wrong
+            counts.errors.extend(walked.clone().err());
+            run.finish(db, &counts, walked.is_err())
+                .await
+                .map_err(|_| "could not record the run")?;
+        }
+        walked.map(|()| counts)
+    }
+}
+
+/// Starts a crawl. Nothing starts when a path is none of the site's. All but
+/// a dry run is recorded, as started by `by`, or by skali itself when there
+/// is none.
+pub async fn start(
+    db: &PgPool,
+    by: Option<UserId>,
+    options: &Options,
+) -> Result<Started, NotStarted> {
+    let plan = plan(db, options).await.map_err(NotStarted::Refused)?;
+    let run = match options.dry_run {
+        true => None,
+        false => Some(run::start(db, by).await.map_err(|not| match not {
+            run::NotStarted::AlreadyRunning => NotStarted::AlreadyRunning,
+            run::NotStarted::Database => {
+                NotStarted::Refused("could not record the run".to_string())
+            }
+        })?),
+    };
+    Ok(Started { plan, run })
+}
+
 /// Fetches pages one at a time with the source's pause before each, and
 /// tells `progress` how each one went. A whole crawl starts at `/` and every
 /// page the library knows, follows the links it finds and fetches the pages
-/// that are due. Nothing is fetched when a path is none of the
-/// site's or robots.txt cannot be read. All but a dry run is recorded, as
-/// started by `by`, or by skali itself when there is none.
+/// that are due. Nothing is fetched when robots.txt cannot be read.
 pub async fn crawl(
     db: &PgPool,
     by: Option<UserId>,
     options: &Options,
     progress: impl FnMut(&str),
 ) -> Result<Counts, String> {
-    let plan = plan(db, options).await?;
-    let run = match options.dry_run {
-        true => None,
-        false => Some(run::start(db, by).await.map_err(|not| match not {
-            run::NotStarted::AlreadyRunning => "a crawl is already running",
-            run::NotStarted::Database => "could not record the run",
-        })?),
-    };
-    let mut counts = Counts {
-        would_fetch: options.dry_run.then(Vec::new),
-        ..Counts::default()
-    };
-    let walked = walk(db, plan, options, run.as_ref(), &mut counts, progress).await;
-    if let Some(run) = run {
-        // Why a run failed is kept with what else went wrong
-        counts.errors.extend(walked.clone().err());
-        run.finish(db, &counts, walked.is_err())
-            .await
-            .map_err(|_| "could not record the run")?;
-    }
-    walked.map(|()| counts)
+    let started = start(db, by, options).await.map_err(NotStarted::said)?;
+    started.go(db, options, progress).await
 }
 
 async fn walk(

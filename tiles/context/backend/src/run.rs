@@ -80,6 +80,10 @@ pub async fn start(db: &PgPool, started_by: Option<UserId>) -> Result<Going, Not
 }
 
 impl Going {
+    pub fn id(&self) -> i64 {
+        self.id
+    }
+
     /// Records what the run has counted so far.
     pub async fn save(&self, db: &PgPool, counts: &Counts) -> Result<(), sqlx::Error> {
         sqlx::query(
