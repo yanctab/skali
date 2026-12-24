@@ -14,7 +14,7 @@ const sources = import.meta.glob<string>(["./**/*.tsx", "../../../tiles/*/fronte
 // Which hovers reach a finger is checked in `hover.test.ts`
 describe("what can be clicked answers the pointer", () => {
   it("the logo and name in the menu bar", () => {
-    const bar = h(MenuBar, { name: "Example Club", entries: [], actions: [] });
+    const bar = h(MenuBar, { name: "Example Club" });
     const markup = renderToStaticMarkup(h(MemoryRouter, null, bar));
     expect(/<a class="([^"]*)"[^>]*href="\/"/.exec(markup)![1]).toMatch(/(^| )hover:bg-/);
   });

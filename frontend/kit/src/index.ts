@@ -14,6 +14,8 @@ export { Eyebrow } from "./Eyebrow";
 export { Figures } from "./Figures";
 export { FormField } from "./FormField";
 export { IconChip } from "./IconChip";
+export { Menu } from "./Menu";
+export type { MenuGroup, MenuItem } from "./Menu";
 export { Message } from "./Message";
 export { Note } from "./Note";
 export { PageLayout } from "./PageLayout";
