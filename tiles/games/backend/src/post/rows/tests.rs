@@ -1,0 +1,82 @@
+use super::*;
+
+fn at(time: &str) -> DateTime<FixedOffset> {
+    DateTime::parse_from_rfc3339(&format!("{time}:00+01:00")).unwrap()
+}
+
+fn game(id: i64, team: &str, sides: (&str, &str), time: &str, venue: &str) -> Input {
+    Input {
+        id,
+        status: Status::Scheduled,
+        team: team.to_string(),
+        home: Some(sides.0.to_string()),
+        away: Some(sides.1.to_string()),
+        series: None,
+        starts_at: at(time),
+        all_day: false,
+        venue: venue.to_string(),
+    }
+}
+
+fn row(id: &str, time: &str, venue: &str, chips: &[&str], opponent: Option<&str>) -> Row {
+    Row {
+        id: id.to_string(),
+        starts_at: at(time),
+        venue: venue.to_string(),
+        opponent: opponent.map(str::to_string),
+        chips: chips.iter().map(|chip| chip.to_string()).collect(),
+        series: None,
+    }
+}
+
+#[test]
+fn home_games_become_rows_by_day_with_the_rest_counted() {
+    const US: &str = "Example Club";
+    let hall = "Sport  Hall, court 2";
+    let internal = (US, "Example Club 2");
+    let games = vec![
+        game(1, "P12", (US, "North IF"), "2027-02-07T12:00", "SPORT HALL"),
+        game(2, "F11", ("South BK", US), "2027-02-06T14:00", hall),
+        game(3, "FU16", internal, "2027-02-06T10:00", hall),
+        game(4, "F12", internal, "2027-02-06T10:00", hall),
+        game(5, "P10", (US, "West IK"), "2027-02-06T09:00", "Far Arena"),
+        Input {
+            status: Status::Cancelled,
+            ..game(6, "P11", (US, "East IF"), "2027-02-06T11:00", hall)
+        },
+        Input {
+            all_day: true,
+            ..game(7, "P9", (US, "East IF"), "2027-02-06T00:00", hall)
+        },
+    ];
+    let venues = [" sport hall ".to_string()];
+
+    assert_eq!(
+        rows(games, &venues),
+        Rows {
+            days: vec![
+                Day {
+                    date: at("2027-02-06T10:00").date_naive(),
+                    rows: vec![
+                        row("3+4", "2027-02-06T10:00", hall, &["FU16", "F12"], None),
+                        row("2", "2027-02-06T14:00", hall, &["F11"], Some("South BK")),
+                    ],
+                },
+                Day {
+                    date: at("2027-02-07T12:00").date_naive(),
+                    rows: vec![row(
+                        "1",
+                        "2027-02-07T12:00",
+                        "SPORT HALL",
+                        &["P12"],
+                        Some("North IF")
+                    )],
+                },
+            ],
+            left_out: LeftOut {
+                cancelled: 1,
+                all_day: 1
+            },
+        }
+    );
+}
