@@ -35,6 +35,8 @@ pub struct RowStyle {
     pub heading_size: u16,
     /// The weight of the headings' text other than the weekday.
     pub date: Weight,
+    /// Whether the list is in the middle of the area, not at its top.
+    pub centred: bool,
 }
 
 /// Headings and rows at their usual sizes.
@@ -45,6 +47,7 @@ impl From<Weight> for RowStyle {
             spacing: 100,
             heading_size: 100,
             date: Weight::Bold,
+            centred: false,
         }
     }
 }
@@ -83,7 +86,8 @@ pub struct Layout {
 
 /// The layout at the largest size, from `max` down to `min`, at which every
 /// day and row fits the area. With a `panel` behind the list, a padding is
-/// kept inside the area. `measure` gives the width of a text.
+/// kept inside the area. A centred list has as much of the area above it, or
+/// its panel, as below. `measure` gives the width of a text.
 pub fn layout(
     blocks: &[Block],
     area: Rect,
@@ -96,9 +100,20 @@ pub fn layout(
     let mut size = max.max(min);
     loop {
         let padding = if panel { size * PANEL_PADDING } else { 0.0 };
-        if let Some((items, bottom)) = place(blocks, inset(area, padding), size, style, measure) {
+        if let Some((mut items, bottom)) = place(blocks, inset(area, padding), size, style, measure)
+        {
+            let height = bottom + padding - area.y;
+            let down = if style.centred {
+                (area.height - height) / 2.0
+            } else {
+                0.0
+            };
+            for item in &mut items {
+                lower(item, down);
+            }
             let panel = panel.then_some(Rect {
-                height: bottom + padding - area.y,
+                y: area.y + down,
+                height,
                 ..area
             });
             return Ok(Layout { size, items, panel });
@@ -130,6 +145,17 @@ fn inset(area: Rect, by: f32) -> Rect {
         y: area.y + by,
         width: area.width - 2.0 * by,
         height: area.height - 2.0 * by,
+    }
+}
+
+/// Moves the item this far down.
+fn lower(item: &mut Item, by: f32) {
+    match item {
+        Item::Text { y, .. } => *y += by,
+        Item::Chip { y, baseline, .. } => {
+            *y += by;
+            *baseline += by;
+        }
     }
 }
 

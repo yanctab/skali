@@ -2,6 +2,7 @@ use super::*;
 use crate::post::look::{validate, Font, LookInput};
 use crate::post::names::Language;
 use crate::post::rows::Row;
+use crate::post::saved::Fields;
 use crate::post::template::Templates;
 
 #[test]
@@ -161,5 +162,156 @@ fn the_date_is_drawn_in_the_chosen_weight_and_another_is_refused() {
             "700",
             Some("the date weight is regular, semibold or bold"),
         )
+    );
+}
+
+/// A game of a list.
+fn game() -> Row {
+    Row {
+        id: "1".to_string(),
+        starts_at: chrono::DateTime::parse_from_rfc3339("2027-02-06T10:00:00+01:00").unwrap(),
+        venue: "Sport Hall".to_string(),
+        opponent: Some("North IF".to_string()),
+        chips: vec!["P12".to_string()],
+        series: None,
+    }
+}
+
+/// The layout of one day of `count` games, on a square picture of 4000, where
+/// the lists of these tests have room to spare.
+fn listed(count: usize, input: LookInput) -> Layout {
+    let look = Fields::default().look(input).unwrap();
+    let rows: Vec<Row> = (0..count).map(|_| game()).collect();
+    let block = Block {
+        heading: Templates::new(None, None, None)
+            .unwrap()
+            .heading_parts(rows[0].starts_at.date_naive(), Language::English),
+        rows: &rows,
+    };
+    let db = fontdb();
+    let measure = measure(&db, look.font);
+    lay_out(&[block], &look, (4000, 4000), &measure).unwrap()
+}
+
+/// The row spacing and the heading size of the layout, in percent of the
+/// usual ones.
+fn percents(layout: &Layout) -> (f32, f32) {
+    let baselines: Vec<f32> = layout
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Text { y, text, .. } if text == "North IF" => Some(*y),
+            _ => None,
+        })
+        .collect();
+    let Item::Text { size: heading, .. } = &layout.items[0] else {
+        panic!("the heading is first");
+    };
+    (
+        ((baselines[1] - baselines[0]) / (layout.size * 1.65) * 100.0).round(),
+        (heading / (layout.size * 1.25) * 100.0).round(),
+    )
+}
+
+#[test]
+fn with_auto_adjust_the_spacing_and_heading_size_follow_the_number_of_rows() {
+    let adjusted = [8, 3].map(|count| {
+        percents(&listed(
+            count,
+            LookInput {
+                auto_adjust: true,
+                ..LookInput::default()
+            },
+        ))
+    });
+
+    assert_eq!(adjusted, [(130.0, 130.0), (170.0, 145.0)]);
+}
+
+#[test]
+fn with_auto_adjust_the_area_for_many_games_is_used_from_5_rows() {
+    // Where the heading starts, which is at the left of the area
+    let left = |count, area_many| {
+        let layout = listed(
+            count,
+            LookInput {
+                area: Some("10,0,60,100"),
+                area_many,
+                auto_adjust: true,
+                ..LookInput::default()
+            },
+        );
+        let Item::Text { x, .. } = &layout.items[0] else {
+            panic!("the heading is first");
+        };
+        *x
+    };
+    let many = Some("30,0,60,100");
+
+    assert_eq!(
+        [left(4, many), left(5, many), left(5, None)],
+        [400.0, 1200.0, 400.0]
+    );
+}
+
+#[test]
+fn with_auto_adjust_the_list_and_its_panel_are_centred_in_the_area() {
+    let list = |panel_opacity| {
+        listed(
+            3,
+            LookInput {
+                area: Some("10,10,60,80"),
+                panel_opacity: Some(panel_opacity),
+                auto_adjust: true,
+                ..LookInput::default()
+            },
+        )
+    };
+    // The area is from 400 down to 3600
+    let (top, bottom) = (400.0, 3600.0);
+    let bare = list("0");
+    let size = bare.size;
+    // Lines of 1.9 and 1.65 times the text of a row, at 145 and 170 percent,
+    // with the baseline 0.36 of the text's size below the middle
+    let Item::Text {
+        y, size: heading, ..
+    } = &bare.items[0]
+    else {
+        panic!("the heading is first");
+    };
+    let first = y - size * 1.9 * 1.45 / 2.0 - heading * 0.36;
+    let last = match bare.items.last() {
+        Some(Item::Text { y, .. }) => y - size * 0.36 + size * 1.65 * 1.7 / 2.0,
+        _ => panic!("the opponent is last"),
+    };
+    let panel = list("60").panel.unwrap();
+    let off = [
+        (first - top) - (bottom - last),
+        (panel.y - top) - (bottom - panel.y - panel.height),
+    ];
+
+    assert!(
+        off.iter().all(|off| off.abs() <= 1.0) && first > top + 1.0,
+        "{off:?}"
+    );
+}
+
+#[test]
+fn with_auto_adjust_a_row_spacing_or_heading_size_asked_for_wins() {
+    let adjusted = |row_spacing, heading_size| {
+        percents(&listed(
+            8,
+            LookInput {
+                row_spacing,
+                heading_size,
+                auto_adjust: true,
+                ..LookInput::default()
+            },
+        ))
+    };
+
+    assert_eq!(
+        [adjusted(None, Some("120")), adjusted(Some("200"), None)],
+        [(130.0, 120.0), (200.0, 130.0)]
     );
 }

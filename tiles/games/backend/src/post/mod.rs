@@ -1,6 +1,7 @@
 //! The weekend post: next weekend's games, made ready to post (ADR 0024).
 
 pub(crate) mod api;
+mod auto;
 pub(crate) mod cli;
 pub(crate) mod image;
 mod layout;
