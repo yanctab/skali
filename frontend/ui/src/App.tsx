@@ -3,6 +3,7 @@ import { modules } from "virtual:skali-pages";
 import { AccountPage } from "./AccountPage";
 import { AdminOnly } from "./AdminOnly";
 import { adminRoutes } from "./adminSections";
+import { EditViewProvider } from "./editView";
 import { LoginPage } from "./LoginPage";
 import { NotFoundPage } from "./NotFoundPage";
 import { SessionProvider } from "./session";
@@ -22,37 +23,39 @@ export function App() {
   return (
     <SessionProvider>
       <SiteNameProvider>
-        <BrowserRouter>
-          <Routes>
-            <Route element={<Shell />}>
-              {adminRoutes().map(({ path, page: Page, adminOnly }) => (
-                <Route
-                  key={path}
-                  path={path}
-                  element={
-                    adminOnly ? (
-                      // One per address, so that each asks the server anew
-                      <AdminOnly key={path}>
+        <EditViewProvider>
+          <BrowserRouter>
+            <Routes>
+              <Route element={<Shell />}>
+                {adminRoutes().map(({ path, page: Page, adminOnly }) => (
+                  <Route
+                    key={path}
+                    path={path}
+                    element={
+                      adminOnly ? (
+                        // One per address, so that each asks the server anew
+                        <AdminOnly key={path}>
+                          <Page />
+                        </AdminOnly>
+                      ) : (
                         <Page />
-                      </AdminOnly>
-                    ) : (
-                      <Page />
-                    )
-                  }
-                />
-              ))}
-              {/* The bare admin address opens the first admin page */}
-              <Route path="/admin" element={<Navigate to="/admin/users" replace />} />
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/setup" element={<SetupPage />} />
-              <Route path="/account" element={<AccountPage />} />
-              {tilePages.map(({ route, ...page }) => (
-                <Route key={route} path={route} element={<TilePage {...page} />} />
-              ))}
-              <Route path="*" element={<NotFoundPage />} />
-            </Route>
-          </Routes>
-        </BrowserRouter>
+                      )
+                    }
+                  />
+                ))}
+                {/* The bare admin address opens the first admin page */}
+                <Route path="/admin" element={<Navigate to="/admin/users" replace />} />
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/setup" element={<SetupPage />} />
+                <Route path="/account" element={<AccountPage />} />
+                {tilePages.map(({ route, ...page }) => (
+                  <Route key={route} path={route} element={<TilePage {...page} />} />
+                ))}
+                <Route path="*" element={<NotFoundPage />} />
+              </Route>
+            </Routes>
+          </BrowserRouter>
+        </EditViewProvider>
       </SiteNameProvider>
     </SessionProvider>
   );

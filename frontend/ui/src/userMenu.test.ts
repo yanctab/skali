@@ -5,13 +5,15 @@ import { MemoryRouter, NavLink } from "react-router";
 import { describe, expect, it } from "vitest";
 import { userMenu } from "./userMenu";
 
+const actions = { editing: false, editPanel: () => {}, logOut: () => {} };
+
 /** The dropdown of a viewer as it is written into the page. */
-function dropdown(viewer: "member" | "admin") {
+function dropdown(viewer: "member" | "admin", editing = false) {
   const menu = h(Menu, {
     label: "Ann Berg",
     address: "a",
     link: NavLink,
-    groups: userMenu(viewer, () => {}),
+    groups: userMenu(viewer, { ...actions, editing }),
   });
   return renderToStaticMarkup(h(MemoryRouter, null, menu));
 }
@@ -34,6 +36,7 @@ describe("the menu at the top right", () => {
   it("gives an admin the Admin group over Account and Log out", () => {
     expect(words(dropdown("admin"))).toEqual([
       "Admin",
+      "Edit panel",
       "Users",
       "Groups",
       "Theme",
@@ -43,7 +46,21 @@ describe("the menu at the top right", () => {
     ]);
   });
 
+  it("offers to stop editing while edit view is on", () => {
+    expect(words(dropdown("admin", true))[1]).toBe("Stop editing");
+  });
+
+  it("does what Edit panel is for when it is chosen", () => {
+    let chosen = false;
+    const [admin] = userMenu("admin", { ...actions, editPanel: () => (chosen = true) });
+    const [first] = admin.items;
+    if ("onSelect" in first) {
+      first.onSelect();
+    }
+    expect(chosen).toBe(true);
+  });
+
   it("has nothing in it for a visitor", () => {
-    expect(userMenu("anonymous", () => {})).toEqual([]);
+    expect(userMenu("anonymous", actions)).toEqual([]);
   });
 });

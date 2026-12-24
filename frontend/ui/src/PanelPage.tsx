@@ -6,6 +6,7 @@ import { Link } from "react-router";
 import { panelCards, type Card as PanelCard, type CardSign, type CardState } from "./cards";
 import { client } from "./client";
 import { EditSwitch } from "./EditSwitch";
+import { useEditView } from "./editView";
 import { Icon } from "./Icon";
 import { preview } from "./preview";
 import { Reveal } from "./Reveal";
@@ -118,8 +119,7 @@ export function Welcome({ panel }: { panel: Panel }) {
 export function PanelPage() {
   const [panel, setPanel] = useState<Panel>(unanswered);
   const [failed, setFailed] = useState(false);
-  // Page state only, so that the edit view is off after every page load
-  const [edit, setEdit] = useState(false);
+  const { editing: edit, setEditing: setEdit } = useEditView();
   const [selected, setSelected] = useState<string | null>(null);
 
   // The button of the tile whose edit box is open
@@ -154,6 +154,12 @@ export function PanelPage() {
   // The server says who is an admin; for anyone else there is nothing to edit
   const editing = panel.admin && edit && user !== null;
 
+  // No box stays open from one turn of the edit view to the next
+  useEffect(() => {
+    setSelected(null);
+    setGone(false);
+  }, [edit]);
+
   // Closes the box of this tile only: a click on another tile opens that one's
   const close = useCallback(
     () => setSelected((open) => (open === selected ? null : open)),
@@ -181,12 +187,6 @@ export function PanelPage() {
   const welcomed =
     panel.show_welcome && (panel.label ?? panel.heading ?? panel.description) !== null;
 
-  function switchEdit(on: boolean) {
-    setEdit(on);
-    setSelected(null);
-    setGone(false);
-  }
-
   function select(id: string) {
     setGone(false);
     setSelected((open) => (open === id ? null : id));
@@ -203,7 +203,7 @@ export function PanelPage() {
         {!(welcomed && panel.heading !== null) && <h1 className="sr-only">{name}</h1>}
         {panel.admin && (
           <div className="mb-5 flex justify-end">
-            <EditSwitch on={edit} onChange={switchEdit} />
+            <EditSwitch on={edit} onChange={setEdit} />
           </div>
         )}
         {panel.admin && !editing && (

@@ -1,4 +1,5 @@
 import { Outlet, useLocation, useMatch, useNavigate } from "react-router";
+import { useEditView } from "./editView";
 import { MenuBar } from "./MenuBar";
 import { loginAddress } from "./returnAddress";
 import { useSession } from "./session";
@@ -9,6 +10,7 @@ export function Shell() {
   const { user, visitor, logout } = useSession();
   const navigate = useNavigate();
   const { name } = useSiteName();
+  const { editing, setEditing } = useEditView();
 
   const { pathname, search, hash } = useLocation();
   const onLogin = useMatch("/login") !== null;
@@ -22,6 +24,10 @@ export function Shell() {
     await logout();
   }
 
+  function editPanel() {
+    setEditing(!editing);
+  }
+
   // Not on the panel. Nor before the server has said who is logged in: what a
   // visitor is not given would else come and go
   const known = user !== null || visitor;
@@ -30,7 +36,11 @@ export function Shell() {
   const menu = user
     ? {
         label: user.display_name,
-        groups: userMenu(user.is_admin ? "admin" : "member", leave),
+        groups: userMenu(user.is_admin ? "admin" : "member", {
+          editing,
+          editPanel,
+          logOut: leave,
+        }),
       }
     : undefined;
   const login = visitor && !onLogin ? toLogin : undefined;
