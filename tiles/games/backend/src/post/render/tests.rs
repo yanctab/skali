@@ -11,7 +11,9 @@ fn the_font_database_holds_the_bundled_fonts_and_no_other() {
     faces.sort();
     let mut bundled: Vec<(String, u16)> = Font::ALL
         .iter()
-        .flat_map(|font| [400, 700].map(|weight| (font.family().to_string(), weight)))
+        .flat_map(|font| [400, 600, 700].map(|weight| (font.family().to_string(), weight)))
+        // Bebas Neue has no SemiBold
+        .filter(|face| *face != ("Bebas Neue".to_string(), 600))
         .collect();
     bundled.sort();
 

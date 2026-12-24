@@ -40,3 +40,8 @@ line, is the file OFL-<family>.txt beside the fonts:
   Bebas Neue        https://github.com/dharmatype/Bebas-Neue
   Titillium Web     https://github.com/google/fonts (ofl/titilliumweb),
                     licence file OFL-TitilliumWeb.txt
+
+RobotoCondensed-SemiBold.ttf is not a file of that release, which has no
+static SemiBold of the condensed width. It was made from the release's
+hinted/Roboto[ital,wdth,wght].ttf with the instancer of fontTools 4.69.1, at
+weight 600, width 75 and italic 0, and given the names of a SemiBold.

@@ -17,19 +17,25 @@ use super::template::Templates;
 #[cfg(test)]
 mod tests;
 
-/// Regular and bold of each font of the look.
-const FONTS: [&[u8]; 12] = [
+/// Regular, SemiBold and bold of each font of the look; Bebas Neue has no
+/// SemiBold.
+const FONTS: [&[u8]; 17] = [
     include_bytes!("../../fonts/Inter-Regular.ttf"),
+    include_bytes!("../../fonts/Inter-SemiBold.ttf"),
     include_bytes!("../../fonts/Inter-Bold.ttf"),
     include_bytes!("../../fonts/Montserrat-Regular.ttf"),
+    include_bytes!("../../fonts/Montserrat-SemiBold.ttf"),
     include_bytes!("../../fonts/Montserrat-Bold.ttf"),
     include_bytes!("../../fonts/Oswald-Regular.ttf"),
+    include_bytes!("../../fonts/Oswald-SemiBold.ttf"),
     include_bytes!("../../fonts/Oswald-Bold.ttf"),
     include_bytes!("../../fonts/RobotoCondensed-Regular.ttf"),
+    include_bytes!("../../fonts/RobotoCondensed-SemiBold.ttf"),
     include_bytes!("../../fonts/RobotoCondensed-Bold.ttf"),
     include_bytes!("../../fonts/BebasNeue-Regular.ttf"),
     include_bytes!("../../fonts/BebasNeue-Bold.ttf"),
     include_bytes!("../../fonts/TitilliumWeb-Regular.ttf"),
+    include_bytes!("../../fonts/TitilliumWeb-SemiBold.ttf"),
     include_bytes!("../../fonts/TitilliumWeb-Bold.ttf"),
 ];
 
