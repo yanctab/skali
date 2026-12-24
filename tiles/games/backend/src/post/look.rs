@@ -33,6 +33,15 @@ pub enum Weight {
 }
 
 impl Weight {
+    /// As it is written in a look.
+    pub fn name(self) -> &'static str {
+        match self {
+            Weight::Regular => "regular",
+            Weight::SemiBold => "semibold",
+            Weight::Bold => "bold",
+        }
+    }
+
     /// As font files and SVG number it.
     pub fn number(self) -> u16 {
         match self {
@@ -141,26 +150,57 @@ impl Font {
     }
 }
 
-pub fn validate(input: LookInput) -> Result<Look, String> {
+/// Why a look is refused.
+#[derive(Debug, PartialEq)]
+pub struct LookError {
+    /// The code the routes answer.
+    pub reason: &'static str,
+    /// What the command says.
+    pub message: String,
+}
+
+impl LookError {
+    fn new(reason: &'static str, message: impl Into<String>) -> LookError {
+        LookError {
+            reason,
+            message: message.into(),
+        }
+    }
+}
+
+impl From<LookError> for String {
+    fn from(error: LookError) -> String {
+        error.message
+    }
+}
+
+pub fn validate(input: LookInput) -> Result<Look, LookError> {
     let defaults = Look::default();
     let area = match input.area {
-        Some(written) => area(written).ok_or(
-            "the area is left,top,width,height in percent, inside the picture: \
-             like 50,15,45,75",
-        )?,
+        Some(written) => area(written).ok_or_else(|| {
+            LookError::new(
+                "area_out_of_bounds",
+                "the area is left,top,width,height in percent, inside the picture: \
+                 like 50,15,45,75",
+            )
+        })?,
         None => defaults.area,
     };
     let font = match input.font {
         Some(name) => Font::ALL
             .into_iter()
             .find(|font| font.family().eq_ignore_ascii_case(name.trim()))
-            .ok_or(
-                "no such font: Inter, Montserrat, Oswald, Roboto Condensed, Bebas Neue \
-                 or Titillium Web",
-            )?,
+            .ok_or_else(|| {
+                LookError::new(
+                    "font_unknown",
+                    "no such font: Inter, Montserrat, Oswald, Roboto Condensed, Bebas Neue \
+                     or Titillium Web",
+                )
+            })?,
         None => defaults.font,
     };
     let opponent_weight = weight(
+        "opponent_weight_unknown",
         "the opponent weight",
         input.opponent_weight,
         defaults.opponent_weight,
@@ -178,7 +218,12 @@ pub fn validate(input: LookInput) -> Result<Look, String> {
             .parse()
             .ok()
             .filter(|percent| (0.0..=100.0).contains(percent))
-            .ok_or("the panel opacity is a number from 0 to 100")?,
+            .ok_or_else(|| {
+                LookError::new(
+                    "panel_opacity_out_of_range",
+                    "the panel opacity is a number from 0 to 100",
+                )
+            })?,
         None => defaults.panel_opacity,
     };
     let row_spacing = match input.row_spacing {
@@ -187,7 +232,12 @@ pub fn validate(input: LookInput) -> Result<Look, String> {
             .parse()
             .ok()
             .filter(|percent| (90..=300).contains(percent))
-            .ok_or("the row spacing is a whole number from 90 to 300")?,
+            .ok_or_else(|| {
+                LookError::new(
+                    "row_spacing_out_of_range",
+                    "the row spacing is a whole number from 90 to 300",
+                )
+            })?,
         None => defaults.row_spacing,
     };
     let heading_size = match input.heading_size {
@@ -196,18 +246,44 @@ pub fn validate(input: LookInput) -> Result<Look, String> {
             .parse()
             .ok()
             .filter(|percent| (80..=200).contains(percent))
-            .ok_or("the heading size is a whole number from 80 to 200")?,
+            .ok_or_else(|| {
+                LookError::new(
+                    "heading_size_out_of_range",
+                    "the heading size is a whole number from 80 to 200",
+                )
+            })?,
         None => defaults.heading_size,
     };
-    let date_weight = weight("the date weight", input.date_weight, defaults.date_weight)?;
+    let date_weight = weight(
+        "date_weight_unknown",
+        "the date weight",
+        input.date_weight,
+        defaults.date_weight,
+    )?;
     Ok(Look {
         area,
         font,
-        colour1: colour("colour 1", input.colour1, defaults.colour1)?,
-        colour2: colour("colour 2", input.colour2, defaults.colour2)?,
-        text_colour: colour("the text colour", input.text_colour, defaults.text_colour)?,
+        colour1: colour(
+            "invalid_colour_colour1",
+            "colour 1",
+            input.colour1,
+            defaults.colour1,
+        )?,
+        colour2: colour(
+            "invalid_colour_colour2",
+            "colour 2",
+            input.colour2,
+            defaults.colour2,
+        )?,
+        text_colour: colour(
+            "invalid_colour_text",
+            "the text colour",
+            input.text_colour,
+            defaults.text_colour,
+        )?,
         team_prefixes,
         panel_colour: colour(
+            "invalid_colour_panel",
             "the panel colour",
             input.panel_colour,
             defaults.panel_colour,
@@ -239,20 +315,37 @@ fn area(written: &str) -> Option<Area> {
     })
 }
 
-fn weight(name: &str, written: Option<&str>, default: Weight) -> Result<Weight, String> {
+fn weight(
+    reason: &'static str,
+    name: &str,
+    written: Option<&str>,
+    default: Weight,
+) -> Result<Weight, LookError> {
     match written.map(str::trim) {
         Some("regular") => Ok(Weight::Regular),
         Some("semibold") => Ok(Weight::SemiBold),
         Some("bold") => Ok(Weight::Bold),
-        Some(_) => Err(format!("{name} is regular, semibold or bold")),
+        Some(_) => Err(LookError::new(
+            reason,
+            format!("{name} is regular, semibold or bold"),
+        )),
         None => Ok(default),
     }
 }
 
-fn colour(name: &str, written: Option<&str>, default: String) -> Result<String, String> {
+fn colour(
+    reason: &'static str,
+    name: &str,
+    written: Option<&str>,
+    default: String,
+) -> Result<String, LookError> {
     match written {
-        Some(written) => parse_hex(written)
-            .ok_or_else(|| format!("{name} is not a colour: write it like #f4a582")),
+        Some(written) => parse_hex(written).ok_or_else(|| {
+            LookError::new(
+                reason,
+                format!("{name} is not a colour: write it like #f4a582"),
+            )
+        }),
         None => Ok(default),
     }
 }

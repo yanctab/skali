@@ -93,6 +93,21 @@ pub fn module() -> Module {
                 post::routes::put_settings,
             ),
             Route::get(
+                "/admin/weekend-post/look",
+                "configure",
+                post::routes::read_look,
+            ),
+            Route::put(
+                "/admin/weekend-post/look",
+                "configure",
+                post::routes::put_look,
+            ),
+            Route::post(
+                "/admin/weekend-post/preview",
+                "configure",
+                post::routes::preview,
+            ),
+            Route::get(
                 "/admin/weekend-post/venues",
                 "configure",
                 post::routes::venues,

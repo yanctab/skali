@@ -19,7 +19,7 @@ fn the_look_picks_chip_colours_and_refuses_what_is_not_valid() {
         ..LookInput::default()
     })
     .map(|look| look.font.family());
-    let refused = |input: LookInput| validate(input).err();
+    let refused = |input: LookInput| validate(input).err().map(|error| error.message);
 
     assert_eq!(
         (

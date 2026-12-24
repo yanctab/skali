@@ -27,7 +27,11 @@ export async function upload(client: Client, moduleId: string, file: Blob): Prom
 }
 
 /** The picture the weekend post is drawn on. */
-export function Background({ client, moduleId }: Pick<TilePageProps, "client" | "moduleId">) {
+export function Background({
+  client,
+  moduleId,
+  onUploaded,
+}: Pick<TilePageProps, "client" | "moduleId"> & { onUploaded?: () => void }) {
   // Counts the uploads, so that the preview is fetched anew
   const [version, setVersion] = useState(0);
   const [missing, setMissing] = useState(false);
@@ -52,6 +56,7 @@ export function Background({ client, moduleId }: Pick<TilePageProps, "client" | 
     setVersion((stored) => stored + 1);
     setMissing(false);
     setDone("Background uploaded.");
+    onUploaded?.();
   }
 
   return (

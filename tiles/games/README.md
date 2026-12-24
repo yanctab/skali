@@ -50,7 +50,7 @@ A season is half a year: spring is 1 January to 30 June, autumn 1 July to 31 Dec
 | `planned_sync` | `season_id` (deleted with the season), `date`, `status` (`planned`, `done` or `failed`), `run_id` (the run that settled it, empty until the tick has synced for it), one row per season and date |
 | `post_image` | `kind` (`background`; `sample` is allowed and not used yet), `bytes`, `content_type`, `size`, `updated_at`; one row per kind |
 | `game` | `id` (stays while the source's uid does), `season_id` (deleted with the season), `source`, `source_ref` (the uid), `kind`, `status` (`scheduled` or `cancelled`), `team`, `home`, `away`, `series`, `title`, `starts_at`, `ends_at`, `all_day`, `gathers_at`, `venue`, `synced_at`; unique on season, source and uid |
-| `post_settings` | the settings of the weekend post, at most one row (`id` is 1): `home_venues` (names), `post_template`, `line_template`, `day_template` (each empty until saved, which means the default), `updated_at` |
+| `post_settings` | the settings of the weekend post, at most one row (`id` is 1): `home_venues` (names), `post_template`, `line_template`, `day_template` (each empty until saved, which means the default), `look` (`jsonb`, see [The look](#the-look); empty until saved), `updated_at` |
 | `run` | `id`, `season_id` (deleted with the season), `trigger` (`manual` for the button, `cli` for the command, or `schedule` for the tick), `actor_user_id` (the user's id only, ADR 0016; empty for the tick), `started_at`, `finished_at`, `result` (`ok`, `failed` or `stopped`), `added`, `updated`, `cancelled`, `deleted`, `error` |
 
 The source kind and its settings are both empty until an admin sets them.
@@ -65,7 +65,8 @@ it is in the run log only. Deleting a season puts
 `games.season.deleted` there, with the season's id as target and its `name` and number of stored
 games (`games`) as details. Saving the weekend post's settings puts
 `games.weekend_post.settings_updated` there, with the number of stored home venues
-(`home_venues`) as its only detail. Uploading a background of the weekend post puts
+(`home_venues`) as its only detail. Saving its look puts
+`games.weekend_post.look_updated` there, with no details. Uploading a background of the weekend post puts
 `games.post.background_set` there, with its `content_type` and `size` as details.
 
 ## Deleting a season
@@ -225,6 +226,9 @@ Under `/api/modules/games`. Refusals are 400, 401, 403, 404 or 409 with `{"reaso
 | `POST /weekend-post/render` with `{"rows": ["123", "130+131"]}` | `games.post` | `200 {"text", "png_base64", "picture_refused"}`: the post text of those rows of next weekend, see [Post text](#post-text), and the picture of them, see [Post picture](#post-picture), which may be missing while the text is not; `409 {"reason": "rows_changed"}` when an id is not among its rows, as after a sync; `400 {"reason": "rows_invalid"}` when not of this shape |
 | `GET /admin/weekend-post/settings` | `games.configure` | `200 {"home_venues": [...], "post_template", "line_template", "day_template"}`; until saved, the venues are empty and the templates the defaults |
 | `PUT /admin/weekend-post/settings` with any of those fields | `games.configure` | `200` with the settings as stored; a field that is left out stays as it was. Spaces around a venue's name are removed, and blank names and repeats (ignoring case and extra spaces) are dropped. `400 {"reason": "post_placeholder_unknown"}`, `"line_placeholder_unknown"` or `"day_placeholder_unknown"` for a template with a placeholder it does not have, and nothing is saved; `400 {"reason": "settings_invalid"}` when not of this shape |
+| `GET /admin/weekend-post/look` | `games.configure` | `200` with the fields of [the look](#the-look); until saved, the defaults |
+| `PUT /admin/weekend-post/look` with those fields | `games.configure` | `200` with the look as stored. The whole look is replaced: a field that is left out gets its default. `400 {"reason"}` for a value that is refused, see [the look](#the-look), and nothing is saved; `400 {"reason": "look_invalid"}` when not of this shape |
+| `POST /admin/weekend-post/preview` with those fields | `games.configure` | `200 {"png_base64", "picture_refused"}`: a PNG in base64 of that look, saved or not, with made-up games on the stored background, and `picture_refused` as for [the post picture](#post-picture). It stores nothing. Refuses a look as `PUT` does |
 | `GET /admin/weekend-post/venues` | `games.configure` | `200 {"venues": [{"venue", "count"}]}`: the venues of the stored games from today (the date in Sweden) to 56 days ahead, of every status, the most used first. A game without a venue is not counted |
 | `GET /sync/seasons` | `games.sync` | `200 {"seasons": [{"id", "name", "starts_on", "ends_on", "source_set"}], "is_admin"}`, the latest first; `is_admin` says whether the caller is an admin |
 | `GET /sync/seasons/{id}` | `games.runs.read` | `200 {"id", "name", "starts_on", "ends_on", "source", "sync_dates", "runs"}`; `404 {"reason": "season_unknown"}`. `source` is `null` or `{"kind", "team_suffix", "cup_words", "timezone"}`, without the calendar address; `sync_dates` is `[{"date", "status"}]`, the earliest first, with `run_id` on a date the tick has synced for; `runs` are the last ten, the latest first, see [Runs](#runs) |
@@ -264,8 +268,7 @@ The names of weekdays and months are Swedish on the page and the route.
 ### Post picture
 
 `png_base64` is a PNG of the rows, drawn on the stored background and of its size, in base64. The
-day headings are made with the stored day heading template, and the look is the default one of
-[post render](#post-render): the list in the right half.
+day headings are made with the stored day heading template, and the look is [the saved one](#the-look).
 
 The text of the post comes back even when the picture cannot be drawn: `png_base64` is then
 `null` and `picture_refused` says why, and with a picture `picture_refused` is `null`. The cause of
@@ -276,6 +279,25 @@ The text of the post comes back even when the picture cannot be drawn: `png_base
 | `no_background` | no background is stored | No background uploaded yet |
 | `too_many_games_for_area` | the list does not fit even at the smallest font size | Too many games for the area: untick some or make the area bigger |
 | `render_failed` | the stored background cannot be decoded, or drawing failed otherwise | The picture could not be drawn |
+
+### The look
+
+One look, set on the Weekend post tab, is used for the picture on the page and, for the options
+left out, by [post render](#post-render). What the fields mean, their ranges and their defaults
+are those of the options there.
+
+| Field | Is the option | Refused with `reason` |
+| --- | --- | --- |
+| `area_left`, `area_top`, `area_width`, `area_height` | `--area` | `area_out_of_bounds` |
+| `font` | `--font` | `font_unknown` |
+| `colour1`, `colour2` | `--colour1`, `--colour2` | `invalid_colour_colour1`, `invalid_colour_colour2` |
+| `text_colour` | `--text-colour` | `invalid_colour_text` |
+| `team_prefixes` | `--prefixes` | |
+| `panel_colour`, `panel_opacity` | `--panel-colour`, `--panel-opacity` | `invalid_colour_panel`, `panel_opacity_out_of_range` |
+| `opponent_weight`, `date_weight` | `--opponent-weight`, `--date-weight` | `opponent_weight_unknown`, `date_weight_unknown` |
+| `row_spacing`, `heading_size` | `--row-spacing`, `--heading-size` | `row_spacing_out_of_range`, `heading_size_out_of_range` |
+
+A number may be written as a number or as text, and reads back as it was written.
 
 ### Runs
 
@@ -355,6 +377,9 @@ just run demo games post render --as ann@club.example \
 The PNG, of the background's width and height, goes to `--out`, and the post text to stdout. A
 relative path is taken from the folder the command is run in.
 
+A look option that is left out is as [the saved look](#the-look) has it; the values in the last
+column are those of a look that was never saved.
+
 | Option | Is | Without it |
 |---|---|---|
 | `--background <path>` | the picture to draw on, PNG, JPEG or WebP, told by its first bytes; SVG is refused | the stored background; refused when there is none |
@@ -406,7 +431,7 @@ In `frontend/` (ADR 0014).
 | `/games` | `games` | the games from today on, the day of the reader's device, grouped by the day they start and filtered by team among those listed: time, teams or title, team, cup, gathering time, venue and series, with a cancelled game struck through and marked "Cancelled". Says so when there are none. Reads `GET /games` only |
 | `/games/weekend-post` | `weekend-post` | the Saturday and Sunday of next weekend. **Generate** lists its home games by day, each with a checkbox, all ticked, and says how many were left out. Below them is the post text of the ticked games, in a box to edit, with **Copy**; it is written anew when a tick changes, and edits are not saved. Below it is the [picture](#post-picture) of the ticked games with **Download PNG**, drawn anew when a tick changes; without a background the page says that an admin needs to upload one, and when the list does not fit the area or the picture cannot be drawn the page says so in its place. The text and **Copy** are there in every case. When a listed game is no longer among the weekend's, the list is read again and the page says so. Says so when there is no home game at our venues, and when no home venue is set yet. Calls `/weekend-post...` only |
 | `/games/sync` | `games-sync` | every season with a **Sync now** button, off while its sync runs and for a season without a source. Shows the counts, or why it failed; after a `stopped` run it asks, with the number of games that would be deleted, and on yes syncs again with `confirm`. The calendar is then fetched anew, so the number deleted can differ. Under each season, to read only: the last ten runs with time, what started it (Sync now, the command or a planned date), result, counts and error; the sync dates with their status; and the source settings, with "Calendar: set" for the address. The runs are read again after each sync, also one that was refused or not answered. Admins get a link to `/games/admin`. Calls `/sync/...` only |
-| `/games/admin` | `games-admin` | two tabs. "Weekend post" uploads the background, refusing in words a file that is no PNG, WebP or JPEG or is over 5 MB, and shows the stored one. Below it are the three templates of the post text, with their placeholders, and why one is refused; then the home venues, one a line, and beside them the venues of the games of the next 8 weeks with their counts. "Seasons" has the seasons with their dates, the source settings of each on a tab per source kind and its sync dates, a **Delete season** button that first asks, with the season's name and its number of stored games as of then, and a form for a new one: half and year give the dates and pre-fill the name; shows why a season is refused |
+| `/games/admin` | `games-admin` | two tabs. "Weekend post" uploads the background, refusing in words a file that is no PNG, WebP or JPEG or is over 5 MB, and shows the stored one. Below it is the look: the list area as four numbers, the font, the colours, the team prefixes, the weights, the heading size, the row spacing and the panel behind the list, beside a preview with made-up games that outlines the list area and is drawn anew shortly after a change, saved or not; **Save look** stores it, and a refused value is said at its field. Then come the three templates of the post text, with their placeholders, and why one is refused; then the home venues, one a line, and beside them the venues of the games of the next 8 weeks with their counts. "Seasons" has the seasons with their dates, the source settings of each on a tab per source kind and its sync dates, a **Delete season** button that first asks, with the season's name and its number of stored games as of then, and a form for a new one: half and year give the dates and pre-fill the name; shows why a season is refused |
 
 ## MCP
 
