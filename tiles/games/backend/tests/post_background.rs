@@ -2,7 +2,7 @@
 //! `post render`.
 
 use skali_module_api::sqlx;
-use skali_testing::{run, TestApp};
+use skali_testing::{json, run, TestApp};
 
 const BACKGROUND: &str = "/admin/weekend-post/background";
 
@@ -37,5 +37,25 @@ fn an_uploaded_png_jpeg_or_webp_is_stored_with_its_content_type() {
                 )
             );
         }
+    });
+}
+
+#[test]
+fn a_file_that_is_no_png_jpeg_or_webp_by_content_is_refused() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+        let svg: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>"#;
+        let renamed: &[u8] = b"#!/bin/sh\necho this is background.png";
+        let riff: &[u8] = b"RIFF\x04\0\0\0WAVEsound";
+
+        let mut answers = Vec::new();
+        for bytes in [svg, renamed, riff, b""] {
+            let answer = app.post_file(&admin, BACKGROUND, bytes.to_vec()).await;
+            answers.push((answer.status, answer.body));
+        }
+
+        let refused = (415, json!({ "reason": "unsupported_image" }));
+        assert_eq!(answers, vec![refused; 4]);
     });
 }
