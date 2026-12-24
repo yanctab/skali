@@ -4,8 +4,9 @@ A library of the organization's own pages in Markdown, filled by a crawler of it
 website and read by an LLM over MCP (ADR 0006, 0010, 0020).
 
 So far the module has its three tiles, the settings of the Svenskalag source, commands that
-crawl the site into the library, show how it stands and search it, and MCP tools that search,
-list and read it. The search page is not built yet, and nothing crawls on a schedule.
+crawl the site into the library, show how it stands and search it, Crawl now on the Svenskalag
+tab, and MCP tools that search, list and read it. The search page is not built yet, and nothing
+crawls on a schedule.
 
 ## Tiles
 
@@ -87,7 +88,8 @@ last `changed`, and its `status`: `ok` is a page of the library; `gone` (404 or 
 before they are due. `chunk` holds what is searched, see below.
 
 `run` holds the last 20 crawl runs: start, end, who started it (a user's id, or none for skali
-itself), `status`, the counts of new, changed, unchanged and removed pages, and the errors.
+itself), `status`, the counts of new, changed, unchanged and removed pages, the errors, and of a run that
+is going the pages fetched, the queue left and the current page.
 
 ## Crawling
 
@@ -132,7 +134,7 @@ fetched or removed.
 
 **Runs.** Every crawl is recorded as a run; a dry run is not. Only one run goes at a time: while
 one is going another is refused with "a crawl is already running" (a Postgres advisory lock). The
-counts and errors are written as the run goes. Its `status` is `running`, `done`,
+counts, the errors and how far it has come are written as the run goes. Its `status` is `running`, `done`,
 `done_with_errors` (some pages could not be fetched or read), `failed` (the run stopped, for
 instance on an unreadable `robots.txt`; the reason is the last of its errors) or `interrupted`: a
 run that is recorded as running while none holds the lock, because of a restart for instance. It
@@ -145,13 +147,26 @@ that `#` is free for the page's title), lists, tables and links as `[text](absol
 as of a link within the page. Scripts, forms and buttons are left out, as are the "remove" lines
 and everything from a "cut at" line on.
 
+**Crawl now.** On the Svenskalag tab, **Crawl now** starts a run like `skali context crawl`, with
+"Everything" as `--all`. The request answers at once and the run goes on in the program. It takes
+`context.configure`.
+
+While a run is going the button is off and reads "Crawling…", and the tab shows the pages fetched,
+the pages left in the queue (still to be looked at, due or not), the elapsed time and the current
+page. It reads them from the run's record every 1.5 seconds, so a reload or another admin sees the
+same; when no run is going it looks every 10 seconds for one started elsewhere. The latest run's
+result stays until the next one: done with its counts, done with page errors with the list,
+failed with the reason (and "Nothing changed" when no page was stored or removed), or
+interrupted. The status marks use the theme's roles: secondary, accent, danger and neutral. "Run
+history" lists the runs that are kept.
+
 ## Status
 
 `skali context status --as <email>` shows the last run and, for each section, the pages the
 library holds, when the one fetched longest ago was fetched and how many are due: those a crawl
 starting now would fetch again. It takes `context.configure`. With `--json`: `last_run` (`null`
 before the first; `id`, `started`, `ended`, `started_by`, `status`, `new`, `changed`,
-`unchanged`, `removed`, `errors`) and `sections` (`name`, `pages`, `oldest_fetch`, `due`).
+`unchanged`, `removed`, `errors`, and `progress` of a run that is going) and `sections` (`name`, `pages`, `oldest_fetch`, `due`).
 
 ## Search
 
@@ -185,11 +200,15 @@ Under `/api/modules/context`. Refusals are 400, 401 or 403 with `{"reason": "...
 |---|---|---|
 | `GET /admin/source` | `context.configure` | `200 {"source": null}` before it is set up, else the source |
 | `GET /admin/source/defaults` | `context.configure` | `200` with the source a setup starts from, its address and User-Agent blank |
+| `POST /admin/crawl` with `{"all": bool}` | `context.configure` | `202 {"run": id}` at once; `400` with `no_source`; `409` with `crawl_running` |
+| `GET /admin/runs` | `context.configure` | `200 {"now": ..., "runs": [...]}`, the latest first; each run as `last_run` of the status, a going one with `progress`: `fetched`, `queue_left`, `current_page` |
 | `PUT /admin/source` with the source | `context.configure` | `200` with the source as stored; `400` with `start_url_invalid`, `other_url_invalid`, `pattern_invalid`, `interval_unknown`, `section_name_empty`, `section_name_twice` or `source_invalid` (not of this shape) |
 
 ## Audit
 
-`context.source.updated` when the source is saved.
+`context.source.updated` when the source is saved, and `context.crawl.started` when a person
+presses Crawl now (the run's id and whether "Everything" was chosen). A crawl from the command
+line is in the run history only.
 
 ## Jobs
 
@@ -205,7 +224,7 @@ In `frontend/` (ADR 0014).
 
 | Route | Tile | Page |
 |---|---|---|
-| `/context/admin` | `context-admin` | a tab per kind of source, so far Svenskalag: **Set up** before there is one, then the source's settings, the less used ones folded away under "Advanced"; says why a save is refused |
+| `/context/admin` | `context-admin` | a tab per kind of source, so far Svenskalag: **Set up** before there is one, then **Crawl now** with the latest run and the run history, then the source's settings, the less used ones folded away under "Advanced"; says why a save is refused |
 | `/context/search` | `context-search` | says that search is not built yet |
 
 ## MCP

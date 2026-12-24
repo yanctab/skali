@@ -1,5 +1,6 @@
 import { Button, Message, PageLayout, Panel, Tabs, type TilePageProps } from "@skali/kit";
 import { useCallback, useEffect, useState } from "react";
+import { CrawlStatus } from "./CrawlStatus";
 import { SourceForm, type Source } from "./SourceForm";
 
 export function AdminPage({ client, moduleId }: TilePageProps) {
@@ -50,6 +51,7 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
           </div>
         </Panel>
       )}
+      {source && <CrawlStatus client={client} moduleId={moduleId} />}
       {shown && <SourceForm source={shown} save={save} />}
     </div>
   );

@@ -1,14 +1,17 @@
 //! The routes of the `context` module, served under `/api/modules/context`.
 
+use chrono::Utc;
 use skali_module_api::axum::extract::rejection::JsonRejection;
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
+use skali_module_api::serde::Deserialize;
 use skali_module_api::serde_json::json;
 use skali_module_api::Ctx;
 
-use crate::repo;
+use crate::crawl::{self, NotStarted, Options};
 use crate::source::{self, Invalid, Source};
+use crate::{repo, run};
 
 /// `GET /admin/source`.
 pub async fn get_source(ctx: Ctx) -> Response {
@@ -43,6 +46,65 @@ pub async fn put_source(ctx: Ctx, source: Result<Json<Source>, JsonRejection>) -
 /// `GET /admin/source/defaults`: what setting up a source starts from.
 pub async fn defaults(_ctx: Ctx) -> Json<Source> {
     Json(source::defaults())
+}
+
+/// The body of Crawl now.
+#[derive(Debug, Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct CrawlNow {
+    /// Fetch every page, whether its interval has run out or not.
+    pub all: bool,
+}
+
+/// `POST /admin/crawl`: starts a run that goes on after the answer.
+pub async fn crawl_now(ctx: Ctx, Json(asked): Json<CrawlNow>) -> Response {
+    match repo::load(ctx.db()).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return refused(StatusCode::BAD_REQUEST, "no_source"),
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+    let by = ctx.actor().user().map(|user| user.id);
+    let options = Options {
+        pages: Vec::new(),
+        all: asked.all,
+        max: None,
+        section: None,
+        dry_run: false,
+    };
+    let started = match crawl::start(ctx.db(), by, &options).await {
+        Ok(started) => started,
+        Err(NotStarted::AlreadyRunning) => return refused(StatusCode::CONFLICT, "crawl_running"),
+        Err(NotStarted::Refused(_)) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    let id = started.run_id();
+    // Before the run sets out: one that cannot be audited does not
+    let target = id.map(|id| id.to_string());
+    if ctx
+        .audit(
+            "context.crawl.started",
+            target.as_deref().map(|id| ("run", id)),
+            json!({ "run": id, "all": asked.all }),
+        )
+        .await
+        .is_err()
+    {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    // A task of its own, which outlives the request. How it ends is on the
+    // run's record
+    tokio::spawn(async move {
+        let _ = started.go(ctx.db(), &options, |_| {}).await;
+    });
+    (StatusCode::ACCEPTED, Json(json!({ "run": id }))).into_response()
+}
+
+/// `GET /admin/runs`: the runs that are kept, the latest first, and the time
+/// by the server's clock, which a run's elapsed time is counted to.
+pub async fn runs(ctx: Ctx) -> Response {
+    match run::history(ctx.db()).await {
+        Ok(runs) => Json(json!({ "now": Utc::now(), "runs": runs })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 fn reason(invalid: Invalid) -> &'static str {

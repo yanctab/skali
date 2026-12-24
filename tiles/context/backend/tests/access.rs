@@ -26,7 +26,7 @@ fn collect(value: &Value, tiles: &mut Vec<String>) {
 }
 
 #[test]
-fn a_non_admin_is_refused_the_source_routes() {
+fn a_non_admin_is_refused_the_admin_routes() {
     run(async {
         let app = TestApp::new(tile_context::module()).await;
         let bob = app.user("bob@club.example").await;
@@ -36,8 +36,12 @@ fn a_non_admin_is_refused_the_source_routes() {
             app.send(&bob, "PUT", "/admin/source", json!({}))
                 .await
                 .status,
+            app.send(&bob, "POST", "/admin/crawl", json!({ "all": false }))
+                .await
+                .status,
+            app.get(&bob, "/admin/runs").await.status,
         ];
-        assert_eq!(statuses, [403, 403, 403]);
+        assert_eq!(statuses, [403, 403, 403, 403, 403]);
     });
 }
 

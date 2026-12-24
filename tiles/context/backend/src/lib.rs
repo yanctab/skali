@@ -59,6 +59,8 @@ pub fn module() -> Module {
             Route::get("/admin/source", "configure", api::get_source),
             Route::put("/admin/source", "configure", api::put_source),
             Route::get("/admin/source/defaults", "configure", api::defaults),
+            Route::post("/admin/crawl", "configure", api::crawl_now),
+            Route::get("/admin/runs", "configure", api::runs),
         ])
         .commands([
             Command::new(cli::crawl_command(), "configure", cli::crawl),

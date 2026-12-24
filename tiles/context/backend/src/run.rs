@@ -28,6 +28,21 @@ pub struct Run {
     pub unchanged: i64,
     pub removed: i64,
     pub errors: Vec<String>,
+    /// Of a run that is going only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub progress: Option<Progress>,
+}
+
+/// How far a run has come.
+#[derive(Debug, Default, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Progress {
+    /// The pages asked for before the current one.
+    pub fetched: i64,
+    /// The pages still to be looked at after it, due or not.
+    pub queue_left: i64,
+    /// The path being asked for.
+    pub current_page: Option<String>,
 }
 
 /// A run that is going.
@@ -80,8 +95,31 @@ pub async fn start(db: &PgPool, started_by: Option<UserId>) -> Result<Going, Not
 }
 
 impl Going {
-    /// Records what the run has counted so far.
-    pub async fn save(&self, db: &PgPool, counts: &Counts) -> Result<(), sqlx::Error> {
+    pub fn id(&self) -> i64 {
+        self.id
+    }
+
+    /// Records what the run has counted so far and how far it has come.
+    pub async fn save(
+        &self,
+        db: &PgPool,
+        counts: &Counts,
+        progress: &Progress,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE context.run SET fetched = $2, queue_left = $3, current_page = $4
+             WHERE id = $1",
+        )
+        .bind(self.id)
+        .bind(progress.fetched)
+        .bind(progress.queue_left)
+        .bind(&progress.current_page)
+        .execute(db)
+        .await?;
+        self.count(db, counts).await
+    }
+
+    async fn count(&self, db: &PgPool, counts: &Counts) -> Result<(), sqlx::Error> {
         sqlx::query(
             "UPDATE context.run SET new = $2, changed = $3, unchanged = $4, removed = $5,
                  errors = $6
@@ -105,7 +143,7 @@ impl Going {
         counts: &Counts,
         failed: bool,
     ) -> Result<(), sqlx::Error> {
-        self.save(db, counts).await?;
+        self.count(db, counts).await?;
         let status = match (failed, counts.errors.is_empty()) {
             (true, _) => "failed",
             (false, true) => "done",
@@ -123,17 +161,27 @@ impl Going {
 }
 
 fn run(row: PgRow) -> Result<Run, sqlx::Error> {
+    let status: String = row.try_get("status")?;
+    let progress = match status.as_str() {
+        "running" => Some(Progress {
+            fetched: row.try_get("fetched")?,
+            queue_left: row.try_get("queue_left")?,
+            current_page: row.try_get("current_page")?,
+        }),
+        _ => None,
+    };
     Ok(Run {
         id: row.try_get("id")?,
         started: row.try_get("started")?,
         ended: row.try_get("ended")?,
         started_by: row.try_get("started_by")?,
-        status: row.try_get("status")?,
+        status,
         new: row.try_get("new")?,
         changed: row.try_get("changed")?,
         unchanged: row.try_get("unchanged")?,
         removed: row.try_get("removed")?,
         errors: row.try_get("errors")?,
+        progress,
     })
 }
 
