@@ -7,7 +7,8 @@
 # panel config does not list; `just build` and `just dev` give it.
 #
 # The program ends up at target/variant/<variant>/{debug,release}/skali, the
-# frontend's static files at target/variant/<variant>/frontend.
+# frontend's static files at target/variant/<variant>/frontend. It is compiled
+# in the checkout's target/, see variant_cargo_build in lib.sh.
 source "$(dirname "$0")/lib.sh"
 
 variant="${1:-}"

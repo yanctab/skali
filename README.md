@@ -144,9 +144,15 @@ checkout, the current worktree, a locked worktree, one with uncommitted
 changes, or one that a running program works in. Without `gh` only the
 `origin/main` rule applies. It does not fetch, so run `git fetch` first.
 
-Worktrees each build their own `target/`. A single agent working alone can
-share one with `CARGO_TARGET_DIR`, but parallel builds then wait for each
-other, so it is not the default.
+Worktrees each build their own `target/`. Within one checkout the workspace,
+the variant programs and the selftest's scratch repo build into it, so their
+dependencies are compiled once, apart from those that test-only features
+change. A single agent working alone can go further and set
+`CARGO_TARGET_DIR` to one folder for all its worktrees. It is not the
+default: cargo locks a target folder while it builds, so parallel agents
+would wait for each other. Two checkouts that build the same variant at the
+same time can also end up with each other's program, and `just clean` and
+`just clean-worktrees` leave the shared folder alone.
 
 The program reads the database from `SKALI_DATABASE_URL`. `skali migrate`
 applies the pending migrations; `skali serve` refuses to start while any
@@ -258,6 +264,8 @@ backend/crates/server       the skali program as a library
 `just build demo` reads the variant file, finds each tile and the panel
 config, generates a small `main` under `.skali/` that hands them to the
 server library, and builds it. A tile that is not listed is not in the program at all.
+It is compiled in `target/` (or `CARGO_TARGET_DIR`), and the finished program is linked to
+`target/variant/demo/debug/skali`.
 The frontend is built next to it, into `target/variant/demo/frontend`, with the pages of the
 variant's tiles, listed in `.skali/pages/demo.ts`.
 
