@@ -100,6 +100,12 @@ export function DocumentForm({
     <form onSubmit={submit} className="flex max-w-3xl flex-col gap-4">
       <Panel>
         <SectionTitle>{heading}</SectionTitle>
+        {pdf && (
+          <p>
+            A PDF gives plain text: headings and tables are mostly lost. Check the text and correct
+            what came out wrong.
+          </p>
+        )}
         <FormField label="Title">
           <TextInput required autoFocus {...input("title")} />
         </FormField>
@@ -117,14 +123,7 @@ export function DocumentForm({
         >
           <TextInput inputMode="url" autoComplete="off" spellCheck={false} {...input("url")} />
         </FormField>
-        <FormField
-          label="Text"
-          hint={
-            pdf
-              ? "A PDF gives plain text: headings and tables are mostly lost. Check the text and correct what came out wrong."
-              : "In Markdown, as an LLM gets it. Correct what came out wrong."
-          }
-        >
+        <FormField label="Text" hint="In Markdown, as an LLM gets it. Correct what came out wrong.">
           <TextArea rows={20} {...input("markdown")} />
         </FormField>
       </Panel>
