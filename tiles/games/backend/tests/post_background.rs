@@ -31,10 +31,7 @@ fn an_uploaded_png_jpeg_or_webp_is_stored_with_its_content_type() {
             .unwrap();
             assert_eq!(
                 (answer.status, stored),
-                (
-                    204,
-                    (content_type.to_string(), bytes.to_vec())
-                )
+                (204, (content_type.to_string(), bytes.to_vec()))
             );
         }
     });
@@ -75,10 +72,7 @@ fn a_file_over_five_megabytes_is_refused() {
         }
 
         let refused = (413, json!({ "reason": "image_too_large" }));
-        assert_eq!(
-            answers,
-            [(204, json!(null)), refused.clone(), refused]
-        );
+        assert_eq!(answers, [(204, json!(null)), refused.clone(), refused]);
     });
 }
 

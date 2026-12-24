@@ -35,10 +35,7 @@ pub async fn put_background(ctx: Ctx, body: Result<Bytes, BytesRejection>) -> Re
     }
     // What kind of picture and how big, never the bytes
     let details = json!({ "content_type": content_type, "size": bytes.len() });
-    match ctx
-        .audit("games.post.background_set", None, details)
-        .await
-    {
+    match ctx.audit("games.post.background_set", None, details).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
