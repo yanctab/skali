@@ -35,9 +35,23 @@ export const adminSubPages: Pick<AdminSection, "path" | "page">[] = [
   { path: "/admin/groups/tile-access", page: TileAccessPage },
 ];
 
-/** The menu entries, in order. Only an admin has any. */
-export function adminMenu(viewer: Viewer, sections = adminSections): AdminSection[] {
-  return viewer === "admin" ? sections : [];
+/** An entry of the admin's part of the menu: a link to a page, or an action. */
+export type AdminMenuItem = { label: string; icon: IconName } & (
+  | { kind: "link"; target: string }
+  | { kind: "action"; onSelect: () => void }
+);
+
+/**
+ * The menu entries, in order. Only an admin has any. The panel, at "/", has
+ * none: the logo leads there.
+ */
+export function adminMenu(viewer: Viewer, sections = adminSections): AdminMenuItem[] {
+  if (viewer !== "admin") {
+    return [];
+  }
+  return sections
+    .filter(({ path }) => path !== "/")
+    .map(({ label, icon, path }) => ({ kind: "link", label, icon, target: path }));
 }
 
 /** The pages to mount. All but the panel, at "/", are for admins only. */

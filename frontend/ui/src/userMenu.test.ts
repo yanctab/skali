@@ -30,4 +30,16 @@ describe("the menu at the top right", () => {
   it("gives a member Account and Log out, and nothing else", () => {
     expect(words(dropdown("member"))).toEqual(["Account", "Log out"]);
   });
+
+  it("gives an admin the Admin group over Account and Log out", () => {
+    expect(words(dropdown("admin"))).toEqual([
+      "Admin",
+      "Users",
+      "Groups",
+      "Theme",
+      "MCP",
+      "Account",
+      "Log out",
+    ]);
+  });
 });

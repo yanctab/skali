@@ -7,14 +7,17 @@ describe("admin sections", () => {
     expect(adminMenu(viewer)).toEqual([]);
   });
 
-  it("offers an admin Panel, Users, Groups, Theme and MCP, in that order", () => {
+  it("offers an admin Users, Groups, Theme and MCP, in that order", () => {
     expect(adminMenu("admin").map(({ label }) => label)).toEqual([
-      "Panel",
       "Users",
       "Groups",
       "Theme",
       "MCP",
     ]);
+  });
+
+  it("still routes the panel, which has no menu entry", () => {
+    expect(adminRoutes().find(({ path }) => path === "/")).toMatchObject({ adminOnly: false });
   });
 
   it("gives one added entry one menu item and one route", () => {
@@ -27,7 +30,10 @@ describe("admin sections", () => {
     };
     const list = [...adminSections, audit];
     expect({ menu: adminMenu("admin", list), routes: adminRoutes(list, []) }).toEqual({
-      menu: [...adminMenu("admin"), audit],
+      menu: [
+        ...adminMenu("admin"),
+        { kind: "link", label: "Audit log", icon: "scroll-text", target: "/admin/audit" },
+      ],
       routes: [
         ...adminRoutes(adminSections, []),
         { path: "/admin/audit", page: audit.page, adminOnly: true },
@@ -39,7 +45,7 @@ describe("admin sections", () => {
     const path = "/admin/groups/tile-access";
     expect({
       route: adminRoutes().find((route) => route.path === path),
-      inMenu: adminMenu("admin").some((entry) => entry.path === path),
+      inMenu: adminMenu("admin").some((entry) => entry.kind === "link" && entry.target === path),
     }).toEqual({ route: { path, page: TileAccessPage, adminOnly: true }, inMenu: false });
   });
 });
