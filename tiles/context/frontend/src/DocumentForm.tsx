@@ -47,6 +47,8 @@ interface DocumentFormProps {
   heading: string;
   /** The name of the file, when its text is not added yet. */
   previewOf?: string;
+  /** The title of the document whose text the file's takes the place of. */
+  replaces?: string;
   draft: Draft;
   /** The sections offered to choose from; another may be typed. */
   sections: string[];
@@ -62,6 +64,7 @@ interface DocumentFormProps {
 export function DocumentForm({
   heading,
   previewOf,
+  replaces,
   draft,
   sections,
   action,
@@ -100,6 +103,12 @@ export function DocumentForm({
     <form onSubmit={submit} className="flex max-w-3xl flex-col gap-4">
       <Panel>
         <SectionTitle>{heading}</SectionTitle>
+        {replaces !== undefined && (
+          <p>
+            Saving puts this text in place of the text of “{replaces}”. Changes made by hand to the
+            old text are lost.
+          </p>
+        )}
         {pdf && (
           <p>
             A PDF gives plain text: headings and tables are mostly lost. Check the text and correct

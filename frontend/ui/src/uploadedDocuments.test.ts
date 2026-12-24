@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DocumentForm, refusal } from "../../../tiles/context/frontend/src/DocumentForm";
 import { Facts } from "../../../tiles/context/frontend/src/Reader";
+import { SameName } from "../../../tiles/context/frontend/src/SameName";
 import { Hits } from "../../../tiles/context/frontend/src/SearchPage";
 
 const crawled = {
@@ -67,11 +68,12 @@ describe("a crawled page", () => {
 });
 
 /** The form as it shows a converted file that is not added yet. */
-const preview = (fileName: string) =>
+const preview = (fileName: string, replaces?: string) =>
   renderToStaticMarkup(
     h(DocumentForm, {
       heading: `Preview of ${fileName}`,
       previewOf: fileName,
+      replaces,
       draft: { title: "Rules", section: "Documents", url: "", markdown: "x" },
       sections: [],
       action: "Add to library",
@@ -89,11 +91,45 @@ describe("the preview", () => {
   it("of a Word file says nothing of the kind", () => {
     expect(preview("rules.docx")).not.toContain("mostly lost");
   });
+
+  it("of a new edition says that hand edits to the old text are lost", () => {
+    expect(preview("rules.docx", "Fees")).toContain("by hand to the old text are lost");
+  });
+
+  it("of a new document says nothing of hand edits", () => {
+    expect(preview("rules.docx")).not.toContain("by hand");
+  });
 });
 
 describe("a refused PDF", () => {
   it("that is scanned is said to have no text", () => {
     const error = new ApiError(400, "file_scanned");
     expect(refusal(error, "x")).toContain("no text");
+  });
+});
+
+describe("a file with the name of a document's file", () => {
+  const changed = "2026-03-01T12:00:00Z";
+  const file_name = "rules.docx";
+  const question = renderToStaticMarkup(
+    h(SameName, {
+      fileName: file_name,
+      documents: [
+        { id: 1, title: "Youth rules", section: "Documents", file_name, changed },
+        { id: 2, title: "Senior rules", section: "Policies", file_name, changed },
+      ],
+      replace: () => {},
+      add: () => {},
+      cancel: () => {},
+    }),
+  );
+
+  it("is offered to replace each of those documents, by name", () => {
+    expect(question).toContain('aria-label="Replace Youth rules in Documents"');
+    expect(question).toContain('aria-label="Replace Senior rules in Policies"');
+  });
+
+  it("is offered to be added as a new document", () => {
+    expect(question).toContain("Add as a new document");
   });
 });

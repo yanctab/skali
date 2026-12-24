@@ -843,3 +843,100 @@ fn an_edit_and_a_delete_are_audited_with_the_id_and_title_and_without_the_text()
         assert!(!entries.concat().contains("bananas"), "{entries:?}");
     });
 }
+
+/// Saves the text of a new edition of the file over the document.
+async fn replace(app: &TestApp, id: i64, file_name: &str, markdown: &str) -> Answer {
+    let mut document = fees();
+    document["file_name"] = json!(file_name);
+    document["markdown"] = json!(markdown);
+    let admin = app.admin().await;
+    let path = format!("/admin/documents/{id}?replace=true");
+    app.send(&admin, "PUT", &path, document).await
+}
+
+/// The document's file name, when it was uploaded and when its text changed.
+async fn file_and_dates(app: &TestApp, id: i64) -> (Value, Value, Value) {
+    let document = read(app, &format!("/admin/documents/{id}")).await;
+    let page = read(app, &format!("/pages/{id}")).await;
+    (
+        document["file_name"].clone(),
+        page["fetched"].clone(),
+        page["changed"].clone(),
+    )
+}
+
+#[test]
+fn a_replaced_document_keeps_its_id_and_only_its_new_text_is_found() {
+    run(async {
+        let (app, id) = with_fees().await;
+        let saved = replace(&app, id, "rules.md", "The fee is due in cherries.").await;
+        assert_eq!((saved.status, &saved.body), (200, &json!({ "id": id })));
+        let old = parsed(&call(&app, "search_context", json!({ "query": "bananas" })).await);
+        let new = parsed(&call(&app, "search_context", json!({ "query": "cherries" })).await);
+        assert_eq!((old, &new[0]["id"]), (json!([]), &json!(id)));
+    });
+}
+
+#[test]
+fn replacing_stores_the_new_file_name_and_when_it_was_uploaded_and_an_edit_neither() {
+    run(async {
+        let (app, id) = with_fees().await;
+        let (_, uploaded, changed) = file_and_dates(&app, id).await;
+
+        edit(&app, id, "file_name", "other.md").await;
+        let edited = file_and_dates(&app, id).await;
+        assert_eq!(
+            edited,
+            (json!("rules.md"), uploaded.clone(), changed.clone())
+        );
+
+        // The same text: uploaded anew, but not changed
+        replace(
+            &app,
+            id,
+            "rules-2.md",
+            "## Fees\n\nThe fee is due in bananas.",
+        )
+        .await;
+        let (name, uploaded_again, unchanged) = file_and_dates(&app, id).await;
+        assert_eq!((name, &unchanged), (json!("rules-2.md"), &changed));
+        assert_ne!(uploaded_again, uploaded);
+
+        replace(&app, id, "rules-3.md", "Cherries.").await;
+        assert_ne!(file_and_dates(&app, id).await.2, changed);
+    });
+}
+
+#[test]
+fn a_file_that_cannot_be_converted_leaves_the_document_as_it_was() {
+    run(async {
+        let (app, id) = with_fees().await;
+        let before = file_and_dates(&app, id).await;
+        let answer = convert(&app, "rules.md", vec![0xff, 0xfe]).await;
+        assert_eq!(refused(&answer), (400, "file_not_utf8"));
+        assert_eq!(file_and_dates(&app, id).await, before);
+    });
+}
+
+#[test]
+fn a_replacement_is_audited_with_the_id_and_title_and_without_the_text() {
+    run(async {
+        let (app, id) = with_fees().await;
+        replace(&app, id, "rules.md", "The fee is due in cherries.").await;
+        let entry: String = skali_module_api::sqlx::query_scalar(
+            "SELECT to_jsonb(a)::text FROM skali.audit_log a ORDER BY id DESC LIMIT 1",
+        )
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+        let audited = parsed(&entry);
+        assert_eq!(
+            (&audited["action"], &audited["details"]),
+            (
+                &json!("context.document.replaced"),
+                &json!({ "id": id, "title": "Membership rules" })
+            )
+        );
+        assert!(!entry.contains("cherries"), "{entry}");
+    });
+}

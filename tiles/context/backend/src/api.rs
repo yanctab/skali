@@ -226,31 +226,47 @@ pub async fn document(ctx: Ctx, Path(id): Path<i64>) -> Response {
     }
 }
 
-/// `PUT /admin/documents/{id}`: changes a document.
+/// How a document is saved.
+#[derive(Debug, Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Saving {
+    /// The text is of a new file, which takes the place of the old one.
+    #[serde(default)]
+    replace: bool,
+}
+
+/// `PUT /admin/documents/{id}?replace=`: changes a document, or replaces its
+/// file.
 pub async fn put_document(
     ctx: Ctx,
     Path(id): Path<i64>,
+    Query(saving): Query<Saving>,
     document: Result<Json<Upload>, JsonRejection>,
 ) -> Response {
     let document = match checked(&ctx, document).await {
         Ok(document) => document,
         Err(refusal) => return *refusal,
     };
-    update(&ctx, id, &document)
+    update(&ctx, id, &document, saving.replace)
         .await
         .unwrap_or_else(|()| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
-async fn update(ctx: &Ctx, id: i64, document: &Upload) -> Result<Response, ()> {
+async fn update(ctx: &Ctx, id: i64, document: &Upload, replacing: bool) -> Result<Response, ()> {
     let failed = |_| ();
     let mut transaction = ctx.db().begin().await.map_err(failed)?;
-    if !documents::update(&mut transaction, id, document)
+    if !documents::update(&mut transaction, id, document, replacing)
         .await
         .map_err(failed)?
     {
         return Ok(refused(StatusCode::NOT_FOUND, "no_document"));
     }
-    audit(ctx, "context.document.updated", id, &document.title).await?;
+    let action = if replacing {
+        "context.document.replaced"
+    } else {
+        "context.document.updated"
+    };
+    audit(ctx, action, id, &document.title).await?;
     transaction.commit().await.map_err(failed)?;
     Ok(Json(json!({ "id": id })).into_response())
 }

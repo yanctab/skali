@@ -89,7 +89,7 @@ around values and blank lines are removed.
 
 On the Documents tab of `context-admin` an admin uploads a file, sees its text, corrects it and
 adds it to the library. From then on it is searched, listed and read like a crawled page, and the
-admin can edit or delete it. The tab needs no Svenskalag source. **Everyone who may read the library can read a document, and so can
+admin can edit it, [replace](#replacing) its file or delete it. The tab needs no Svenskalag source. **Everyone who may read the library can read a document, and so can
 their LLM**; the preview says so.
 
 **Converting** stores nothing. The type is decided by the extension of the file's name.
@@ -129,6 +129,18 @@ address (optional, `http` or `https`) and the text.
 and text. **Save changes** is checked as adding is. The id stays, the search follows at once, and
 `changed` moves only when the Markdown differs; when the file was uploaded (`fetched`) and its name
 stay.
+
+<a id="replacing"></a>**Replacing.** A new edition of a file takes the place of the old, so that an LLM never finds both.
+**Replace with a new file**, on an opened document, converts the file as above and shows the preview
+with the document's title, section and address kept, and says that changes made by hand to the old
+text are lost. Nothing changes until **Replace document** is pressed; a file that cannot be converted
+is refused with its reason. The id stays and the search follows at once. The file name becomes the
+new file's and `fetched` is moved to now, also when the text is the same; `changed` moves only when
+the Markdown differs.
+
+Choosing a file under **Add a document** whose name is that of a document's file asks what to do:
+replace that document, or add the file as a new one. Several documents may have a file of the same
+name; each is named by its title, section and date, and can be chosen. Names are compared as written.
 
 **Deleting.** **Delete document**, under that form, asks first, naming the document. It then
 leaves the library with its chunks: it is no longer found, listed or read. This cannot be undone.
@@ -346,7 +358,8 @@ Under `/api/modules/context`. Refusals are 400, 401, 403, 413, 415 or 429 with `
 | `GET /admin/documents` | `context.configure` | `200 {"documents": [...]}`, by section and title, without text: `id`, `title`, `section`, `file_name`, `changed` |
 | `POST /admin/documents` with `{title, section, url, markdown, file_name}` | `context.configure` | `201 {"id": n}`; `400` or `413` with a reason of [documents](#documents). The body may be 6 MB and more, as JSON writes a text of 1 MB longer |
 | `GET /admin/documents/{id}` | `context.configure` | `200 {title, section, url, markdown, file_name}`; `404` with `no_document`, also for a crawled page |
-| `PUT /admin/documents/{id}` with the same body | `context.configure` | `200 {"id": n}`; `400` or `413` as for adding; `404` with `no_document`. `file_name` is not changed |
+| `PUT /admin/documents/{id}` with the same body | `context.configure` | `200 {"id": n}`; `400` or `413` as for adding; `404` with `no_document`. `file_name` and `fetched` are not changed |
+| `PUT /admin/documents/{id}?replace=true` with the same body | `context.configure` | the same, but [replaces](#replacing) the file: `file_name` is the body's and `fetched` is now |
 | `DELETE /admin/documents/{id}` | `context.configure` | `204`; `404` with `no_document` |
 | `GET /search?q=` | `context.search` | `200 {"hits": [...]}`: the hits of the [search](#search), one per page (its best chunk), at most 20; none without `q` |
 | `GET /pages/{id}` | `context.search` | as `GET /admin/pages/{id}` |
@@ -356,8 +369,9 @@ Under `/api/modules/context`. Refusals are 400, 401, 403, 413, 415 or 429 with `
 
 `context.source.updated` when the source is saved, `context.source.deleted` when it is deleted
 (with `pages`, how many the library lost), `context.document.added` when a document is added
-(with its `id` and `title`, never the text), `context.document.updated` when one is saved and
-`context.document.deleted` when one is deleted (the same details), and `context.crawl.started` when a person
+(with its `id` and `title`, never the text), `context.document.updated` when one is saved,
+`context.document.replaced` when its file is replaced and `context.document.deleted` when one is
+deleted (the same details), and `context.crawl.started` when a person
 presses Crawl now (the run's id and whether "Everything" was chosen). A crawl from the command
 line or by `skali tick` is in the run history only.
 
@@ -375,7 +389,7 @@ In `frontend/` (ADR 0014).
 
 | Route | Tile | Page |
 |---|---|---|
-| `/context/admin` | `context-admin` | a tab per kind of source, so far Svenskalag: **Set up** before there is one, then **Crawl now** with the latest run and the run history, then the source's settings, the less used ones folded away under "Advanced", and **Delete source**; says why a save is refused. A Pages tab lists every page of the library by section, with its title, URL, fetched, changed and status ("Up to date" or "Stale"), read again every 10 seconds; a page opened there shows its Markdown beside its source URL, section, dates and status. It has no search box. A Documents tab has the file field, the documents by section with title, file name, changed and **Open**, and in their place the preview of a chosen file or the opened document, with **Delete document** |
+| `/context/admin` | `context-admin` | a tab per kind of source, so far Svenskalag: **Set up** before there is one, then **Crawl now** with the latest run and the run history, then the source's settings, the less used ones folded away under "Advanced", and **Delete source**; says why a save is refused. A Pages tab lists every page of the library by section, with its title, URL, fetched, changed and status ("Up to date" or "Stale"), read again every 10 seconds; a page opened there shows its Markdown beside its source URL, section, dates and status. It has no search box. A Documents tab has the file field, the documents by section with title, file name, changed and **Open**, and in their place the preview of a chosen file or the opened document, with **Replace with a new file** and **Delete document**; before the preview, the question what to do with a file whose name is taken |
 | `/context/search` | `context-search` | a search box; the matching pages, each once with its best chunk (as `search_context` over MCP), with title, heading path, extract, source URL, fetched, changed and a "Stale" mark, at most 20; a hit opened shows the page's Markdown as on the Pages tab. The address holds the words and the open page (`?q=…&page=<id>`), so that it can be linked and reloaded. A user who may not search is refused when the page opens. An uploaded document has "Uploaded" in place of "Fetched", its address as a link only if it has one, and no freshness mark, both as a hit and opened |
 
 ## MCP
