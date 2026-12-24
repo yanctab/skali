@@ -31,6 +31,10 @@ pub struct Look {
     pub colour2: String,
     pub text_colour: String,
     pub team_prefixes: Vec<String>,
+    /// The colour of the panel behind the list.
+    pub panel_colour: String,
+    /// In percent; 0 is no panel.
+    pub panel_opacity: f32,
 }
 
 /// The settings as they are written; what is left out has its default.
@@ -42,6 +46,8 @@ pub struct LookInput<'a> {
     pub colour2: Option<&'a str>,
     pub text_colour: Option<&'a str>,
     pub team_prefixes: Option<&'a str>,
+    pub panel_colour: Option<&'a str>,
+    pub panel_opacity: Option<&'a str>,
 }
 
 /// The two colours a chip's text can have.
@@ -62,6 +68,8 @@ impl Default for Look {
             colour2: "#4a5564".to_string(),
             text_colour: "#ffffff".to_string(),
             team_prefixes: Vec::new(),
+            panel_colour: "#000000".to_string(),
+            panel_opacity: 0.0,
         }
     }
 }
@@ -115,6 +123,10 @@ pub fn validate(input: LookInput) -> Result<Look, String> {
         .map(|prefix| prefix.trim().to_lowercase())
         .filter(|prefix| !prefix.is_empty())
         .collect();
+    let panel_opacity = input
+        .panel_opacity
+        .and_then(|written| written.trim().parse().ok())
+        .unwrap_or(defaults.panel_opacity);
     Ok(Look {
         area,
         font,
@@ -122,6 +134,12 @@ pub fn validate(input: LookInput) -> Result<Look, String> {
         colour2: colour("colour 2", input.colour2, defaults.colour2)?,
         text_colour: colour("the text colour", input.text_colour, defaults.text_colour)?,
         team_prefixes,
+        panel_colour: colour(
+            "the panel colour",
+            input.panel_colour,
+            defaults.panel_colour,
+        )?,
+        panel_opacity,
     })
 }
 

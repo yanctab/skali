@@ -70,12 +70,7 @@ pub fn render_png(
         })
         .collect();
     let (width_px, height_px) = (width as f32, height as f32);
-    let area = Rect {
-        x: width_px * look.area.left / 100.0,
-        y: height_px * look.area.top / 100.0,
-        width: width_px * look.area.width / 100.0,
-        height: height_px * look.area.height / 100.0,
-    };
+    let area = list_area(look, (width, height));
     let short = width_px.min(height_px);
     let layout = layout(&blocks, area, (short * SIZES.0, short * SIZES.1), &measure)?;
 
@@ -90,6 +85,17 @@ pub fn render_png(
     pixmap
         .encode_png()
         .map_err(|_| "could not write the picture".to_string())
+}
+
+/// The list area of the look on a picture of this size.
+fn list_area(look: &Look, (width, height): (u32, u32)) -> Rect {
+    let (width, height) = (width as f32, height as f32);
+    Rect {
+        x: width * look.area.left / 100.0,
+        y: height * look.area.top / 100.0,
+        width: width * look.area.width / 100.0,
+        height: height * look.area.height / 100.0,
+    }
 }
 
 /// The width of a text in the font, from the advances of its glyphs. A
@@ -120,13 +126,28 @@ fn measure(db: &fontdb::Database, font: Font) -> impl Fn(&str, bool, f32) -> f32
     }
 }
 
-/// The picture as SVG: the background, then what the layout places.
+/// The picture as SVG: the background, the panel, then what the layout places.
 fn svg(layout: &Layout, look: &Look, background: &str, (width, height): (u32, u32)) -> String {
     let mut svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">
 <image width="{width}" height="{height}" preserveAspectRatio="none" href="{background}"/>
 "#
     );
+    if look.panel_opacity > 0.0 {
+        let Rect {
+            x,
+            y,
+            width,
+            height,
+        } = list_area(look, (width, height));
+        let colour = &look.panel_colour;
+        let opacity = look.panel_opacity / 100.0;
+        let radius = layout.size * 0.5;
+        let _ = writeln!(
+            svg,
+            r#"<rect x="{x}" y="{y}" width="{width}" height="{height}" rx="{radius}" fill="{colour}" fill-opacity="{opacity}"/>"#
+        );
+    }
     let family = look.font.family();
     let text = |svg: &mut String, x: &f32, y: &f32, size: &f32, bold, fill: &str, text: &str| {
         let weight = if bold { 700 } else { 400 };
