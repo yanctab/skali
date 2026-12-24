@@ -29,7 +29,9 @@ pub async fn set_background(
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO games.post_image (kind, bytes, content_type, size)
-         VALUES ('background', $1, $2, $3)",
+         VALUES ('background', $1, $2, $3)
+         ON CONFLICT (kind) DO UPDATE
+         SET bytes = $1, content_type = $2, size = $3, updated_at = now()",
     )
     .bind(bytes)
     .bind(content_type)

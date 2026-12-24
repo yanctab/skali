@@ -81,3 +81,25 @@ fn a_file_over_five_megabytes_is_refused() {
         );
     });
 }
+
+#[test]
+fn a_second_upload_replaces_the_first() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+        let jpeg: &[u8] = include_bytes!("fixtures/background.jpg");
+        app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
+
+        let answer = app.post_file(&admin, BACKGROUND, jpeg.to_vec()).await;
+
+        let stored: Vec<(String, Vec<u8>)> =
+            sqlx::query_as("SELECT content_type, bytes FROM games.post_image")
+                .fetch_all(app.db())
+                .await
+                .unwrap();
+        assert_eq!(
+            (answer.status, stored),
+            (204, vec![("image/jpeg".to_string(), jpeg.to_vec())])
+        );
+    });
+}
