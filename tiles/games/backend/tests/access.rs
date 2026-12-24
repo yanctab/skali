@@ -393,3 +393,21 @@ fn the_weekend_post_has_a_grant_of_its_own() {
         );
     });
 }
+
+#[test]
+fn the_weekend_post_takes_games_post_and_is_in_both_panel_configs() {
+    let module = tile_games::module();
+    let tile = module.tiles.iter().find(|tile| tile.id == "weekend-post");
+    let placed = [
+        include_str!("../../../../panel-demo.json"),
+        include_str!("../../../../panel-skali.json"),
+    ]
+    .map(|config| config.contains(r#"{ "id": "weekend-post" }"#));
+    assert_eq!(
+        (
+            tile.and_then(|tile| tile.available_with.as_deref()),
+            placed
+        ),
+        (Some("games.post"), [true, true])
+    );
+}
