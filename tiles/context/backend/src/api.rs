@@ -2,7 +2,7 @@
 
 use chrono::Utc;
 use skali_module_api::axum::extract::rejection::JsonRejection;
-use skali_module_api::axum::extract::Path;
+use skali_module_api::axum::extract::{Path, Query};
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
@@ -12,7 +12,7 @@ use skali_module_api::Ctx;
 
 use crate::crawl::{self, NotStarted, Options};
 use crate::source::{self, Invalid, Source};
-use crate::{library, repo, run};
+use crate::{library, repo, run, search};
 
 /// `GET /admin/source`: the source, and the pages of the library that go
 /// if it is deleted.
@@ -149,6 +149,23 @@ pub async fn page(ctx: Ctx, Path(id): Path<i64>) -> Response {
     match library::page(ctx.db(), id).await {
         Ok(Some(page)) => Json(page).into_response(),
         Ok(None) => refused(StatusCode::NOT_FOUND, "no_page"),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// What the search page asks for.
+#[derive(Debug, Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Asked {
+    #[serde(default)]
+    q: String,
+}
+
+/// `GET /search?q=`: the matching pages, each once with its best chunk, as
+/// many as a search gives at most.
+pub async fn search_pages(ctx: Ctx, Query(asked): Query<Asked>) -> Response {
+    match search::pages(ctx.db(), &asked.q, None, Some(search::MOST_HITS)).await {
+        Ok(hits) => Json(json!({ "hits": hits })).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
