@@ -269,7 +269,10 @@ async fn searcher(app: &TestApp) -> Caller {
 fn the_search_page_gets_each_matching_page_once_with_stale_ones_marked() {
     run(async {
         let (site, app) = library_of(&[
-            ("Fees", "<h1>Juniors</h1><p>Bananas</p><h1>Kit</h1><p>Bananas</p>"),
+            (
+                "Fees",
+                "<h1>Juniors</h1><p>Bananas</p><h1>Kit</h1><p>Bananas</p>",
+            ),
             ("Fruit", "<p>Apples and also bananas</p>"),
         ])
         .await;
