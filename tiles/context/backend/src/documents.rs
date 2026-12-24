@@ -9,8 +9,8 @@ use url::Url;
 
 use crate::store::{self, Page};
 
-/// A document as the preview sends it.
-#[derive(Debug, Deserialize)]
+/// A document as the preview sends it, and as one is read to be edited.
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(crate = "skali_module_api::serde")]
 pub struct Upload {
     pub title: String,
@@ -83,6 +83,66 @@ pub async fn add(db: &mut PgConnection, document: &Upload) -> Result<i64, sqlx::
     };
     store::rechunk(db, &page).await?;
     row.try_get("id")
+}
+
+/// The document, to be edited.
+pub async fn get(db: &PgPool, id: i64) -> Result<Option<Upload>, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT title, section, url, markdown, file_name FROM context.page WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await?;
+    row.map(|row| {
+        Ok(Upload {
+            title: row.try_get("title")?,
+            section: row.try_get("section")?,
+            url: row.try_get("url")?,
+            markdown: row.try_get("markdown")?,
+            file_name: row.try_get("file_name")?,
+        })
+    })
+    .transpose()
+}
+
+/// Writes the title, section, address and text over the document's, and its
+/// chunks anew; false when there is none. `changed` moves only when the text
+/// differs; the file's name and when it was uploaded stay.
+pub async fn update(
+    db: &mut PgConnection,
+    id: i64,
+    document: &Upload,
+) -> Result<bool, sqlx::Error> {
+    let row = sqlx::query(
+        "UPDATE context.page SET url = $2, title = $3, markdown = $4, hash = $5, section = $6,
+             changed = CASE WHEN hash = $5 THEN changed ELSE $7 END
+         WHERE id = $1
+         RETURNING path, fetched",
+    )
+    .bind(id)
+    .bind(&document.url)
+    .bind(&document.title)
+    .bind(&document.markdown)
+    .bind(Sha256::digest(&document.markdown).to_vec())
+    .bind(&document.section)
+    .bind(Utc::now())
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some(row) = row else {
+        return Ok(false);
+    };
+    let path: String = row.try_get("path")?;
+    let page = Page {
+        path: &path,
+        url: &document.url,
+        title: &document.title,
+        markdown: &document.markdown,
+        section: &document.section,
+        links: &[],
+        fetched: row.try_get("fetched")?,
+    };
+    store::rechunk(db, &page).await?;
+    Ok(true)
 }
 
 /// A document as the admin's list has it, without its text.

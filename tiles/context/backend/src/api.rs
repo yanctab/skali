@@ -204,6 +204,35 @@ pub async fn documents(ctx: Ctx) -> Response {
     }
 }
 
+/// `GET /admin/documents/{id}`: one document, to be edited.
+pub async fn document(ctx: Ctx, Path(id): Path<i64>) -> Response {
+    match documents::get(ctx.db(), id).await {
+        Ok(Some(document)) => Json(document).into_response(),
+        Ok(None) => refused(StatusCode::NOT_FOUND, "no_document"),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `PUT /admin/documents/{id}`: changes a document.
+pub async fn put_document(ctx: Ctx, Path(id): Path<i64>, Json(document): Json<Upload>) -> Response {
+    update(&ctx, id, &document)
+        .await
+        .unwrap_or_else(|()| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+async fn update(ctx: &Ctx, id: i64, document: &Upload) -> Result<Response, ()> {
+    let failed = |_| ();
+    let mut transaction = ctx.db().begin().await.map_err(failed)?;
+    if !documents::update(&mut transaction, id, document)
+        .await
+        .map_err(failed)?
+    {
+        return Ok(refused(StatusCode::NOT_FOUND, "no_document"));
+    }
+    transaction.commit().await.map_err(failed)?;
+    Ok(Json(json!({ "id": id })).into_response())
+}
+
 /// `POST /admin/documents`: adds a document to the library.
 pub async fn add_document(ctx: Ctx, document: Result<Json<Upload>, JsonRejection>) -> Response {
     let too_large = || {

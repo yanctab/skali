@@ -619,3 +619,59 @@ fn a_contact_link_in_an_underlined_heading_leaves_a_heading_of_its_text() {
         );
     });
 }
+
+/// Saves the fees with one field written otherwise over the document.
+async fn edit(app: &TestApp, id: i64, field: &str, value: &str) -> Answer {
+    let mut document = fees();
+    document[field] = json!(value);
+    let admin = app.admin().await;
+    let path = format!("/admin/documents/{id}");
+    app.send(&admin, "PUT", &path, document).await
+}
+
+#[test]
+fn a_saved_edit_is_what_the_search_finds_and_get_document_gives() {
+    run(async {
+        let (app, id) = with_fees().await;
+        let saved = edit(&app, id, "markdown", "The fee is due in cherries.").await;
+        assert_eq!(saved.status, 200, "{}", saved.body);
+        let old = parsed(&call(&app, "search_context", json!({ "query": "bananas" })).await);
+        let new = parsed(&call(&app, "search_context", json!({ "query": "cherries" })).await);
+        let text = call(&app, "get_document", json!({ "id": id })).await;
+        assert!(
+            old == json!([])
+                && new[0]["page_id"] == json!(id)
+                && text.ends_with("\n\nThe fee is due in cherries."),
+            "{old} {new} {text}"
+        );
+    });
+}
+
+/// When the document's text last changed, as the list has it.
+async fn changed(app: &TestApp) -> Value {
+    read(app, "/admin/documents").await["documents"][0]["changed"].clone()
+}
+
+#[test]
+fn an_edit_moves_changed_only_when_the_text_differs() {
+    run(async {
+        let (app, id) = with_fees().await;
+        let added = changed(&app).await;
+        edit(&app, id, "title", "Fees").await;
+        let retitled = changed(&app).await;
+        edit(&app, id, "markdown", "Cherries.").await;
+        assert_eq!(
+            (&retitled == &added, changed(&app).await == added),
+            (true, false)
+        );
+    });
+}
+
+#[test]
+fn a_document_is_read_with_its_text_and_details_to_be_edited() {
+    run(async {
+        let (app, id) = with_fees().await;
+        let document = read(&app, &format!("/admin/documents/{id}")).await;
+        assert_eq!(document, fees());
+    });
+}
