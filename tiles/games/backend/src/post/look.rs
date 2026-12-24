@@ -180,8 +180,8 @@ pub fn validate(input: LookInput) -> Result<Look, String> {
             .trim()
             .parse()
             .ok()
-            .filter(|percent| (50..=300).contains(percent))
-            .ok_or("the row spacing is a whole number from 50 to 300")?,
+            .filter(|percent| (90..=300).contains(percent))
+            .ok_or("the row spacing is a whole number from 90 to 300")?,
         None => defaults.row_spacing,
     };
     Ok(Look {

@@ -317,7 +317,7 @@ fn a_bad_panel_colour_opacity_or_opponent_weight_is_refused() {
 }
 
 #[test]
-fn a_row_spacing_outside_50_to_300_or_not_a_whole_number_is_refused() {
+fn a_row_spacing_outside_90_to_300_or_not_a_whole_number_is_refused() {
     run(async {
         let dir = Dir::new();
         let app = TestApp::new(tile_games::module()).await;
@@ -327,14 +327,14 @@ fn a_row_spacing_outside_50_to_300_or_not_a_whole_number_is_refused() {
         let out = dir.file("post.png");
 
         let mut refused = Vec::new();
-        for value in ["49", "301", "-100", "150.5", "wide", "50", "300"] {
+        for value in ["89", "50", "301", "-100", "150.5", "wide", "90", "300"] {
             let mut command = render(PNG, &out);
             command.extend(["--games", &games, "--row-spacing", value]);
             refused.push(app.command(ADMIN, &command).await.err());
         }
 
-        let reason = Some("the row spacing is a whole number from 50 to 300".to_string());
-        let mut expected = vec![reason; 5];
+        let reason = Some("the row spacing is a whole number from 90 to 300".to_string());
+        let mut expected = vec![reason; 6];
         expected.extend([None, None]);
         assert_eq!(refused, expected);
     });
