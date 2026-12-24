@@ -389,12 +389,12 @@ fn a_run_stops_at_the_page_limit_and_the_next_carries_on() {
     });
 }
 
-/// A library of the start page and two pages of other sections.
+/// A library of the start page and two other pages.
 async fn crawled_site() -> (Site, TestApp) {
     let site = site_of(&[
-        ("/", &["/sida/1", "/kalender"]),
+        ("/", &["/sida/1", "/kontakt"]),
         ("/sida/1", &[]),
-        ("/kalender", &[]),
+        ("/kontakt", &[]),
     ])
     .await;
     let app = app_crawling(&site).await;
@@ -407,7 +407,7 @@ fn a_dry_run_lists_what_would_be_fetched_and_fetches_nothing() {
     run(async {
         let (site, app) = crawled_site().await;
         // An excluded page stays too: a dry run changes nothing
-        set(&app, "excludes", json!(["/kalender"])).await;
+        set(&app, "excludes", json!(["/kontakt"])).await;
         let before = site.requested();
         let said = app
             .command(ADMIN, &["crawl", "--all", "--dry-run"])

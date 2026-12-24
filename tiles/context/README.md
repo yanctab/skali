@@ -52,13 +52,13 @@ fetched; an admin adds the patterns of the organization's own teams.
 
 | Section | Patterns | Interval |
 |---|---|---|
-| Calendars | `/kalender`, `/*/kalender` | `1d` |
 | Fixed pages | `/sida/*` | `7d` |
 | Team and start pages | `/`, `/lag`, `/kontakt` | `1d` |
 
-The default excludes leave out the pages about people, the news and what is no text. News is
-soon out of date, and Svenskalag has RSS feeds for it. A source saved before the news was left out
-keeps its own sections and excludes until an admin changes them:
+The default excludes leave out the pages about people, the news, the calendars and
+what is no text. News and dates are soon out of date, and Svenskalag has feeds for them: RSS and
+iCalendar. A source that is already saved keeps its own sections and excludes until an admin
+changes them:
 
 | What | Patterns |
 |---|---|
@@ -66,7 +66,7 @@ keeps its own sections and excludes until an admin changes them:
 | profiles | `/*/profil/*` |
 | statistics | `/*/statistik*` |
 | galleries | `/*/bildgalleri*` |
-| team month calendars | `/*/kalender/*` |
+| calendars | `/kalender`, `/*/kalender`, `/*/kalender/*` |
 | single matches | `/*/match/*` |
 | activities | `/*/aktivitet/*` |
 | forms | `/*/formular/*` |

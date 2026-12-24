@@ -184,11 +184,14 @@ fn section(name: &str, description: &str, patterns: &[&str], interval: Interval)
     }
 }
 
-/// The pages about people, the news, and what is no text to read.
+/// The pages about people, the news and calendars, which have feeds of their
+/// own, and what is no text to read.
 const EXCLUDES: &[&str] = &[
     "/*/znvy*",
     "/znvy*",
     "/*/profil/*",
+    "/kalender",
+    "/*/kalender",
     "/*/kalender/*",
     "/*/statistik*",
     "/*/bildgalleri*",
@@ -214,12 +217,6 @@ pub fn defaults() -> Source {
         start_url: String::new(),
         other_urls: Vec::new(),
         sections: vec![
-            section(
-                "Calendars",
-                "Trainings, games and other dates",
-                &["/kalender", "/*/kalender"],
-                Interval::Day,
-            ),
             section(
                 "Fixed pages",
                 "Pages about the club, such as fees and rules",

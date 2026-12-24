@@ -29,7 +29,6 @@ fn there_is_no_source_at_first_and_the_defaults_have_the_svenskalag_sections() {
             (
                 json!({ "source": null, "page_count": 0 }),
                 vec![
-                    (json!(["/kalender", "/*/kalender"]), json!("1d")),
                     (json!(["/sida/*"]), json!("7d")),
                     (json!(["/", "/lag", "/kontakt"]), json!("1d")),
                 ]
@@ -39,7 +38,7 @@ fn there_is_no_source_at_first_and_the_defaults_have_the_svenskalag_sections() {
 }
 
 #[test]
-fn the_default_excludes_leave_out_people_news_and_what_has_no_text() {
+fn the_default_excludes_leave_out_people_news_dates_and_what_has_no_text() {
     run(async {
         let app = TestApp::new(tile_context::module()).await;
         let admin = app.admin().await;
@@ -50,6 +49,8 @@ fn the_default_excludes_leave_out_people_news_and_what_has_no_text() {
                 "/*/znvy*",
                 "/znvy*",
                 "/*/profil/*",
+                "/kalender",
+                "/*/kalender",
                 "/*/kalender/*",
                 "/*/statistik*",
                 "/*/bildgalleri*",
