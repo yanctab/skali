@@ -303,3 +303,69 @@ fn an_added_text_over_1_mb_is_refused_as_at_convert() {
         );
     });
 }
+
+/// Adds the fees with one field written otherwise, to an empty library.
+async fn add_with(field: &str, value: &str) -> (Answer, i64) {
+    let app = TestApp::new(tile_context::module()).await;
+    let mut document = fees();
+    document[field] = json!(value);
+    let answer = add(&app, document).await;
+    (answer, stored(&app).await)
+}
+
+#[test]
+fn a_document_without_a_title_is_refused() {
+    run(async {
+        let (answer, stored) = add_with("title", "  ").await;
+        assert_eq!((refused(&answer), stored), ((400, "title_missing"), 0));
+    });
+}
+
+#[test]
+fn a_document_without_a_section_is_refused() {
+    run(async {
+        let (answer, stored) = add_with("section", "").await;
+        assert_eq!((refused(&answer), stored), ((400, "section_missing"), 0));
+    });
+}
+
+#[test]
+fn an_address_that_is_not_http_or_https_is_refused() {
+    run(async {
+        for address in [
+            "ftp://club.example/rules",
+            "javascript:alert(1)",
+            "club.example",
+        ] {
+            let (answer, stored) = add_with("url", address).await;
+            assert_eq!((refused(&answer), stored), ((400, "url_invalid"), 0));
+        }
+    });
+}
+
+#[test]
+fn title_section_and_address_are_stored_without_the_space_around_them() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let mut document = fees();
+        document["title"] = json!(" Rules ");
+        document["section"] = json!(" Guides ");
+        document["url"] = json!(" https://club.example/rules ");
+        add(&app, document).await;
+        app.mcp_settings(true, true).await;
+        app.grant_to_public("context").await;
+        let listed = parsed(&call(&app, "list_documents", json!({})).await);
+        assert_eq!(
+            (
+                &listed[0]["title"],
+                &listed[0]["section"],
+                &listed[0]["url"]
+            ),
+            (
+                &json!("Rules"),
+                &json!("Guides"),
+                &json!("https://club.example/rules")
+            )
+        );
+    });
+}

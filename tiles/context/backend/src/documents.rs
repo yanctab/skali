@@ -5,6 +5,7 @@ use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::sqlx::{self, PgConnection, PgPool, Row};
+use url::Url;
 
 use crate::store::{self, Page};
 
@@ -19,6 +20,36 @@ pub struct Upload {
     pub url: String,
     pub markdown: String,
     pub file_name: String,
+}
+
+/// Why a document is not added.
+#[derive(Debug)]
+pub enum Invalid {
+    Title,
+    Section,
+    Url,
+}
+
+impl Upload {
+    /// The document with its title, section and address tidied, if they are
+    /// as they have to be.
+    pub fn checked(mut self) -> Result<Upload, Invalid> {
+        for field in [&mut self.title, &mut self.section, &mut self.url] {
+            *field = field.trim().to_string();
+        }
+        if self.title.is_empty() {
+            return Err(Invalid::Title);
+        }
+        if self.section.is_empty() {
+            return Err(Invalid::Section);
+        }
+        let web =
+            |url: &str| Url::parse(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https"));
+        if !self.url.is_empty() && !web(&self.url) {
+            return Err(Invalid::Url);
+        }
+        Ok(self)
+    }
 }
 
 /// Adds the document with its chunks and gives its id.

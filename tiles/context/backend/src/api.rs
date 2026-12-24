@@ -222,6 +222,17 @@ pub async fn add_document(ctx: Ctx, document: Result<Json<Upload>, JsonRejection
     if document.markdown.len() > convert::MOST_TEXT_BYTES {
         return too_large();
     }
+    let document = match document.checked() {
+        Ok(document) => document,
+        Err(invalid) => {
+            let reason = match invalid {
+                documents::Invalid::Title => "title_missing",
+                documents::Invalid::Section => "section_missing",
+                documents::Invalid::Url => "url_invalid",
+            };
+            return refused(StatusCode::BAD_REQUEST, reason);
+        }
+    };
     add(&ctx, &document)
         .await
         .unwrap_or_else(|()| StatusCode::INTERNAL_SERVER_ERROR.into_response())
