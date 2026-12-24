@@ -44,14 +44,15 @@ pub struct Page {
     pub markdown: String,
 }
 
-/// Every page of the library with how fresh it is, by section and title.
+/// Every page of the site in the library with how fresh it is, by section and
+/// title.
 pub async fn listed(db: &PgPool) -> Result<Vec<Listed>, sqlx::Error> {
     admin_rows(db, None).await?.iter().map(as_listed).collect()
 }
 
-/// How many pages the library has.
+/// How many pages of the site the library has.
 pub async fn count<'a>(db: impl PgExecutor<'a>) -> Result<i64, sqlx::Error> {
-    sqlx::query_scalar("SELECT count(*) FROM context.page WHERE status = 'ok'")
+    sqlx::query_scalar("SELECT count(*) FROM context.page WHERE status = 'ok' AND origin = 'site'")
         .fetch_one(db)
         .await
 }
@@ -70,8 +71,8 @@ pub async fn page(db: &PgPool, id: i64) -> Result<Option<Page>, sqlx::Error> {
         .transpose()
 }
 
-/// The library's pages as the admin sees them: all of them without their text,
-/// or the page `id` with it.
+/// The library's pages as the admin sees them: those of the site without their
+/// text, or the page `id` with it, wherever it comes from.
 async fn admin_rows(db: &PgPool, id: Option<i64>) -> Result<Vec<PgRow>, sqlx::Error> {
     sqlx::query(concat!(
         "SELECT page.id, page.title, page.url, page.section, page.fetched, page.changed,
@@ -80,7 +81,8 @@ async fn admin_rows(db: &PgPool, id: Option<i64>) -> Result<Vec<PgRow>, sqlx::Er
         " AS stale
          FROM context.page
          LEFT JOIN context.section ON section.name = page.section
-         WHERE page.status = 'ok' AND ($1 IS NULL OR page.id = $1)
+         WHERE page.status = 'ok'
+             AND CASE WHEN $1 IS NULL THEN page.origin = 'site' ELSE page.id = $1 END
          ORDER BY page.section, page.title, page.path"
     ))
     .bind(id)

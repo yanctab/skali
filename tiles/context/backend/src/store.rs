@@ -38,11 +38,14 @@ pub struct Known {
     pub links: Vec<String>,
 }
 
-/// Every page the library knows, by path.
+/// Every page of the site that the library knows, by path. Uploaded documents
+/// are none of the crawler's.
 pub async fn known(db: &PgPool) -> Result<BTreeMap<String, Known>, sqlx::Error> {
-    let rows = sqlx::query("SELECT path, status, fetched, redirect_to, links FROM context.page")
-        .fetch_all(db)
-        .await?;
+    let rows = sqlx::query(
+        "SELECT path, status, fetched, redirect_to, links FROM context.page WHERE origin = 'site'",
+    )
+    .fetch_all(db)
+    .await?;
     rows.into_iter()
         .map(|row| {
             let status: String = row.try_get("status")?;

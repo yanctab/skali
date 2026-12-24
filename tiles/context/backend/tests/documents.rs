@@ -1,5 +1,9 @@
 //! Uploaded documents: converted, added, and kept apart from the crawler.
 
+#[path = "support/library.rs"]
+mod library;
+
+use library::{library_of, site::Site, ADMIN};
 use skali_module_api::serde_json::Value;
 use skali_testing::{json, run, Answer, TestApp};
 
@@ -148,10 +152,7 @@ fn an_added_document_is_found_by_search_context() {
 fn an_added_document_is_found_by_the_search_command() {
     run(async {
         let (app, _) = with_fees().await;
-        let found = app
-            .command("admin@club.example", &["search", "bananas"])
-            .await
-            .unwrap();
+        let found = app.command(ADMIN, &["search", "bananas"]).await.unwrap();
         assert!(found.contains("Membership rules"), "{found}");
     });
 }
@@ -366,6 +367,80 @@ fn title_section_and_address_are_stored_without_the_space_around_them() {
                 &json!("Guides"),
                 &json!("https://club.example/rules")
             )
+        );
+    });
+}
+
+/// A library with one crawled page and the uploaded fees, and the document
+/// as it is read before anything happens to it.
+async fn with_a_crawled_page() -> (Site, TestApp, i64, Value) {
+    let (site, app) = library_of(&[("News", "<p>Kit</p>")]).await;
+    let id = add(&app, fees()).await.body["id"].as_i64().unwrap();
+    let before = read(&app, &format!("/admin/pages/{id}")).await;
+    (site, app, id, before)
+}
+
+async fn read(app: &TestApp, path: &str) -> Value {
+    let admin = app.admin().await;
+    app.get(&admin, path).await.body
+}
+
+#[test]
+fn a_crawl_with_the_default_excludes_leaves_a_document_as_it_was() {
+    run(async {
+        let (_site, app, id, before) = with_a_crawled_page().await;
+        app.command(ADMIN, &["crawl", "--all"]).await.unwrap();
+        assert_eq!(read(&app, &format!("/admin/pages/{id}")).await, before);
+    });
+}
+
+#[test]
+fn a_crawl_where_robots_txt_disallows_everything_leaves_a_document_as_it_was() {
+    run(async {
+        let (site, app, id, before) = with_a_crawled_page().await;
+        site.serve("/robots.txt", 200, "User-agent: *\nDisallow: /\n");
+        app.command(ADMIN, &["crawl", "--all"]).await.unwrap();
+        assert_eq!(read(&app, &format!("/admin/pages/{id}")).await, before);
+    });
+}
+
+#[test]
+fn deleting_the_source_leaves_a_document_as_it_was() {
+    run(async {
+        let (_site, app, id, before) = with_a_crawled_page().await;
+        let admin = app.admin().await;
+        let deleted = app.send(&admin, "DELETE", "/admin/source", json!({})).await;
+        assert_eq!(deleted.status, 204);
+        assert_eq!(read(&app, &format!("/admin/pages/{id}")).await, before);
+    });
+}
+
+#[test]
+fn the_status_the_page_count_and_the_pages_tab_leave_documents_out() {
+    run(async {
+        let (_site, app) = library_of(&[("News", "<p>Kit</p>")]).await;
+        // Also with no exclude that the document's key would match
+        let admin = app.admin().await;
+        let mut source = read(&app, "/admin/source").await["source"].clone();
+        source["excludes"] = json!([]);
+        source["sections"][0]["patterns"] = json!(["*"]);
+        app.send(&admin, "PUT", "/admin/source", source).await;
+        add(&app, fees()).await;
+        let status = app.command(ADMIN, &["status", "--json"]).await.unwrap();
+        let counted: i64 = parsed(&status)["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|section| section["pages"].as_i64().unwrap())
+            .sum();
+        let listed = read(&app, "/admin/pages").await["pages"].clone();
+        assert_eq!(
+            (
+                counted,
+                read(&app, "/admin/source").await["page_count"].clone(),
+                listed.as_array().unwrap().len()
+            ),
+            (1, json!(1), 1)
         );
     });
 }
