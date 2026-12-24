@@ -237,8 +237,9 @@ element with the role `navigation` or `dialog`; and Svenskalag's menu and login 
 by an id or class that starts or ends with `menu`, `login` or `modal`; and what Svenskalag puts
 around a page's text, told by its class: the banner with the club's and team's name
 (`header-desktop`), the share box (`infobox-share`) and the list of other news
-(`list-group-news`) of an article, and the footer (`footer-footer`). These are fixed rules, not
-settings of the source. A form around the content element
+(`list-group-news`) of an article, and the footer (`footer-footer`). A list of news that holds
+most of the page's text, as on a page of news, is read; only text that would be kept counts. These
+are fixed rules, not settings of the source. A form around the content element
 changes nothing. When `<main>` or `<body>` is read, a form that holds most of its text, as the
 one around a whole ASP.NET page does, is read like any other element. The "remove" lines are
 left out too, and everything from a "cut at" line on. A line is compared as plain text, so one

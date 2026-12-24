@@ -37,13 +37,17 @@ const CONTAINERS: &[&str] = &["menu", "login", "modal"];
 /// The classes of what Svenskalag puts around a page's text: the banner with
 /// the club's and team's name, the share box and list of other news of an
 /// article, and the footer. They are not the source's to set, so they also
-/// hold for a source saved before them.
+/// hold for a source saved before them. A list of news that is most of the
+/// page's text is read all the same, see [`main_list`].
 const CHROME: &[&str] = &[
     "header-desktop",
     "infobox-share",
-    "list-group-news",
+    NEWS_LIST,
     "footer-footer",
 ];
+
+/// The class of Svenskalag's lists of news.
+const NEWS_LIST: &str = "list-group-news";
 
 /// Elements that start and end a line.
 const BLOCKS: &[&str] = &[
@@ -101,10 +105,12 @@ pub fn extract(html: &str, base: &Url, source: &Source) -> Extracted {
         .or_else(|| heading(&page, content, wrapper, source))
         .or_else(element_title)
         .unwrap_or_default();
+    let mut read: Vec<ElementRef> = wrapper.into_iter().collect();
+    read.extend(main_list(content, &read));
     // Without links the lines are the same ones as plain text
     let lines = |base: Option<&Url>| {
         let mut writer = Writer::new(base);
-        writer.wrapper = wrapper;
+        writer.read = read.clone();
         writer.children(content);
         writer.finish()
     };
@@ -140,6 +146,28 @@ fn site_name(page: &Html) -> Option<String> {
     let meta = first(page, r#"meta[property="og:site_name"]"#)?;
     let name = one_line(meta.attr("content")?);
     (!name.is_empty()).then_some(name)
+}
+
+/// The list of news that holds most of the text of `content`, as that of a page
+/// of news does: the one beside an article is a small part of it. Only the
+/// text the page would give counts, not that of menus and the like.
+fn main_list<'a>(content: ElementRef<'a>, read: &[ElementRef<'a>]) -> Option<ElementRef<'a>> {
+    let length = |element: ElementRef<'a>, list: ElementRef<'a>| -> usize {
+        let mut writer = Writer::new(None);
+        writer.read = read.to_vec();
+        writer.read.push(list);
+        writer.children(element);
+        let lines = writer.finish();
+        lines
+            .iter()
+            .flat_map(|line| line.chars())
+            .filter(|c| !c.is_whitespace())
+            .count()
+    };
+    let lists = Selector::parse(&format!(".{NEWS_LIST}")).expect("a selector");
+    content
+        .select(&lists)
+        .find(|list| 2 * length(*list, *list) > length(content, *list))
 }
 
 /// The text of the page's `pageTitle` element, else of the first `h1` in its
@@ -262,8 +290,9 @@ struct Writer<'a> {
     mark: String,
     /// The table has no row yet, so the next one is its header.
     first_row: bool,
-    /// The form around the page, which is not left out.
-    wrapper: Option<ElementRef<'a>>,
+    /// Elements that are read although their like are left out: the form
+    /// around the page and the list of news that is the page.
+    read: Vec<ElementRef<'a>>,
 }
 
 impl<'a> Writer<'a> {
@@ -274,7 +303,7 @@ impl<'a> Writer<'a> {
             line: String::new(),
             mark: String::new(),
             first_row: true,
-            wrapper: None,
+            read: Vec::new(),
         }
     }
 
@@ -308,7 +337,7 @@ impl<'a> Writer<'a> {
 
     fn element(&mut self, element: ElementRef) {
         match element.value().name() {
-            _ if Some(element) != self.wrapper && skipped(element) => {}
+            _ if !self.read.contains(&element) && skipped(element) => {}
             "a" => self.link(element),
             name @ ("h1" | "h2" | "h3" | "h4" | "h5" | "h6") => {
                 let level = match name {
@@ -352,7 +381,7 @@ impl<'a> Writer<'a> {
             .filter(|cell| matches!(cell.value().name(), "td" | "th"))
             .map(|cell| {
                 let mut writer = Writer::new(self.base);
-                writer.wrapper = self.wrapper;
+                writer.read = self.read.clone();
                 writer.children(cell);
                 writer.finish().join(" ").replace('|', "\\|")
             })
@@ -370,7 +399,7 @@ impl<'a> Writer<'a> {
     /// A link to a page stays one; of any other only the text is kept.
     fn link(&mut self, link: ElementRef) {
         let mut inner = Writer::new(self.base);
-        inner.wrapper = self.wrapper;
+        inner.read = self.read.clone();
         inner.children(link);
         let text = inner.finish().join(" ");
         let address = link.attr("href").and_then(|href| self.address(href));
@@ -608,7 +637,9 @@ mod tests {
             assert_eq!(
                 extract(html, &base, source).markdown,
                 "### Cupen är spelad\n\nLaget spelade fyra matcher under helgen och tackar alla \
-                 föräldrar som körde."
+                 föräldrar som körde.\n\n\
+                 Nästa cup går i maj. Anmäl er till lagledaren senast den sista mars, så att vi \
+                 hinner boka boende och buss."
             );
         }
     }
@@ -630,6 +661,18 @@ mod tests {
                 title("<title>Example Club</title>"),
             ],
             ["Example Club", "Example Club"]
+        );
+    }
+
+    #[test]
+    fn a_news_list_that_holds_most_of_the_pages_text_is_kept() {
+        assert_eq!(
+            extracted(include_str!(
+                "../tests/fixtures/example-club-news-list.html"
+            ))
+            .markdown,
+            "## Nyheter\n\n[Träningen flyttas till måndagar](https://club.example/lag/nyheter/1) \
+             [Kallelse till årsmötet](https://club.example/lag/nyheter/2)"
         );
     }
 }

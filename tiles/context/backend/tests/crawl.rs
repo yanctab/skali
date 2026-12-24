@@ -124,7 +124,9 @@ fn a_news_article_is_stored_without_the_sites_chrome() {
         assert_eq!(
             stored(&app).await.0,
             "### Cupen är spelad\n\nLaget spelade fyra matcher under helgen och tackar alla \
-             föräldrar som körde."
+             föräldrar som körde.\n\n\
+             Nästa cup går i maj. Anmäl er till lagledaren senast den sista mars, så att vi \
+             hinner boka boende och buss."
         );
     });
 }
