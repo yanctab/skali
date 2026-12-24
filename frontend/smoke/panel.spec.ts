@@ -71,4 +71,18 @@ test("the edit box fits its content", async ({ page }) => {
   await tile.click();
   await expect(everyone).toBeInViewport({ ratio: 1 });
   expect(await box.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
+
+  // A narrow window too low for the box: it takes what there is under the
+  // 4rem of the menu bar, scrolls inside itself and stays inside the window
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 375, height: 600 });
+  await tile.click();
+  await expect(everyone).toBeAttached();
+  await expect(box).toBeInViewport({ ratio: 1 });
+  const narrow = (await box.boundingBox())!;
+  expect(narrow.height).toBeGreaterThan(500);
+  expect(narrow.y).toBeGreaterThanOrEqual(64);
+  expect(narrow.x).toBeGreaterThanOrEqual(0);
+  expect(narrow.x + narrow.width).toBeLessThanOrEqual(375);
+  expect(await box.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
 });
