@@ -23,6 +23,26 @@ pub enum Font {
     TitilliumWeb,
 }
 
+/// The weight of a text.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum Weight {
+    Regular,
+    #[default]
+    SemiBold,
+    Bold,
+}
+
+impl Weight {
+    /// As font files and SVG number it.
+    pub fn number(self) -> u16 {
+        match self {
+            Weight::Regular => 400,
+            Weight::SemiBold => 600,
+            Weight::Bold => 700,
+        }
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub struct Look {
     pub area: Area,
@@ -35,6 +55,7 @@ pub struct Look {
     pub panel_colour: String,
     /// In percent; 0 is no panel.
     pub panel_opacity: f32,
+    pub opponent_weight: Weight,
 }
 
 /// The settings as they are written; what is left out has its default.
@@ -48,6 +69,7 @@ pub struct LookInput<'a> {
     pub team_prefixes: Option<&'a str>,
     pub panel_colour: Option<&'a str>,
     pub panel_opacity: Option<&'a str>,
+    pub opponent_weight: Option<&'a str>,
 }
 
 /// The two colours a chip's text can have.
@@ -70,6 +92,7 @@ impl Default for Look {
             team_prefixes: Vec::new(),
             panel_colour: "#000000".to_string(),
             panel_opacity: 0.0,
+            opponent_weight: Weight::default(),
         }
     }
 }
@@ -83,6 +106,15 @@ impl Font {
         Font::BebasNeue,
         Font::TitilliumWeb,
     ];
+
+    /// The weight this font is drawn in when `weight` is asked for: Bebas
+    /// Neue has no SemiBold, and bold stands in.
+    pub fn weight(self, weight: Weight) -> Weight {
+        match (self, weight) {
+            (Font::BebasNeue, Weight::SemiBold) => Weight::Bold,
+            _ => weight,
+        }
+    }
 
     /// The family name in the font files.
     pub fn family(self) -> &'static str {
@@ -116,6 +148,13 @@ pub fn validate(input: LookInput) -> Result<Look, String> {
             )?,
         None => defaults.font,
     };
+    let opponent_weight = match input.opponent_weight.map(str::trim) {
+        Some("regular") => Weight::Regular,
+        Some("semibold") => Weight::SemiBold,
+        Some("bold") => Weight::Bold,
+        Some(_) => return Err("the opponent weight is regular, semibold or bold".to_string()),
+        None => defaults.opponent_weight,
+    };
     let team_prefixes = input
         .team_prefixes
         .unwrap_or_default()
@@ -145,6 +184,7 @@ pub fn validate(input: LookInput) -> Result<Look, String> {
             defaults.panel_colour,
         )?,
         panel_opacity,
+        opponent_weight,
     })
 }
 

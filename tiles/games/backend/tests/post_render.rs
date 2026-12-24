@@ -280,7 +280,7 @@ fn without_venues_the_saved_ones_are_used() {
 }
 
 #[test]
-fn a_bad_panel_colour_or_opacity_is_refused() {
+fn a_bad_panel_colour_opacity_or_opponent_weight_is_refused() {
     run(async {
         let dir = Dir::new();
         let app = TestApp::new(tile_games::module()).await;
@@ -295,6 +295,7 @@ fn a_bad_panel_colour_or_opacity_is_refused() {
             ["--panel-opacity", "101"],
             ["--panel-opacity", "-1"],
             ["--panel-opacity", "half"],
+            ["--opponent-weight", "light"],
         ] {
             let mut command = render(PNG, &out);
             command.extend(["--games", &games, option, value]);
@@ -309,6 +310,7 @@ fn a_bad_panel_colour_or_opacity_is_refused() {
                 opacity.clone(),
                 opacity.clone(),
                 opacity,
+                Some("the opponent weight is regular, semibold or bold".to_string()),
             ]
         );
     });

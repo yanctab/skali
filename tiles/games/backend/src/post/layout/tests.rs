@@ -1,6 +1,7 @@
 use chrono::DateTime;
 
 use super::*;
+use crate::post::look::Weight;
 
 const AREA: Rect = Rect {
     x: 500.0,
@@ -10,7 +11,7 @@ const AREA: Rect = Rect {
 };
 
 /// Every character is half as wide as the text is high.
-fn measure(text: &str, _bold: bool, size: f32) -> f32 {
+fn measure(text: &str, _weight: Weight, size: f32) -> f32 {
     text.chars().count() as f32 * size * 0.5
 }
 
@@ -34,16 +35,23 @@ fn laid_out(count: usize) -> Result<(f32, bool), &'static str> {
         heading: "Saturday 6 Feb".to_string(),
         rows: &rows,
     };
-    let layout = layout(&[block], AREA, false, (10.0, 40.0), &measure)?;
+    let layout = layout(
+        &[block],
+        AREA,
+        false,
+        Weight::Regular,
+        (10.0, 40.0),
+        &measure,
+    )?;
     let inside = layout.items.iter().all(|item| {
         let (left, right, bottom) = match item {
             Item::Text {
                 x,
                 y,
                 size,
-                bold,
+                weight,
                 text,
-            } => (*x, x + measure(text, *bold, *size), *y),
+            } => (*x, x + measure(text, *weight, *size), *y),
             Item::Chip {
                 x,
                 y,
@@ -79,7 +87,15 @@ fn margins(count: usize, panel: bool) -> [f32; 4] {
         heading: "Saturday 6 Feb".to_string(),
         rows: &rows,
     };
-    let layout = layout(&[block], AREA, panel, (10.0, 40.0), &measure).unwrap();
+    let layout = layout(
+        &[block],
+        AREA,
+        panel,
+        Weight::Regular,
+        (10.0, 40.0),
+        &measure,
+    )
+    .unwrap();
     let mut margins = [f32::MAX; 4];
     for item in &layout.items {
         let (left, top, right, bottom) = match item {
@@ -87,9 +103,9 @@ fn margins(count: usize, panel: bool) -> [f32; 4] {
                 x,
                 y,
                 size,
-                bold,
+                weight,
                 text,
-            } => (*x, y - size, x + measure(text, *bold, *size), *y),
+            } => (*x, y - size, x + measure(text, *weight, *size), *y),
             Item::Chip {
                 x,
                 y,

@@ -9,7 +9,7 @@ use resvg::usvg::{self, fontdb};
 use resvg::{tiny_skia, usvg::Transform};
 
 use super::layout::{layout, Block, Item, Layout, Rect};
-use super::look::{chip_colour, chip_text, Font, Look};
+use super::look::{chip_colour, chip_text, Font, Look, Weight};
 use super::names::Language;
 use super::rows::Day;
 use super::template::Templates;
@@ -75,11 +75,7 @@ pub fn render_png(
             rows: &day.rows,
         })
         .collect();
-    let (width_px, height_px) = (width as f32, height as f32);
-    let area = list_area(look, (width, height));
-    let short = width_px.min(height_px);
-    let sizes = (short * SIZES.0, short * SIZES.1);
-    let layout = layout(&blocks, area, look.panel_opacity > 0.0, sizes, &measure)?;
+    let layout = lay_out(&blocks, look, (width, height), &measure)?;
 
     let picture = format!("data:{content_type};base64,{}", STANDARD.encode(background));
     let svg = svg(&layout, look, &picture, (width, height));
@@ -92,6 +88,24 @@ pub fn render_png(
     pixmap
         .encode_png()
         .map_err(|_| "could not write the picture".to_string())
+}
+
+/// The list laid out on a picture of this size, as the look has it.
+fn lay_out(
+    blocks: &[Block],
+    look: &Look,
+    (width, height): (u32, u32),
+    measure: &dyn Fn(&str, Weight, f32) -> f32,
+) -> Result<Layout, &'static str> {
+    let short = width.min(height) as f32;
+    layout(
+        blocks,
+        list_area(look, (width, height)),
+        look.panel_opacity > 0.0,
+        look.font.weight(look.opponent_weight),
+        (short * SIZES.0, short * SIZES.1),
+        measure,
+    )
 }
 
 /// The list area of the look on a picture of this size.
@@ -107,17 +121,18 @@ fn list_area(look: &Look, (width, height): (u32, u32)) -> Rect {
 
 /// The width of a text in the font, from the advances of its glyphs. A
 /// character the font lacks counts as a square.
-fn measure(db: &fontdb::Database, font: Font) -> impl Fn(&str, bool, f32) -> f32 + '_ {
-    let face = |weight| {
+fn measure(db: &fontdb::Database, font: Font) -> impl Fn(&str, Weight, f32) -> f32 + '_ {
+    let face = |weight: Weight| {
         db.query(&fontdb::Query {
             families: &[fontdb::Family::Name(font.family())],
-            weight,
+            weight: fontdb::Weight(weight.number()),
             ..fontdb::Query::default()
         })
     };
-    let faces = [face(fontdb::Weight::NORMAL), face(fontdb::Weight::BOLD)];
-    move |text, bold, size| {
-        let width = faces[usize::from(bold)].and_then(|id| {
+    // In the order of `Weight`
+    let faces = [Weight::Regular, Weight::SemiBold, Weight::Bold].map(face);
+    move |text, weight: Weight, size| {
+        let width = faces[weight as usize].and_then(|id| {
             db.with_face_data(id, |data, index| {
                 let face = ttf_parser::Face::parse(data, index).ok()?;
                 let em = f32::from(face.units_per_em());
@@ -156,8 +171,14 @@ fn svg(layout: &Layout, look: &Look, background: &str, (width, height): (u32, u3
         );
     }
     let family = look.font.family();
-    let text = |svg: &mut String, x: &f32, y: &f32, size: &f32, bold, fill: &str, text: &str| {
-        let weight = if bold { 700 } else { 400 };
+    let text = |svg: &mut String,
+                x: &f32,
+                y: &f32,
+                size: &f32,
+                weight: Weight,
+                fill: &str,
+                text: &str| {
+        let weight = weight.number();
         let text = escaped(text);
         let _ = writeln!(
             svg,
@@ -170,9 +191,9 @@ fn svg(layout: &Layout, look: &Look, background: &str, (width, height): (u32, u3
                 x,
                 y,
                 size,
-                bold,
+                weight,
                 text: written,
-            } => text(&mut svg, x, y, size, *bold, &look.text_colour, written),
+            } => text(&mut svg, x, y, size, *weight, &look.text_colour, written),
             Item::Chip {
                 x,
                 y,
@@ -194,7 +215,7 @@ fn svg(layout: &Layout, look: &Look, background: &str, (width, height): (u32, u3
                     text_x,
                     baseline,
                     size,
-                    true,
+                    Weight::Bold,
                     chip_text(colour),
                     team,
                 );

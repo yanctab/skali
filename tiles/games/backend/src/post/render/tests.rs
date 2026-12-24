@@ -1,5 +1,6 @@
 use super::*;
-use crate::post::look::{validate, Font, LookInput};
+use crate::post::look::{validate, Font, LookInput, Weight};
+use crate::post::rows::Row;
 
 #[test]
 fn the_font_database_holds_the_bundled_fonts_and_no_other() {
@@ -28,7 +29,7 @@ fn drawn(input: LookInput) -> String {
             x: 520.0,
             y: 80.0,
             size: 20.0,
-            bold: false,
+            weight: Weight::Regular,
             text: "North IF".to_string(),
         }],
     };
@@ -53,5 +54,53 @@ fn a_panel_fills_the_list_area_under_the_text_unless_its_opacity_is_0() {
         (before_text.contains(rect), panel("0").contains("<rect")),
         (true, false),
         "{shown}"
+    );
+}
+
+/// The weight the opponent of a game is drawn in, with this font and setting.
+fn opponent_weight(font: &str, weight: Option<&str>) -> Result<String, String> {
+    let look = validate(LookInput {
+        font: Some(font),
+        opponent_weight: weight,
+        ..LookInput::default()
+    })?;
+    let rows = [Row {
+        id: "1".to_string(),
+        starts_at: chrono::DateTime::parse_from_rfc3339("2027-02-06T10:00:00+01:00").unwrap(),
+        venue: "Sport Hall".to_string(),
+        opponent: Some("North IF".to_string()),
+        chips: vec!["P12".to_string()],
+        series: None,
+    }];
+    let block = Block {
+        heading: "Saturday 6 Feb".to_string(),
+        rows: &rows,
+    };
+    let db = fontdb();
+    let measure = measure(&db, look.font);
+    let layout = lay_out(&[block], &look, (1000, 500), &measure)?;
+    let svg = svg(&layout, &look, "bg", (1000, 500));
+    let line = svg
+        .lines()
+        .find(|line| line.contains(">North IF<"))
+        .unwrap();
+    let (_, weight) = line.split_once("font-weight=\"").unwrap();
+    Ok(weight.split('"').next().unwrap().to_string())
+}
+
+#[test]
+fn the_opponents_are_drawn_in_the_chosen_weight_semibold_without_one() {
+    let inter = [None, Some("regular"), Some("semibold"), Some("bold")]
+        .map(|weight| opponent_weight("Inter", weight).unwrap());
+    let bebas = opponent_weight("Bebas Neue", Some("semibold")).unwrap();
+    let refused = opponent_weight("Inter", Some("light")).err();
+
+    assert_eq!(
+        (inter, bebas.as_str(), refused.as_deref()),
+        (
+            ["600", "400", "600", "700"].map(str::to_string),
+            "700",
+            Some("the opponent weight is regular, semibold or bold"),
+        )
     );
 }
