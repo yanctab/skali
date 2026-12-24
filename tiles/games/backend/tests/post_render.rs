@@ -341,6 +341,30 @@ fn a_row_spacing_outside_90_to_300_or_not_a_whole_number_is_refused() {
 }
 
 #[test]
+fn a_heading_size_outside_80_to_200_or_not_a_whole_number_is_refused() {
+    run(async {
+        let dir = Dir::new();
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        let games = dir.file("games.json");
+        std::fs::write(&games, GAMES).unwrap();
+        let out = dir.file("post.png");
+
+        let mut refused = Vec::new();
+        for value in ["79", "201", "-100", "120.5", "large", "80", "200"] {
+            let mut command = render(PNG, &out);
+            command.extend(["--games", &games, "--heading-size", value]);
+            refused.push(app.command(ADMIN, &command).await.err());
+        }
+
+        let reason = Some("the heading size is a whole number from 80 to 200".to_string());
+        let mut expected = vec![reason; 5];
+        expected.extend([None, None]);
+        assert_eq!(refused, expected);
+    });
+}
+
+#[test]
 fn without_template_flags_the_stored_templates_are_used() {
     run(async {
         let dir = Dir::new();

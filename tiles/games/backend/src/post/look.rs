@@ -188,10 +188,15 @@ pub fn validate(input: LookInput) -> Result<Look, String> {
             .ok_or("the row spacing is a whole number from 90 to 300")?,
         None => defaults.row_spacing,
     };
-    let heading_size = input
-        .heading_size
-        .and_then(|written| written.trim().parse().ok())
-        .unwrap_or(defaults.heading_size);
+    let heading_size = match input.heading_size {
+        Some(written) => written
+            .trim()
+            .parse()
+            .ok()
+            .filter(|percent| (80..=200).contains(percent))
+            .ok_or("the heading size is a whole number from 80 to 200")?,
+        None => defaults.heading_size,
+    };
     Ok(Look {
         area,
         font,
