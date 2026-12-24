@@ -58,6 +58,11 @@ pub struct CrawlNow {
 
 /// `POST /admin/crawl`: starts a run that goes on after the answer.
 pub async fn crawl_now(ctx: Ctx, Json(asked): Json<CrawlNow>) -> Response {
+    match repo::load(ctx.db()).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return refused(StatusCode::BAD_REQUEST, "no_source"),
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
     let by = ctx.actor().user().map(|user| user.id);
     let options = Options {
         pages: Vec::new(),

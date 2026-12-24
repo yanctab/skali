@@ -172,3 +172,57 @@ fn crawl_now_is_in_the_audit_log_with_the_user_who_pressed() {
         );
     });
 }
+
+#[test]
+fn crawl_now_is_refused_before_there_is_a_source() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let admin = app.admin().await;
+        assert_eq!(
+            crawl_now(&app, &admin, false).await,
+            (400, json!({ "reason": "no_source" }))
+        );
+    });
+}
+
+#[test]
+fn the_history_has_each_run_with_how_it_ended_and_why() {
+    run(async {
+        let site = Site::start().await;
+        site.serve("/robots.txt", 200, "");
+        site.serve("/", 200, &page("<p>Start</p>"));
+        let (app, admin) = app_crawling(&site).await;
+        crawl_now(&app, &admin, false).await;
+        ended(&app, &admin).await;
+        site.serve("/robots.txt", 500, "");
+        crawl_now(&app, &admin, false).await;
+        ended(&app, &admin).await;
+        let admin_id: i64 = sqlx::query_scalar("SELECT id FROM skali.users WHERE email = $1")
+            .bind("admin@club.example")
+            .fetch_one(app.db())
+            .await
+            .unwrap();
+        let mut runs = app.get(&admin, "/admin/runs").await.body["runs"].clone();
+        for run in runs.as_array_mut().unwrap() {
+            let run = run.as_object_mut().unwrap();
+            assert!(run.remove("started").unwrap().is_string());
+            assert!(run.remove("ended").unwrap().is_string());
+            run.remove("id");
+        }
+        assert_eq!(
+            runs,
+            json!([
+                {
+                    "started_by": admin_id, "status": "failed",
+                    "new": 0, "changed": 0, "unchanged": 0, "removed": 0,
+                    "errors": ["could not read robots.txt, nothing is fetched: the site answered 500"],
+                },
+                {
+                    "started_by": admin_id, "status": "done",
+                    "new": 1, "changed": 0, "unchanged": 0, "removed": 0,
+                    "errors": [],
+                },
+            ])
+        );
+    });
+}
