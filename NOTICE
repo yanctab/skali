@@ -27,3 +27,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+The fonts of the weekend post in tiles/games/backend/fonts are used under the
+SIL Open Font License, Version 1.1. Each family's licence, with its copyright
+line, is the file OFL-<family>.txt beside the fonts:
+
+  Inter             https://github.com/rsms/inter (release 4.1)
+  Montserrat        https://github.com/JulietaUla/Montserrat
+  Oswald            https://github.com/googlefonts/OswaldFont
+  Roboto Condensed  https://github.com/googlefonts/roboto-3-classic (release 3.016)
+  Bebas Neue        https://github.com/dharmatype/Bebas-Neue

@@ -3,6 +3,7 @@
 mod layout;
 mod look;
 mod names;
+mod render;
 mod rows;
 mod template;
 mod weekend;
