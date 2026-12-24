@@ -1,5 +1,6 @@
 //! The routes of the `context` module, served under `/api/modules/context`.
 
+use chrono::Utc;
 use skali_module_api::axum::extract::rejection::JsonRejection;
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
@@ -77,10 +78,11 @@ pub async fn crawl_now(ctx: Ctx, Json(asked): Json<CrawlNow>) -> Response {
     (StatusCode::ACCEPTED, Json(json!({ "run": id }))).into_response()
 }
 
-/// `GET /admin/runs`: the runs that are kept, the latest first.
+/// `GET /admin/runs`: the runs that are kept, the latest first, and the time
+/// by the server's clock, which a run's elapsed time is counted to.
 pub async fn runs(ctx: Ctx) -> Response {
     match run::history(ctx.db()).await {
-        Ok(runs) => Json(json!({ "runs": runs })).into_response(),
+        Ok(runs) => Json(json!({ "now": Utc::now(), "runs": runs })).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }

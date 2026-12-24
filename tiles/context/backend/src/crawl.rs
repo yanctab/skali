@@ -375,7 +375,12 @@ async fn walk(
             .map_err(|_| format!("{path} is no address"))?;
         // Readable while the run goes on, and kept if it is cut off
         if let Some(run) = run {
-            run.save(db, counts)
+            let progress = run::Progress {
+                fetched: i64::from(asked_for - 1),
+                queue_left: queue.paths.len() as i64,
+                current_page: Some(path.clone()),
+            };
+            run.save(db, counts, &progress)
                 .await
                 .map_err(|_| "could not record the run")?;
         }

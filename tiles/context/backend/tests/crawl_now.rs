@@ -111,3 +111,25 @@ fn the_run_goes_on_to_its_end_and_everything_fetches_pages_not_due() {
         );
     });
 }
+
+#[test]
+fn a_second_admin_reads_how_far_the_run_has_come() {
+    run(async {
+        let site = stalling_site().await;
+        let (app, admin) = app_crawling(&site).await;
+        let other = app.user("bob@club.example").await;
+        app.grant_to_user("context-admin", "bob@club.example").await;
+        crawl_now(&app, &admin, false).await;
+        asked_for(&site, "/sida/1").await;
+        let read = app.get(&other, "/admin/runs").await.body;
+        let run = &read["runs"][0];
+        assert!(
+            read["now"].as_str() >= run["started"].as_str() && read["now"].is_string(),
+            "{read}"
+        );
+        assert_eq!(
+            run["progress"],
+            json!({ "fetched": 1, "queue_left": 1, "current_page": "/sida/1" })
+        );
+    });
+}
