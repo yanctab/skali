@@ -179,3 +179,39 @@ fn the_panel_gets_taller_with_more_games_and_shorter_with_fewer() {
 
     assert!(few < some && some < more, "{few} {some} {more}");
 }
+
+/// The layout of `count` rows at the size 10, with this row spacing.
+fn spaced(count: usize, spacing: u16, panel: bool) -> Layout {
+    let rows = rows(count);
+    let block = Block {
+        heading: "Saturday 6 Feb".to_string(),
+        rows: &rows,
+    };
+    let style = RowStyle {
+        opponent: Weight::Regular,
+        spacing,
+    };
+    layout(&[block], AREA, panel, style, (10.0, 10.0), &measure).unwrap()
+}
+
+/// The baselines of the opponents, one for each row.
+fn row_baselines(layout: &Layout) -> Vec<f32> {
+    layout
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Text { y, text, .. } if text == "North IF" => Some(*y),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn at_a_row_spacing_of_150_the_rows_are_half_again_as_far_apart() {
+    let [usual, wide] = [100, 150].map(|spacing| {
+        let baselines = row_baselines(&spaced(2, spacing, false));
+        baselines[1] - baselines[0]
+    });
+
+    assert!((wide - 1.5 * usual).abs() < 0.01, "{usual} {wide}");
+}

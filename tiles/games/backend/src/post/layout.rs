@@ -23,6 +23,25 @@ pub struct Block<'a> {
     pub rows: &'a [Row],
 }
 
+/// How the rows of the games are set.
+#[derive(Debug, Clone, Copy)]
+pub struct RowStyle {
+    /// The weight of the opponents' names.
+    pub opponent: Weight,
+    /// The height of a row, in percent of the usual one.
+    pub spacing: u16,
+}
+
+/// Rows at the usual spacing.
+impl From<Weight> for RowStyle {
+    fn from(opponent: Weight) -> RowStyle {
+        RowStyle {
+            opponent,
+            spacing: 100,
+        }
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Item {
     /// Text with its left end and baseline.
@@ -62,15 +81,15 @@ pub fn layout(
     blocks: &[Block],
     area: Rect,
     panel: bool,
-    opponent: Weight,
+    style: impl Into<RowStyle>,
     (min, max): (f32, f32),
     measure: &dyn Fn(&str, Weight, f32) -> f32,
 ) -> Result<Layout, &'static str> {
+    let style = style.into();
     let mut size = max.max(min);
     loop {
         let padding = if panel { size * PANEL_PADDING } else { 0.0 };
-        if let Some((items, bottom)) = place(blocks, inset(area, padding), size, opponent, measure)
-        {
+        if let Some((items, bottom)) = place(blocks, inset(area, padding), size, style, measure) {
             let panel = panel.then_some(Rect {
                 height: bottom + padding - area.y,
                 ..area
@@ -117,7 +136,7 @@ fn place(
     blocks: &[Block],
     area: Rect,
     size: f32,
-    opponent_weight: Weight,
+    style: RowStyle,
     measure: &dyn Fn(&str, Weight, f32) -> f32,
 ) -> Option<(Vec<Item>, f32)> {
     // The times make a column, so that the teams line up
@@ -154,7 +173,7 @@ fn place(
         top += height;
 
         for row in block.rows {
-            let height = size * ROW_HEIGHT;
+            let height = size * ROW_HEIGHT * f32::from(style.spacing) / 100.0;
             let baseline = top + height / 2.0 + size * BASELINE;
             let mut x = area.x;
             items.push(text(x, baseline, size, Weight::Bold, &time(row)));
@@ -190,8 +209,8 @@ fn place(
                 items.push(item);
                 x = end;
             } else if let Some(opponent) = &row.opponent {
-                items.push(text(x, baseline, size, opponent_weight, opponent));
-                x += measure(opponent, opponent_weight, size);
+                items.push(text(x, baseline, size, style.opponent, opponent));
+                x += measure(opponent, style.opponent, size);
             }
             widest = widest.max(x);
             top += height;
