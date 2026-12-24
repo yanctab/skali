@@ -13,6 +13,7 @@ use skali_module_api::{sqlx, Ctx};
 
 use crate::crawl::{self, NotStarted, Options};
 use crate::source::{self, Invalid, Source};
+use crate::documents::{self, Upload};
 use crate::{convert, library, repo, run, search};
 
 /// `GET /admin/source`: the source, and the pages of the library that go
@@ -173,6 +174,23 @@ pub async fn convert_document(_ctx: Ctx, Query(file): Query<FileName>, body: Byt
         Ok(converted) => Json(converted).into_response(),
         Err(refusal) => refused(StatusCode::BAD_REQUEST, refusal.reason()),
     }
+}
+
+/// `POST /admin/documents`: adds a document to the library.
+pub async fn add_document(ctx: Ctx, Json(document): Json<Upload>) -> Response {
+    add(&ctx, &document)
+        .await
+        .unwrap_or_else(|()| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+async fn add(ctx: &Ctx, document: &Upload) -> Result<Response, ()> {
+    let failed = |_| ();
+    let mut transaction = ctx.db().begin().await.map_err(failed)?;
+    let id = documents::add(&mut transaction, document)
+        .await
+        .map_err(failed)?;
+    transaction.commit().await.map_err(failed)?;
+    Ok((StatusCode::CREATED, Json(json!({ "id": id }))).into_response())
 }
 
 /// What the search page asks for.

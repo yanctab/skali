@@ -149,7 +149,7 @@ pub async fn store(db: &PgPool, page: &Page<'_>) -> Result<Outcome, sqlx::Error>
 
 /// Replaces the page's chunks. Also a page whose text is as before gets them
 /// anew: its title may have changed.
-async fn rechunk(db: &mut PgConnection, page: &Page<'_>) -> Result<(), sqlx::Error> {
+pub(crate) async fn rechunk(db: &mut PgConnection, page: &Page<'_>) -> Result<(), sqlx::Error> {
     sqlx::query("DELETE FROM context.chunk WHERE page = $1")
         .bind(page.path)
         .execute(&mut *db)

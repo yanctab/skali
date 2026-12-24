@@ -1,5 +1,6 @@
 //! Uploaded documents: converted, added, and kept apart from the crawler.
 
+use skali_module_api::serde_json::Value;
 use skali_testing::{json, run, Answer, TestApp};
 
 /// Uploads a file to be converted, as an admin.
@@ -86,5 +87,107 @@ fn converting_stores_nothing() {
         let app = TestApp::new(tile_context::module()).await;
         let answer = convert(&app, "rules.md", "# Rules\n").await;
         assert_eq!((answer.status, stored(&app).await), (200, 0));
+    });
+}
+
+/// Adds a document as the admin, and gives the answer.
+async fn add(app: &TestApp, document: Value) -> Answer {
+    let admin = app.admin().await;
+    app.send(&admin, "POST", "/admin/documents", document).await
+}
+
+/// A document as the preview sends it.
+fn fees() -> Value {
+    json!({
+        "title": "Membership rules",
+        "section": "Documents",
+        "url": "",
+        "markdown": "## Fees\n\nThe fee is due in bananas.",
+        "file_name": "rules.md",
+    })
+}
+
+/// The result of a call of an MCP tool.
+async fn call(app: &TestApp, tool: &str, arguments: Value) -> String {
+    let params = json!({ "name": tool, "arguments": arguments });
+    let answer = app.mcp("tools/call", params).await;
+    answer.body["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no result: {}", answer.body))
+        .to_string()
+}
+
+/// A library with the one document, open to the public over MCP.
+async fn with_fees() -> (TestApp, i64) {
+    let app = TestApp::new(tile_context::module()).await;
+    let added = add(&app, fees()).await;
+    assert_eq!(added.status, 201, "{}", added.body);
+    app.mcp_settings(true, true).await;
+    app.grant_to_public("context").await;
+    (app, added.body["id"].as_i64().unwrap())
+}
+
+fn parsed(text: &str) -> Value {
+    skali_module_api::serde_json::from_str(text).unwrap()
+}
+
+#[test]
+fn an_added_document_is_found_by_search_context() {
+    run(async {
+        let (app, id) = with_fees().await;
+        let found = call(&app, "search_context", json!({ "query": "bananas" })).await;
+        let hit = parsed(&found)[0].clone();
+        assert_eq!(
+            (&hit["page_id"], &hit["title"], &hit["url"]),
+            (&json!(id), &json!("Membership rules"), &json!(""))
+        );
+    });
+}
+
+#[test]
+fn an_added_document_is_found_by_the_search_command() {
+    run(async {
+        let (app, _) = with_fees().await;
+        let found = app
+            .command("admin@club.example", &["search", "bananas"])
+            .await
+            .unwrap();
+        assert!(found.contains("Membership rules"), "{found}");
+    });
+}
+
+#[test]
+fn an_added_document_is_listed_by_list_documents() {
+    run(async {
+        let (app, id) = with_fees().await;
+        let listed = parsed(&call(&app, "list_documents", json!({})).await);
+        let document = &listed[0];
+        assert_eq!(
+            (
+                &document["id"],
+                &document["title"],
+                &document["section"],
+                &document["url"]
+            ),
+            (
+                &json!(id),
+                &json!("Membership rules"),
+                &json!("Documents"),
+                &json!("")
+            )
+        );
+    });
+}
+
+#[test]
+fn an_added_document_is_read_by_get_document() {
+    run(async {
+        let (app, id) = with_fees().await;
+        let text = call(&app, "get_document", json!({ "id": id })).await;
+        assert!(
+            text.starts_with("# Membership rules\n")
+                && text.ends_with("\n\n## Fees\n\nThe fee is due in bananas."),
+            "{text}"
+        );
     });
 }

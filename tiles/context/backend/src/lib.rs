@@ -20,6 +20,7 @@ mod chunk;
 mod cli;
 mod convert;
 mod crawl;
+mod documents;
 mod due;
 mod extract;
 mod fetch;
@@ -84,6 +85,7 @@ pub fn module() -> Module {
                 "configure",
                 api::convert_document,
             ),
+            Route::post("/admin/documents", "configure", api::add_document),
             Route::get("/search", "search", api::search_pages),
             // The admin's reader, for who may search
             Route::get("/pages/{id}", "search", api::page),

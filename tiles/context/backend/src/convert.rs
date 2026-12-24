@@ -88,7 +88,7 @@ fn cleaned(text: &str) -> (Option<String>, String) {
                 let (outer, inner) = opened.take().expect("checked above");
                 let end = outer.start + text[outer.clone()].trim_end().len();
                 // A link without text goes whole
-                let inner = match inner.is_empty() {
+                let inner = match inner.start == inner.end {
                     true => end..end,
                     false => inner,
                 };
@@ -101,7 +101,7 @@ fn cleaned(text: &str) -> (Option<String>, String) {
             _ => {}
         }
         if let Some((_, inner)) = &mut opened {
-            if inner.is_empty() {
+            if inner.start == inner.end {
                 *inner = range.clone();
             } else {
                 inner.end = inner.end.max(range.end);
