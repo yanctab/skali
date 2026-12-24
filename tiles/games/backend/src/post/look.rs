@@ -195,6 +195,18 @@ pub fn validate(input: LookInput) -> Result<Look, LookError> {
         })?,
         None => defaults.area,
     };
+    let area_many = input
+        .area_many
+        .map(|written| {
+            self::area(written).ok_or_else(|| {
+                LookError::new(
+                    "area_many_out_of_bounds",
+                    "the area for many games is left,top,width,height in percent, inside the \
+                     picture: like 44,10,52,80",
+                )
+            })
+        })
+        .transpose()?;
     let font = match input.font {
         Some(name) => Font::ALL
             .into_iter()
@@ -303,7 +315,7 @@ pub fn validate(input: LookInput) -> Result<Look, LookError> {
         heading_size,
         date_weight,
         auto_adjust: input.auto_adjust,
-        area_many: input.area_many.and_then(self::area),
+        area_many,
     })
 }
 

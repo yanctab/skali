@@ -52,6 +52,7 @@ pub fn post_command() -> Command {
         .arg(option("colour2").help("The chips of the other teams"))
         .arg(option("text-colour").help("The headings, times and opponents, like #ffffff"))
         .arg(option("area").help("left,top,width,height in percent; like 50,0,50,100"))
+        .arg(option("area-many").help("As --area, for 8 rows and more with --auto-adjust"))
         .arg(option("panel-colour").help("The panel behind the list, like #000000"))
         .arg(option("panel-opacity").help("0 to 100; 0 is no panel"))
         .arg(option("opponent-weight").help("regular, semibold or bold"))
@@ -108,7 +109,7 @@ async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
             heading_size: text("heading-size"),
             date_weight: text("date-weight"),
             auto_adjust: false,
-            area_many: None,
+            area_many: text("area-many"),
         })?;
     let saved = settings::load(ctx.db())
         .await

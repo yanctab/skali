@@ -385,3 +385,29 @@ fn without_template_flags_the_stored_templates_are_used() {
         assert_eq!(text.as_deref(), Ok(expected));
     });
 }
+
+#[test]
+fn a_bad_area_for_many_games_is_refused_like_a_bad_area() {
+    run(async {
+        let dir = Dir::new();
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        let games = dir.file("games.json");
+        std::fs::write(&games, GAMES).unwrap();
+        let out = dir.file("post.png");
+
+        let mut refused = Vec::new();
+        for value in ["60,0,50,100", "0,0,50", "wide", "44,10,52,80"] {
+            let mut command = render(PNG, &out);
+            command.extend(["--games", &games, "--area-many", value]);
+            refused.push(app.command(ADMIN, &command).await.err());
+        }
+
+        let reason = Some(
+            "the area for many games is left,top,width,height in percent, inside the picture: \
+             like 44,10,52,80"
+                .to_string(),
+        );
+        assert_eq!(refused, [reason.clone(), reason.clone(), reason, None]);
+    });
+}
