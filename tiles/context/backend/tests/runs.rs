@@ -5,6 +5,8 @@
 mod site;
 
 use std::future::Future;
+use std::io;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use site::{Site, SILENT};
@@ -332,6 +334,7 @@ fn a_scheduled_run_is_the_systems_and_is_not_audited() {
                 .unwrap()
         };
         let before = audited().await;
+        fetched_ago(&app, "2 days").await;
         app.tick().await.unwrap();
         let last = status(&app).await["last_run"].clone();
         assert_eq!(
@@ -381,5 +384,92 @@ fn a_daily_tick_a_little_earlier_than_the_last_still_fetches_the_daily_pages() {
             (due, fetched_by_tick(&app, &site).await),
             (json!(1), vec!["/nyheter".to_string()])
         );
+    });
+}
+
+/// The runs that are kept, the latest first.
+async fn runs(app: &TestApp) -> Vec<Value> {
+    let admin = app.admin().await;
+    let runs = app.get(&admin, "/admin/runs").await.body["runs"].clone();
+    runs.as_array().expect("a list of runs").clone()
+}
+
+/// The lines logged on this thread.
+#[derive(Clone, Default)]
+struct Logged(Arc<Mutex<Vec<u8>>>);
+
+impl io::Write for Logged {
+    fn write(&mut self, line: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(line);
+        Ok(line.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_tick_with_nothing_due_logs_one_line_saying_so() {
+    let logged = Logged::default();
+    let writer = logged.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(move || writer.clone())
+        .finish();
+    // On one thread, so that the lines are caught
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let (_site, app) = daily_and_weekly_library().await;
+        let _default = tracing::subscriber::set_default(subscriber);
+        app.tick().await.unwrap();
+    });
+    let logged = String::from_utf8(logged.0.lock().unwrap().clone()).unwrap();
+    let lines: Vec<&str> = logged.lines().collect();
+    let said = lines.iter().filter(|line| line.contains("nothing was due"));
+    assert_eq!(said.count(), 1, "{logged}");
+}
+
+#[test]
+fn a_tick_with_nothing_due_records_no_run_and_status_shows_the_last_real_one() {
+    run(async {
+        let (_site, app) = daily_and_weekly_library().await;
+        let before = (runs(&app).await, status(&app).await["last_run"].clone());
+        app.tick().await.unwrap();
+        let after = (runs(&app).await, status(&app).await["last_run"].clone());
+        assert_eq!(after, before);
+    });
+}
+
+/// Whether a tick records a run.
+async fn tick_recorded(app: &TestApp) -> bool {
+    let latest = runs(app).await[0]["id"].clone();
+    app.tick().await.unwrap();
+    runs(app).await[0]["id"] != latest
+}
+
+#[test]
+fn a_tick_that_would_remove_a_page_robots_txt_now_disallows_is_a_run() {
+    run(async {
+        let (site, app) = daily_and_weekly_library().await;
+        site.serve("/robots.txt", 200, "User-agent: *\nDisallow: /sida/");
+        assert!(tick_recorded(&app).await);
+    });
+}
+
+#[test]
+fn a_tick_that_would_fetch_a_linked_page_not_yet_known_is_a_run() {
+    run(async {
+        let site = Site::start().await;
+        site.serve("/robots.txt", 200, "");
+        site.serve("/nyheter", 200, &page("<a href=\"/sida/2\">Two</a>"));
+        let app = app_crawling(&site).await;
+        daily_and_weekly(&app).await;
+        app.command(ADMIN, &["crawl", "--page", "/nyheter"])
+            .await
+            .unwrap();
+        assert!(tick_recorded(&app).await);
     });
 }

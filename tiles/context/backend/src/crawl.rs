@@ -1,19 +1,19 @@
 //! Fetching pages of the source into the library.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::time::Duration;
 
 use chrono::Utc;
 use reqwest::Client;
 use skali_module_api::serde::Serialize;
-use skali_module_api::sqlx::PgPool;
+use skali_module_api::sqlx::{self, PgPool};
 use skali_module_api::UserId;
 use url::Url;
 
 use crate::fetch::Answer;
 use crate::robots::Robots;
 use crate::source::{Section, Source};
-use crate::store::{self, Away, Outcome, Page};
+use crate::store::{self, Away, Known, Outcome, Page};
 use crate::{due, extract, fetch, links, repo, robots, run};
 
 #[cfg(test)]
@@ -165,6 +165,9 @@ struct Plan {
     start: Url,
     /// The pages that are named, if any are.
     queue: Queue,
+    /// The rules of the site, or why they cannot be read, if they have been
+    /// asked for already.
+    robots: Option<Result<Robots, String>>,
 }
 
 async fn plan(db: &PgPool, options: &Options) -> Result<Plan, String> {
@@ -186,6 +189,7 @@ async fn plan(db: &PgPool, options: &Options) -> Result<Plan, String> {
         source,
         start,
         queue,
+        robots: None,
     })
 }
 
@@ -252,13 +256,9 @@ pub async fn start(
     by: Option<UserId>,
     options: &Options,
 ) -> Result<Started, NotStarted> {
-    let unrecorded = || NotStarted::Refused("could not record the run".to_string());
     let lock = match options.dry_run {
         true => None,
-        false => Some(run::lock(db).await.map_err(|not| match not {
-            run::NotStarted::AlreadyRunning => NotStarted::AlreadyRunning,
-            run::NotStarted::Database => unrecorded(),
-        })?),
+        false => Some(lock(db).await?),
     };
     let plan = plan(db, options).await.map_err(NotStarted::Refused)?;
     let run = match lock {
@@ -266,6 +266,103 @@ pub async fn start(
         None => None,
     };
     Ok(Started { plan, run })
+}
+
+/// Starts the crawl skali itself makes, of the whole site as `options` say.
+/// None starts, and none is recorded, when a run would do nothing.
+pub async fn start_scheduled(
+    db: &PgPool,
+    options: &Options,
+) -> Result<Option<Started>, NotStarted> {
+    // Held while looking, so that no crawl changes the library meanwhile
+    let lock = lock(db).await?;
+    let mut plan = plan(db, options).await.map_err(NotStarted::Refused)?;
+    let robots = match fetch::client(&plan.source.user_agent) {
+        Ok(client) => robots_of(&client, &plan.start).await,
+        Err(error) => Err(error),
+    };
+    if let Ok(robots) = &robots {
+        // When that cannot be told, the run is what finds out why
+        if let Ok(true) = nothing_to_do(db, &plan.source, robots).await {
+            return Ok(None);
+        }
+    }
+    // The run goes by the rules that were just looked at
+    plan.robots = Some(robots);
+    let run = run::record(db, lock, None)
+        .await
+        .map_err(|_| unrecorded())?;
+    Ok(Some(Started {
+        plan,
+        run: Some(run),
+    }))
+}
+
+fn unrecorded() -> NotStarted {
+    NotStarted::Refused("could not record the run".to_string())
+}
+
+async fn lock(db: &PgPool) -> Result<run::Lock, NotStarted> {
+    run::lock(db).await.map_err(|not| match not {
+        run::NotStarted::AlreadyRunning => NotStarted::AlreadyRunning,
+        run::NotStarted::Database => unrecorded(),
+    })
+}
+
+/// The pages the library may no longer hold.
+fn left_out(known: &BTreeMap<String, Known>, source: &Source, robots: &Robots) -> Vec<String> {
+    known
+        .keys()
+        .filter(|path| !robots.allows(path) || due::excluded(path, source))
+        .cloned()
+        .collect()
+}
+
+/// Where a crawl of the whole site sets out from.
+fn set_out(queue: &mut Queue, known: &BTreeMap<String, Known>) {
+    queue.add("/".to_string());
+    known
+        .iter()
+        .filter(|(_, page)| !page.gone)
+        .for_each(|(path, _)| queue.add(path.clone()));
+}
+
+/// Adds what a page that is not fetched led to last time, which may still be
+/// to fetch.
+fn follow(queue: &mut Queue, page: &Known) {
+    page.links
+        .iter()
+        .chain(&page.redirect_to)
+        .for_each(|path| queue.add(path.clone()));
+}
+
+/// Whether a crawl of the whole site would neither remove nor fetch a page.
+async fn nothing_to_do(db: &PgPool, source: &Source, robots: &Robots) -> Result<bool, sqlx::Error> {
+    let known = store::known(db).await?;
+    if !left_out(&known, source, robots).is_empty() {
+        return Ok(false);
+    }
+    let now = Utc::now();
+    let mut queue = Queue::default();
+    set_out(&mut queue, &known);
+    while let Some(path) = queue.paths.pop_front() {
+        let Ok(section) = wanted(&path, source, robots) else {
+            continue;
+        };
+        let before = known.get(&path);
+        if due::due(
+            before.map(|page| page.fetched),
+            section.interval,
+            now,
+            false,
+        ) {
+            return Ok(false);
+        }
+        if let Some(page) = before {
+            follow(&mut queue, page);
+        }
+    }
+    Ok(true)
 }
 
 /// Fetches pages one at a time with the source's pause before each, and
@@ -294,6 +391,7 @@ async fn walk(
         source,
         start,
         mut queue,
+        robots,
     } = plan;
     let named = !options.pages.is_empty();
     let mut known = store::known(db)
@@ -301,31 +399,24 @@ async fn walk(
         .map_err(|_| "could not read the library")?;
     let now = Utc::now();
     let client = fetch::client(&source.user_agent)?;
-    let robots = if options.dry_run {
+    let robots = match robots {
+        Some(robots) => robots?,
         // Not even robots.txt is fetched
-        robots::parse("")
-    } else {
-        robots_of(&client, &start).await?
+        None if options.dry_run => robots::parse(""),
+        None => robots_of(&client, &start).await?,
     };
-    // The pages the library may no longer hold
-    let left_out: Vec<String> = known
-        .keys()
-        .filter(|_| !options.dry_run)
-        .filter(|path| !robots.allows(path) || due::excluded(path, &source))
-        .cloned()
-        .collect();
-    for path in left_out {
+    let removals = match options.dry_run {
+        true => Vec::new(),
+        false => left_out(&known, &source, &robots),
+    };
+    for path in removals {
         store::remove(db, &path)
             .await
             .map_err(|_| format!("could not remove {path}"))?;
         counts.removed += u32::from(known.remove(&path).is_some_and(|page| page.held));
     }
     if !named {
-        queue.add("/".to_string());
-        known
-            .iter()
-            .filter(|(_, page)| !page.gone)
-            .for_each(|(path, _)| queue.add(path.clone()));
+        set_out(&mut queue, &known);
     }
     let mut told = 0;
     let mut asked_for = 0;
@@ -365,12 +456,8 @@ async fn walk(
             });
         }
         if !fetch_now || options.dry_run {
-            // What it led to last time may still be to fetch
             if let Some(page) = before.filter(|_| !named) {
-                page.links
-                    .iter()
-                    .chain(&page.redirect_to)
-                    .for_each(|path| queue.add(path.clone()));
+                follow(&mut queue, page);
             }
             continue;
         }
