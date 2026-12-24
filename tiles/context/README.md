@@ -256,10 +256,14 @@ recently changed page comes first. Only pages with status `ok` are found.
 | `--json` | prints the hits as a JSON list |
 
 A hit is a chunk: `page_id`, `title`, `heading_path`, an `extract` of the text around the match,
-the page's `url`, `fetched`, `changed`, and `stale` when the page was fetched more than twice its
-section's interval ago. A page of a section that is fetched `once`, or that is no more, is never
+the page's `url`, `fetched`, `changed`, `stale` when the page was fetched more than twice its
+section's interval ago, and `uploaded` when it is an uploaded document, whose `fetched` is when
+it was uploaded. A page of a section that is fetched `once`, or that is no more, is never
 stale, and neither is an uploaded document. The `url` of a document without a source address is an
 empty string.
+
+Printed for a reader, a hit of an uploaded document says "uploaded" in place of "fetched", and
+has no line for an address it does not have.
 
 ## API
 
@@ -272,7 +276,7 @@ Under `/api/modules/context`. Refusals are 400, 401, 403 or 413 with `{"reason":
 | `GET /admin/source/defaults` | `context.configure` | `200` with the source a setup starts from, its address and User-Agent blank |
 | `POST /admin/crawl` with `{"all": bool}` | `context.configure` | `202 {"run": id}` at once; `400` with `no_source`; `409` with `crawl_running` |
 | `GET /admin/runs` | `context.configure` | `200 {"now": ..., "runs": [...]}`, the latest first; each run as `last_run` of the status, one that a user started also with `started_by_name` (the display name, or `a deleted account`), a going one with `progress`: `fetched`, `queue_left`, `current_page` |
-| `GET /admin/pages` | `context.configure` | `200 {"pages": [...]}`, by section and title, only pages of the site with status `ok`: `id`, `title`, `url`, `section`, `fetched`, `changed`, and `status`: `current`, or `stale` by the rule of a [search](#search) hit |
+| `GET /admin/pages` | `context.configure` | `200 {"pages": [...]}`, by section and title, only pages of the site with status `ok`: `id`, `title`, `url`, `section`, `fetched`, `changed`, `uploaded`, and `status`: `current`, or `stale` by the rule of a [search](#search) hit |
 | `GET /admin/pages/{id}` | `context.configure` | `200` with the page as in the list and its `markdown`; `404` with `no_page` |
 | `POST /admin/documents/convert?name=` with the file as the body | `context.configure` | `200 {"title": ..., "markdown": ...}`, nothing stored; `400` or `413` with a reason of [documents](#documents). At most 20 MB |
 | `GET /admin/documents` | `context.configure` | `200 {"documents": [...]}`, by section and title, without text: `id`, `title`, `section`, `file_name`, `changed` |
@@ -304,16 +308,20 @@ In `frontend/` (ADR 0014).
 | Route | Tile | Page |
 |---|---|---|
 | `/context/admin` | `context-admin` | a tab per kind of source, so far Svenskalag: **Set up** before there is one, then **Crawl now** with the latest run and the run history, then the source's settings, the less used ones folded away under "Advanced", and **Delete source**; says why a save is refused. A Pages tab lists every page of the library by section, with its title, URL, fetched, changed and status ("Up to date" or "Stale"), read again every 10 seconds; a page opened there shows its Markdown beside its source URL, section, dates and status. It has no search box. A Documents tab has the file field, the documents by section with title, file name and changed, and in their place the preview of a chosen file |
-| `/context/search` | `context-search` | a search box; the matching pages, each once with its best chunk (as `search_context` over MCP), with title, heading path, extract, source URL, fetched, changed and a "Stale" mark, at most 20; a hit opened shows the page's Markdown as on the Pages tab |
+| `/context/search` | `context-search` | a search box; the matching pages, each once with its best chunk (as `search_context` over MCP), with title, heading path, extract, source URL, fetched, changed and a "Stale" mark, at most 20; a hit opened shows the page's Markdown as on the Pages tab. An uploaded document has "Uploaded" in place of "Fetched", its address as a link only if it has one, and no freshness mark, both as a hit and opened |
 
 ## MCP
 
 Three tools, all read-only and all taking `context.read` (ADR 0020). Login over MCP is not there
 yet, so an LLM gets them when the `context` tile is granted to the public and an admin has turned
-on MCP and anonymous access. Only pages with status `ok`, uploaded documents among them, are searched, listed or read.
+on MCP and anonymous access. The library holds web pages and uploaded documents, and the source
+to give is the URL, or without one the document's title and the date it was changed; the tools'
+descriptions and the server instructions' template say so (instructions an admin has saved are
+kept as they are). Only pages with status `ok`, uploaded documents among them, are searched,
+listed or read.
 
 | Tool | Arguments | Gives |
 |---|---|---|
 | `search_context` | `query`, `section?`, `limit?` | the hits of the [search](#search), as a JSON list, one per page: its best chunk. `limit` counts pages: 8 without it, never more than 20 |
-| `list_documents` | `section?` | a JSON list of the pages, by section and title: `id`, `title`, `url`, `section`, `fetched`, `changed` |
-| `get_document` | `id` (a hit's `page_id`) | the page's Markdown, headed by its title, source URL and the days it was fetched and changed; a long page comes in parts |
+| `list_documents` | `section?` | a JSON list of the pages, by section and title: `id`, `title`, `url`, `section`, `fetched`, `changed`, `uploaded`. Without a source address `url` is an empty string |
+| `get_document` | `id` (a hit's `page_id`) | the page's Markdown, headed by its title, source URL and the days it was fetched and changed; an uploaded document by its title, its source URL if it has one, and the days it was uploaded and changed. A long page comes in parts |
