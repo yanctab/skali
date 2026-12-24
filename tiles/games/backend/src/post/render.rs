@@ -155,13 +155,13 @@ fn svg(layout: &Layout, look: &Look, background: &str, (width, height): (u32, u3
 <image width="{width}" height="{height}" preserveAspectRatio="none" href="{background}"/>
 "#
     );
-    if look.panel_opacity > 0.0 {
-        let Rect {
-            x,
-            y,
-            width,
-            height,
-        } = list_area(look, (width, height));
+    if let Some(Rect {
+        x,
+        y,
+        width,
+        height,
+    }) = layout.panel
+    {
         let colour = &look.panel_colour;
         let opacity = look.panel_opacity / 100.0;
         let radius = layout.size * 0.5;
