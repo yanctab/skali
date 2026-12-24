@@ -9,6 +9,10 @@
 # A target (a tile or a crate) runs only its tests, and no variant checks.
 # --rust and --frontend run one side's tests. The variant checks go with the
 # Rust side, so --frontend leaves them out, as does --no-variants.
+#
+# The Rust tests run RUST_TEST_THREADS at a time, 4 unless the caller says
+# otherwise: every test has a database of its own, and with a thread per core
+# two runs at once use up the connections of one Postgres.
 source "$(dirname "$0")/lib.sh"
 
 usage="usage: just test [target] [--rust | --frontend] [--no-variants]"
@@ -53,6 +57,7 @@ fi
 if $run_rust; then
     SKALI_DATABASE_URL="$(database_url)"
     export SKALI_DATABASE_URL
+    export RUST_TEST_THREADS="${RUST_TEST_THREADS:-4}"
     if [[ -f "$REPO_DIR/Cargo.toml" ]] && ((${#cargo_scope[@]})); then
         cargo test "${cargo_scope[@]}" --quiet
     fi
