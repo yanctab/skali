@@ -69,15 +69,20 @@ pub fn extract(html: &str, base: &Url, source: &Source) -> Extracted {
         page.select(&with_id)
             .find(|element| element.attr("id") == Some(id.as_str()))
     });
+    // A listed element is read from inside, so what is around it does not
+    // matter; `main` and `body` may hold the form around the whole page
+    let fallback = listed.is_none();
     let content = listed
         .or_else(|| first(&page, "main"))
         .or_else(|| first(&page, "body"))
         // A frameset has no body
         .unwrap_or_else(|| page.root_element());
-    let title = heading(&page, content, source)
+    let wrapper = fallback.then(|| wrapping_form(content)).flatten();
+    let title = heading(&page, content, wrapper, source)
         .or_else(|| first(&page, "title").map(|title| one_line(&title.text().collect::<String>())))
         .unwrap_or_default();
     let mut writer = Writer::new(Some(base));
+    writer.wrapper = wrapper;
     writer.children(content);
     Extracted {
         title,
@@ -85,9 +90,35 @@ pub fn extract(html: &str, base: &Url, source: &Source) -> Extracted {
     }
 }
 
+/// The form that holds most of the text of `content`, as the one ASP.NET puts
+/// around a whole page does: it is read like any other element.
+fn wrapping_form(content: ElementRef) -> Option<ElementRef> {
+    let length = |element: ElementRef| -> usize {
+        element
+            .descendants()
+            .filter(|node| {
+                let parent = node.parent().and_then(ElementRef::wrap);
+                !parent.is_some_and(|parent| matches!(parent.value().name(), "script" | "style"))
+            })
+            .filter_map(|node| node.value().as_text())
+            .map(|text| text.chars().filter(|c| !c.is_whitespace()).count())
+            .sum()
+    };
+    let forms = Selector::parse("form").expect("a selector");
+    let whole = length(content);
+    content
+        .select(&forms)
+        .find(|form| 2 * length(*form) > whole)
+}
+
 /// The text of the page's `pageTitle` element, else of the first `h1` in its
 /// content element; of neither one that is in a part left out.
-fn heading(page: &Html, content: ElementRef, source: &Source) -> Option<String> {
+fn heading(
+    page: &Html,
+    content: ElementRef,
+    wrapper: Option<ElementRef>,
+    source: &Source,
+) -> Option<String> {
     let text = |element: ElementRef| {
         let mut writer = Writer::new(None);
         writer.children(element);
@@ -101,7 +132,11 @@ fn heading(page: &Html, content: ElementRef, source: &Source) -> Option<String> 
         std::iter::once(element)
             .chain(element.ancestors().filter_map(ElementRef::wrap))
             .take_while(|element| element.value().name() != "body" && *element != content)
-            .all(|element| around.contains(&element.value().name()) || !skipped(element))
+            .all(|element| {
+                Some(element) == wrapper
+                    || around.contains(&element.value().name())
+                    || !skipped(element)
+            })
     };
     let titled = Selector::parse("#pageTitle, .pageTitle").expect("a selector");
     let headings = Selector::parse("h1").expect("a selector");
@@ -191,6 +226,8 @@ struct Writer<'a> {
     mark: String,
     /// The table has no row yet, so the next one is its header.
     first_row: bool,
+    /// The form around the page, which is not left out.
+    wrapper: Option<ElementRef<'a>>,
 }
 
 impl<'a> Writer<'a> {
@@ -201,6 +238,7 @@ impl<'a> Writer<'a> {
             line: String::new(),
             mark: String::new(),
             first_row: true,
+            wrapper: None,
         }
     }
 
@@ -234,7 +272,7 @@ impl<'a> Writer<'a> {
 
     fn element(&mut self, element: ElementRef) {
         match element.value().name() {
-            _ if skipped(element) => {}
+            _ if Some(element) != self.wrapper && skipped(element) => {}
             "a" => self.link(element),
             name @ ("h1" | "h2" | "h3" | "h4" | "h5" | "h6") => {
                 let level = match name {
@@ -278,6 +316,7 @@ impl<'a> Writer<'a> {
             .filter(|cell| matches!(cell.value().name(), "td" | "th"))
             .map(|cell| {
                 let mut writer = Writer::new(self.base);
+                writer.wrapper = self.wrapper;
                 writer.children(cell);
                 writer.finish().join(" ").replace('|', "\\|")
             })
@@ -295,6 +334,7 @@ impl<'a> Writer<'a> {
     /// A link to a page stays one; of any other only the text is kept.
     fn link(&mut self, link: ElementRef) {
         let mut inner = Writer::new(self.base);
+        inner.wrapper = self.wrapper;
         inner.children(link);
         let text = inner.finish().join(" ");
         let address = link.attr("href").and_then(|href| self.address(href));
@@ -431,5 +471,38 @@ mod tests {
             ],
             ["Fees", "Junior rules", "Example Club"]
         );
+    }
+
+    /// Svenskalag's pages are ASP.NET's: all of one is in one form.
+    #[test]
+    fn a_form_around_the_whole_page_leaves_its_text_and_title() {
+        let base = Url::parse("https://club.example/sida/1").unwrap();
+        // With the listed ids, and with none of them
+        let mut unlisted = source::defaults();
+        unlisted.content_ids.clear();
+        for html in [
+            include_str!("../tests/fixtures/example-club-aspnet-container.html"),
+            include_str!("../tests/fixtures/example-club-aspnet-sitecol.html"),
+        ] {
+            for source in [&source::defaults(), &unlisted] {
+                let page = extract(html, &base, source);
+                assert_eq!(
+                    (page.title.as_str(), page.markdown.as_str()),
+                    (
+                        "Lånekläder",
+                        "## Lånekläder\n\nMatchtröjor lånas ut av materialaren inför varje \
+                         säsong och lämnas tillbaka tvättade när säsongen är slut."
+                    )
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn without_a_content_element_a_form_that_holds_little_of_the_page_is_left_out() {
+        let page = extracted(
+            "<body><p>The club lends shirts to every player.</p><form><label>Email</label></form></body>",
+        );
+        assert_eq!(page.markdown, "The club lends shirts to every player.");
     }
 }

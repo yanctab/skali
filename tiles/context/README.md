@@ -214,7 +214,9 @@ that `#` is free for the page's title), lists, tables and links as `[text](absol
 as of a link within the page. Inside it these are left out, with all that
 is in them: scripts, forms, buttons and selects; `nav`, `header`, `footer` and `dialog`; an
 element with the role `navigation` or `dialog`; and Svenskalag's menu and login containers, told
-by an id or class that starts or ends with `menu`, `login` or `modal`. The "remove" lines are
+by an id or class that starts or ends with `menu`, `login` or `modal`. A form around the content element
+changes nothing. When `<main>` or `<body>` is read, a form that holds most of its text, as the
+one around a whole ASP.NET page does, is read like any other element. The "remove" lines are
 left out too, and everything from a "cut at" line on.
 
 **Titles.** A page's title is its heading: the text of its `pageTitle` element (by id or class),
