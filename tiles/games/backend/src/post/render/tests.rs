@@ -135,3 +135,31 @@ fn a_regular_date_is_drawn_with_the_space_before_it_kept() {
         "{line}"
     );
 }
+
+#[test]
+fn the_date_is_drawn_in_the_chosen_weight_and_another_is_refused() {
+    let date = |font, weight| {
+        let look = validate(LookInput {
+            font: Some(font),
+            date_weight: weight,
+            ..LookInput::default()
+        })?;
+        let svg = one_game(&look)?;
+        // The heading's last line, whether or not the weekday is in it
+        let line = svg.lines().find(|line| line.contains("6 Feb<")).unwrap();
+        let (_, weight) = line.split_once("font-weight=\"").unwrap();
+        Ok::<_, String>(weight.split('"').next().unwrap().to_string())
+    };
+    let inter = [None, Some("semibold"), Some("bold")].map(|weight| date("Inter", weight).unwrap());
+    let bebas = date("Bebas Neue", Some("semibold")).unwrap();
+    let refused = date("Inter", Some("light")).err();
+
+    assert_eq!(
+        (inter, bebas.as_str(), refused.as_deref()),
+        (
+            ["700", "600", "700"].map(str::to_string),
+            "700",
+            Some("the date weight is regular, semibold or bold"),
+        )
+    );
+}

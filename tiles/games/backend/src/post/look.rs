@@ -160,13 +160,11 @@ pub fn validate(input: LookInput) -> Result<Look, String> {
             )?,
         None => defaults.font,
     };
-    let opponent_weight = match input.opponent_weight.map(str::trim) {
-        Some("regular") => Weight::Regular,
-        Some("semibold") => Weight::SemiBold,
-        Some("bold") => Weight::Bold,
-        Some(_) => return Err("the opponent weight is regular, semibold or bold".to_string()),
-        None => defaults.opponent_weight,
-    };
+    let opponent_weight = weight(
+        "the opponent weight",
+        input.opponent_weight,
+        defaults.opponent_weight,
+    )?;
     let team_prefixes = input
         .team_prefixes
         .unwrap_or_default()
@@ -201,10 +199,7 @@ pub fn validate(input: LookInput) -> Result<Look, String> {
             .ok_or("the heading size is a whole number from 80 to 200")?,
         None => defaults.heading_size,
     };
-    let date_weight = match input.date_weight.map(str::trim) {
-        Some("regular") => Weight::Regular,
-        _ => defaults.date_weight,
-    };
+    let date_weight = weight("the date weight", input.date_weight, defaults.date_weight)?;
     Ok(Look {
         area,
         font,
@@ -242,6 +237,16 @@ fn area(written: &str) -> Option<Area> {
         width,
         height,
     })
+}
+
+fn weight(name: &str, written: Option<&str>, default: Weight) -> Result<Weight, String> {
+    match written.map(str::trim) {
+        Some("regular") => Ok(Weight::Regular),
+        Some("semibold") => Ok(Weight::SemiBold),
+        Some("bold") => Ok(Weight::Bold),
+        Some(_) => Err(format!("{name} is regular, semibold or bold")),
+        None => Ok(default),
+    }
 }
 
 fn colour(name: &str, written: Option<&str>, default: String) -> Result<String, String> {
