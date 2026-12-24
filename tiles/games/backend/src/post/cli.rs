@@ -97,10 +97,13 @@ async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
         panel_opacity: text("panel-opacity"),
         opponent_weight: text("opponent-weight"),
     })?;
+    let saved = settings::load(ctx.db())
+        .await
+        .map_err(|_| "could not read the settings")?;
     let templates = Templates::new(
-        text("post-template"),
-        text("line-template"),
-        text("day-template"),
+        text("post-template").or(Some(&saved.post_template)),
+        text("line-template").or(Some(&saved.line_template)),
+        text("day-template").or(Some(&saved.day_template)),
     )?;
     let language = match text("language") {
         Some("en") => Language::English,
@@ -108,12 +111,7 @@ async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
     };
     let venues: Vec<String> = match text("venues") {
         Some(written) => written.split(',').map(str::to_string).collect(),
-        None => {
-            settings::load(ctx.db())
-                .await
-                .map_err(|_| "could not read the settings")?
-                .home_venues
-        }
+        None => saved.home_venues,
     };
 
     let path = |name: &str| matches.get_one::<PathBuf>(name).ok_or("a path is missing");
