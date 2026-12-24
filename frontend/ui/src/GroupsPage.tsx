@@ -12,10 +12,8 @@ import {
   Select,
   Summary,
   TextInput,
-  buttonClass,
 } from "@skali/kit";
 import { useEffect, useId, useState, type FormEvent } from "react";
-import { Link } from "react-router";
 import { client } from "./client";
 import { groupMembers, nonMembers } from "./groupMembers";
 import { groupGone } from "./groupRefusals";
@@ -389,18 +387,7 @@ export function GroupsPage() {
   }
 
   return (
-    <PageLayout
-      title="Groups"
-      actions={
-        <Link
-          to="/admin/groups/tile-access"
-          // The band's colour, not the one a link has
-          className={`${buttonClass("ghost")} text-inherit no-underline`}
-        >
-          Tile access
-        </Link>
-      }
-    >
+    <PageLayout title="Groups">
       <CreateGroup onChanged={reload} onGone={setGone} />
       {failed && <Message>The groups could not be loaded.</Message>}
       {gone && (
