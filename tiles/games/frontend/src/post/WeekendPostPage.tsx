@@ -40,14 +40,9 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
     writeText(client, moduleId, post, unticked).then(
       (answer) => {
         if (overtaken) return;
-        if (answer === "too_many_games_for_area") {
-          setText(null);
-          setPicture({ png: null, reason: answer });
-          return;
-        }
         if (answer !== "rows_changed") {
           setText(answer?.text ?? null);
-          setPicture(answer && { png: answer.png_base64, reason: answer.picture_reason });
+          setPicture(answer && { png: answer.png_base64, reason: answer.picture_refused });
           return;
         }
         setChanged(true);

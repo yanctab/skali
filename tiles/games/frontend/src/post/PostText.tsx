@@ -7,23 +7,20 @@ import type { Post } from "./PostRows";
 export interface Written {
   text: string;
   png_base64: string | null;
-  picture_reason: string | null;
+  /** Why there is no picture; null when there is one. */
+  picture_refused: string | null;
 }
-
-/** The refusals of a render that the page can act on. */
-const refusals = ["rows_changed", "too_many_games_for_area"] as const;
 
 /**
  * The server's text and picture for the ticked games; null when none is ticked,
- * `rows_changed` when one of them is no longer a game of the weekend, and
- * `too_many_games_for_area` when the list does not fit the picture.
+ * and `rows_changed` when one of them is no longer a game of the weekend.
  */
 export async function writeText(
   client: Client,
   moduleId: string,
   post: Post,
   unticked: ReadonlySet<string>,
-): Promise<Written | (typeof refusals)[number] | null> {
+): Promise<Written | "rows_changed" | null> {
   const rows = post.days
     .flatMap((day) => day.rows.map((row) => row.id))
     .filter((id) => !unticked.has(id));
@@ -31,9 +28,7 @@ export async function writeText(
   try {
     return await client.postModule<Written>(moduleId, "/weekend-post/render", { rows });
   } catch (error) {
-    const reason = error instanceof ApiError ? error.reason : null;
-    const refusal = refusals.find((known) => known === reason);
-    if (refusal) return refusal;
+    if (error instanceof ApiError && error.reason === "rows_changed") return "rows_changed";
     throw error;
   }
 }
