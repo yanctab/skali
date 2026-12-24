@@ -1,6 +1,6 @@
-//! Word and ODT files, converted by pandoc.
+//! Word and ODT files, converted by pandoc, and PDF files, by pdftotext.
 //!
-//! `fixtures/example-club-rules.*` were written from Markdown by pandoc and
+//! `fixtures/example-club-rules.docx` and `.odt` were written from Markdown by pandoc and
 //! saved again by LibreOffice; `example-club-kit.*` by LibreOffice from HTML.
 //! Older versions of pandoc write other Markdown, so the tests read what it
 //! says and not how it is written.
@@ -421,4 +421,111 @@ fn two_lists_that_follow_each_other_have_nothing_between_them() {
         let markdown = answer.body["markdown"].as_str().unwrap();
         assert!(!markdown.contains("&nbsp;"), "{markdown}");
     });
+}
+
+/// The title and the lines of text of a converted file.
+async fn lines(name: &str, bytes: &[u8]) -> (String, Vec<String>) {
+    let app = TestApp::new(tile_context::module()).await;
+    let answer = convert(&app, name, bytes).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    let lines = answer.body["markdown"].as_str().unwrap();
+    assert!(!lines.contains('\u{c}'), "a page break is left");
+    (
+        answer.body["title"].as_str().unwrap().to_string(),
+        lines
+            .lines()
+            .map(|line| line.trim().to_string())
+            .filter(|line| !line.is_empty())
+            .collect(),
+    )
+}
+
+const PDF: &[u8] = include_bytes!("fixtures/example-club-rules.pdf");
+
+#[test]
+fn a_pdf_gives_the_text_of_its_pages_and_its_own_title() {
+    run(async {
+        let (title, lines) = lines("rules.PDF", PDF).await;
+        assert_eq!(
+            (title.as_str(), lines),
+            (
+                "Example Club rules",
+                [
+                    "Example Club rules",
+                    "The fee is due in March.",
+                    "\\# 4 is the room for members.",
+                    "Juniors pay half of the fee.",
+                ]
+                .map(String::from)
+                .to_vec()
+            )
+        );
+    });
+}
+
+#[test]
+fn a_pdf_without_a_title_of_its_own_gets_the_files_name() {
+    run(async {
+        let file = include_bytes!("fixtures/example-club-long.pdf");
+        let (title, _) = lines("hall-duty.pdf", file).await;
+        assert_eq!(title, "hall-duty");
+    });
+}
+
+/// The text of a PDF is plain text: none of it is read as Markdown.
+#[test]
+fn what_looks_like_markdown_in_a_pdf_stays_the_text_it_is() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let file = include_bytes!("fixtures/example-club-marks.pdf");
+        let answer = convert(&app, "marks.pdf", file).await;
+        let markdown = answer.body["markdown"].as_str().unwrap();
+        let mut said = String::new();
+        for event in Parser::new_ext(markdown, marks()) {
+            match event {
+                Event::Start(Tag::Paragraph) | Event::End(TagEnd::Paragraph) => said.push('\n'),
+                Event::Text(words) => said.push_str(&words),
+                Event::SoftBreak => said.push('\n'),
+                other => panic!("{other:?} of {markdown}"),
+            }
+        }
+        // Where pdftotext puts its spaces is its own affair
+        let squeezed = |line: &str| line.replace(' ', "");
+        let said: Vec<String> = said
+            .lines()
+            .map(squeezed)
+            .filter(|line| !line.is_empty())
+            .collect();
+        assert_eq!(
+            said,
+            [
+                "# 4 is the room",
+                "## Not a heading",
+                "> not a quote",
+                "- 5 degrees",
+                "+ extra",
+                "* a star",
+                "1986. A good year",
+                "===",
+                "--- end",
+                "| a | b |",
+                "|---|---|",
+                "Keys *are* kept _here_ and __there__.",
+                "See [the board](later) <b>now</b> &amp; `then` ~~so~~ \\ back",
+                "Write to club_office@club.example",
+                "```",
+                "[1]: note",
+            ]
+            .map(squeezed)
+        );
+    });
+}
+
+/// Every mark of Markdown that the reader of the library could know.
+fn marks() -> Options {
+    Options::ENABLE_TABLES
+        | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
 }

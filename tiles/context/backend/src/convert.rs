@@ -6,8 +6,10 @@ use std::time::Duration;
 
 use pulldown_cmark::{Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd};
 use skali_module_api::serde::Serialize;
+use tokio::sync::SemaphorePermit;
 
 use crate::office::{self, Kind};
+use crate::pdf;
 use crate::process::Queue;
 
 /// How files that another program reads are converted.
@@ -15,6 +17,10 @@ use crate::process::Queue;
 pub struct Converting {
     /// The pandoc that reads Word and ODT files.
     pub pandoc: PathBuf,
+    /// The pdftotext that reads PDF files.
+    pub pdftotext: PathBuf,
+    /// The pdfinfo that reads the title of a PDF file.
+    pub pdfinfo: PathBuf,
     /// The most memory pandoc may use, in MiB.
     pub memory_mb: u32,
     /// The longest a conversion may take.
@@ -27,6 +33,8 @@ impl Default for Converting {
     fn default() -> Converting {
         Converting {
             pandoc: PathBuf::from("pandoc"),
+            pdftotext: PathBuf::from("pdftotext"),
+            pdfinfo: PathBuf::from("pdfinfo"),
             memory_mb: 512,
             time: Duration::from_secs(60),
             wait: Duration::from_secs(30),
@@ -112,8 +120,18 @@ pub async fn convert(
             title: stem.to_string(),
             markdown: utf8(bytes)?.to_string(),
         },
-        "docx" => office(converter, Kind::Docx, stem, bytes).await?,
-        "odt" => office(converter, Kind::Odt, stem, bytes).await?,
+        "docx" => {
+            let _turn = turn(converter).await?;
+            office::convert(&converter.converting, Kind::Docx, stem, bytes).await?
+        }
+        "odt" => {
+            let _turn = turn(converter).await?;
+            office::convert(&converter.converting, Kind::Odt, stem, bytes).await?
+        }
+        "pdf" => {
+            let _turn = turn(converter).await?;
+            pdf::convert(&converter.converting, stem, bytes).await?
+        }
         _ => return Err(Refusal::WrongType),
     };
     if converted.markdown.len() > MOST_TEXT_BYTES {
@@ -122,16 +140,11 @@ pub async fn convert(
     Ok(converted)
 }
 
-/// A file that another program reads, when it is its turn.
-async fn office(
-    converter: &Converter,
-    kind: Kind,
-    stem: &str,
-    bytes: &[u8],
-) -> Result<Converted, Refusal> {
+/// The turn of a file that another program reads, which lasts as long as it
+/// is held.
+async fn turn(converter: &Converter) -> Result<SemaphorePermit<'_>, Refusal> {
     let turn = converter.queue.turn(converter.converting.wait).await;
-    let _turn = turn.ok_or(Refusal::Busy)?;
-    office::convert(&converter.converting, kind, stem, bytes).await
+    turn.ok_or(Refusal::Busy)
 }
 
 /// The text of a file that is to be UTF-8.
