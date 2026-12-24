@@ -26,11 +26,12 @@ listing=false
 tiles="$(build_tiles "$variant")"
 
 app="$REPO_DIR/.skali/app/$variant"
-program=skali
+# Named after the variant: every variant builds into the same target/
+program="skali-$variant"
 package=skali-app
 if $listing; then
     app="$REPO_DIR/.skali/list/$variant"
-    program=skali-list
+    program="skali-list-$variant"
     package=skali-list
 fi
 mkdir -p "$app/src"

@@ -10,5 +10,5 @@ variant="${1:-}"
 [[ -n "$variant" ]] || die "usage: listing-program.sh <variant>"
 
 app="$("$SKALI_DIR/scripts/variant-app.sh" "$variant" --listing)"
-cargo build --quiet --manifest-path "$app/Cargo.toml" --target-dir "$REPO_DIR/target/variant/$variant" >&2
+variant_cargo_build "$app" "$variant" skali-list --quiet >&2
 echo "$REPO_DIR/target/variant/$variant/debug/skali-list"
