@@ -52,13 +52,13 @@ fetched; an admin adds the patterns of the organization's own teams.
 
 | Section | Patterns | Interval |
 |---|---|---|
-| News articles | `/*/nyheter/*` | `30d` |
 | Calendars | `/kalender`, `/*/kalender` | `1d` |
-| News lists | `/nyheter`, `/*/nyheter` | `1d` |
 | Fixed pages | `/sida/*` | `7d` |
 | Team and start pages | `/`, `/lag`, `/kontakt` | `1d` |
 
-The default excludes leave out the pages about people and those that are no text:
+The default excludes leave out the pages about people, the news and what is no text. News is
+soon out of date, and Svenskalag has RSS feeds for it. A source saved before the news was left out
+keeps its own sections and excludes until an admin changes them:
 
 | What | Patterns |
 |---|---|
@@ -70,6 +70,7 @@ The default excludes leave out the pages about people and those that are no text
 | single matches | `/*/match/*` |
 | activities | `/*/aktivitet/*` |
 | forms | `/*/formular/*` |
+| news | `/nyheter`, `/*/nyheter`, `/*/nyheter/*` |
 | obfuscated e-mail links | `/*/znvy*`, `/znvy*` |
 | cookie page | `/cookies` |
 | technical paths | `/css/*`, `/js/*`, `/libs/*`, `/features/*` |
@@ -246,7 +247,8 @@ has no end, and the pages it fetched stay. A crawl that is refused before it sta
 an unknown section, is no run.
 
 **Extracting.** The content element of a page is the first of the listed ids that it has, else
-its `<main>`, else its `<body>`; no page fails for lacking one. Its text becomes Markdown: headings (one level down, so
+its `<main>`, else its `<body>`; no page fails for lacking one. On a page with more than one
+column only the main one (class `colMid`) is read, whatever the club has beside it. Its text becomes Markdown: headings (one level down, so
 that `#` is free for the page's title), lists, tables and links as `[text](absolute URL)`. Of a
 `mailto:`, `tel:`, `javascript:` or obfuscated e-mail (ROT13 `znvy`) link only the text is kept,
 as of a link within the page. Inside it these are left out, with all that
@@ -254,9 +256,7 @@ is in them: scripts, forms, buttons and selects; `nav`, `header`, `footer` and `
 element with the role `navigation` or `dialog`; and Svenskalag's menu and login containers, told
 by an id or class that starts or ends with `menu`, `login` or `modal`; and what Svenskalag puts
 around a page's text, told by its class: the banner with the club's and team's name
-(`header-desktop`), the share box (`infobox-share`) and the list of other news
-(`list-group-news`) of an article, and the footer (`footer-footer`). A list of news that holds
-most of the page's text, as on a page of news, is read; only text that would be kept counts. These
+(`header-desktop`) and the footer (`footer-footer`). These
 are fixed rules, not settings of the source. A form around the content element
 changes nothing. When `<main>` or `<body>` is read, a form that holds most of its text, as the
 one around a whole ASP.NET page does, is read like any other element. The "remove" lines are

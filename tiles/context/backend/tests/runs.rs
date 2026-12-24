@@ -209,7 +209,7 @@ fn status_shows_the_last_run_and_how_each_section_stands() {
         source["sections"] = json!([
             {"name": "Fixed", "description": "", "patterns": ["/sida/*"], "interval": "7d"},
             {"name": "Teams", "description": "", "patterns": ["/lag"], "interval": "once"},
-            {"name": "News", "description": "", "patterns": ["/nyheter"], "interval": "1d"},
+            {"name": "Calendars", "description": "", "patterns": ["/kalender"], "interval": "1d"},
         ]);
         app.send(&admin, "PUT", "/admin/source", source).await;
         app.command(
@@ -236,7 +236,7 @@ fn status_shows_the_last_run_and_how_each_section_stands() {
                 &json!([
                     {"name": "Fixed", "pages": 2, "oldest_fetch": "2026-01-02T03:04:05Z", "due": 1},
                     {"name": "Teams", "pages": 1, "oldest_fetch": "2026-01-02T03:04:05Z", "due": 0},
-                    {"name": "News", "pages": 0, "oldest_fetch": null, "due": 0},
+                    {"name": "Calendars", "pages": 0, "oldest_fetch": null, "due": 0},
                 ])
             )
         );
@@ -249,7 +249,7 @@ fn status_shows_the_last_run_and_how_each_section_stands() {
                 "3 new, 0 changed, 0 unchanged, 0 removed, 0 errors",
                 "Fixed: 2 pages, oldest fetched 2026-01-02 03:04 UTC, 1 due",
                 "Teams: 1 pages, oldest fetched 2026-01-02 03:04 UTC, 0 due",
-                "News: 0 pages, 0 due",
+                "Calendars: 0 pages, 0 due",
             ]
         );
     });
@@ -260,7 +260,7 @@ async fn daily_and_weekly(app: &TestApp) {
     let admin = app.admin().await;
     let mut source = app.get(&admin, "/admin/source").await.body["source"].clone();
     source["sections"] = json!([
-        {"name": "News", "description": "", "patterns": ["/nyheter"], "interval": "1d"},
+        {"name": "Calendars", "description": "", "patterns": ["/kalender"], "interval": "1d"},
         {"name": "Fixed", "description": "", "patterns": ["/sida/*"], "interval": "7d"},
     ]);
     let saved = app.send(&admin, "PUT", "/admin/source", source).await;
@@ -271,13 +271,16 @@ async fn daily_and_weekly(app: &TestApp) {
 async fn daily_and_weekly_library() -> (Site, TestApp) {
     let site = Site::start().await;
     site.serve("/robots.txt", 200, "");
-    site.serve("/nyheter", 200, &page("<p>News</p>"));
+    site.serve("/kalender", 200, &page("<p>Dates</p>"));
     site.serve("/sida/1", 200, &page("<p>Fixed</p>"));
     let app = app_crawling(&site).await;
     daily_and_weekly(&app).await;
-    app.command(ADMIN, &["crawl", "--page", "/nyheter", "--page", "/sida/1"])
-        .await
-        .unwrap();
+    app.command(
+        ADMIN,
+        &["crawl", "--page", "/kalender", "--page", "/sida/1"],
+    )
+    .await
+    .unwrap();
     (site, app)
 }
 
@@ -306,7 +309,7 @@ fn a_tick_crawls_only_the_pages_whose_interval_has_run_out() {
     run(async {
         let (site, app) = daily_and_weekly_library().await;
         fetched_ago(&app, "2 days").await;
-        assert_eq!(fetched_by_tick(&app, &site).await, ["/nyheter"]);
+        assert_eq!(fetched_by_tick(&app, &site).await, ["/kalender"]);
     });
 }
 
@@ -382,7 +385,7 @@ fn a_daily_tick_a_little_earlier_than_the_last_still_fetches_the_daily_pages() {
         let due = status(&app).await["sections"][0]["due"].clone();
         assert_eq!(
             (due, fetched_by_tick(&app, &site).await),
-            (json!(1), vec!["/nyheter".to_string()])
+            (json!(1), vec!["/kalender".to_string()])
         );
     });
 }
@@ -464,10 +467,10 @@ fn a_tick_that_would_fetch_a_linked_page_not_yet_known_is_a_run() {
     run(async {
         let site = Site::start().await;
         site.serve("/robots.txt", 200, "");
-        site.serve("/nyheter", 200, &page("<a href=\"/sida/2\">Two</a>"));
+        site.serve("/kalender", 200, &page("<a href=\"/sida/2\">Two</a>"));
         let app = app_crawling(&site).await;
         daily_and_weekly(&app).await;
-        app.command(ADMIN, &["crawl", "--page", "/nyheter"])
+        app.command(ADMIN, &["crawl", "--page", "/kalender"])
             .await
             .unwrap();
         assert!(tick_recorded(&app).await);
