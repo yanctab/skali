@@ -46,9 +46,10 @@ An early skeleton. What works today:
   see there, to read only, each season's settings, sync dates and last runs; `skali tick` syncs
   the seasons on their planned dates; `skali games games`
   and `runs` print the games and the run log ([spec](tiles/games/README.md));
-- the `context` module, as far as crawling: an admin sets up the
+- the `context` module, as far as crawling and search from the command line: an admin sets up the
   organization's website on the page at `/context/admin`, `skali context crawl` fetches it, one
-  run at a time, and `skali context status` shows how the library stands; search is not built yet
+  run at a time, `skali context status` shows how the library stands and `skali context search`
+  searches it; the search page and the MCP tools are not built yet
   ([spec](tiles/context/README.md));
 - a first frontend: the panel as cards under section headings in the browser, with its name,
   welcome section, sections and order from the panel config, and an edit switch for admins that
