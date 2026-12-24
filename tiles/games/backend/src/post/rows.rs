@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, FixedOffset, NaiveDate};
 
+use crate::games::Listed;
 use crate::source::Status;
 
 #[cfg(test)]
@@ -21,6 +22,22 @@ pub struct Input {
     pub starts_at: DateTime<FixedOffset>,
     pub all_day: bool,
     pub venue: String,
+}
+
+impl From<Listed> for Input {
+    fn from(game: Listed) -> Input {
+        Input {
+            id: game.id,
+            status: game.status,
+            team: game.team,
+            home: game.home,
+            away: game.away,
+            series: game.series,
+            starts_at: game.starts_at.fixed_offset(),
+            all_day: game.all_day,
+            venue: game.venue,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq)]

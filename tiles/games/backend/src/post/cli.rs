@@ -1,0 +1,137 @@
+//! `skali games post render`.
+
+use std::path::PathBuf;
+
+use chrono::{Days, NaiveDate};
+use skali_module_api::clap::{value_parser, Arg, ArgMatches, Command};
+use skali_module_api::{CommandResult, Ctx};
+
+use super::image::content_type;
+use super::look::{self, LookInput};
+use super::names::Language;
+use super::render::render_png;
+use super::rows::{rows, Input};
+use super::template::Templates;
+use crate::api;
+use crate::games::{Filter, Listed};
+
+/// `skali games post render`.
+pub fn post_command() -> Command {
+    let option = |name: &'static str| Arg::new(name).long(name).allow_hyphen_values(true);
+    let path = |name| option(name).value_parser(value_parser!(PathBuf));
+    let render = Command::new("render")
+        .about("Draw the home games of a weekend on a background and print the post text")
+        .arg(
+            path("background")
+                .required(true)
+                .help("The picture to draw on: PNG"),
+        )
+        .arg(path("out").required(true).help("Where to write the PNG"))
+        .arg(option("venues").help("The home venues, comma-separated"))
+        .arg(
+            option("weekend")
+                .required(true)
+                .value_parser(value_parser!(NaiveDate))
+                .help("The Saturday of the weekend, like 2027-02-06"),
+        )
+        .arg(option("font").help("Inter, Montserrat, Oswald, Roboto Condensed or Bebas Neue"))
+        .arg(option("colour1").help("The chips of the teams with a prefix, like #f4a582"))
+        .arg(option("colour2").help("The chips of the other teams"))
+        .arg(option("text-colour").help("Default: #ffffff"))
+        .arg(option("area").help("left,top,width,height in percent; default 50,0,50,100"))
+        .arg(option("prefixes").help("Teams that start with one get colour 1, like F,D"))
+        .arg(option("post-template").help("With {days}"))
+        .arg(option("line-template").help(
+            "With {time}, {home}, {away}, {team}, {opponent}, {venue} and {series}",
+        ))
+        .arg(option("day-template").help(
+            "With {weekday}, {Weekday}, {day}, {month} and {monthnum}",
+        ))
+        .arg(
+            option("language")
+                .value_parser(["sv", "en"])
+                .default_value("sv")
+                .help("Of the weekday and month names"),
+        );
+    Command::new("post")
+        .about("The weekend post")
+        .subcommand_required(true)
+        .arg_required_else_help(true)
+        .subcommand(render)
+}
+
+pub async fn post(ctx: Ctx, matches: ArgMatches) -> CommandResult {
+    match matches.subcommand() {
+        Some(("render", matches)) => render(&ctx, matches).await,
+        _ => Err("post takes render".to_string()),
+    }
+}
+
+/// Writes the picture to `--out` and answers the post text.
+async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
+    let text = |name: &str| matches.get_one::<String>(name).map(String::as_str);
+    let look = look::validate(LookInput {
+        area: text("area"),
+        font: text("font"),
+        colour1: text("colour1"),
+        colour2: text("colour2"),
+        text_colour: text("text-colour"),
+        team_prefixes: text("prefixes"),
+    })?;
+    let templates = Templates::new(
+        text("post-template"),
+        text("line-template"),
+        text("day-template"),
+    )?;
+    let language = match text("language") {
+        Some("en") => Language::English,
+        _ => Language::Swedish,
+    };
+    let venues: Vec<String> = text("venues")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::to_string)
+        .collect();
+
+    let path = |name: &str| matches.get_one::<PathBuf>(name).ok_or("a path is missing");
+    let background = read(path("background")?, "the background")?;
+    let content_type = content_type(&background).ok_or("the background has to be a PNG")?;
+
+    let saturday = *matches
+        .get_one::<NaiveDate>("weekend")
+        .ok_or("--weekend is missing")?;
+    let sunday = saturday + Days::new(1);
+    let listed = rows(stored(ctx, saturday, sunday).await?, &venues);
+    if listed.days.is_empty() {
+        return Err("no home games at the venues this weekend".to_string());
+    }
+
+    let picture = render_png(
+        &listed.days,
+        &look,
+        &templates,
+        &background,
+        content_type,
+        language,
+    )?;
+    std::fs::write(path("out")?, picture)
+        .map_err(|error| format!("could not write the picture: {}", error.kind()))?;
+    Ok(templates.render(&listed.days, language))
+}
+
+fn read(path: &PathBuf, what: &str) -> Result<Vec<u8>, String> {
+    std::fs::read(path).map_err(|error| format!("could not read {what}: {}", error.kind()))
+}
+
+/// The stored games of the weekend, of every status.
+async fn stored(ctx: &Ctx, from: NaiveDate, to: NaiveDate) -> Result<Vec<Input>, String> {
+    let filter = Filter {
+        from: Some(from),
+        to: Some(to),
+        ..Filter::default()
+    };
+    let games = api::games(ctx, &filter)
+        .await
+        .map_err(|_| "could not read the games")?;
+    Ok(games.into_iter().map(Listed::from).map(Input::from).collect())
+}
