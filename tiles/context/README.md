@@ -224,8 +224,9 @@ due, or all with "Everything"), the elapsed time and the current
 page. It reads them from the run's record every 1.5 seconds, so a reload or another admin sees the
 same; when no run is going it looks every 10 seconds for one started elsewhere. The latest run's
 result stays until the next one: done with its counts, done with page errors with the list,
-failed with the reason (and "Nothing changed" when no page was stored or removed), or
-interrupted. The status marks use the theme's roles: secondary, accent, danger and neutral. "Run
+failed with the reason (and "Nothing changed" when no page was stored or removed) and the list, or
+interrupted. A list of page errors is folded under its count, and shows the first 20 and how many
+more there are. The status marks use the theme's roles: secondary, accent, danger and neutral. "Run
 history" lists the runs that are kept, each as "Started by" the display name of the user who
 started it, "a deleted account" when that account is deleted, or "Started by skali".
 
