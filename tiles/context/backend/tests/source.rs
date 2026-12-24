@@ -255,3 +255,20 @@ fn deleting_leaves_nothing_of_the_source_or_its_pages() {
         );
     });
 }
+
+#[test]
+fn deleting_is_audited_with_the_user_and_the_page_count() {
+    run(async {
+        let (app, admin) = library_with_a_gone_page().await;
+        app.send(&admin, "DELETE", SOURCE, json!({})).await;
+        let audited: Vec<String> = sqlx::query_scalar(
+            "SELECT u.email || ' ' || (a.details->>'pages') FROM skali.audit_log a
+             JOIN skali.users u ON u.id = a.actor_user_id
+             WHERE a.action = 'context.source.deleted'",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        assert_eq!(audited, ["admin@club.example 2"]);
+    });
+}

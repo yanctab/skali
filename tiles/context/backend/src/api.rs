@@ -8,7 +8,6 @@ use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
 use skali_module_api::serde::Deserialize;
 use skali_module_api::serde_json::json;
-use skali_module_api::sqlx;
 use skali_module_api::Ctx;
 
 use crate::crawl::{self, NotStarted, Options};
@@ -52,18 +51,24 @@ pub async fn put_source(ctx: Ctx, source: Result<Json<Source>, JsonRejection>) -
 pub async fn delete_source(ctx: Ctx) -> Response {
     delete(&ctx)
         .await
-        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        .unwrap_or_else(|()| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
-async fn delete(ctx: &Ctx) -> Result<Response, sqlx::Error> {
-    let mut transaction = ctx.db().begin().await?;
-    if !run::hold_back(&mut transaction).await? {
+async fn delete(ctx: &Ctx) -> Result<Response, ()> {
+    let failed = |_| ();
+    let mut transaction = ctx.db().begin().await.map_err(failed)?;
+    if !run::hold_back(&mut transaction).await.map_err(failed)? {
         return Ok(refused(StatusCode::CONFLICT, "crawl_running"));
     }
-    if !repo::delete(&mut transaction).await? {
+    let pages = library::count(&mut *transaction).await.map_err(failed)?;
+    if !repo::delete(&mut transaction).await.map_err(failed)? {
         return Ok(refused(StatusCode::BAD_REQUEST, "no_source"));
     }
-    transaction.commit().await?;
+    // Before the delete takes hold: one that cannot be audited does not
+    ctx.audit("context.source.deleted", None, json!({ "pages": pages }))
+        .await
+        .map_err(|_| ())?;
+    transaction.commit().await.map_err(failed)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 

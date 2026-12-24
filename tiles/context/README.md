@@ -214,7 +214,8 @@ Under `/api/modules/context`. Refusals are 400, 401 or 403 with `{"reason": "...
 
 ## Audit
 
-`context.source.updated` when the source is saved, and `context.crawl.started` when a person
+`context.source.updated` when the source is saved, `context.source.deleted` when it is deleted
+(with `pages`, how many the library lost), and `context.crawl.started` when a person
 presses Crawl now (the run's id and whether "Everything" was chosen). A crawl from the command
 line is in the run history only.
 
