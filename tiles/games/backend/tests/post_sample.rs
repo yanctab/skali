@@ -1,9 +1,15 @@
 //! The sample of the weekend post, through skali's real router.
 
 use skali_module_api::serde_json::json;
+use skali_module_api::sqlx;
 use skali_testing::{run, TestApp};
 
+const BACKGROUND: &str = "/admin/weekend-post/background";
 const SAMPLE: &str = "/weekend-post/sample";
+const SAVE: &str = "/admin/weekend-post/sample";
+
+/// A background of 320 by 240.
+const PNG: &[u8] = include_bytes!("fixtures/background.png");
 
 #[test]
 fn there_is_no_sample_before_one_is_saved() {
@@ -16,6 +22,28 @@ fn there_is_no_sample_before_one_is_saved() {
         assert_eq!(
             (answer.status, answer.body),
             (404, json!({ "reason": "not_found" }))
+        );
+    });
+}
+
+#[test]
+fn a_saved_sample_is_stored_as_a_png_and_answered() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+        app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
+
+        app.send(&admin, "POST", SAVE, json!({})).await;
+
+        let answer = app.get(&admin, SAMPLE).await;
+        let (bytes,): (Vec<u8>,) =
+            sqlx::query_as("SELECT bytes FROM games.post_image WHERE kind = 'sample'")
+                .fetch_one(app.db())
+                .await
+                .unwrap();
+        assert_eq!(
+            (answer.status, bytes.starts_with(b"\x89PNG\r\n\x1a\n")),
+            (200, true)
         );
     });
 }

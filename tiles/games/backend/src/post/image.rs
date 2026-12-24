@@ -41,6 +41,19 @@ pub async fn set_background(
     Ok(())
 }
 
+/// Stores the sample, a PNG.
+pub async fn set_sample(db: &PgPool, bytes: &[u8]) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO games.post_image (kind, bytes, content_type, size)
+         VALUES ('sample', $1, 'image/png', $2)",
+    )
+    .bind(bytes)
+    .bind(bytes.len() as i32)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 pub struct Image {
     pub content_type: String,
     pub bytes: Vec<u8>,
