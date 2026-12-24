@@ -6,6 +6,9 @@
   the admin gave the tile to. Crawlers are a second source for the context library (§4).
 - Revised by: ADR 0020 (modules declare MCP tools only, for now; there is no `mcp` tile, and the
   settings are in the admin interface; MCP calls go to the logs, not to the audit log)
+- Revised by: ADR 0023 (§4 and §5, for this version: an upload keeps the Markdown and the file's
+  name only; no visibility or "allowed for LLM" per document; a section instead of a kind;
+  conversion in the request; `context.configure`)
 - Date: 2026-12-19
 
 ## Context
@@ -67,6 +70,9 @@
 - There is no separate MCP user database: a connection always belongs to an existing skali user,
   created by an admin as in ADR 0002.
 
+(Revised by ADR 0023: a document has no visibility of its own. Who may read the library, all of
+it, is decided by the grant of the `context` tile.)
+
 ### 3. OAuth: skali is the authorization server
 
 - skali already has users, passwords, sessions and roles, so it issues the MCP tokens itself.
@@ -107,7 +113,14 @@ only the `admin` role has by default (an admin can give it to another role later
 getting a new organization started: the admin UI shows it as a first-run step next to branding
 and users ("Upload your logo, brand guide and key documents").
 
+(Revised by ADR 0023: the permission is the existing `context.configure`.)
+
 **Pipeline** (runs as a job in the `worker`, never in an API request):
+
+(Revised by ADR 0023, for this version: conversion runs in the request, with limits; only the
+Markdown and the file's name are kept, not the original file, and only the current text, not old
+versions; a document has a section that the admin types, not a kind, a visibility or an "allowed
+for LLM" flag; spreadsheets, PowerPoint, HTML, images and OCR are not there yet.)
 
 1. **Upload** in the admin UI: drag and drop, choose kind (configurable list, for example
    `brand`, `template`, `policy`, `minutes`), visibility and "allowed for LLM" (§5). The original
@@ -136,6 +149,9 @@ with their source URL.
 
 **What MCP exposes from it:**
 
+(Revised by ADR 0023: everything in the library, to all who may read it; `section` filters, not
+`kind`; there is no original file to give. Resources and prompts wait, ADR 0020.)
+
 - **Resources:** each document the caller may see and that is allowed for LLM use, as
   `skali://context/<id>` (the Markdown); images as image resources; the original file on request.
 - **Tools (read only):** `search_context(query, kind?)` returning matching sections with links to
@@ -151,6 +167,11 @@ with their source URL.
 ### 5. What may reach an LLM
 
 Sending data to Claude or ChatGPT means it leaves skali and is processed by that provider.
+
+(Revised by ADR 0023, for this version: a document has no visibility and no "allowed for LLM"
+flag, so the first two points below do not hold. Everything in the library is for all who may read
+it, and a document that is not meant for all of them is not uploaded.)
+
 So, in addition to the document's visibility (public, logged in, role):
 
 - Each document has an **"allowed for LLM"** flag. Default: on for public documents, off for
@@ -188,6 +209,9 @@ care is who can **read** it and where it **goes**:
   documents are paged), `Origin` header check.
 - **Audit:** every MCP call is logged (user, client, item, short arguments, result size).
   (Revised by ADR 0020: MCP calls go to the logs, ADR 0009, not to the audit log.)
+
+(Revised by ADR 0023: there are no restricted documents yet and no "allowed for LLM" flag. What
+limits what leaves skali is what is uploaded and who is granted the `context` tile.)
 
 Prompt injection (text in a document that tries to steer the LLM) only becomes relevant when
 content comes from outside the trusted circle, such as crawled web pages or text submitted by
@@ -227,12 +251,15 @@ not to the audit log.*
 - Positive: skali pays no LLM costs and holds no LLM API keys.
 - Positive: documents are converted once to reviewed Markdown, so every LLM gets the same clean
   text instead of parsing PDFs on its own.
+  (Revised by ADR 0023: the admin's preview is the review, and the text of a PDF is plain.)
 - Negative: conversion needs external tools (pandoc, poppler) in the worker image, and complex
   PDFs may need manual fixes in the review step.
+  (Revised by ADR 0023: they are needed by the program itself, there is no worker.)
 - Negative: skali becomes an OAuth authorization server, which is security-critical code. It must
   follow the spec closely and be tested well.
 - Negative: data leaves skali once a user connects an LLM. The "allowed for LLM" flag and the
   privacy notice limit this, but cannot undo it.
+  (Revised by ADR 0023: there is no such flag; see §5.)
 - Negative: MCP and client support move fast (new spec revisions twice a year). The `rmcp` version
   and spec revision must be kept current.
 
