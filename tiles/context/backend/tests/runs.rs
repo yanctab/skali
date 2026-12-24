@@ -1,0 +1,91 @@
+//! The record of crawl runs, run like the program runs it, against a local site.
+
+#[path = "support/site.rs"]
+#[allow(dead_code)]
+mod site;
+
+use site::Site;
+use skali_module_api::serde_json::{self, Value};
+use skali_module_api::sqlx;
+use skali_testing::{json, run, TestApp};
+
+const ADMIN: &str = "admin@club.example";
+
+/// The module with a source at `site`, without a pause between requests.
+async fn app_crawling(site: &Site) -> TestApp {
+    let app = TestApp::new(tile_context::module()).await;
+    let admin = app.admin().await;
+    let mut source: Value = app.get(&admin, "/admin/source/defaults").await.body;
+    source["start_url"] = json!(site.address);
+    source["pause_ms"] = json!(0);
+    let saved = app.send(&admin, "PUT", "/admin/source", source).await;
+    assert_eq!(saved.status, 200);
+    app
+}
+
+/// A page whose content element holds `text`.
+fn page(text: &str) -> String {
+    format!("<div id=\"contentContainer\">{text}</div>")
+}
+
+/// What `skali context status --json` says.
+async fn status(app: &TestApp) -> Value {
+    let said = app.command(ADMIN, &["status", "--json"]).await.unwrap();
+    serde_json::from_str(&said).unwrap()
+}
+
+#[test]
+fn a_run_records_who_started_it_how_it_went_and_what_it_counted() {
+    run(async {
+        let site = Site::start().await;
+        site.serve("/robots.txt", 200, "");
+        site.serve("/sida/1", 200, &page("<p>One</p>"));
+        site.serve("/sida/2", 500, "");
+        let app = app_crawling(&site).await;
+        app.command(ADMIN, &["crawl", "--page", "/sida/1", "--page", "/sida/2"])
+            .await
+            .unwrap();
+        let admin: i64 = sqlx::query_scalar("SELECT id FROM skali.users WHERE email = $1")
+            .bind(ADMIN)
+            .fetch_one(app.db())
+            .await
+            .unwrap();
+        let mut last = status(&app).await["last_run"].clone();
+        let run = last.as_object_mut().unwrap();
+        let started = run.remove("started").unwrap();
+        let ended = run.remove("ended").unwrap();
+        assert!(started.as_str().unwrap() <= ended.as_str().unwrap());
+        run.remove("id");
+        assert_eq!(
+            last,
+            json!({
+                "started_by": admin,
+                "status": "done_with_errors",
+                "new": 1,
+                "changed": 0,
+                "unchanged": 0,
+                "removed": 0,
+                "errors": ["/sida/2: the site answered 500"],
+            })
+        );
+    });
+}
+
+#[test]
+fn the_last_20_runs_are_kept() {
+    run(async {
+        let site = Site::start().await;
+        site.serve("/robots.txt", 200, "");
+        let app = app_crawling(&site).await;
+        for _ in 0..21 {
+            app.command(ADMIN, &["crawl", "--page", "/sida/1"])
+                .await
+                .unwrap();
+        }
+        let kept: (i64, i64) = sqlx::query_as("SELECT count(*), min(id) FROM context.run")
+            .fetch_one(app.db())
+            .await
+            .unwrap();
+        assert_eq!(kept, (20, 2));
+    });
+}

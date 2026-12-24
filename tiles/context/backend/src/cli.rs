@@ -5,6 +5,7 @@ use skali_module_api::{serde_json, CommandResult, Ctx};
 
 use crate::crawl::{self, Counts, Options};
 use crate::search::{self, Hit};
+use crate::status;
 
 /// `skali context crawl`.
 pub fn crawl_command() -> Command {
@@ -63,11 +64,29 @@ pub async fn crawl(ctx: Ctx, matches: ArgMatches) -> CommandResult {
         dry_run: matches.get_flag("dry-run"),
     };
     // Progress goes to stderr, so that stdout holds the result only
-    let counts = crawl::crawl(ctx.db(), &options, |line| eprintln!("{line}")).await?;
+    let by = ctx.actor().user().map(|user| user.id);
+    let counts = crawl::crawl(ctx.db(), by, &options, |line| eprintln!("{line}")).await?;
     if matches.get_flag("json") {
         return serde_json::to_string(&counts).map_err(|error| error.to_string());
     }
     Ok(said(&counts))
+}
+
+/// `skali context status`.
+pub fn status_command() -> Command {
+    Command::new("status")
+        .about("Show the last crawl and how the library stands")
+        .arg(
+            Arg::new("json")
+                .long("json")
+                .action(ArgAction::SetTrue)
+                .help("Print the result as JSON"),
+        )
+}
+
+pub async fn status(ctx: Ctx, _matches: ArgMatches) -> CommandResult {
+    let status = status::status(ctx.db()).await?;
+    serde_json::to_string(&status).map_err(|error| error.to_string())
 }
 
 fn said(counts: &Counts) -> String {

@@ -7,13 +7,14 @@ use chrono::Utc;
 use reqwest::Client;
 use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::PgPool;
+use skali_module_api::UserId;
 use url::Url;
 
 use crate::fetch::Answer;
 use crate::robots::Robots;
 use crate::source::{Section, Source};
 use crate::store::{self, Away, Outcome, Page};
-use crate::{due, extract, fetch, links, repo, robots};
+use crate::{due, extract, fetch, links, repo, robots, run};
 
 #[cfg(test)]
 #[path = "../tests/support/site.rs"]
@@ -158,16 +159,15 @@ impl Queue {
     }
 }
 
-/// Fetches pages one at a time with the source's pause before each, and
-/// tells `progress` how each one went. A whole crawl starts at `/` and every
-/// page the library knows, follows the links it finds and fetches the pages
-/// that are due. Nothing is fetched when a path is none of the
-/// site's or robots.txt cannot be read.
-pub async fn crawl(
-    db: &PgPool,
-    options: &Options,
-    mut progress: impl FnMut(&str),
-) -> Result<Counts, String> {
+/// What a run sets out from.
+struct Plan {
+    source: Source,
+    start: Url,
+    /// The pages that are named, if any are.
+    queue: Queue,
+}
+
+async fn plan(db: &PgPool, options: &Options) -> Result<Plan, String> {
     let source = repo::load(db)
         .await
         .map_err(|_| "could not read the source")?
@@ -178,11 +178,64 @@ pub async fn crawl(
             return Err(format!("there is no section named {name}"));
         }
     }
-    let named = !options.pages.is_empty();
     let mut queue = Queue::default();
     for path in &options.pages {
         queue.add(asked(path, &start, &source)?);
     }
+    Ok(Plan {
+        source,
+        start,
+        queue,
+    })
+}
+
+/// Fetches pages one at a time with the source's pause before each, and
+/// tells `progress` how each one went. A whole crawl starts at `/` and every
+/// page the library knows, follows the links it finds and fetches the pages
+/// that are due. Nothing is fetched when a path is none of the
+/// site's or robots.txt cannot be read. All but a dry run is recorded, as
+/// started by `by`, or by skali itself when there is none.
+pub async fn crawl(
+    db: &PgPool,
+    by: Option<UserId>,
+    options: &Options,
+    progress: impl FnMut(&str),
+) -> Result<Counts, String> {
+    let plan = plan(db, options).await?;
+    let run = match options.dry_run {
+        true => None,
+        false => Some(
+            run::start(db, by)
+                .await
+                .map_err(|_| "could not record the run")?,
+        ),
+    };
+    let mut counts = Counts {
+        would_fetch: options.dry_run.then(Vec::new),
+        ..Counts::default()
+    };
+    walk(db, plan, options, &mut counts, progress).await?;
+    if let Some(run) = run {
+        run.finish(db, &counts)
+            .await
+            .map_err(|_| "could not record the run")?;
+    }
+    Ok(counts)
+}
+
+async fn walk(
+    db: &PgPool,
+    plan: Plan,
+    options: &Options,
+    counts: &mut Counts,
+    mut progress: impl FnMut(&str),
+) -> Result<(), String> {
+    let Plan {
+        source,
+        start,
+        mut queue,
+    } = plan;
+    let named = !options.pages.is_empty();
     let mut known = store::known(db)
         .await
         .map_err(|_| "could not read the library")?;
@@ -193,10 +246,6 @@ pub async fn crawl(
         robots::parse("")
     } else {
         robots_of(&client, &start).await?
-    };
-    let mut counts = Counts {
-        would_fetch: options.dry_run.then(Vec::new),
-        ..Counts::default()
     };
     // The pages the library may no longer hold
     let left_out: Vec<String> = known
@@ -339,7 +388,7 @@ pub async fn crawl(
         *count += 1;
         tell(queue.paths.len(), went);
     }
-    Ok(counts)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -370,7 +419,7 @@ mod tests {
                 section: None,
                 dry_run: false,
             };
-            crawl(app.db(), &options, |line| told.push(line.to_string()))
+            crawl(app.db(), None, &options, |line| told.push(line.to_string()))
                 .await
                 .unwrap();
             assert_eq!(
