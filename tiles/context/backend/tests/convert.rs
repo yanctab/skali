@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
-use skali_testing::{run, Answer, TestApp};
+use skali_testing::{json, run, Answer, TestApp};
 use tile_context::Converting;
 
 /// Uploads a file to be converted, as an admin.
@@ -556,5 +556,34 @@ fn a_pdf_that_is_broken_or_locked_is_refused_as_unreadable() {
             let answer = convert(&app, name, bytes).await;
             assert_eq!(refused(&answer), (400, "file_unreadable"), "{name}");
         }
+    });
+}
+
+/// Twelve pages of text and no heading among them, as most PDF files are.
+#[test]
+fn a_long_pdf_without_headings_can_be_added_and_found_by_its_last_line() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let admin = app.admin().await;
+        let file = include_bytes!("fixtures/example-club-long.pdf");
+        let converted = convert(&app, "duty.pdf", file).await.body;
+        assert!(converted["markdown"].as_str().unwrap().len() > 30_000);
+        let document = json!({
+            "title": converted["title"],
+            "section": "Documents",
+            "url": "",
+            "markdown": converted["markdown"],
+            "file_name": "duty.pdf",
+        });
+        let added = app
+            .send(&admin, "POST", "/admin/documents", document)
+            .await
+            .status;
+        let hits = app.get(&admin, "/search?q=sauna").await.body;
+        assert_eq!(
+            (added, &hits["hits"][0]["title"]),
+            (201, &json!("duty")),
+            "{hits}"
+        );
     });
 }
