@@ -810,3 +810,36 @@ fn a_name_the_crawler_no_longer_has_is_free_for_documents() {
         assert_eq!(add(&app, document).await.status, 201);
     });
 }
+
+#[test]
+fn an_edit_and_a_delete_are_audited_with_the_id_and_title_and_without_the_text() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let id = add(&app, fees()).await.body["id"].as_i64().unwrap();
+        edit(&app, id, "title", "Fees").await;
+        delete(&app, id).await;
+        let entries: Vec<String> = skali_module_api::sqlx::query_scalar(
+            "SELECT to_jsonb(a)::text FROM skali.audit_log a ORDER BY id",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        let audited: Vec<(Value, Value)> = entries
+            .iter()
+            .skip(1)
+            .map(|entry| {
+                let entry = parsed(entry);
+                (entry["action"].clone(), entry["details"].clone())
+            })
+            .collect();
+        let details = json!({ "id": id, "title": "Fees" });
+        assert_eq!(
+            audited,
+            [
+                (json!("context.document.updated"), details.clone()),
+                (json!("context.document.deleted"), details),
+            ]
+        );
+        assert!(!entries.concat().contains("bananas"), "{entries:?}");
+    });
+}

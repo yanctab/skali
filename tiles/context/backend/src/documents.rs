@@ -167,13 +167,15 @@ pub async fn update(
     Ok(true)
 }
 
-/// Deletes the document with its chunks; false when there is none.
-pub async fn delete(db: &mut PgConnection, id: i64) -> Result<bool, sqlx::Error> {
-    let deleted = sqlx::query("DELETE FROM context.page WHERE id = $1 AND origin = 'upload'")
-        .bind(id)
-        .execute(db)
-        .await?;
-    Ok(deleted.rows_affected() > 0)
+/// Deletes the document with its chunks and gives its title; none when there
+/// is no such document.
+pub async fn delete(db: &mut PgConnection, id: i64) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "DELETE FROM context.page WHERE id = $1 AND origin = 'upload' RETURNING title",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await
 }
 
 /// A document as the admin's list has it, without its text.

@@ -243,6 +243,7 @@ async fn update(ctx: &Ctx, id: i64, document: &Upload) -> Result<Response, ()> {
     {
         return Ok(refused(StatusCode::NOT_FOUND, "no_document"));
     }
+    audit(ctx, "context.document.updated", id, &document.title).await?;
     transaction.commit().await.map_err(failed)?;
     Ok(Json(json!({ "id": id })).into_response())
 }
@@ -301,15 +302,8 @@ async fn add(ctx: &Ctx, document: &Upload) -> Result<Response, ()> {
     let id = documents::add(&mut transaction, document)
         .await
         .map_err(failed)?;
-    // Before the add takes hold: one that cannot be audited does not. The id
-    // and the title, never the text
-    ctx.audit(
-        "context.document.added",
-        Some(("document", &id.to_string())),
-        json!({ "id": id, "title": document.title }),
-    )
-    .await
-    .map_err(|_| ())?;
+    // Before the add takes hold: one that cannot be audited does not
+    audit(ctx, "context.document.added", id, &document.title).await?;
     transaction.commit().await.map_err(failed)?;
     Ok((StatusCode::CREATED, Json(json!({ "id": id }))).into_response())
 }
@@ -324,14 +318,27 @@ pub async fn delete_document(ctx: Ctx, Path(id): Path<i64>) -> Response {
 async fn remove(ctx: &Ctx, id: i64) -> Result<Response, ()> {
     let failed = |_| ();
     let mut transaction = ctx.db().begin().await.map_err(failed)?;
-    if !documents::delete(&mut transaction, id)
+    let Some(title) = documents::delete(&mut transaction, id)
         .await
         .map_err(failed)?
-    {
+    else {
         return Ok(refused(StatusCode::NOT_FOUND, "no_document"));
-    }
+    };
+    audit(ctx, "context.document.deleted", id, &title).await?;
     transaction.commit().await.map_err(failed)?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Notes in the audit log what was done to a document: its id and title, never
+/// the text.
+async fn audit(ctx: &Ctx, action: &str, id: i64, title: &str) -> Result<(), ()> {
+    ctx.audit(
+        action,
+        Some(("document", &id.to_string())),
+        json!({ "id": id, "title": title }),
+    )
+    .await
+    .map_err(|_| ())
 }
 
 /// What the search page asks for.
