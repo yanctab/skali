@@ -6,7 +6,9 @@ mod layout;
 mod look;
 mod names;
 mod render;
+pub(crate) mod routes;
 mod rows;
+mod settings;
 mod template;
 mod weekend;
 

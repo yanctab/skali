@@ -1,0 +1,109 @@
+//! The routes of the weekend post's settings and rows.
+
+use std::collections::HashMap;
+
+use chrono::{Days, Utc};
+use skali_module_api::axum::extract::rejection::JsonRejection;
+use skali_module_api::axum::http::StatusCode;
+use skali_module_api::axum::response::{IntoResponse, Response};
+use skali_module_api::axum::Json;
+use skali_module_api::serde_json::json;
+use skali_module_api::Ctx;
+
+use super::rows::{rows, Input};
+use super::settings::{self, Settings};
+use super::{weekend, zone};
+use crate::api;
+use crate::games::{Filter, Listed};
+
+/// How far ahead the venues are counted.
+const COMING: Days = Days::new(56);
+
+fn failed() -> Response {
+    StatusCode::INTERNAL_SERVER_ERROR.into_response()
+}
+
+/// `GET /weekend-post`: the home games of next weekend, as the rows of the
+/// post.
+pub async fn read_post(ctx: Ctx) -> Response {
+    let (Ok(zone), Ok(settings)) = (zone(&ctx).await, settings::load(ctx.db()).await) else {
+        return failed();
+    };
+    let (saturday, sunday) = weekend::next(Utc::now(), zone);
+    let filter = Filter {
+        from: Some(saturday),
+        to: Some(sunday),
+        ..Filter::default()
+    };
+    let Ok(games) = api::games(&ctx, &filter).await else {
+        return failed();
+    };
+    let games = games
+        .into_iter()
+        .map(|stored| Input::from(Listed::from(stored)))
+        .collect();
+    let listed = rows(games, &settings.home_venues);
+    Json(json!({
+        "saturday": saturday,
+        "sunday": sunday,
+        "days": listed.days,
+        "left_out": listed.left_out,
+        // Without one no game is a home game, which the page says
+        "venues_set": !settings.home_venues.is_empty(),
+    }))
+    .into_response()
+}
+
+/// `GET /admin/weekend-post/settings`.
+pub async fn read_settings(ctx: Ctx) -> Response {
+    match settings::load(ctx.db()).await {
+        Ok(settings) => Json(settings).into_response(),
+        Err(_) => failed(),
+    }
+}
+
+/// `PUT /admin/weekend-post/settings`.
+pub async fn put_settings(ctx: Ctx, body: Result<Json<Settings>, JsonRejection>) -> Response {
+    let Ok(Json(mut settings)) = body else {
+        let reason = json!({ "reason": "settings_invalid" });
+        return (StatusCode::BAD_REQUEST, Json(reason)).into_response();
+    };
+    settings.home_venues = settings::checked(settings.home_venues);
+    if settings::save(ctx.db(), &settings).await.is_err() {
+        return failed();
+    }
+    // Counts only: the log holds no names (ADR 0016)
+    let details = json!({ "home_venues": settings.home_venues.len() });
+    let action = "games.weekend_post.settings_updated";
+    if ctx.audit(action, None, details).await.is_err() {
+        return failed();
+    }
+    Json(settings).into_response()
+}
+
+/// `GET /admin/weekend-post/venues`: the venues of the games of the next
+/// weeks, the most used first.
+pub async fn venues(ctx: Ctx) -> Response {
+    let today = api::today();
+    let filter = Filter {
+        from: Some(today),
+        to: Some(today + COMING),
+        ..Filter::default()
+    };
+    let Ok(games) = api::games(&ctx, &filter).await else {
+        return failed();
+    };
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for stored in games {
+        if !stored.game.venue.is_empty() {
+            *counts.entry(stored.game.venue).or_default() += 1;
+        }
+    }
+    let mut counts: Vec<(String, usize)> = counts.into_iter().collect();
+    counts.sort_by(|(a, many), (b, few)| few.cmp(many).then_with(|| a.cmp(b)));
+    let venues: Vec<_> = counts
+        .into_iter()
+        .map(|(venue, count)| json!({ "venue": venue, "count": count }))
+        .collect();
+    Json(json!({ "venues": venues })).into_response()
+}
