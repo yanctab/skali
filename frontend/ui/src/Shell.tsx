@@ -1,4 +1,5 @@
 import { Outlet, useLocation, useMatch, useNavigate } from "react-router";
+import { backLink } from "./backLink";
 import { editRequestState } from "./editRequest";
 import { useEditView } from "./editView";
 import { MenuBar } from "./MenuBar";
@@ -33,10 +34,7 @@ export function Shell() {
     }
   }
 
-  // Not on the panel. Nor before the server has said who is logged in: what a
-  // visitor is not given would else come and go
-  const known = user !== null || visitor;
-  const back = known && pathname !== "/" ? { label: "Panel", target: "/" } : undefined;
+  const back = backLink({ user, visitor }, pathname);
 
   const menu = user
     ? {
