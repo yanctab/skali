@@ -2,7 +2,7 @@
 
 use chrono::{DateTime, Utc};
 use skali_module_api::serde::Serialize;
-use skali_module_api::sqlx::{self, PgPool, Row};
+use skali_module_api::sqlx::{self, postgres::PgRow, PgPool, Row};
 
 /// A page of the library, without its text.
 #[derive(Debug, Serialize)]
@@ -16,6 +16,62 @@ pub struct Document {
     pub changed: DateTime<Utc>,
 }
 
+/// Whether a page of the library may be out of date.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde", rename_all = "lowercase")]
+pub enum Freshness {
+    Current,
+    /// More than twice its section's interval old, as a search hit says it.
+    Stale,
+}
+
+/// A page as the admin's list has it.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Listed {
+    #[serde(flatten)]
+    pub document: Document,
+    pub status: Freshness,
+}
+
+/// Every page of the library with how fresh it is, by section and title.
+pub async fn listed(db: &PgPool) -> Result<Vec<Listed>, sqlx::Error> {
+    let rows = sqlx::query(concat!(
+        "SELECT page.id, page.title, page.url, page.section, page.fetched, page.changed, ",
+        stale!(),
+        " AS stale
+         FROM context.page
+         LEFT JOIN context.section ON section.name = page.section
+         WHERE page.status = 'ok'
+         ORDER BY page.section, page.title, page.path"
+    ))
+    .fetch_all(db)
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            Ok(Listed {
+                status: if row.try_get("stale")? {
+                    Freshness::Stale
+                } else {
+                    Freshness::Current
+                },
+                document: documented(&row)?,
+            })
+        })
+        .collect()
+}
+
+fn documented(row: &PgRow) -> Result<Document, sqlx::Error> {
+    Ok(Document {
+        id: row.try_get("id")?,
+        title: row.try_get("title")?,
+        url: row.try_get("url")?,
+        section: row.try_get("section")?,
+        fetched: row.try_get("fetched")?,
+        changed: row.try_get("changed")?,
+    })
+}
+
 /// The pages of the library, by section and title: those of the section
 /// `section` if one is named.
 pub async fn documents(db: &PgPool, section: Option<&str>) -> Result<Vec<Document>, sqlx::Error> {
@@ -27,18 +83,7 @@ pub async fn documents(db: &PgPool, section: Option<&str>) -> Result<Vec<Documen
     .bind(section)
     .fetch_all(db)
     .await?;
-    rows.into_iter()
-        .map(|row| {
-            Ok(Document {
-                id: row.try_get("id")?,
-                title: row.try_get("title")?,
-                url: row.try_get("url")?,
-                section: row.try_get("section")?,
-                fetched: row.try_get("fetched")?,
-                changed: row.try_get("changed")?,
-            })
-        })
-        .collect()
+    rows.iter().map(documented).collect()
 }
 
 /// The page `id` as Markdown, headed by its title, source and dates.

@@ -54,7 +54,7 @@ async fn matching(
     max: Option<u32>,
     one_per_page: bool,
 ) -> Result<Vec<Hit>, sqlx::Error> {
-    let rows = sqlx::query(
+    let rows = sqlx::query(concat!(
         r#"WITH matched AS (
              SELECT page.id, chunk.title, chunk.headings, page.url, page.fetched, page.changed,
                  chunk.body, chunk.page, chunk.position, wanted, section.interval,
@@ -70,16 +70,14 @@ async fn matching(
          SELECT id, title, headings, url, fetched, changed,
              btrim(regexp_replace(ts_headline('swedish', body, wanted,
                  'StartSel="", StopSel="", MaxFragments=1, MinWords=15, MaxWords=35'), '\s+', ' ', 'g')) AS extract,
-             coalesce(now() - fetched > 2 * CASE interval
-                 WHEN '1d' THEN interval '1 day'
-                 WHEN '7d' THEN interval '7 days'
-                 WHEN '30d' THEN interval '30 days'
-             END, false) AS stale
+"#,
+        stale!(),
+        r#" AS stale
          FROM matched
          WHERE nth = 1 OR NOT $4
          ORDER BY rank DESC, changed DESC, page, position
-         LIMIT $3"#,
-    )
+         LIMIT $3"#
+    ))
     .bind(query)
     .bind(section)
     .bind(i64::from(max.unwrap_or(DEFAULT_HITS).min(MOST_HITS)))
