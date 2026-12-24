@@ -1,17 +1,19 @@
-//! The routes of the weekend post's settings and rows.
+//! The routes of the weekend post's settings, rows and text.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use chrono::{Days, Utc};
+use chrono::{Days, NaiveDate, Utc};
 use skali_module_api::axum::extract::rejection::JsonRejection;
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
+use skali_module_api::serde::Deserialize;
 use skali_module_api::serde_json::json;
 use skali_module_api::Ctx;
 
-use super::rows::{rows, Input};
-use super::settings::{self, Change};
+use super::names::Language;
+use super::rows::{rows, Input, Rows};
+use super::settings::{self, Change, Settings};
 use super::{weekend, zone};
 use crate::api;
 use crate::games::{Filter, Listed};
@@ -28,11 +30,18 @@ fn refused(status: StatusCode, reason: &str) -> Response {
     (status, Json(json!({ "reason": reason }))).into_response()
 }
 
-/// `GET /weekend-post`: the home games of next weekend, as the rows of the
-/// post.
-pub async fn read_post(ctx: Ctx) -> Response {
-    let (Ok(zone), Ok(settings)) = (zone(&ctx).await, settings::load(ctx.db()).await) else {
-        return failed();
+/// The home games of next weekend as the rows of the post, and the settings
+/// they were made with.
+struct Weekend {
+    saturday: NaiveDate,
+    sunday: NaiveDate,
+    listed: Rows,
+    settings: Settings,
+}
+
+async fn next_weekend(ctx: &Ctx) -> Option<Weekend> {
+    let (Ok(zone), Ok(settings)) = (zone(ctx).await, settings::load(ctx.db()).await) else {
+        return None;
     };
     let (saturday, sunday) = weekend::next(Utc::now(), zone);
     let filter = Filter {
@@ -40,23 +49,66 @@ pub async fn read_post(ctx: Ctx) -> Response {
         to: Some(sunday),
         ..Filter::default()
     };
-    let Ok(games) = api::games(&ctx, &filter).await else {
-        return failed();
-    };
+    let games = api::games(ctx, &filter).await.ok()?;
     let games = games
         .into_iter()
         .map(|stored| Input::from(Listed::from(stored)))
         .collect();
-    let listed = rows(games, &settings.home_venues);
+    Some(Weekend {
+        saturday,
+        sunday,
+        listed: rows(games, &settings.home_venues),
+        settings,
+    })
+}
+
+/// `GET /weekend-post`: the home games of next weekend, as the rows of the
+/// post.
+pub async fn read_post(ctx: Ctx) -> Response {
+    let Some(weekend) = next_weekend(&ctx).await else {
+        return failed();
+    };
     Json(json!({
-        "saturday": saturday,
-        "sunday": sunday,
-        "days": listed.days,
-        "left_out": listed.left_out,
+        "saturday": weekend.saturday,
+        "sunday": weekend.sunday,
+        "days": weekend.listed.days,
+        "left_out": weekend.listed.left_out,
         // Without one no game is a home game, which the page says
-        "venues_set": !settings.home_venues.is_empty(),
+        "venues_set": !weekend.settings.home_venues.is_empty(),
     }))
     .into_response()
+}
+
+/// The rows of the post that are ticked.
+#[derive(Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Ticked {
+    rows: Vec<String>,
+}
+
+/// `POST /weekend-post/render`: the text of the post with the ticked rows.
+pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Response {
+    let Ok(Json(ticked)) = body else {
+        return refused(StatusCode::BAD_REQUEST, "rows_invalid");
+    };
+    let Some(Weekend {
+        listed, settings, ..
+    }) = next_weekend(&ctx).await
+    else {
+        return failed();
+    };
+    let Ok(templates) = settings.templates() else {
+        return failed();
+    };
+    let ticked: HashSet<String> = ticked.rows.into_iter().collect();
+    let mut days = listed.days;
+    for day in &mut days {
+        day.rows.retain(|row| ticked.contains(&row.id));
+    }
+    days.retain(|day| !day.rows.is_empty());
+    // Swedish until an admin can choose the language (#350)
+    let text = templates.render(&days, Language::Swedish);
+    Json(json!({ "text": text })).into_response()
 }
 
 /// `GET /admin/weekend-post/settings`.

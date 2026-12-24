@@ -17,6 +17,17 @@ pub struct Settings {
     pub day_template: String,
 }
 
+impl Settings {
+    /// The templates, which were checked when they were saved.
+    pub fn templates(&self) -> Result<Templates, String> {
+        Templates::new(
+            Some(&self.post_template),
+            Some(&self.line_template),
+            Some(&self.day_template),
+        )
+    }
+}
+
 /// What a save gives. What it leaves out stays as it is: the venues and the
 /// templates are saved by forms of their own.
 #[derive(Debug, Deserialize)]
