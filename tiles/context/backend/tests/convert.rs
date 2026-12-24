@@ -587,3 +587,22 @@ fn a_long_pdf_without_headings_can_be_added_and_found_by_its_last_line() {
         );
     });
 }
+
+#[test]
+fn a_server_without_pdftotext_refuses_pdf_files_only() {
+    run(async {
+        let app = app_converting(Converting {
+            pdftotext: PathBuf::from("/nonexistent/pdftotext"),
+            ..Converting::default()
+        })
+        .await;
+        let pdf = convert(&app, "rules.pdf", PDF).await;
+        assert_eq!(refused(&pdf), (415, "converter_missing"));
+        let others = [
+            convert(&app, "rules.docx", SMALL).await.status,
+            convert(&app, "rules.md", "# Rules\n").await.status,
+            convert(&app, "rules.txt", "Rules\n").await.status,
+        ];
+        assert_eq!(others, [200, 200, 200]);
+    });
+}
