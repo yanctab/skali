@@ -8,7 +8,6 @@ import { GroupsPage } from "./GroupsPage";
 import { McpPage } from "./McpPage";
 import { PanelPage } from "./PanelPage";
 import { ThemePage } from "./ThemePage";
-import { TileAccessPage } from "./TileAccessPage";
 import { UsersPage } from "./UsersPage";
 
 export type Viewer = "anonymous" | "member" | "admin";
@@ -31,9 +30,7 @@ export const adminSections: AdminSection[] = [
 ];
 
 /** Admin pages reached from a section's page, without a menu entry of their own. */
-export const adminSubPages: Pick<AdminSection, "path" | "page">[] = [
-  { path: "/admin/groups/tile-access", page: TileAccessPage },
-];
+export const adminSubPages: Pick<AdminSection, "path" | "page">[] = [];
 
 /** An entry of the admin's part of the menu: a link to a page, or an action. */
 export type AdminMenuItem = { label: string; icon: IconName } & (
