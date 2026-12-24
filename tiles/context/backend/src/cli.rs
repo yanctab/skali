@@ -4,6 +4,7 @@ use skali_module_api::clap::{value_parser, Arg, ArgAction, ArgMatches, Command};
 use skali_module_api::{serde_json, CommandResult, Ctx};
 
 use crate::crawl::{self, Counts, Options};
+use crate::search::{self, Hit};
 
 /// `skali context crawl`.
 pub fn crawl_command() -> Command {
@@ -90,4 +91,69 @@ fn said(counts: &Counts) -> String {
         lines.push("the page limit was reached: run again to carry on".to_string());
     }
     lines.join("\n")
+}
+
+/// `skali context search`.
+pub fn search_command() -> Command {
+    Command::new("search")
+        .about("Search the library")
+        .arg(Arg::new("query").required(true).value_name("QUERY"))
+        .arg(
+            Arg::new("section")
+                .long("section")
+                .value_name("NAME")
+                .help("Search only the pages of this section"),
+        )
+        .arg(
+            Arg::new("max")
+                .long("max")
+                .value_name("N")
+                .value_parser(value_parser!(u32).range(1..))
+                .help("Give at most this many hits: 8 unless said, at most 20"),
+        )
+        .arg(
+            Arg::new("json")
+                .long("json")
+                .action(ArgAction::SetTrue)
+                .help("Print the hits as JSON"),
+        )
+}
+
+pub async fn search(ctx: Ctx, matches: ArgMatches) -> CommandResult {
+    let query = matches
+        .get_one::<String>("query")
+        .map_or("", String::as_str);
+    let section = matches.get_one::<String>("section").map(String::as_str);
+    let max = matches.get_one::<u32>("max").copied();
+    let hits = search::search(ctx.db(), query, section, max)
+        .await
+        .map_err(|error| error.to_string())?;
+    if matches.get_flag("json") {
+        return serde_json::to_string(&hits).map_err(|error| error.to_string());
+    }
+    Ok(listed(&hits))
+}
+
+/// The hits for a reader, a blank line between them.
+fn listed(hits: &[Hit]) -> String {
+    if hits.is_empty() {
+        return "no hits".to_string();
+    }
+    let hits: Vec<String> = hits.iter().map(written).collect();
+    hits.join("\n\n")
+}
+
+fn written(hit: &Hit) -> String {
+    let mut path = vec![hit.title.as_str()];
+    path.extend(hit.heading_path.iter().map(String::as_str));
+    format!(
+        "{} (page {}{})\n{}\nfetched {}, changed {}\n{}",
+        path.join(" > "),
+        hit.page_id,
+        if hit.stale { ", stale" } else { "" },
+        hit.url,
+        hit.fetched.format("%Y-%m-%d"),
+        hit.changed.format("%Y-%m-%d"),
+        hit.extract
+    )
 }

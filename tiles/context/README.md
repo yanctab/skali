@@ -3,16 +3,16 @@
 A library of the organization's own pages in Markdown, filled by a crawler of its Svenskalag
 website and read by an LLM over MCP (ADR 0006, 0010, 0020).
 
-So far the module has its three tiles, the settings of the Svenskalag source and a command that
-crawls the site into the library. Showing the pages, search and the MCP tools are not built yet,
-and nothing crawls on a schedule.
+So far the module has its three tiles, the settings of the Svenskalag source and commands that
+crawl the site into the library and search it. Showing the pages, the search page and the MCP
+tools are not built yet, and nothing crawls on a schedule.
 
 ## Tiles
 
 | Id | Title | Icon | Page | Who gets it by default |
 |---|---|---|---|---|
 | `context-admin` | Context settings | `library` | `/context/admin` | admins only; hidden |
-| `context-search` | Context search | `search` | `/context/search` (a placeholder until the search is built) | admins only, until an admin grants it |
+| `context-search` | Context search | `search` | `/context/search` (a placeholder until the page is built) | admins only, until an admin grants it |
 | `context` | Context library | `book-open` | none: access only | admins only, until an admin grants it; it may be granted to the public |
 
 ## Actions and permissions
@@ -20,7 +20,7 @@ and nothing crawls on a schedule.
 | Action | Allows | Rule | Tile |
 |---|---|---|---|
 | `context.configure` | set up the source and crawl | logged in | `context-admin` |
-| `context.search` | search the library in the panel | logged in | `context-search` |
+| `context.search` | search the library | logged in | `context-search` |
 | `context.read` | read the library over MCP | public | `context` |
 
 Granting one of the tiles gives nothing of the others.
@@ -79,11 +79,12 @@ around values and blank lines are removed.
 
 ## Data
 
-In the schema `context`: `source` (one row), `section`, `exclude` and `page`: a page's path on the
-site, URL, section, title, Markdown, the SHA-256 of the Markdown, the pages it links to, when the
-run that last asked for it started (`fetched`), when the Markdown last `changed`, and its
-`status`: `ok` is a page of the library; `gone` (404 or 410) and `redirect` (with where it leads)
-hold no text and are kept so that they are not asked for again before they are due.
+In the schema `context`: `source` (one row), `section`, `exclude`, `page` and `chunk`. Of a page
+`page` holds its id, path on the site, URL, section, title, Markdown, the SHA-256 of the Markdown,
+the pages it links to, when the run that last asked for it started (`fetched`), when the Markdown
+last `changed`, and its `status`: `ok` is a page of the library; `gone` (404 or 410) and
+`redirect` (with where it leads) hold no text and are kept so that they are not asked for again
+before they are due. `chunk` holds what is searched, see below.
 
 ## Crawling
 
@@ -131,6 +132,30 @@ that `#` is free for the page's title), lists, tables and links as `[text](absol
 `mailto:`, `tel:`, `javascript:` or obfuscated e-mail (ROT13 `znvy`) link only the text is kept,
 as of a link within the page. Scripts, forms and buttons are left out, as are the "remove" lines
 and everything from a "cut at" line on.
+
+## Search
+
+A page is split into chunks at its `##` and `###` headings, with what comes before the first
+heading as a chunk of its own. A chunk keeps the page's title and the headings it is under, and a
+link's text without its address. A page's chunks are written anew when the crawl stores it.
+
+The search is Postgres full-text search with the `swedish` configuration, so that "avgift" finds
+"avgifterna". The query is read as on the web: all words must match, `"a phrase"`, `or` and
+`-word` work. A match in a title or heading ranks above one in the text; of equal matches the more
+recently changed page comes first. Only pages with status `ok` are found.
+
+`skali context search "<query>" --as <email>` prints the hits. It takes `context.search`.
+
+| Option | Does |
+|---|---|
+| `--section NAME` | searches the pages of this section only |
+| `--max N` | gives at most `N` hits; 8 without it, and never more than 20 |
+| `--json` | prints the hits as a JSON list |
+
+A hit is a chunk: `page_id`, `title`, `heading_path`, an `extract` of the text around the match,
+the page's `url`, `fetched`, `changed`, and `stale` when the page was fetched more than twice its
+section's interval ago. A page of a section that is fetched `once`, or that is no more, is never
+stale.
 
 ## API
 

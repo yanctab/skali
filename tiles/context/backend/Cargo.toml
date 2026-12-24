@@ -5,7 +5,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
-chrono = { version = "0.4", default-features = false, features = ["now"] }
+chrono = { version = "0.4", default-features = false, features = ["now", "serde"] }
 skali-module-api = { path = "../../../backend/crates/module-api" }
 percent-encoding = "2"
 # TLS is rustls with its own root certificates: no system library is needed
