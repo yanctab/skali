@@ -72,6 +72,19 @@ pub async fn crawl_now(ctx: Ctx, Json(asked): Json<CrawlNow>) -> Response {
         Err(NotStarted::Refused(_)) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
     let id = started.run_id();
+    // Before the run sets out: one that cannot be audited does not
+    let target = id.map(|id| id.to_string());
+    if ctx
+        .audit(
+            "context.crawl.started",
+            target.as_deref().map(|id| ("run", id)),
+            json!({ "run": id, "all": asked.all }),
+        )
+        .await
+        .is_err()
+    {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
     // A task of its own, which outlives the request. How it ends is on the
     // run's record
     tokio::spawn(async move {

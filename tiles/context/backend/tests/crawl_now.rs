@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use site::{Site, SILENT};
 use skali_module_api::serde_json::Value;
+use skali_module_api::sqlx;
 use skali_testing::{json, run, Caller, TestApp};
 
 /// The module with a source at `site`, without a pause between requests.
@@ -143,6 +144,31 @@ fn crawl_now_is_refused_while_a_run_is_going() {
         assert_eq!(
             crawl_now(&app, &admin, true).await,
             (409, json!({ "reason": "crawl_running" }))
+        );
+    });
+}
+
+#[test]
+fn crawl_now_is_in_the_audit_log_with_the_user_who_pressed() {
+    run(async {
+        let site = stalling_site().await;
+        let (app, admin) = app_crawling(&site).await;
+        let (_, started) = crawl_now(&app, &admin, true).await;
+        let audited: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT u.email, a.details->>'run', a.details->>'all' FROM skali.audit_log a
+             JOIN skali.users u ON u.id = a.actor_user_id
+             WHERE a.action = 'context.crawl.started'",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        assert_eq!(
+            audited,
+            [(
+                "admin@club.example".to_string(),
+                started["run"].to_string(),
+                "true".to_string()
+            )]
         );
     });
 }
