@@ -1,0 +1,268 @@
+//! The library's MCP tools, through `/mcp`.
+
+#[path = "support/library.rs"]
+mod library;
+
+use library::{library_of, ADMIN};
+use skali_module_api::serde_json::{self, Value};
+use skali_testing::{json, run, TestApp};
+
+/// Turns MCP and anonymous access on and grants the library to the public.
+async fn open_to_the_public(app: &TestApp) {
+    app.mcp_settings(true, true).await;
+    app.grant_to_public("context").await;
+}
+
+/// The text a call of `tool` gives.
+async fn call(app: &TestApp, tool: &str, arguments: Value) -> String {
+    let params = json!({ "name": tool, "arguments": arguments });
+    let answer = app.mcp("tools/call", params).await;
+    answer.body["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no result: {}", answer.body))
+        .to_string()
+}
+
+/// The titles of the hits of a search.
+async fn searched(app: &TestApp, arguments: Value) -> Vec<Value> {
+    let text = call(app, "search_context", arguments).await;
+    let hits: Vec<Value> = serde_json::from_str(&text).unwrap();
+    hits.iter().map(|hit| hit["title"].clone()).collect()
+}
+
+#[test]
+fn search_context_gives_the_hits_with_their_sources_and_dates() {
+    run(async {
+        let (site, app) = library_of(&[("Members", "<h1>Fees</h1><p>Bananas</p>")]).await;
+        open_to_the_public(&app).await;
+        let text = call(&app, "search_context", json!({ "query": "bananas" })).await;
+        let hit: Value = serde_json::from_str::<Vec<Value>>(&text).unwrap().remove(0);
+        let dated = hit["fetched"].is_string() && hit["changed"].is_string();
+        assert_eq!(
+            (&hit["url"], &hit["heading_path"], &hit["stale"], dated),
+            (
+                &json!(format!("{}/sida/1", site.address)),
+                &json!(["Fees"]),
+                &json!(false),
+                true
+            )
+        );
+    });
+}
+
+#[test]
+fn search_context_gives_a_page_once_and_counts_its_limit_in_pages() {
+    run(async {
+        let many: String = (1..=22).map(|n| format!("<h1>Bananas {n}</h1>")).collect();
+        let (_site, app) = library_of(&[
+            ("Many", &many),
+            ("One", "<p>Bananas</p>"),
+            ("Two", "<p>Kit</p>"),
+        ])
+        .await;
+        open_to_the_public(&app).await;
+        let mut found = [
+            searched(&app, json!({ "query": "bananas" })).await,
+            searched(&app, json!({ "query": "bananas", "limit": 1 })).await,
+        ];
+        found[0].sort_by_key(Value::to_string);
+        assert_eq!(
+            found,
+            [vec![json!("Many"), json!("One")], vec![json!("Many")]]
+        );
+    });
+}
+
+#[test]
+fn search_context_of_a_section_finds_only_its_pages() {
+    run(async {
+        let (_site, app) = library_of(&[("Members", "<p>Bananas</p>")]).await;
+        open_to_the_public(&app).await;
+        let arguments = |section: &str| json!({ "query": "bananas", "section": section });
+        assert_eq!(
+            [
+                searched(&app, arguments("Fixed pages")).await,
+                searched(&app, arguments("News lists")).await,
+            ],
+            [vec![json!("Members")], vec![]]
+        );
+    });
+}
+
+#[test]
+fn list_documents_gives_each_page_with_its_source_and_dates_and_no_text() {
+    run(async {
+        let (site, app) = library_of(&[("Members", "<p>Bananas</p>")]).await;
+        site.serve("/sida/9", 404, "");
+        app.command(ADMIN, &["crawl", "--page", "/sida/9"])
+            .await
+            .unwrap();
+        open_to_the_public(&app).await;
+        let text = call(&app, "list_documents", json!({})).await;
+        let mut documents: Vec<Value> = serde_json::from_str(&text).unwrap();
+        let document = documents[0].as_object_mut().unwrap();
+        for date in ["fetched", "changed"] {
+            assert!(document.remove(date).is_some_and(|date| date.is_string()));
+        }
+        assert!(document.remove("id").is_some_and(|id| id.is_i64()));
+        assert_eq!(
+            documents,
+            [json!({
+                "title": "Members",
+                "url": format!("{}/sida/1", site.address),
+                "section": "Fixed pages",
+            })]
+        );
+    });
+}
+
+#[test]
+fn list_documents_of_a_section_gives_only_its_pages() {
+    run(async {
+        let (_site, app) = library_of(&[("Members", "<p>Bananas</p>")]).await;
+        open_to_the_public(&app).await;
+        let mut listed = Vec::new();
+        for section in ["Fixed pages", "News lists"] {
+            let text = call(&app, "list_documents", json!({ "section": section })).await;
+            listed.push(serde_json::from_str::<Vec<Value>>(&text).unwrap().len());
+        }
+        assert_eq!(listed, [1, 0]);
+    });
+}
+
+/// The id `list_documents` gives the only page of the library.
+async fn only_id(app: &TestApp) -> Value {
+    let text = call(app, "list_documents", json!({})).await;
+    serde_json::from_str::<Vec<Value>>(&text).unwrap()[0]["id"].clone()
+}
+
+#[test]
+fn get_document_gives_the_pages_markdown_headed_by_its_source_and_dates() {
+    run(async {
+        let (site, app) = library_of(&[("Members", "<h1>Fees</h1><p>Bananas</p>")]).await;
+        open_to_the_public(&app).await;
+        let text = call(&app, "list_documents", json!({})).await;
+        let listed = serde_json::from_str::<Vec<Value>>(&text).unwrap().remove(0);
+        let day = |date: &str| listed[date].as_str().unwrap()[..10].to_string();
+        assert_eq!(
+            call(&app, "get_document", json!({ "id": listed["id"] })).await,
+            format!(
+                "# Members\n\nSource: {}/sida/1\nFetched: {}\nChanged: {}\n\n## Fees\n\nBananas",
+                site.address,
+                day("fetched"),
+                day("changed")
+            )
+        );
+    });
+}
+
+#[test]
+fn a_long_document_comes_in_parts() {
+    run(async {
+        let long = "<p>Bananas and more bananas.</p>".repeat(2_000);
+        let (_site, app) = library_of(&[("Members", &format!("{long}<p>The end.</p>"))]).await;
+        open_to_the_public(&app).await;
+        let id = only_id(&app).await;
+        let params = json!({ "name": "get_document", "arguments": { "id": id } });
+        let answer = app.mcp("tools/call", params).await;
+        let next = answer.body["result"]["_meta"]["next_part"].clone();
+        let first = answer.body["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap();
+        let rest = call(&app, "get_document", json!({ "id": id, "next_part": next })).await;
+        assert!(
+            !first.contains("The end.") && rest.ends_with("The end."),
+            "{next}"
+        );
+    });
+}
+
+#[test]
+fn get_document_refuses_an_id_that_is_no_page_of_the_library() {
+    run(async {
+        let (site, app) = library_of(&[("Members", "<p>Bananas</p>")]).await;
+        open_to_the_public(&app).await;
+        let id = only_id(&app).await;
+        site.serve("/sida/1", 404, "");
+        app.command(ADMIN, &["crawl", "--page", "/sida/1"])
+            .await
+            .unwrap();
+        assert_eq!(
+            call(&app, "get_document", json!({ "id": id })).await,
+            format!("there is no document with id {id}")
+        );
+    });
+}
+
+/// What `tools/list` gives an anonymous caller.
+async fn tools(app: &TestApp) -> Vec<Value> {
+    let answer = app.mcp("tools/list", json!({})).await;
+    answer.body["result"]["tools"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no tools: {}", answer.body))
+        .clone()
+}
+
+#[test]
+fn all_three_tools_are_annotated_as_read_only() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        open_to_the_public(&app).await;
+        let hints: Vec<Value> = tools(&app)
+            .await
+            .iter()
+            .map(|tool| tool["annotations"]["readOnlyHint"].clone())
+            .collect();
+        assert_eq!(hints, [json!(true), json!(true), json!(true)]);
+    });
+}
+
+async fn names(app: &TestApp) -> Vec<Value> {
+    let listed = tools(app).await;
+    listed.iter().map(|tool| tool["name"].clone()).collect()
+}
+
+#[test]
+fn an_anonymous_caller_lists_the_three_tools_and_searches_a_library_granted_to_the_public() {
+    run(async {
+        let (_site, app) = library_of(&[("Members", "<p>Bananas</p>")]).await;
+        open_to_the_public(&app).await;
+        assert_eq!(
+            (
+                names(&app).await,
+                searched(&app, json!({ "query": "bananas" })).await
+            ),
+            (
+                ["search_context", "list_documents", "get_document"]
+                    .map(|name| json!(name))
+                    .to_vec(),
+                vec![json!("Members")]
+            )
+        );
+    });
+}
+
+#[test]
+fn without_the_library_grant_or_anonymous_access_there_are_no_tools_and_a_call_is_refused() {
+    run(async {
+        // Anonymous access on or off, and the tile granted to the public
+        for (anonymous, granted) in [
+            (true, None),
+            (true, Some("context-search")),
+            (false, Some("context")),
+        ] {
+            let app = TestApp::new(tile_context::module()).await;
+            app.mcp_settings(true, anonymous).await;
+            if let Some(tile) = granted {
+                app.grant_to_public(tile).await;
+            }
+            let params = json!({ "name": "search_context", "arguments": { "query": "x" } });
+            let called = app.mcp("tools/call", params).await;
+            assert_eq!(
+                (names(&app).await, &called.body["error"]["message"]),
+                (vec![], &json!("there is no tool 'search_context'")),
+                "anonymous {anonymous}, granted {granted:?}"
+            );
+        }
+    });
+}

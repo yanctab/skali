@@ -15,6 +15,7 @@ use crate::auth::access::Grant;
 use crate::auth::{sessions, store, ScopedRole};
 use crate::config::{Config, Environment};
 use crate::http::{router, system_context, AppState};
+use crate::mcp_settings::{self, McpSettingsChange};
 use crate::testdb::TestDb;
 use crate::PanelLayout;
 
@@ -214,6 +215,37 @@ impl TestApp {
             .await
     }
 
+    /// Turns MCP, and anonymous access over it, on or off, as an admin
+    /// would.
+    pub async fn mcp_settings(&self, enabled: bool, anonymous: bool) {
+        let change = McpSettingsChange {
+            enabled: Some(enabled),
+            anonymous: Some(anonymous),
+            ..McpSettingsChange::default()
+        };
+        let admin = self.user_id(ADMIN).await;
+        mcp_settings::change(&self.state.pool, admin, &change, None)
+            .await
+            .expect("the MCP settings are stored");
+    }
+
+    /// A JSON-RPC request to `/mcp` as an MCP client sends it, such as
+    /// `tools/list` or `tools/call`; the body of the answer is the whole
+    /// JSON-RPC response. The caller is anonymous.
+    pub async fn mcp(&self, method: &str, params: serde_json::Value) -> Answer {
+        let body = serde_json::json!({
+            "jsonrpc": "2.0", "id": 1, "method": method, "params": params
+        });
+        let request = Request::post("/mcp")
+            // The public address's, without which /mcp refuses the request
+            .header(header::HOST, "localhost:8080")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::ACCEPT, "application/json, text/event-stream")
+            .body(Body::from(body.to_string()))
+            .expect("the request is well formed");
+        self.answer(request).await
+    }
+
     async fn request(
         &self,
         caller: &Caller,
@@ -246,6 +278,10 @@ impl TestApp {
             None => request.body(Body::empty()),
         }
         .expect("the request is well formed");
+        self.answer(request).await
+    }
+
+    async fn answer(&self, request: Request<Body>) -> Answer {
         let response = router(self.state.clone())
             .oneshot(request)
             .await

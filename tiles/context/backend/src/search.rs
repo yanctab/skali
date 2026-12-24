@@ -33,26 +33,57 @@ pub async fn search(
     section: Option<&str>,
     max: Option<u32>,
 ) -> Result<Vec<Hit>, sqlx::Error> {
+    matching(db, query, section, max, false).await
+}
+
+/// As [`search`], but of each page only its best chunk, so that `max` counts
+/// pages.
+pub async fn pages(
+    db: &PgPool,
+    query: &str,
+    section: Option<&str>,
+    max: Option<u32>,
+) -> Result<Vec<Hit>, sqlx::Error> {
+    matching(db, query, section, max, true).await
+}
+
+async fn matching(
+    db: &PgPool,
+    query: &str,
+    section: Option<&str>,
+    max: Option<u32>,
+    one_per_page: bool,
+) -> Result<Vec<Hit>, sqlx::Error> {
     let rows = sqlx::query(
-        r#"SELECT page.id, chunk.title, chunk.headings, page.url, page.fetched, page.changed,
-             btrim(regexp_replace(ts_headline('swedish', chunk.body, wanted,
+        r#"WITH matched AS (
+             SELECT page.id, chunk.title, chunk.headings, page.url, page.fetched, page.changed,
+                 chunk.body, chunk.page, chunk.position, wanted, section.interval,
+                 ts_rank(chunk.search, wanted) AS rank,
+                 row_number() OVER (PARTITION BY chunk.page
+                     ORDER BY ts_rank(chunk.search, wanted) DESC, chunk.position) AS nth
+             FROM context.chunk
+             JOIN context.page ON page.path = chunk.page
+             LEFT JOIN context.section ON section.name = page.section,
+                  websearch_to_tsquery('swedish', $1) AS wanted
+             WHERE page.status = 'ok' AND chunk.search @@ wanted AND ($2 IS NULL OR page.section = $2)
+         )
+         SELECT id, title, headings, url, fetched, changed,
+             btrim(regexp_replace(ts_headline('swedish', body, wanted,
                  'StartSel="", StopSel="", MaxFragments=1, MinWords=15, MaxWords=35'), '\s+', ' ', 'g')) AS extract,
-             coalesce(now() - page.fetched > 2 * CASE section.interval
+             coalesce(now() - fetched > 2 * CASE interval
                  WHEN '1d' THEN interval '1 day'
                  WHEN '7d' THEN interval '7 days'
                  WHEN '30d' THEN interval '30 days'
              END, false) AS stale
-         FROM context.chunk
-         JOIN context.page ON page.path = chunk.page
-         LEFT JOIN context.section ON section.name = page.section,
-              websearch_to_tsquery('swedish', $1) AS wanted
-         WHERE page.status = 'ok' AND chunk.search @@ wanted AND ($2 IS NULL OR page.section = $2)
-         ORDER BY ts_rank(chunk.search, wanted) DESC, page.changed DESC, chunk.page, chunk.position
+         FROM matched
+         WHERE nth = 1 OR NOT $4
+         ORDER BY rank DESC, changed DESC, page, position
          LIMIT $3"#,
     )
     .bind(query)
     .bind(section)
     .bind(i64::from(max.unwrap_or(DEFAULT_HITS).min(MOST_HITS)))
+    .bind(one_per_page)
     .fetch_all(db)
     .await?;
     rows.into_iter()

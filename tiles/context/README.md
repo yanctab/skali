@@ -3,9 +3,9 @@
 A library of the organization's own pages in Markdown, filled by a crawler of its Svenskalag
 website and read by an LLM over MCP (ADR 0006, 0010, 0020).
 
-So far the module has its three tiles, the settings of the Svenskalag source and commands that
-crawl the site into the library, show how it stands and search it. Showing the pages, the search
-page and the MCP tools are not built yet, and nothing crawls on a schedule.
+So far the module has its three tiles, the settings of the Svenskalag source, commands that
+crawl the site into the library, show how it stands and search it, and MCP tools that search,
+list and read it. The search page is not built yet, and nothing crawls on a schedule.
 
 ## Tiles
 
@@ -210,4 +210,12 @@ In `frontend/` (ADR 0014).
 
 ## MCP
 
-None yet.
+Three tools, all read-only and all taking `context.read` (ADR 0020). Login over MCP is not there
+yet, so an LLM gets them when the `context` tile is granted to the public and an admin has turned
+on MCP and anonymous access. Only pages with status `ok` are searched, listed or read.
+
+| Tool | Arguments | Gives |
+|---|---|---|
+| `search_context` | `query`, `section?`, `limit?` | the hits of the [search](#search), as a JSON list, one per page: its best chunk. `limit` counts pages: 8 without it, never more than 20 |
+| `list_documents` | `section?` | a JSON list of the pages, by section and title: `id`, `title`, `url`, `section`, `fetched`, `changed` |
+| `get_document` | `id` (a hit's `page_id`) | the page's Markdown, headed by its title, source URL and the days it was fetched and changed; a long page comes in parts |

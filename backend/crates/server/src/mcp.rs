@@ -113,6 +113,8 @@ impl ServerHandler for McpServer {
             .run(&request.name, serde_json::Value::Object(args))
             .await;
         let outcome = outcome.map(|result| match result {
+            // Text is given as it is, not quoted as JSON
+            Ok(serde_json::Value::String(text)) => (text, false),
             Ok(result) => (result.to_string(), false),
             Err(error) => (error, true),
         });
