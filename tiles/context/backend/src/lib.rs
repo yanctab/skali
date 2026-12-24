@@ -18,6 +18,7 @@ macro_rules! stale {
 mod api;
 mod chunk;
 mod cli;
+mod convert;
 mod crawl;
 mod due;
 mod extract;
@@ -78,6 +79,11 @@ pub fn module() -> Module {
             Route::get("/admin/runs", "configure", api::runs),
             Route::get("/admin/pages", "configure", api::pages),
             Route::get("/admin/pages/{id}", "configure", api::page),
+            Route::post(
+                "/admin/documents/convert",
+                "configure",
+                api::convert_document,
+            ),
             Route::get("/search", "search", api::search_pages),
             // The admin's reader, for who may search
             Route::get("/pages/{id}", "search", api::page),

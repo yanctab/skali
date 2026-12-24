@@ -1,0 +1,177 @@
+//! From an uploaded file to the Markdown the library holds. Pure.
+
+use std::ops::Range;
+
+use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use skali_module_api::serde::Serialize;
+
+/// What a file says.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Converted {
+    /// The title to suggest: the document's own, or else the file's name.
+    pub title: String,
+    pub markdown: String,
+}
+
+/// Why a file cannot be used.
+#[derive(Debug)]
+pub enum Refusal {
+    WrongType,
+}
+
+impl Refusal {
+    /// The code the page explains it by.
+    pub fn reason(&self) -> &'static str {
+        match self {
+            Refusal::WrongType => "file_type_unknown",
+        }
+    }
+}
+
+/// The file `bytes`, of the type that the extension of `name` says.
+pub fn convert(name: &str, bytes: &[u8]) -> Result<Converted, Refusal> {
+    let (stem, extension) = name.rsplit_once('.').ok_or(Refusal::WrongType)?;
+    let markdown = match extension.to_ascii_lowercase().as_str() {
+        extension @ ("md" | "txt") => {
+            let text = std::str::from_utf8(bytes).map_err(|_| Refusal::WrongType)?;
+            // The mark some programs start a UTF-8 file with is no text
+            let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+            if extension == "md" {
+                let (title, markdown) = cleaned(text);
+                return Ok(Converted {
+                    title: title.unwrap_or_else(|| stem.to_string()),
+                    markdown,
+                });
+            }
+            text.to_string()
+        }
+        _ => return Err(Refusal::WrongType),
+    };
+    Ok(Converted {
+        title: stem.to_string(),
+        markdown,
+    })
+}
+
+/// Whether a link leads to a person rather than a page.
+fn contact(address: &str) -> bool {
+    let address = address.to_ascii_lowercase();
+    address.starts_with("mailto:") || address.starts_with("tel:")
+}
+
+/// A part of the text and what is written in its place.
+type Edit = (Range<usize>, String);
+
+/// The text as written, but with headings one level down, only the text of
+/// contact links, and without images and raw HTML. Also the first `#`
+/// heading, which is the document's title.
+fn cleaned(text: &str) -> (Option<String>, String) {
+    let options = Options::ENABLE_TABLES | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
+    let parser = Parser::new_ext(text, options);
+    let mut edits: Vec<Edit> = parser
+        .reference_definitions()
+        .iter()
+        .filter(|(_, definition)| contact(&definition.dest))
+        .map(|(_, definition)| (definition.span.clone(), String::new()))
+        .collect();
+    let mut title: Option<String> = None;
+    let mut in_title = false;
+    // The contact link or underlined heading that is being read, and where
+    // its text is
+    let mut opened: Option<(Range<usize>, Range<usize>)> = None;
+    for (event, range) in parser.into_offset_iter() {
+        match &event {
+            Event::End(TagEnd::Link | TagEnd::Heading(_))
+                if opened.as_ref().is_some_and(|(outer, _)| *outer == range) =>
+            {
+                let (outer, inner) = opened.take().expect("checked above");
+                let end = outer.start + text[outer.clone()].trim_end().len();
+                // A link without text goes whole
+                let inner = match inner.is_empty() {
+                    true => end..end,
+                    false => inner,
+                };
+                if text[outer.clone()].starts_with(['[', '<']) {
+                    edits.push((outer.start..inner.start, String::new()));
+                }
+                edits.push((inner.end..end, String::new()));
+                continue;
+            }
+            _ => {}
+        }
+        if let Some((_, inner)) = &mut opened {
+            if inner.is_empty() {
+                *inner = range.clone();
+            } else {
+                inner.end = inner.end.max(range.end);
+            }
+        }
+        match event {
+            Event::Start(Tag::Heading { level, .. }) => {
+                in_title = level == HeadingLevel::H1 && title.is_none();
+                if in_title {
+                    title = Some(String::new());
+                }
+                match text[range.clone()].find('#') {
+                    // `# Heading`
+                    Some(mark) if text[range.clone()][..mark].trim().is_empty() => {
+                        if level != HeadingLevel::H6 {
+                            let mark = range.start + mark;
+                            edits.push((mark..mark, "#".to_string()));
+                        }
+                    }
+                    // A heading with a line under it is written with marks
+                    _ => {
+                        let mark = if level == HeadingLevel::H1 {
+                            "## "
+                        } else {
+                            "### "
+                        };
+                        edits.push((range.start..range.start, mark.to_string()));
+                        opened = Some((range.clone(), 0..0));
+                    }
+                }
+            }
+            Event::End(TagEnd::Heading(_)) => in_title = false,
+            Event::Start(Tag::Link { dest_url, .. }) if contact(&dest_url) => {
+                opened = Some((range, 0..0));
+            }
+            // An e-mail address between angle brackets has no `mailto:`
+            Event::Start(Tag::Link { link_type, .. })
+                if link_type == pulldown_cmark::LinkType::Email =>
+            {
+                opened = Some((range, 0..0));
+            }
+            Event::Start(Tag::Image { .. } | Tag::HtmlBlock) | Event::InlineHtml(_) => {
+                edits.push((range, String::new()));
+            }
+            Event::Text(words) | Event::Code(words) if in_title => {
+                title.get_or_insert_with(String::new).push_str(&words);
+            }
+            _ => {}
+        }
+    }
+    let title = title
+        .map(|title| title.trim().to_string())
+        .filter(|title| !title.is_empty());
+    (title, edited(text, edits))
+}
+
+/// The text with the edits made. An edit inside a part that another takes
+/// away is left.
+fn edited(text: &str, mut edits: Vec<Edit>) -> String {
+    edits.sort_by_key(|(range, _)| (range.start, range.end));
+    let mut result = String::new();
+    let mut done = 0;
+    for (range, written) in edits {
+        if range.start < done {
+            continue;
+        }
+        result.push_str(&text[done..range.start]);
+        result.push_str(&written);
+        done = range.end;
+    }
+    result.push_str(&text[done..]);
+    result
+}

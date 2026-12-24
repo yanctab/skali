@@ -1,6 +1,7 @@
 //! The routes of the `context` module, served under `/api/modules/context`.
 
 use chrono::Utc;
+use skali_module_api::axum::body::Bytes;
 use skali_module_api::axum::extract::rejection::JsonRejection;
 use skali_module_api::axum::extract::{Path, Query};
 use skali_module_api::axum::http::StatusCode;
@@ -12,7 +13,7 @@ use skali_module_api::{sqlx, Ctx};
 
 use crate::crawl::{self, NotStarted, Options};
 use crate::source::{self, Invalid, Source};
-use crate::{library, repo, run, search};
+use crate::{convert, library, repo, run, search};
 
 /// `GET /admin/source`: the source, and the pages of the library that go
 /// if it is deleted.
@@ -155,6 +156,22 @@ pub async fn page(ctx: Ctx, Path(id): Path<i64>) -> Response {
         Ok(Some(page)) => Json(page).into_response(),
         Ok(None) => refused(StatusCode::NOT_FOUND, "no_page"),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// The name of the file that is sent.
+#[derive(Debug, Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct FileName {
+    name: String,
+}
+
+/// `POST /admin/documents/convert?name=`: the title and text of the file
+/// that is the body. Nothing is stored.
+pub async fn convert_document(_ctx: Ctx, Query(file): Query<FileName>, body: Bytes) -> Response {
+    match convert::convert(&file.name, &body) {
+        Ok(converted) => Json(converted).into_response(),
+        Err(refusal) => refused(StatusCode::BAD_REQUEST, refusal.reason()),
     }
 }
 
