@@ -81,6 +81,7 @@ pub fn module() -> Module {
             Route::put("/admin/seasons/{id}/dates", "configure", api::put_dates),
             Route::get("/weekend-post/weekend", "post", post::weekend),
             Route::get("/weekend-post", "post", post::routes::read_post),
+            Route::post("/weekend-post/render", "post", post::routes::render),
             Route::get(
                 "/admin/weekend-post/settings",
                 "configure",

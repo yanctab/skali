@@ -8,9 +8,9 @@ use super::rows::{Day, Row};
 #[cfg(test)]
 mod tests;
 
-const POST: &str = "🏀 Helgens hemmamatcher! 🏀\n\n{days}\n\nKom och heja! 📣";
-const LINE: &str = "{time} {home} – {away}";
-const DAY: &str = "{Weekday} {day} {month}";
+pub(super) const POST: &str = "🏀 Helgens hemmamatcher! 🏀\n\n{days}\n\nKom och heja! 📣";
+pub(super) const LINE: &str = "{time} {home} – {away}";
+pub(super) const DAY: &str = "{Weekday} {day} {month}";
 
 const POST_PLACEHOLDERS: &[&str] = &["days"];
 const LINE_PLACEHOLDERS: &[&str] = &[

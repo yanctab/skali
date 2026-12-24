@@ -315,3 +315,25 @@ fn a_bad_panel_colour_opacity_or_opponent_weight_is_refused() {
         );
     });
 }
+
+#[test]
+fn without_template_flags_the_stored_templates_are_used() {
+    run(async {
+        let dir = Dir::new();
+        let app = with_games(&dir).await;
+        let admin = app.admin().await;
+        let templates = json!({
+            "post_template": "Games:\n{days}",
+            "line_template": "{team} v {opponent}",
+            "day_template": "{weekday}",
+        });
+        app.send(&admin, "PUT", "/admin/weekend-post/settings", templates)
+            .await;
+        let out = dir.file("post.png");
+
+        let text = app.command(ADMIN, &render(PNG, &out)).await;
+
+        let expected = "Games:\nlördag\nP12 v North IF\n\nsöndag\nF11 v South BK";
+        assert_eq!(text.as_deref(), Ok(expected));
+    });
+}
