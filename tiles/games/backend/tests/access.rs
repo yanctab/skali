@@ -313,6 +313,17 @@ fn a_visitor_reads_the_games_and_seasons_once_the_tile_is_public() {
 }
 
 #[test]
+fn a_public_grant_of_the_other_tiles_opens_nothing() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.grant_to_public("games-admin").await;
+        app.grant_to_public("games-sync").await;
+        let visitor = app.anonymous();
+        assert_eq!(statuses(&app, &visitor).await, [401; 11]);
+    });
+}
+
+#[test]
 fn the_games_command_takes_read_and_the_other_commands_do_not() {
     run(async {
         let app = with_games().await;
