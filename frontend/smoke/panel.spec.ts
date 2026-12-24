@@ -85,4 +85,15 @@ test("the edit box fits its content", async ({ page }) => {
   expect(narrow.x).toBeGreaterThanOrEqual(0);
   expect(narrow.x + narrow.width).toBeLessThanOrEqual(375);
   expect(await box.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
+
+  // The box of the last card, made tall by the matches of a search, ends
+  // above the end of the page
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("main").getByRole("listitem").getByRole("button").last().click();
+  await box.getByLabel("Add a user").fill("example.org");
+  await expect(box.getByRole("list", { name: "Matching users" })).toContainText("member@");
+  const last = (await box.boundingBox())!;
+  const content = (await page.getByRole("main").boundingBox())!;
+  expect(last.y + last.height).toBeLessThanOrEqual(content.y + content.height);
 });
