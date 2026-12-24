@@ -85,7 +85,8 @@ mod tool;
 
 pub use command::{Command, CommandResult};
 pub use ctx::{
-    Actor, Audit, AuditError, Authorize, Ctx, Directory, Refused, Scope, ScopedRole, User, UserId,
+    Actor, Audit, AuditError, Authorize, Ctx, Directory, DisplayNames, Refused, Scope, ScopedRole,
+    User, UserId,
 };
 pub use skali_module_api_macros::embed_migrations;
 pub use tick::{Tick, TickResult};

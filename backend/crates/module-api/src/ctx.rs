@@ -141,13 +141,16 @@ pub trait Audit: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = Result<(), AuditError>> + Send + 'a>>;
 }
 
+/// A display name for each user id asked for.
+pub type DisplayNames = HashMap<UserId, String>;
+
 /// The display names of users, provided by skali. A tile asks through
 /// [`Ctx::display_names`] and never implements it.
 pub trait Directory: Send + Sync {
     fn display_names<'a>(
         &'a self,
         ids: &'a [UserId],
-    ) -> Pin<Box<dyn Future<Output = Result<HashMap<UserId, String>, sqlx::Error>> + Send + 'a>>;
+    ) -> Pin<Box<dyn Future<Output = Result<DisplayNames, sqlx::Error>> + Send + 'a>>;
 }
 
 /// The context of one request to a tile's route, of one command or of the
@@ -225,10 +228,7 @@ impl Ctx {
     /// so that nothing of a deleted account is left (ADR 0016). It checks no
     /// permission: who may see the names is decided by the route or command
     /// that shows them.
-    pub async fn display_names(
-        &self,
-        ids: &[UserId],
-    ) -> Result<HashMap<UserId, String>, sqlx::Error> {
+    pub async fn display_names(&self, ids: &[UserId]) -> Result<DisplayNames, sqlx::Error> {
         self.directory.display_names(ids).await
     }
 }

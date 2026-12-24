@@ -9,7 +9,6 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::Router;
 
-use std::collections::HashMap;
 use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
@@ -17,7 +16,7 @@ use std::sync::Arc;
 
 use axum::extract::ConnectInfo;
 use skali_module_api::{
-    Actor, Audit, AuditError, Authorize, Ctx, Directory, Refused, Scope, UserId,
+    Actor, Audit, AuditError, Authorize, Ctx, Directory, DisplayNames, Refused, Scope, UserId,
 };
 
 use super::{ApiError, AppState};
@@ -312,8 +311,7 @@ impl Directory for Checks {
     fn display_names<'a>(
         &'a self,
         ids: &'a [UserId],
-    ) -> Pin<Box<dyn Future<Output = Result<HashMap<UserId, String>, sqlx::Error>> + Send + 'a>>
-    {
+    ) -> Pin<Box<dyn Future<Output = Result<DisplayNames, sqlx::Error>> + Send + 'a>> {
         Box::pin(store::display_names(&self.state.pool, ids))
     }
 }
