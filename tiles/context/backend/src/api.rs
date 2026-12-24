@@ -9,7 +9,7 @@ use skali_module_api::serde::Deserialize;
 use skali_module_api::serde_json::json;
 use skali_module_api::Ctx;
 
-use crate::crawl::{self, Options};
+use crate::crawl::{self, NotStarted, Options};
 use crate::source::{self, Invalid, Source};
 use crate::{repo, run};
 
@@ -66,8 +66,10 @@ pub async fn crawl_now(ctx: Ctx, Json(asked): Json<CrawlNow>) -> Response {
         section: None,
         dry_run: false,
     };
-    let Ok(started) = crawl::start(ctx.db(), by, &options).await else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    let started = match crawl::start(ctx.db(), by, &options).await {
+        Ok(started) => started,
+        Err(NotStarted::AlreadyRunning) => return refused(StatusCode::CONFLICT, "crawl_running"),
+        Err(NotStarted::Refused(_)) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
     let id = started.run_id();
     // A task of its own, which outlives the request. How it ends is on the

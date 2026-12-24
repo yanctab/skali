@@ -133,3 +133,16 @@ fn a_second_admin_reads_how_far_the_run_has_come() {
         );
     });
 }
+
+#[test]
+fn crawl_now_is_refused_while_a_run_is_going() {
+    run(async {
+        let site = stalling_site().await;
+        let (app, admin) = app_crawling(&site).await;
+        crawl_now(&app, &admin, false).await;
+        assert_eq!(
+            crawl_now(&app, &admin, true).await,
+            (409, json!({ "reason": "crawl_running" }))
+        );
+    });
+}
