@@ -81,12 +81,16 @@ pub fn extract(html: &str, base: &Url, source: &Source) -> Extracted {
     let title = heading(&page, content, wrapper, source)
         .or_else(|| first(&page, "title").map(|title| one_line(&title.text().collect::<String>())))
         .unwrap_or_default();
-    let mut writer = Writer::new(Some(base));
-    writer.wrapper = wrapper;
-    writer.children(content);
+    // Without links the lines are the same ones as plain text
+    let lines = |base: Option<&Url>| {
+        let mut writer = Writer::new(base);
+        writer.wrapper = wrapper;
+        writer.children(content);
+        writer.finish()
+    };
     Extracted {
         title,
-        markdown: joined(kept(writer.finish(), source)),
+        markdown: joined(kept(lines(Some(base)), &lines(None), source)),
     }
 }
 
@@ -122,7 +126,8 @@ fn heading(
     let text = |element: ElementRef| {
         let mut writer = Writer::new(None);
         writer.children(element);
-        let lines = kept(writer.finish(), source);
+        let lines = writer.finish();
+        let lines = kept(lines.clone(), &lines, source);
         let line = lines.first()?.trim_start_matches(['#', '-', ' ']);
         Some(line.to_string())
     };
@@ -165,17 +170,20 @@ pub fn links(html: &str) -> Vec<String> {
         .collect()
 }
 
-/// The lines before the first "cut at" line, without the "remove" lines. A
+/// The lines before the first "cut at" line, without the "remove" lines.
+/// `text` has each line without links, and that is what is compared; a
 /// heading's or a list item's mark does not count.
-fn kept(lines: Vec<String>, source: &Source) -> Vec<String> {
+fn kept(lines: Vec<String>, text: &[String], source: &Source) -> Vec<String> {
     let among = |listed: &[String], line: &str| {
         let text = line.trim_start_matches(['#', '-', ' ']);
         listed.iter().any(|listed| listed == text)
     };
     lines
         .into_iter()
-        .take_while(|line| !among(&source.cut_at, line))
-        .filter(|line| !among(&source.remove, line))
+        .zip(text)
+        .take_while(|(_, text)| !among(&source.cut_at, text))
+        .filter(|(_, text)| !among(&source.remove, text))
+        .map(|(line, _)| line)
         .collect()
 }
 
@@ -504,5 +512,19 @@ mod tests {
             "<body><p>The club lends shirts to every player.</p><form><label>Email</label></form></body>",
         );
         assert_eq!(page.markdown, "The club lends shirts to every player.");
+    }
+
+    #[test]
+    fn a_cut_or_remove_line_that_is_a_link_still_matches() {
+        assert_eq!(
+            extracted(
+                r##"<p>Text.</p><h4><a href="/a">Spara</a></h4><ul><li><a href="/b">Redigera</a>
+                <b>sidrubrik</b></li></ul><p>More.</p>
+                <div><a href="https://pay.example/"><img src="a.png"> Levererat av</a></div>
+                <p>Below.</p>"##
+            )
+            .markdown,
+            "Text.\n\nMore."
+        );
     }
 }
