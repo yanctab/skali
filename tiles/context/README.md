@@ -43,7 +43,7 @@ One source per deployment, set up on the Svenskalag tab of `context-admin`.
 | Pause between requests, in milliseconds | `pause_ms` | `1500` |
 | Most pages in one run | `max_pages` | `400` |
 | User-Agent | `user_agent` | `skali-crawler/<version> (+<start address>)`; filled in when saved blank, and may be extended with a contact address |
-| Content element id (Advanced) | `content_id` | `contentContainer` |
+| Content element ids (Advanced), tried in order | `content_ids` | `contentContainer`, `siteCol` |
 | "Cut at" lines (Advanced): from such a line on, the text is left out | `cut_at` | `Skriv ut`, `Tjäna pengar till föreningen`, `Levererat av` |
 | "Remove" lines (Advanced) | `remove` | `×`, `Redigera sidrubrik`, `Spara`, `Avbryt` |
 
@@ -186,7 +186,7 @@ pattern `*` stands for any text, `/` too.
 that an exclude or `robots.txt` now leaves out. Of a redirect the page leaves the library, where it leads is
 remembered and that page is fetched instead, if it is one to crawl. A redirect that only writes
 the same address otherwise, such as with a slash at the end, is followed at once. A page that
-cannot be fetched for another reason, or has no content element, is counted as an error and what
+cannot be fetched for another reason is counted as an error and what
 the library holds of it stays; the run goes on.
 
 **Page limit.** A run fetches at most the source's "most pages in one run". It then stops and says
@@ -208,11 +208,21 @@ run that is recorded as running while none holds the lock, because of a restart 
 has no end, and the pages it fetched stay. A crawl that is refused before it starts, such as for
 an unknown section, is no run.
 
-**Extracting.** The text of the content element becomes Markdown: headings (one level down, so
+**Extracting.** The content element of a page is the first of the listed ids that it has, else
+its `<main>`, else its `<body>`; no page fails for lacking one. Its text becomes Markdown: headings (one level down, so
 that `#` is free for the page's title), lists, tables and links as `[text](absolute URL)`. Of a
 `mailto:`, `tel:`, `javascript:` or obfuscated e-mail (ROT13 `znvy`) link only the text is kept,
-as of a link within the page. Scripts, forms and buttons are left out, as are the "remove" lines
-and everything from a "cut at" line on.
+as of a link within the page. Inside it these are left out, with all that
+is in them: scripts, forms, buttons and selects; `nav`, `header`, `footer` and `dialog`; an
+element with the role `navigation` or `dialog`; and Svenskalag's menu and login containers, told
+by an id or class that starts or ends with `menu`, `login` or `modal`. A form around the content element
+changes nothing. When `<main>` or `<body>` is read, a form that holds most of its text, as the
+one around a whole ASP.NET page does, is read like any other element. The "remove" lines are
+left out too, and everything from a "cut at" line on.
+
+**Titles.** A page's title is its heading: the text of its `pageTitle` element (by id or class),
+also one in a `header`, else of the first `h1` in the content element. Only a page without either
+gets its `<title>`, which on Svenskalag is the same on every page.
 
 **Crawl now.** On the Svenskalag tab, **Crawl now** starts a run like `skali context crawl`, with
 "Everything" as `--all`. The request answers at once and the run goes on in the program. It takes

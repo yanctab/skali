@@ -13,17 +13,26 @@ pub const ADMIN: &str = "admin@club.example";
 
 /// A page with this title whose content element holds `text`.
 pub fn page(title: &str, text: &str) -> String {
-    format!("<html><head><title>{title}</title></head><body><div id=\"contentContainer\">{text}</div></body></html>")
+    format!("<html><head><title>{title}</title></head><body><div class=\"pageTitle\">{title}</div><div id=\"contentContainer\">{text}</div></body></html>")
 }
 
 /// A site with these pages at `/sida/1` and on, and a library crawled from
 /// them.
 pub async fn library_of(pages: &[(&str, &str)]) -> (Site, TestApp) {
+    let pages: Vec<String> = pages
+        .iter()
+        .map(|(title, text)| page(title, text))
+        .collect();
+    library_from(&pages).await
+}
+
+/// The same from the pages' whole HTML.
+pub async fn library_from(pages: &[String]) -> (Site, TestApp) {
     let site = Site::start().await;
     site.serve("/robots.txt", 200, "");
     let paths: Vec<String> = (1..=pages.len()).map(|n| format!("/sida/{n}")).collect();
-    for (path, (title, text)) in paths.iter().zip(pages) {
-        site.serve(path, 200, &page(title, text));
+    for (path, html) in paths.iter().zip(pages) {
+        site.serve(path, 200, html);
     }
     let app = TestApp::new(tile_context::module()).await;
     let admin = app.admin().await;

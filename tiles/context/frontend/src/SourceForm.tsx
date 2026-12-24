@@ -28,7 +28,7 @@ export interface Source {
   pause_ms: number;
   max_pages: number;
   user_agent: string;
-  content_id: string;
+  content_ids: string[];
   cut_at: string[];
   remove: string[];
 }
@@ -75,7 +75,7 @@ function fields(source: Source) {
     pause: String(source.pause_ms / 1000),
     maxPages: String(source.max_pages),
     userAgent: source.user_agent,
-    contentId: source.content_id,
+    contentIds: lines(source.content_ids),
     cutAt: lines(source.cut_at),
     remove: lines(source.remove),
   };
@@ -99,7 +99,7 @@ function values(shown: Fields): Source {
     pause_ms: Math.round(Number(shown.pause) * 1000),
     max_pages: Number(shown.maxPages),
     user_agent: shown.userAgent,
-    content_id: shown.contentId,
+    content_ids: shown.contentIds.split("\n"),
     cut_at: shown.cutAt.split("\n"),
     remove: shown.remove.split("\n"),
   };
@@ -273,8 +273,11 @@ export function SourceForm({ source, save }: SourceFormProps) {
         <details>
           <Summary>Advanced</Summary>
           <div className="mt-3 flex flex-col gap-3">
-            <FormField label="Content element id" hint="The part of a page that holds its text.">
-              <TextInput {...plain} {...input("contentId")} />
+            <FormField
+              label="Content element ids"
+              hint="One a line, tried in order: the first one a page has holds its text. A page with none of them is read whole, without its menus."
+            >
+              <TextArea rows={3} {...plain} {...input("contentIds")} />
             </FormField>
             <FormField label="Cut at" hint="One a line. The text from such a line on is left out.">
               <TextArea rows={3} {...input("cutAt")} />

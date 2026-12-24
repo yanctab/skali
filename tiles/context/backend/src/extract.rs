@@ -9,7 +9,8 @@ use crate::source::Source;
 /// What a page says.
 #[derive(Debug)]
 pub struct Extracted {
-    /// The page's `<title>`.
+    /// The page's heading: its `pageTitle` element, else the first `h1` of the
+    /// content element, else its `<title>`.
     pub title: String,
     /// The text of the content element. Headings are one level down, so that
     /// `#` is free for the title.
@@ -17,7 +18,20 @@ pub struct Extracted {
 }
 
 /// Elements whose text is not the page's.
-const SKIPPED: &[&str] = &["script", "style", "noscript", "form", "button", "select"];
+const SKIPPED: &[&str] = &[
+    "script", "style", "noscript", "form", "button", "select", "nav", "header", "footer", "dialog",
+];
+
+/// The roles of elements that are no part of the page's text.
+const SKIPPED_ROLES: &[&str] = &["navigation", "dialog"];
+
+/// The elements that may hold the page's heading although their text is left
+/// out: a `header`, or the one `form` around a whole page.
+const AROUND_A_HEADING: &[&str] = &["header", "form"];
+
+/// What the ids and classes of Svenskalag's menu and login containers start
+/// or end with, such as `siteMenu` or `loginModal`.
+const CONTAINERS: &[&str] = &["menu", "login", "modal"];
 
 /// Elements that start and end a line.
 const BLOCKS: &[&str] = &[
@@ -33,11 +47,8 @@ const BLOCKS: &[&str] = &[
     "dt",
     "figcaption",
     "figure",
-    "footer",
-    "header",
     "hr",
     "main",
-    "nav",
     "ol",
     "p",
     "pre",
@@ -49,25 +60,100 @@ const BLOCKS: &[&str] = &[
     "ul",
 ];
 
-/// The page at `base`, or `None` when it has no content element.
-pub fn extract(html: &str, base: &Url, source: &Source) -> Option<Extracted> {
+/// The page at `base`. Its content element is the first of the source's ids
+/// that it has, else its `<main>`, else its `<body>`.
+pub fn extract(html: &str, base: &Url, source: &Source) -> Extracted {
     let page = Html::parse_document(html);
     let with_id = Selector::parse("[id]").expect("a selector");
-    let content = page
-        .select(&with_id)
-        .find(|element| element.attr("id") == Some(source.content_id.as_str()))?;
-    let titles = Selector::parse("title").expect("a selector");
-    let title = page
-        .select(&titles)
-        .next()
-        .map(|title| one_line(&title.text().collect::<String>()))
+    let listed = source.content_ids.iter().find_map(|id| {
+        page.select(&with_id)
+            .find(|element| element.attr("id") == Some(id.as_str()))
+    });
+    // A listed element is read from inside, so what is around it does not
+    // matter; `main` and `body` may hold the form around the whole page
+    let fallback = listed.is_none();
+    let content = listed
+        .or_else(|| first(&page, "main"))
+        .or_else(|| first(&page, "body"))
+        // A frameset has no body
+        .unwrap_or_else(|| page.root_element());
+    let wrapper = fallback.then(|| wrapping_form(content)).flatten();
+    let title = heading(&page, content, wrapper, source)
+        .or_else(|| first(&page, "title").map(|title| one_line(&title.text().collect::<String>())))
         .unwrap_or_default();
-    let mut writer = Writer::new(base);
+    let mut writer = Writer::new(Some(base));
+    writer.wrapper = wrapper;
     writer.children(content);
-    Some(Extracted {
+    Extracted {
         title,
         markdown: joined(kept(writer.finish(), source)),
-    })
+    }
+}
+
+/// The form that holds most of the text of `content`, as the one ASP.NET puts
+/// around a whole page does: it is read like any other element.
+fn wrapping_form(content: ElementRef) -> Option<ElementRef> {
+    let length = |element: ElementRef| -> usize {
+        element
+            .descendants()
+            .filter(|node| {
+                let parent = node.parent().and_then(ElementRef::wrap);
+                !parent.is_some_and(|parent| matches!(parent.value().name(), "script" | "style"))
+            })
+            .filter_map(|node| node.value().as_text())
+            .map(|text| text.chars().filter(|c| !c.is_whitespace()).count())
+            .sum()
+    };
+    let forms = Selector::parse("form").expect("a selector");
+    let whole = length(content);
+    content
+        .select(&forms)
+        .find(|form| 2 * length(*form) > whole)
+}
+
+/// The text of the page's `pageTitle` element, else of the first `h1` in its
+/// content element; of neither one that is in a part left out.
+fn heading(
+    page: &Html,
+    content: ElementRef,
+    wrapper: Option<ElementRef>,
+    source: &Source,
+) -> Option<String> {
+    let text = |element: ElementRef| {
+        let mut writer = Writer::new(None);
+        writer.children(element);
+        let lines = kept(writer.finish(), source);
+        let line = lines.first()?.trim_start_matches(['#', '-', ' ']);
+        Some(line.to_string())
+    };
+    // Whether the element, and all around it up to the content element or the
+    // body, is part of the page
+    let shown = |element: ElementRef, around: &[&str]| {
+        std::iter::once(element)
+            .chain(element.ancestors().filter_map(ElementRef::wrap))
+            .take_while(|element| element.value().name() != "body" && *element != content)
+            .all(|element| {
+                Some(element) == wrapper
+                    || around.contains(&element.value().name())
+                    || !skipped(element)
+            })
+    };
+    let titled = Selector::parse("#pageTitle, .pageTitle").expect("a selector");
+    let headings = Selector::parse("h1").expect("a selector");
+    page.select(&titled)
+        .filter(|element| shown(*element, AROUND_A_HEADING))
+        .find_map(text)
+        .or_else(|| {
+            content
+                .select(&headings)
+                .filter(|element| shown(*element, &[]))
+                .find_map(text)
+        })
+}
+
+fn first<'a>(page: &'a Html, selector: &str) -> Option<ElementRef<'a>> {
+    let selector = Selector::parse(selector).expect("a selector");
+    page.select(&selector).next()
 }
 
 /// Where the page's links lead, the menus' too: they are how pages are found.
@@ -116,24 +202,43 @@ fn joined(lines: Vec<String>) -> String {
     text
 }
 
+/// Whether the element and all in it are left out.
+fn skipped(element: ElementRef) -> bool {
+    let value = element.value();
+    SKIPPED.contains(&value.name())
+        || value
+            .attr("role")
+            .is_some_and(|role| SKIPPED_ROLES.contains(&role))
+        || value.id().into_iter().chain(value.classes()).any(|name| {
+            let name = name.to_ascii_lowercase();
+            CONTAINERS
+                .iter()
+                .any(|word| name.starts_with(word) || name.ends_with(word))
+        })
+}
+
 struct Writer<'a> {
-    base: &'a Url,
+    /// What the page's links are relative to; without it they are plain text.
+    base: Option<&'a Url>,
     lines: Vec<String>,
     line: String,
     /// What the next line starts with: a heading's or a list item's mark.
     mark: String,
     /// The table has no row yet, so the next one is its header.
     first_row: bool,
+    /// The form around the page, which is not left out.
+    wrapper: Option<ElementRef<'a>>,
 }
 
 impl<'a> Writer<'a> {
-    fn new(base: &'a Url) -> Self {
+    fn new(base: Option<&'a Url>) -> Self {
         Writer {
             base,
             lines: Vec::new(),
             line: String::new(),
             mark: String::new(),
             first_row: true,
+            wrapper: None,
         }
     }
 
@@ -167,7 +272,7 @@ impl<'a> Writer<'a> {
 
     fn element(&mut self, element: ElementRef) {
         match element.value().name() {
-            name if SKIPPED.contains(&name) => {}
+            _ if Some(element) != self.wrapper && skipped(element) => {}
             "a" => self.link(element),
             name @ ("h1" | "h2" | "h3" | "h4" | "h5" | "h6") => {
                 let level = match name {
@@ -211,6 +316,7 @@ impl<'a> Writer<'a> {
             .filter(|cell| matches!(cell.value().name(), "td" | "th"))
             .map(|cell| {
                 let mut writer = Writer::new(self.base);
+                writer.wrapper = self.wrapper;
                 writer.children(cell);
                 writer.finish().join(" ").replace('|', "\\|")
             })
@@ -228,6 +334,7 @@ impl<'a> Writer<'a> {
     /// A link to a page stays one; of any other only the text is kept.
     fn link(&mut self, link: ElementRef) {
         let mut inner = Writer::new(self.base);
+        inner.wrapper = self.wrapper;
         inner.children(link);
         let text = inner.finish().join(" ");
         let address = link.attr("href").and_then(|href| self.address(href));
@@ -253,7 +360,7 @@ impl<'a> Writer<'a> {
         if href.starts_with('#') || href.contains("znvy") {
             return None;
         }
-        let url = self.base.join(href).ok()?;
+        let url = self.base?.join(href).ok()?;
         matches!(url.scheme(), "http" | "https")
             .then(|| url.as_str().replace('(', "%28").replace(')', "%29"))
     }
@@ -269,7 +376,7 @@ mod tests {
 
     fn extracted(html: &str) -> Extracted {
         let base = Url::parse("https://club.example/sida/1/avgifter").unwrap();
-        extract(html, &base, &source::defaults()).expect("the page has its content element")
+        extract(html, &base, &source::defaults())
     }
 
     const NEWS: &str = include_str!("../tests/fixtures/example-club-news.html");
@@ -288,7 +395,7 @@ mod tests {
         assert_eq!(
             (page.title.as_str(), page.markdown.as_str()),
             (
-                "Avgifter - Example Club",
+                "Avgifter",
                 "## Avgifter\n\
                  \n\
                  Alla medlemmar betalar en [medlemsavgift](https://club.example/sida/2/medlemskap) \
@@ -311,5 +418,91 @@ mod tests {
                  Visa mer Till toppen"
             )
         );
+    }
+
+    #[test]
+    fn the_first_listed_id_that_the_page_has_is_the_content_element() {
+        let columns = |ids: &str| extracted(ids).markdown;
+        assert_eq!(
+            [
+                columns(
+                    r#"<div id="siteCol">Column</div><div id="contentContainer">Container</div>"#
+                ),
+                columns(r#"<div id="other">Other</div><div id="siteCol">Column</div>"#),
+            ],
+            ["Container", "Column"]
+        );
+    }
+
+    #[test]
+    fn a_page_without_a_listed_id_gives_its_main_element_else_its_body() {
+        assert_eq!(
+            [
+                extracted("<body><div>Around</div><main>Main text</main></body>").markdown,
+                extracted("<title>Club</title><body><div>Body text</div></body>").markdown,
+            ],
+            ["Main text", "Body text"]
+        );
+    }
+
+    const SITE_COL: &str = include_str!("../tests/fixtures/example-club-sitecol-fees.html");
+
+    #[test]
+    fn menus_dialogs_and_login_markup_are_left_out() {
+        assert_eq!(
+            extracted(SITE_COL).markdown,
+            "## Medlemsavgifter\n\nAvgiften betalas senast i mars."
+        );
+    }
+
+    #[test]
+    fn a_pages_title_is_its_heading_and_only_then_the_title_element() {
+        let title = |body: &str| extracted(&format!("<title>Example Club</title>{body}")).title;
+        assert_eq!(
+            [
+                title(
+                    r#"<header><div class="pageTitle">Fees <span><button>Edit</button></span>
+                    <div>Spara</div></div></header><h1>Juniors</h1>"#
+                ),
+                title(
+                    r#"<div class="modal"><h1>Log in</h1></div><h1>Junior <a href="/a">rules</a></h1>"#
+                ),
+                title("<p>No heading</p>"),
+            ],
+            ["Fees", "Junior rules", "Example Club"]
+        );
+    }
+
+    /// Svenskalag's pages are ASP.NET's: all of one is in one form.
+    #[test]
+    fn a_form_around_the_whole_page_leaves_its_text_and_title() {
+        let base = Url::parse("https://club.example/sida/1").unwrap();
+        // With the listed ids, and with none of them
+        let mut unlisted = source::defaults();
+        unlisted.content_ids.clear();
+        for html in [
+            include_str!("../tests/fixtures/example-club-aspnet-container.html"),
+            include_str!("../tests/fixtures/example-club-aspnet-sitecol.html"),
+        ] {
+            for source in [&source::defaults(), &unlisted] {
+                let page = extract(html, &base, source);
+                assert_eq!(
+                    (page.title.as_str(), page.markdown.as_str()),
+                    (
+                        "Lånekläder",
+                        "## Lånekläder\n\nMatchtröjor lånas ut av materialaren inför varje \
+                         säsong och lämnas tillbaka tvättade när säsongen är slut."
+                    )
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn without_a_content_element_a_form_that_holds_little_of_the_page_is_left_out() {
+        let page = extracted(
+            "<body><p>The club lends shirts to every player.</p><form><label>Email</label></form></body>",
+        );
+        assert_eq!(page.markdown, "The club lends shirts to every player.");
     }
 }
