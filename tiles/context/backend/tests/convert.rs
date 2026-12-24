@@ -410,3 +410,15 @@ fn a_contact_link_in_a_footnote_leaves_its_text() {
         );
     });
 }
+
+/// A Word file's two lists in a row, between which pandoc writes a space of
+/// its own.
+#[test]
+fn two_lists_that_follow_each_other_have_nothing_between_them() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let answer = convert(&app, "rules.docx", SMALL).await;
+        let markdown = answer.body["markdown"].as_str().unwrap();
+        assert!(!markdown.contains("&nbsp;"), "{markdown}");
+    });
+}
