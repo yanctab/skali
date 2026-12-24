@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use reqwest::redirect::Policy;
-use reqwest::Client;
+use reqwest::{header, Client, StatusCode};
 use url::Url;
 
 /// For one page, its body included.
@@ -20,14 +20,38 @@ pub fn client(user_agent: &str) -> Result<Client, String> {
         .map_err(reason)
 }
 
-/// The text at `url`, or why it cannot be had.
-pub async fn fetch(client: &Client, url: &Url) -> Result<String, String> {
+/// What the site answered for an address.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Answer {
+    Text(String),
+    /// 404 or 410: there is no such page.
+    Gone,
+    /// The page is elsewhere: its `Location`.
+    Moved(String),
+}
+
+/// The answer at `url`, or why there is none to use.
+pub async fn fetch(client: &Client, url: &Url) -> Result<Answer, String> {
     let answer = client.get(url.clone()).send().await.map_err(reason)?;
     let status = answer.status();
-    if !status.is_success() {
-        return Err(format!("the site answered {}", status.as_u16()));
+    if matches!(status, StatusCode::NOT_FOUND | StatusCode::GONE) {
+        return Ok(Answer::Gone);
     }
-    answer.text().await.map_err(reason)
+    if status.is_redirection() {
+        let location = answer.headers().get(header::LOCATION);
+        return location
+            .and_then(|location| location.to_str().ok())
+            .map(|location| Answer::Moved(location.to_string()))
+            .ok_or_else(|| refused(status));
+    }
+    if !status.is_success() {
+        return Err(refused(status));
+    }
+    answer.text().await.map(Answer::Text).map_err(reason)
+}
+
+fn refused(status: StatusCode) -> String {
+    format!("the site answered {}", status.as_u16())
 }
 
 fn reason(error: reqwest::Error) -> String {

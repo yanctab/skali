@@ -12,7 +12,7 @@ struct Rule {
 }
 
 /// How a path is written is no difference: `%C3%A5` is `å`.
-fn decoded(path: &str) -> String {
+pub fn decoded(path: &str) -> String {
     percent_decode_str(path).decode_utf8_lossy().into_owned()
 }
 
@@ -65,7 +65,7 @@ impl Robots {
 
 /// Whether the path starts as the pattern says. `*` stands for any text, and
 /// a `$` at the end for the end of the path.
-fn matches(pattern: &str, path: &str) -> bool {
+pub fn matches(pattern: &str, path: &str) -> bool {
     let (pattern, to_the_end) = match pattern.strip_suffix('$') {
         Some(pattern) => (pattern, true),
         None => (pattern, false),

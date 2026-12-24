@@ -5,8 +5,10 @@ use skali_module_api::{Command, Module, Permission, Route, Rule, Tile, Visibilit
 mod api;
 mod cli;
 mod crawl;
+mod due;
 mod extract;
 mod fetch;
+mod links;
 mod repo;
 mod robots;
 mod source;

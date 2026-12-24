@@ -1,90 +1,345 @@
 //! Fetching pages of the source into the library.
 
+use std::collections::{HashSet, VecDeque};
 use std::time::Duration;
 
+use chrono::Utc;
+use reqwest::Client;
+use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::PgPool;
-use url::{Position, Url};
+use url::Url;
 
-use crate::store::{self, Outcome, Page};
-use crate::{extract, fetch, repo, robots};
+use crate::fetch::Answer;
+use crate::robots::Robots;
+use crate::source::{Section, Source};
+use crate::store::{self, Away, Outcome, Page};
+use crate::{due, extract, fetch, links, repo, robots};
 
 #[cfg(test)]
 #[path = "../tests/support/site.rs"]
 #[allow(dead_code)]
 mod site;
 
-/// The address of a path such as `/sida/1` on the source's site; never one
-/// of another site.
-fn address(start: &Url, path: &str) -> Option<Url> {
-    let mut url = start.join(path).ok()?;
-    url.set_fragment(None);
-    (path.starts_with('/') && url.origin() == start.origin()).then_some(url)
+/// The path and address of a path such as `/sida/1` that was asked for;
+/// never one of another site.
+fn asked(path: &str, start: &Url, source: &Source) -> Result<String, String> {
+    path.starts_with('/')
+        .then(|| links::normalise(path, start, source))
+        .flatten()
+        .ok_or_else(|| format!("write a path like /sida/1, not {path}"))
 }
 
-/// Fetches these paths, one at a time with the source's pause before each,
-/// and tells `progress` how each one went. Nothing is fetched when a path is none of the site's or robots.txt cannot
-/// be read.
-pub async fn pages(
+/// What a run did.
+#[derive(Debug, Default, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Counts {
+    pub new: u32,
+    pub changed: u32,
+    pub unchanged: u32,
+    /// The pages that left the library.
+    pub removed: u32,
+    /// The pages that could not be fetched or read, and why.
+    pub errors: Vec<String>,
+    /// The page limit stopped the run with pages still to fetch.
+    pub limit_reached: bool,
+    /// Of a dry run: the pages it would fetch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub would_fetch: Option<Vec<Planned>>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Planned {
+    pub section: String,
+    pub path: String,
+}
+
+/// Which pages a run is about.
+pub struct Options {
+    /// These pages only, or else the whole site.
+    pub pages: Vec<String>,
+    /// Whether intervals are ignored. Pages that are named are fetched in
+    /// any case.
+    pub all: bool,
+    /// The most pages to fetch, in place of the source's.
+    pub max: Option<u32>,
+    /// Fetch the pages of this section only.
+    pub section: Option<String>,
+    /// Only say what would be fetched: nothing is asked for or written.
+    pub dry_run: bool,
+}
+
+/// The rules of the site; without them nothing is fetched.
+async fn robots_of(client: &Client, start: &Url) -> Result<Robots, String> {
+    let url = start
+        .join("/robots.txt")
+        .map_err(|_| "the start address is not valid")?;
+    fetch::fetch(client, &url)
+        .await
+        .and_then(|answer| match answer {
+            Answer::Text(text) => Ok(robots::parse(&text)),
+            Answer::Gone | Answer::Moved(_) => Err("the site has none there".to_string()),
+        })
+        .map_err(|error| format!("could not read robots.txt, nothing is fetched: {error}"))
+}
+
+/// What asking for a page led to.
+enum Reply {
+    /// Its HTML, and the address it was found at.
+    Page {
+        html: String,
+        url: Url,
+    },
+    Gone,
+    /// A redirect to another page: its path, if it is one to crawl.
+    Moved(Option<String>),
+}
+
+/// The most redirects to the same page that are followed.
+const HOPS: usize = 5;
+
+/// Asks for the page at `path`, after the source's pause. A redirect that
+/// only writes the same page otherwise, with a slash at the end for one, is
+/// followed at once.
+async fn ask(client: &Client, url: &Url, path: &str, source: &Source) -> Result<Reply, String> {
+    let mut url = url.clone();
+    for _ in 0..=HOPS {
+        tokio::time::sleep(Duration::from_millis(source.pause_ms.into())).await;
+        let location = match fetch::fetch(client, &url).await? {
+            Answer::Text(html) => return Ok(Reply::Page { html, url }),
+            Answer::Gone => return Ok(Reply::Gone),
+            Answer::Moved(location) => location,
+        };
+        let target = links::normalise(&location, &url, source);
+        if target.as_deref() != Some(path) {
+            return Ok(Reply::Moved(target));
+        }
+        url = url
+            .join(&location)
+            .map_err(|_| "the redirect leads to no address")?;
+    }
+    Err("too many redirects".to_string())
+}
+
+/// The section of a page that may be fetched, or why it may not.
+fn wanted<'a>(
+    path: &str,
+    source: &'a Source,
+    robots: &Robots,
+) -> Result<&'a Section, &'static str> {
+    if !robots.allows(path) {
+        Err("left out by robots.txt")
+    } else if due::excluded(path, source) {
+        Err("left out by the excludes")
+    } else {
+        due::section_of(path, source).ok_or("in no section")
+    }
+}
+
+/// The pages still to be looked at, each only once.
+#[derive(Default)]
+struct Queue {
+    paths: VecDeque<String>,
+    seen: HashSet<String>,
+}
+
+impl Queue {
+    fn add(&mut self, path: String) {
+        if self.seen.insert(path.clone()) {
+            self.paths.push_back(path);
+        }
+    }
+
+    /// Puts a path before the others.
+    fn add_next(&mut self, path: String) {
+        if self.seen.insert(path.clone()) {
+            self.paths.push_front(path);
+        }
+    }
+}
+
+/// Fetches pages one at a time with the source's pause before each, and
+/// tells `progress` how each one went. A whole crawl starts at `/` and every
+/// page the library knows, follows the links it finds and fetches the pages
+/// that are due. Nothing is fetched when a path is none of the
+/// site's or robots.txt cannot be read.
+pub async fn crawl(
     db: &PgPool,
-    paths: &[String],
+    options: &Options,
     mut progress: impl FnMut(&str),
-) -> Result<String, String> {
+) -> Result<Counts, String> {
     let source = repo::load(db)
         .await
         .map_err(|_| "could not read the source")?
         .ok_or("set up the Svenskalag source first")?;
     let start = Url::parse(&source.start_url).map_err(|_| "the start address is not valid")?;
-    let urls = paths
-        .iter()
-        .map(|path| {
-            address(&start, path).ok_or_else(|| format!("write a path like /sida/1, not {path}"))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let client = fetch::client(&source.user_agent)?;
-    let robots_url = start
-        .join("/robots.txt")
-        .map_err(|_| "the start address is not valid")?;
-    let robots = fetch::fetch(&client, &robots_url)
+    if let Some(name) = &options.section {
+        if !source.sections.iter().any(|section| &section.name == name) {
+            return Err(format!("there is no section named {name}"));
+        }
+    }
+    let named = !options.pages.is_empty();
+    let mut queue = Queue::default();
+    for path in &options.pages {
+        queue.add(asked(path, &start, &source)?);
+    }
+    let mut known = store::known(db)
         .await
-        .map_err(|error| format!("could not read robots.txt, nothing is fetched: {error}"))?;
-    let robots = robots::parse(&robots);
-    let (mut new, mut changed, mut unchanged) = (0, 0, 0);
-    for (number, url) in (1..).zip(&urls) {
-        let mut told = |went: &str| {
-            let path = &url[Position::BeforePath..Position::AfterQuery];
-            progress(&format!("[{number}/{}] {path}: {went}", urls.len()));
+        .map_err(|_| "could not read the library")?;
+    let now = Utc::now();
+    let client = fetch::client(&source.user_agent)?;
+    let robots = if options.dry_run {
+        // Not even robots.txt is fetched
+        robots::parse("")
+    } else {
+        robots_of(&client, &start).await?
+    };
+    let mut counts = Counts {
+        would_fetch: options.dry_run.then(Vec::new),
+        ..Counts::default()
+    };
+    // The pages the library may no longer hold
+    let left_out: Vec<String> = known
+        .keys()
+        .filter(|_| !options.dry_run)
+        .filter(|path| !robots.allows(path) || due::excluded(path, &source))
+        .cloned()
+        .collect();
+    for path in left_out {
+        store::remove(db, &path)
+            .await
+            .map_err(|_| format!("could not remove {path}"))?;
+        counts.removed += u32::from(known.remove(&path).is_some_and(|page| page.held));
+    }
+    if !named {
+        queue.add("/".to_string());
+        known
+            .iter()
+            .filter(|(_, page)| !page.gone)
+            .for_each(|(path, _)| queue.add(path.clone()));
+    }
+    let mut told = 0;
+    let mut asked_for = 0;
+    let max = options.max.unwrap_or(source.max_pages);
+    while let Some(path) = queue.paths.pop_front() {
+        let mut tell = |left: usize, went: &str| {
+            told += 1;
+            progress(&format!("[{told}/{}] {path}: {went}", told + left));
         };
-        let path = &url[Position::BeforePath..Position::AfterQuery];
-        if !robots.allows(path) {
-            told("left out by robots.txt");
+        let section = match wanted(&path, &source, &robots) {
+            Ok(section) => section,
+            Err(why) => {
+                // Of a whole site only what is fetched is worth telling
+                if named {
+                    tell(queue.paths.len(), why);
+                }
+                continue;
+            }
+        };
+        let before = known.get(&path);
+        let fetched = before.map(|page| page.fetched);
+        let fetch_now = options
+            .section
+            .as_ref()
+            .is_none_or(|name| name == &section.name)
+            && due::due(fetched, section.interval, now, options.all || named);
+        if fetch_now && asked_for == max {
+            counts.limit_reached = true;
+            break;
+        }
+        asked_for += u32::from(fetch_now);
+        let planned = counts.would_fetch.as_mut().filter(|_| fetch_now);
+        if let Some(planned) = planned {
+            planned.push(Planned {
+                section: section.name.clone(),
+                path: path.clone(),
+            });
+        }
+        if !fetch_now || options.dry_run {
+            // What it led to last time may still be to fetch
+            if let Some(page) = before.filter(|_| !named) {
+                page.links
+                    .iter()
+                    .chain(&page.redirect_to)
+                    .for_each(|path| queue.add(path.clone()));
+            }
             continue;
         }
-        tokio::time::sleep(Duration::from_millis(source.pause_ms.into())).await;
-        let html = fetch::fetch(&client, url)
-            .await
-            .map_err(|error| format!("{path}: {error}"))?;
-        let extracted = extract::extract(&html, url, &source)
-            .ok_or_else(|| format!("{path} has no element with id {}", source.content_id))?;
+        let url = start
+            .join(&path)
+            .map_err(|_| format!("{path} is no address"))?;
+        let answer = match ask(&client, &url, &path, &source).await {
+            Ok(answer) => answer,
+            Err(error) => {
+                counts.errors.push(format!("{path}: {error}"));
+                tell(queue.paths.len(), &error);
+                continue;
+            }
+        };
+        let held = before.is_some_and(|page| page.held);
+        let (html, url) = match answer {
+            Reply::Page { html, url } => (html, url),
+            Reply::Gone => {
+                store::away(db, &path, url.as_str(), Away::Gone, now)
+                    .await
+                    .map_err(|_| format!("could not remove {path}"))?;
+                counts.removed += u32::from(held);
+                tell(queue.paths.len(), "gone");
+                continue;
+            }
+            Reply::Moved(target) => {
+                store::away(db, &path, url.as_str(), Away::Moved(target.as_deref()), now)
+                    .await
+                    .map_err(|_| format!("could not remember where {path} moved"))?;
+                counts.removed += u32::from(held);
+                let went = match &target {
+                    Some(target) => format!("moved to {target}"),
+                    None => "moved to a page that is not crawled".to_string(),
+                };
+                if let Some(target) = target {
+                    queue.add_next(target);
+                }
+                tell(queue.paths.len(), &went);
+                continue;
+            }
+        };
+        // Each once, in the order of the page
+        let mut linked = HashSet::new();
+        let links: Vec<String> = extract::links(&html)
+            .iter()
+            .filter_map(|href| links::normalise(href, &url, &source))
+            .filter(|path| linked.insert(path.clone()))
+            .collect();
+        if !named {
+            links.iter().for_each(|found| queue.add(found.clone()));
+        }
+        let Some(extracted) = extract::extract(&html, &url, &source) else {
+            let error = format!("no element with id {}", source.content_id);
+            counts.errors.push(format!("{path}: {error}"));
+            tell(queue.paths.len(), &error);
+            continue;
+        };
         let page = Page {
-            path,
+            path: &path,
             url: url.as_str(),
             title: &extracted.title,
             markdown: &extracted.markdown,
+            section: &section.name,
+            links: &links,
+            fetched: now,
         };
         let stored = store::store(db, &page)
             .await
             .map_err(|_| format!("could not store {path}"))?;
         let (count, went) = match stored {
-            Outcome::New => (&mut new, "new"),
-            Outcome::Changed => (&mut changed, "changed"),
-            Outcome::Unchanged => (&mut unchanged, "unchanged"),
+            Outcome::New => (&mut counts.new, "new"),
+            Outcome::Changed => (&mut counts.changed, "changed"),
+            Outcome::Unchanged => (&mut counts.unchanged, "unchanged"),
         };
         *count += 1;
-        told(went);
+        tell(queue.paths.len(), went);
     }
-    Ok(format!(
-        "{new} new, {changed} changed, {unchanged} unchanged"
-    ))
+    Ok(counts)
 }
 
 #[cfg(test)]
@@ -108,7 +363,14 @@ mod tests {
             app.send(&admin, "PUT", "/admin/source", source).await;
             let mut told = Vec::new();
             let paths = ["/sida/1".to_string(), "/closed".to_string()];
-            pages(app.db(), &paths, |line| told.push(line.to_string()))
+            let options = Options {
+                pages: paths.to_vec(),
+                all: false,
+                max: None,
+                section: None,
+                dry_run: false,
+            };
+            crawl(app.db(), &options, |line| told.push(line.to_string()))
                 .await
                 .unwrap();
             assert_eq!(

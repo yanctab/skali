@@ -1,30 +1,93 @@
 //! The commands of the `context` module: `skali context ...`.
 
-use skali_module_api::clap::{Arg, ArgAction, ArgMatches, Command};
-use skali_module_api::{CommandResult, Ctx};
+use skali_module_api::clap::{value_parser, Arg, ArgAction, ArgMatches, Command};
+use skali_module_api::{serde_json, CommandResult, Ctx};
 
-use crate::crawl;
+use crate::crawl::{self, Counts, Options};
 
 /// `skali context crawl`.
 pub fn crawl_command() -> Command {
     Command::new("crawl")
-        .about("Fetch pages of the Svenskalag site into the library")
+        .about("Fetch the Svenskalag site into the library")
         .arg(
             Arg::new("page")
                 .long("page")
                 .value_name("PATH")
-                .required(true)
                 .action(ArgAction::Append)
-                .help("The page's path, like /sida/1; repeat it for more"),
+                .help("Fetch only the page at this path, like /sida/1; repeat it for more"),
+        )
+        .arg(
+            Arg::new("all")
+                .long("all")
+                .action(ArgAction::SetTrue)
+                .help("Fetch every page, whether its interval has run out or not"),
+        )
+        .arg(
+            Arg::new("max")
+                .long("max")
+                .value_name("N")
+                .value_parser(value_parser!(u32).range(1..))
+                .help("Fetch at most this many pages, in place of the source's limit"),
+        )
+        .arg(
+            Arg::new("section")
+                .long("section")
+                .value_name("NAME")
+                .help("Fetch only the pages of this section"),
+        )
+        .arg(
+            Arg::new("dry-run")
+                .long("dry-run")
+                .action(ArgAction::SetTrue)
+                .help("Only list what would be fetched"),
+        )
+        .arg(
+            Arg::new("json")
+                .long("json")
+                .action(ArgAction::SetTrue)
+                .help("Print the result as JSON"),
         )
 }
 
 pub async fn crawl(ctx: Ctx, matches: ArgMatches) -> CommandResult {
-    let paths: Vec<String> = matches
-        .get_many::<String>("page")
-        .unwrap_or_default()
-        .cloned()
-        .collect();
+    let options = Options {
+        pages: matches
+            .get_many::<String>("page")
+            .unwrap_or_default()
+            .cloned()
+            .collect(),
+        all: matches.get_flag("all"),
+        max: matches.get_one::<u32>("max").copied(),
+        section: matches.get_one::<String>("section").cloned(),
+        dry_run: matches.get_flag("dry-run"),
+    };
     // Progress goes to stderr, so that stdout holds the result only
-    crawl::pages(ctx.db(), &paths, |line| eprintln!("{line}")).await
+    let counts = crawl::crawl(ctx.db(), &options, |line| eprintln!("{line}")).await?;
+    if matches.get_flag("json") {
+        return serde_json::to_string(&counts).map_err(|error| error.to_string());
+    }
+    Ok(said(&counts))
+}
+
+fn said(counts: &Counts) -> String {
+    let mut lines: Vec<String> = match &counts.would_fetch {
+        Some(planned) => planned
+            .iter()
+            .map(|page| format!("{}: {}", page.section, page.path))
+            .chain([format!("{} pages would be fetched", planned.len())])
+            .collect(),
+        None => vec![format!(
+            "{} new, {} changed, {} unchanged, {} removed, {} errors",
+            counts.new,
+            counts.changed,
+            counts.unchanged,
+            counts.removed,
+            counts.errors.len()
+        )],
+    };
+    lines.extend(counts.errors.iter().map(|error| format!("error: {error}")));
+    if counts.limit_reached {
+        lines.push("the page limit was reached: run again to carry on".to_string());
+    }
+    lines.join("\n")
 }

@@ -1,7 +1,10 @@
-//! Writing a fetched page to the library.
+//! The pages of the library: what a run reads and writes.
 
+use std::collections::BTreeMap;
+
+use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
-use skali_module_api::sqlx::{self, PgPool};
+use skali_module_api::sqlx::{self, PgPool, Row};
 
 /// What a page was to the library.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,6 +19,88 @@ pub struct Page<'a> {
     pub url: &'a str,
     pub title: &'a str,
     pub markdown: &'a str,
+    pub section: &'a str,
+    pub links: &'a [String],
+    pub fetched: DateTime<Utc>,
+}
+
+/// What the library knows of a page before a run.
+pub struct Known {
+    /// It was not there when last asked for.
+    pub gone: bool,
+    /// It is a page of the library.
+    pub held: bool,
+    pub fetched: DateTime<Utc>,
+    /// Where its redirect leads.
+    pub redirect_to: Option<String>,
+    pub links: Vec<String>,
+}
+
+/// Every page the library knows, by path.
+pub async fn known(db: &PgPool) -> Result<BTreeMap<String, Known>, sqlx::Error> {
+    let rows = sqlx::query("SELECT path, status, fetched, redirect_to, links FROM context.page")
+        .fetch_all(db)
+        .await?;
+    rows.into_iter()
+        .map(|row| {
+            let status: String = row.try_get("status")?;
+            let known = Known {
+                gone: status == "gone",
+                held: status == "ok",
+                fetched: row.try_get("fetched")?,
+                redirect_to: row.try_get("redirect_to")?,
+                links: row.try_get("links")?,
+            };
+            Ok((row.try_get("path")?, known))
+        })
+        .collect()
+}
+
+/// Forgets a page.
+pub async fn remove(db: &PgPool, path: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM context.page WHERE path = $1")
+        .bind(path)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Why a page that was asked for is not in the library.
+pub enum Away<'a> {
+    Gone,
+    /// It redirects, to this page of the site if to one to crawl.
+    Moved(Option<&'a str>),
+}
+
+/// Takes a page out of the library, and notes why and when it was asked for.
+pub async fn away(
+    db: &PgPool,
+    path: &str,
+    url: &str,
+    away: Away<'_>,
+    fetched: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    let (status, redirect_to) = match away {
+        Away::Gone => ("gone", None),
+        Away::Moved(to) => ("redirect", to),
+    };
+    sqlx::query(
+        "INSERT INTO context.page (path, url, title, markdown, hash, fetched, changed, status,
+             redirect_to)
+         VALUES ($1, $2, '', '', '', $3, $3, $4, $5)
+         ON CONFLICT (path) DO UPDATE SET
+             url = EXCLUDED.url, title = '', markdown = '', hash = '',
+             fetched = EXCLUDED.fetched, changed = EXCLUDED.changed, status = EXCLUDED.status,
+             redirect_to = EXCLUDED.redirect_to, links = '{}'",
+    )
+    .bind(path)
+    .bind(url)
+    .bind(fetched)
+    .bind(status)
+    .bind(redirect_to)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// Stores the page as just fetched; `changed` moves only when its Markdown
@@ -24,13 +109,15 @@ pub async fn store(db: &PgPool, page: &Page<'_>) -> Result<Outcome, sqlx::Error>
     let hash = Sha256::digest(page.markdown).to_vec();
     // `before` sees the table as it was, so it holds the replaced hash
     let before: Option<Vec<u8>> = sqlx::query_scalar(
-        "WITH before AS (SELECT hash FROM context.page WHERE path = $1),
+        "WITH before AS (SELECT hash FROM context.page WHERE path = $1 AND status = 'ok'),
          stored AS (
-             INSERT INTO context.page (path, url, title, markdown, hash, fetched, changed)
-             VALUES ($1, $2, $3, $4, $5, now(), now())
+             INSERT INTO context.page (path, url, title, markdown, hash, fetched, changed,
+                 section, links)
+             VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8)
              ON CONFLICT (path) DO UPDATE SET
                  url = EXCLUDED.url, title = EXCLUDED.title, markdown = EXCLUDED.markdown,
-                 hash = EXCLUDED.hash, fetched = EXCLUDED.fetched,
+                 hash = EXCLUDED.hash, fetched = EXCLUDED.fetched, section = EXCLUDED.section, links = EXCLUDED.links,
+                 status = 'ok', redirect_to = NULL,
                  changed = CASE WHEN page.hash = EXCLUDED.hash THEN page.changed
                            ELSE EXCLUDED.changed END
          )
@@ -41,6 +128,9 @@ pub async fn store(db: &PgPool, page: &Page<'_>) -> Result<Outcome, sqlx::Error>
     .bind(page.title)
     .bind(page.markdown)
     .bind(&hash)
+    .bind(page.fetched)
+    .bind(page.section)
+    .bind(page.links)
     .fetch_one(db)
     .await?;
     Ok(match before {
