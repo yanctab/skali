@@ -275,11 +275,7 @@ export function PanelPage() {
         {!(welcomed && panel.heading !== null) && <h1 className="sr-only">{name}</h1>}
         {panel.admin && (
           <div className="mb-5">
-            <AdminTop
-              editing={editing}
-              unread={badges === null}
-              onDone={() => setEdit(false)}
-            />
+            <AdminTop editing={editing} unread={badges === null} onDone={() => setEdit(false)} />
           </div>
         )}
         {failed && (
