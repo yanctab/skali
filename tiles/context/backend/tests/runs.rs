@@ -320,3 +320,23 @@ fn a_tick_with_no_source_does_nothing() {
         );
     });
 }
+
+#[test]
+fn a_scheduled_run_is_the_systems_and_is_not_audited() {
+    run(async {
+        let (_site, app) = daily_and_weekly_library().await;
+        let audited = || async {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM skali.audit_log")
+                .fetch_one(app.db())
+                .await
+                .unwrap()
+        };
+        let before = audited().await;
+        app.tick().await.unwrap();
+        let last = status(&app).await["last_run"].clone();
+        assert_eq!(
+            (&last["status"], &last["started_by"], audited().await),
+            (&json!("done"), &Value::Null, before)
+        );
+    });
+}
