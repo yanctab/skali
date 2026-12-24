@@ -310,10 +310,7 @@ fn at_a_heading_size_of_140_the_heading_is_larger_and_the_first_row_lower() {
 
 /// The text, weight and left end of each run of the heading.
 fn heading_runs(heading: Vec<Part>, date: Weight) -> Vec<(String, Weight, f32)> {
-    let block = Block {
-        heading,
-        rows: &[],
-    };
+    let block = Block { heading, rows: &[] };
     let style = RowStyle {
         date,
         ..Weight::Regular.into()
