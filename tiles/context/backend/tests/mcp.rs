@@ -100,7 +100,7 @@ fn search_context_of_a_section_finds_only_its_pages() {
         assert_eq!(
             [
                 searched(&app, arguments("Fixed pages")).await,
-                searched(&app, arguments("News lists")).await,
+                searched(&app, arguments("Team and start pages")).await,
             ],
             [vec![json!("Members")], vec![]]
         );
@@ -141,7 +141,7 @@ fn list_documents_of_a_section_gives_only_its_pages() {
         let (_site, app) = library_of(&[("Members", "<p>Bananas</p>")]).await;
         open_to_the_public(&app).await;
         let mut listed = Vec::new();
-        for section in ["Fixed pages", "News lists"] {
+        for section in ["Fixed pages", "Team and start pages"] {
             let text = call(&app, "list_documents", json!({ "section": section })).await;
             listed.push(serde_json::from_str::<Vec<Value>>(&text).unwrap().len());
         }

@@ -200,11 +200,11 @@ fn a_search_gives_8_hits_by_default_and_at_most_20() {
 fn a_search_of_a_section_finds_only_its_pages() {
     run(async {
         let (site, app) = library_of(&[("Members", "<p>Bananas</p>")]).await;
-        site.serve("/nyheter", 200, &page("News", "<p>Bananas</p>"));
-        crawl(&app, "/nyheter").await;
+        site.serve("/kontakt", 200, &page("Contact", "<p>Bananas</p>"));
+        crawl(&app, "/kontakt").await;
         assert_eq!(
-            found(&app, &["bananas", "--section", "News lists"]).await,
-            [json!(["News", []])]
+            found(&app, &["bananas", "--section", "Team and start pages"]).await,
+            [json!(["Contact", []])]
         );
     });
 }

@@ -108,30 +108,6 @@ fn a_page_is_stored_as_new_and_changed_moves_only_when_its_text_does() {
 }
 
 #[test]
-fn a_news_article_is_stored_without_the_sites_chrome() {
-    run(async {
-        let site = Site::start().await;
-        site.serve("/robots.txt", 200, "");
-        site.serve(
-            "/sida/1",
-            200,
-            include_str!("fixtures/example-club-chrome-news.html"),
-        );
-        let app = app_crawling(&site).await;
-        app.command(ADMIN, &["crawl", "--page", "/sida/1"])
-            .await
-            .unwrap();
-        assert_eq!(
-            stored(&app).await.0,
-            "### Cupen är spelad\n\nLaget spelade fyra matcher under helgen och tackar alla \
-             föräldrar som körde.\n\n\
-             Nästa cup går i maj. Anmäl er till lagledaren senast den sista mars, så att vi \
-             hinner boka boende och buss."
-        );
-    });
-}
-
-#[test]
 fn every_request_has_the_sources_user_agent_and_pages_wait_the_sources_pause() {
     run(async {
         let site = Site::start().await;
@@ -224,7 +200,7 @@ fn a_crawl_follows_links_to_the_pages_of_a_section_that_no_exclude_leaves_out() 
         let app = app_crawling(&site).await;
         assert_eq!(
             fetched_by(&app, &site, &["crawl"]).await,
-            ["/", "/sida/1", "/x/nyheter/2", "/sida/2"]
+            ["/", "/sida/1", "/sida/2"]
         );
     });
 }
@@ -413,12 +389,12 @@ fn a_run_stops_at_the_page_limit_and_the_next_carries_on() {
     });
 }
 
-/// A library of the start page and two pages of other sections.
+/// A library of the start page and two other pages.
 async fn crawled_site() -> (Site, TestApp) {
     let site = site_of(&[
-        ("/", &["/sida/1", "/nyheter"]),
+        ("/", &["/sida/1", "/kontakt"]),
         ("/sida/1", &[]),
-        ("/nyheter", &[]),
+        ("/kontakt", &[]),
     ])
     .await;
     let app = app_crawling(&site).await;
@@ -431,7 +407,7 @@ fn a_dry_run_lists_what_would_be_fetched_and_fetches_nothing() {
     run(async {
         let (site, app) = crawled_site().await;
         // An excluded page stays too: a dry run changes nothing
-        set(&app, "excludes", json!(["/nyheter"])).await;
+        set(&app, "excludes", json!(["/kontakt"])).await;
         let before = site.requested();
         let said = app
             .command(ADMIN, &["crawl", "--all", "--dry-run"])

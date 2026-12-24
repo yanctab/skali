@@ -780,7 +780,7 @@ fn a_document_in_a_section_of_the_crawler_is_refused_when_added_and_when_saved()
 /// Saves the source with its section of the fixed pages named `name`.
 async fn name_a_section(app: &TestApp, name: &str) -> Answer {
     let mut source = read(app, "/admin/source").await["source"].clone();
-    source["sections"][3]["name"] = json!(name);
+    source["sections"][0]["name"] = json!(name);
     let admin = app.admin().await;
     app.send(&admin, "PUT", "/admin/source", source).await
 }
