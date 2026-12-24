@@ -1,3 +1,67 @@
 //! The weekend post: next weekend's games, made ready to post (ADR 0024).
 
 mod weekend;
+
+use chrono::NaiveDate;
+use chrono_tz::Tz;
+use skali_module_api::{sqlx, Ctx};
+
+use crate::api;
+use crate::season::Season;
+
+/// The timezone of the season that covers `today`, else the games' own
+/// fallback.
+fn zone_of(seasons: &[Season], today: NaiveDate) -> Tz {
+    seasons
+        .iter()
+        .find(|season| (season.starts_on..=season.ends_on).contains(&today))
+        .map_or(chrono_tz::Europe::Stockholm, api::timezone_of)
+}
+
+/// The timezone the weekend is told in.
+async fn zone(ctx: &Ctx) -> Result<Tz, sqlx::Error> {
+    Ok(zone_of(&api::seasons(ctx).await?, api::today()))
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::NaiveDate;
+    use chrono_tz::{Europe, Pacific, Tz};
+    use skali_module_api::serde_json::{from_value, json};
+
+    use super::*;
+    use crate::season::{Half, Season};
+
+    fn day(day: &str) -> NaiveDate {
+        day.parse().unwrap()
+    }
+
+    /// The autumn of 2098, with its calendar in `timezone`.
+    fn season(timezone: &str) -> Season {
+        let source = json!({
+            "kind": "svenskalag",
+            "url": "https://calendar.example/feed.ics",
+            "timezone": timezone,
+        });
+        Season {
+            id: 1,
+            name: "HT-98".into(),
+            half: Half::Autumn,
+            year: 2098,
+            starts_on: day("2098-07-01"),
+            ends_on: day("2098-12-31"),
+            source: Some(from_value(source).unwrap()),
+            sync_dates: Vec::new(),
+            games: 0,
+        }
+    }
+
+    #[test]
+    fn the_zone_is_that_of_the_season_covering_today_else_stockholm() {
+        let seasons = [season("Pacific/Auckland")];
+        let zones = ["2098-06-30", "2098-07-01", "2098-12-31", "2099-01-01"]
+            .map(|today| zone_of(&seasons, day(today)));
+        let (there, fallback): (Tz, Tz) = (Pacific::Auckland, Europe::Stockholm);
+        assert_eq!(zones, [fallback, there, there, fallback]);
+    }
+}
