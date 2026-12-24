@@ -49,8 +49,15 @@ fn a_non_admin_is_refused_the_admin_routes() {
             app.send(&bob, "POST", "/admin/documents", json!({}))
                 .await
                 .status,
+            app.get(&bob, "/admin/documents/1").await.status,
+            app.send(&bob, "PUT", "/admin/documents/1", json!({}))
+                .await
+                .status,
+            app.send(&bob, "DELETE", "/admin/documents/1", json!({}))
+                .await
+                .status,
         ];
-        assert_eq!(statuses, [403; 10]);
+        assert_eq!(statuses, [403; 13]);
     });
 }
 
