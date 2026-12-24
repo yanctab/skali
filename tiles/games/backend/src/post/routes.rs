@@ -204,8 +204,9 @@ pub async fn put_look(ctx: Ctx, body: Result<Json<Fields>, JsonRejection>) -> Re
     let Ok(Json(mut fields)) = body else {
         return refused(StatusCode::BAD_REQUEST, "look_invalid");
     };
-    let Ok(look) = fields.look() else {
-        return refused(StatusCode::BAD_REQUEST, "look_invalid");
+    let look = match fields.look() {
+        Ok(look) => look,
+        Err(error) => return refused(StatusCode::BAD_REQUEST, error.reason),
     };
     // As the font files name it, which the page's list does too
     fields.font = look.font.family().to_string();

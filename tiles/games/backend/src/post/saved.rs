@@ -4,7 +4,7 @@ use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::serde_json::{self, json, Value};
 use skali_module_api::sqlx::{self, PgPool};
 
-use super::look::{self, Look, LookInput};
+use super::look::{self, Look, LookError, LookInput};
 
 /// The settings of the look as the routes take, answer and store them. A
 /// number is kept as written, so that one that is not a number is refused and
@@ -62,7 +62,7 @@ fn written(number: &Value) -> String {
 }
 
 impl Fields {
-    pub fn look(&self) -> Result<Look, String> {
+    pub fn look(&self) -> Result<Look, LookError> {
         let area = [
             &self.area_left,
             &self.area_top,

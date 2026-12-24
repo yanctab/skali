@@ -58,3 +58,49 @@ fn the_panel_the_opponent_weight_and_the_rest_of_the_look_are_stored() {
         assert_eq!(those_of(&read.body, &rest), rest);
     });
 }
+
+#[test]
+fn a_value_that_is_not_valid_is_refused_naming_the_field() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+
+        let mut refused = Vec::new();
+        for (field, value) in [
+            ("colour1", json!("red")),
+            ("colour2", json!("#12345")),
+            ("text_colour", json!("")),
+            ("panel_colour", json!("black")),
+            ("area_left", json!(-1)),
+            ("area_width", json!(60)),
+            ("area_height", json!("")),
+            ("font", json!("Arial")),
+            ("panel_opacity", json!(101)),
+            ("opponent_weight", json!("heavy")),
+            ("row_spacing", json!(80)),
+            ("heading_size", json!(300)),
+            ("date_weight", json!("light")),
+        ] {
+            let answer = app.send(&admin, "PUT", LOOK, json!({ field: value })).await;
+            refused.push((answer.status, answer.body["reason"].clone()));
+        }
+
+        let expected = [
+            "invalid_colour_colour1",
+            "invalid_colour_colour2",
+            "invalid_colour_text",
+            "invalid_colour_panel",
+            "area_out_of_bounds",
+            "area_out_of_bounds",
+            "area_out_of_bounds",
+            "font_unknown",
+            "panel_opacity_out_of_range",
+            "opponent_weight_unknown",
+            "row_spacing_out_of_range",
+            "heading_size_out_of_range",
+            "date_weight_unknown",
+        ]
+        .map(|reason| (400, json!(reason)));
+        assert_eq!(refused, expected);
+    });
+}
