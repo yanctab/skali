@@ -1,6 +1,6 @@
 //! Which pages a run fetches. Pure.
 
-use chrono::{DateTime, Days, Utc};
+use chrono::{DateTime, Days, TimeDelta, Utc};
 
 use crate::robots::{decoded, matches};
 use crate::source::{Interval, Section, Source};
@@ -24,8 +24,13 @@ pub fn excluded(path: &str, source: &Source) -> bool {
     source.excludes.iter().any(|pattern| is(path, pattern))
 }
 
+/// How long before its interval has run out a page is due already. A page is
+/// `fetched` when its run started, so without it a daily run that starts a
+/// little earlier than the one before would leave the daily pages a day.
+const SLACK: TimeDelta = TimeDelta::minutes(10);
+
 /// Whether a page last fetched at `fetched` is to be fetched again: its
-/// interval has run out, or all pages are asked for.
+/// interval has run out, or will within [`SLACK`], or all pages are asked for.
 pub fn due(
     fetched: Option<DateTime<Utc>>,
     interval: Interval,
@@ -44,5 +49,5 @@ pub fn due(
     };
     all || fetched
         .checked_add_days(Days::new(days))
-        .is_some_and(|due| due <= now)
+        .is_some_and(|due| due - SLACK <= now)
 }

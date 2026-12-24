@@ -370,3 +370,16 @@ fn a_tick_while_a_crawl_is_going_starts_no_second_one() {
         assert_eq!(ticked, (Ok(()), Some(1)));
     });
 }
+
+#[test]
+fn a_daily_tick_a_little_earlier_than_the_last_still_fetches_the_daily_pages() {
+    run(async {
+        let (site, app) = daily_and_weekly_library().await;
+        fetched_ago(&app, "23 hours 55 minutes").await;
+        let due = status(&app).await["sections"][0]["due"].clone();
+        assert_eq!(
+            (due, fetched_by_tick(&app, &site).await),
+            (json!(1), vec!["/nyheter".to_string()])
+        );
+    });
+}
