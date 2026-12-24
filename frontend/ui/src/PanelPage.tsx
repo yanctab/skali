@@ -187,7 +187,7 @@ export function PanelPage() {
   const editing = panel.admin && edit && user !== null;
 
   // The cards' access badges, read in the edit view and again after each change
-  const [badges, setBadges] = useState<Map<string, string>>();
+  const [badges, setBadges] = useState<Map<string, string | null>>();
   useEffect(() => {
     if (!editing) return;
     let current = true;
