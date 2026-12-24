@@ -189,7 +189,7 @@ pub async fn convert_document(
         }
         Err(rejection) => return rejection.into_response(),
     };
-    match convert::convert(&file.name, &body) {
+    match convert::convert(&file.name, &body).await {
         Ok(converted) => Json(converted).into_response(),
         Err(refusal @ Refusal::TextTooLarge) => {
             refused(StatusCode::PAYLOAD_TOO_LARGE, refusal.reason())

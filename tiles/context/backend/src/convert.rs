@@ -1,9 +1,11 @@
-//! From an uploaded file to the Markdown the library holds. Pure.
+//! From an uploaded file to the Markdown the library holds.
 
 use std::ops::Range;
 
 use pulldown_cmark::{Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd};
 use skali_module_api::serde::Serialize;
+
+use crate::office::{self, Kind};
 
 /// What a file says.
 #[derive(Debug, Serialize)]
@@ -41,7 +43,7 @@ impl Refusal {
 }
 
 /// The file `bytes`, of the type that the extension of `name` says.
-pub fn convert(name: &str, bytes: &[u8]) -> Result<Converted, Refusal> {
+pub async fn convert(name: &str, bytes: &[u8]) -> Result<Converted, Refusal> {
     let (stem, extension) = name.rsplit_once('.').ok_or(Refusal::WrongType)?;
     let converted = match extension.to_ascii_lowercase().as_str() {
         "md" => {
@@ -55,6 +57,8 @@ pub fn convert(name: &str, bytes: &[u8]) -> Result<Converted, Refusal> {
             title: stem.to_string(),
             markdown: utf8(bytes)?.to_string(),
         },
+        "docx" => office::convert(Kind::Docx, stem, bytes).await?,
+        "odt" => office::convert(Kind::Odt, stem, bytes).await?,
         _ => return Err(Refusal::WrongType),
     };
     if converted.markdown.len() > MOST_TEXT_BYTES {
@@ -64,7 +68,7 @@ pub fn convert(name: &str, bytes: &[u8]) -> Result<Converted, Refusal> {
 }
 
 /// The text of a file that is to be UTF-8.
-fn utf8(bytes: &[u8]) -> Result<&str, Refusal> {
+pub fn utf8(bytes: &[u8]) -> Result<&str, Refusal> {
     let text = std::str::from_utf8(bytes).map_err(|_| Refusal::NotUtf8)?;
     // The database holds no NUL, and no text has one
     if text.contains('\0') {
@@ -86,7 +90,7 @@ type Edit = (Range<usize>, String);
 /// The text as written, but with headings one level down, only the text of
 /// contact links, and without images and raw HTML. Also the first `#`
 /// heading, which is the document's title.
-fn cleaned(text: &str) -> (Option<String>, String) {
+pub fn cleaned(text: &str) -> (Option<String>, String) {
     let options = Options::ENABLE_TABLES | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
     let parser = Parser::new_ext(text, options);
     let mut edits: Vec<Edit> = parser

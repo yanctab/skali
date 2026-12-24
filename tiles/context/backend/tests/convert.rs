@@ -1,0 +1,144 @@
+//! Word and ODT files, converted by pandoc.
+//!
+//! `fixtures/example-club-rules.*` were written from Markdown by pandoc and
+//! saved again by LibreOffice; `example-club-kit.*` by LibreOffice from HTML.
+//! Older versions of pandoc write other Markdown, so the tests read what it
+//! says and not how it is written.
+
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+use skali_testing::{run, Answer, TestApp};
+
+/// Uploads a file to be converted, as an admin.
+async fn convert(app: &TestApp, name: &str, bytes: impl Into<Vec<u8>>) -> Answer {
+    let admin = app.admin().await;
+    let path = format!("/admin/documents/convert?name={name}");
+    app.post_file(&admin, &path, bytes.into()).await
+}
+
+/// What the Markdown says, one line for each heading, paragraph, list item,
+/// table row, link, image and piece of HTML.
+fn outline(markdown: &str) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    let mut text = String::new();
+    let mut links: Vec<String> = Vec::new();
+    let mut kind = String::new();
+    let mut depth = 0;
+    let mut flush = |kind: &str, text: &mut String, links: &mut Vec<String>| {
+        let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !words.is_empty() {
+            lines.push(format!("{kind} {words}"));
+        }
+        lines.append(links);
+        text.clear();
+    };
+    for event in Parser::new_ext(markdown, Options::ENABLE_TABLES) {
+        match event {
+            Event::Start(Tag::Heading { level, .. }) => kind = level.to_string(),
+            Event::Start(Tag::Paragraph) if depth == 0 => kind = "p".to_string(),
+            Event::Start(Tag::List(_)) => {
+                flush(&kind, &mut text, &mut links);
+                depth += 1;
+            }
+            Event::Start(Tag::Item) => kind = format!("li{depth}"),
+            Event::End(TagEnd::Item) => flush(&kind, &mut text, &mut links),
+            Event::End(TagEnd::List(_)) => depth -= 1,
+            Event::Start(Tag::TableHead | Tag::TableRow) => kind = "row".to_string(),
+            Event::End(TagEnd::TableCell) => text.push_str(" | "),
+            Event::End(
+                TagEnd::Heading(_) | TagEnd::Paragraph | TagEnd::TableHead | TagEnd::TableRow,
+            ) => flush(&kind, &mut text, &mut links),
+            Event::Start(Tag::Link { dest_url, .. }) => links.push(format!("link {dest_url}")),
+            Event::Start(Tag::Image { dest_url, .. }) => links.push(format!("image {dest_url}")),
+            Event::Html(html) | Event::InlineHtml(html) => links.push(format!("html {html}")),
+            Event::Text(words) | Event::Code(words) => text.push_str(&words),
+            Event::SoftBreak | Event::HardBreak => text.push(' '),
+            _ => {}
+        }
+    }
+    lines
+}
+
+/// The title and the outline of a file.
+async fn read(name: &str, bytes: &[u8]) -> (String, Vec<String>) {
+    let app = TestApp::new(tile_context::module()).await;
+    let answer = convert(&app, name, bytes).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    (
+        answer.body["title"].as_str().unwrap().to_string(),
+        outline(answer.body["markdown"].as_str().unwrap()),
+    )
+}
+
+const RULES: [&str; 15] = [
+    "p Adopted by the board",
+    "h2 Membership",
+    "p Mail the office, ring us or see the site.",
+    "link https://club.example/rules",
+    "p logo",
+    "h3 Fees",
+    "li1 Juniors",
+    "li2 Under ten",
+    "li1 Seniors",
+    "li1 Pay",
+    "li1 Play",
+    "row Member | Fee |",
+    "row Junior | 100 per half year |",
+    "row Senior | 200 |",
+    "p Text typed as bold stays text.",
+];
+
+#[test]
+fn a_word_file_gives_its_text_and_title_by_the_rules() {
+    run(async {
+        let file = include_bytes!("fixtures/example-club-rules.docx");
+        let (title, outline) = read("rules.docx", file).await;
+        // Word's lists are apart by an empty line of their own
+        let outline: Vec<String> = outline.into_iter().filter(|l| l != "p \u{a0}").collect();
+        assert_eq!(
+            (title.as_str(), outline),
+            ("Example Club rules", RULES.map(String::from).to_vec())
+        );
+    });
+}
+
+#[test]
+fn an_odt_file_gives_its_text_and_title_by_the_rules() {
+    run(async {
+        let file = include_bytes!("fixtures/example-club-rules.odt");
+        let (title, outline) = read("rules.ODT", file).await;
+        assert_eq!(
+            (title.as_str(), outline),
+            ("Example Club rules", RULES.map(String::from).to_vec())
+        );
+    });
+}
+
+/// A table whose cells hold two paragraphs, a list, and one that spans two
+/// columns: every word of it is kept, and the title is the file's property,
+/// which the text does not repeat.
+#[test]
+fn a_table_with_paragraphs_lists_and_merged_cells_keeps_its_rows() {
+    run(async {
+        let files: [(&str, &[u8]); 2] = [
+            ("kit.docx", include_bytes!("fixtures/example-club-kit.docx")),
+            ("kit.odt", include_bytes!("fixtures/example-club-kit.odt")),
+        ];
+        for (name, file) in files {
+            let (title, outline) = read(name, file).await;
+            let rows: Vec<&String> = outline.iter().filter(|l| l.starts_with("row ")).collect();
+            assert_eq!(
+                (title.as_str(), rows, outline[0] != "p Example Club rules"),
+                (
+                    "Example Club rules",
+                    vec![
+                        &"row Member | Fee |".to_string(),
+                        &"row Junior under 18 | 100 |".to_string(),
+                        &"row All pay | |".to_string(),
+                    ],
+                    true
+                ),
+                "{name}"
+            );
+        }
+    });
+}
