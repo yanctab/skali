@@ -193,3 +193,26 @@ fn get_document_refuses_an_id_that_is_no_page_of_the_library() {
         );
     });
 }
+
+/// What `tools/list` gives an anonymous caller.
+async fn tools(app: &TestApp) -> Vec<Value> {
+    let answer = app.mcp("tools/list", json!({})).await;
+    answer.body["result"]["tools"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no tools: {}", answer.body))
+        .clone()
+}
+
+#[test]
+fn all_three_tools_are_annotated_as_read_only() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        open_to_the_public(&app).await;
+        let hints: Vec<Value> = tools(&app)
+            .await
+            .iter()
+            .map(|tool| tool["annotations"]["readOnlyHint"].clone())
+            .collect();
+        assert_eq!(hints, [json!(true), json!(true), json!(true)]);
+    });
+}

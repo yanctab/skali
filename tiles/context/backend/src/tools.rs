@@ -38,6 +38,7 @@ pub fn search_context() -> Tool {
         PERMISSION,
         search_library,
     )
+    .read_only()
 }
 
 #[derive(Deserialize)]
@@ -72,6 +73,7 @@ pub fn list_documents() -> Tool {
         PERMISSION,
         list_library,
     )
+    .read_only()
 }
 
 #[derive(Deserialize)]
@@ -107,6 +109,7 @@ pub fn get_document() -> Tool {
         PERMISSION,
         read_document,
     )
+    .read_only()
 }
 
 #[derive(Deserialize)]
