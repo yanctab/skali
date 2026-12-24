@@ -5,6 +5,7 @@
   tile)
 - Revised by: ADR 0017 (the admin sets logo and colours, so branding no longer waits for a `brand`
   tile, which is deferred; the panel's name and layout are in the variant's panel config)
+- Revised by: ADR 0025 (example variants beside the demo; where a tile starts and when it moves)
 - Date: 2026-12-19 (revised: separate repos, skali as submodule)
 
 ## Context
@@ -21,8 +22,9 @@ So the code must separate:
   interface, panel and tile API, job framework, mail, module contract, `frontend/client`,
   skali UI (admin, login, default panel), deployment templates, recipes.
 - **Project:** what is specific to one user or club: which tiles are in its build (the
-  variant), tiles that exist only for it (e.g. Match calendar), domain, mail sender, settings,
-  seed data. A public website is outside skali (ADR 0010).
+  variant), tiles that exist only for it (ADR 0025 §4 says which these are; a match calendar was
+  the example here, but a generic one is in skali), domain, mail sender, settings, seed data. A public
+  website is outside skali (ADR 0010).
 
 ## Options
 
@@ -43,7 +45,8 @@ So the code must separate:
 
 - **`skali` repo (public, `https://github.com/yanctab/skali`):** the platform plus a demo project
   (`examples/demo`, with the `hello` module), deployed at `skali.yanct.com`. The demo is also the
-  starting point for the project template. Nothing project-specific.
+  starting point for the project template (revised by ADR 0025: a project starts from the example
+  variant closest to it). Nothing project-specific.
 - **One private repo per project** (e.g. `club`, the time registration project): skali is a
   git submodule pinned to a release tag; updating skali = moving the submodule to a newer tag.
   Fixes to skali found while working in a project are made in the submodule and pushed to skali.
@@ -74,7 +77,8 @@ api/openapi.json      generated from the backend (ADR 0001)
 frontend/client/      TS API client, session handling (no UI)
 frontend/ui/          the one frontend: panel, admin interface, login/account pages
 tiles/<id>/           one folder per generic tile: README.md, backend/, frontend/ (ADR 0010 §3)
-variants/demo.toml    the tiles in the demo build (ADR 0010 §4)
+variants/demo.toml    the tiles in the demo build (ADR 0010 §4); example variants beside it
+                      (ADR 0025)
 deploy/               the skali Helm chart and cluster bootstrap (ADR 0008)
 skali.just            generic recipes, imported by the project justfile
 scripts/              the scripts the recipes call
@@ -100,7 +104,8 @@ docs/
   tiles are turned on and off in the panel's edit view (ADR 0015).
 - Generic tiles useful to many customers (context, svenskalag, mcp; `brand` is deferred,
   ADR 0017) live in the skali repo; tiles for one customer live in that customer's repo. Such a tile can move to skali
-  later if it turns out to be useful elsewhere.
+  later if it turns out to be useful elsewhere. (ADR 0025 §4 says where a tile starts, and
+  when one moves out of skali.)
 
 ### Command interface: just (decided 2026-12-19)
 

@@ -20,6 +20,7 @@
   keeps about people)
 - Revised by: ADR 0023 (§5: what the `context` tiles do with documents; a section instead of a
   kind)
+- Revised by: ADR 0025 (§4: the skali repo also has example variants)
 
 ## Context
 
@@ -88,13 +89,15 @@ tiles/
 - The only purpose of variants is to build different skali for different customers. Inside a
   build, tiles are still turned on and off at runtime, in the panel's edit view (section 6).
 - CI builds every variant in the repo, so a tile cannot break a variant unnoticed.
-- The skali repo has only generic tiles and a `demo` variant. A customer's variant file, deploy
+- The skali repo has only generic tiles and a `demo` variant (revised by ADR 0025: and example
+  variants for typical kinds of organizations). A customer's variant file, deploy
   values and any tile that exists only for that customer live in that customer's private repo
   (ADR 0003), which then holds little else.
 - **Where a build happens:** a customer's skali is always built from the customer's repo. The
   build looks up each tile in the variant file in the customer's `tiles/` and in `skali/tiles/`,
   and generates the list of tiles for the program and the list of pages for the frontend. The
-  skali repo itself only builds its `demo` variant.
+  skali repo itself only builds its `demo` variant (revised by ADR 0025: and its example
+  variants).
 - **How the build does it** (as built in the first skeleton, 2026-12-20): a tile's backend is
   the crate `tile-<id>` in `tiles/<id>/backend`, exposing `module()`. The build writes a small
   crate under `.skali/app/<variant>/` whose `main` hands the listed tiles to the server
