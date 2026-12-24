@@ -241,3 +241,19 @@ fn the_history_has_each_run_with_how_it_ended_and_why() {
         );
     });
 }
+
+#[test]
+fn crawl_now_is_recorded_also_when_nothing_changed() {
+    run(async {
+        let site = Site::start().await;
+        site.serve("/robots.txt", 200, "");
+        let (app, admin) = app_crawling(&site).await;
+        let mut recorded = Vec::new();
+        for _ in 0..2 {
+            let (_, started) = crawl_now(&app, &admin, false).await;
+            let run = ended(&app, &admin).await;
+            recorded.push((started["run"] == run["id"], run["status"].clone()));
+        }
+        assert_eq!(recorded, [(true, json!("done")), (true, json!("done"))]);
+    });
+}

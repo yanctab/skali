@@ -169,8 +169,15 @@ history" lists the runs that are kept.
 ## Scheduled crawl
 
 `skali tick` crawls the site as the system, like `skali context crawl` without options, so only the
-pages that are due are fetched. The run is in the run history with no user, also when nothing was
-due, and is not audited. A run that fails is recorded as failed and the tick still succeeds. While
+pages that are due are fetched. The run is in the run history with no user, and is not audited.
+
+A tick with nothing to do records no run, so that frequent ticks do not push the real crawls out of
+the history; it logs that nothing was due. That is the case when `robots.txt` can be read, no page
+of the library is now left out by it or by an exclude, and no page a crawl would come to is due,
+counting the pages not yet known that stored pages link to. `robots.txt` is read on every tick.
+While it is being read a crawl is already refused as running, though no run is shown.
+
+A run that fails is recorded as failed and the tick still succeeds. While
 a crawl is going the tick starts none, and without a source it does nothing; both succeed. The
 source's page limit holds: what is left is fetched by the next run.
 

@@ -79,6 +79,11 @@ pub async fn lock(db: &PgPool) -> Result<Lock, NotStarted> {
     if !locked {
         return Err(NotStarted::AlreadyRunning);
     }
+    // With the lock held here, no other run can be going, also not while the
+    // one who holds it has yet to record a run
+    sqlx::query("UPDATE context.run SET status = 'interrupted' WHERE status = 'running'")
+        .execute(&mut lock)
+        .await?;
     Ok(Lock(lock))
 }
 
@@ -93,13 +98,9 @@ pub async fn hold_back(transaction: &mut PgConnection) -> Result<bool, sqlx::Err
 /// Records that a run starts, and forgets the runs before the last ones.
 pub async fn record(
     db: &PgPool,
-    Lock(mut lock): Lock,
+    Lock(lock): Lock,
     started_by: Option<UserId>,
 ) -> Result<Going, sqlx::Error> {
-    // With the lock held here, no other run can be going
-    sqlx::query("UPDATE context.run SET status = 'interrupted' WHERE status = 'running'")
-        .execute(&mut lock)
-        .await?;
     let id = sqlx::query_scalar("INSERT INTO context.run (started_by) VALUES ($1) RETURNING id")
         .bind(started_by)
         .fetch_one(db)

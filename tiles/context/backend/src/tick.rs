@@ -6,7 +6,8 @@ use crate::crawl::{self, NotStarted, Options};
 use crate::repo;
 
 /// The module's tick: a crawl like `skali context crawl`, started by skali
-/// itself. Without a source there is nothing to do.
+/// itself. Without a source there is nothing to do, and a run that would do
+/// nothing is not recorded.
 ///
 /// A run that fails is in the run history and is no error here; one that
 /// cannot be recorded is, as nothing else would show it.
@@ -25,8 +26,12 @@ pub async fn run(ctx: Ctx) -> TickResult {
         section: None,
         dry_run: false,
     };
-    let started = match crawl::start(ctx.db(), None, &options).await {
-        Ok(started) => started,
+    let started = match crawl::start_scheduled(ctx.db(), &options).await {
+        Ok(Some(started)) => started,
+        Ok(None) => {
+            tracing::info!("not crawled: nothing was due");
+            return Ok(());
+        }
         Err(NotStarted::AlreadyRunning) => {
             tracing::warn!("not crawled: a crawl is already running");
             return Ok(());

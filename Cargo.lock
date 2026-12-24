@@ -2617,6 +2617,7 @@ dependencies = [
  "skali-testing",
  "tokio",
  "tracing",
+ "tracing-subscriber",
  "url",
 ]
 
