@@ -1,5 +1,5 @@
 use super::*;
-use crate::post::look::{validate, Font, LookInput, Weight};
+use crate::post::look::{validate, Font, LookInput};
 use crate::post::rows::Row;
 
 #[test]

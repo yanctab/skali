@@ -172,3 +172,10 @@ fn the_panel_starts_at_the_top_of_the_area_and_ends_a_padding_below_the_last_row
         "{panel:?}"
     );
 }
+
+#[test]
+fn the_panel_gets_taller_with_more_games_and_shorter_with_fewer() {
+    let [few, some, more] = [2, 4, 6].map(|count| with_panel(count).panel.unwrap().height);
+
+    assert!(few < some && some < more, "{few} {some} {more}");
+}
