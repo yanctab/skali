@@ -395,13 +395,44 @@ column are those of a look that was never saved.
 | `--heading-size <percent>` | the size of the day headings, in percent of the usual one (1.25 times the text of a row), a whole number from 80 to 200. The heading's line grows with it, so the rows keep their distance to it. A large heading can make the text smaller, or the list be refused as too long | `100` |
 | `--date-weight regular\|semibold\|bold` | how heavy the heading's text other than the weekday is: the day number, the month and any text of the day template. `{weekday}` and `{Weekday}` stay bold, so `regular` gives "**Lördag** 6 feb"; a template without a weekday is all in this weight. Bebas Neue has no SemiBold and draws `semibold` in bold. The post text does not change | `bold` |
 | `--panel-colour <#rrggbb>` | the colour of a panel behind the list | `#000000` |
-| `--panel-opacity <0-100>` | how opaque the panel is, in percent. Above 0 it is a rounded rectangle under the text. It has the list area's top and width and follows the list, not the area: it ends a padding below the last row. The list keeps that padding inside it | `0`, no panel |
+| `--panel-opacity <0-100>` | how opaque the panel is, in percent. Above 0 it is a rounded rectangle under the text. It has the list area's width and follows the list, not the area: it starts at the area's top (with `--auto-adjust` the list and its panel are centred instead) and ends a padding below the last row. The list keeps that padding inside it | `0`, no panel |
 | `--row-spacing <percent>` | the height of a game's row, in percent of the usual one, a whole number from 90 to 300 (below 90 the chips of neighbouring rows would touch): `150` gives rows half again as tall. The day headings and the gaps between days stay. With a large spacing on a small area the text gets smaller, or the list is refused as too long | `100` |
 | `--area <left,top,width,height>` | where the list goes, in percent of the picture | `50,0,50,100`, the right half |
+| `--auto-adjust` | picks row spacing, heading size and area by the number of rows, and centres the list, see [Auto-adjust](#auto-adjust) | off |
+| `--area-many <left,top,width,height>` | the area of a weekend of 7 rows or more with `--auto-adjust`, written and checked like `--area`. Without `--auto-adjust` it is not used | the area of `--area` |
 | `--post-template <text>` | the post template, see [Post text](#post-text) | the stored one |
 | `--line-template <text>` | the game line template | the stored one |
 | `--day-template <text>` | the day heading template | the stored one |
 | `--language sv\|en` | the language of the weekday and month names | `sv` |
+
+#### Auto-adjust
+
+The number of home games differs from weekend to weekend. With `--auto-adjust` the number of rows
+(an internal game is one row) is rounded up to 2, 4, 6, 8, 10 or 12, which gives:
+
+| Rows | Row spacing | Heading size | Area |
+|---|---|---|---|
+| 2 | 190 | 150 | `--area` |
+| 4 | 170 | 145 | `--area` |
+| 6 | 140 | 130 | `--area` |
+| 8 | 130 | 130 | `--area-many` |
+| 10 | 95 | 110 | `--area-many` |
+| 12 | 90 | 105 | `--area-many` |
+
+- More than 12 rows are set as 12: the text gets smaller, or the list is refused as too long.
+- The saved row spacing and heading size are not used. A `--row-spacing` or `--heading-size` that
+  is given wins over the table.
+- The areas are yours, since skali cannot know where a background has room. Many games usually
+  need a larger one than few. Without `--area-many` every weekend is in `--area`.
+- The list, with its panel if it has one, is in the middle of the area from top to bottom, not at
+  its top.
+
+```
+just run demo games post render --as ann@club.example \
+  --out post.png --auto-adjust --area 54,20,42,64 --area-many 44,10,52,80
+```
+
+#### What is drawn
 
 - Cancelled and all-day games are left out.
 - The two entries of an internal game (same start, venue, `home` and `away`) are one row with two
@@ -410,7 +441,7 @@ column are those of a look that was never saved.
   own club is in all of them; `away` when both are named as often.
 - The text is as large as fits the area. A list that does not fit at the smallest size is refused:
   "too many games for the area: untick some or make the area bigger".
-- A weekend without home games, an unknown placeholder, a bad colour, area, font, panel opacity,
+- A weekend without home games, an unknown placeholder, a bad colour, area (of either kind), font, panel opacity,
   opponent weight, row spacing, heading size or date weight is refused, with a non-zero exit, and
   nothing is written.
 
