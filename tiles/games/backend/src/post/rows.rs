@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, FixedOffset, NaiveDate};
-use skali_module_api::serde::Deserialize;
+use skali_module_api::serde::{Deserialize, Serialize};
 
 use crate::games::Listed;
 use crate::source::Status;
@@ -43,7 +43,8 @@ impl From<Listed> for Input {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
 pub struct Row {
     /// The id of the game, or `<id>+<id>` for an internal game.
     pub id: String,
@@ -54,14 +55,16 @@ pub struct Row {
     pub series: Option<String>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
 pub struct Day {
     pub date: NaiveDate,
     pub rows: Vec<Row>,
 }
 
 /// The home games that are not in the post.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Default, PartialEq, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
 pub struct LeftOut {
     pub cancelled: usize,
     pub all_day: usize,

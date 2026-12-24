@@ -110,3 +110,51 @@ fn the_saved_venues_are_tidied_and_the_coming_venues_are_counted() {
         );
     });
 }
+
+#[test]
+fn next_weekends_home_games_are_answered_as_rows() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+        let weekend = app.get(&admin, "/weekend-post/weekend").await.body;
+        let saturday: NaiveDate = weekend["saturday"].as_str().unwrap().parse().unwrap();
+        let cancelled = event("c", saturday, "P14", "East IK", "Sport Hall")
+            .replace("END:VEVENT", "STATUS:CANCELLED\nEND:VEVENT");
+        // One internal game, as the calendar has it once for each team
+        let internal = ["F11", "P12"].map(|team| {
+            event(team, saturday, team, "North IF", "Sport Hall")
+        });
+        let events = [internal.concat(), cancelled];
+        stored(&app, &events.concat()).await;
+        save_venues(&app, &admin, json!(["sport hall"])).await;
+
+        let mut answer = app.get(&admin, "/weekend-post").await.body;
+
+        // The ids are the database's: only their shape is known
+        let id = answer["days"][0]["rows"][0]["id"].take();
+        let ids = id.as_str().map(|id| id.split('+').count());
+        let starts_at = answer["days"][0]["rows"][0]["starts_at"].take();
+        let ten = format!("{saturday}T10:00:00");
+        assert!(starts_at.as_str().unwrap().starts_with(&ten), "{starts_at}");
+        assert_eq!(
+            (ids, answer),
+            (
+                Some(2),
+                json!({
+                    "saturday": weekend["saturday"],
+                    "sunday": weekend["sunday"],
+                    "days": [{ "date": weekend["saturday"], "rows": [{
+                        "id": null,
+                        "starts_at": null,
+                        "venue": "Sport Hall",
+                        "opponent": null,
+                        "chips": ["F11", "P12"],
+                        "series": null,
+                    }] }],
+                    "left_out": { "cancelled": 1, "all_day": 0 },
+                    "venues_set": true,
+                })
+            )
+        );
+    });
+}

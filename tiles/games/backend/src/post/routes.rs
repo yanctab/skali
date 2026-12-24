@@ -1,8 +1,8 @@
-//! The routes of the weekend post's settings.
+//! The routes of the weekend post's settings and rows.
 
 use std::collections::HashMap;
 
-use chrono::Days;
+use chrono::{Days, Utc};
 use skali_module_api::axum::extract::rejection::JsonRejection;
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
@@ -10,15 +10,48 @@ use skali_module_api::axum::Json;
 use skali_module_api::serde_json::json;
 use skali_module_api::Ctx;
 
+use super::rows::{rows, Input};
 use super::settings::{self, Settings};
+use super::{weekend, zone};
 use crate::api;
-use crate::games::Filter;
+use crate::games::{Filter, Listed};
 
 /// How far ahead the venues are counted.
 const COMING: Days = Days::new(56);
 
 fn failed() -> Response {
     StatusCode::INTERNAL_SERVER_ERROR.into_response()
+}
+
+/// `GET /weekend-post`: the home games of next weekend, as the rows of the
+/// post.
+pub async fn read_post(ctx: Ctx) -> Response {
+    let (Ok(zone), Ok(settings)) = (zone(&ctx).await, settings::load(ctx.db()).await) else {
+        return failed();
+    };
+    let (saturday, sunday) = weekend::next(Utc::now(), zone);
+    let filter = Filter {
+        from: Some(saturday),
+        to: Some(sunday),
+        ..Filter::default()
+    };
+    let Ok(games) = api::games(&ctx, &filter).await else {
+        return failed();
+    };
+    let games = games
+        .into_iter()
+        .map(|stored| Input::from(Listed::from(stored)))
+        .collect();
+    let listed = rows(games, &settings.home_venues);
+    Json(json!({
+        "saturday": saturday,
+        "sunday": sunday,
+        "days": listed.days,
+        "left_out": listed.left_out,
+        // Without one no game is a home game, which the page says
+        "venues_set": !settings.home_venues.is_empty(),
+    }))
+    .into_response()
 }
 
 /// `GET /admin/weekend-post/settings`.
