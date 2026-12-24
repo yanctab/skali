@@ -1,11 +1,12 @@
 import type { Panel } from "@skali/client";
-import { Card, Eyebrow, Message, Note, PageLayout } from "@skali/kit";
+import { Button, Card, Eyebrow, Message, Note, PageLayout } from "@skali/kit";
 import { ArrowRight, Lock, LogIn, PowerOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type Ref } from "react";
-import { Link } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { panelCards, type Card as PanelCard, type CardSign, type CardState } from "./cards";
 import { client } from "./client";
-import { EditSwitch } from "./EditSwitch";
+import { takeEditRequest } from "./editRequest";
+import { useEditView } from "./editView";
 import { Icon } from "./Icon";
 import { preview } from "./preview";
 import { Reveal } from "./Reveal";
@@ -115,11 +116,35 @@ export function Welcome({ panel }: { panel: Panel }) {
   );
 }
 
+/**
+ * What an admin has over the panel: the editing bar while edit view is on, else
+ * the note that the panel shown is the admin's.
+ */
+export function AdminTop({ editing, onDone }: { editing: boolean; onDone: () => void }) {
+  if (!editing) {
+    return (
+      <Note>
+        This is your view as an admin, not what every member sees. Switched-off tiles and tiles
+        without a page are left out.
+      </Note>
+    );
+  }
+  return (
+    <Note>
+      <span className="flex flex-wrap items-center justify-between gap-3">
+        <span className="font-semibold">Editing: click a tile to change who may use it</span>
+        <Button variant="accent" size="sm" onClick={onDone}>
+          Done
+        </Button>
+      </span>
+    </Note>
+  );
+}
+
 export function PanelPage() {
   const [panel, setPanel] = useState<Panel>(unanswered);
   const [failed, setFailed] = useState(false);
-  // Page state only, so that the edit view is off after every page load
-  const [edit, setEdit] = useState(false);
+  const { editing: edit, setEditing: setEdit } = useEditView();
   const [selected, setSelected] = useState<string | null>(null);
 
   // The button of the tile whose edit box is open
@@ -154,6 +179,22 @@ export function PanelPage() {
   // The server says who is an admin; for anyone else there is nothing to edit
   const editing = panel.admin && edit && user !== null;
 
+  // Asked for from another page, by the menu
+  const location = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => {
+    void takeEditRequest(location, navigate, () => setEdit(true));
+  }, [location]);
+
+  // Leaving the panel ends the edit view, so that Back does not return to it
+  useEffect(() => () => setEdit(false), []);
+
+  // No box stays open from one turn of the edit view to the next
+  useEffect(() => {
+    setSelected(null);
+    setGone(false);
+  }, [edit]);
+
   // Closes the box of this tile only: a click on another tile opens that one's
   const close = useCallback(
     () => setSelected((open) => (open === selected ? null : open)),
@@ -181,12 +222,6 @@ export function PanelPage() {
   const welcomed =
     panel.show_welcome && (panel.label ?? panel.heading ?? panel.description) !== null;
 
-  function switchEdit(on: boolean) {
-    setEdit(on);
-    setSelected(null);
-    setGone(false);
-  }
-
   function select(id: string) {
     setGone(false);
     setSelected((open) => (open === id ? null : id));
@@ -202,16 +237,8 @@ export function PanelPage() {
         {/* The visible heading takes its place */}
         {!(welcomed && panel.heading !== null) && <h1 className="sr-only">{name}</h1>}
         {panel.admin && (
-          <div className="mb-5 flex justify-end">
-            <EditSwitch on={edit} onChange={switchEdit} />
-          </div>
-        )}
-        {panel.admin && !editing && (
           <div className="mb-5">
-            <Note>
-              This is your view as an admin, not what every member sees. Switched-off tiles and
-              tiles without a page are left out.
-            </Note>
+            <AdminTop editing={editing} onDone={() => setEdit(false)} />
           </div>
         )}
         {failed && (

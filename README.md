@@ -52,9 +52,10 @@ An early skeleton. What works today:
   LLM searches, lists and reads it over MCP; the search page is not built yet
   ([spec](tiles/context/README.md));
 - a first frontend: the panel as cards under section headings in the browser, with its name,
-  welcome section, sections and order from the panel config, and an edit switch for admins that
-  shows switched-off tiles too and opens an edit box on a tile, to switch it on or off and to
-  choose who may use it: groups, single users, all logged-in users or the public
+  welcome section, sections and order from the panel config, and an edit view for admins,
+  started from the menu, that shows switched-off tiles too and opens an edit box on a tile, to
+  switch it on or off and to choose who may use it: groups, single users, all logged-in users or
+  the public
   ([ADR 0017](docs/adr/0017-panel-layout-in-build-theme-in-admin.md)); admin pages for users,
   groups, tile access, the theme and MCP; login and logout, a page at `/setup`
   where an invitation, setup or reset

@@ -40,8 +40,15 @@ export type AdminMenuItem = { label: string; icon: IconName } & (
   { kind: "link"; target: string } | { kind: "action"; onSelect: () => void }
 );
 
+/** The entry that starts the panel's edit view, and stops it. */
+export function editPanelItem(editing: boolean, onSelect: () => void): AdminMenuItem {
+  return editing
+    ? { kind: "action", label: "Stop editing", icon: "pencil-off", onSelect }
+    : { kind: "action", label: "Edit panel", icon: "pencil", onSelect };
+}
+
 /**
- * The menu entries, in order. Only an admin has any. The panel, at "/", has
+ * The menu entries of the pages, in order. Only an admin has any. The panel, at "/", has
  * none: the logo leads there.
  */
 export function adminMenu(viewer: Viewer, sections = adminSections): AdminMenuItem[] {
