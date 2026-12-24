@@ -511,3 +511,45 @@ fn the_status_command_names_who_started_the_last_run() {
         assert!(first.ends_with(", by admin"), "{first}");
     });
 }
+
+#[test]
+fn a_run_where_every_page_failed_is_a_failed_run_with_that_as_the_reason() {
+    run(async {
+        let site = Site::start().await;
+        site.serve("/robots.txt", 200, "");
+        site.serve("/sida/1", 500, "");
+        let app = app_crawling(&site).await;
+        let said = app.command(ADMIN, &["crawl", "--page", "/sida/1"]).await;
+        let last = status(&app).await["last_run"].clone();
+        assert_eq!(
+            (said, &last["status"], &last["errors"]),
+            (
+                Err("every page failed".to_string()),
+                &json!("failed"),
+                &json!(["/sida/1: the site answered 500", "every page failed"])
+            )
+        );
+    });
+}
+
+#[test]
+fn a_run_where_some_pages_failed_and_the_rest_are_unchanged_is_done_with_errors() {
+    run(async {
+        let site = Site::start().await;
+        site.serve("/robots.txt", 200, "");
+        site.serve("/sida/1", 200, &page("<p>One</p>"));
+        site.serve("/sida/2", 500, "");
+        let app = app_crawling(&site).await;
+        app.command(ADMIN, &["crawl", "--page", "/sida/1"])
+            .await
+            .unwrap();
+        app.command(ADMIN, &["crawl", "--page", "/sida/1", "--page", "/sida/2"])
+            .await
+            .unwrap();
+        let last = status(&app).await["last_run"].clone();
+        assert_eq!(
+            (&last["status"], &last["unchanged"]),
+            (&json!("done_with_errors"), &json!(1))
+        );
+    });
+}

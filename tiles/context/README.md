@@ -202,7 +202,8 @@ fetched or removed.
 one is going another is refused with "a crawl is already running" (a Postgres advisory lock). The
 counts, the errors and how far it has come are written as the run goes. Its `status` is `running`, `done`,
 `done_with_errors` (some pages could not be fetched or read), `failed` (the run stopped, for
-instance on an unreadable `robots.txt`; the reason is the last of its errors) or `interrupted`: a
+instance on an unreadable `robots.txt`, or it had errors and no page was new, changed, unchanged or
+removed: "every page failed"; the reason is the last of its errors) or `interrupted`: a
 run that is recorded as running while none holds the lock, because of a restart for instance. It
 has no end, and the pages it fetched stay. A crawl that is refused before it starts, such as for
 an unknown section, is no run.
@@ -218,12 +219,14 @@ and everything from a "cut at" line on.
 `context.configure`.
 
 While a run is going the button is off and reads "Crawling…", and the tab shows the pages fetched,
-the pages left in the queue (still to be looked at, due or not), the elapsed time and the current
+the pages left in the queue (found so far and still to be fetched: in a section, not left out and
+due, or all with "Everything"), the elapsed time and the current
 page. It reads them from the run's record every 1.5 seconds, so a reload or another admin sees the
 same; when no run is going it looks every 10 seconds for one started elsewhere. The latest run's
 result stays until the next one: done with its counts, done with page errors with the list,
-failed with the reason (and "Nothing changed" when no page was stored or removed), or
-interrupted. The status marks use the theme's roles: secondary, accent, danger and neutral. "Run
+failed with the reason (and "Nothing changed" when no page was stored or removed) and the list, or
+interrupted. A list of page errors is folded under its count, and shows the first 20 and how many
+more there are. The status marks use the theme's roles: secondary, accent, danger and neutral. "Run
 history" lists the runs that are kept, each as "Started by" the display name of the user who
 started it, "a deleted account" when that account is deleted, or "Started by skali".
 

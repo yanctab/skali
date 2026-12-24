@@ -259,3 +259,71 @@ fn crawl_now_is_recorded_also_when_nothing_changed() {
         assert_eq!(recorded, [(true, json!("done")), (true, json!("done"))]);
     });
 }
+
+/// Gives the source one section, of the start page and `/sida/*`, fetched
+/// once only, without `/sida/closed`.
+async fn once_only(app: &TestApp, admin: &Caller) {
+    let mut source = app.get(admin, "/admin/source").await.body["source"].clone();
+    source["sections"] = json!([
+        {"name": "Fixed", "description": "", "patterns": ["/", "/sida/*"], "interval": "once"},
+    ]);
+    source["excludes"] = json!(["/sida/closed"]);
+    let saved = app.send(admin, "PUT", "/admin/source", source).await;
+    assert_eq!(saved.status, 200);
+}
+
+/// The pages left in the queue, as told while the run waits for `path`.
+async fn queue_left_at(app: &TestApp, admin: &Caller, site: &Site, path: &str, all: bool) -> Value {
+    crawl_now(app, admin, all).await;
+    asked_for(site, path).await;
+    latest(app, admin).await["progress"]["queue_left"].clone()
+}
+
+#[test]
+fn the_queue_left_counts_no_page_outside_the_sections_or_excluded() {
+    run(async {
+        let site = Site::start().await;
+        site.serve("/robots.txt", 200, "");
+        let links: String = ["/sida/1", "/sida/2", "/elsewhere", "/sida/closed"]
+            .map(|path| format!("<a href=\"{path}\">{path}</a> "))
+            .concat();
+        site.serve("/", 200, &page(&links));
+        site.serve("/sida/1", SILENT, "");
+        let (app, admin) = app_crawling(&site).await;
+        once_only(&app, &admin).await;
+        let left = queue_left_at(&app, &admin, &site, "/sida/1", false).await;
+        assert_eq!(left, json!(1));
+    });
+}
+
+/// A library with `/sida/1` in it, and a start page that is never answered.
+async fn crawled_before_a_stall() -> (Site, TestApp, Caller) {
+    let site = Site::start().await;
+    site.serve("/robots.txt", 200, "");
+    site.serve("/sida/1", 200, &page("<p>One</p>"));
+    let (app, admin) = app_crawling(&site).await;
+    once_only(&app, &admin).await;
+    app.command("admin@club.example", &["crawl", "--page", "/sida/1"])
+        .await
+        .unwrap();
+    site.serve("/", SILENT, "");
+    (site, app, admin)
+}
+
+#[test]
+fn the_queue_left_counts_no_page_that_is_not_due() {
+    run(async {
+        let (site, app, admin) = crawled_before_a_stall().await;
+        let left = queue_left_at(&app, &admin, &site, "/", false).await;
+        assert_eq!(left, json!(0));
+    });
+}
+
+#[test]
+fn the_queue_left_of_everything_counts_the_pages_that_are_not_due() {
+    run(async {
+        let (site, app, admin) = crawled_before_a_stall().await;
+        let left = queue_left_at(&app, &admin, &site, "/", true).await;
+        assert_eq!(left, json!(1));
+    });
+}

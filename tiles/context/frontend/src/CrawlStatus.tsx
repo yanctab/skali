@@ -69,14 +69,31 @@ const counts = (run: Run) =>
 const errorCount = (errors: string[]) =>
   `${errors.length} ${errors.length === 1 ? "error" : "errors"}`;
 
+/** The most errors listed; the rest are counted. */
+const LISTED = 20;
+
+/** What went wrong with single pages, folded under how much of it there is. */
 function Errors({ errors }: { errors: string[] }) {
+  if (errors.length === 0) return null;
+  const more = errors.length - LISTED;
   return (
-    <ul className="flex flex-col gap-1 text-sm break-words">
-      {errors.map((error, index) => (
-        <li key={index}>{error}</li>
-      ))}
-    </ul>
+    <details>
+      <Summary>{errorCount(errors)}</Summary>
+      <ul className="mt-2 flex flex-col gap-1 text-sm break-words">
+        {errors.slice(0, LISTED).map((error, index) => (
+          <li key={index}>{error}</li>
+        ))}
+      </ul>
+      {more > 0 && <p className="mt-1 text-sm text-muted">and {more} more</p>}
+    </details>
   );
+}
+
+/** A failed run's last error is why it failed; the others are pages'. */
+function told(run: Run): { reason?: string; pages: string[] } {
+  return run.status === "failed"
+    ? { reason: run.errors.at(-1), pages: run.errors.slice(0, -1) }
+    : { pages: run.errors };
 }
 
 function CountFigures({ run }: { run: Run }) {
@@ -93,10 +110,11 @@ function CountFigures({ run }: { run: Run }) {
 }
 
 /** The latest run: how far it has come, or how it ended. It stays until the next one. */
-function Latest({ run, now }: { run: Run; now: string }) {
+export function Latest({ run, now }: { run: Run; now: string }) {
   const { word, tone } = statuses[run.status];
   // A run that failed partway may have stored pages before it did
   const untouched = run.new + run.changed + run.removed === 0;
+  const { reason, pages } = told(run);
   return (
     <div className="flex flex-col gap-3">
       {/* Only the state: figures that change each second are not read out */}
@@ -121,14 +139,15 @@ function Latest({ run, now }: { run: Run; now: string }) {
         </>
       )}
       {(run.status === "done" || run.status === "done_with_errors") && <CountFigures run={run} />}
-      {run.status === "done_with_errors" && <Errors errors={run.errors} />}
+      {run.status === "done_with_errors" && <Errors errors={pages} />}
       {run.status === "failed" && (
         <>
           <p className="break-words">
-            {run.errors.at(-1)}
+            <span>{reason}</span>
             {untouched && <strong className="block">Nothing changed.</strong>}
           </p>
           {!untouched && <CountFigures run={run} />}
+          <Errors errors={pages} />
         </>
       )}
       {run.status === "interrupted" && (
@@ -141,7 +160,7 @@ function Latest({ run, now }: { run: Run; now: string }) {
   );
 }
 
-function History({ runs }: { runs: Run[] }) {
+export function History({ runs }: { runs: Run[] }) {
   return (
     <details>
       <Summary>Run history</Summary>
@@ -168,15 +187,9 @@ function History({ runs }: { runs: Run[] }) {
                     ? "Not ended yet."
                     : "No end recorded."}
               </p>
-              <p>
-                {counts(run)}, {errorCount(run.errors)}.
-              </p>
-              {run.errors.length > 0 && (
-                <details>
-                  <Summary>Errors</Summary>
-                  <Errors errors={run.errors} />
-                </details>
-              )}
+              <p>{counts(run)}.</p>
+              {told(run).reason && <p className="break-words">{told(run).reason}</p>}
+              <Errors errors={told(run).pages} />
             </Row>
           ))}
         </RowList>
