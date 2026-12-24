@@ -1,6 +1,6 @@
-import type { Panel, PanelTile, TileState } from "@skali/client";
-import { describe, expect, test } from "vitest";
-import { panelCards, type Session } from "./cards";
+import type { Grant, Panel, PanelTile, TileState } from "@skali/client";
+import { describe, expect, it, test } from "vitest";
+import { accessBadge, panelCards, type Session } from "./cards";
 
 function tile(id: string, state: TileState, overrides: Partial<PanelTile> = {}): PanelTile {
   return {
@@ -149,4 +149,66 @@ test("in the edit view a tile without a page is drawn and selectable", () => {
   const [group] = panelCards({ panel, session: member, options: { edit: true } });
 
   expect(group.cards).toMatchObject([{ id: "library", selectable: true }]);
+});
+
+describe("the access badge", () => {
+  const badge = (grants: Grant[], enabled = true) => accessBadge({ enabled, grants }, new Map());
+
+  it.each<[string, Grant[], string]>([
+    ["the public", ["logged_in", { user: 1 }, "public"], "Public"],
+    ["everyone", [{ user: 1 }, "logged_in"], "Everyone"],
+    ["one user", [{ user: 1 }], "1 user"],
+    ["several users", [{ user: 1 }, { user: 2 }, { user: 3 }], "3 users"],
+    ["no grants", [], "Admins only"],
+  ])("names the broadest access: %s", (_, grants, text) => {
+    expect(badge(grants)).toBe(text);
+  });
+
+  it("says Off for a switched-off tile, whatever its grants", () => {
+    expect(badge(["public"], false)).toBe("Off");
+  });
+
+  const badges = new Map([["news", "Everyone"]]);
+  const badgeOfCard = (edit: boolean) =>
+    panelCards({
+      panel: unsectioned(tile("news", "available")),
+      session: member,
+      options: { edit, badges },
+    })[0].cards[0].badge;
+
+  it("is on the card in edit view", () => {
+    expect(badgeOfCard(true)).toBe("Everyone");
+  });
+
+  it("is not on the card outside edit view", () => {
+    expect(badgeOfCard(false)).toBeNull();
+  });
+});
+
+describe("the access badge for groups", () => {
+  const titles = new Map([
+    ["coaches", "Coaches"],
+    ["parents", "Parents"],
+    ["board", "Board"],
+  ]);
+  const badge = (...grants: Grant[]) => accessBadge({ enabled: true, grants }, titles);
+  const [coaches, parents, board] = ["coaches", "parents", "board"].map((group) => ({ group }));
+
+  it("shows the group titles", () => {
+    expect(badge(coaches, parents)).toBe("Coaches, Parents");
+  });
+
+  it("shows two titles at most, then how many more", () => {
+    expect(badge(coaches, parents, board)).toBe("Coaches, Parents +1");
+  });
+
+  it("shows groups and users together", () => {
+    expect(badge(coaches, { user: 1 }, parents, board, { user: 2 }, { user: 3 })).toBe(
+      "Coaches, Parents +1 · 3 users",
+    );
+  });
+
+  it("falls back to the name of a group without a known title", () => {
+    expect(badge({ group: "referees" })).toBe("referees");
+  });
 });

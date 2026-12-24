@@ -1,4 +1,7 @@
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { Badge } from "./Badge";
 import { Card } from "./Card";
 
 const classes = () => Card({ title: "Hello" }).props.className.split(" ") as string[];
@@ -16,5 +19,10 @@ describe("Card", () => {
     const hovered = classes().filter((name) => name.includes("hover:"));
     expect(hovered).not.toEqual([]);
     for (const name of hovered) expect(name).toMatch(/(^|:)link-hover:/);
+  });
+
+  it("draws its badge in the look for dark surfaces", () => {
+    const badge = renderToStaticMarkup(h(Badge, { on: "dark", children: "Public" }));
+    expect(renderToStaticMarkup(h(Card, { title: "Hello", badge: "Public" }))).toContain(badge);
   });
 });

@@ -3,7 +3,13 @@ import { Button, Card, Eyebrow, Message, Note, PageLayout } from "@skali/kit";
 import { ArrowRight, Lock, LogIn, PowerOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type Ref } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
-import { panelCards, type Card as PanelCard, type CardSign, type CardState } from "./cards";
+import {
+  accessBadge,
+  panelCards,
+  type Card as PanelCard,
+  type CardSign,
+  type CardState,
+} from "./cards";
 import { client } from "./client";
 import { takeEditRequest } from "./editRequest";
 import { useEditView } from "./editView";
@@ -47,6 +53,7 @@ function GridCard({ card, selected, onSelect, buttonRef }: GridCardProps) {
       title={card.label}
       description={card.description}
       sign={Sign && <Sign size={18} />}
+      badge={card.badge ?? undefined}
       status={statuses[card.state]}
       disabled={card.greyedOut}
       switchedOff={card.state === "switched_off"}
@@ -179,6 +186,25 @@ export function PanelPage() {
   // The server says who is an admin; for anyone else there is nothing to edit
   const editing = panel.admin && edit && user !== null;
 
+  // The cards' access badges, read in the edit view and again after each change
+  const [badges, setBadges] = useState<Map<string, string>>();
+  useEffect(() => {
+    if (!editing) return;
+    let current = true;
+    Promise.all([client.listAdminTiles(), client.listGroups()]).then(
+      ([tiles, groups]) => {
+        if (!current) return;
+        const titles = new Map(groups.map((group) => [group.name, group.title]));
+        setBadges(new Map(tiles.map((tile) => [tile.id, accessBadge(tile, titles)])));
+      },
+      // Better none than what may no longer hold
+      () => current && setBadges(undefined),
+    );
+    return () => {
+      current = false;
+    };
+  }, [editing, changes]);
+
   // Asked for from another page, by the menu
   const location = useLocation();
   const navigate = useNavigate();
@@ -212,7 +238,7 @@ export function PanelPage() {
   const groups = panelCards({
     panel: editing ? panel : preview(panel),
     session: user,
-    options: { edit: editing },
+    options: { edit: editing, badges },
   });
 
   const changed = () => setChanges((count) => count + 1);
