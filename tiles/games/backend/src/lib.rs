@@ -94,6 +94,11 @@ pub fn module() -> Module {
                 "configure",
                 post::routes::venues,
             ),
+            Route::post(
+                "/admin/weekend-post/background",
+                "configure",
+                post::api::put_background,
+            ),
         ])
         .commands([
             Command::new(cli::seasons_command(), "configure", cli::seasons),

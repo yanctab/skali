@@ -1,4 +1,7 @@
-//! What kind of picture a file is.
+//! The pictures of the weekend post: what kind a file is, and the stored
+//! background.
+
+use skali_module_api::sqlx::{self, PgPool};
 
 /// The media type the content is, by its first bytes. The name a file came
 /// with says nothing, and SVG is none of these: it can carry script. A copy
@@ -13,4 +16,22 @@ pub fn content_type(bytes: &[u8]) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+/// Puts the background in the place of the one there was.
+pub async fn set_background(
+    db: &PgPool,
+    content_type: &str,
+    bytes: &[u8],
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO games.post_image (kind, bytes, content_type, size)
+         VALUES ('background', $1, $2, $3)",
+    )
+    .bind(bytes)
+    .bind(content_type)
+    .bind(bytes.len() as i32)
+    .execute(db)
+    .await?;
+    Ok(())
 }
