@@ -132,7 +132,7 @@ mod tests {
             crate::database::migrate_command(Some(&db.url()), &[notes()])
                 .await
                 .unwrap();
-            let pool = crate::database::pool(Some(&db.url())).await.unwrap();
+            let pool = db.pool().await;
             for email in ["ann@club.example", "cy@club.example"] {
                 let user = store::create_or_get_user(&pool, email, None).await.unwrap();
                 store::set_admin(&pool, user).await.unwrap();

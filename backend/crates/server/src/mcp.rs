@@ -435,7 +435,7 @@ mod tests {
         crate::database::migrate_command(Some(&db.url()), &modules)
             .await
             .unwrap();
-        let pool = crate::database::pool(Some(&db.url())).await.unwrap();
+        let pool = db.pool().await;
         store::record_tiles_seen(&pool, &modules).await.unwrap();
         let ann = store::create_or_get_user(&pool, "ann@club.example", None)
             .await

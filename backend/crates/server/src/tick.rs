@@ -207,7 +207,7 @@ mod tests {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let (db, pool) = runtime.block_on(async {
             let db = migrated(&modules()).await;
-            let pool = crate::database::pool(Some(&db.url())).await.unwrap();
+            let pool = db.pool().await;
             store::record_tiles_seen(&pool, &modules()).await.unwrap();
             store::set_tile_enabled(&pool, "notes", false)
                 .await

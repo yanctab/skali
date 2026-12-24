@@ -2401,7 +2401,7 @@ mod tests {
         crate::database::migrate_command(Some(&db.url()), &[])
             .await
             .unwrap();
-        let pool = crate::database::pool(Some(&db.url())).await.unwrap();
+        let pool = db.pool().await;
         let state = test_state(pool);
         let link = crate::auth::admin::create(
             &state.pool,
@@ -2449,7 +2449,7 @@ mod tests {
         crate::database::migrate_command(Some(&db.url()), &[])
             .await
             .unwrap();
-        let pool = crate::database::pool(Some(&db.url())).await.unwrap();
+        let pool = db.pool().await;
         let state = test_state(pool);
         let link = crate::auth::admin::create(
             &state.pool,
@@ -3013,7 +3013,7 @@ mod tests {
         let state = state_with_admin(&db, "correct horse").await;
         fail_ann(&state, 6).await;
         let other = AppState {
-            pool: crate::database::pool(Some(&db.url())).await.unwrap(),
+            pool: db.pool().await,
             ..state.clone()
         };
         let response = login_from(
@@ -4821,7 +4821,7 @@ mod tests {
         crate::database::migrate_command(Some(&db.url()), &[])
             .await
             .unwrap();
-        let state = test_state(crate::database::pool(Some(&db.url())).await.unwrap());
+        let state = test_state(db.pool().await);
         let url = "http://localhost:8080";
 
         // Bea is the bootstrapped admin, Ann a second one.
