@@ -180,7 +180,11 @@ fn game() -> Row {
 /// The layout of one day of `count` games, on a square picture of 4000, where
 /// the lists of these tests have room to spare.
 fn listed(count: usize, input: LookInput) -> Layout {
-    let look = Fields::default().look(input).unwrap();
+    laid_out(count, &Fields::default().look(input).unwrap())
+}
+
+/// As [`listed`], with the look made.
+fn laid_out(count: usize, look: &Look) -> Layout {
     let rows: Vec<Row> = (0..count).map(|_| game()).collect();
     let block = Block {
         heading: Templates::new(None, None, None)
@@ -190,7 +194,7 @@ fn listed(count: usize, input: LookInput) -> Layout {
     };
     let db = fontdb();
     let measure = measure(&db, look.font);
-    lay_out(&[block], &look, (4000, 4000), &measure).unwrap()
+    lay_out(&[block], look, (4000, 4000), &measure).unwrap()
 }
 
 /// The row spacing and the heading size of the layout, in percent of the
@@ -313,5 +317,38 @@ fn with_auto_adjust_a_row_spacing_or_heading_size_asked_for_wins() {
     assert_eq!(
         [adjusted(None, Some("120")), adjusted(Some("200"), None)],
         [(130.0, 120.0), (200.0, 130.0)]
+    );
+}
+
+#[test]
+fn with_auto_adjust_and_no_area_asked_for_the_standard_areas_are_used() {
+    // Where the heading starts, which is at the left of the area
+    let left = |count, area, area_many| {
+        let off = Fields {
+            auto_adjust: false,
+            ..Fields::default()
+        };
+        let input = LookInput {
+            area,
+            area_many,
+            auto_adjust: true,
+            ..LookInput::default()
+        };
+        let layout = laid_out(count, &off.look(input).unwrap());
+        let Item::Text { x, .. } = &layout.items[0] else {
+            panic!("the heading is first");
+        };
+        x.round()
+    };
+    let few = Some("10,0,60,100");
+    let many = Some("30,0,60,100");
+
+    assert_eq!(
+        [
+            [left(4, None, None), left(5, None, None)],
+            [left(4, few, None), left(5, few, None)],
+            [left(4, None, many), left(5, None, many)],
+        ],
+        [[2160.0, 1760.0], [400.0, 400.0], [2160.0, 1200.0]]
     );
 }
