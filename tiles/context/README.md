@@ -43,7 +43,7 @@ One source per deployment, set up on the Svenskalag tab of `context-admin`.
 | Pause between requests, in milliseconds | `pause_ms` | `1500` |
 | Most pages in one run | `max_pages` | `400` |
 | User-Agent | `user_agent` | `skali-crawler/<version> (+<start address>)`; filled in when saved blank, and may be extended with a contact address |
-| Content element id (Advanced) | `content_id` | `contentContainer` |
+| Content element ids (Advanced), tried in order | `content_ids` | `contentContainer`, `siteCol` |
 | "Cut at" lines (Advanced): from such a line on, the text is left out | `cut_at` | `Skriv ut`, `Tjäna pengar till föreningen`, `Levererat av` |
 | "Remove" lines (Advanced) | `remove` | `×`, `Redigera sidrubrik`, `Spara`, `Avbryt` |
 

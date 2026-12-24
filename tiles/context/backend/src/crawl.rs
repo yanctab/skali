@@ -521,7 +521,7 @@ async fn walk(
             links.iter().for_each(|found| queue.add(found.clone()));
         }
         let Some(extracted) = extract::extract(&html, &url, &source) else {
-            let error = format!("no element with id {}", source.content_id);
+            let error = format!("no element with id {}", source.content_ids.join(" or "));
             counts.errors.push(format!("{path}: {error}"));
             tell(queue.paths.len(), &error);
             continue;

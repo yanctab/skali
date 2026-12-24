@@ -85,7 +85,7 @@ fn edited() -> Value {
         "pause_ms": 2500,
         "max_pages": 50,
         "user_agent": "skali-crawler/0.1.0 (+https://club.example; web@club.example)",
-        "content_id": "content",
+        "content_ids": ["content", "main-column"],
         "cut_at": ["Print"],
         "remove": ["Share"]
     })
@@ -114,7 +114,7 @@ fn a_new_source_has_the_default_pace_content_and_user_agent() {
             "pause_ms",
             "max_pages",
             "user_agent",
-            "content_id",
+            "content_ids",
             "cut_at",
             "remove",
         ]
@@ -125,7 +125,7 @@ fn a_new_source_has_the_default_pace_content_and_user_agent() {
                 json!(1500),
                 json!(400),
                 json!("skali-crawler/0.1.0 (+https://club.example)"),
-                json!("contentContainer"),
+                json!(["contentContainer", "siteCol"]),
                 json!(["Skriv ut", "Tjäna pengar till föreningen", "Levererat av"]),
                 json!(["×", "Redigera sidrubrik", "Spara", "Avbryt"]),
             ]
@@ -191,6 +191,7 @@ fn spaces_around_values_and_blank_lines_are_removed() {
         source["other_urls"] = json!(["http://www.club.example", ""]);
         source["excludes"] = json!(["", " /p12/truppen* ", "*:*"]);
         source["sections"][0]["patterns"] = json!(["/p12", "/p12/*", "  "]);
+        source["content_ids"] = json!([" content ", "", "main-column"]);
         let saved = app.send(&admin, "PUT", SOURCE, source).await;
         assert_eq!(saved.body, edited());
     });
@@ -270,5 +271,36 @@ fn deleting_is_audited_with_the_user_and_the_page_count() {
         .await
         .unwrap();
         assert_eq!(audited, ["admin@club.example 2"]);
+    });
+}
+
+/// A source saved when it had a single content element id: the migrations
+/// after that are applied to it.
+#[test]
+fn a_stored_single_content_id_becomes_a_list_and_the_old_default_gets_the_new_one() {
+    run(async {
+        let mut read = Vec::new();
+        for id in ["content", "contentContainer"] {
+            let mut module = tile_context::module();
+            let later: Vec<_> = module.migrations.extract_if(.., |m| m.version > 7).collect();
+            let app = TestApp::new(module).await;
+            let admin = app.admin().await;
+            let mut sql = format!(
+                "SET search_path TO context;
+                 INSERT INTO source (start_url, other_urls, pause_ms, max_pages, user_agent,
+                     content_id, cut_at, remove)
+                 VALUES ('https://club.example', '{{}}', 0, 1, 'crawler', '{id}', '{{}}', '{{}}');"
+            );
+            for migration in later {
+                sql.push_str(&migration.sql);
+            }
+            sql.push_str("; RESET search_path;");
+            sqlx::raw_sql(&sql).execute(app.db()).await.unwrap();
+            read.push(app.get(&admin, SOURCE).await.body["source"]["content_ids"].clone());
+        }
+        assert_eq!(
+            read,
+            [json!(["content"]), json!(["contentContainer", "siteCol"])]
+        );
     });
 }

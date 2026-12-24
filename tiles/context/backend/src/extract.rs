@@ -53,9 +53,10 @@ const BLOCKS: &[&str] = &[
 pub fn extract(html: &str, base: &Url, source: &Source) -> Option<Extracted> {
     let page = Html::parse_document(html);
     let with_id = Selector::parse("[id]").expect("a selector");
-    let content = page
-        .select(&with_id)
-        .find(|element| element.attr("id") == Some(source.content_id.as_str()))?;
+    let content = source.content_ids.iter().find_map(|id| {
+        page.select(&with_id)
+            .find(|element| element.attr("id") == Some(id.as_str()))
+    })?;
     let titles = Selector::parse("title").expect("a selector");
     let title = page
         .select(&titles)
@@ -310,6 +311,18 @@ mod tests {
                  \n\
                  Visa mer Till toppen"
             )
+        );
+    }
+
+    #[test]
+    fn the_first_listed_id_that_the_page_has_is_the_content_element() {
+        let columns = |ids: &str| extracted(ids).markdown;
+        assert_eq!(
+            [
+                columns(r#"<div id="siteCol">Column</div><div id="contentContainer">Container</div>"#),
+                columns(r#"<div id="other">Other</div><div id="siteCol">Column</div>"#),
+            ],
+            ["Container", "Column"]
         );
     }
 }

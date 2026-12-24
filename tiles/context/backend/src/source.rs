@@ -18,8 +18,9 @@ pub struct Source {
     pub max_pages: u32,
     /// Blank until saved, which fills in the default.
     pub user_agent: String,
-    /// The id of the element that holds a page's text.
-    pub content_id: String,
+    /// The ids of the element that holds a page's text, tried in order: the
+    /// site's template decides which a page has.
+    pub content_ids: Vec<String>,
     /// From such a line on, a page's text is left out.
     pub cut_at: Vec<String>,
     /// Such a line is left out.
@@ -120,8 +121,8 @@ impl Source {
     pub fn checked(mut self) -> Result<Self, Invalid> {
         trim(&mut self.start_url);
         trim(&mut self.user_agent);
-        trim(&mut self.content_id);
         tidy(&mut self.other_urls);
+        tidy(&mut self.content_ids);
         tidy(&mut self.excludes);
         tidy(&mut self.cut_at);
         tidy(&mut self.remove);
@@ -245,7 +246,7 @@ pub fn defaults() -> Source {
         pause_ms: 1500,
         max_pages: 400,
         user_agent: String::new(),
-        content_id: "contentContainer".to_string(),
+        content_ids: strings(&["contentContainer", "siteCol"]),
         cut_at: strings(&["Skriv ut", "Tjäna pengar till föreningen", "Levererat av"]),
         remove: strings(&["×", "Redigera sidrubrik", "Spara", "Avbryt"]),
     }
