@@ -87,6 +87,22 @@ new_tile_has_a_route_and_a_test() {
 }
 check "the new tile has a route with a permission and a test that uses skali-testing only" new_tile_has_a_route_and_a_test
 check "the new tile spec lists its route" grep -q 'GET /about' tiles/clubnews/README.md
+# A section of the new tile spec on one line, so that a phrase may wrap
+new_tile_spec_section() { # new_tile_spec_section <heading>
+    sed -n "/^## $1\$/,/^## /p" tiles/clubnews/README.md | tr '\n' ' ' | tr -s ' '
+}
+new_tile_spec_splits_setup_and_data() {
+    local section
+    section="$(new_tile_spec_section 'Setup tile and data tile')"
+    grep -q 'setup tile.*for admins.*stays without grants' <<< "$section" || return 1
+    grep -q 'data tile.*read permission.*public.*admin may grant.*to the public' <<< "$section"
+}
+check "the new tile spec describes the setup tile and the data tile" new_tile_spec_splits_setup_and_data
+new_tile_spec_says_who_calls_a_tool() {
+    new_tile_spec_section 'MCP' |
+        grep -q "tool names one of the module's permissions.*anonymous.*only when.*tile is granted to the public"
+}
+check "the new tile spec says when an anonymous caller may call an MCP tool" new_tile_spec_says_who_calls_a_tool
 new_tile_route_is_described() {
     local routes
     routes="$(just describe club --json | jq -c '[.modules[] | select(.id == "clubnews") | .routes[] | [.method, .path, .permission]]')"

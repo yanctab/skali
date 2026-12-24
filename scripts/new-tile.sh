@@ -32,6 +32,18 @@ What the tile is for, in one or two sentences.
 - Who gets it by default: admins only, until an admin grants it; it may be granted to the
   public (its rule is public)
 
+## Setup tile and data tile
+
+A module that offers data keeps its setup apart from the data, in two tiles (ADR 0012). The
+model is skali's \`hello\` tile.
+
+- The setup tile, \`$id-admin\`, is where the module is configured. It is for admins and
+  stays without grants.
+- The data tile, \`$id\`, shows the data. Its read permission, \`$id.read\`, has the rule
+  public when the data may be public. An admin may grant the data tile to the public.
+
+Nothing is public until an admin grants it.
+
 ## Actions and permissions
 
 | Action | Allows | Rule |
@@ -69,6 +81,9 @@ In \`frontend/\` (ADR 0014).
 ## MCP
 
 None.
+
+A tool names one of the module's permissions. An anonymous MCP caller can call it only when
+that permission's tile is granted to the public (ADR 0020).
 MD
 
 cat > "$tile/backend/Cargo.toml" << TOML
