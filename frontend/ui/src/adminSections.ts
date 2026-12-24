@@ -37,8 +37,7 @@ export const adminSubPages: Pick<AdminSection, "path" | "page">[] = [
 
 /** An entry of the admin's part of the menu: a link to a page, or an action. */
 export type AdminMenuItem = { label: string; icon: IconName } & (
-  | { kind: "link"; target: string }
-  | { kind: "action"; onSelect: () => void }
+  { kind: "link"; target: string } | { kind: "action"; onSelect: () => void }
 );
 
 /**
