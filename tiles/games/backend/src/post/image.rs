@@ -1,5 +1,5 @@
 //! The pictures of the weekend post: what kind a file is, and the stored
-//! background.
+//! background and sample.
 
 use skali_module_api::sqlx::{self, PgPool};
 
@@ -48,11 +48,20 @@ pub struct Image {
 
 /// The stored background, or `None` when there is none.
 pub async fn background(db: &PgPool) -> Result<Option<Image>, sqlx::Error> {
-    let row: Option<(String, Vec<u8>)> = sqlx::query_as(
-        "SELECT content_type, bytes FROM games.post_image WHERE kind = 'background'",
-    )
-    .fetch_optional(db)
-    .await?;
+    stored(db, "background").await
+}
+
+/// The stored sample, or `None` when none has been saved.
+pub async fn sample(db: &PgPool) -> Result<Option<Image>, sqlx::Error> {
+    stored(db, "sample").await
+}
+
+async fn stored(db: &PgPool, kind: &str) -> Result<Option<Image>, sqlx::Error> {
+    let row: Option<(String, Vec<u8>)> =
+        sqlx::query_as("SELECT content_type, bytes FROM games.post_image WHERE kind = $1")
+            .bind(kind)
+            .fetch_optional(db)
+            .await?;
     Ok(row.map(|(content_type, bytes)| Image {
         content_type,
         bytes,

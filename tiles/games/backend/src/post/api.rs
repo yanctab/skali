@@ -1,4 +1,4 @@
-//! The routes of the weekend post's settings.
+//! The routes of the weekend post's pictures.
 
 use skali_module_api::axum::body::Bytes;
 use skali_module_api::axum::extract::rejection::BytesRejection;
@@ -55,6 +55,24 @@ pub async fn background(ctx: Ctx) -> Response {
         )
             .into_response(),
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `GET /weekend-post/sample`: the stored sample.
+pub async fn sample(ctx: Ctx) -> Response {
+    match image::sample(ctx.db()).await {
+        Ok(Some(image)) => (
+            [
+                (header::CONTENT_TYPE, image.content_type.as_str()),
+                // The next sample is at the same address
+                (header::CACHE_CONTROL, "no-cache"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            image.bytes,
+        )
+            .into_response(),
+        Ok(None) => refused(StatusCode::NOT_FOUND, "not_found"),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
