@@ -13,7 +13,7 @@ pub fn search_context() -> Tool {
     Tool::new(
         "search_context",
         "Search the organization's library: the text of its web pages and uploaded documents. \
-         Gives the matching pages, the best first, each once, with its page_id, title, \
+         Gives the matching pages, the best first, each once, with its id (which get_document takes), title, \
          heading_path, an extract of the text around the match, the source url, when it was \
          fetched and last changed, stale: true when the page may be out of date, and uploaded: \
          true for an uploaded document, which was uploaded when it says fetched. The url of a \
@@ -107,7 +107,7 @@ pub fn get_document() -> Tool {
             "properties": {
                 "id": {
                     "type": "integer",
-                    "description": "The id from list_documents, or the page_id from search_context"
+                    "description": "The id from list_documents or search_context"
                 }
             },
             "required": ["id"]

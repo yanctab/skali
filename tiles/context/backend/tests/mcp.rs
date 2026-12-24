@@ -51,6 +51,24 @@ fn search_context_gives_the_hits_with_their_sources_and_dates() {
 }
 
 #[test]
+fn search_context_names_the_page_id_as_list_documents_does_for_get_document() {
+    run(async {
+        let (_site, app) = library_of(&[("Members", "<p>Bananas</p>")]).await;
+        open_to_the_public(&app).await;
+        let text = call(&app, "search_context", json!({ "query": "bananas" })).await;
+        let hit = serde_json::from_str::<Vec<Value>>(&text).unwrap().remove(0);
+        let described = tools(&app).await[0]["description"]
+            .as_str()
+            .unwrap()
+            .contains("its id (which get_document takes)");
+        assert_eq!(
+            (&hit["id"], hit.get("page_id"), described),
+            (&only_id(&app).await, None, true)
+        );
+    });
+}
+
+#[test]
 fn search_context_gives_a_page_once_and_counts_its_limit_in_pages() {
     run(async {
         let many: String = (1..=22).map(|n| format!("<h1>Bananas {n}</h1>")).collect();

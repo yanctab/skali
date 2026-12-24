@@ -227,7 +227,7 @@ fn written(hit: &Hit) -> String {
     format!(
         "{} (page {}{})\n{url}{} {}, changed {}\n{}",
         path.join(" > "),
-        hit.page_id,
+        hit.id,
         if hit.stale { ", stale" } else { "" },
         if hit.uploaded { "uploaded" } else { "fetched" },
         hit.fetched.format("%Y-%m-%d"),

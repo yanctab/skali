@@ -305,7 +305,7 @@ recently changed page comes first. Only pages with status `ok` are found.
 | `--max N` | gives at most `N` hits; 8 without it, and never more than 20 |
 | `--json` | prints the hits as a JSON list |
 
-A hit is a chunk: `page_id`, `title`, `heading_path`, an `extract` of the text around the match,
+A hit is a chunk: its page's `id`, `title`, `heading_path`, an `extract` of the text around the match,
 the page's `url`, `fetched`, `changed`, `stale` when the page was fetched more than twice its
 section's interval ago, and `uploaded` when it is an uploaded document, whose `fetched` is when
 it was uploaded. A page of a section that is fetched `once`, or that is no more, is never
@@ -378,4 +378,4 @@ listed or read.
 |---|---|---|
 | `search_context` | `query`, `section?`, `limit?` | the hits of the [search](#search), as a JSON list, one per page: its best chunk. `limit` counts pages: 8 without it, never more than 20 |
 | `list_documents` | `section?` | a JSON list of the pages, by section and title: `id`, `title`, `url`, `section`, `fetched`, `changed`, `uploaded`. Without a source address `url` is an empty string |
-| `get_document` | `id` (a hit's `page_id`) | the page's Markdown, headed by its title, source URL and the days it was fetched and changed; an uploaded document by its title, its source URL if it has one, and the days it was uploaded and changed. A long page comes in parts |
+| `get_document` | `id` (of a hit or a listed page) | the page's Markdown, headed by its title, source URL and the days it was fetched and changed; an uploaded document by its title, its source URL if it has one, and the days it was uploaded and changed. A long page comes in parts |

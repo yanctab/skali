@@ -17,10 +17,10 @@ const crawled = {
 const upload = { ...crawled, section: "Documents", uploaded: true, status: "current" as const };
 
 /** What a hit on the search page shows. */
-function hit(page: typeof crawled | typeof upload): string {
+function hit(page: typeof crawled | typeof upload, last: number | null = null): string {
   const stale = !page.uploaded;
-  const matched = { ...page, page_id: page.id, heading_path: [], extract: "x", stale };
-  return renderToStaticMarkup(h(Hits, { hits: [matched], last: null, open: () => {} }));
+  const matched = { ...page, heading_path: [], extract: "x", stale };
+  return renderToStaticMarkup(h(Hits, { hits: [matched], last, open: () => {} }));
 }
 
 /** What the reader says beside the text. */
@@ -53,6 +53,10 @@ describe("an uploaded document", () => {
 describe("a crawled page", () => {
   it("is a hit with its address, when it was fetched and that it is stale", () => {
     expect(says(hit(crawled))).toEqual(["Fetched", "Stale", "href="]);
+  });
+
+  it("is the hit to come back to when it was the last one opened, by its id", () => {
+    expect(hit(crawled, crawled.id)).toContain("autofocus");
   });
 
   it("is read with its source, when it was fetched and its status", () => {
