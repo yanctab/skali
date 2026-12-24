@@ -108,10 +108,9 @@ pub fn rows(games: Vec<Input>, venues: &[String]) -> Rows {
 
     // How often each side is named: our own club is in every game
     let mut named: HashMap<String, usize> = HashMap::new();
-    for side in listed.iter().flat_map(|game| [&game.home, &game.away]) {
-        if let Some(side) = side {
-            *named.entry(normalized(side)).or_default() += 1;
-        }
+    let sides = listed.iter().flat_map(|game| [&game.home, &game.away]);
+    for side in sides.flatten() {
+        *named.entry(normalized(side)).or_default() += 1;
     }
 
     let mut days: Vec<Day> = Vec::new();
