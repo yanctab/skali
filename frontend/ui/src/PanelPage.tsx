@@ -2,9 +2,10 @@ import type { Panel } from "@skali/client";
 import { Card, Eyebrow, Message, Note, PageLayout } from "@skali/kit";
 import { ArrowRight, Lock, LogIn, PowerOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type Ref } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { panelCards, type Card as PanelCard, type CardSign, type CardState } from "./cards";
 import { client } from "./client";
+import { takeEditRequest } from "./editRequest";
 import { EditSwitch } from "./EditSwitch";
 import { useEditView } from "./editView";
 import { Icon } from "./Icon";
@@ -153,6 +154,12 @@ export function PanelPage() {
 
   // The server says who is an admin; for anyone else there is nothing to edit
   const editing = panel.admin && edit && user !== null;
+
+  // Asked for from another page, by the menu
+  const location = useLocation();
+  useEffect(() => {
+    takeEditRequest(location, () => setEdit(true));
+  }, [location]);
 
   // No box stays open from one turn of the edit view to the next
   useEffect(() => {

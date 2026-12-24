@@ -1,4 +1,5 @@
 import { Outlet, useLocation, useMatch, useNavigate } from "react-router";
+import { editRequestState } from "./editRequest";
 import { useEditView } from "./editView";
 import { MenuBar } from "./MenuBar";
 import { loginAddress } from "./returnAddress";
@@ -25,7 +26,11 @@ export function Shell() {
   }
 
   function editPanel() {
-    setEditing(!editing);
+    if (pathname === "/") {
+      setEditing(!editing);
+    } else {
+      navigate("/", { state: editRequestState });
+    }
   }
 
   // Not on the panel. Nor before the server has said who is logged in: what a
