@@ -252,3 +252,71 @@ fn status_shows_the_last_run_and_how_each_section_stands() {
         );
     });
 }
+
+/// Gives the source a section fetched each day and one fetched each week.
+async fn daily_and_weekly(app: &TestApp) {
+    let admin = app.admin().await;
+    let mut source = app.get(&admin, "/admin/source").await.body["source"].clone();
+    source["sections"] = json!([
+        {"name": "News", "description": "", "patterns": ["/nyheter"], "interval": "1d"},
+        {"name": "Fixed", "description": "", "patterns": ["/sida/*"], "interval": "7d"},
+    ]);
+    let saved = app.send(&admin, "PUT", "/admin/source", source).await;
+    assert_eq!(saved.status, 200);
+}
+
+/// A crawled library of one page of each section.
+async fn daily_and_weekly_library() -> (Site, TestApp) {
+    let site = Site::start().await;
+    site.serve("/robots.txt", 200, "");
+    site.serve("/nyheter", 200, &page("<p>News</p>"));
+    site.serve("/sida/1", 200, &page("<p>Fixed</p>"));
+    let app = app_crawling(&site).await;
+    daily_and_weekly(&app).await;
+    app.command(ADMIN, &["crawl", "--page", "/nyheter", "--page", "/sida/1"])
+        .await
+        .unwrap();
+    (site, app)
+}
+
+/// Makes it `ago` since every page was fetched.
+async fn fetched_ago(app: &TestApp, ago: &str) {
+    sqlx::query("UPDATE context.page SET fetched = now() - $1::interval")
+        .bind(ago)
+        .execute(app.db())
+        .await
+        .unwrap();
+}
+
+/// The pages a tick asked for, `robots.txt` left out.
+async fn fetched_by_tick(app: &TestApp, site: &Site) -> Vec<String> {
+    let before = site.requested().len();
+    app.tick().await.unwrap();
+    site.requested()
+        .into_iter()
+        .skip(before)
+        .filter(|path| path != "/robots.txt")
+        .collect()
+}
+
+#[test]
+fn a_tick_crawls_only_the_pages_whose_interval_has_run_out() {
+    run(async {
+        let (site, app) = daily_and_weekly_library().await;
+        fetched_ago(&app, "2 days").await;
+        assert_eq!(fetched_by_tick(&app, &site).await, ["/nyheter"]);
+    });
+}
+
+#[test]
+fn a_tick_with_no_source_does_nothing() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        app.admin().await;
+        let ticked = app.tick().await;
+        assert_eq!(
+            (ticked, status(&app).await["last_run"].clone()),
+            (Ok(()), Value::Null)
+        );
+    });
+}
