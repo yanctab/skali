@@ -28,6 +28,9 @@ export interface Look {
   auto_adjust: boolean;
 }
 
+/** A field of the look that is typed or chosen. */
+type Field = Exclude<keyof Look, "auto_adjust">;
+
 const colourRefusal = "Write the colour as # and six digits or letters a to f.";
 
 /** Why a look is refused, by the server's reason: at which field, and in words. */
@@ -96,33 +99,23 @@ interface LookFieldsProps {
 export function LookFields({ look, refused, onChange }: LookFieldsProps) {
   const refusal = refusals[refused ?? ""];
   const error = (field: keyof Look) => (refusal?.field === field ? refusal.said : undefined);
-  const bind = (field: Exclude<keyof Look, "auto_adjust">) => ({
+  const bind = (field: Field) => ({
     value: look[field],
     onChange: (event: { target: { value: string } }) =>
       onChange({ ...look, [field]: event.target.value }),
   });
 
-  const number = (
-    field: Exclude<keyof Look, "auto_adjust">,
-    label: string,
-    min: number,
-    max: number,
-    hint?: string,
-  ) => (
+  const number = (field: Field, label: string, min: number, max: number, hint?: string) => (
     <FormField label={label} hint={hint} error={error(field)}>
       <TextInput type="number" min={min} max={max} step="any" {...bind(field)} />
     </FormField>
   );
-  const colour = (field: Exclude<keyof Look, "auto_adjust">, label: string, hint?: string) => (
+  const colour = (field: Field, label: string, hint?: string) => (
     <FormField label={label} hint={hint} error={error(field)}>
       <TextInput maxLength={7} spellCheck={false} autoCapitalize="none" {...bind(field)} />
     </FormField>
   );
-  const choice = (
-    field: Exclude<keyof Look, "auto_adjust">,
-    label: string,
-    options: string[][],
-  ) => (
+  const choice = (field: Field, label: string, options: string[][]) => (
     <FormField label={label} error={error(field)}>
       <Select {...bind(field)}>
         {options.map(([value, said]) => (
