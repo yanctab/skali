@@ -103,3 +103,30 @@ fn a_second_upload_replaces_the_first() {
         );
     });
 }
+
+#[test]
+fn an_upload_is_put_in_the_audit_log_with_its_type_and_size() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+
+        app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
+
+        let details: Vec<String> = sqlx::query_scalar(
+            "SELECT details::text FROM skali.audit_log
+             WHERE action = 'games.post.background_set'",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        let expected = json!({ "content_type": "image/png", "size": PNG.len() });
+        assert_eq!(details.len(), 1);
+        assert_eq!(
+            skali_module_api::serde_json::from_str::<skali_module_api::serde_json::Value>(
+                &details[0]
+            )
+            .unwrap(),
+            expected
+        );
+    });
+}

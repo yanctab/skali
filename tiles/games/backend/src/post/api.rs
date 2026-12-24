@@ -27,7 +27,18 @@ pub async fn put_background(ctx: Ctx, body: Result<Bytes, BytesRejection>) -> Re
     let Some(content_type) = image::content_type(&bytes) else {
         return refused(StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_image");
     };
-    match image::set_background(ctx.db(), content_type, &bytes).await {
+    if image::set_background(ctx.db(), content_type, &bytes)
+        .await
+        .is_err()
+    {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    // What kind of picture and how big, never the bytes
+    let details = json!({ "content_type": content_type, "size": bytes.len() });
+    match ctx
+        .audit("games.post.background_set", None, details)
+        .await
+    {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
