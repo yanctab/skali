@@ -2,6 +2,7 @@ use super::*;
 use crate::post::look::{validate, Font, LookInput};
 use crate::post::names::Language;
 use crate::post::rows::Row;
+use crate::post::saved::Fields;
 use crate::post::template::Templates;
 
 #[test]
@@ -162,4 +163,67 @@ fn the_date_is_drawn_in_the_chosen_weight_and_another_is_refused() {
             Some("the date weight is regular, semibold or bold"),
         )
     );
+}
+
+/// A game of a list.
+fn game() -> Row {
+    Row {
+        id: "1".to_string(),
+        starts_at: chrono::DateTime::parse_from_rfc3339("2027-02-06T10:00:00+01:00").unwrap(),
+        venue: "Sport Hall".to_string(),
+        opponent: Some("North IF".to_string()),
+        chips: vec!["P12".to_string()],
+        series: None,
+    }
+}
+
+/// The layout of one day of `count` games, on a square picture of 4000, where
+/// the lists of these tests have room to spare.
+fn listed(count: usize, input: LookInput) -> Layout {
+    let look = Fields::default().look(input).unwrap();
+    let rows: Vec<Row> = (0..count).map(|_| game()).collect();
+    let block = Block {
+        heading: Templates::new(None, None, None)
+            .unwrap()
+            .heading_parts(rows[0].starts_at.date_naive(), Language::English),
+        rows: &rows,
+    };
+    let db = fontdb();
+    let measure = measure(&db, look.font);
+    lay_out(&[block], &look, (4000, 4000), &measure).unwrap()
+}
+
+/// The row spacing and the heading size of the layout, in percent of the
+/// usual ones.
+fn percents(layout: &Layout) -> (f32, f32) {
+    let baselines: Vec<f32> = layout
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Text { y, text, .. } if text == "North IF" => Some(*y),
+            _ => None,
+        })
+        .collect();
+    let Item::Text { size: heading, .. } = &layout.items[0] else {
+        panic!("the heading is first");
+    };
+    (
+        ((baselines[1] - baselines[0]) / (layout.size * 1.65) * 100.0).round(),
+        (heading / (layout.size * 1.25) * 100.0).round(),
+    )
+}
+
+#[test]
+fn with_auto_adjust_the_spacing_and_heading_size_follow_the_number_of_rows() {
+    let adjusted = [8, 3].map(|count| {
+        percents(&listed(
+            count,
+            LookInput {
+                auto_adjust: true,
+                ..LookInput::default()
+            },
+        ))
+    });
+
+    assert_eq!(adjusted, [(130.0, 130.0), (170.0, 145.0)]);
 }

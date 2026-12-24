@@ -1,14 +1,41 @@
 //! What `--auto-adjust` chooses from the number of rows of the weekend.
 
-/// The numbers of rows a look is picked for.
-const BUCKETS: [usize; 6] = [2, 4, 6, 8, 10, 12];
+/// What a list of a number of rows is set with.
+pub struct Pick {
+    /// The number of rows this is for.
+    pub bucket: usize,
+    /// In percent, as in the look.
+    pub row_spacing: u16,
+    pub heading_size: u16,
+}
+
+/// Picked by rendering every bucket on a real background and comparing by eye.
+const PICKS: [Pick; 6] = [
+    pick(2, 190, 150),
+    pick(4, 170, 145),
+    pick(6, 140, 130),
+    pick(8, 130, 130),
+    pick(10, 95, 110),
+    pick(12, 90, 105),
+];
+
+const fn pick(bucket: usize, row_spacing: u16, heading_size: u16) -> Pick {
+    Pick {
+        bucket,
+        row_spacing,
+        heading_size,
+    }
+}
 
 /// The number of rows the look is picked for: `rows` rounded up.
 pub fn bucket(rows: usize) -> usize {
-    BUCKETS
-        .into_iter()
-        .find(|bucket| *bucket >= rows)
-        .unwrap_or(BUCKETS[BUCKETS.len() - 1])
+    for_rows(rows).bucket
+}
+
+/// What a list of `rows` rows is set with; above the last bucket, as that.
+pub fn for_rows(rows: usize) -> &'static Pick {
+    let last = &PICKS[PICKS.len() - 1];
+    PICKS.iter().find(|pick| pick.bucket >= rows).unwrap_or(last)
 }
 
 #[cfg(test)]

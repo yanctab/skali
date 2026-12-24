@@ -71,6 +71,8 @@ pub struct Look {
     pub heading_size: u16,
     /// The weight of the day headings' text other than the weekday.
     pub date_weight: Weight,
+    /// The number of rows picks the row spacing and heading size.
+    pub auto_adjust: bool,
 }
 
 /// The settings as they are written; what is left out has its default.
@@ -88,6 +90,7 @@ pub struct LookInput<'a> {
     pub row_spacing: Option<&'a str>,
     pub heading_size: Option<&'a str>,
     pub date_weight: Option<&'a str>,
+    pub auto_adjust: bool,
 }
 
 /// The two colours a chip's text can have.
@@ -114,6 +117,7 @@ impl Default for Look {
             row_spacing: 100,
             heading_size: 100,
             date_weight: Weight::Bold,
+            auto_adjust: false,
         }
     }
 }
@@ -293,6 +297,7 @@ pub fn validate(input: LookInput) -> Result<Look, LookError> {
         row_spacing,
         heading_size,
         date_weight,
+        auto_adjust: input.auto_adjust,
     })
 }
 

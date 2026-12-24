@@ -107,6 +107,7 @@ async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
             row_spacing: text("row-spacing"),
             heading_size: text("heading-size"),
             date_weight: text("date-weight"),
+            auto_adjust: false,
         })?;
     let saved = settings::load(ctx.db())
         .await

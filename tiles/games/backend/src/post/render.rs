@@ -8,6 +8,7 @@ use base64::Engine;
 use resvg::usvg::{self, fontdb};
 use resvg::{tiny_skia, usvg::Transform};
 
+use super::auto;
 use super::layout::{layout, Block, Item, Layout, Rect, RowStyle};
 use super::look::{chip_colour, chip_text, Font, Look, Weight};
 use super::names::Language;
@@ -115,14 +116,21 @@ fn lay_out(
     measure: &dyn Fn(&str, Weight, f32) -> f32,
 ) -> Result<Layout, &'static str> {
     let short = width.min(height) as f32;
+    let (spacing, heading_size) = if look.auto_adjust {
+        let rows = blocks.iter().map(|block| block.rows.len()).sum();
+        let pick = auto::for_rows(rows);
+        (pick.row_spacing, pick.heading_size)
+    } else {
+        (look.row_spacing, look.heading_size)
+    };
     layout(
         blocks,
         list_area(look, (width, height)),
         look.panel_opacity > 0.0,
         RowStyle {
             opponent: look.font.weight(look.opponent_weight),
-            spacing: look.row_spacing,
-            heading_size: look.heading_size,
+            spacing,
+            heading_size,
             date: look.font.weight(look.date_weight),
         },
         (short * SIZES.0, short * SIZES.1),
