@@ -353,6 +353,7 @@ relative path is taken from the folder the command is run in.
 | `--opponent-weight regular\|semibold\|bold` | how heavy the opponents' names are; Bebas Neue has no SemiBold and draws `semibold` in bold | `semibold` |
 | `--panel-colour <#rrggbb>` | the colour of a panel behind the list | `#000000` |
 | `--panel-opacity <0-100>` | how opaque the panel is, in percent. Above 0 it is a rounded rectangle under the text. It has the list area's top and width and follows the list, not the area: it ends a padding below the last row. The list keeps that padding inside it | `0`, no panel |
+| `--row-spacing <percent>` | the height of a game's row, in percent of the usual one, a whole number from 50 to 300: `150` gives rows half again as tall. The day headings and the gaps between days stay. With a large spacing on a small area the text gets smaller, or the list is refused as too long | `100` |
 | `--area <left,top,width,height>` | where the list goes, in percent of the picture | `50,0,50,100`, the right half |
 | `--post-template <text>` | the post template, see [Post text](#post-text) | the stored one |
 | `--line-template <text>` | the game line template | the stored one |
@@ -366,8 +367,8 @@ relative path is taken from the folder the command is run in.
   own club is in all of them; `away` when both are named as often.
 - The text is as large as fits the area. A list that does not fit at the smallest size is refused:
   "too many games for the area: untick some or make the area bigger".
-- A weekend without home games, an unknown placeholder, a bad colour, area, font, panel opacity
-  or opponent weight is refused, with a non-zero exit, and nothing is written.
+- A weekend without home games, an unknown placeholder, a bad colour, area, font, panel opacity,
+  opponent weight or row spacing is refused, with a non-zero exit, and nothing is written.
 
 ## Jobs
 
