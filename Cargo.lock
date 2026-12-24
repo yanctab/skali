@@ -2616,6 +2616,7 @@ dependencies = [
  "skali-module-api",
  "skali-testing",
  "tokio",
+ "tracing",
  "url",
 ]
 

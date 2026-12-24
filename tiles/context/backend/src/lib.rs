@@ -31,6 +31,7 @@ mod search;
 mod source;
 mod status;
 mod store;
+mod tick;
 mod tools;
 
 pub fn module() -> Module {
@@ -91,6 +92,7 @@ pub fn module() -> Module {
             tools::list_documents(),
             tools::get_document(),
         ])
+        .tick(tick::run)
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }
 

@@ -48,8 +48,9 @@ An early skeleton. What works today:
   and `runs` print the games and the run log ([spec](tiles/games/README.md));
 - the `context` module, as far as crawling, search and MCP: an admin sets up the organization's
   website on the page at `/context/admin`, `skali context crawl` fetches it, one run at a time,
-  `skali context status` shows how the library stands and `skali context search` searches it; an
-  LLM searches, lists and reads it over MCP; the search page is not built yet
+  `skali tick` runs the scheduled crawl of what is due (nothing in the cluster runs the tick yet),
+  `skali context status` shows how the library stands, the page at `/context/search` and
+  `skali context search` search it, and an LLM searches, lists and reads it over MCP
   ([spec](tiles/context/README.md));
 - a first frontend: the panel as cards under section headings in the browser, with its name,
   welcome section, sections and order from the panel config, and an edit view for admins,
@@ -152,8 +153,9 @@ curl http://127.0.0.1:8080/api/panel
 
 ## Running the tick
 
-Work that is planned for a day, such as the games module's syncs, is done by `skali tick` and by
-nothing else: no worker runs in between. Something outside skali has to run it, **once a day**;
+Work that is planned for a day, such as the games module's syncs and the context module's crawl of
+what is due, is done by `skali tick` and by nothing else: no worker runs in between. Something
+outside skali has to run it, **once a day**;
 there is no cron job, timer or Helm chart for it yet. It needs `SKALI_DATABASE_URL` and a
 migrated database, takes no `--as`, prints nothing on stdout and logs to stderr.
 

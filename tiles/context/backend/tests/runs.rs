@@ -252,3 +252,134 @@ fn status_shows_the_last_run_and_how_each_section_stands() {
         );
     });
 }
+
+/// Gives the source a section fetched each day and one fetched each week.
+async fn daily_and_weekly(app: &TestApp) {
+    let admin = app.admin().await;
+    let mut source = app.get(&admin, "/admin/source").await.body["source"].clone();
+    source["sections"] = json!([
+        {"name": "News", "description": "", "patterns": ["/nyheter"], "interval": "1d"},
+        {"name": "Fixed", "description": "", "patterns": ["/sida/*"], "interval": "7d"},
+    ]);
+    let saved = app.send(&admin, "PUT", "/admin/source", source).await;
+    assert_eq!(saved.status, 200);
+}
+
+/// A crawled library of one page of each section.
+async fn daily_and_weekly_library() -> (Site, TestApp) {
+    let site = Site::start().await;
+    site.serve("/robots.txt", 200, "");
+    site.serve("/nyheter", 200, &page("<p>News</p>"));
+    site.serve("/sida/1", 200, &page("<p>Fixed</p>"));
+    let app = app_crawling(&site).await;
+    daily_and_weekly(&app).await;
+    app.command(ADMIN, &["crawl", "--page", "/nyheter", "--page", "/sida/1"])
+        .await
+        .unwrap();
+    (site, app)
+}
+
+/// Makes it `ago` since every page was fetched.
+async fn fetched_ago(app: &TestApp, ago: &str) {
+    sqlx::query("UPDATE context.page SET fetched = now() - $1::interval")
+        .bind(ago)
+        .execute(app.db())
+        .await
+        .unwrap();
+}
+
+/// The pages a tick asked for, `robots.txt` left out.
+async fn fetched_by_tick(app: &TestApp, site: &Site) -> Vec<String> {
+    let before = site.requested().len();
+    app.tick().await.unwrap();
+    site.requested()
+        .into_iter()
+        .skip(before)
+        .filter(|path| path != "/robots.txt")
+        .collect()
+}
+
+#[test]
+fn a_tick_crawls_only_the_pages_whose_interval_has_run_out() {
+    run(async {
+        let (site, app) = daily_and_weekly_library().await;
+        fetched_ago(&app, "2 days").await;
+        assert_eq!(fetched_by_tick(&app, &site).await, ["/nyheter"]);
+    });
+}
+
+#[test]
+fn a_tick_with_no_source_does_nothing() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        app.admin().await;
+        let ticked = app.tick().await;
+        assert_eq!(
+            (ticked, status(&app).await["last_run"].clone()),
+            (Ok(()), Value::Null)
+        );
+    });
+}
+
+#[test]
+fn a_scheduled_run_is_the_systems_and_is_not_audited() {
+    run(async {
+        let (_site, app) = daily_and_weekly_library().await;
+        let audited = || async {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM skali.audit_log")
+                .fetch_one(app.db())
+                .await
+                .unwrap()
+        };
+        let before = audited().await;
+        app.tick().await.unwrap();
+        let last = status(&app).await["last_run"].clone();
+        assert_eq!(
+            (&last["status"], &last["started_by"], audited().await),
+            (&json!("done"), &Value::Null, before)
+        );
+    });
+}
+
+#[test]
+fn a_failed_scheduled_run_is_recorded_and_the_tick_succeeds() {
+    run(async {
+        let (site, app) = daily_and_weekly_library().await;
+        site.serve("/robots.txt", 500, "");
+        let ticked = app.tick().await;
+        let last = status(&app).await["last_run"].clone();
+        assert_eq!(
+            (ticked, &last["status"], &last["started_by"]),
+            (Ok(()), &json!("failed"), &Value::Null)
+        );
+    });
+}
+
+#[test]
+fn a_tick_while_a_crawl_is_going_starts_no_second_one() {
+    run(async {
+        let site = stalling_site().await;
+        let app = app_crawling(&site).await;
+        let admin = app.admin().await;
+        let ticked = while_crawling(&app, &site, async {
+            let ticked = app.tick().await;
+            let runs = app.get(&admin, "/admin/runs").await.body["runs"].clone();
+            (ticked, runs.as_array().map(Vec::len))
+        })
+        .await;
+        assert_eq!(ticked, (Ok(()), Some(1)));
+    });
+}
+
+#[test]
+fn a_daily_tick_a_little_earlier_than_the_last_still_fetches_the_daily_pages() {
+    run(async {
+        let (site, app) = daily_and_weekly_library().await;
+        fetched_ago(&app, "23 hours 55 minutes").await;
+        let due = status(&app).await["sections"][0]["due"].clone();
+        assert_eq!(
+            (due, fetched_by_tick(&app, &site).await),
+            (json!(1), vec!["/nyheter".to_string()])
+        );
+    });
+}
