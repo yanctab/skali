@@ -12,7 +12,6 @@ async function logIn(page: Page) {
 }
 
 // From the panel, through the login page and back, and on to an admin page
-
 test("the seeded admin logs in, sees the Hello tile and opens Users", async ({ page }) => {
   await logIn(page);
 
