@@ -27,7 +27,7 @@ pub fn post_command() -> Command {
         .arg(
             path("background")
                 .required(true)
-                .help("The picture to draw on: PNG"),
+                .help("The picture to draw on: PNG, JPEG or WebP"),
         )
         .arg(path("out").required(true).help("Where to write the PNG"))
         .arg(path("games").help(
@@ -104,7 +104,7 @@ async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
 
     let path = |name: &str| matches.get_one::<PathBuf>(name).ok_or("a path is missing");
     let background = read(path("background")?, "the background")?;
-    let content_type = content_type(&background).ok_or("the background has to be a PNG")?;
+    let content_type = content_type(&background).ok_or("the background has to be a PNG, JPEG or WebP picture")?;
 
     let (saturday, sunday) = match matches.get_one::<NaiveDate>("weekend") {
         // The weekend of the week of that date, whatever the timezone

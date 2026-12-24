@@ -206,3 +206,37 @@ fn without_a_weekend_the_next_one_is_drawn() {
         assert!(text.contains("12:00 P12 – North IF"), "{text}");
     });
 }
+
+#[test]
+fn a_jpeg_or_webp_background_is_drawn_on_and_another_file_is_refused() {
+    run(async {
+        let dir = Dir::new();
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        let games = dir.file("games.json");
+        std::fs::write(&games, GAMES).unwrap();
+        let svg = dir.file("background.svg");
+        std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg"/>"#).unwrap();
+        let out = dir.file("post.png");
+        let jpeg = fixture("background.jpg");
+        let webp = fixture("background.webp");
+
+        let mut drawn = Vec::new();
+        for background in [&jpeg, &webp, &svg] {
+            let mut command = render(background, &out);
+            command.extend(["--games", &games]);
+            let printed = app.command(ADMIN, &command).await;
+            drawn.push(printed.map(|_| size_of_png(Path::new(&out))));
+        }
+
+        let refused = "the background has to be a PNG, JPEG or WebP picture";
+        assert_eq!(
+            drawn,
+            [Ok((320, 240)), Ok((320, 240)), Err(refused.to_string())]
+        );
+    });
+}
+
+fn fixture(name: &str) -> String {
+    format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
+}
