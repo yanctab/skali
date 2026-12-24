@@ -228,3 +228,30 @@ fn the_source_says_how_many_pages_the_library_has() {
         assert_eq!(app.get(&admin, SOURCE).await.body["page_count"], 2);
     });
 }
+
+/// The rows of each table that the source and its pages are kept in.
+async fn kept(app: &TestApp) -> Vec<i64> {
+    let mut rows = Vec::new();
+    for table in ["source", "section", "exclude", "page", "chunk"] {
+        let count = format!("SELECT count(*) FROM context.{table}");
+        rows.push(
+            sqlx::query_scalar(&count)
+                .fetch_one(app.db())
+                .await
+                .unwrap(),
+        );
+    }
+    rows
+}
+
+#[test]
+fn deleting_leaves_nothing_of_the_source_or_its_pages() {
+    run(async {
+        let (app, admin) = library_with_a_gone_page().await;
+        let deleted = app.send(&admin, "DELETE", SOURCE, json!({})).await;
+        assert_eq!(
+            (deleted.status, kept(&app).await),
+            (204, vec![0, 0, 0, 0, 0])
+        );
+    });
+}

@@ -8,6 +8,7 @@ use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
 use skali_module_api::serde::Deserialize;
 use skali_module_api::serde_json::json;
+use skali_module_api::sqlx;
 use skali_module_api::Ctx;
 
 use crate::crawl::{self, NotStarted, Options};
@@ -44,6 +45,26 @@ pub async fn put_source(ctx: Ctx, source: Result<Json<Source>, JsonRejection>) -
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
     Json(source).into_response()
+}
+
+/// `DELETE /admin/source`: deletes the source and everything fetched from
+/// it. Refused while a run is going, which would store pages of it.
+pub async fn delete_source(ctx: Ctx) -> Response {
+    delete(&ctx)
+        .await
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+async fn delete(ctx: &Ctx) -> Result<Response, sqlx::Error> {
+    let mut transaction = ctx.db().begin().await?;
+    if !run::hold_back(&mut transaction).await? {
+        return Ok(refused(StatusCode::CONFLICT, "crawl_running"));
+    }
+    if !repo::delete(&mut transaction).await? {
+        return Ok(refused(StatusCode::BAD_REQUEST, "no_source"));
+    }
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 /// `GET /admin/source/defaults`: what setting up a source starts from.
