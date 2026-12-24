@@ -328,3 +328,24 @@ fn a_hit_is_opened_as_the_pages_markdown_with_its_source_url() {
         );
     });
 }
+
+#[test]
+fn a_member_searches_and_reads_only_once_the_search_tile_is_granted() {
+    run(async {
+        let (_site, app) = library_of(&[("Fees", "<p>Bananas</p>")]).await;
+        let bob = app.user("bob@club.example").await;
+        let admin = app.user(ADMIN).await;
+        let id = app.get(&admin, "/admin/pages").await.body["pages"][0]["id"].clone();
+        let asked = ["/search?q=bananas".to_string(), format!("/pages/{id}")];
+        let mut statuses = Vec::new();
+        for path in &asked {
+            statuses.push(app.get(&bob, path).await.status);
+        }
+        app.grant_to_user("context-search", "bob@club.example")
+            .await;
+        for path in &asked {
+            statuses.push(app.get(&bob, path).await.status);
+        }
+        assert_eq!(statuses, [403, 403, 200, 200]);
+    });
+}
