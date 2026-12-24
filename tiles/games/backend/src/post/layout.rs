@@ -71,7 +71,7 @@ pub fn layout(
         let padding = if panel { size * PANEL_PADDING } else { 0.0 };
         if let Some((items, bottom)) = place(blocks, inset(area, padding), size, opponent, measure)
         {
-            let panel = panel.then(|| Rect {
+            let panel = panel.then_some(Rect {
                 height: bottom + padding - area.y,
                 ..area
             });
