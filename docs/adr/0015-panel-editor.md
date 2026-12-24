@@ -2,7 +2,8 @@
 
 - Status: Accepted
 - Revised by: ADR 0017 (§1 and §2: the edit view edits on/off and access in an edit box on the
-  tile; section, order and the panel's texts are set at build time)
+  tile; section, order and the panel's texts are set at build time), ADR 0021 (§1: edit view is
+  started and stopped from the menu and the editing bar, not by a switch on the panel)
 - Date: 2026-12-22
 - Changes: ADR 0010 §6 and ADR 0005 §7 (where an admin edits a tile's settings)
 
