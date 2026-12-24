@@ -2,13 +2,14 @@ import { Button, Message, PageLayout, Panel, SectionTitle, type TilePageProps } 
 import { useEffect, useState } from "react";
 import { dayName } from "../schedule";
 import { PostRows, type Post } from "./PostRows";
+import { PostText, writeText } from "./PostText";
 
 interface Weekend {
   saturday: string;
   sunday: string;
 }
 
-/** The weekend the post is about, and on Generate its home games. */
+/** The weekend the post is about, and on Generate its home games and the text. */
 export function WeekendPostPage({ client, moduleId }: TilePageProps) {
   const [weekend, setWeekend] = useState<Weekend | null>(null);
   const [failed, setFailed] = useState(false);
@@ -16,6 +17,9 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
   const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
   const [reading, setReading] = useState(false);
   const [unread, setUnread] = useState(false);
+  const [text, setText] = useState<string | null>(null);
+  const [unwritten, setUnwritten] = useState(false);
+  const [changed, setChanged] = useState(false);
 
   useEffect(() => {
     client
@@ -23,8 +27,36 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
       .then(setWeekend, () => setFailed(true));
   }, [client, moduleId]);
 
-  async function generate() {
+  // Written anew for each read of the games and each tick
+  useEffect(() => {
+    if (!post) return;
+    // A later tick overtakes the answer to an earlier one
+    let overtaken = false;
+    setUnwritten(false);
+    writeText(client, moduleId, post, unticked).then(
+      (answer) => {
+        if (overtaken) return;
+        if (answer !== "rows_changed") {
+          setText(answer?.text ?? null);
+          return;
+        }
+        setChanged(true);
+        void read();
+      },
+      () => {
+        if (overtaken) return;
+        setText(null);
+        setUnwritten(true);
+      },
+    );
+    return () => {
+      overtaken = true;
+    };
+  }, [client, moduleId, post, unticked]);
+
+  async function read() {
     setUnread(false);
+    setText(null);
     setReading(true);
     try {
       setPost(await client.readModule<Post>(moduleId, "/weekend-post"));
@@ -35,6 +67,11 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
       setUnread(true);
     }
     setReading(false);
+  }
+
+  function generate() {
+    setChanged(false);
+    void read();
   }
 
   function tick(id: string, ticked: boolean) {
@@ -61,7 +98,7 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
               <Button
                 variant="accent"
                 aria-disabled={reading}
-                onClick={() => !reading && void generate()}
+                onClick={() => !reading && generate()}
               >
                 Generate
               </Button>
@@ -69,7 +106,14 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
           </Panel>
         )}
         {unread && <Message>The games could not be read. Press Generate to try again.</Message>}
+        {changed && (
+          <p role="status">The games have changed, so the list was read again. Check the ticks.</p>
+        )}
         {post && <PostRows post={post} unticked={unticked} onTick={tick} />}
+        {unwritten && (
+          <Message>The text could not be written. Press Generate to try again.</Message>
+        )}
+        {text !== null && <PostText text={text} onText={setText} />}
       </div>
     </PageLayout>
   );
