@@ -39,9 +39,16 @@ export async function drawPreview(client: Client, moduleId: string, look: Look):
   };
 }
 
-/** The picture, with the list area outlined on it. */
+/** The areas of the standard layout, as `post/auto.rs` of the backend has them. */
+const standard = [
+  { area_left: 54, area_top: 20, area_width: 42, area_height: 64 },
+  { area_left: 44, area_top: 10, area_width: 52, area_height: 80 },
+];
+
+/** The picture, with where the list goes outlined on it. */
 export function PreviewView({ look, image, problem, stretched }: Drawn & { look: Look }) {
   const percent = (value: Look["area_left"]) => `${Number(value)}%`;
+  const areas = look.auto_adjust ? standard : [look];
   return (
     <div className="flex flex-col gap-3">
       <p role="status" className={stretched && look.auto_adjust ? "" : "sr-only"}>
@@ -56,17 +63,26 @@ export function PreviewView({ look, image, problem, stretched }: Drawn & { look:
         <div className="relative self-start overflow-hidden rounded-2xl border border-border">
           <img src={image} alt="Preview with made-up games" className="block max-w-full" />
           {/* Two lines, so that one of them shows on any background */}
-          <div
-            aria-hidden
-            className="pointer-events-none absolute border-2 border-dashed border-accent ring-1 ring-hero"
-            style={{
-              left: percent(look.area_left),
-              top: percent(look.area_top),
-              width: percent(look.area_width),
-              height: percent(look.area_height),
-            }}
-          />
+          {areas.map((area, at) => (
+            <div
+              key={at}
+              aria-hidden
+              className="pointer-events-none absolute border-2 border-dashed border-accent ring-1 ring-hero"
+              style={{
+                left: percent(area.area_left),
+                top: percent(area.area_top),
+                width: percent(area.area_width),
+                height: percent(area.area_height),
+              }}
+            />
+          ))}
         </div>
+      )}
+      {image && look.auto_adjust && (
+        <p className="text-sm text-muted">
+          The dashed lines show where the games are written: the inner area for 1–4 games, the outer
+          one for 5–12.
+        </p>
       )}
       <p role="status" className={problem ? "text-muted" : "sr-only"}>
         {problem}

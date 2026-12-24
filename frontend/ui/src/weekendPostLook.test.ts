@@ -153,3 +153,12 @@ it("warns beside the preview when the standard layout is on a background not squ
     false,
   ]);
 });
+
+it("outlines both standard areas while the switch is on", async () => {
+  const preview = await previewOf(1080, 1080, true);
+
+  expect([...preview.matchAll(/left:[^"]*/g)].map((found) => found[0])).toEqual([
+    "left:54%;top:20%;width:42%;height:64%",
+    "left:44%;top:10%;width:52%;height:80%",
+  ]);
+});
