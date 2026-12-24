@@ -2,7 +2,7 @@ import type { Panel } from "@skali/client";
 import { Card, Eyebrow, Message, Note, PageLayout } from "@skali/kit";
 import { ArrowRight, Lock, LogIn, PowerOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type Ref } from "react";
-import { Link, useLocation } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { panelCards, type Card as PanelCard, type CardSign, type CardState } from "./cards";
 import { client } from "./client";
 import { takeEditRequest } from "./editRequest";
@@ -157,9 +157,13 @@ export function PanelPage() {
 
   // Asked for from another page, by the menu
   const location = useLocation();
+  const navigate = useNavigate();
   useEffect(() => {
-    takeEditRequest(location, () => setEdit(true));
+    void takeEditRequest(location, navigate, () => setEdit(true));
   }, [location]);
+
+  // Leaving the panel ends the edit view, so that Back does not return to it
+  useEffect(() => () => setEdit(false), []);
 
   // No box stays open from one turn of the edit view to the next
   useEffect(() => {
