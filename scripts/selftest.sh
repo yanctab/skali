@@ -44,7 +44,7 @@ refuses() {
 }
 
 # A fresh copy of skali's files (tracked and new, never build output),
-# keeping the scratch repo's own target/ for speed
+# keeping the scratch repo's own target/ (programs and frontends)
 mkdir -p "$repo"
 rm -rf "$repo/skali" "$repo/tiles" "$repo/variants" "$repo/Cargo.toml" "$repo/.skali" "$repo/pnpm-lock.yaml" \
     "$repo"/panel-*.json "$repo/rust-toolchain.toml" "$repo/work \"here\"" "$repo/elsewhere"
@@ -54,6 +54,10 @@ printf "import 'skali/skali.just'\n" > "$repo/justfile"
 cd "$repo"
 
 unset SKALI_DIR REPO_DIR INVOCATION_DIR
+
+# The scratch repo builds into this checkout's target tree, so that the
+# dependencies are compiled once
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$skali/target}"
 
 recipes="$(just --summary)"
 has_fixed_recipes() {
