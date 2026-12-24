@@ -40,8 +40,10 @@ fn a_non_admin_is_refused_the_admin_routes() {
                 .await
                 .status,
             app.get(&bob, "/admin/runs").await.status,
+            app.get(&bob, "/admin/pages").await.status,
+            app.get(&bob, "/admin/pages/1").await.status,
         ];
-        assert_eq!(statuses, [403, 403, 403, 403, 403]);
+        assert_eq!(statuses, [403; 7]);
     });
 }
 

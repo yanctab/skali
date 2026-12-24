@@ -2,6 +2,19 @@
 
 use skali_module_api::{Command, Module, Permission, Route, Rule, Tile, Visibility};
 
+/// The SQL that says whether a page may be out of date: fetched more than
+/// twice its section's interval ago. A query that has it selects `fetched` and
+/// the section's `interval`.
+macro_rules! stale {
+    () => {
+        "coalesce(now() - fetched > 2 * CASE interval
+             WHEN '1d' THEN interval '1 day'
+             WHEN '7d' THEN interval '7 days'
+             WHEN '30d' THEN interval '30 days'
+         END, false)"
+    };
+}
+
 mod api;
 mod chunk;
 mod cli;
@@ -61,6 +74,8 @@ pub fn module() -> Module {
             Route::get("/admin/source/defaults", "configure", api::defaults),
             Route::post("/admin/crawl", "configure", api::crawl_now),
             Route::get("/admin/runs", "configure", api::runs),
+            Route::get("/admin/pages", "configure", api::pages),
+            Route::get("/admin/pages/{id}", "configure", api::page),
         ])
         .commands([
             Command::new(cli::crawl_command(), "configure", cli::crawl),

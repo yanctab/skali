@@ -5,7 +5,7 @@ website and read by an LLM over MCP (ADR 0006, 0010, 0020).
 
 So far the module has its three tiles, the settings of the Svenskalag source, commands that
 crawl the site into the library, show how it stands and search it, Crawl now on the Svenskalag
-tab, and MCP tools that search, list and read it. The search page is not built yet, and nothing
+tab, a Pages tab that shows what was fetched, and MCP tools that search, list and read it. The search page is not built yet, and nothing
 crawls on a schedule.
 
 ## Tiles
@@ -202,6 +202,8 @@ Under `/api/modules/context`. Refusals are 400, 401 or 403 with `{"reason": "...
 | `GET /admin/source/defaults` | `context.configure` | `200` with the source a setup starts from, its address and User-Agent blank |
 | `POST /admin/crawl` with `{"all": bool}` | `context.configure` | `202 {"run": id}` at once; `400` with `no_source`; `409` with `crawl_running` |
 | `GET /admin/runs` | `context.configure` | `200 {"now": ..., "runs": [...]}`, the latest first; each run as `last_run` of the status, a going one with `progress`: `fetched`, `queue_left`, `current_page` |
+| `GET /admin/pages` | `context.configure` | `200 {"pages": [...]}`, by section and title, only pages with status `ok`: `id`, `title`, `url`, `section`, `fetched`, `changed`, and `status`: `current`, or `stale` by the rule of a [search](#search) hit |
+| `GET /admin/pages/{id}` | `context.configure` | `200` with the page as in the list and its `markdown`; `404` with `no_page` |
 | `PUT /admin/source` with the source | `context.configure` | `200` with the source as stored; `400` with `start_url_invalid`, `other_url_invalid`, `pattern_invalid`, `interval_unknown`, `section_name_empty`, `section_name_twice` or `source_invalid` (not of this shape) |
 
 ## Audit
@@ -224,7 +226,7 @@ In `frontend/` (ADR 0014).
 
 | Route | Tile | Page |
 |---|---|---|
-| `/context/admin` | `context-admin` | a tab per kind of source, so far Svenskalag: **Set up** before there is one, then **Crawl now** with the latest run and the run history, then the source's settings, the less used ones folded away under "Advanced"; says why a save is refused |
+| `/context/admin` | `context-admin` | a tab per kind of source, so far Svenskalag: **Set up** before there is one, then **Crawl now** with the latest run and the run history, then the source's settings, the less used ones folded away under "Advanced"; says why a save is refused. A Pages tab lists every page of the library by section, with its title, URL, fetched, changed and status ("Up to date" or "Stale"), read again every 10 seconds; a page opened there shows its Markdown beside its source URL, section, dates and status. It has no search box |
 | `/context/search` | `context-search` | says that search is not built yet |
 
 ## MCP

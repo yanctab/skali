@@ -2,6 +2,7 @@
 
 use chrono::Utc;
 use skali_module_api::axum::extract::rejection::JsonRejection;
+use skali_module_api::axum::extract::Path;
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
@@ -11,7 +12,7 @@ use skali_module_api::Ctx;
 
 use crate::crawl::{self, NotStarted, Options};
 use crate::source::{self, Invalid, Source};
-use crate::{repo, run};
+use crate::{library, repo, run};
 
 /// `GET /admin/source`.
 pub async fn get_source(ctx: Ctx) -> Response {
@@ -103,6 +104,23 @@ pub async fn crawl_now(ctx: Ctx, Json(asked): Json<CrawlNow>) -> Response {
 pub async fn runs(ctx: Ctx) -> Response {
     match run::history(ctx.db()).await {
         Ok(runs) => Json(json!({ "now": Utc::now(), "runs": runs })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `GET /admin/pages`: every page of the library, without its text.
+pub async fn pages(ctx: Ctx) -> Response {
+    match library::listed(ctx.db()).await {
+        Ok(pages) => Json(json!({ "pages": pages })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `GET /admin/pages/{id}`: one page with its text.
+pub async fn page(ctx: Ctx, Path(id): Path<i64>) -> Response {
+    match library::page(ctx.db(), id).await {
+        Ok(Some(page)) => Json(page).into_response(),
+        Ok(None) => refused(StatusCode::NOT_FOUND, "no_page"),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
