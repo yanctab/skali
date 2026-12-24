@@ -1,8 +1,12 @@
 //! The source routes, called through skali's real router.
 
+#[path = "support/library.rs"]
+mod library;
+
+use library::{crawl, library_of};
 use skali_module_api::serde_json::Value;
 use skali_module_api::sqlx;
-use skali_testing::{json, run, TestApp};
+use skali_testing::{json, run, Caller, TestApp};
 
 const SOURCE: &str = "/admin/source";
 const DEFAULTS: &str = "/admin/source/defaults";
@@ -23,7 +27,7 @@ fn there_is_no_source_at_first_and_the_defaults_have_the_svenskalag_sections() {
         assert_eq!(
             (source.body, sections),
             (
-                json!({ "source": null }),
+                json!({ "source": null, "page_count": 0 }),
                 vec![
                     (json!(["/*/nyheter/*"]), json!("30d")),
                     (json!(["/kalender", "/*/kalender"]), json!("1d")),
@@ -94,7 +98,7 @@ fn an_admin_saves_every_setting_and_reads_it_back() {
         let admin = app.admin().await;
         app.send(&admin, "PUT", SOURCE, edited()).await;
         let saved = app.get(&admin, SOURCE).await;
-        assert_eq!(saved.body, json!({ "source": edited() }));
+        assert_eq!(saved.body, json!({ "source": edited(), "page_count": 0 }));
     });
 }
 
@@ -170,7 +174,7 @@ fn a_value_that_cannot_be_used_is_refused_with_its_reason() {
                 ]
                 .map(|reason| (400, json!(reason)))
                 .to_vec(),
-                json!({ "source": null })
+                json!({ "source": null, "page_count": 0 })
             )
         );
     });
@@ -206,5 +210,21 @@ fn saving_the_source_is_audited() {
         .await
         .unwrap();
         assert_eq!(audited, ["admin@club.example context.source.updated"]);
+    });
+}
+
+/// A library of two pages, and a third path that was asked for and is gone.
+async fn library_with_a_gone_page() -> (TestApp, Caller) {
+    let (_site, app) = library_of(&[("Fees", "<p>100 kr</p>"), ("Rules", "<p>Be kind</p>")]).await;
+    crawl(&app, "/sida/9").await;
+    let admin = app.admin().await;
+    (app, admin)
+}
+
+#[test]
+fn the_source_says_how_many_pages_the_library_has() {
+    run(async {
+        let (app, admin) = library_with_a_gone_page().await;
+        assert_eq!(app.get(&admin, SOURCE).await.body["page_count"], 2);
     });
 }

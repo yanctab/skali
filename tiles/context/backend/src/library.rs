@@ -2,7 +2,7 @@
 
 use chrono::{DateTime, Utc};
 use skali_module_api::serde::Serialize;
-use skali_module_api::sqlx::{self, postgres::PgRow, PgPool, Row};
+use skali_module_api::sqlx::{self, postgres::PgRow, PgExecutor, PgPool, Row};
 
 /// A page of the library, without its text.
 #[derive(Debug, Serialize)]
@@ -47,6 +47,13 @@ pub struct Page {
 /// Every page of the library with how fresh it is, by section and title.
 pub async fn listed(db: &PgPool) -> Result<Vec<Listed>, sqlx::Error> {
     admin_rows(db, None).await?.iter().map(as_listed).collect()
+}
+
+/// How many pages the library has.
+pub async fn count<'a>(db: impl PgExecutor<'a>) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT count(*) FROM context.page WHERE status = 'ok'")
+        .fetch_one(db)
+        .await
 }
 
 /// The page `id`, if the library has it.

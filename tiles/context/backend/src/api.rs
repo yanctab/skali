@@ -14,12 +14,14 @@ use crate::crawl::{self, NotStarted, Options};
 use crate::source::{self, Invalid, Source};
 use crate::{library, repo, run};
 
-/// `GET /admin/source`.
+/// `GET /admin/source`: the source, and the pages of the library that go
+/// if it is deleted.
 pub async fn get_source(ctx: Ctx) -> Response {
-    match repo::load(ctx.db()).await {
-        Ok(source) => Json(json!({ "source": source })).into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    }
+    let (Ok(source), Ok(page_count)) = (repo::load(ctx.db()).await, library::count(ctx.db()).await)
+    else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    Json(json!({ "source": source, "page_count": page_count })).into_response()
 }
 
 /// `PUT /admin/source`: sets up the source or changes it.
