@@ -12,7 +12,7 @@ export interface CardOptions {
   /** The admin's edit view: cards are selected, not opened. */
   edit: boolean;
   /** The access badges by tile id, drawn in the edit view only. */
-  badges?: Map<string, string>;
+  badges?: Map<string, string | null>;
 }
 
 /** `switched_off` is a card of the edit view only. */
@@ -54,12 +54,15 @@ export interface CardGroup {
   cards: Card[];
 }
 
-/** The broadest access to a tile, as its badge says it. */
+/**
+ * The broadest access to a tile, as its badge says it; null for a switched-off
+ * tile, whose card says that itself.
+ */
 export function accessBadge(
   { enabled, grants }: Pick<AdminTile, "enabled" | "grants">,
   groupTitles: Map<string, string>,
-): string {
-  if (!enabled) return "Off";
+): string | null {
+  if (!enabled) return null;
   if (grants.includes("public")) return "Public";
   if (grants.includes("logged_in")) return "Everyone";
   const titles: string[] = [];

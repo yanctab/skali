@@ -7,6 +7,7 @@ import {
   type MouseEventHandler,
   type ReactNode,
 } from "react";
+import { onOutsidePress } from "./outsidePress";
 
 /** An entry of a menu: a link to an address, or an action. */
 export type MenuItem = {
@@ -51,10 +52,12 @@ const entry =
 
 /**
  * A button on the dark menu bar that opens a list of places to go and things to
- * do. On a narrow screen the button is only the initials. Escape closes it.
+ * do. On a narrow screen the button is only the initials. Escape closes it, as
+ * does a press elsewhere on the page.
  */
 export function Menu({ label, address, link: Link, groups }: MenuProps) {
   const listId = useId();
+  const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   // The address the list was opened at, so that going elsewhere closes it
   const [openedAt, setOpenedAt] = useState<string | null>(null);
@@ -74,11 +77,16 @@ export function Menu({ label, address, link: Link, groups }: MenuProps) {
       }
     }
     document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
+    // The focus stays where the press puts it
+    const unwatch = onOutsidePress(root.current!, () => setOpenedAt(null));
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      unwatch();
+    };
   }, [open]);
 
   return (
-    <div className="relative shrink-0">
+    <div ref={root} className="relative shrink-0">
       <button
         ref={button}
         type="button"

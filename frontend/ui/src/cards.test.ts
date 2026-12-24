@@ -164,8 +164,8 @@ describe("the access badge", () => {
     expect(badge(grants)).toBe(text);
   });
 
-  it("says Off for a switched-off tile, whatever its grants", () => {
-    expect(badge(["public"], false)).toBe("Off");
+  it("says nothing for a switched-off tile, whose card already says it", () => {
+    expect(badge(["public"], false)).toBeNull();
   });
 
   const badges = new Map([["news", "Everyone"]]);
