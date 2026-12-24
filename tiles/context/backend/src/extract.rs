@@ -10,7 +10,8 @@ use crate::source::Source;
 #[derive(Debug)]
 pub struct Extracted {
     /// The page's heading: its `pageTitle` element, else the first `h1` of the
-    /// content element, else its `<title>`.
+    /// content element, else its `<title>`. Of the start page it is the site's
+    /// name.
     pub title: String,
     /// The text of the content element. Headings are one level down, so that
     /// `#` is free for the title.
@@ -32,6 +33,21 @@ const AROUND_A_HEADING: &[&str] = &["header", "form"];
 /// What the ids and classes of Svenskalag's menu and login containers start
 /// or end with, such as `siteMenu` or `loginModal`.
 const CONTAINERS: &[&str] = &["menu", "login", "modal"];
+
+/// The classes of what Svenskalag puts around a page's text: the banner with
+/// the club's and team's name, the share box and list of other news of an
+/// article, and the footer. They are not the source's to set, so they also
+/// hold for a source saved before them. A list of news that is most of the
+/// page's text is read all the same, see [`main_list`].
+const CHROME: &[&str] = &[
+    "header-desktop",
+    "infobox-share",
+    NEWS_LIST,
+    "footer-footer",
+];
+
+/// The class of Svenskalag's lists of news.
+const NEWS_LIST: &str = "list-group-news";
 
 /// Elements that start and end a line.
 const BLOCKS: &[&str] = &[
@@ -78,15 +94,29 @@ pub fn extract(html: &str, base: &Url, source: &Source) -> Extracted {
         // A frameset has no body
         .unwrap_or_else(|| page.root_element());
     let wrapper = fallback.then(|| wrapping_form(content)).flatten();
-    let title = heading(&page, content, wrapper, source)
-        .or_else(|| first(&page, "title").map(|title| one_line(&title.text().collect::<String>())))
+    let element_title =
+        || first(&page, "title").map(|title| one_line(&title.text().collect::<String>()));
+    // The start page has no heading of its own: the first it has is a news
+    // item's
+    let site = (base.path() == "/")
+        .then(|| site_name(&page).or_else(element_title))
+        .flatten();
+    let title = site
+        .or_else(|| heading(&page, content, wrapper, source))
+        .or_else(element_title)
         .unwrap_or_default();
-    let mut writer = Writer::new(Some(base));
-    writer.wrapper = wrapper;
-    writer.children(content);
+    let mut read: Vec<ElementRef> = wrapper.into_iter().collect();
+    read.extend(main_list(content, &read));
+    // Without links the lines are the same ones as plain text
+    let lines = |base: Option<&Url>| {
+        let mut writer = Writer::new(base);
+        writer.read = read.clone();
+        writer.children(content);
+        writer.finish()
+    };
     Extracted {
         title,
-        markdown: joined(kept(writer.finish(), source)),
+        markdown: joined(kept(lines(Some(base)), &lines(None), source)),
     }
 }
 
@@ -111,6 +141,35 @@ fn wrapping_form(content: ElementRef) -> Option<ElementRef> {
         .find(|form| 2 * length(*form) > whole)
 }
 
+/// The page's `og:site_name`, if it has one.
+fn site_name(page: &Html) -> Option<String> {
+    let meta = first(page, r#"meta[property="og:site_name"]"#)?;
+    let name = one_line(meta.attr("content")?);
+    (!name.is_empty()).then_some(name)
+}
+
+/// The list of news that holds most of the text of `content`, as that of a page
+/// of news does: the one beside an article is a small part of it. Only the
+/// text the page would give counts, not that of menus and the like.
+fn main_list<'a>(content: ElementRef<'a>, read: &[ElementRef<'a>]) -> Option<ElementRef<'a>> {
+    let length = |element: ElementRef<'a>, list: ElementRef<'a>| -> usize {
+        let mut writer = Writer::new(None);
+        writer.read = read.to_vec();
+        writer.read.push(list);
+        writer.children(element);
+        let lines = writer.finish();
+        lines
+            .iter()
+            .flat_map(|line| line.chars())
+            .filter(|c| !c.is_whitespace())
+            .count()
+    };
+    let lists = Selector::parse(&format!(".{NEWS_LIST}")).expect("a selector");
+    content
+        .select(&lists)
+        .find(|list| 2 * length(*list, *list) > length(content, *list))
+}
+
 /// The text of the page's `pageTitle` element, else of the first `h1` in its
 /// content element; of neither one that is in a part left out.
 fn heading(
@@ -122,7 +181,8 @@ fn heading(
     let text = |element: ElementRef| {
         let mut writer = Writer::new(None);
         writer.children(element);
-        let lines = kept(writer.finish(), source);
+        let lines = writer.finish();
+        let lines = kept(lines.clone(), &lines, source);
         let line = lines.first()?.trim_start_matches(['#', '-', ' ']);
         Some(line.to_string())
     };
@@ -165,17 +225,20 @@ pub fn links(html: &str) -> Vec<String> {
         .collect()
 }
 
-/// The lines before the first "cut at" line, without the "remove" lines. A
+/// The lines before the first "cut at" line, without the "remove" lines.
+/// `text` has each line without links, and that is what is compared; a
 /// heading's or a list item's mark does not count.
-fn kept(lines: Vec<String>, source: &Source) -> Vec<String> {
+fn kept(lines: Vec<String>, text: &[String], source: &Source) -> Vec<String> {
     let among = |listed: &[String], line: &str| {
         let text = line.trim_start_matches(['#', '-', ' ']);
         listed.iter().any(|listed| listed == text)
     };
     lines
         .into_iter()
-        .take_while(|line| !among(&source.cut_at, line))
-        .filter(|line| !among(&source.remove, line))
+        .zip(text)
+        .take_while(|(_, text)| !among(&source.cut_at, text))
+        .filter(|(_, text)| !among(&source.remove, text))
+        .map(|(line, _)| line)
         .collect()
 }
 
@@ -209,6 +272,7 @@ fn skipped(element: ElementRef) -> bool {
         || value
             .attr("role")
             .is_some_and(|role| SKIPPED_ROLES.contains(&role))
+        || value.classes().any(|class| CHROME.contains(&class))
         || value.id().into_iter().chain(value.classes()).any(|name| {
             let name = name.to_ascii_lowercase();
             CONTAINERS
@@ -226,8 +290,9 @@ struct Writer<'a> {
     mark: String,
     /// The table has no row yet, so the next one is its header.
     first_row: bool,
-    /// The form around the page, which is not left out.
-    wrapper: Option<ElementRef<'a>>,
+    /// Elements that are read although their like are left out: the form
+    /// around the page and the list of news that is the page.
+    read: Vec<ElementRef<'a>>,
 }
 
 impl<'a> Writer<'a> {
@@ -238,7 +303,7 @@ impl<'a> Writer<'a> {
             line: String::new(),
             mark: String::new(),
             first_row: true,
-            wrapper: None,
+            read: Vec::new(),
         }
     }
 
@@ -272,7 +337,7 @@ impl<'a> Writer<'a> {
 
     fn element(&mut self, element: ElementRef) {
         match element.value().name() {
-            _ if Some(element) != self.wrapper && skipped(element) => {}
+            _ if !self.read.contains(&element) && skipped(element) => {}
             "a" => self.link(element),
             name @ ("h1" | "h2" | "h3" | "h4" | "h5" | "h6") => {
                 let level = match name {
@@ -316,7 +381,7 @@ impl<'a> Writer<'a> {
             .filter(|cell| matches!(cell.value().name(), "td" | "th"))
             .map(|cell| {
                 let mut writer = Writer::new(self.base);
-                writer.wrapper = self.wrapper;
+                writer.read = self.read.clone();
                 writer.children(cell);
                 writer.finish().join(" ").replace('|', "\\|")
             })
@@ -334,7 +399,7 @@ impl<'a> Writer<'a> {
     /// A link to a page stays one; of any other only the text is kept.
     fn link(&mut self, link: ElementRef) {
         let mut inner = Writer::new(self.base);
-        inner.wrapper = self.wrapper;
+        inner.read = self.read.clone();
         inner.children(link);
         let text = inner.finish().join(" ");
         let address = link.attr("href").and_then(|href| self.address(href));
@@ -504,5 +569,110 @@ mod tests {
             "<body><p>The club lends shirts to every player.</p><form><label>Email</label></form></body>",
         );
         assert_eq!(page.markdown, "The club lends shirts to every player.");
+    }
+
+    #[test]
+    fn a_cut_or_remove_line_that_is_a_link_still_matches() {
+        assert_eq!(
+            extracted(
+                r##"<p>Text.</p><h4><a href="/a">Spara</a></h4><ul><li><a href="/b">Redigera</a>
+                <b>sidrubrik</b></li></ul><p>More.</p>
+                <div><a href="https://pay.example/"><img src="a.png"> Levererat av</a></div>
+                <p>Below.</p>"##
+            )
+            .markdown,
+            "Text.\n\nMore."
+        );
+    }
+
+    #[test]
+    fn the_banner_with_the_clubs_and_teams_name_is_left_out() {
+        assert_eq!(
+            extracted(
+                r#"<div id="siteCol"><div class="header header-desktop"><div class="header-text">
+                <h4>Example Club</h4><h5>Juniors</h5></div></div><p>Text.</p></div>"#
+            )
+            .markdown,
+            "Text."
+        );
+    }
+
+    #[test]
+    fn the_sites_footer_is_left_out_whatever_the_cut_lines_are() {
+        let base = Url::parse("https://club.example/sida/1").unwrap();
+        let mut source = source::defaults();
+        source.cut_at.clear();
+        let page = extract(
+            r#"<div id="siteCol"><p>Text.</p><div class="footer"><div class="footer-footer">
+            <a href="https://money.example/">Tjäna pengar till föreningen</a>
+            <a href="https://vendor.example/">Levererat av</a></div></div></div>"#,
+            &base,
+            &source,
+        );
+        assert_eq!(page.markdown, "Text.");
+    }
+
+    #[test]
+    fn the_share_box_of_a_news_article_is_left_out() {
+        assert_eq!(
+            extracted(
+                r#"<div id="siteCol"><div class="infobox-holder infobox-share">Dela nyhet
+                <a href="https://share.example/a">Facebook</a> <a href="/rss">Nyheter via RSS</a>
+                </div><p>Text.</p></div>"#
+            )
+            .markdown,
+            "Text."
+        );
+    }
+
+    /// A parser drops a form inside the form around the page, so the list is
+    /// not left out with it.
+    #[test]
+    fn the_list_of_other_news_is_left_out_also_when_its_form_is_in_another() {
+        let base = Url::parse("https://club.example/lag/nyheter/3").unwrap();
+        let mut unlisted = source::defaults();
+        unlisted.content_ids.clear();
+        let html = include_str!("../tests/fixtures/example-club-chrome-news.html");
+        for source in [&source::defaults(), &unlisted] {
+            assert_eq!(
+                extract(html, &base, source).markdown,
+                "### Cupen är spelad\n\nLaget spelade fyra matcher under helgen och tackar alla \
+                 föräldrar som körde.\n\n\
+                 Nästa cup går i maj. Anmäl er till lagledaren senast den sista mars, så att vi \
+                 hinner boka boende och buss."
+            );
+        }
+    }
+
+    #[test]
+    fn the_start_pages_title_is_the_sites_name_not_a_news_items_heading() {
+        let title = |head: &str| {
+            let base = Url::parse("https://club.example/").unwrap();
+            let html = format!(
+                "<head>{head}</head><body><div id=\"siteCol\"><h1>Cup won</h1></div></body>"
+            );
+            extract(&html, &base, &source::defaults()).title
+        };
+        assert_eq!(
+            [
+                title(
+                    r#"<meta property="og:site_name" content="Example Club"><title>Start</title>"#
+                ),
+                title("<title>Example Club</title>"),
+            ],
+            ["Example Club", "Example Club"]
+        );
+    }
+
+    #[test]
+    fn a_news_list_that_holds_most_of_the_pages_text_is_kept() {
+        assert_eq!(
+            extracted(include_str!(
+                "../tests/fixtures/example-club-news-list.html"
+            ))
+            .markdown,
+            "## Nyheter\n\n[Träningen flyttas till måndagar](https://club.example/lag/nyheter/1) \
+             [Kallelse till årsmötet](https://club.example/lag/nyheter/2)"
+        );
     }
 }
