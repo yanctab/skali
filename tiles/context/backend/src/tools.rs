@@ -118,19 +118,25 @@ pub fn get_document() -> Tool {
     .read_only()
 }
 
-#[derive(Deserialize)]
-#[serde(crate = "skali_module_api::serde")]
-struct Get {
-    id: i64,
-}
-
 async fn read_document(ctx: Ctx, arguments: Value) -> ToolResult {
-    let Get { id } = parsed(arguments)?;
+    let id = page_id(&arguments["id"])
+        .ok_or("`id` must be a page's id, a number or a string of digits, such as 24 or \"24\"")?;
     library::document(ctx.db(), id)
         .await
         .map_err(|error| error.to_string())?
         .map(Value::String)
         .ok_or_else(|| format!("there is no document with id {id}"))
+}
+
+/// The id of a page as a client sends it: LLM clients often send a number as a
+/// string.
+fn page_id(given: &Value) -> Option<i64> {
+    match given {
+        Value::String(digits) if digits.bytes().all(|byte| byte.is_ascii_digit()) => {
+            digits.parse().ok()
+        }
+        _ => given.as_i64(),
+    }
 }
 
 fn parsed<T: DeserializeOwned>(arguments: Value) -> Result<T, String> {

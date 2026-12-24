@@ -213,6 +213,48 @@ fn get_document_refuses_an_id_that_is_no_page_of_the_library() {
     });
 }
 
+#[test]
+fn get_document_takes_the_id_as_a_string_of_digits() {
+    run(async {
+        let (_site, app) = library_of(&[("Members", "<p>Bananas</p>")]).await;
+        open_to_the_public(&app).await;
+        let id = only_id(&app).await;
+        assert_eq!(
+            call(&app, "get_document", json!({ "id": id.to_string() })).await,
+            call(&app, "get_document", json!({ "id": id })).await
+        );
+    });
+}
+
+#[test]
+fn get_document_says_what_form_an_id_has_when_given_something_else() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        open_to_the_public(&app).await;
+        let others = [
+            json!({ "id": "Members" }),
+            json!({ "id": "24a" }),
+            json!({ "id": " 24" }),
+            json!({ "id": "+24" }),
+            json!({ "id": "-24" }),
+            json!({ "id": "" }),
+            json!({ "id": "99999999999999999999" }),
+            json!({ "id": 2.5 }),
+            json!({ "id": true }),
+            json!({ "id": null }),
+            json!({ "id": [24] }),
+            json!({}),
+        ];
+        for arguments in others {
+            assert_eq!(
+                call(&app, "get_document", arguments.clone()).await,
+                "`id` must be a page's id, a number or a string of digits, such as 24 or \"24\"",
+                "{arguments}"
+            );
+        }
+    });
+}
+
 /// What `tools/list` gives an anonymous caller.
 async fn tools(app: &TestApp) -> Vec<Value> {
     let answer = app.mcp("tools/list", json!({})).await;
