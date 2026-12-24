@@ -606,3 +606,16 @@ fn nothing_of_the_text_is_logged() {
     let logged = String::from_utf8(logged.0.lock().unwrap().clone()).unwrap();
     assert!(!logged.contains("bananas"), "{logged}");
 }
+
+#[test]
+fn a_contact_link_in_an_underlined_heading_leaves_a_heading_of_its_text() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let file = "Ask [us](mailto:office@club.example)\n====\n\nSoon.\n";
+        let answer = convert(&app, "ask.md", file).await;
+        assert_eq!(
+            answer.body,
+            json!({ "title": "Ask us", "markdown": "## Ask us\n\nSoon.\n" })
+        );
+    });
+}

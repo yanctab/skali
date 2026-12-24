@@ -97,15 +97,18 @@ fn cleaned(text: &str) -> (Option<String>, String) {
         .collect();
     let mut title: Option<String> = None;
     let mut in_title = false;
-    // The contact link or underlined heading that is being read, and where
-    // its text is
-    let mut opened: Option<(Range<usize>, Range<usize>)> = None;
+    // The contact links and underlined headings that are being read, a link
+    // inside its heading, and where the text of each is
+    let mut opened: Vec<(Range<usize>, Range<usize>)> = Vec::new();
     for (event, range) in parser.into_offset_iter() {
+        if matches!(event, Event::End(TagEnd::Heading(_))) {
+            in_title = false;
+        }
         match &event {
             Event::End(TagEnd::Link | TagEnd::Heading(_))
-                if opened.as_ref().is_some_and(|(outer, _)| *outer == range) =>
+                if opened.last().is_some_and(|(outer, _)| *outer == range) =>
             {
-                let (outer, inner) = opened.take().expect("checked above");
+                let (outer, inner) = opened.pop().expect("checked above");
                 let end = outer.start + text[outer.clone()].trim_end().len();
                 // A link without text goes whole
                 let inner = match inner.start == inner.end {
@@ -120,7 +123,7 @@ fn cleaned(text: &str) -> (Option<String>, String) {
             }
             _ => {}
         }
-        if let Some((_, inner)) = &mut opened {
+        for (_, inner) in &mut opened {
             if inner.start == inner.end {
                 *inner = range.clone();
             } else {
@@ -149,20 +152,19 @@ fn cleaned(text: &str) -> (Option<String>, String) {
                             "### "
                         };
                         edits.push((range.start..range.start, mark.to_string()));
-                        opened = Some((range.clone(), 0..0));
+                        opened.push((range.clone(), 0..0));
                     }
                 }
             }
-            Event::End(TagEnd::Heading(_)) => in_title = false,
             Event::Start(Tag::Link { dest_url, .. }) if contact(&dest_url) => {
-                opened = Some((range, 0..0));
+                opened.push((range, 0..0));
             }
             // An e-mail address between angle brackets has no `mailto:`
             Event::Start(Tag::Link {
                 link_type: LinkType::Email,
                 ..
             }) => {
-                opened = Some((range, 0..0));
+                opened.push((range, 0..0));
             }
             Event::Start(Tag::Image { .. } | Tag::HtmlBlock) | Event::InlineHtml(_) => {
                 edits.push((range, String::new()));
