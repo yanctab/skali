@@ -215,3 +215,31 @@ fn at_a_row_spacing_of_150_the_rows_are_half_again_as_far_apart() {
 
     assert!((wide - 1.5 * usual).abs() < 0.01, "{usual} {wide}");
 }
+
+#[test]
+fn the_chip_stays_in_the_middle_of_its_row_at_any_spacing() {
+    // How far the middle of each chip is from the middle of its row, which
+    // is what the baseline of the row is set from
+    let off = [50, 100, 300].map(|spacing| {
+        let layout = spaced(2, spacing, false);
+        let chips = layout.items.iter().filter_map(|item| match item {
+            Item::Chip { y, height, .. } => Some(y + height / 2.0),
+            _ => None,
+        });
+        chips
+            .zip(row_baselines(&layout))
+            .map(|(middle, baseline)| (baseline - middle - 10.0 * BASELINE).abs())
+            .fold(0.0, f32::max)
+    });
+
+    assert!(off.iter().all(|off| *off < 0.01), "{off:?}");
+}
+
+#[test]
+fn at_another_row_spacing_the_panel_still_ends_a_padding_below_the_last_row() {
+    let panel = spaced(3, 150, true).panel.unwrap();
+    // A padding, the heading, three rows and a padding again
+    let height: f32 = 8.0 + 19.0 + 3.0 * 24.75 + 8.0;
+
+    assert!((panel.height - height).abs() < 0.01, "{panel:?}");
+}

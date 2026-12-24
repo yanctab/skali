@@ -56,6 +56,8 @@ pub struct Look {
     /// In percent; 0 is no panel.
     pub panel_opacity: f32,
     pub opponent_weight: Weight,
+    /// The height of a row, in percent of the usual one.
+    pub row_spacing: u16,
 }
 
 /// The settings as they are written; what is left out has its default.
@@ -70,6 +72,7 @@ pub struct LookInput<'a> {
     pub panel_colour: Option<&'a str>,
     pub panel_opacity: Option<&'a str>,
     pub opponent_weight: Option<&'a str>,
+    pub row_spacing: Option<&'a str>,
 }
 
 /// The two colours a chip's text can have.
@@ -93,6 +96,7 @@ impl Default for Look {
             panel_colour: "#000000".to_string(),
             panel_opacity: 0.0,
             opponent_weight: Weight::default(),
+            row_spacing: 100,
         }
     }
 }
@@ -171,6 +175,15 @@ pub fn validate(input: LookInput) -> Result<Look, String> {
             .ok_or("the panel opacity is a number from 0 to 100")?,
         None => defaults.panel_opacity,
     };
+    let row_spacing = match input.row_spacing {
+        Some(written) => written
+            .trim()
+            .parse()
+            .ok()
+            .filter(|percent| (50..=300).contains(percent))
+            .ok_or("the row spacing is a whole number from 50 to 300")?,
+        None => defaults.row_spacing,
+    };
     Ok(Look {
         area,
         font,
@@ -185,6 +198,7 @@ pub fn validate(input: LookInput) -> Result<Look, String> {
         )?,
         panel_opacity,
         opponent_weight,
+        row_spacing,
     })
 }
 

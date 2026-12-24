@@ -8,7 +8,7 @@ use base64::Engine;
 use resvg::usvg::{self, fontdb};
 use resvg::{tiny_skia, usvg::Transform};
 
-use super::layout::{layout, Block, Item, Layout, Rect};
+use super::layout::{layout, Block, Item, Layout, Rect, RowStyle};
 use super::look::{chip_colour, chip_text, Font, Look, Weight};
 use super::names::Language;
 use super::rows::Day;
@@ -102,7 +102,10 @@ fn lay_out(
         blocks,
         list_area(look, (width, height)),
         look.panel_opacity > 0.0,
-        look.font.weight(look.opponent_weight),
+        RowStyle {
+            opponent: look.font.weight(look.opponent_weight),
+            spacing: look.row_spacing,
+        },
         (short * SIZES.0, short * SIZES.1),
         measure,
     )
