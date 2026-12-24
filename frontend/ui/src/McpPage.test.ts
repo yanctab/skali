@@ -42,7 +42,7 @@ describe("the MCP page", () => {
       /placeholder="Example Club"/,
       /<textarea[^>]*>This is the skali of Example Club\.<\/textarea>/,
       /<input readOnly=""[^>]*value="https:\/\/club\.example\/mcp"/,
-      />Copy<\/span><\/button>/,
+      />Copy<\/span><span[^>]*invisible[^>]*>Copied<\/span><\/span><\/span><\/button>/,
     ]) {
       expect(markup).toMatch(part);
     }
