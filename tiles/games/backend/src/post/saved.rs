@@ -4,7 +4,7 @@ use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::serde_json::{self, json, Value};
 use skali_module_api::sqlx::{self, PgPool};
 
-use super::look::{self, Look, LookError, LookInput};
+use super::look::{self, Given, Look, LookError, LookInput};
 
 /// The settings of the look as the routes take, answer and store them. A
 /// number is kept as written, so that one that is not a number is refused and
@@ -74,7 +74,11 @@ impl Fields {
         .join(",");
         let [panel_opacity, row_spacing, heading_size] =
             [&self.panel_opacity, &self.row_spacing, &self.heading_size].map(written);
-        look::validate(LookInput {
+        let given = Given {
+            row_spacing: over.row_spacing.is_some(),
+            heading_size: over.heading_size.is_some(),
+        };
+        let look = look::validate(LookInput {
             area: over.area.or(Some(&area)),
             font: over.font.or(Some(&self.font)),
             colour1: over.colour1.or(Some(&self.colour1)),
@@ -89,7 +93,8 @@ impl Fields {
             date_weight: over.date_weight.or(Some(&self.date_weight)),
             auto_adjust: over.auto_adjust,
             area_many: over.area_many,
-        })
+        })?;
+        Ok(Look { given, ..look })
     }
 }
 

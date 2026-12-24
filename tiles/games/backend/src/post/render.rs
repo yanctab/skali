@@ -117,12 +117,7 @@ fn lay_out(
 ) -> Result<Layout, &'static str> {
     let short = width.min(height) as f32;
     let rows = blocks.iter().map(|block| block.rows.len()).sum();
-    let (spacing, heading_size) = if look.auto_adjust {
-        let pick = auto::for_rows(rows);
-        (pick.row_spacing, pick.heading_size)
-    } else {
-        (look.row_spacing, look.heading_size)
-    };
+    let (spacing, heading_size) = auto::sizes(look, rows);
     layout(
         blocks,
         list_area(auto::area(look, rows), (width, height)),

@@ -295,3 +295,23 @@ fn with_auto_adjust_the_list_and_its_panel_are_centred_in_the_area() {
         "{off:?}"
     );
 }
+
+#[test]
+fn with_auto_adjust_a_row_spacing_or_heading_size_asked_for_wins() {
+    let adjusted = |row_spacing, heading_size| {
+        percents(&listed(
+            8,
+            LookInput {
+                row_spacing,
+                heading_size,
+                auto_adjust: true,
+                ..LookInput::default()
+            },
+        ))
+    };
+
+    assert_eq!(
+        [adjusted(None, Some("120")), adjusted(Some("200"), None)],
+        [(130.0, 120.0), (200.0, 130.0)]
+    );
+}

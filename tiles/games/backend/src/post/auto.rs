@@ -3,7 +3,7 @@
 use super::look::{Area, Look};
 
 /// What a list of a number of rows is set with.
-pub struct Pick {
+struct Pick {
     /// The number of rows this is for.
     pub bucket: usize,
     /// In percent, as in the look.
@@ -38,9 +38,29 @@ pub fn bucket(rows: usize) -> usize {
 }
 
 /// What a list of `rows` rows is set with; above the last bucket, as that.
-pub fn for_rows(rows: usize) -> &'static Pick {
+fn for_rows(rows: usize) -> &'static Pick {
     let last = &PICKS[PICKS.len() - 1];
-    PICKS.iter().find(|pick| pick.bucket >= rows).unwrap_or(last)
+    PICKS
+        .iter()
+        .find(|pick| pick.bucket >= rows)
+        .unwrap_or(last)
+}
+
+/// The row spacing and heading size of a list of `rows` rows.
+pub fn sizes(look: &Look, rows: usize) -> (u16, u16) {
+    if !look.auto_adjust {
+        return (look.row_spacing, look.heading_size);
+    }
+    let pick = for_rows(rows);
+    let or_given = |given, asked, picked| if given { asked } else { picked };
+    (
+        or_given(look.given.row_spacing, look.row_spacing, pick.row_spacing),
+        or_given(
+            look.given.heading_size,
+            look.heading_size,
+            pick.heading_size,
+        ),
+    )
 }
 
 /// The area the list of `rows` rows goes in.

@@ -76,6 +76,15 @@ pub struct Look {
     pub auto_adjust: bool,
     /// The area of a weekend of many games, when it has one of its own.
     pub area_many: Option<Area>,
+    /// The sizes auto-adjust leaves as they are.
+    pub given: Given,
+}
+
+/// Which sizes were asked for by name, and not left to the saved look.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Given {
+    pub row_spacing: bool,
+    pub heading_size: bool,
 }
 
 /// The settings as they are written; what is left out has its default.
@@ -123,6 +132,7 @@ impl Default for Look {
             date_weight: Weight::Bold,
             auto_adjust: false,
             area_many: None,
+            given: Given::default(),
         }
     }
 }
@@ -316,6 +326,7 @@ pub fn validate(input: LookInput) -> Result<Look, LookError> {
         date_weight,
         auto_adjust: input.auto_adjust,
         area_many,
+        given: Given::default(),
     })
 }
 

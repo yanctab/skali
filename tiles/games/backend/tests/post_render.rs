@@ -411,3 +411,30 @@ fn a_bad_area_for_many_games_is_refused_like_a_bad_area() {
         assert_eq!(refused, [reason.clone(), reason.clone(), reason, None]);
     });
 }
+
+#[test]
+fn auto_adjust_changes_the_picture_and_takes_a_heading_size_of_its_own() {
+    run(async {
+        let dir = Dir::new();
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        let games = dir.file("games.json");
+        std::fs::write(&games, GAMES).unwrap();
+        let out = dir.file("post.png");
+
+        let mut pictures = Vec::new();
+        for options in [
+            &[][..],
+            &["--auto-adjust"],
+            &["--auto-adjust", "--heading-size", "120"],
+        ] {
+            let mut command = render(PNG, &out);
+            command.extend(["--games", &games]);
+            command.extend(options);
+            app.command(ADMIN, &command).await.unwrap();
+            pictures.push(std::fs::read(&out).unwrap());
+        }
+
+        assert!(pictures[0] != pictures[1] && pictures[1] != pictures[2]);
+    });
+}

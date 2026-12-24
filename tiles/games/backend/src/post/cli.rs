@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use chrono::{NaiveDate, NaiveTime, Utc};
 use chrono_tz::Tz;
-use skali_module_api::clap::{value_parser, Arg, ArgMatches, Command};
+use skali_module_api::clap::{value_parser, Arg, ArgAction, ArgMatches, Command};
 use skali_module_api::serde::Deserialize;
 use skali_module_api::{serde_json, CommandResult, Ctx};
 
@@ -53,6 +53,15 @@ pub fn post_command() -> Command {
         .arg(option("text-colour").help("The headings, times and opponents, like #ffffff"))
         .arg(option("area").help("left,top,width,height in percent; like 50,0,50,100"))
         .arg(option("area-many").help("As --area, for 8 rows and more with --auto-adjust"))
+        .arg(
+            Arg::new("auto-adjust")
+                .long("auto-adjust")
+                .action(ArgAction::SetTrue)
+                .help(
+                    "Pick row spacing, heading size and area by the number of rows, and centre \
+                     the list",
+                ),
+        )
         .arg(option("panel-colour").help("The panel behind the list, like #000000"))
         .arg(option("panel-opacity").help("0 to 100; 0 is no panel"))
         .arg(option("opponent-weight").help("regular, semibold or bold"))
@@ -108,7 +117,7 @@ async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
             row_spacing: text("row-spacing"),
             heading_size: text("heading-size"),
             date_weight: text("date-weight"),
-            auto_adjust: false,
+            auto_adjust: matches.get_flag("auto-adjust"),
             area_many: text("area-many"),
         })?;
     let saved = settings::load(ctx.db())
