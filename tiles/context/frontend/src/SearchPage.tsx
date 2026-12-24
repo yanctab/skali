@@ -1,3 +1,4 @@
+import type { Client } from "@skali/client";
 import {
   Badge,
   Button,
@@ -10,7 +11,7 @@ import {
   TextInput,
   type TilePageProps,
 } from "@skali/kit";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { at, dayMonth, Reader, Source } from "./Reader";
 
 /** A page that matches, with its best chunk, as `GET /search` has it. */
@@ -95,6 +96,15 @@ export function Hits({ hits, last, open }: HitsProps) {
   );
 }
 
+/**
+ * A search for nothing, which the server answers only a user who may search:
+ * the client the shell gives a page shows that one who may not is refused.
+ */
+export async function askAccess(client: Client, moduleId: string): Promise<void> {
+  // Another failure is left to the search, which says that it did not go through
+  await client.readModule(moduleId, "/search").catch(() => {});
+}
+
 /** The page of the `context-search` tile: what the library has on some words. */
 export function SearchPage({ client, moduleId }: TilePageProps) {
   const [query, setQuery] = useState("");
@@ -103,6 +113,12 @@ export function SearchPage({ client, moduleId }: TilePageProps) {
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
   const [last, setLast] = useState<number | null>(null);
+  // The server has been asked whether this user may search
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    askAccess(client, moduleId).then(() => setReady(true));
+  }, [client, moduleId]);
 
   async function search(event: FormEvent) {
     event.preventDefault();
@@ -126,7 +142,7 @@ export function SearchPage({ client, moduleId }: TilePageProps) {
 
   return (
     <PageLayout title="Context search">
-      {open !== null ? (
+      {!ready ? null : open !== null ? (
         <Reader
           client={client}
           moduleId={moduleId}
