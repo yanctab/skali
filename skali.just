@@ -67,6 +67,10 @@ selftest:
 clean:
     @"{{ skali_dir }}/scripts/clean.sh"
 
+# remove the worktrees whose work is merged (--dry-run only lists)
+clean-worktrees *flags:
+    @"{{ skali_dir }}/scripts/clean-worktrees.sh" {{ flags }}
+
 # start a local Postgres for development and tests
 db-up:
     @"{{ skali_dir }}/scripts/db.sh" up
