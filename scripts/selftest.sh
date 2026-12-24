@@ -58,7 +58,7 @@ unset SKALI_DIR REPO_DIR INVOCATION_DIR
 recipes="$(just --summary)"
 has_fixed_recipes() {
     local r
-    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed run tick tiles panel-init; do
+    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed run tick tiles panel-init clean; do
         tr ' ' '\n' <<< "$recipes" | grep -qx "$r" || { echo "missing recipe: $r"; return 1; }
     done
 }
@@ -574,6 +574,9 @@ misnamed_migration_stops_the_build() {
 refuses "a misnamed migration file fails the build and the message names it" "Bad-Name.sql" misnamed_migration_stops_the_build
 rm skali/tiles/hello/backend/migrations/Bad-Name.sql
 touch skali/tiles/hello/backend/src/lib.rs
+
+# clean and clean-worktrees, in temporary repos of their own
+skali/scripts/selftest-clean.sh || failed=$((failed + 1))
 
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) failed."

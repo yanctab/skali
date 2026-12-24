@@ -63,6 +63,10 @@ test *args:
 selftest:
     @"{{ skali_dir }}/scripts/selftest.sh"
 
+# remove the build output of this checkout (target/)
+clean:
+    @"{{ skali_dir }}/scripts/clean.sh"
+
 # start a local Postgres for development and tests
 db-up:
     @"{{ skali_dir }}/scripts/db.sh" up
