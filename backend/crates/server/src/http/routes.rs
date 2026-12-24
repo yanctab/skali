@@ -312,7 +312,8 @@ impl Directory for Checks {
     fn display_names<'a>(
         &'a self,
         ids: &'a [UserId],
-    ) -> Pin<Box<dyn Future<Output = Result<HashMap<UserId, String>, sqlx::Error>> + Send + 'a>> {
+    ) -> Pin<Box<dyn Future<Output = Result<HashMap<UserId, String>, sqlx::Error>> + Send + 'a>>
+    {
         Box::pin(store::display_names(&self.state.pool, ids))
     }
 }

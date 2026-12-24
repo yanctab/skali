@@ -8,7 +8,7 @@ use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
 use skali_module_api::serde::Deserialize;
 use skali_module_api::serde_json::json;
-use skali_module_api::Ctx;
+use skali_module_api::{sqlx, Ctx};
 
 use crate::crawl::{self, NotStarted, Options};
 use crate::source::{self, Invalid, Source};
@@ -130,7 +130,12 @@ pub async fn crawl_now(ctx: Ctx, Json(asked): Json<CrawlNow>) -> Response {
 /// `GET /admin/runs`: the runs that are kept, the latest first, and the time
 /// by the server's clock, which a run's elapsed time is counted to.
 pub async fn runs(ctx: Ctx) -> Response {
-    match run::history(ctx.db()).await {
+    let named = async {
+        let mut runs = run::history(ctx.db()).await?;
+        run::name_starters(&ctx, &mut runs).await?;
+        Ok::<_, sqlx::Error>(runs)
+    };
+    match named.await {
         Ok(runs) => Json(json!({ "now": Utc::now(), "runs": runs })).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
