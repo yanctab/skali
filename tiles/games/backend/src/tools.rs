@@ -1,10 +1,14 @@
 //! The module's MCP tools: how an LLM reads the game schedule (ADR 0020).
 
+use chrono::DateTime;
+use chrono_tz::Tz;
 use skali_module_api::serde::{de::DeserializeOwned, Deserialize, Serialize};
 use skali_module_api::serde_json::{self, json, Value};
 use skali_module_api::{Ctx, Tool, ToolResult};
 
-use crate::api::{self, Asked, ReadError};
+use crate::api::{self, Asked, ListedSeason, ReadError};
+use crate::games::Listed;
+use crate::source::{Kind, Status};
 
 /// The permission both tools take.
 const PERMISSION: &str = "read";
@@ -55,30 +59,74 @@ struct ListGames {
     limit: Option<usize>,
 }
 
+/// A game as the tool gives it: under the read API's names, but with the
+/// season's name and no ids, which mean nothing to an LLM.
+#[derive(Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+struct Game {
+    season: String,
+    team: String,
+    kind: Kind,
+    title: String,
+    home: Option<String>,
+    away: Option<String>,
+    series: Option<String>,
+    venue: String,
+    starts_at: DateTime<Tz>,
+    ends_at: DateTime<Tz>,
+    all_day: bool,
+    gathers_at: DateTime<Tz>,
+    status: Status,
+}
+
 async fn games(ctx: Ctx, arguments: Value) -> ToolResult {
     let ListGames { mut asked, limit } = parsed(arguments)?;
+    let seasons = api::read_seasons(&ctx)
+        .await
+        .map_err(|error| error.to_string())?;
     if asked.from.as_deref().unwrap_or_default().is_empty() {
-        asked.from = first_day(&ctx, asked.season.as_deref()).await?;
+        asked.from = first_day(&seasons, asked.season.as_deref());
     }
-    let mut games = api::read_games(&ctx, asked).await.map_err(refusal)?;
-    games.truncate(limit.unwrap_or(DEFAULT_GAMES));
+    let games = api::read_games(&ctx, asked).await.map_err(refusal)?;
+    let games: Vec<Game> = games
+        .into_iter()
+        .take(limit.unwrap_or(DEFAULT_GAMES))
+        .map(|game| named(game, &seasons))
+        .collect();
     given(&games)
 }
 
 /// Where a list without `from` starts: at the first day of the season that
 /// is asked for, or today. None for a name no season has, which the read
 /// refuses.
-async fn first_day(ctx: &Ctx, season: Option<&str>) -> Result<Option<String>, String> {
+fn first_day(seasons: &[ListedSeason], season: Option<&str>) -> Option<String> {
     let Some(name) = season.filter(|name| !name.is_empty()) else {
-        return Ok(Some(api::today().to_string()));
+        return Some(api::today().to_string());
     };
-    let seasons = api::read_seasons(ctx)
-        .await
-        .map_err(|error| error.to_string())?;
-    Ok(seasons
-        .into_iter()
+    seasons
+        .iter()
         .find(|season| season.name == name)
-        .map(|season| season.starts_on.to_string()))
+        .map(|season| season.starts_on.to_string())
+}
+
+fn named(game: Listed, seasons: &[ListedSeason]) -> Game {
+    let season = seasons.iter().find(|season| season.id == game.season_id);
+    Game {
+        // Empty only for a season made between the two reads
+        season: season.map(|season| season.name.clone()).unwrap_or_default(),
+        team: game.team,
+        kind: game.kind,
+        title: game.title,
+        home: game.home,
+        away: game.away,
+        series: game.series,
+        venue: game.venue,
+        starts_at: game.starts_at,
+        ends_at: game.ends_at,
+        all_day: game.all_day,
+        gathers_at: game.gathers_at,
+        status: game.status,
+    }
 }
 
 fn refusal(error: ReadError) -> String {

@@ -178,3 +178,28 @@ fn list_games_of_a_season_starts_at_its_first_day() {
         );
     });
 }
+
+#[test]
+fn list_games_gives_each_game_with_the_name_of_its_season_and_no_ids() {
+    run(async {
+        let app = with_games().await;
+        assert_eq!(
+            games(&app, json!({ "limit": 1 })).await,
+            [json!({
+                "season": "HT-98",
+                "team": "P12",
+                "kind": "match",
+                "title": "Match: Example Club - Visiting Club (Autumn series)",
+                "home": "Example Club",
+                "away": "Visiting Club",
+                "series": "Autumn series",
+                "venue": "Example Field, pitch 2",
+                "starts_at": "2098-08-16T10:00:00+02:00",
+                "ends_at": "2098-08-16T11:30:00+02:00",
+                "all_day": false,
+                "gathers_at": "2098-08-16T09:15:00+02:00",
+                "status": "scheduled",
+            })]
+        );
+    });
+}
