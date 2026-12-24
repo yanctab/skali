@@ -88,6 +88,7 @@ impl Fields {
             heading_size: over.heading_size.or(Some(&heading_size)),
             date_weight: over.date_weight.or(Some(&self.date_weight)),
             auto_adjust: over.auto_adjust,
+            area_many: over.area_many,
         })
     }
 }

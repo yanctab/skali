@@ -1,5 +1,7 @@
 //! What `--auto-adjust` chooses from the number of rows of the weekend.
 
+use super::look::{Area, Look};
+
 /// What a list of a number of rows is set with.
 pub struct Pick {
     /// The number of rows this is for.
@@ -19,6 +21,9 @@ const PICKS: [Pick; 6] = [
     pick(12, 90, 105),
 ];
 
+/// The least bucket that has the area for many games.
+const MANY: usize = 8;
+
 const fn pick(bucket: usize, row_spacing: u16, heading_size: u16) -> Pick {
     Pick {
         bucket,
@@ -36,6 +41,14 @@ pub fn bucket(rows: usize) -> usize {
 pub fn for_rows(rows: usize) -> &'static Pick {
     let last = &PICKS[PICKS.len() - 1];
     PICKS.iter().find(|pick| pick.bucket >= rows).unwrap_or(last)
+}
+
+/// The area the list of `rows` rows goes in.
+pub fn area(look: &Look, rows: usize) -> Area {
+    match look.area_many {
+        Some(many) if look.auto_adjust && bucket(rows) >= MANY => many,
+        _ => look.area,
+    }
 }
 
 #[cfg(test)]

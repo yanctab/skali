@@ -10,7 +10,7 @@ use resvg::{tiny_skia, usvg::Transform};
 
 use super::auto;
 use super::layout::{layout, Block, Item, Layout, Rect, RowStyle};
-use super::look::{chip_colour, chip_text, Font, Look, Weight};
+use super::look::{chip_colour, chip_text, Area, Font, Look, Weight};
 use super::names::Language;
 use super::rows::Day;
 use super::template::Templates;
@@ -116,8 +116,8 @@ fn lay_out(
     measure: &dyn Fn(&str, Weight, f32) -> f32,
 ) -> Result<Layout, &'static str> {
     let short = width.min(height) as f32;
+    let rows = blocks.iter().map(|block| block.rows.len()).sum();
     let (spacing, heading_size) = if look.auto_adjust {
-        let rows = blocks.iter().map(|block| block.rows.len()).sum();
         let pick = auto::for_rows(rows);
         (pick.row_spacing, pick.heading_size)
     } else {
@@ -125,7 +125,7 @@ fn lay_out(
     };
     layout(
         blocks,
-        list_area(look, (width, height)),
+        list_area(auto::area(look, rows), (width, height)),
         look.panel_opacity > 0.0,
         RowStyle {
             opponent: look.font.weight(look.opponent_weight),
@@ -138,14 +138,14 @@ fn lay_out(
     )
 }
 
-/// The list area of the look on a picture of this size.
-fn list_area(look: &Look, (width, height): (u32, u32)) -> Rect {
+/// The list area in pixels on a picture of this size.
+fn list_area(area: Area, (width, height): (u32, u32)) -> Rect {
     let (width, height) = (width as f32, height as f32);
     Rect {
-        x: width * look.area.left / 100.0,
-        y: height * look.area.top / 100.0,
-        width: width * look.area.width / 100.0,
-        height: height * look.area.height / 100.0,
+        x: width * area.left / 100.0,
+        y: height * area.top / 100.0,
+        width: width * area.width / 100.0,
+        height: height * area.height / 100.0,
     }
 }
 

@@ -227,3 +227,29 @@ fn with_auto_adjust_the_spacing_and_heading_size_follow_the_number_of_rows() {
 
     assert_eq!(adjusted, [(130.0, 130.0), (170.0, 145.0)]);
 }
+
+#[test]
+fn with_auto_adjust_the_area_for_many_games_is_used_from_7_rows() {
+    // Where the heading starts, which is at the left of the area
+    let left = |count, area_many| {
+        let layout = listed(
+            count,
+            LookInput {
+                area: Some("10,0,60,100"),
+                area_many,
+                auto_adjust: true,
+                ..LookInput::default()
+            },
+        );
+        let Item::Text { x, .. } = &layout.items[0] else {
+            panic!("the heading is first");
+        };
+        *x
+    };
+    let many = Some("30,0,60,100");
+
+    assert_eq!(
+        [left(6, many), left(7, many), left(7, None)],
+        [400.0, 1200.0, 400.0]
+    );
+}

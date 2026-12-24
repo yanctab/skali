@@ -71,8 +71,11 @@ pub struct Look {
     pub heading_size: u16,
     /// The weight of the day headings' text other than the weekday.
     pub date_weight: Weight,
-    /// The number of rows picks the row spacing and heading size.
+    /// The number of rows picks the row spacing, the heading size and which
+    /// of the two areas the list is in.
     pub auto_adjust: bool,
+    /// The area of a weekend of many games, when it has one of its own.
+    pub area_many: Option<Area>,
 }
 
 /// The settings as they are written; what is left out has its default.
@@ -91,6 +94,7 @@ pub struct LookInput<'a> {
     pub heading_size: Option<&'a str>,
     pub date_weight: Option<&'a str>,
     pub auto_adjust: bool,
+    pub area_many: Option<&'a str>,
 }
 
 /// The two colours a chip's text can have.
@@ -118,6 +122,7 @@ impl Default for Look {
             heading_size: 100,
             date_weight: Weight::Bold,
             auto_adjust: false,
+            area_many: None,
         }
     }
 }
@@ -298,6 +303,7 @@ pub fn validate(input: LookInput) -> Result<Look, LookError> {
         heading_size,
         date_weight,
         auto_adjust: input.auto_adjust,
+        area_many: input.area_many.and_then(self::area),
     })
 }
 

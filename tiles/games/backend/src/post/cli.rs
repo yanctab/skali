@@ -108,6 +108,7 @@ async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
             heading_size: text("heading-size"),
             date_weight: text("date-weight"),
             auto_adjust: false,
+            area_many: None,
         })?;
     let saved = settings::load(ctx.db())
         .await
