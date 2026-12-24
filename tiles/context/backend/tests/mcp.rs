@@ -1,0 +1,90 @@
+//! The library's MCP tools, through `/mcp`.
+
+#[path = "support/library.rs"]
+mod library;
+
+use library::library_of;
+use skali_module_api::serde_json::{self, Value};
+use skali_testing::{json, run, TestApp};
+
+/// Turns MCP and anonymous access on and grants the library to the public.
+async fn open_to_the_public(app: &TestApp) {
+    app.mcp_settings(true, true).await;
+    app.grant_to_public("context").await;
+}
+
+/// The text a call of `tool` gives.
+async fn call(app: &TestApp, tool: &str, arguments: Value) -> String {
+    let params = json!({ "name": tool, "arguments": arguments });
+    let answer = app.mcp("tools/call", params).await;
+    answer.body["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no result: {}", answer.body))
+        .to_string()
+}
+
+/// The titles of the hits of a search.
+async fn searched(app: &TestApp, arguments: Value) -> Vec<Value> {
+    let text = call(app, "search_context", arguments).await;
+    let hits: Vec<Value> = serde_json::from_str(&text).unwrap();
+    hits.iter().map(|hit| hit["title"].clone()).collect()
+}
+
+#[test]
+fn search_context_gives_the_hits_with_their_sources_and_dates() {
+    run(async {
+        let (site, app) = library_of(&[("Members", "<h1>Fees</h1><p>Bananas</p>")]).await;
+        open_to_the_public(&app).await;
+        let text = call(&app, "search_context", json!({ "query": "bananas" })).await;
+        let hit: Value = serde_json::from_str::<Vec<Value>>(&text).unwrap().remove(0);
+        let dated = hit["fetched"].is_string() && hit["changed"].is_string();
+        assert_eq!(
+            (&hit["url"], &hit["heading_path"], &hit["stale"], dated),
+            (
+                &json!(format!("{}/sida/1", site.address)),
+                &json!(["Fees"]),
+                &json!(false),
+                true
+            )
+        );
+    });
+}
+
+#[test]
+fn search_context_gives_a_page_once_and_counts_its_limit_in_pages() {
+    run(async {
+        let many: String = (1..=22).map(|n| format!("<h1>Bananas {n}</h1>")).collect();
+        let (_site, app) = library_of(&[
+            ("Many", &many),
+            ("One", "<p>Bananas</p>"),
+            ("Two", "<p>Kit</p>"),
+        ])
+        .await;
+        open_to_the_public(&app).await;
+        let mut found = [
+            searched(&app, json!({ "query": "bananas" })).await,
+            searched(&app, json!({ "query": "bananas", "limit": 1 })).await,
+        ];
+        found[0].sort_by_key(Value::to_string);
+        assert_eq!(
+            found,
+            [vec![json!("Many"), json!("One")], vec![json!("Many")]]
+        );
+    });
+}
+
+#[test]
+fn search_context_of_a_section_finds_only_its_pages() {
+    run(async {
+        let (_site, app) = library_of(&[("Members", "<p>Bananas</p>")]).await;
+        open_to_the_public(&app).await;
+        let arguments = |section: &str| json!({ "query": "bananas", "section": section });
+        assert_eq!(
+            [
+                searched(&app, arguments("Fixed pages")).await,
+                searched(&app, arguments("News lists")).await,
+            ],
+            [vec![json!("Members")], vec![]]
+        );
+    });
+}

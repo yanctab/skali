@@ -17,6 +17,7 @@ mod search;
 mod source;
 mod status;
 mod store;
+mod tools;
 
 pub fn module() -> Module {
     Module::new("context")
@@ -63,6 +64,7 @@ pub fn module() -> Module {
             Command::new(cli::search_command(), "search", cli::search),
             Command::new(cli::status_command(), "configure", cli::status),
         ])
+        .tools([tools::search_context()])
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }
 
