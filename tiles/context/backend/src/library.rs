@@ -80,7 +80,7 @@ async fn admin_rows(db: &PgPool, id: Option<i64>) -> Result<Vec<PgRow>, sqlx::Er
         stale!(),
         " AS stale
          FROM context.page
-         LEFT JOIN context.section ON section.name = page.section
+         LEFT JOIN context.section ON section.name = page.section AND page.origin = 'site'
          WHERE page.status = 'ok'
              AND CASE WHEN $1 IS NULL THEN page.origin = 'site' ELSE page.id = $1 END
          ORDER BY page.section, page.title, page.path"

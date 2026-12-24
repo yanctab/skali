@@ -63,7 +63,7 @@ async fn matching(
                      ORDER BY ts_rank(chunk.search, wanted) DESC, chunk.position) AS nth
              FROM context.chunk
              JOIN context.page ON page.path = chunk.page
-             LEFT JOIN context.section ON section.name = page.section,
+             LEFT JOIN context.section ON section.name = page.section AND page.origin = 'site',
                   websearch_to_tsquery('swedish', $1) AS wanted
              WHERE page.status = 'ok' AND chunk.search @@ wanted AND ($2 IS NULL OR page.section = $2)
          )

@@ -6,7 +6,8 @@ use skali_module_api::{Command, Module, Permission, Route, Rule, Tile, Visibilit
 
 /// The SQL that says whether a page may be out of date: fetched more than
 /// twice its section's interval ago. A query that has it selects `fetched` and
-/// the section's `interval`.
+/// the section's `interval`, which it joins for pages of the site only: an
+/// uploaded document is never stale.
 macro_rules! stale {
     () => {
         "coalesce(now() - fetched > 2 * CASE interval

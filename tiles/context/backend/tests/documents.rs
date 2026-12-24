@@ -444,3 +444,27 @@ fn the_status_the_page_count_and_the_pages_tab_leave_documents_out() {
         );
     });
 }
+
+#[test]
+fn a_document_is_never_stale_whatever_its_age_and_section() {
+    run(async {
+        let (_site, app) = library_of(&[("News", "<p>Kit</p>")]).await;
+        // A section of the crawler, which is fetched every 7 days
+        let mut document = fees();
+        document["section"] = json!("Fixed pages");
+        let id = add(&app, document).await.body["id"].as_i64().unwrap();
+        skali_module_api::sqlx::query(
+            "UPDATE context.page SET fetched = fetched - interval '1 year'",
+        )
+        .execute(app.db())
+        .await
+        .unwrap();
+        let admin = app.admin().await;
+        let hits = app.get(&admin, "/search?q=bananas").await.body;
+        let page = read(&app, &format!("/admin/pages/{id}")).await;
+        assert_eq!(
+            (&hits["hits"][0]["stale"], &page["status"]),
+            (&json!(false), &json!("current"))
+        );
+    });
+}
