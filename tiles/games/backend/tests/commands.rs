@@ -607,12 +607,8 @@ fn every_run_is_logged_with_who_when_how_it_ended_and_its_counts() {
             (
                 "HT-98: failed, nothing is changed: could not read the file: entity not found",
                 vec![
-                    format!(
-                        "cli by user {admin}  failed: could not read the file: entity not found"
-                    )
-                    .as_str(),
-                    format!("cli by user {admin}  ok: 5 added, 0 updated, 0 cancelled, 0 deleted")
-                        .as_str(),
+                    "cli by admin  failed: could not read the file: entity not found",
+                    "cli by admin  ok: 5 added, 0 updated, 0 cancelled, 0 deleted",
                 ],
                 true,
                 &json!({

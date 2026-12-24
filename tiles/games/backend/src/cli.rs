@@ -331,16 +331,27 @@ pub async fn runs(ctx: Ctx, matches: ArgMatches) -> CommandResult {
         return Ok(json!({ "runs": runs }).to_string());
     }
     let timezone = api::timezone_of(&season);
-    let lines: Vec<String> = runs.iter().map(|run| run_line(run, timezone)).collect();
+    let ids: Vec<i64> = runs.iter().filter_map(|run| run.actor_user_id).collect();
+    let names = ctx
+        .display_names(&ids)
+        .await
+        .map_err(|_| "could not read who started the syncs")?;
+    let lines: Vec<String> = runs
+        .iter()
+        .map(|run| {
+            let by = run.actor_user_id.and_then(|id| names.get(&id));
+            run_line(run, by.map(String::as_str), timezone)
+        })
+        .collect();
     Ok(lines.join("\n"))
 }
 
 /// When a sync ran, who started it and how it ended.
-fn run_line(run: &Run, timezone: Tz) -> String {
+fn run_line(run: &Run, by: Option<&str>, timezone: Tz) -> String {
     let started = run.started_at.with_timezone(&timezone);
     let mut line = format!("{}  {}", started.format("%Y-%m-%d %H:%M"), run.trigger);
-    if let Some(user) = run.actor_user_id {
-        let _ = write!(line, " by user {user}");
+    if let Some(name) = by {
+        let _ = write!(line, " by {name}");
     }
     let counts = run.counts;
     let why = run.error.as_deref().unwrap_or_default();
