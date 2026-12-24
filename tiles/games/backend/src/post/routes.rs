@@ -9,18 +9,19 @@ use skali_module_api::axum::extract::rejection::JsonRejection;
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
-use skali_module_api::serde::Deserialize;
+use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::serde_json::json;
-use skali_module_api::Ctx;
+use skali_module_api::{sqlx, Ctx};
 
 use super::layout::TOO_MANY;
 use super::look::Look;
 use super::names::Language;
 use super::render::render_png;
-use super::rows::{rows, Input, Rows};
+use super::rows::{rows, Day, Input, Rows};
 use super::saved::{self, Fields};
 use super::settings::{self, Change, Settings};
-use super::{image, weekend, zone};
+use super::template::Templates;
+use super::{image, sample, weekend, zone};
 use crate::api;
 use crate::games::{Filter, Listed};
 
@@ -34,13 +35,6 @@ fn failed() -> Response {
 /// A refusal the page can explain.
 fn refused(status: StatusCode, reason: &str) -> Response {
     (status, Json(json!({ "reason": reason }))).into_response()
-}
-
-/// A picture that could not be drawn: the cause is logged, and the post goes
-/// without it.
-fn not_drawn(cause: &str) -> (Option<String>, Option<&'static str>) {
-    tracing::warn!(cause, "the weekend post picture could not be drawn");
-    (None, Some("render_failed"))
 }
 
 /// The home games of next weekend as the rows of the post, and the settings
@@ -132,34 +126,87 @@ pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Resp
     days.retain(|day| !day.rows.is_empty());
     // Swedish until an admin can choose the language (#350)
     let text = templates.render(&days, Language::Swedish);
-    let Ok(background) = image::background(ctx.db()).await else {
+    let Ok(picture) = draw(&ctx, days, Look::default(), templates).await else {
         return failed();
     };
-    let (png, picture_refused) = match background {
-        None => (None, Some("no_background")),
-        Some(background) => {
-            // Drawing takes a while, so it is kept off the server's own threads
-            let drawn = tokio::task::spawn_blocking(move || {
-                render_png(
-                    &days,
-                    // The default look until it can be set (#440)
-                    &Look::default(),
-                    &templates,
-                    &background.bytes,
-                    &background.content_type,
-                    Language::Swedish,
-                )
-            });
-            match drawn.await {
-                Ok(Ok(drawn)) => (Some(STANDARD.encode(drawn)), None),
-                Ok(Err(why)) if why == TOO_MANY => (None, Some("too_many_games_for_area")),
-                Ok(Err(why)) => not_drawn(&why),
-                Err(why) => not_drawn(&why.to_string()),
-            }
-        }
+    Json(json!({
+        "text": text,
+        "png_base64": picture.png_base64,
+        "picture_refused": picture.picture_refused,
+    }))
+    .into_response()
+}
+
+/// The picture as the routes answer it, or why there is none.
+#[derive(Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+struct Drawn {
+    png_base64: Option<String>,
+    picture_refused: Option<&'static str>,
+}
+
+/// The days drawn on the stored background.
+async fn draw(
+    ctx: &Ctx,
+    days: Vec<Day>,
+    look: Look,
+    templates: Templates,
+) -> Result<Drawn, sqlx::Error> {
+    let none = |picture_refused| Drawn {
+        png_base64: None,
+        picture_refused: Some(picture_refused),
     };
-    Json(json!({ "text": text, "png_base64": png, "picture_refused": picture_refused }))
-        .into_response()
+    // A picture that could not be drawn: the cause is logged
+    let not_drawn = |cause: &str| {
+        tracing::warn!(cause, "the weekend post picture could not be drawn");
+        none("render_failed")
+    };
+    let Some(background) = image::background(ctx.db()).await? else {
+        return Ok(none("no_background"));
+    };
+    // Drawing takes a while, so it is kept off the server's own threads
+    let drawn = tokio::task::spawn_blocking(move || {
+        render_png(
+            &days,
+            &look,
+            &templates,
+            &background.bytes,
+            &background.content_type,
+            // Swedish until an admin can choose the language (#350)
+            Language::Swedish,
+        )
+    });
+    Ok(match drawn.await {
+        Ok(Ok(png)) => Drawn {
+            png_base64: Some(STANDARD.encode(png)),
+            picture_refused: None,
+        },
+        Ok(Err(why)) if why == TOO_MANY => none("too_many_games_for_area"),
+        Ok(Err(why)) => not_drawn(&why),
+        Err(why) => not_drawn(&why.to_string()),
+    })
+}
+
+/// `POST /admin/weekend-post/preview`: a look that is not saved, drawn with
+/// made-up games.
+pub async fn preview(ctx: Ctx, body: Result<Json<Fields>, JsonRejection>) -> Response {
+    let Ok(Json(fields)) = body else {
+        return refused(StatusCode::BAD_REQUEST, "look_invalid");
+    };
+    let look = match fields.look() {
+        Ok(look) => look,
+        Err(error) => return refused(StatusCode::BAD_REQUEST, error.reason),
+    };
+    let Ok(settings) = settings::load(ctx.db()).await else {
+        return failed();
+    };
+    let Ok(templates) = settings.templates() else {
+        return failed();
+    };
+    match draw(&ctx, sample::days(), look, templates).await {
+        Ok(drawn) => Json(drawn).into_response(),
+        Err(_) => failed(),
+    }
 }
 
 /// `GET /admin/weekend-post/settings`.

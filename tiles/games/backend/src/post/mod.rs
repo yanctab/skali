@@ -9,6 +9,7 @@ mod names;
 mod render;
 pub(crate) mod routes;
 mod rows;
+mod sample;
 mod saved;
 mod settings;
 mod template;

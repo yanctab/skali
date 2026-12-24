@@ -2,10 +2,24 @@
 
 mod common;
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use skali_module_api::serde_json::{json, Value};
 use skali_testing::{run, TestApp};
 
 const LOOK: &str = "/admin/weekend-post/look";
+const PREVIEW: &str = "/admin/weekend-post/preview";
+const BACKGROUND: &str = "/admin/weekend-post/background";
+
+/// A background of 320 by 240.
+const PNG: &[u8] = include_bytes!("fixtures/background.png");
+
+/// The PNG in a field of an answer, or nothing.
+fn png(body: &Value) -> Vec<u8> {
+    STANDARD
+        .decode(body["png_base64"].as_str().unwrap_or_default())
+        .unwrap()
+}
 
 /// A look where everything of the basic fields differs from the default.
 fn look() -> Value {
@@ -102,5 +116,27 @@ fn a_value_that_is_not_valid_is_refused_naming_the_field() {
         ]
         .map(|reason| (400, json!(reason)));
         assert_eq!(refused, expected);
+    });
+}
+
+#[test]
+fn the_preview_draws_the_unsaved_look_as_a_png() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+        app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
+
+        let plain = app.send(&admin, "POST", PREVIEW, json!({})).await;
+        let changed = app.send(&admin, "POST", PREVIEW, look()).await;
+
+        let (plain, changed) = (png(&plain.body), png(&changed.body));
+        assert_eq!(
+            (
+                plain.starts_with(b"\x89PNG\r\n\x1a\n"),
+                changed.starts_with(b"\x89PNG\r\n\x1a\n"),
+                plain != changed
+            ),
+            (true, true, true)
+        );
     });
 }

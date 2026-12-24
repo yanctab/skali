@@ -102,6 +102,11 @@ pub fn module() -> Module {
                 "configure",
                 post::routes::put_look,
             ),
+            Route::post(
+                "/admin/weekend-post/preview",
+                "configure",
+                post::routes::preview,
+            ),
             Route::get(
                 "/admin/weekend-post/venues",
                 "configure",
