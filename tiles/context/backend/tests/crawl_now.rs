@@ -33,7 +33,7 @@ async fn crawl_now(app: &TestApp, caller: &Caller, all: bool) -> (u16, Value) {
     let answer = app
         .send(caller, "POST", "/admin/crawl", json!({ "all": all }))
         .await;
-    (answer.status.into(), answer.body)
+    (answer.status, answer.body)
 }
 
 /// The latest run, as the tab reads it.

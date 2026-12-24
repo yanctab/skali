@@ -1,0 +1,278 @@
+import { ApiError, type Client } from "@skali/client";
+import {
+  Badge,
+  Button,
+  Checkbox,
+  Figures,
+  Message,
+  Panel,
+  Row,
+  RowList,
+  SectionTitle,
+  Summary,
+} from "@skali/kit";
+import { useEffect, useState } from "react";
+
+/** One run, as `GET /admin/runs` has it. */
+interface Run {
+  id: number;
+  started: string;
+  /** Null while it is going, and of one that was interrupted. */
+  ended: string | null;
+  /** A user's id; null when skali itself started it. */
+  started_by: number | null;
+  status: "running" | "done" | "done_with_errors" | "failed" | "interrupted";
+  new: number;
+  changed: number;
+  unchanged: number;
+  removed: number;
+  errors: string[];
+  /** Of a run that is going only. */
+  progress?: { fetched: number; queue_left: number; current_page: string | null };
+}
+
+interface Runs {
+  /** The server's clock, which elapsed time is counted to. */
+  now: string;
+  /** The latest first. */
+  runs: Run[];
+}
+
+/** How each status is said, and its mark: the theme's roles stand for green, amber, red and grey. */
+const statuses = {
+  running: { word: "Crawling", tone: "primary" },
+  done: { word: "Done", tone: "secondary" },
+  done_with_errors: { word: "Done with page errors", tone: "accent" },
+  failed: { word: "Failed", tone: "danger" },
+  interrupted: { word: "Interrupted", tone: "neutral" },
+} as const;
+
+/** Between two reads: often while a run goes on, and now and then for one someone else starts. */
+const WHILE_RUNNING = 1500;
+const WHILE_IDLE = 10_000;
+
+const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
+const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+const at = (time: string) => `${date.format(new Date(time))} ${clock.format(new Date(time))}`;
+
+function elapsed(from: string, to: string): string {
+  const seconds = Math.max(0, Math.floor((Date.parse(to) - Date.parse(from)) / 1000));
+  const minutes = Math.floor(seconds / 60);
+  return minutes === 0 ? `${seconds} s` : `${minutes} min ${seconds % 60} s`;
+}
+
+const counts = (run: Run) =>
+  `${run.new} new, ${run.changed} changed, ${run.unchanged} unchanged, ${run.removed} removed`;
+
+const errorCount = (errors: string[]) =>
+  `${errors.length} ${errors.length === 1 ? "error" : "errors"}`;
+
+function Errors({ errors }: { errors: string[] }) {
+  return (
+    <ul className="flex flex-col gap-1 text-sm break-words">
+      {errors.map((error, index) => (
+        <li key={index}>{error}</li>
+      ))}
+    </ul>
+  );
+}
+
+function CountFigures({ run }: { run: Run }) {
+  return (
+    <Figures
+      figures={[
+        { label: "New", value: run.new },
+        { label: "Changed", value: run.changed },
+        { label: "Unchanged", value: run.unchanged },
+        { label: "Removed", value: run.removed },
+      ]}
+    />
+  );
+}
+
+/** The latest run: how far it has come, or how it ended. It stays until the next one. */
+function Latest({ run, now }: { run: Run; now: string }) {
+  const { word, tone } = statuses[run.status];
+  // A run that failed partway may have stored pages before it did
+  const untouched = run.new + run.changed + run.removed === 0;
+  return (
+    <div className="flex flex-col gap-3">
+      {/* Only the state: figures that change each second are not read out */}
+      <p role="status" className="flex flex-wrap items-center gap-2">
+        <Badge tone={tone}>{word}</Badge>
+        {run.ended && <span className="text-sm text-muted">{at(run.ended)}</span>}
+      </p>
+      {run.progress && (
+        <>
+          <Figures
+            figures={[
+              { label: "Pages fetched", value: run.progress.fetched },
+              { label: "Left in the queue", value: run.progress.queue_left },
+            ]}
+          />
+          <p>Running for {elapsed(run.started, now)}.</p>
+          <p className="text-sm break-all text-muted">
+            {run.progress.current_page
+              ? `Now at ${run.progress.current_page}`
+              : "Reading the site's robots.txt"}
+          </p>
+        </>
+      )}
+      {(run.status === "done" || run.status === "done_with_errors") && <CountFigures run={run} />}
+      {run.status === "done_with_errors" && <Errors errors={run.errors} />}
+      {run.status === "failed" && (
+        <>
+          <p className="break-words">
+            {run.errors.at(-1)}
+            {untouched && <strong className="block">Nothing changed.</strong>}
+          </p>
+          {!untouched && <CountFigures run={run} />}
+        </>
+      )}
+      {run.status === "interrupted" && (
+        <p>
+          The run was cut off, for instance by a restart. The pages it fetched are kept, and the
+          next run carries on.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function History({ runs }: { runs: Run[] }) {
+  return (
+    <details>
+      <Summary>Run history</Summary>
+      <div className="mt-3">
+        <RowList>
+          {runs.map((run) => (
+            <Row
+              key={run.id}
+              lead={
+                <>
+                  <span className="font-semibold">{clock.format(new Date(run.started))}</span>
+                  <span className="text-sm text-muted">{date.format(new Date(run.started))}</span>
+                </>
+              }
+              title={
+                run.started_by === null ? "Started by skali" : `Started by user ${run.started_by}`
+              }
+              marks={<Badge tone={statuses[run.status].tone}>{statuses[run.status].word}</Badge>}
+            >
+              <p>
+                {run.ended
+                  ? `Ended ${at(run.ended)}.`
+                  : run.status === "running"
+                    ? "Not ended yet."
+                    : "No end recorded."}
+              </p>
+              <p>
+                {counts(run)}, {errorCount(run.errors)}.
+              </p>
+              {run.errors.length > 0 && (
+                <details>
+                  <Summary>Errors</Summary>
+                  <Errors errors={run.errors} />
+                </details>
+              )}
+            </Row>
+          ))}
+        </RowList>
+      </div>
+    </details>
+  );
+}
+
+/** Why the server did not start a run, by its reason. */
+const refusals: Record<string, string> = {
+  crawl_running: "Not started: a crawl is already running.",
+  no_source: "Not started: no website is set up. Reload the page.",
+};
+
+function refusal(error: unknown): string {
+  const reason = error instanceof ApiError ? error.reason : null;
+  return refusals[reason ?? ""] ?? "The crawl may not have started. Check below, then try again.";
+}
+
+interface CrawlStatusProps {
+  client: Client;
+  moduleId: string;
+}
+
+/** Crawl now, the latest run and the runs before it, all as the server has them. */
+export function CrawlStatus({ client, moduleId }: CrawlStatusProps) {
+  const [read, setRead] = useState<Runs | null>(null);
+  const [unread, setUnread] = useState(false);
+  const [all, setAll] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  // Counted up to read the runs at once, without waiting for the next time
+  const [presses, setPresses] = useState(0);
+
+  useEffect(() => {
+    let left = false;
+    let next: ReturnType<typeof setTimeout> | undefined;
+    let running = false;
+    async function poll() {
+      try {
+        const answer = await client.readModule<Runs>(moduleId, "/admin/runs");
+        if (left) return;
+        running = answer.runs[0]?.status === "running";
+        setRead(answer);
+        setUnread(false);
+        // What was refused no longer holds once nothing is going
+        if (!running) setMessage((said) => (said === refusals.crawl_running ? null : said));
+      } catch {
+        if (left) return;
+        setUnread(true);
+      }
+      next = setTimeout(poll, running ? WHILE_RUNNING : WHILE_IDLE);
+    }
+    poll();
+    return () => {
+      left = true;
+      clearTimeout(next);
+    };
+  }, [client, moduleId, presses]);
+
+  async function start() {
+    setMessage(null);
+    setStarting(true);
+    try {
+      await client.postModule(moduleId, "/admin/crawl", { all });
+    } catch (error) {
+      setMessage(refusal(error));
+    }
+    setStarting(false);
+    setPresses((count) => count + 1);
+  }
+
+  const latest = read?.runs[0];
+  const running = latest?.status === "running";
+
+  return (
+    <Panel>
+      <SectionTitle>Crawl</SectionTitle>
+      <div className="flex flex-wrap items-center gap-4">
+        <Button disabled={!read || starting || running} onClick={start}>
+          {running ? "Crawling…" : "Crawl now"}
+        </Button>
+        <Checkbox
+          label="Everything, also the pages that are not due yet"
+          checked={all}
+          disabled={running}
+          onChange={(event) => setAll(event.target.checked)}
+        />
+      </div>
+      {message && <Message>{message}</Message>}
+      {unread && <Message>The runs could not be loaded. Reload the page.</Message>}
+      {read && !latest && <p>No run yet. Crawl now fetches the site into the library.</p>}
+      {read && latest && (
+        <>
+          <Latest run={latest} now={read.now} />
+          <History runs={read.runs} />
+        </>
+      )}
+    </Panel>
+  );
+}
