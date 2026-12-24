@@ -9,7 +9,7 @@ CREATE TABLE chunk (
     headings text NOT NULL,
     body     text NOT NULL,
     search   tsvector NOT NULL GENERATED ALWAYS AS (
-        to_tsvector('simple', title || ' ' || headings || ' ' || body)
+        to_tsvector('swedish', title || ' ' || headings || ' ' || body)
     ) STORED,
     PRIMARY KEY (page, position)
 );

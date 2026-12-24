@@ -17,7 +17,7 @@ pub async fn search(db: &PgPool, query: &str) -> Result<Vec<Hit>, sqlx::Error> {
         "SELECT chunk.title, chunk.headings
          FROM context.chunk
          JOIN context.page ON page.path = chunk.page,
-              websearch_to_tsquery('simple', $1) AS wanted
+              websearch_to_tsquery('swedish', $1) AS wanted
          WHERE page.status = 'ok' AND chunk.search @@ wanted
          ORDER BY page.changed DESC, chunk.page, chunk.position",
     )

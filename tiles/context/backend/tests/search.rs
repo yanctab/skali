@@ -116,3 +116,11 @@ fn a_page_that_is_gone_or_redirects_is_not_found() {
         assert_eq!(found(&app, &["bananas"]).await, Vec::<Value>::new());
     });
 }
+
+#[test]
+fn swedish_word_forms_match() {
+    run(async {
+        let (_site, app) = library_of(&[("Members", "<p>Här står avgifterna för året.</p>")]).await;
+        assert_eq!(found(&app, &["avgift"]).await, [json!(["Members", []])]);
+    });
+}
