@@ -273,13 +273,7 @@ async fn once_only(app: &TestApp, admin: &Caller) {
 }
 
 /// The pages left in the queue, as told while the run waits for `path`.
-async fn queue_left_at(
-    app: &TestApp,
-    admin: &Caller,
-    site: &Site,
-    path: &str,
-    all: bool,
-) -> Value {
+async fn queue_left_at(app: &TestApp, admin: &Caller, site: &Site, path: &str, all: bool) -> Value {
     crawl_now(app, admin, all).await;
     asked_for(site, path).await;
     latest(app, admin).await["progress"]["queue_left"].clone()
