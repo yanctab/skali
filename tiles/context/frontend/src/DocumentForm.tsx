@@ -20,6 +20,9 @@ const refusals: Record<string, string> = {
   title_missing: "Give the document a title.",
   section_missing: "Give the document a section.",
   url_invalid: "The source address has to begin with http:// or https://, or be left empty.",
+  section_name_taken:
+    "The Svenskalag source has a section of that name. Give the document another section.",
+  no_document: "The document is no longer in the library.",
 };
 
 export function refusal(error: unknown, otherwise: string): string {
@@ -35,12 +38,24 @@ interface DocumentFormProps {
   draft: Draft;
   /** The sections offered to choose from; another may be typed. */
   sections: string[];
+  /** The word on the button that saves. */
+  action: string;
+  /** What to say when saving fails for no reason the server gives. */
+  failed: string;
   save: (draft: Draft) => Promise<void>;
   cancel: () => void;
 }
 
 /** A document's title, section, address and text, to see and correct. */
-export function DocumentForm({ heading, draft, sections, save, cancel }: DocumentFormProps) {
+export function DocumentForm({
+  heading,
+  draft,
+  sections,
+  action,
+  failed,
+  save,
+  cancel,
+}: DocumentFormProps) {
   const [shown, setShown] = useState(draft);
   const [message, setMessage] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
@@ -62,7 +77,7 @@ export function DocumentForm({ heading, draft, sections, save, cancel }: Documen
     try {
       await save(shown);
     } catch (error) {
-      setMessage(refusal(error, "The document could not be added. Try again."));
+      setMessage(refusal(error, failed));
       setWaiting(false);
     }
   }
@@ -93,14 +108,14 @@ export function DocumentForm({ heading, draft, sections, save, cancel }: Documen
         </FormField>
       </Panel>
 
-      {/* Right over the button: the last thing read before adding */}
+      {/* Right over the button: the last thing read before saving */}
       <p className="font-semibold">
         Everyone who may read the library can read this document, and so can their LLM.
       </p>
       {message && <Message>{message}</Message>}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" aria-disabled={waiting}>
-          Add to library
+          {action}
         </Button>
         <Button variant="quiet" onClick={cancel}>
           Cancel

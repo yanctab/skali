@@ -662,7 +662,7 @@ fn an_edit_moves_changed_only_when_the_text_differs() {
         let retitled = changed(&app).await;
         edit(&app, id, "markdown", "Cherries.").await;
         assert_eq!(
-            (&retitled == &added, changed(&app).await == added),
+            (retitled == added, changed(&app).await == added),
             (true, false)
         );
     });
