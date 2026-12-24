@@ -106,3 +106,17 @@ it("shows only what the standard layout leaves open while the switch is on", () 
     off: 16,
   });
 });
+
+it("says how to correct a refused field that the switch hides", () => {
+  const said = [true, false].map((auto_adjust) =>
+    renderToStaticMarkup(
+      h(LookFields, {
+        look: { ...look, auto_adjust },
+        refused: "area_out_of_bounds",
+        onChange: () => {},
+      }),
+    ).includes("Turn the switch off to correct it."),
+  );
+
+  expect(said).toEqual([true, false]);
+});

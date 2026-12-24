@@ -1,5 +1,5 @@
 import { ApiError, type Client } from "@skali/client";
-import { FormField, SectionTitle, Select, Switch, TextInput } from "@skali/kit";
+import { FormField, Message, SectionTitle, Select, Switch, TextInput } from "@skali/kit";
 import type { ReactNode } from "react";
 
 export const LOOK = "/admin/weekend-post/look";
@@ -50,6 +50,18 @@ const refusals: Record<string, { field: keyof Look; said: string }> = {
   },
   date_weight_unknown: { field: "date_weight", said: "Choose a weight in the list." },
 };
+
+/** The fields the standard layout sets, hidden while the switch is on. */
+const standard: (keyof Look)[] = [
+  "area_left",
+  "area_top",
+  "area_width",
+  "area_height",
+  "opponent_weight",
+  "date_weight",
+  "heading_size",
+  "row_spacing",
+];
 
 /** What a refusal says, if the reason is one of a look. */
 export function refusalText(reason: string | null): string | undefined {
@@ -133,6 +145,11 @@ export function LookFields({ look, refused, onChange }: LookFieldsProps) {
           checked={look.auto_adjust}
           onChange={(event) => onChange({ ...look, auto_adjust: event.target.checked })}
         />
+        {!byHand && refusal && standard.includes(refusal.field) && (
+          <Message>
+            A hidden field has a value that is not valid. Turn the switch off to correct it.
+          </Message>
+        )}
         {look.auto_adjust && (
           <p className="text-sm text-muted">
             Upload a square background with the right side free from 44 % across: the games are
