@@ -19,6 +19,8 @@ pub struct Hit {
     /// The page is more than twice its section's interval old. One fetched
     /// only once, or of a section that is no more, is never stale.
     pub stale: bool,
+    /// An admin uploaded it: `fetched` is when.
+    pub uploaded: bool,
 }
 
 /// The hits of a search that names no number, and the most one gives.
@@ -57,6 +59,7 @@ async fn matching(
     let rows = sqlx::query(concat!(
         r#"WITH matched AS (
              SELECT page.id, chunk.title, chunk.headings, page.url, page.fetched, page.changed,
+                 page.origin = 'upload' AS uploaded,
                  chunk.body, chunk.page, chunk.position, wanted, section.interval,
                  ts_rank(chunk.search, wanted) AS rank,
                  row_number() OVER (PARTITION BY chunk.page
@@ -67,7 +70,7 @@ async fn matching(
                   websearch_to_tsquery('swedish', $1) AS wanted
              WHERE page.status = 'ok' AND chunk.search @@ wanted AND ($2 IS NULL OR page.section = $2)
          )
-         SELECT id, title, headings, url, fetched, changed,
+         SELECT id, title, headings, url, fetched, changed, uploaded,
              btrim(regexp_replace(ts_headline('swedish', body, wanted,
                  'StartSel="", StopSel="", MaxFragments=1, MinWords=15, MaxWords=35'), '\s+', ' ', 'g')) AS extract,
 "#,
@@ -99,6 +102,7 @@ async fn matching(
                 fetched: row.try_get("fetched")?,
                 changed: row.try_get("changed")?,
                 stale: row.try_get("stale")?,
+                uploaded: row.try_get("uploaded")?,
             })
         })
         .collect()

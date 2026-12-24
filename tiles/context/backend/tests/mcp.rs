@@ -111,6 +111,7 @@ fn list_documents_gives_each_page_with_its_source_and_dates_and_no_text() {
                 "title": "Members",
                 "url": format!("{}/sida/1", site.address),
                 "section": "Fixed pages",
+                "uploaded": false,
             })]
         );
     });
@@ -308,6 +309,27 @@ fn get_document_heads_an_uploaded_document_with_its_days_and_the_address_it_has(
                     day("changed")
                 )
             );
+        }
+    });
+}
+
+#[test]
+fn search_context_and_list_documents_give_an_uploaded_document_with_the_address_it_has() {
+    run(async {
+        for url in [PUBLISHED, ""] {
+            let (app, _) = uploaded(url).await;
+            for (tool, arguments) in [
+                ("search_context", json!({ "query": "bananas" })),
+                ("list_documents", json!({})),
+            ] {
+                let text = call(&app, tool, arguments).await;
+                let found = serde_json::from_str::<Vec<Value>>(&text).unwrap().remove(0);
+                assert_eq!(
+                    (&found["title"], &found["url"], &found["uploaded"]),
+                    (&json!("Membership rules"), &json!(url), &json!(true)),
+                    "{tool}"
+                );
+            }
         }
     });
 }

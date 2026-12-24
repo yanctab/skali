@@ -14,6 +14,8 @@ pub struct Document {
     pub section: String,
     pub fetched: DateTime<Utc>,
     pub changed: DateTime<Utc>,
+    /// An admin uploaded it: `fetched` is when.
+    pub uploaded: bool,
 }
 
 /// Whether a page of the library may be out of date.
@@ -76,6 +78,7 @@ pub async fn page(db: &PgPool, id: i64) -> Result<Option<Page>, sqlx::Error> {
 async fn admin_rows(db: &PgPool, id: Option<i64>) -> Result<Vec<PgRow>, sqlx::Error> {
     sqlx::query(concat!(
         "SELECT page.id, page.title, page.url, page.section, page.fetched, page.changed,
+             page.origin = 'upload' AS uploaded,
              CASE WHEN $1 IS NOT NULL THEN page.markdown END AS markdown, ",
         stale!(),
         " AS stale
@@ -109,6 +112,7 @@ fn documented(row: &PgRow) -> Result<Document, sqlx::Error> {
         section: row.try_get("section")?,
         fetched: row.try_get("fetched")?,
         changed: row.try_get("changed")?,
+        uploaded: row.try_get("uploaded")?,
     })
 }
 
@@ -116,7 +120,8 @@ fn documented(row: &PgRow) -> Result<Document, sqlx::Error> {
 /// `section` if one is named.
 pub async fn documents(db: &PgPool, section: Option<&str>) -> Result<Vec<Document>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT id, title, url, section, fetched, changed FROM context.page
+        "SELECT id, title, url, section, fetched, changed, origin = 'upload' AS uploaded
+         FROM context.page
          WHERE status = 'ok' AND ($1 IS NULL OR section = $1)
          ORDER BY section, title, path",
     )
