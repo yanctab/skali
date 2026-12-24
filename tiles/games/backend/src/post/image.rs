@@ -41,11 +41,13 @@ pub async fn set_background(
     Ok(())
 }
 
-/// Stores the sample, a PNG.
+/// Puts the sample, a PNG, in the place of the one there was.
 pub async fn set_sample(db: &PgPool, bytes: &[u8]) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO games.post_image (kind, bytes, content_type, size)
-         VALUES ('sample', $1, 'image/png', $2)",
+         VALUES ('sample', $1, 'image/png', $2)
+         ON CONFLICT (kind) DO UPDATE
+         SET bytes = $1, content_type = 'image/png', size = $2, updated_at = now()",
     )
     .bind(bytes)
     .bind(bytes.len() as i32)

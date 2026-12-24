@@ -68,3 +68,22 @@ fn the_sample_follows_the_grants_and_saving_it_takes_configure() {
         assert_eq!((before, after, saving), (401, 200, 403));
     });
 }
+
+#[test]
+fn saving_again_replaces_the_sample() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+        app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
+        app.send(&admin, "POST", SAVE, json!({})).await;
+
+        let again = app.send(&admin, "POST", SAVE, json!({})).await.status;
+
+        let (rows,): (i64,) =
+            sqlx::query_as("SELECT count(*) FROM games.post_image WHERE kind = 'sample'")
+                .fetch_one(app.db())
+                .await
+                .unwrap();
+        assert_eq!((again, rows), (204, 1));
+    });
+}
