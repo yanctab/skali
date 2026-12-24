@@ -71,7 +71,7 @@ pub fn render_png(
     let blocks: Vec<Block> = days
         .iter()
         .map(|day| Block {
-            heading: templates.heading(day.date, language),
+            heading: templates.heading_parts(day.date, language),
             rows: &day.rows,
         })
         .collect();
@@ -105,6 +105,8 @@ fn lay_out(
         RowStyle {
             opponent: look.font.weight(look.opponent_weight),
             spacing: look.row_spacing,
+            heading_size: look.heading_size,
+            date: look.font.weight(look.date_weight),
         },
         (short * SIZES.0, short * SIZES.1),
         measure,
@@ -182,10 +184,16 @@ fn svg(layout: &Layout, look: &Look, background: &str, (width, height): (u32, u3
                 fill: &str,
                 text: &str| {
         let weight = weight.number();
+        // A run of a heading starts or ends with a space, which SVG drops
+        let space = if text.trim() == text {
+            ""
+        } else {
+            r#" xml:space="preserve""#
+        };
         let text = escaped(text);
         let _ = writeln!(
             svg,
-            r#"<text x="{x}" y="{y}" font-family="'{family}'" font-weight="{weight}" font-size="{size}" fill="{fill}">{text}</text>"#
+            r#"<text x="{x}" y="{y}" font-family="'{family}'" font-weight="{weight}" font-size="{size}" fill="{fill}"{space}>{text}</text>"#
         );
     };
     for item in &layout.items {

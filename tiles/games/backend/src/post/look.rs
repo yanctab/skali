@@ -58,6 +58,10 @@ pub struct Look {
     pub opponent_weight: Weight,
     /// The height of a row, in percent of the usual one.
     pub row_spacing: u16,
+    /// The size of the day headings, in percent of the usual one.
+    pub heading_size: u16,
+    /// The weight of the day headings' text other than the weekday.
+    pub date_weight: Weight,
 }
 
 /// The settings as they are written; what is left out has its default.
@@ -73,6 +77,8 @@ pub struct LookInput<'a> {
     pub panel_opacity: Option<&'a str>,
     pub opponent_weight: Option<&'a str>,
     pub row_spacing: Option<&'a str>,
+    pub heading_size: Option<&'a str>,
+    pub date_weight: Option<&'a str>,
 }
 
 /// The two colours a chip's text can have.
@@ -97,6 +103,8 @@ impl Default for Look {
             panel_opacity: 0.0,
             opponent_weight: Weight::default(),
             row_spacing: 100,
+            heading_size: 100,
+            date_weight: Weight::Bold,
         }
     }
 }
@@ -152,13 +160,11 @@ pub fn validate(input: LookInput) -> Result<Look, String> {
             )?,
         None => defaults.font,
     };
-    let opponent_weight = match input.opponent_weight.map(str::trim) {
-        Some("regular") => Weight::Regular,
-        Some("semibold") => Weight::SemiBold,
-        Some("bold") => Weight::Bold,
-        Some(_) => return Err("the opponent weight is regular, semibold or bold".to_string()),
-        None => defaults.opponent_weight,
-    };
+    let opponent_weight = weight(
+        "the opponent weight",
+        input.opponent_weight,
+        defaults.opponent_weight,
+    )?;
     let team_prefixes = input
         .team_prefixes
         .unwrap_or_default()
@@ -184,6 +190,16 @@ pub fn validate(input: LookInput) -> Result<Look, String> {
             .ok_or("the row spacing is a whole number from 90 to 300")?,
         None => defaults.row_spacing,
     };
+    let heading_size = match input.heading_size {
+        Some(written) => written
+            .trim()
+            .parse()
+            .ok()
+            .filter(|percent| (80..=200).contains(percent))
+            .ok_or("the heading size is a whole number from 80 to 200")?,
+        None => defaults.heading_size,
+    };
+    let date_weight = weight("the date weight", input.date_weight, defaults.date_weight)?;
     Ok(Look {
         area,
         font,
@@ -199,6 +215,8 @@ pub fn validate(input: LookInput) -> Result<Look, String> {
         panel_opacity,
         opponent_weight,
         row_spacing,
+        heading_size,
+        date_weight,
     })
 }
 
@@ -219,6 +237,16 @@ fn area(written: &str) -> Option<Area> {
         width,
         height,
     })
+}
+
+fn weight(name: &str, written: Option<&str>, default: Weight) -> Result<Weight, String> {
+    match written.map(str::trim) {
+        Some("regular") => Ok(Weight::Regular),
+        Some("semibold") => Ok(Weight::SemiBold),
+        Some("bold") => Ok(Weight::Bold),
+        Some(_) => Err(format!("{name} is regular, semibold or bold")),
+        None => Ok(default),
+    }
 }
 
 fn colour(name: &str, written: Option<&str>, default: String) -> Result<String, String> {
