@@ -184,3 +184,31 @@ describe("the access badge", () => {
     expect(badgeOfCard(false)).toBeNull();
   });
 });
+
+describe("the access badge for groups", () => {
+  const titles = new Map([
+    ["coaches", "Coaches"],
+    ["parents", "Parents"],
+    ["board", "Board"],
+  ]);
+  const badge = (...grants: Grant[]) => accessBadge({ enabled: true, grants }, titles);
+  const [coaches, parents, board] = ["coaches", "parents", "board"].map((group) => ({ group }));
+
+  it("shows the group titles", () => {
+    expect(badge(coaches, parents)).toBe("Coaches, Parents");
+  });
+
+  it("shows two titles at most, then how many more", () => {
+    expect(badge(coaches, parents, board)).toBe("Coaches, Parents +1");
+  });
+
+  it("shows groups and users together", () => {
+    expect(badge(coaches, { user: 1 }, parents, board, { user: 2 }, { user: 3 })).toBe(
+      "Coaches, Parents +1 · 3 users",
+    );
+  });
+
+  it("falls back to the name of a group without a known title", () => {
+    expect(badge({ group: "referees" })).toBe("referees");
+  });
+});

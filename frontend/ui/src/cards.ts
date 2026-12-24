@@ -62,9 +62,20 @@ export function accessBadge(
   if (!enabled) return "Off";
   if (grants.includes("public")) return "Public";
   if (grants.includes("logged_in")) return "Everyone";
-  const users = grants.filter((grant) => typeof grant === "object" && "user" in grant).length;
-  if (users > 0) return users === 1 ? "1 user" : `${users} users`;
-  return "Admins only";
+  const titles: string[] = [];
+  let users = 0;
+  for (const grant of grants) {
+    if (typeof grant !== "object") continue;
+    if ("group" in grant) titles.push(groupTitles.get(grant.group) ?? grant.group);
+    else users++;
+  }
+  const parts = [];
+  if (titles.length > 0) {
+    const more = titles.length > 2 ? ` +${titles.length - 2}` : "";
+    parts.push(titles.slice(0, 2).join(", ") + more);
+  }
+  if (users > 0) parts.push(users === 1 ? "1 user" : `${users} users`);
+  return parts.join(" · ") || "Admins only";
 }
 
 function target({ state, route }: PanelTile): string | null {
