@@ -885,10 +885,19 @@ fn replacing_stores_the_new_file_name_and_when_it_was_uploaded_and_an_edit_neith
 
         edit(&app, id, "file_name", "other.md").await;
         let edited = file_and_dates(&app, id).await;
-        assert_eq!(edited, (json!("rules.md"), uploaded.clone(), changed.clone()));
+        assert_eq!(
+            edited,
+            (json!("rules.md"), uploaded.clone(), changed.clone())
+        );
 
         // The same text: uploaded anew, but not changed
-        replace(&app, id, "rules-2.md", "## Fees\n\nThe fee is due in bananas.").await;
+        replace(
+            &app,
+            id,
+            "rules-2.md",
+            "## Fees\n\nThe fee is due in bananas.",
+        )
+        .await;
         let (name, uploaded_again, unchanged) = file_and_dates(&app, id).await;
         assert_eq!((name, &unchanged), (json!("rules-2.md"), &changed));
         assert_ne!(uploaded_again, uploaded);

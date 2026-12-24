@@ -252,12 +252,7 @@ pub async fn put_document(
         .unwrap_or_else(|()| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
-async fn update(
-    ctx: &Ctx,
-    id: i64,
-    document: &Upload,
-    replacing: bool,
-) -> Result<Response, ()> {
+async fn update(ctx: &Ctx, id: i64, document: &Upload, replacing: bool) -> Result<Response, ()> {
     let failed = |_| ();
     let mut transaction = ctx.db().begin().await.map_err(failed)?;
     if !documents::update(&mut transaction, id, document, replacing)
