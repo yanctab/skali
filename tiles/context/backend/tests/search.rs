@@ -244,3 +244,51 @@ fn a_search_of_a_section_finds_only_its_pages() {
         );
     });
 }
+
+#[test]
+fn the_command_prints_each_hit_for_a_reader() {
+    run(async {
+        let (site, app) = library_of(&[("Members", "<h1>Fees</h1><p>Bananas</p>")]).await;
+        pass_days(&app, 15).await;
+        let said = app.command(ADMIN, &["search", "bananas"]).await.unwrap();
+        let hit = hits(&app, &["bananas"]).await.remove(0);
+        let day = |date: &str| hit[date].as_str().unwrap()[..10].to_string();
+        assert_eq!(
+            said,
+            format!(
+                "Members > Fees (page {}, stale)\n{}/sida/1\nfetched {}, changed {}\nBananas",
+                hit["page_id"],
+                site.address,
+                day("fetched"),
+                day("changed")
+            )
+        );
+    });
+}
+
+#[test]
+fn a_search_that_finds_nothing_says_so() {
+    run(async {
+        let (_site, app) = library_of(&[("Members", "<p>Bananas</p>")]).await;
+        let said = app.command(ADMIN, &["search", "shirts"]).await;
+        assert_eq!(said, Ok("no hits".to_string()));
+    });
+}
+
+#[test]
+fn a_user_without_context_search_may_not_search() {
+    run(async {
+        let (_site, app) = library_of(&[]).await;
+        app.user("bob@club.example").await;
+        let said = app
+            .command("bob@club.example", &["search", "bananas"])
+            .await;
+        assert_eq!(
+            said,
+            Err(
+                "bob@club.example may not run `context search`: it takes context.search"
+                    .to_string()
+            )
+        );
+    });
+}

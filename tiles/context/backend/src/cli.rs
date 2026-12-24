@@ -4,7 +4,7 @@ use skali_module_api::clap::{value_parser, Arg, ArgAction, ArgMatches, Command};
 use skali_module_api::{serde_json, CommandResult, Ctx};
 
 use crate::crawl::{self, Counts, Options};
-use crate::search;
+use crate::search::{self, Hit};
 
 /// `skali context crawl`.
 pub fn crawl_command() -> Command {
@@ -128,5 +128,32 @@ pub async fn search(ctx: Ctx, matches: ArgMatches) -> CommandResult {
     let hits = search::search(ctx.db(), query, section, max)
         .await
         .map_err(|error| error.to_string())?;
-    serde_json::to_string(&hits).map_err(|error| error.to_string())
+    if matches.get_flag("json") {
+        return serde_json::to_string(&hits).map_err(|error| error.to_string());
+    }
+    Ok(listed(&hits))
+}
+
+/// The hits for a reader, a blank line between them.
+fn listed(hits: &[Hit]) -> String {
+    if hits.is_empty() {
+        return "no hits".to_string();
+    }
+    let hits: Vec<String> = hits.iter().map(written).collect();
+    hits.join("\n\n")
+}
+
+fn written(hit: &Hit) -> String {
+    let mut path = vec![hit.title.as_str()];
+    path.extend(hit.heading_path.iter().map(String::as_str));
+    format!(
+        "{} (page {}{})\n{}\nfetched {}, changed {}\n{}",
+        path.join(" > "),
+        hit.page_id,
+        if hit.stale { ", stale" } else { "" },
+        hit.url,
+        hit.fetched.format("%Y-%m-%d"),
+        hit.changed.format("%Y-%m-%d"),
+        hit.extract
+    )
 }
