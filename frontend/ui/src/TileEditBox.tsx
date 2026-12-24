@@ -372,13 +372,14 @@ export function TileEditBox(props: TileEditBoxProps) {
 
   return (
     // As wide as the tile, so that it never leaves the window sideways. Above
-    // the cards, below the menu bar
+    // the cards, below the menu bar. As high as its content, and never higher
+    // than the window under the 4rem of the menu bar
     <div
       ref={box}
       role="dialog"
       aria-labelledby={heading}
       tabIndex={-1}
-      className="absolute inset-x-0 top-full z-10 mt-2 flex max-h-[clamp(16rem,calc(100dvh-16rem),32rem)] scroll-pt-24 flex-col gap-4 overflow-y-auto overscroll-contain surface-light rounded-3xl px-4 pb-4 shadow-lg ring-1 shadow-text/5 ring-border focus-visible:outline-accent"
+      className="absolute inset-x-0 top-full z-10 mt-2 flex max-h-[calc(100dvh-5rem)] scroll-pt-24 flex-col gap-4 overflow-y-auto overscroll-contain surface-light rounded-3xl px-4 pb-4 shadow-lg ring-1 shadow-text/5 ring-border focus-visible:outline-accent"
     >
       <div className="sticky top-0 flex flex-col gap-2 bg-surface pt-4">
         <h2 id={heading} className="text-lg font-semibold break-words">
