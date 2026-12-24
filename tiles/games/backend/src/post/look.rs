@@ -1,0 +1,198 @@
+//! The look of the picture: the list area, the font and the colours.
+
+#[cfg(test)]
+mod tests;
+
+/// The list area, in percent of the background.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Area {
+    pub left: f32,
+    pub top: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum Font {
+    #[default]
+    Inter,
+    Montserrat,
+    Oswald,
+    RobotoCondensed,
+    BebasNeue,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Look {
+    pub area: Area,
+    pub font: Font,
+    pub colour1: String,
+    pub colour2: String,
+    pub text_colour: String,
+    pub team_prefixes: Vec<String>,
+}
+
+/// The settings as they are written; what is left out has its default.
+#[derive(Debug, Default)]
+pub struct LookInput<'a> {
+    pub area: Option<&'a str>,
+    pub font: Option<&'a str>,
+    pub colour1: Option<&'a str>,
+    pub colour2: Option<&'a str>,
+    pub text_colour: Option<&'a str>,
+    pub team_prefixes: Option<&'a str>,
+}
+
+/// The two colours a chip's text can have.
+const CHIP_TEXT: [&str; 2] = ["#ffffff", "#1d130d"];
+
+impl Default for Look {
+    fn default() -> Look {
+        Look {
+            // The right half of the picture
+            area: Area {
+                left: 50.0,
+                top: 0.0,
+                width: 50.0,
+                height: 100.0,
+            },
+            font: Font::default(),
+            colour1: "#d9dee5".to_string(),
+            colour2: "#4a5564".to_string(),
+            text_colour: "#ffffff".to_string(),
+            team_prefixes: Vec::new(),
+        }
+    }
+}
+
+impl Font {
+    pub const ALL: [Font; 5] = [
+        Font::Inter,
+        Font::Montserrat,
+        Font::Oswald,
+        Font::RobotoCondensed,
+        Font::BebasNeue,
+    ];
+
+    /// The family name in the font files.
+    pub fn family(self) -> &'static str {
+        match self {
+            Font::Inter => "Inter",
+            Font::Montserrat => "Montserrat",
+            Font::Oswald => "Oswald",
+            Font::RobotoCondensed => "Roboto Condensed",
+            Font::BebasNeue => "Bebas Neue",
+        }
+    }
+}
+
+pub fn validate(input: LookInput) -> Result<Look, String> {
+    let defaults = Look::default();
+    let area = match input.area {
+        Some(written) => area(written).ok_or(
+            "the area is left,top,width,height in percent, inside the picture: \
+             like 50,15,45,75",
+        )?,
+        None => defaults.area,
+    };
+    let font = match input.font {
+        Some(name) => Font::ALL
+            .into_iter()
+            .find(|font| font.family().eq_ignore_ascii_case(name.trim()))
+            .ok_or("no such font: Inter, Montserrat, Oswald, Roboto Condensed or Bebas Neue")?,
+        None => defaults.font,
+    };
+    let team_prefixes = input
+        .team_prefixes
+        .unwrap_or_default()
+        .split(',')
+        .map(|prefix| prefix.trim().to_lowercase())
+        .filter(|prefix| !prefix.is_empty())
+        .collect();
+    Ok(Look {
+        area,
+        font,
+        colour1: colour("colour 1", input.colour1, defaults.colour1)?,
+        colour2: colour("colour 2", input.colour2, defaults.colour2)?,
+        text_colour: colour("the text colour", input.text_colour, defaults.text_colour)?,
+        team_prefixes,
+    })
+}
+
+fn area(written: &str) -> Option<Area> {
+    let numbers: Vec<f32> = written
+        .split(',')
+        .map(|number| number.trim().parse())
+        .collect::<Result<_, _>>()
+        .ok()?;
+    let [left, top, width, height] = numbers[..] else {
+        return None;
+    };
+    // Each of these is false for a number that is not one
+    let inside = |from: f32, length: f32| from >= 0.0 && length > 0.0 && from + length <= 100.0;
+    (inside(left, width) && inside(top, height)).then_some(Area {
+        left,
+        top,
+        width,
+        height,
+    })
+}
+
+fn colour(name: &str, written: Option<&str>, default: String) -> Result<String, String> {
+    match written {
+        Some(written) => parse_hex(written)
+            .ok_or_else(|| format!("{name} is not a colour: write it like #f4a582")),
+        None => Ok(default),
+    }
+}
+
+// parse_hex, luminance and contrast are copies from the server's theme.rs,
+// which a tile may not depend on
+
+fn parse_hex(colour: &str) -> Option<String> {
+    let digits = colour.strip_prefix('#')?;
+    (digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| colour.to_ascii_lowercase())
+}
+
+/// The relative luminance of a `#rrggbb` colour, as WCAG defines it.
+fn luminance(colour: &str) -> f64 {
+    let channel = |from: usize| {
+        let value = f64::from(u8::from_str_radix(&colour[from..from + 2], 16).unwrap_or(0)) / 255.0;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
+}
+
+fn contrast(a: &str, b: &str) -> f64 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// The colour of a team's chip.
+pub fn chip_colour<'a>(look: &'a Look, team: &str) -> &'a str {
+    let team = team.trim().to_lowercase();
+    let first = look
+        .team_prefixes
+        .iter()
+        .any(|prefix| team.starts_with(prefix.as_str()));
+    if first {
+        &look.colour1
+    } else {
+        &look.colour2
+    }
+}
+
+/// The colour of the text on a chip of this colour.
+pub fn chip_text(background: &str) -> &'static str {
+    let [white, dark] = CHIP_TEXT;
+    if contrast(background, white) >= contrast(background, dark) {
+        white
+    } else {
+        dark
+    }
+}
