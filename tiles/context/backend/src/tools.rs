@@ -4,7 +4,7 @@ use skali_module_api::serde::{de::DeserializeOwned, Deserialize, Serialize};
 use skali_module_api::serde_json::{self, json, Value};
 use skali_module_api::{Ctx, Tool, ToolResult};
 
-use crate::search;
+use crate::{library, search};
 
 /// The permission every tool of the library takes.
 const PERMISSION: &str = "read";
@@ -55,6 +55,37 @@ async fn search_library(ctx: Ctx, arguments: Value) -> ToolResult {
         .await
         .map_err(|error| error.to_string())?;
     given(&hits)
+}
+
+pub fn list_documents() -> Tool {
+    Tool::new(
+        "list_documents",
+        "List the pages of the organization's library, without their text: of each its id, \
+         title, source url, section, and when it was fetched and last changed. Read one with \
+         get_document, and always give its source url.",
+        json!({
+            "type": "object",
+            "properties": {
+                "section": { "type": "string", "description": "List only this section" }
+            }
+        }),
+        PERMISSION,
+        list_library,
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+struct List {
+    section: Option<String>,
+}
+
+async fn list_library(ctx: Ctx, arguments: Value) -> ToolResult {
+    let wanted: List = parsed(arguments)?;
+    let documents = library::documents(ctx.db(), wanted.section.as_deref())
+        .await
+        .map_err(|error| error.to_string())?;
+    given(&documents)
 }
 
 fn parsed<T: DeserializeOwned>(arguments: Value) -> Result<T, String> {

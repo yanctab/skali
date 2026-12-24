@@ -3,7 +3,7 @@
 #[path = "support/library.rs"]
 mod library;
 
-use library::library_of;
+use library::{library_of, ADMIN};
 use skali_module_api::serde_json::{self, Value};
 use skali_testing::{json, run, TestApp};
 
@@ -86,5 +86,46 @@ fn search_context_of_a_section_finds_only_its_pages() {
             ],
             [vec![json!("Members")], vec![]]
         );
+    });
+}
+
+#[test]
+fn list_documents_gives_each_page_with_its_source_and_dates_and_no_text() {
+    run(async {
+        let (site, app) = library_of(&[("Members", "<p>Bananas</p>")]).await;
+        site.serve("/sida/9", 404, "");
+        app.command(ADMIN, &["crawl", "--page", "/sida/9"])
+            .await
+            .unwrap();
+        open_to_the_public(&app).await;
+        let text = call(&app, "list_documents", json!({})).await;
+        let mut documents: Vec<Value> = serde_json::from_str(&text).unwrap();
+        let document = documents[0].as_object_mut().unwrap();
+        for date in ["fetched", "changed"] {
+            assert!(document.remove(date).is_some_and(|date| date.is_string()));
+        }
+        assert!(document.remove("id").is_some_and(|id| id.is_i64()));
+        assert_eq!(
+            documents,
+            [json!({
+                "title": "Members",
+                "url": format!("{}/sida/1", site.address),
+                "section": "Fixed pages",
+            })]
+        );
+    });
+}
+
+#[test]
+fn list_documents_of_a_section_gives_only_its_pages() {
+    run(async {
+        let (_site, app) = library_of(&[("Members", "<p>Bananas</p>")]).await;
+        open_to_the_public(&app).await;
+        let mut listed = Vec::new();
+        for section in ["Fixed pages", "News lists"] {
+            let text = call(&app, "list_documents", json!({ "section": section })).await;
+            listed.push(serde_json::from_str::<Vec<Value>>(&text).unwrap().len());
+        }
+        assert_eq!(listed, [1, 0]);
     });
 }

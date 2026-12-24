@@ -9,6 +9,7 @@ mod crawl;
 mod due;
 mod extract;
 mod fetch;
+mod library;
 mod links;
 mod repo;
 mod robots;
@@ -64,7 +65,7 @@ pub fn module() -> Module {
             Command::new(cli::search_command(), "search", cli::search),
             Command::new(cli::status_command(), "configure", cli::status),
         ])
-        .tools([tools::search_context()])
+        .tools([tools::search_context(), tools::list_documents()])
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }
 
