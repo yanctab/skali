@@ -71,6 +71,7 @@ impl From<Stored> for Listed {
 pub struct Filter {
     /// The id of a season.
     pub season: Option<i64>,
+    /// The name of a team, ignoring case.
     pub team: Option<String>,
     /// The first and last day of the period, both included, in the timezone
     /// of each game's season. A game is on every day from its start to its
@@ -93,7 +94,7 @@ pub async fn list_games(
          )
          SELECT * FROM listed
          WHERE ($1::bigint IS NULL OR season_id = $1)
-           AND ($2::text IS NULL OR team = $2)
+           AND ($2::text IS NULL OR lower(team) = lower($2))
            -- The last day: an end at midnight belongs to the day before
            AND ($3::date IS NULL OR (greatest(starts_at, ends_at - interval '1 microsecond')
                    AT TIME ZONE timezone)::date >= $3)

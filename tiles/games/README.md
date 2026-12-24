@@ -9,7 +9,7 @@ those who are given the game schedule see the upcoming games.
 
 | Id | Title | Icon | Who gets it | On the panel when locked |
 |---|---|---|---|---|
-| `games` | Game schedule | `calendar-days` | granted by an admin, e.g. to all logged-in users | locked |
+| `games` | Game schedule | `calendar-days` | granted by an admin, e.g. to all logged-in users; it may be granted to the public (its rule is public, ADR 0011) | locked |
 | `games-sync` | Sync games | `refresh-cw` | granted by an admin, e.g. to the office group | locked |
 | `games-admin` | Games settings | `calendar-cog` | admins; it is meant to stay without grants | not at all (hidden) |
 
@@ -17,15 +17,18 @@ those who are given the game schedule see the upcoming games.
 
 | Action | Allows | Rule | Tile |
 |---|---|---|---|
-| `games.read` | read the games and the seasons | logged in | `games` |
+| `games.read` | read the games and the seasons | public | `games` |
 | `games.sync` | list the seasons with whether they have a source, and sync them | logged in | `games-sync` |
 | `games.runs.read` | read a season's source settings without the calendar address, its sync dates and its run log | logged in | `games-sync` |
 | `games.configure` | list, create and delete seasons, set their source and sync dates | logged in | `games-admin` |
 
-All are open to any logged-in user by rule: it is the grant of the tile that decides.
-`games-admin` is meant to stay without grants, which is what keeps other users out of
-`games.configure`. A tile cannot be granted to the public when its permission is not public, so
-visitors read nothing.
+It is the grant of the tile that decides. The tiles are of two kinds:
+
+- **Setup tiles**, `games-admin` and `games-sync`: their actions take a logged-in user by rule, so
+  they cannot be granted to the public. `games-admin` is meant to stay without grants, which is
+  what keeps other users out of `games.configure`.
+- **The data tile**, `games`: its rule is public, so an admin may grant it to the public, and a
+  visitor who is not logged in then reads the schedule. Nothing is public until it is granted.
 
 ## Data
 
@@ -229,7 +232,7 @@ given.
 | Filter | Lists |
 |---|---|
 | `season` | the games of the season with that name, written exactly; `404 {"reason": "season_unknown"}` when there is none |
-| `team` | the games of the team with that name, written exactly. A team is only known by its games, so one without games gives an empty list |
+| `team` | the games of the team with that name, ignoring case. A team is only known by its games, so one without games gives an empty list |
 | `from`, `to` | the games that are on a day of the period, written `2027-08-31`. Both days are included. A day is a date in the timezone of the game's season. A game is on every day from its start to its end (an end at midnight belongs to the day before), so `from` today lists a game that has started today, also when it is over, and one that lasts until today or longer. A `from` after `to` is not refused |
 | `status` | `scheduled` or `cancelled` |
 
@@ -266,7 +269,7 @@ as the user given with `--as <email>`, and need an active account with the permi
 | `games seasons set-dates <name> [<date>]... [--none] [--json]` | `games.configure` | replaces the sync dates of the season with that name, as the route does. Removing them all takes `--none`, which cannot be combined with dates; without dates and without `--none` it is refused |
 | `games sync <name> [--file <path>] [--confirm] [--dry-run] [--json]` | `games.sync` | fetches the season's calendar and syncs it, or reads it from a saved file with `--file`. Prints the counts, or the run with `--json`; a `stopped` or `failed` run is said on stderr with a non-zero exit. `--confirm` lets it delete more than half |
 | `games sync <name> [--file <path>] --dry-run` | `games.sync` | prints what the sync would add, update, cancel and delete, whether it would stop, the games it skipped, and the titles it did not take as games, each with a count, of the events in the sync window or without a readable start. It writes nothing, no run and no audit entry either |
-| `games games <name> [--team <team>] [--json]` | `games.read` | prints the stored games of the season, the earliest first |
+| `games games <name> [--team <team>] [--json]` | `games.read` | prints the stored games of the season, the earliest first; `--team` ignores case |
 | `games runs <name> [--json]` | `games.runs.read` | prints the log of the season's syncs, the latest first, each with the id of the user who started it |
 
 With `--json`, a dry run prints `{"season", "from", "to", "added", "updated", "cancelled",

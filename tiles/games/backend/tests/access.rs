@@ -106,6 +106,18 @@ fn games_are_listed_in_time_order_and_the_filters_combine() {
     });
 }
 
+#[test]
+fn the_team_filter_ignores_case() {
+    run(async {
+        let app = with_games().await;
+        let admin = app.admin().await;
+        let lower = days(&app, &admin, "?team=p12").await;
+        let upper = days(&app, &admin, "?team=P12").await;
+        assert!(!upper.is_empty());
+        assert_eq!(lower, upper);
+    });
+}
+
 /// `from` and `to` are whole days in the season's timezone, both included,
 /// and a game is on every day from its start to its end.
 #[test]
@@ -287,6 +299,27 @@ fn without_a_grant_a_user_gets_403_and_a_visitor_401() {
             ),
             (vec![403, 403], vec![401, 401])
         );
+    });
+}
+
+#[test]
+fn a_visitor_reads_the_games_and_seasons_once_the_tile_is_public() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.grant_to_public("games").await;
+        let visitor = app.anonymous();
+        assert_eq!(statuses(&app, &visitor).await[..2], [200, 200]);
+    });
+}
+
+#[test]
+fn a_public_grant_of_the_other_tiles_opens_nothing() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        app.grant_to_public("games-admin").await;
+        app.grant_to_public("games-sync").await;
+        let visitor = app.anonymous();
+        assert_eq!(statuses(&app, &visitor).await, [401; 11]);
     });
 }
 
