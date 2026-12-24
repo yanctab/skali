@@ -1,0 +1,61 @@
+import { createClient } from "@skali/client";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it } from "vitest";
+import { Picture } from "../../../tiles/games/frontend/src/post/Picture";
+import type { Post } from "../../../tiles/games/frontend/src/post/PostRows";
+import { writeText } from "../../../tiles/games/frontend/src/post/PostText";
+
+const row = {
+  id: "7",
+  starts_at: "2098-02-08T10:00:00+01:00",
+  venue: "Sport Hall",
+  opponent: "North IF",
+  chips: ["P12"],
+};
+const post: Post = {
+  days: [{ date: "2098-02-08", rows: [row, { ...row, id: "9" }] }],
+  left_out: { cancelled: 0, all_day: 0 },
+  venues_set: true,
+};
+
+it("shows the picture of the ticked games to download, or why there is none", async () => {
+  const client = createClient(
+    async (_, init) => {
+      const { rows } = JSON.parse(String(init?.body)) as { rows: string[] };
+      return rows.length === 2
+        ? Response.json({ reason: "too_many_games_for_area" }, { status: 400 })
+        : Response.json({ text: "Games", png_base64: "UE5H", picture_reason: null });
+    },
+    () => {},
+    () => {},
+  );
+  const shown = (png: string | null, reason: string | null) =>
+    renderToStaticMarkup(h(Picture, { png, reason }));
+
+  // Unticking a game draws the list that did not fit anew
+  const both = await writeText(client, "games", post, new Set());
+  const one = await writeText(client, "games", post, new Set(["9"]));
+  const drawn = shown("UE5H", null);
+  const missing = shown(null, "no_background");
+  const tooMany = shown(null, "too_many_games_for_area");
+
+  expect({
+    both,
+    one,
+    drawn: [
+      'src="data:image/png;base64,UE5H"',
+      'href="data:image/png;base64,UE5H"',
+      'download="weekend-post.png"',
+      ">Download PNG<",
+    ].map((is) => drawn.includes(is)),
+    missing: [missing.includes("An admin needs to upload one"), missing.includes("<img")],
+    tooMany: tooMany.includes("Too many games for the area: untick some or make the area bigger"),
+  }).toEqual({
+    both: "too_many_games_for_area",
+    one: { text: "Games", png_base64: "UE5H", picture_reason: null },
+    drawn: [true, true, true, true],
+    missing: [true, false],
+    tooMany: true,
+  });
+});

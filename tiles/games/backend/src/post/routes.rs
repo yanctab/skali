@@ -2,6 +2,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use chrono::{Days, NaiveDate, Utc};
 use skali_module_api::axum::extract::rejection::JsonRejection;
 use skali_module_api::axum::http::StatusCode;
@@ -11,10 +13,13 @@ use skali_module_api::serde::Deserialize;
 use skali_module_api::serde_json::json;
 use skali_module_api::Ctx;
 
+use super::layout::TOO_MANY;
+use super::look::Look;
 use super::names::Language;
+use super::render::render_png;
 use super::rows::{rows, Input, Rows};
 use super::settings::{self, Change, Settings};
-use super::{weekend, zone};
+use super::{image, weekend, zone};
 use crate::api;
 use crate::games::{Filter, Listed};
 
@@ -86,7 +91,8 @@ pub struct Ticked {
     rows: Vec<String>,
 }
 
-/// `POST /weekend-post/render`: the text of the post with the ticked rows.
+/// `POST /weekend-post/render`: the text of the post with the ticked rows, and
+/// the picture of them on the stored background.
 pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Response {
     let Ok(Json(ticked)) = body else {
         return refused(StatusCode::BAD_REQUEST, "rows_invalid");
@@ -118,7 +124,34 @@ pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Resp
     days.retain(|day| !day.rows.is_empty());
     // Swedish until an admin can choose the language (#350)
     let text = templates.render(&days, Language::Swedish);
-    Json(json!({ "text": text })).into_response()
+    let Ok(background) = image::background(ctx.db()).await else {
+        return failed();
+    };
+    let mut png = None;
+    if let Some(background) = background {
+        // Drawing takes a while, so it is kept off the server's own threads
+        let drawn = tokio::task::spawn_blocking(move || {
+            render_png(
+                &days,
+                // The default look until it can be set (#440)
+                &Look::default(),
+                &templates,
+                &background.bytes,
+                &background.content_type,
+                Language::Swedish,
+            )
+        });
+        match drawn.await {
+            Ok(Ok(drawn)) => png = Some(STANDARD.encode(drawn)),
+            Ok(Err(why)) if why == TOO_MANY => {
+                return refused(StatusCode::BAD_REQUEST, "too_many_games_for_area")
+            }
+            _ => return failed(),
+        }
+    }
+    // Without a background there is nothing to draw on
+    let reason = png.is_none().then_some("no_background");
+    Json(json!({ "text": text, "png_base64": png, "picture_reason": reason })).into_response()
 }
 
 /// `GET /admin/weekend-post/settings`.
