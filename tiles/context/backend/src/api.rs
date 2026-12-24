@@ -1,5 +1,7 @@
 //! The routes of the `context` module, served under `/api/modules/context`.
 
+use std::sync::Arc;
+
 use chrono::Utc;
 use skali_module_api::axum::body::Bytes;
 use skali_module_api::axum::extract::rejection::BytesRejection;
@@ -7,12 +9,12 @@ use skali_module_api::axum::extract::rejection::JsonRejection;
 use skali_module_api::axum::extract::{Path, Query};
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
-use skali_module_api::axum::Json;
+use skali_module_api::axum::{Extension, Json};
 use skali_module_api::serde::Deserialize;
 use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
-use crate::convert::Refusal;
+use crate::convert::{Converter, Refusal};
 use crate::crawl::{self, NotStarted, Options};
 use crate::documents::{self, Upload};
 use crate::source::{self, Invalid, Source};
@@ -179,6 +181,7 @@ pub struct FileName {
 /// that is the body. Nothing is stored.
 pub async fn convert_document(
     _ctx: Ctx,
+    Extension(converter): Extension<Arc<Converter>>,
     Query(file): Query<FileName>,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
@@ -189,10 +192,14 @@ pub async fn convert_document(
         }
         Err(rejection) => return rejection.into_response(),
     };
-    match convert::convert(&file.name, &body) {
+    match convert::convert(&converter, &file.name, &body).await {
         Ok(converted) => Json(converted).into_response(),
         Err(refusal @ Refusal::TextTooLarge) => {
             refused(StatusCode::PAYLOAD_TOO_LARGE, refusal.reason())
+        }
+        Err(refusal @ Refusal::Busy) => refused(StatusCode::TOO_MANY_REQUESTS, refusal.reason()),
+        Err(refusal @ Refusal::NoConverter) => {
+            refused(StatusCode::UNSUPPORTED_MEDIA_TYPE, refusal.reason())
         }
         Err(refusal) => refused(StatusCode::BAD_REQUEST, refusal.reason()),
     }

@@ -1,9 +1,53 @@
-//! From an uploaded file to the Markdown the library holds. Pure.
+//! From an uploaded file to the Markdown the library holds.
 
 use std::ops::Range;
+use std::path::PathBuf;
+use std::time::Duration;
 
 use pulldown_cmark::{Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd};
 use skali_module_api::serde::Serialize;
+
+use crate::office::{self, Kind};
+use crate::process::Queue;
+
+/// How files that another program reads are converted.
+#[derive(Debug, Clone)]
+pub struct Converting {
+    /// The pandoc that reads Word and ODT files.
+    pub pandoc: PathBuf,
+    /// The most memory pandoc may use, in MiB.
+    pub memory_mb: u32,
+    /// The longest a conversion may take.
+    pub time: Duration,
+    /// The longest a conversion waits for the one before it.
+    pub wait: Duration,
+}
+
+impl Default for Converting {
+    fn default() -> Converting {
+        Converting {
+            pandoc: PathBuf::from("pandoc"),
+            memory_mb: 512,
+            time: Duration::from_secs(60),
+            wait: Duration::from_secs(30),
+        }
+    }
+}
+
+/// The converter of a running program: how it converts, and whose turn it is.
+pub struct Converter {
+    converting: Converting,
+    queue: Queue,
+}
+
+impl Converter {
+    pub fn new(converting: Converting) -> Converter {
+        Converter {
+            converting,
+            queue: Queue::default(),
+        }
+    }
+}
 
 /// What a file says.
 #[derive(Debug, Serialize)]
@@ -26,6 +70,11 @@ pub enum Refusal {
     /// The content is not of the file's type.
     Unreadable,
     TextTooLarge,
+    TooSlow,
+    OutOfMemory,
+    Busy,
+    /// The server lacks the program that reads the file.
+    NoConverter,
 }
 
 impl Refusal {
@@ -36,12 +85,20 @@ impl Refusal {
             Refusal::NotUtf8 => "file_not_utf8",
             Refusal::Unreadable => "file_unreadable",
             Refusal::TextTooLarge => "text_too_large",
+            Refusal::NoConverter => "converter_missing",
+            Refusal::Busy => "converter_busy",
+            Refusal::TooSlow => "conversion_too_slow",
+            Refusal::OutOfMemory => "conversion_out_of_memory",
         }
     }
 }
 
 /// The file `bytes`, of the type that the extension of `name` says.
-pub fn convert(name: &str, bytes: &[u8]) -> Result<Converted, Refusal> {
+pub async fn convert(
+    converter: &Converter,
+    name: &str,
+    bytes: &[u8],
+) -> Result<Converted, Refusal> {
     let (stem, extension) = name.rsplit_once('.').ok_or(Refusal::WrongType)?;
     let converted = match extension.to_ascii_lowercase().as_str() {
         "md" => {
@@ -55,6 +112,8 @@ pub fn convert(name: &str, bytes: &[u8]) -> Result<Converted, Refusal> {
             title: stem.to_string(),
             markdown: utf8(bytes)?.to_string(),
         },
+        "docx" => office(converter, Kind::Docx, stem, bytes).await?,
+        "odt" => office(converter, Kind::Odt, stem, bytes).await?,
         _ => return Err(Refusal::WrongType),
     };
     if converted.markdown.len() > MOST_TEXT_BYTES {
@@ -63,8 +122,20 @@ pub fn convert(name: &str, bytes: &[u8]) -> Result<Converted, Refusal> {
     Ok(converted)
 }
 
+/// A file that another program reads, when it is its turn.
+async fn office(
+    converter: &Converter,
+    kind: Kind,
+    stem: &str,
+    bytes: &[u8],
+) -> Result<Converted, Refusal> {
+    let turn = converter.queue.turn(converter.converting.wait).await;
+    let _turn = turn.ok_or(Refusal::Busy)?;
+    office::convert(&converter.converting, kind, stem, bytes).await
+}
+
 /// The text of a file that is to be UTF-8.
-fn utf8(bytes: &[u8]) -> Result<&str, Refusal> {
+pub fn utf8(bytes: &[u8]) -> Result<&str, Refusal> {
     let text = std::str::from_utf8(bytes).map_err(|_| Refusal::NotUtf8)?;
     // The database holds no NUL, and no text has one
     if text.contains('\0') {
@@ -86,8 +157,12 @@ type Edit = (Range<usize>, String);
 /// The text as written, but with headings one level down, only the text of
 /// contact links, and without images and raw HTML. Also the first `#`
 /// heading, which is the document's title.
-fn cleaned(text: &str) -> (Option<String>, String) {
-    let options = Options::ENABLE_TABLES | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
+pub fn cleaned(text: &str) -> (Option<String>, String) {
+    // Without footnotes, a note of one link would be read as a reference
+    // definition and keep the link
+    let options = Options::ENABLE_TABLES
+        | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
     let parser = Parser::new_ext(text, options);
     let mut edits: Vec<Edit> = parser
         .reference_definitions()

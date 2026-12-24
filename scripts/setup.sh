@@ -26,6 +26,8 @@ add_apt_repo() {
 
 need jq || sudo apt-get install -y jq
 need psql || sudo apt-get install -y postgresql-client
+# Reads the Word and ODT files that are uploaded to the context library
+need pandoc || sudo apt-get install -y pandoc
 
 # Docker from Docker's own apt repository (docker-ce), not Ubuntu's docker.io
 if ! installed docker-ce; then

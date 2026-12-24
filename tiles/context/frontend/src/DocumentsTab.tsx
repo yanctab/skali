@@ -227,11 +227,11 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
       <Panel>
         <FormField
           label="Add a document"
-          hint="A Markdown or text file (.md, .txt) of at most 20 MB. You see the text before it is added."
+          hint="Word (.docx), ODT, Markdown (.md) or text (.txt), at most 20 MB. Pictures are left out, and you see the text before it is added."
         >
           <TextInput
             type="file"
-            accept=".md,.txt"
+            accept=".docx,.odt,.md,.txt"
             autoFocus={left !== null && left.id === null}
             disabled={reading}
             onChange={choose}

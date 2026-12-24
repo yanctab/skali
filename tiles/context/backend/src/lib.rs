@@ -1,7 +1,10 @@
 //! The `context` module. See the tile spec in `../../README.md`.
 
+use std::sync::Arc;
+
 use skali_module_api::axum::extract::DefaultBodyLimit;
 use skali_module_api::axum::handler::Handler;
+use skali_module_api::axum::Extension;
 use skali_module_api::{Command, Module, Permission, Route, Rule, Tile, Visibility};
 
 /// The SQL that says whether a page may be out of date: fetched more than
@@ -29,6 +32,8 @@ mod extract;
 mod fetch;
 mod library;
 mod links;
+mod office;
+mod process;
 mod repo;
 mod robots;
 mod run;
@@ -39,7 +44,16 @@ mod store;
 mod tick;
 mod tools;
 
+pub use convert::Converting;
+
 pub fn module() -> Module {
+    module_with(Converting::default())
+}
+
+/// The module with conversion set up otherwise than [`module`] has it, as a
+/// test of its limits needs.
+pub fn module_with(converting: Converting) -> Module {
+    let converter = Arc::new(convert::Converter::new(converting));
     Module::new("context")
         .version(env!("CARGO_PKG_VERSION"))
         .tile(
@@ -87,7 +101,9 @@ pub fn module() -> Module {
                 "/admin/documents/convert",
                 "configure",
                 // axum's own limit of 2 MB is too small for a file
-                api::convert_document.layer(DefaultBodyLimit::max(convert::MOST_FILE_BYTES)),
+                api::convert_document
+                    .layer(Extension(converter))
+                    .layer(DefaultBodyLimit::max(convert::MOST_FILE_BYTES)),
             ),
             Route::get("/admin/documents", "configure", api::documents),
             Route::post(

@@ -10,11 +10,15 @@ skali-module-api = { path = "../../../backend/crates/module-api" }
 percent-encoding = "2"
 # Where the parts of an uploaded Markdown file are
 pulldown-cmark = { version = "0.13", default-features = false }
+# Word and ODT files are zip archives of XML: their title is read, and an ODT's
+# table headers are made readable for pandoc, both in memory
+roxmltree = "0.20"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 # TLS is rustls with its own root certificates: no system library is needed
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 scraper = "0.23"
 sha2 = "0.10"
-tokio = { version = "1", features = ["rt", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "process", "rt", "sync", "time"] }
 tracing = "0.1"
 url = "2"
 

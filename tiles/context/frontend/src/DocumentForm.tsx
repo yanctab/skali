@@ -12,11 +12,19 @@ export interface Draft {
 
 /** Why the server refused a file or a document, by its reason. */
 const refusals: Record<string, string> = {
-  file_type_unknown: "Only .md and .txt files can be used.",
+  file_type_unknown:
+    "Only .docx, .odt, .md and .txt files can be used. Save an older .doc file as .docx.",
   file_too_large: "The file is larger than 20 MB. Choose a smaller one, or split it.",
   file_not_utf8: "The file is not UTF-8 text. Save it as UTF-8 and choose it again.",
-  file_unreadable: "The file holds characters that are not text. Check that it is a text file.",
+  file_unreadable:
+    "The file could not be read. Check that it opens, and that its name ends as its type does.",
   text_too_large: "The text is larger than 1 MB. Split it into several documents.",
+  converter_missing:
+    "This server has no converter for Word and ODT files. Use a .md or .txt file, or ask whoever runs skali to install pandoc.",
+  converter_busy: "Another file is being read. Choose the file again in a moment.",
+  conversion_too_slow: "The file took too long to read. Split it into several documents.",
+  conversion_out_of_memory:
+    "The file needs more memory than the server gives. Remove large pictures, or split it.",
   title_missing: "Give the document a title.",
   section_missing: "Give the document a section.",
   url_invalid: "The source address has to begin with http:// or https://, or be left empty.",
