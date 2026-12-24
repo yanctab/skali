@@ -40,3 +40,21 @@ pub async fn set_background(
     .await?;
     Ok(())
 }
+
+pub struct Image {
+    pub content_type: String,
+    pub bytes: Vec<u8>,
+}
+
+/// The stored background, or `None` when there is none.
+pub async fn background(db: &PgPool) -> Result<Option<Image>, sqlx::Error> {
+    let row: Option<(String, Vec<u8>)> = sqlx::query_as(
+        "SELECT content_type, bytes FROM games.post_image WHERE kind = 'background'",
+    )
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(|(content_type, bytes)| Image {
+        content_type,
+        bytes,
+    }))
+}

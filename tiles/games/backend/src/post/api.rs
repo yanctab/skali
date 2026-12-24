@@ -2,7 +2,7 @@
 
 use skali_module_api::axum::body::Bytes;
 use skali_module_api::axum::extract::rejection::BytesRejection;
-use skali_module_api::axum::http::StatusCode;
+use skali_module_api::axum::http::{header, StatusCode};
 use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
 use skali_module_api::serde_json::json;
@@ -40,6 +40,24 @@ pub async fn put_background(ctx: Ctx, body: Result<Bytes, BytesRejection>) -> Re
         .await
     {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `GET /admin/weekend-post/background`: the stored picture.
+pub async fn background(ctx: Ctx) -> Response {
+    match image::background(ctx.db()).await {
+        Ok(Some(image)) => (
+            [
+                (header::CONTENT_TYPE, image.content_type.as_str()),
+                // The next upload is at the same address
+                (header::CACHE_CONTROL, "no-store"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            image.bytes,
+        )
+            .into_response(),
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }

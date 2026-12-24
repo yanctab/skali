@@ -130,3 +130,18 @@ fn an_upload_is_put_in_the_audit_log_with_its_type_and_size() {
         );
     });
 }
+
+#[test]
+fn without_games_configure_an_upload_is_refused_and_there_is_no_background_before_one() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+        let bob = app.user("bob@club.example").await;
+        app.grant_to_user("weekend-post", "bob@club.example").await;
+
+        let refused = app.post_file(&bob, BACKGROUND, PNG.to_vec()).await;
+        let missing = app.get(&admin, BACKGROUND).await;
+
+        assert_eq!((refused.status, missing.status), (403, 404));
+    });
+}

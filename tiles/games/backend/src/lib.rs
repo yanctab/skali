@@ -96,6 +96,11 @@ pub fn module() -> Module {
                 "configure",
                 post::routes::venues,
             ),
+            Route::get(
+                "/admin/weekend-post/background",
+                "configure",
+                post::api::background,
+            ),
             Route::post(
                 "/admin/weekend-post/background",
                 "configure",
