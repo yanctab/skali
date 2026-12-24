@@ -496,3 +496,18 @@ fn the_run_history_names_who_started_a_run_and_nobody_for_skali() {
         assert_eq!(names, [&json!("admin"), &Value::Null]);
     });
 }
+
+#[test]
+fn the_status_command_names_who_started_the_last_run() {
+    run(async {
+        let site = Site::start().await;
+        site.serve("/robots.txt", 200, "");
+        let app = app_crawling(&site).await;
+        app.command(ADMIN, &["crawl", "--page", "/sida/1"])
+            .await
+            .unwrap();
+        let said = app.command(ADMIN, &["status"]).await.unwrap();
+        let first = said.lines().next().unwrap();
+        assert!(first.ends_with(", by admin"), "{first}");
+    });
+}

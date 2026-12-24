@@ -5,7 +5,7 @@ use skali_module_api::clap::{value_parser, Arg, ArgAction, ArgMatches, Command};
 use skali_module_api::{serde_json, CommandResult, Ctx};
 
 use crate::crawl::{self, Counts, Options};
-use crate::run::Run;
+use crate::run::{self, Run};
 use crate::search::{self, Hit};
 use crate::status::{self, Status};
 
@@ -87,9 +87,14 @@ pub fn status_command() -> Command {
 }
 
 pub async fn status(ctx: Ctx, matches: ArgMatches) -> CommandResult {
-    let status = status::status(ctx.db()).await?;
+    let mut status = status::status(ctx.db()).await?;
     if matches.get_flag("json") {
         return serde_json::to_string(&status).map_err(|error| error.to_string());
+    }
+    if let Some(last_run) = &mut status.last_run {
+        run::name_starters(&ctx, std::slice::from_mut(last_run))
+            .await
+            .map_err(|_| "could not read who started the run")?;
     }
     Ok(shown(&status))
 }
@@ -103,8 +108,8 @@ fn last(run: &Run) -> Vec<String> {
     if let Some(ended) = run.ended {
         how.push_str(&format!(", ended {}", at(ended)));
     }
-    how.push_str(&match run.started_by {
-        Some(user) => format!(", by user {user}"),
+    how.push_str(&match &run.started_by_name {
+        Some(name) => format!(", by {name}"),
         None => ", by the system".to_string(),
     });
     let counted = format!(
