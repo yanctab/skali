@@ -120,7 +120,8 @@ pub fn rows(games: Vec<Input>, venues: &[String]) -> Rows {
         if merged[at] {
             continue;
         }
-        let twin = (at + 1..listed.len()).find(|&other| !merged[other] && twins(game, &listed[other]));
+        let twin =
+            (at + 1..listed.len()).find(|&other| !merged[other] && twins(game, &listed[other]));
         let mut row = Row {
             id: game.id.to_string(),
             starts_at: game.starts_at,

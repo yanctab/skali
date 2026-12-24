@@ -50,12 +50,13 @@ pub fn post_command() -> Command {
         .arg(option("area").help("left,top,width,height in percent; default 50,0,50,100"))
         .arg(option("prefixes").help("Teams that start with one get colour 1, like F,D"))
         .arg(option("post-template").help("With {days}"))
-        .arg(option("line-template").help(
-            "With {time}, {home}, {away}, {team}, {opponent}, {venue} and {series}",
-        ))
-        .arg(option("day-template").help(
-            "With {weekday}, {Weekday}, {day}, {month} and {monthnum}",
-        ))
+        .arg(
+            option("line-template")
+                .help("With {time}, {home}, {away}, {team}, {opponent}, {venue} and {series}"),
+        )
+        .arg(
+            option("day-template").help("With {weekday}, {Weekday}, {day}, {month} and {monthnum}"),
+        )
         .arg(
             option("language")
                 .value_parser(["sv", "en"])
@@ -104,7 +105,8 @@ async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
 
     let path = |name: &str| matches.get_one::<PathBuf>(name).ok_or("a path is missing");
     let background = read(path("background")?, "the background")?;
-    let content_type = content_type(&background).ok_or("the background has to be a PNG, JPEG or WebP picture")?;
+    let content_type =
+        content_type(&background).ok_or("the background has to be a PNG, JPEG or WebP picture")?;
 
     let (saturday, sunday) = match matches.get_one::<NaiveDate>("weekend") {
         // The weekend of the week of that date, whatever the timezone
@@ -168,5 +170,9 @@ async fn stored(ctx: &Ctx, from: NaiveDate, to: NaiveDate) -> Result<Vec<Input>,
     let games = api::games(ctx, &filter)
         .await
         .map_err(|_| "could not read the games")?;
-    Ok(games.into_iter().map(Listed::from).map(Input::from).collect())
+    Ok(games
+        .into_iter()
+        .map(Listed::from)
+        .map(Input::from)
+        .collect())
 }

@@ -77,10 +77,7 @@ pub fn render_png(
     let short = width_px.min(height_px);
     let layout = layout(&blocks, area, (short * SIZES.0, short * SIZES.1), &measure)?;
 
-    let picture = format!(
-        "data:{content_type};base64,{}",
-        STANDARD.encode(background)
-    );
+    let picture = format!("data:{content_type};base64,{}", STANDARD.encode(background));
     let svg = svg(&layout, look, &picture, (width, height));
     let options = usvg::Options {
         fontdb: db.clone(),
