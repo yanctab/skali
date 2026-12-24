@@ -158,3 +158,27 @@ fn next_weekends_home_games_are_answered_as_rows() {
         );
     });
 }
+
+#[test]
+fn the_rows_take_games_post_and_the_settings_and_venues_games_configure() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let bob = app.user("bob@club.example").await;
+        let visitor = app.anonymous();
+        let ungranted = [
+            app.get(&visitor, "/weekend-post").await.status,
+            app.get(&bob, "/weekend-post").await.status,
+        ];
+        app.grant_to_user("weekend-post", "bob@club.example").await;
+        let granted = [
+            app.get(&bob, "/weekend-post").await.status,
+            app.get(&bob, SETTINGS).await.status,
+            app.send(&bob, "PUT", SETTINGS, json!({ "home_venues": [] }))
+                .await
+                .status,
+            app.get(&bob, VENUES).await.status,
+        ];
+
+        assert_eq!((ungranted, granted), ([401, 403], [200, 403, 403, 403]));
+    });
+}
