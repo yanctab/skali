@@ -14,7 +14,7 @@ use skali_module_api::serde::Deserialize;
 use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
-use crate::convert::{Converting, Refusal};
+use crate::convert::{Converter, Refusal};
 use crate::crawl::{self, NotStarted, Options};
 use crate::documents::{self, Upload};
 use crate::source::{self, Invalid, Source};
@@ -181,7 +181,7 @@ pub struct FileName {
 /// that is the body. Nothing is stored.
 pub async fn convert_document(
     _ctx: Ctx,
-    Extension(converting): Extension<Arc<Converting>>,
+    Extension(converter): Extension<Arc<Converter>>,
     Query(file): Query<FileName>,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
@@ -192,10 +192,14 @@ pub async fn convert_document(
         }
         Err(rejection) => return rejection.into_response(),
     };
-    match convert::convert(&converting, &file.name, &body).await {
+    match convert::convert(&converter, &file.name, &body).await {
         Ok(converted) => Json(converted).into_response(),
         Err(refusal @ Refusal::TextTooLarge) => {
             refused(StatusCode::PAYLOAD_TOO_LARGE, refusal.reason())
+        }
+        Err(refusal @ Refusal::Busy) => refused(StatusCode::SERVICE_UNAVAILABLE, refusal.reason()),
+        Err(refusal @ Refusal::NoConverter) => {
+            refused(StatusCode::NOT_IMPLEMENTED, refusal.reason())
         }
         Err(refusal) => refused(StatusCode::BAD_REQUEST, refusal.reason()),
     }

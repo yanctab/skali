@@ -53,7 +53,7 @@ pub fn module() -> Module {
 /// The module with conversion set up otherwise than [`module`] has it, as a
 /// test of its limits needs.
 pub fn module_with(converting: Converting) -> Module {
-    let converting = Arc::new(converting);
+    let converter = Arc::new(convert::Converter::new(converting));
     Module::new("context")
         .version(env!("CARGO_PKG_VERSION"))
         .tile(
@@ -102,7 +102,7 @@ pub fn module_with(converting: Converting) -> Module {
                 "configure",
                 // axum's own limit of 2 MB is too small for a file
                 api::convert_document
-                    .layer(Extension(converting))
+                    .layer(Extension(converter))
                     .layer(DefaultBodyLimit::max(convert::MOST_FILE_BYTES)),
             ),
             Route::get("/admin/documents", "configure", api::documents),

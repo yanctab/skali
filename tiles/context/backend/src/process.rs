@@ -7,10 +7,29 @@ use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
+use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio::time::{timeout_at, Instant};
 
 /// The most a program may give, in bytes.
 const MOST_OUTPUT_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Who converts next: one at a time, for every converter together.
+pub struct Queue(Semaphore);
+
+impl Default for Queue {
+    fn default() -> Queue {
+        Queue(Semaphore::new(1))
+    }
+}
+
+impl Queue {
+    /// Waits for the turn, which lasts as long as what is given is held.
+    /// Nothing, if it is not there within `wait`.
+    pub async fn turn(&self, wait: Duration) -> Option<SemaphorePermit<'_>> {
+        let acquired = tokio::time::timeout(wait, self.0.acquire()).await;
+        Some(acquired.ok()?.expect("the queue is never closed"))
+    }
+}
 
 /// Why a program gave nothing.
 pub enum Failed {

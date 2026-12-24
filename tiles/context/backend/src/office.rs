@@ -85,7 +85,7 @@ impl Pandoc<'_> {
         process::run(self.program, &all, input, self.deadline)
             .await
             .map_err(|failed| match failed {
-                process::Failed::Missing => Refusal::Unreadable,
+                process::Failed::Missing => Refusal::NoConverter,
                 process::Failed::TooSlow => Refusal::TooSlow,
                 process::Failed::TooMuch => Refusal::TextTooLarge,
                 // A signal is how the system stops a program that takes its

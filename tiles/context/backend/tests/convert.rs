@@ -238,3 +238,96 @@ fn a_conversion_that_runs_out_of_memory_is_stopped_and_the_next_one_works() {
         assert_eq!(convert(&app, "rules.docx", SMALL).await.status, 200);
     });
 }
+
+/// Two files converted at once by a pandoc that does not stand for two.
+async fn two_at_once(test: &str, wait: Duration) -> [Answer; 2] {
+    let stand_in = StandIn::new("one-at-a-time.sh", test);
+    let app = app_converting(Converting {
+        pandoc: stand_in.program.clone(),
+        wait,
+        ..Converting::default()
+    })
+    .await;
+    let (first, second) = tokio::join!(
+        convert(&app, "rules.docx", SMALL),
+        convert(&app, "more.docx", SMALL)
+    );
+    [first, second]
+}
+
+#[test]
+fn a_second_conversion_waits_its_turn() {
+    run(async {
+        let answers = two_at_once("waits", Duration::from_secs(30)).await;
+        assert_eq!(answers.map(|answer| answer.status), [200, 200]);
+    });
+}
+
+#[test]
+fn a_second_conversion_that_waits_too_long_is_told_that_the_converter_is_busy() {
+    run(async {
+        let answers = two_at_once("busy", Duration::from_millis(100)).await;
+        let mut outcomes = answers.map(|answer| {
+            let (status, reason) = refused(&answer);
+            (status, reason.to_string())
+        });
+        // Which of the two came first is not said
+        outcomes.sort();
+        assert_eq!(
+            outcomes,
+            [(200, String::new()), (503, "converter_busy".to_string())]
+        );
+    });
+}
+
+#[test]
+fn a_request_that_is_dropped_takes_its_conversion_with_it() {
+    run(async {
+        let stand_in = StandIn::new("stalls-once.sh", "dropped");
+        let app = app_converting(Converting {
+            pandoc: stand_in.program.clone(),
+            wait: Duration::from_secs(1),
+            ..Converting::default()
+        })
+        .await;
+        let first =
+            tokio::time::timeout(Duration::from_secs(2), convert(&app, "rules.docx", SMALL));
+        assert!(first.await.is_err(), "the first conversion never ends");
+        // The turn is free at once
+        assert_eq!(convert(&app, "rules.docx", SMALL).await.status, 200);
+        let pid = std::fs::read_to_string(stand_in.folder.join("pid")).unwrap();
+        assert!(!Path::new("/proc").join(pid.trim()).exists());
+    });
+}
+
+#[test]
+fn a_server_without_pandoc_refuses_word_and_odt_files_for_the_missing_converter() {
+    run(async {
+        let app = app_converting(Converting {
+            pandoc: PathBuf::from("/nonexistent/pandoc"),
+            ..Converting::default()
+        })
+        .await;
+        let odt: &[u8] = include_bytes!("fixtures/example-club-rules.odt");
+        for (name, bytes) in [("rules.docx", SMALL), ("rules.odt", odt)] {
+            let answer = convert(&app, name, bytes).await;
+            assert_eq!(refused(&answer), (501, "converter_missing"), "{name}");
+        }
+    });
+}
+
+#[test]
+fn a_server_without_pandoc_still_converts_markdown_and_text_files() {
+    run(async {
+        let app = app_converting(Converting {
+            pandoc: PathBuf::from("/nonexistent/pandoc"),
+            ..Converting::default()
+        })
+        .await;
+        let statuses = [
+            convert(&app, "rules.md", "# Rules\n").await.status,
+            convert(&app, "rules.txt", "Rules\n").await.status,
+        ];
+        assert_eq!(statuses, [200, 200]);
+    });
+}

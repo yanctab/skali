@@ -8,6 +8,7 @@ use pulldown_cmark::{Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd
 use skali_module_api::serde::Serialize;
 
 use crate::office::{self, Kind};
+use crate::process::Queue;
 
 /// How files that another program reads are converted.
 #[derive(Debug, Clone)]
@@ -18,6 +19,8 @@ pub struct Converting {
     pub memory_mb: u32,
     /// The longest a conversion may take.
     pub time: Duration,
+    /// The longest a conversion waits for the one before it.
+    pub wait: Duration,
 }
 
 impl Default for Converting {
@@ -26,6 +29,22 @@ impl Default for Converting {
             pandoc: PathBuf::from("pandoc"),
             memory_mb: 512,
             time: Duration::from_secs(60),
+            wait: Duration::from_secs(30),
+        }
+    }
+}
+
+/// The converter of a running program: how it converts, and whose turn it is.
+pub struct Converter {
+    converting: Converting,
+    queue: Queue,
+}
+
+impl Converter {
+    pub fn new(converting: Converting) -> Converter {
+        Converter {
+            converting,
+            queue: Queue::default(),
         }
     }
 }
@@ -53,6 +72,9 @@ pub enum Refusal {
     TextTooLarge,
     TooSlow,
     OutOfMemory,
+    Busy,
+    /// The server lacks the program that reads the file.
+    NoConverter,
 }
 
 impl Refusal {
@@ -63,6 +85,8 @@ impl Refusal {
             Refusal::NotUtf8 => "file_not_utf8",
             Refusal::Unreadable => "file_unreadable",
             Refusal::TextTooLarge => "text_too_large",
+            Refusal::NoConverter => "converter_missing",
+            Refusal::Busy => "converter_busy",
             Refusal::TooSlow => "conversion_too_slow",
             Refusal::OutOfMemory => "conversion_out_of_memory",
         }
@@ -71,7 +95,7 @@ impl Refusal {
 
 /// The file `bytes`, of the type that the extension of `name` says.
 pub async fn convert(
-    converting: &Converting,
+    converter: &Converter,
     name: &str,
     bytes: &[u8],
 ) -> Result<Converted, Refusal> {
@@ -88,14 +112,26 @@ pub async fn convert(
             title: stem.to_string(),
             markdown: utf8(bytes)?.to_string(),
         },
-        "docx" => office::convert(converting, Kind::Docx, stem, bytes).await?,
-        "odt" => office::convert(converting, Kind::Odt, stem, bytes).await?,
+        "docx" => office(converter, Kind::Docx, stem, bytes).await?,
+        "odt" => office(converter, Kind::Odt, stem, bytes).await?,
         _ => return Err(Refusal::WrongType),
     };
     if converted.markdown.len() > MOST_TEXT_BYTES {
         return Err(Refusal::TextTooLarge);
     }
     Ok(converted)
+}
+
+/// A file that another program reads, when it is its turn.
+async fn office(
+    converter: &Converter,
+    kind: Kind,
+    stem: &str,
+    bytes: &[u8],
+) -> Result<Converted, Refusal> {
+    let turn = converter.queue.turn(converter.converting.wait).await;
+    let _turn = turn.ok_or(Refusal::Busy)?;
+    office::convert(&converter.converting, kind, stem, bytes).await
 }
 
 /// The text of a file that is to be UTF-8.
