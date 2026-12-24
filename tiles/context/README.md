@@ -164,7 +164,8 @@ same; when no run is going it looks every 10 seconds for one started elsewhere. 
 result stays until the next one: done with its counts, done with page errors with the list,
 failed with the reason (and "Nothing changed" when no page was stored or removed), or
 interrupted. The status marks use the theme's roles: secondary, accent, danger and neutral. "Run
-history" lists the runs that are kept.
+history" lists the runs that are kept, each as "Started by" the display name of the user who
+started it, "a deleted account" when that account is deleted, or "Started by skali".
 
 ## Scheduled crawl
 
@@ -185,7 +186,8 @@ source's page limit holds: what is left is fetched by the next run.
 
 `skali context status --as <email>` shows the last run and, for each section, the pages the
 library holds, when the one fetched longest ago was fetched and how many are due: those a crawl
-starting now would fetch again. It takes `context.configure`. With `--json`: `last_run` (`null`
+starting now would fetch again. It takes `context.configure`. The last run is told with the
+display name of who started it, or "the system". With `--json`: `last_run` (`null`
 before the first; `id`, `started`, `ended`, `started_by`, `status`, `new`, `changed`,
 `unchanged`, `removed`, `errors`, and `progress` of a run that is going) and `sections` (`name`, `pages`, `oldest_fetch`, `due`).
 
@@ -223,7 +225,7 @@ Under `/api/modules/context`. Refusals are 400, 401 or 403 with `{"reason": "...
 | `DELETE /admin/source` | `context.configure` | `204`; `400` with `no_source`; `409` with `crawl_running` |
 | `GET /admin/source/defaults` | `context.configure` | `200` with the source a setup starts from, its address and User-Agent blank |
 | `POST /admin/crawl` with `{"all": bool}` | `context.configure` | `202 {"run": id}` at once; `400` with `no_source`; `409` with `crawl_running` |
-| `GET /admin/runs` | `context.configure` | `200 {"now": ..., "runs": [...]}`, the latest first; each run as `last_run` of the status, a going one with `progress`: `fetched`, `queue_left`, `current_page` |
+| `GET /admin/runs` | `context.configure` | `200 {"now": ..., "runs": [...]}`, the latest first; each run as `last_run` of the status, one that a user started also with `started_by_name` (the display name, or `a deleted account`), a going one with `progress`: `fetched`, `queue_left`, `current_page` |
 | `GET /admin/pages` | `context.configure` | `200 {"pages": [...]}`, by section and title, only pages with status `ok`: `id`, `title`, `url`, `section`, `fetched`, `changed`, and `status`: `current`, or `stale` by the rule of a [search](#search) hit |
 | `GET /admin/pages/{id}` | `context.configure` | `200` with the page as in the list and its `markdown`; `404` with `no_page` |
 | `GET /search?q=` | `context.search` | `200 {"hits": [...]}`: the hits of the [search](#search), one per page (its best chunk), at most 20; none without `q` |

@@ -1,5 +1,7 @@
 //! The accounts in the database.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sqlx::{PgPool, Row};
@@ -36,6 +38,29 @@ pub async fn create_or_get_user(
     .fetch_one(pool)
     .await?;
     Ok(row.get("id"))
+}
+
+/// What an id with no account is called: a deleted account keeps none of
+/// its names (ADR 0016).
+const DELETED_ACCOUNT: &str = "a deleted account";
+
+/// A display name for each of these ids.
+pub async fn display_names(
+    pool: &PgPool,
+    ids: &[UserId],
+) -> Result<HashMap<UserId, String>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT asked.id, coalesce(u.display_name, $2) AS display_name
+         FROM unnest($1) AS asked(id) LEFT JOIN skali.users u ON u.id = asked.id",
+    )
+    .bind(ids)
+    .bind(DELETED_ACCOUNT)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| (row.get("id"), row.get("display_name")))
+        .collect())
 }
 
 pub async fn set_admin(pool: &PgPool, user: UserId) -> Result<(), sqlx::Error> {

@@ -228,12 +228,14 @@ fn the_history_has_each_run_with_how_it_ended_and_why() {
             runs,
             json!([
                 {
-                    "started_by": admin_id, "status": "failed",
+                    "started_by": admin_id, "started_by_name": "admin",
+                    "status": "failed",
                     "new": 0, "changed": 0, "unchanged": 0, "removed": 0,
                     "errors": ["could not read robots.txt, nothing is fetched: the site answered 500"],
                 },
                 {
-                    "started_by": admin_id, "status": "done",
+                    "started_by": admin_id, "started_by_name": "admin",
+                    "status": "done",
                     "new": 1, "changed": 0, "unchanged": 0, "removed": 0,
                     "errors": [],
                 },

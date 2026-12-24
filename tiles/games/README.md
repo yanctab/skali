@@ -270,7 +270,7 @@ as the user given with `--as <email>`, and need an active account with the permi
 | `games sync <name> [--file <path>] [--confirm] [--dry-run] [--json]` | `games.sync` | fetches the season's calendar and syncs it, or reads it from a saved file with `--file`. Prints the counts, or the run with `--json`; a `stopped` or `failed` run is said on stderr with a non-zero exit. `--confirm` lets it delete more than half |
 | `games sync <name> [--file <path>] --dry-run` | `games.sync` | prints what the sync would add, update, cancel and delete, whether it would stop, the games it skipped, and the titles it did not take as games, each with a count, of the events in the sync window or without a readable start. It writes nothing, no run and no audit entry either |
 | `games games <name> [--team <team>] [--json]` | `games.read` | prints the stored games of the season, the earliest first; `--team` ignores case |
-| `games runs <name> [--json]` | `games.runs.read` | prints the log of the season's syncs, the latest first, each with the id of the user who started it |
+| `games runs <name> [--json]` | `games.runs.read` | prints the log of the season's syncs, the latest first, each with the display name of the user who started it (`a deleted account` when that account is deleted; `--json` gives the user's id) |
 
 With `--json`, a dry run prints `{"season", "from", "to", "added", "updated", "cancelled",
 "deleted", "would_stop", "skipped", "other_events", "unrecognised", "outside_window"}`,

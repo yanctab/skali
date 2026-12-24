@@ -473,3 +473,41 @@ fn a_tick_that_would_fetch_a_linked_page_not_yet_known_is_a_run() {
         assert!(tick_recorded(&app).await);
     });
 }
+
+#[test]
+fn the_run_history_names_who_started_a_run_and_nobody_for_skali() {
+    run(async {
+        let site = Site::start().await;
+        site.serve("/robots.txt", 200, "");
+        site.serve("/sida/1", 200, &page("<p>One</p>"));
+        let app = app_crawling(&site).await;
+        app.tick().await.unwrap();
+        app.command(ADMIN, &["crawl", "--page", "/sida/1"])
+            .await
+            .unwrap();
+        let admin = app.admin().await;
+        let runs = app.get(&admin, "/admin/runs").await.body["runs"].clone();
+        let names: Vec<&Value> = runs
+            .as_array()
+            .expect("runs")
+            .iter()
+            .map(|run| &run["started_by_name"])
+            .collect();
+        assert_eq!(names, [&json!("admin"), &Value::Null]);
+    });
+}
+
+#[test]
+fn the_status_command_names_who_started_the_last_run() {
+    run(async {
+        let site = Site::start().await;
+        site.serve("/robots.txt", 200, "");
+        let app = app_crawling(&site).await;
+        app.command(ADMIN, &["crawl", "--page", "/sida/1"])
+            .await
+            .unwrap();
+        let said = app.command(ADMIN, &["status"]).await.unwrap();
+        let first = said.lines().next().unwrap();
+        assert!(first.ends_with(", by admin"), "{first}");
+    });
+}

@@ -15,13 +15,15 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use axum::extract::ConnectInfo;
-use skali_module_api::{Actor, Audit, AuditError, Authorize, Ctx, Refused, Scope};
+use skali_module_api::{
+    Actor, Audit, AuditError, Authorize, Ctx, Directory, DisplayNames, Refused, Scope, UserId,
+};
 
 use super::{ApiError, AppState};
 use crate::auth::access::ScopeRef;
 use crate::auth::audit;
 use crate::auth::extractor::{authorize, authorize_action};
-use crate::auth::Principal;
+use crate::auth::{store, Principal};
 
 /// Who may call a route.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -237,7 +239,7 @@ async fn action_guard(State(guarded): State<Guarded>, request: Request, next: Ne
 
 /// What a module's handler reaches through its context: the permission
 /// check, the same one the guard runs, for the same principal; and the
-/// audit log, with the same actor.
+/// audit log, with the same actor; and the display names of users.
 struct Checks {
     state: AppState,
     acting: Acting,
@@ -261,6 +263,7 @@ impl Checks {
                 Acting::System => Actor::System,
             },
             checks.state.pool.clone(),
+            checks.clone(),
             checks.clone(),
             checks,
         )
@@ -301,6 +304,15 @@ impl Authorize for Checks {
                 .await
                 .map_err(|error| error.refused())
         })
+    }
+}
+
+impl Directory for Checks {
+    fn display_names<'a>(
+        &'a self,
+        ids: &'a [UserId],
+    ) -> Pin<Box<dyn Future<Output = Result<DisplayNames, sqlx::Error>> + Send + 'a>> {
+        Box::pin(store::display_names(&self.state.pool, ids))
     }
 }
 
