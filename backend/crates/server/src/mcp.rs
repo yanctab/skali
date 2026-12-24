@@ -668,8 +668,9 @@ mod tests {
         };
         set(&state, change).await;
         let template = "This is the skali of Example Club. Use `search_context` to find what \
-            it knows, always give the source URL, say when a page is stale, and do not repeat \
-            people's names.";
+            it knows: its library holds web pages and uploaded documents. Always give the source: \
+            the URL, or without one the document's title and the date it was changed. Say when a \
+            page is stale, and do not repeat people's names.";
         assert_eq!(
             (unset, greeting(&state).await),
             (

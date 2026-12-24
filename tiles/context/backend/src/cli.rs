@@ -218,12 +218,18 @@ fn listed(hits: &[Hit]) -> String {
 fn written(hit: &Hit) -> String {
     let mut path = vec![hit.title.as_str()];
     path.extend(hit.heading_path.iter().map(String::as_str));
+    // An uploaded document may be published nowhere
+    let url = if hit.url.is_empty() {
+        String::new()
+    } else {
+        format!("{}\n", hit.url)
+    };
     format!(
-        "{} (page {}{})\n{}\nfetched {}, changed {}\n{}",
+        "{} (page {}{})\n{url}{} {}, changed {}\n{}",
         path.join(" > "),
         hit.page_id,
         if hit.stale { ", stale" } else { "" },
-        hit.url,
+        if hit.uploaded { "uploaded" } else { "fetched" },
         hit.fetched.format("%Y-%m-%d"),
         hit.changed.format("%Y-%m-%d"),
         hit.extract

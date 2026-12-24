@@ -111,6 +111,7 @@ fn list_documents_gives_each_page_with_its_source_and_dates_and_no_text() {
                 "title": "Members",
                 "url": format!("{}/sida/1", site.address),
                 "section": "Fixed pages",
+                "uploaded": false,
             })]
         );
     });
@@ -263,6 +264,93 @@ fn without_the_library_grant_or_anonymous_access_there_are_no_tools_and_a_call_i
                 (vec![], &json!("there is no tool 'search_context'")),
                 "anonymous {anonymous}, granted {granted:?}"
             );
+        }
+    });
+}
+
+/// A library open to the public with one uploaded document, published at
+/// `url`, and its id.
+async fn uploaded(url: &str) -> (TestApp, Value) {
+    let app = TestApp::new(tile_context::module()).await;
+    let admin = app.admin().await;
+    let document = json!({
+        "title": "Membership rules",
+        "section": "Documents",
+        "url": url,
+        "markdown": "## Fees\n\nThe fee is due in bananas.",
+        "file_name": "rules.md",
+    });
+    let added = app.send(&admin, "POST", "/admin/documents", document).await;
+    assert_eq!(added.status, 201, "{}", added.body);
+    open_to_the_public(&app).await;
+    (app, added.body["id"].clone())
+}
+
+/// Where the document is published, when it is.
+const PUBLISHED: &str = "https://club.example/rules.pdf";
+
+#[test]
+fn get_document_heads_an_uploaded_document_with_its_days_and_the_address_it_has() {
+    run(async {
+        for (url, source) in [
+            (PUBLISHED, format!("Source: {PUBLISHED}\n")),
+            ("", String::new()),
+        ] {
+            let (app, id) = uploaded(url).await;
+            let text = call(&app, "list_documents", json!({})).await;
+            let listed = serde_json::from_str::<Vec<Value>>(&text).unwrap().remove(0);
+            let day = |date: &str| listed[date].as_str().unwrap()[..10].to_string();
+            assert_eq!(
+                call(&app, "get_document", json!({ "id": id })).await,
+                format!(
+                    "# Membership rules\n\n{source}Uploaded: {}\nChanged: {}\n\n\
+                     ## Fees\n\nThe fee is due in bananas.",
+                    day("fetched"),
+                    day("changed")
+                )
+            );
+        }
+    });
+}
+
+#[test]
+fn search_context_and_list_documents_give_an_uploaded_document_with_the_address_it_has() {
+    run(async {
+        for url in [PUBLISHED, ""] {
+            let (app, _) = uploaded(url).await;
+            for (tool, arguments) in [
+                ("search_context", json!({ "query": "bananas" })),
+                ("list_documents", json!({})),
+            ] {
+                let text = call(&app, tool, arguments).await;
+                let found = serde_json::from_str::<Vec<Value>>(&text).unwrap().remove(0);
+                assert_eq!(
+                    (&found["title"], &found["url"], &found["uploaded"]),
+                    (&json!("Membership rules"), &json!(url), &json!(true)),
+                    "{tool}"
+                );
+            }
+        }
+    });
+}
+
+#[test]
+fn the_three_tools_say_what_the_library_holds_and_which_source_to_give() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        open_to_the_public(&app).await;
+        for tool in tools(&app).await {
+            let description = tool["description"].as_str().unwrap();
+            for said in [
+                "web pages and uploaded documents",
+                "the source url, or without one the document's title and the date it was changed",
+            ] {
+                assert!(
+                    description.contains(said),
+                    "{}: {description}",
+                    tool["name"]
+                );
+            }
         }
     });
 }

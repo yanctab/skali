@@ -14,6 +14,8 @@ pub struct Document {
     pub section: String,
     pub fetched: DateTime<Utc>,
     pub changed: DateTime<Utc>,
+    /// An admin uploaded it: `fetched` is when.
+    pub uploaded: bool,
 }
 
 /// Whether a page of the library may be out of date.
@@ -76,6 +78,7 @@ pub async fn page(db: &PgPool, id: i64) -> Result<Option<Page>, sqlx::Error> {
 async fn admin_rows(db: &PgPool, id: Option<i64>) -> Result<Vec<PgRow>, sqlx::Error> {
     sqlx::query(concat!(
         "SELECT page.id, page.title, page.url, page.section, page.fetched, page.changed,
+             page.origin = 'upload' AS uploaded,
              CASE WHEN $1 IS NOT NULL THEN page.markdown END AS markdown, ",
         stale!(),
         " AS stale
@@ -109,6 +112,7 @@ fn documented(row: &PgRow) -> Result<Document, sqlx::Error> {
         section: row.try_get("section")?,
         fetched: row.try_get("fetched")?,
         changed: row.try_get("changed")?,
+        uploaded: row.try_get("uploaded")?,
     })
 }
 
@@ -116,7 +120,8 @@ fn documented(row: &PgRow) -> Result<Document, sqlx::Error> {
 /// `section` if one is named.
 pub async fn documents(db: &PgPool, section: Option<&str>) -> Result<Vec<Document>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT id, title, url, section, fetched, changed FROM context.page
+        "SELECT id, title, url, section, fetched, changed, origin = 'upload' AS uploaded
+         FROM context.page
          WHERE status = 'ok' AND ($1 IS NULL OR section = $1)
          ORDER BY section, title, path",
     )
@@ -126,10 +131,13 @@ pub async fn documents(db: &PgPool, section: Option<&str>) -> Result<Vec<Documen
     rows.iter().map(documented).collect()
 }
 
-/// The page `id` as Markdown, headed by its title, source and dates.
+/// The page `id` as Markdown, headed by its title, source and dates. An
+/// uploaded document is headed by when it was uploaded, and has a source only
+/// if it is published at an address.
 pub async fn document(db: &PgPool, id: i64) -> Result<Option<String>, sqlx::Error> {
     let row = sqlx::query(
-        "SELECT title, url, fetched, changed, markdown FROM context.page
+        "SELECT title, url, fetched, changed, markdown, origin = 'upload' AS uploaded
+         FROM context.page
          WHERE id = $1 AND status = 'ok'",
     )
     .bind(id)
@@ -140,10 +148,20 @@ pub async fn document(db: &PgPool, id: i64) -> Result<Option<String>, sqlx::Erro
             row.try_get::<DateTime<Utc>, _>(column)
                 .map(|at| at.format("%Y-%m-%d").to_string())
         };
+        let url: String = row.try_get("url")?;
+        let source = if url.is_empty() {
+            String::new()
+        } else {
+            format!("Source: {url}\n")
+        };
+        let fetched = if row.try_get("uploaded")? {
+            "Uploaded"
+        } else {
+            "Fetched"
+        };
         Ok(format!(
-            "# {}\n\nSource: {}\nFetched: {}\nChanged: {}\n\n{}",
+            "# {}\n\n{source}{fetched}: {}\nChanged: {}\n\n{}",
             row.try_get::<String, _>("title")?,
-            row.try_get::<String, _>("url")?,
             day("fetched")?,
             day("changed")?,
             row.try_get::<String, _>("markdown")?

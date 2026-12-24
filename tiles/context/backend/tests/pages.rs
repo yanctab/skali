@@ -36,6 +36,7 @@ fn the_list_has_every_page_of_the_library_with_what_is_known_of_it() {
                 "section": "Fixed pages",
                 "url": format!("{}/sida/1", site.address),
                 "status": "current",
+                "uploaded": false,
             }])
         );
     });
