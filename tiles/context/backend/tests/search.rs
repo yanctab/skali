@@ -124,3 +124,40 @@ fn swedish_word_forms_match() {
         assert_eq!(found(&app, &["avgift"]).await, [json!(["Members", []])]);
     });
 }
+
+#[test]
+fn a_match_in_a_title_or_heading_outranks_more_matches_in_a_body() {
+    run(async {
+        let (_site, app) = library_of(&[
+            ("Fees", "<p>Money</p>"),
+            ("One", "<h1>Fees</h1><p>Money</p>"),
+            ("Two", "<p>Fees, fees and fees: all the fees.</p>"),
+        ])
+        .await;
+        // The body is the newest, so only its rank puts it last
+        let titles: Vec<Value> = hits(&app, &["fees"])
+            .await
+            .iter()
+            .map(|hit| hit["title"].clone())
+            .collect();
+        assert_eq!(titles[2], "Two", "{titles:?}");
+    });
+}
+
+#[test]
+fn of_two_equal_matches_the_more_recently_changed_page_comes_first() {
+    run(async {
+        let (site, app) = library_of(&[("One", "<p>Bananas</p>"), ("Two", "<p>Bananas</p>")]).await;
+        let newest_first = found(&app, &["bananas"]).await;
+        // Changed in a part that the search does not look for
+        site.serve("/sida/1", 200, &page("One", "<p>Bananas!</p>"));
+        crawl(&app, "/sida/1").await;
+        assert_eq!(
+            [newest_first, found(&app, &["bananas"]).await],
+            [
+                [json!(["Two", []]), json!(["One", []])],
+                [json!(["One", []]), json!(["Two", []])],
+            ]
+        );
+    });
+}

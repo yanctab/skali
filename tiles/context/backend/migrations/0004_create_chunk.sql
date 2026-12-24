@@ -8,8 +8,10 @@ CREATE TABLE chunk (
     -- The headings the chunk is under, a line each
     headings text NOT NULL,
     body     text NOT NULL,
+    -- A match in the title or a heading weighs more than one in the body
     search   tsvector NOT NULL GENERATED ALWAYS AS (
-        to_tsvector('swedish', title || ' ' || headings || ' ' || body)
+        setweight(to_tsvector('swedish', title || ' ' || headings), 'A')
+            || setweight(to_tsvector('swedish', body), 'D')
     ) STORED,
     PRIMARY KEY (page, position)
 );

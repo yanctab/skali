@@ -19,7 +19,7 @@ pub async fn search(db: &PgPool, query: &str) -> Result<Vec<Hit>, sqlx::Error> {
          JOIN context.page ON page.path = chunk.page,
               websearch_to_tsquery('swedish', $1) AS wanted
          WHERE page.status = 'ok' AND chunk.search @@ wanted
-         ORDER BY page.changed DESC, chunk.page, chunk.position",
+         ORDER BY ts_rank(chunk.search, wanted) DESC, page.changed DESC, chunk.page, chunk.position",
     )
     .bind(query)
     .fetch_all(db)
