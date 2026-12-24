@@ -3,7 +3,9 @@
 The games of a club's seasons. An admin creates and deletes the seasons, sets where their games
 come from and plans when they are to sync, `skali tick` syncs them on those dates, those who are
 given the sync tile fetch a season's calendar with a button and see whether it is current, and
-those who are given the game schedule see the upcoming games.
+those who are
+given the game schedule see the upcoming games, and those who are given the weekend post see the
+days of next weekend, which the post will be about.
 
 ## Tiles
 
@@ -11,7 +13,12 @@ those who are given the game schedule see the upcoming games.
 |---|---|---|---|---|
 | `games` | Game schedule | `calendar-days` | granted by an admin, e.g. to all logged-in users; it may be granted to the public (its rule is public, ADR 0011) | locked |
 | `games-sync` | Sync games | `refresh-cw` | granted by an admin, e.g. to the office group | locked |
+| `weekend-post` | Weekend post | `image` | granted by an admin, e.g. to those who make the post; it may be granted to the public (its rule is public). It needs no grant of `games` | locked |
 | `games-admin` | Games settings | `calendar-cog` | admins; it is meant to stay without grants | not at all (hidden) |
+
+The weekend post is a tile of this module because it only presents the games (ADR 0024). Its
+settings will be on the "Weekend post" tab of `games-admin`, under `games.configure`, not in an
+admin tile of their own.
 
 ## Actions and permissions
 
@@ -21,14 +28,16 @@ those who are given the game schedule see the upcoming games.
 | `games.sync` | list the seasons with whether they have a source, and sync them | logged in | `games-sync` |
 | `games.runs.read` | read a season's source settings without the calendar address, its sync dates and its run log | logged in | `games-sync` |
 | `games.configure` | list, create and delete seasons, set their source and sync dates | logged in | `games-admin` |
+| `games.post` | read the days of next weekend | public | `weekend-post` |
 
 It is the grant of the tile that decides. The tiles are of two kinds:
 
 - **Setup tiles**, `games-admin` and `games-sync`: their actions take a logged-in user by rule, so
   they cannot be granted to the public. `games-admin` is meant to stay without grants, which is
   what keeps other users out of `games.configure`.
-- **The data tile**, `games`: its rule is public, so an admin may grant it to the public, and a
-  visitor who is not logged in then reads the schedule. Nothing is public until it is granted.
+- **The data tiles**, `games` and `weekend-post`: their rules are public, so an admin may grant
+  each to the public, and a visitor who is not logged in then reads what it shows. Nothing is
+  public until it is granted, and the grant of one does not open the other.
 
 ## Data
 
@@ -206,6 +215,7 @@ Under `/api/modules/games`. Refusals are 400, 401, 403, 404 or 409 with `{"reaso
 |---|---|---|
 | `GET /games?season=&team=&from=&to=&status=` | `games.read` | `200 {"games": [...]}`, see [Reading games](#reading-games) |
 | `GET /seasons` | `games.read` | `200 {"seasons": [{"id", "name", "starts_on", "ends_on"}]}`, the latest first; nothing about source or sync |
+| `GET /weekend-post/weekend` | `games.post` | `200 {"saturday", "sunday"}`, the days of next weekend: from Monday to Friday the coming one, on Saturday and Sunday the current one. The days are told in the timezone of the season that covers today (the date in Sweden), and in `Europe/Stockholm` when none does |
 | `GET /sync/seasons` | `games.sync` | `200 {"seasons": [{"id", "name", "starts_on", "ends_on", "source_set"}], "is_admin"}`, the latest first; `is_admin` says whether the caller is an admin |
 | `GET /sync/seasons/{id}` | `games.runs.read` | `200 {"id", "name", "starts_on", "ends_on", "source", "sync_dates", "runs"}`; `404 {"reason": "season_unknown"}`. `source` is `null` or `{"kind", "team_suffix", "cup_words", "timezone"}`, without the calendar address; `sync_dates` is `[{"date", "status"}]`, the earliest first, with `run_id` on a date the tick has synced for; `runs` are the last ten, the latest first, see [Runs](#runs) |
 | `POST /sync/seasons/{id}` with `{"confirm": false}` | `games.sync` | fetches and syncs the season: `200` with the run, whether its `result` is `ok`, `failed` or `stopped`; `409 {"reason": "sync_running"}`; `400 {"reason": "no_source"}`; `404 {"reason": "season_unknown"}`, also when the season is deleted as the sync starts. `confirm` lets it delete more than half. The run is as in [Runs](#runs); the counts of a `stopped` run are of what it did not do |
@@ -294,8 +304,9 @@ In `frontend/` (ADR 0014).
 | Route | Tile | Page |
 |---|---|---|
 | `/games` | `games` | the games from today on, the day of the reader's device, grouped by the day they start and filtered by team among those listed: time, teams or title, team, cup, gathering time, venue and series, with a cancelled game struck through and marked "Cancelled". Says so when there are none. Reads `GET /games` only |
+| `/games/weekend-post` | `weekend-post` | the Saturday and Sunday of next weekend. Reads `GET /weekend-post/weekend` only |
 | `/games/sync` | `games-sync` | every season with a **Sync now** button, off while its sync runs and for a season without a source. Shows the counts, or why it failed; after a `stopped` run it asks, with the number of games that would be deleted, and on yes syncs again with `confirm`. The calendar is then fetched anew, so the number deleted can differ. Under each season, to read only: the last ten runs with time, what started it (Sync now, the command or a planned date), result, counts and error; the sync dates with their status; and the source settings, with "Calendar: set" for the address. The runs are read again after each sync, also one that was refused or not answered. Admins get a link to `/games/admin`. Calls `/sync/...` only |
-| `/games/admin` | `games-admin` | the seasons with their dates, the source settings of each on a tab per source kind and its sync dates, a **Delete season** button that first asks, with the season's name and its number of stored games as of then, and a form for a new one: half and year give the dates and pre-fill the name; shows why a season is refused |
+| `/games/admin` | `games-admin` | two tabs. "Weekend post" is empty for now. "Seasons" has the seasons with their dates, the source settings of each on a tab per source kind and its sync dates, a **Delete season** button that first asks, with the season's name and its number of stored games as of then, and a form for a new one: half and year give the dates and pre-fill the name; shows why a season is refused |
 
 ## MCP
 

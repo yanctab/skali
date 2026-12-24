@@ -10,6 +10,8 @@
   decided)
 - Revised by: ADR 0020 (§2: the contract also holds MCP tools)
 - Revised by: ADR 0022 (§2: the contract also holds a lookup of display names)
+- Revised by: ADR 0024 (§4 and §7: a tile that only presents the data may stay in the data's
+  module; its configuration may be a tab of the admin tile)
 
 ## Context
 
