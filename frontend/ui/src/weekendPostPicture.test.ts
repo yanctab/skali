@@ -20,12 +20,12 @@ const post: Post = {
 };
 
 it("shows the picture of the ticked games to download, or why there is none", async () => {
+  const refused = { text: "Games", png_base64: null, picture_refused: "too_many_games_for_area" };
+  const written = { text: "Games", png_base64: "UE5H", picture_refused: null };
   const client = createClient(
     async (_, init) => {
       const { rows } = JSON.parse(String(init?.body)) as { rows: string[] };
-      return rows.length === 2
-        ? Response.json({ reason: "too_many_games_for_area" }, { status: 400 })
-        : Response.json({ text: "Games", png_base64: "UE5H", picture_reason: null });
+      return Response.json(rows.length === 2 ? refused : written);
     },
     () => {},
     () => {},
@@ -33,12 +33,15 @@ it("shows the picture of the ticked games to download, or why there is none", as
   const shown = (png: string | null, reason: string | null) =>
     renderToStaticMarkup(h(Picture, { png, reason }));
 
-  // Unticking a game draws the list that did not fit anew
+  // The text comes with or without a picture
   const both = await writeText(client, "games", post, new Set());
   const one = await writeText(client, "games", post, new Set(["9"]));
   const drawn = shown("UE5H", null);
-  const missing = shown(null, "no_background");
-  const tooMany = shown(null, "too_many_games_for_area");
+  const why = {
+    no_background: "No background uploaded yet",
+    too_many_games_for_area: "Too many games for the area: untick some or make the area bigger",
+    render_failed: "The picture could not be drawn",
+  };
 
   expect({
     both,
@@ -49,13 +52,18 @@ it("shows the picture of the ticked games to download, or why there is none", as
       'download="weekend-post.png"',
       ">Download PNG<",
     ].map((is) => drawn.includes(is)),
-    missing: [missing.includes("An admin needs to upload one"), missing.includes("<img")],
-    tooMany: tooMany.includes("Too many games for the area: untick some or make the area bigger"),
+    refused: Object.entries(why).map(([reason, message]) => {
+      const markup = shown(null, reason);
+      return [markup.includes(message), markup.includes("<img")];
+    }),
   }).toEqual({
-    both: "too_many_games_for_area",
-    one: { text: "Games", png_base64: "UE5H", picture_reason: null },
+    both: refused,
+    one: written,
     drawn: [true, true, true, true],
-    missing: [true, false],
-    tooMany: true,
+    refused: [
+      [true, false],
+      [true, false],
+      [true, false],
+    ],
   });
 });

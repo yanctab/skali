@@ -7,11 +7,27 @@ interface PictureProps {
   reason: string | null;
 }
 
+/** What stands in place of the picture, by the server's reason. */
+function Missing({ reason }: { reason: string | null }) {
+  if (reason === "no_background") {
+    return (
+      <p className="text-muted">
+        No background uploaded yet. An admin needs to upload one on the Weekend post tab of Games
+        settings.
+      </p>
+    );
+  }
+  return (
+    <Message>
+      {reason === "too_many_games_for_area"
+        ? "Too many games for the area: untick some or make the area bigger."
+        : "The picture could not be drawn."}
+    </Message>
+  );
+}
+
 /** The picture of the ticked games, to download, or why there is none. */
 export function Picture({ png, reason }: PictureProps) {
-  if (reason === "too_many_games_for_area") {
-    return <Message>Too many games for the area: untick some or make the area bigger.</Message>;
-  }
   const source = png && `data:image/png;base64,${png}`;
   return (
     <Panel>
@@ -32,10 +48,7 @@ export function Picture({ png, reason }: PictureProps) {
           </a>
         </div>
       ) : (
-        <p className="text-muted">
-          No background to draw the games on. An admin needs to upload one on the Weekend post tab
-          of Games settings.
-        </p>
+        <Missing reason={reason} />
       )}
     </Panel>
   );
