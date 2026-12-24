@@ -17,7 +17,16 @@ pub struct Extracted {
 }
 
 /// Elements whose text is not the page's.
-const SKIPPED: &[&str] = &["script", "style", "noscript", "form", "button", "select"];
+const SKIPPED: &[&str] = &[
+    "script", "style", "noscript", "form", "button", "select", "nav", "header", "footer", "dialog",
+];
+
+/// The roles of elements that are no part of the page's text.
+const SKIPPED_ROLES: &[&str] = &["navigation", "dialog"];
+
+/// What the ids and classes of Svenskalag's menu and login containers start
+/// or end with, such as `siteMenu` or `loginModal`.
+const CONTAINERS: &[&str] = &["menu", "login", "modal"];
 
 /// Elements that start and end a line.
 const BLOCKS: &[&str] = &[
@@ -33,11 +42,8 @@ const BLOCKS: &[&str] = &[
     "dt",
     "figcaption",
     "figure",
-    "footer",
-    "header",
     "hr",
     "main",
-    "nav",
     "ol",
     "p",
     "pre",
@@ -125,6 +131,21 @@ fn joined(lines: Vec<String>) -> String {
     text
 }
 
+/// Whether the element and all in it are left out.
+fn skipped(element: ElementRef) -> bool {
+    let value = element.value();
+    SKIPPED.contains(&value.name())
+        || value
+            .attr("role")
+            .is_some_and(|role| SKIPPED_ROLES.contains(&role))
+        || value.id().into_iter().chain(value.classes()).any(|name| {
+            let name = name.to_ascii_lowercase();
+            CONTAINERS
+                .iter()
+                .any(|word| name.starts_with(word) || name.ends_with(word))
+        })
+}
+
 struct Writer<'a> {
     base: &'a Url,
     lines: Vec<String>,
@@ -176,7 +197,7 @@ impl<'a> Writer<'a> {
 
     fn element(&mut self, element: ElementRef) {
         match element.value().name() {
-            name if SKIPPED.contains(&name) => {}
+            _ if skipped(element) => {}
             "a" => self.link(element),
             name @ ("h1" | "h2" | "h3" | "h4" | "h5" | "h6") => {
                 let level = match name {
@@ -342,6 +363,16 @@ mod tests {
                 extracted("<title>Club</title><body><div>Body text</div></body>").markdown,
             ],
             ["Main text", "Body text"]
+        );
+    }
+
+    const SITE_COL: &str = include_str!("../tests/fixtures/example-club-sitecol-fees.html");
+
+    #[test]
+    fn menus_dialogs_and_login_markup_are_left_out() {
+        assert_eq!(
+            extracted(SITE_COL).markdown,
+            "## Medlemsavgifter\n\nAvgiften betalas senast i mars."
         );
     }
 }

@@ -211,8 +211,11 @@ an unknown section, is no run.
 its `<main>`, else its `<body>`; no page fails for lacking one. Its text becomes Markdown: headings (one level down, so
 that `#` is free for the page's title), lists, tables and links as `[text](absolute URL)`. Of a
 `mailto:`, `tel:`, `javascript:` or obfuscated e-mail (ROT13 `znvy`) link only the text is kept,
-as of a link within the page. Scripts, forms and buttons are left out, as are the "remove" lines
-and everything from a "cut at" line on.
+as of a link within the page. Inside it these are left out, with all that
+is in them: scripts, forms, buttons and selects; `nav`, `header`, `footer` and `dialog`; an
+element with the role `navigation` or `dialog`; and Svenskalag's menu and login containers, told
+by an id or class that starts or ends with `menu`, `login` or `modal`. The "remove" lines are
+left out too, and everything from a "cut at" line on.
 
 **Crawl now.** On the Svenskalag tab, **Crawl now** starts a run like `skali context crawl`, with
 "Everything" as `--all`. The request answers at once and the run goes on in the program. It takes
