@@ -3,7 +3,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { LookFields, saveLook, type Look } from "../../../tiles/games/frontend/src/post/Look";
-import { drawPreview, PreviewView } from "../../../tiles/games/frontend/src/post/Preview";
+import { drawPreview, Preview, PreviewView } from "../../../tiles/games/frontend/src/post/Preview";
 
 const look: Look = {
   area_left: 10,
@@ -161,4 +161,27 @@ it("outlines both standard areas while the switch is on", async () => {
     "left:54%;top:20%;width:42%;height:64%",
     "left:44%;top:10%;width:52%;height:80%",
   ]);
+});
+
+it("draws the number of made-up games chosen, from 1 to 12", async () => {
+  const sent: unknown[] = [];
+  const client = createClient(
+    async (_path, init) => {
+      sent.push(JSON.parse(String(init?.body)).games);
+      return Response.json({ png_base64: null, picture_refused: null });
+    },
+    () => {},
+    () => {},
+  );
+
+  await drawPreview(client, "games", look, 9);
+  const preview = renderToStaticMarkup(
+    h(Preview, { client, moduleId: "games", look, background: 0 }),
+  );
+
+  expect({
+    sent,
+    choices: [...preview.matchAll(/<option value="(\d+)"/g)].map((found) => Number(found[1])),
+    chosen: /<option value="5" selected="">/.test(preview),
+  }).toEqual({ sent: [9], choices: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], chosen: true });
 });

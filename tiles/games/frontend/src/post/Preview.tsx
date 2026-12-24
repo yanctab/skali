@@ -1,5 +1,5 @@
 import { ApiError, type Client } from "@skali/client";
-import { Badge, type TilePageProps } from "@skali/kit";
+import { Badge, FormField, Select, type TilePageProps } from "@skali/kit";
 import { useEffect, useState } from "react";
 import { refusalText, type Look } from "./Look";
 
@@ -26,12 +26,21 @@ function notSquare(png: string) {
   return header.slice(16, 20) !== header.slice(20, 24);
 }
 
+/** How many made-up games the preview can draw, and how many it starts with. */
+const MOST = 12;
+const USUAL = 5;
+
 /** The made-up games drawn with a look that need not be saved. */
-export async function drawPreview(client: Client, moduleId: string, look: Look): Promise<Drawn> {
+export async function drawPreview(
+  client: Client,
+  moduleId: string,
+  look: Look,
+  games = USUAL,
+): Promise<Drawn> {
   const answer = await client.postModule<{
     png_base64: string | null;
     picture_refused: string | null;
-  }>(moduleId, PREVIEW, look);
+  }>(moduleId, PREVIEW, { ...look, games });
   return {
     image: answer.png_base64 && `data:image/png;base64,${answer.png_base64}`,
     problem: undrawn[answer.picture_refused ?? ""] ?? null,
@@ -104,11 +113,13 @@ export function Preview({ client, moduleId, look, background }: PreviewProps) {
     stretched: false,
   });
 
+  const [games, setGames] = useState(USUAL);
+
   useEffect(() => {
     let outdated = false;
     // Not at every key: drawing takes a while
     const waiting = setTimeout(() => {
-      drawPreview(client, moduleId, look).then(
+      drawPreview(client, moduleId, look, games).then(
         (next) => {
           if (!outdated) setDrawn(next);
         },
@@ -125,7 +136,22 @@ export function Preview({ client, moduleId, look, background }: PreviewProps) {
       outdated = true;
       clearTimeout(waiting);
     };
-  }, [client, moduleId, look, background]);
+  }, [client, moduleId, look, background, games]);
 
-  return <PreviewView look={look} {...drawn} />;
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="max-w-40">
+        <FormField label="Made-up games">
+          <Select value={games} onChange={(event) => setGames(Number(event.target.value))}>
+            {Array.from({ length: MOST }, (_, at) => at + 1).map((count) => (
+              <option key={count} value={count}>
+                {count}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+      </div>
+      <PreviewView look={look} {...drawn} />
+    </div>
+  );
 }
