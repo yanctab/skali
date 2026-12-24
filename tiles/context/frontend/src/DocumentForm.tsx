@@ -13,7 +13,7 @@ export interface Draft {
 /** Why the server refused a file or a document, by its reason. */
 const refusals: Record<string, string> = {
   file_type_unknown:
-    "Only .docx, .odt, .md and .txt files can be used. Save an older .doc file as .docx.",
+    "Only .docx, .odt, .pdf, .md and .txt files can be used. Save an older .doc file as .docx.",
   file_too_large: "The file is larger than 20 MB. Choose a smaller one, or split it.",
   file_not_utf8: "The file is not UTF-8 text. Save it as UTF-8 and choose it again.",
   file_unreadable:
@@ -43,6 +43,8 @@ export const fileTooLarge = refusals.file_too_large;
 
 interface DocumentFormProps {
   heading: string;
+  /** The name of the file, when its text is not added yet. */
+  previewOf?: string;
   draft: Draft;
   /** The sections offered to choose from; another may be typed. */
   sections: string[];
@@ -57,6 +59,7 @@ interface DocumentFormProps {
 /** A document's title, section, address and text, to see and correct. */
 export function DocumentForm({
   heading,
+  previewOf,
   draft,
   sections,
   action,
@@ -68,6 +71,7 @@ export function DocumentForm({
   const [message, setMessage] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
   const suggestions = useId();
+  const pdf = previewOf?.toLowerCase().endsWith(".pdf");
 
   function input(name: keyof Draft) {
     return {
@@ -111,7 +115,14 @@ export function DocumentForm({
         >
           <TextInput inputMode="url" autoComplete="off" spellCheck={false} {...input("url")} />
         </FormField>
-        <FormField label="Text" hint="In Markdown, as an LLM gets it. Correct what came out wrong.">
+        <FormField
+          label="Text"
+          hint={
+            pdf
+              ? "A PDF gives plain text: headings and tables are mostly lost. Check the text and correct what came out wrong."
+              : "In Markdown, as an LLM gets it. Correct what came out wrong."
+          }
+        >
           <TextArea rows={20} {...input("markdown")} />
         </FormField>
       </Panel>

@@ -184,6 +184,7 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
       <div className="flex flex-col gap-4">
         <DocumentForm
           heading={id === null ? `Preview of ${fileName}` : `Edit ${fileName}`}
+          previewOf={id === null ? fileName : undefined}
           draft={shown.draft}
           sections={sectionsOf(documents ?? [])}
           action={id === null ? "Add to library" : "Save changes"}
@@ -227,11 +228,11 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
       <Panel>
         <FormField
           label="Add a document"
-          hint="Word (.docx), ODT, Markdown (.md) or text (.txt), at most 20 MB. Pictures are left out, and you see the text before it is added."
+          hint="Word (.docx), ODT, PDF, Markdown (.md) or text (.txt), at most 20 MB. Pictures are left out, and you see the text before it is added."
         >
           <TextInput
             type="file"
-            accept=".docx,.odt,.md,.txt"
+            accept=".docx,.odt,.pdf,.md,.txt"
             autoFocus={left !== null && left.id === null}
             disabled={reading}
             onChange={choose}
