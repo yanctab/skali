@@ -17,10 +17,12 @@ const refusals: Record<string, string> = {
   file_too_large: "The file is larger than 20 MB. Choose a smaller one, or split it.",
   file_not_utf8: "The file is not UTF-8 text. Save it as UTF-8 and choose it again.",
   file_unreadable:
-    "The file could not be read. Check that it opens, and that its name ends as its type does.",
+    "The file could not be read. Check that it opens without a password, and that its name ends as its type does.",
+  file_scanned:
+    "The PDF has no text, only pictures, as scanned pages do. Choose a file with text, such as the one the pages were printed from.",
   text_too_large: "The text is larger than 1 MB. Split it into several documents.",
   converter_missing:
-    "This server has no converter for Word and ODT files. Use a .md or .txt file, or ask whoever runs skali to install pandoc.",
+    "This server has no converter for this type of file. Use a .md or .txt file, or ask whoever runs skali to install pandoc (Word and ODT) or poppler (PDF).",
   converter_busy: "Another file is being read. Choose the file again in a moment.",
   conversion_too_slow: "The file took too long to read. Split it into several documents.",
   conversion_out_of_memory:

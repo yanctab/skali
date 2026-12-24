@@ -77,6 +77,8 @@ pub enum Refusal {
     NotUtf8,
     /// The content is not of the file's type.
     Unreadable,
+    /// A PDF of pictures only, as a scanned page is.
+    Scanned,
     TextTooLarge,
     TooSlow,
     OutOfMemory,
@@ -92,6 +94,7 @@ impl Refusal {
             Refusal::WrongType => "file_type_unknown",
             Refusal::NotUtf8 => "file_not_utf8",
             Refusal::Unreadable => "file_unreadable",
+            Refusal::Scanned => "file_scanned",
             Refusal::TextTooLarge => "text_too_large",
             Refusal::NoConverter => "converter_missing",
             Refusal::Busy => "converter_busy",

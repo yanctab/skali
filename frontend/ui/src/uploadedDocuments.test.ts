@@ -1,7 +1,8 @@
+import { ApiError } from "@skali/client";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { DocumentForm } from "../../../tiles/context/frontend/src/DocumentForm";
+import { DocumentForm, refusal } from "../../../tiles/context/frontend/src/DocumentForm";
 import { Facts } from "../../../tiles/context/frontend/src/Reader";
 import { Hits } from "../../../tiles/context/frontend/src/SearchPage";
 
@@ -83,5 +84,12 @@ describe("the preview", () => {
 
   it("of a Word file says nothing of the kind", () => {
     expect(preview("rules.docx")).not.toContain("mostly lost");
+  });
+});
+
+describe("a refused PDF", () => {
+  it("that is scanned is said to have no text", () => {
+    const error = new ApiError(400, "file_scanned");
+    expect(refusal(error, "x")).toContain("no text");
   });
 });

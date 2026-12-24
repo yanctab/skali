@@ -28,9 +28,13 @@ pub async fn convert(
     )
     .await
     .map_err(refusal)?;
+    let markdown = markdown(&String::from_utf8_lossy(&text));
+    if markdown.is_empty() {
+        return Err(Refusal::Scanned);
+    }
     Ok(Converted {
         title: title(&String::from_utf8_lossy(&info)).unwrap_or_else(|| stem.to_string()),
-        markdown: markdown(&String::from_utf8_lossy(&text)),
+        markdown,
     })
 }
 

@@ -529,3 +529,32 @@ fn marks() -> Options {
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
 }
+
+#[test]
+fn a_pdf_without_text_is_refused_as_scanned() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let scan: &[u8] = include_bytes!("fixtures/example-club-scan.pdf");
+        let answer = convert(&app, "scan.pdf", scan).await;
+        assert_eq!(refused(&answer), (400, "file_scanned"));
+    });
+}
+
+#[test]
+fn a_pdf_that_is_broken_or_locked_is_refused_as_unreadable() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let locked: &[u8] = include_bytes!("fixtures/example-club-locked.pdf");
+        let files = [
+            ("cut.pdf", &PDF[..PDF.len() / 2]),
+            ("text.pdf", b"Rules".as_slice()),
+            ("word.pdf", SMALL),
+            ("empty.pdf", b"".as_slice()),
+            ("locked.pdf", locked),
+        ];
+        for (name, bytes) in files {
+            let answer = convert(&app, name, bytes).await;
+            assert_eq!(refused(&answer), (400, "file_unreadable"), "{name}");
+        }
+    });
+}
