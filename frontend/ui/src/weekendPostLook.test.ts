@@ -21,6 +21,7 @@ const look: Look = {
   row_spacing: 150,
   heading_size: 140,
   date_weight: "semibold",
+  auto_adjust: false,
 };
 
 it("sets the look in fields beside a preview with the list area outlined", async () => {
@@ -60,5 +61,48 @@ it("sets the look in fields beside a preview with the list area outlined", async
     said: true,
     picture: true,
     outline: true,
+  });
+});
+
+/** The labels of the fields for the look with the switch on or off. */
+function labels(auto_adjust: boolean) {
+  const shown = { ...look, auto_adjust };
+  const fields = renderToStaticMarkup(
+    h(LookFields, { look: shown, refused: null, onChange: () => {} }),
+  );
+  return {
+    fields,
+    // The words of a field's label, and of the switch's
+    said: [...fields.matchAll(/class="(?:font-semibold|min-w-0 break-words)">([^<]*)</g)].map(
+      (found) => found[1],
+    ),
+  };
+}
+
+it("shows only what the standard layout leaves open while the switch is on", () => {
+  const on = labels(true);
+  const off = labels(false);
+
+  expect({
+    switched: [on.fields, off.fields].map((fields) =>
+      /<input[^>]*role="switch"[^>]*>/.exec(fields)?.[0].includes('checked=""'),
+    ),
+    on: on.said,
+    hint: [on.fields, off.fields].map((fields) => fields.includes("free from 44 % across")),
+    off: off.said.length,
+  }).toEqual({
+    switched: [true, false],
+    on: [
+      "Adjust to the number of games",
+      "Font",
+      "Text colour",
+      "Teams starting with … get colour 1",
+      "Colour 1",
+      "Colour 2",
+      "Panel colour",
+      "Panel opacity",
+    ],
+    hint: [true, false],
+    off: 16,
   });
 });

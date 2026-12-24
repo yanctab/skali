@@ -1,5 +1,5 @@
 import { ApiError, type Client } from "@skali/client";
-import { FormField, SectionTitle, Select, TextInput } from "@skali/kit";
+import { FormField, SectionTitle, Select, Switch, TextInput } from "@skali/kit";
 import type { ReactNode } from "react";
 
 export const LOOK = "/admin/weekend-post/look";
@@ -24,6 +24,8 @@ export interface Look {
   row_spacing: Written;
   heading_size: Written;
   date_weight: string;
+  /** Whether the standard layout is used, set by the number of games. */
+  auto_adjust: boolean;
 }
 
 const colourRefusal = "Write the colour as # and six digits or letters a to f.";
@@ -82,23 +84,33 @@ interface LookFieldsProps {
 export function LookFields({ look, refused, onChange }: LookFieldsProps) {
   const refusal = refusals[refused ?? ""];
   const error = (field: keyof Look) => (refusal?.field === field ? refusal.said : undefined);
-  const bind = (field: keyof Look) => ({
+  const bind = (field: Exclude<keyof Look, "auto_adjust">) => ({
     value: look[field],
     onChange: (event: { target: { value: string } }) =>
       onChange({ ...look, [field]: event.target.value }),
   });
 
-  const number = (field: keyof Look, label: string, min: number, max: number, hint?: string) => (
+  const number = (
+    field: Exclude<keyof Look, "auto_adjust">,
+    label: string,
+    min: number,
+    max: number,
+    hint?: string,
+  ) => (
     <FormField label={label} hint={hint} error={error(field)}>
       <TextInput type="number" min={min} max={max} step="any" {...bind(field)} />
     </FormField>
   );
-  const colour = (field: keyof Look, label: string, hint?: string) => (
+  const colour = (field: Exclude<keyof Look, "auto_adjust">, label: string, hint?: string) => (
     <FormField label={label} hint={hint} error={error(field)}>
       <TextInput maxLength={7} spellCheck={false} autoCapitalize="none" {...bind(field)} />
     </FormField>
   );
-  const choice = (field: keyof Look, label: string, options: string[][]) => (
+  const choice = (
+    field: Exclude<keyof Look, "auto_adjust">,
+    label: string,
+    options: string[][],
+  ) => (
     <FormField label={label} error={error(field)}>
       <Select {...bind(field)}>
         {options.map(([value, said]) => (
@@ -110,17 +122,35 @@ export function LookFields({ look, refused, onChange }: LookFieldsProps) {
     </FormField>
   );
 
+  // The standard layout sets what is hidden while it is on
+  const byHand = !look.auto_adjust;
+
   return (
     <div className="flex flex-col gap-6">
-      <Group title="List area">
-        <p className="text-muted sm:col-span-2">
-          Where the games are written, in percent of the picture.
-        </p>
-        {number("area_left", "Left", 0, 100)}
-        {number("area_top", "Top", 0, 100)}
-        {number("area_width", "Width", 0, 100)}
-        {number("area_height", "Height", 0, 100)}
-      </Group>
+      <div className="flex flex-col gap-1">
+        <Switch
+          label="Adjust to the number of games"
+          checked={look.auto_adjust}
+          onChange={(event) => onChange({ ...look, auto_adjust: event.target.checked })}
+        />
+        {look.auto_adjust && (
+          <p className="text-sm text-muted">
+            Upload a square background with the right side free from 44 % across: the games are
+            written there. Your own headline and logo go on the left and in the top-left corner.
+          </p>
+        )}
+      </div>
+      {byHand && (
+        <Group title="List area">
+          <p className="text-muted sm:col-span-2">
+            Where the games are written, in percent of the picture.
+          </p>
+          {number("area_left", "Left", 0, 100)}
+          {number("area_top", "Top", 0, 100)}
+          {number("area_width", "Width", 0, 100)}
+          {number("area_height", "Height", 0, 100)}
+        </Group>
+      )}
       <Group title="Text">
         {choice(
           "font",
@@ -128,10 +158,14 @@ export function LookFields({ look, refused, onChange }: LookFieldsProps) {
           fonts.map((font) => [font, font]),
         )}
         {colour("text_colour", "Text colour", "Headings, times and opponents.")}
-        {choice("opponent_weight", "Opponent weight", weights)}
-        {choice("date_weight", "Date weight", weights)}
-        {number("heading_size", "Heading size", 80, 200, "Percent of the usual size.")}
-        {number("row_spacing", "Row spacing", 90, 300, "Percent of the usual height.")}
+        {byHand && (
+          <>
+            {choice("opponent_weight", "Opponent weight", weights)}
+            {choice("date_weight", "Date weight", weights)}
+            {number("heading_size", "Heading size", 80, 200, "Percent of the usual size.")}
+            {number("row_spacing", "Row spacing", 90, 300, "Percent of the usual height.")}
+          </>
+        )}
       </Group>
       <Group title="Team chips">
         <div className="sm:col-span-2">
