@@ -213,13 +213,15 @@ pub async fn crawl(
         would_fetch: options.dry_run.then(Vec::new),
         ..Counts::default()
     };
-    walk(db, plan, options, run.as_ref(), &mut counts, progress).await?;
+    let walked = walk(db, plan, options, run.as_ref(), &mut counts, progress).await;
     if let Some(run) = run {
-        run.finish(db, &counts)
+        // Why a run failed is kept with what else went wrong
+        counts.errors.extend(walked.clone().err());
+        run.finish(db, &counts, walked.is_err())
             .await
             .map_err(|_| "could not record the run")?;
     }
-    Ok(counts)
+    walked.map(|()| counts)
 }
 
 async fn walk(

@@ -162,3 +162,33 @@ fn a_run_cut_off_by_a_restart_is_read_as_interrupted_and_its_pages_stay() {
         );
     });
 }
+
+#[test]
+fn an_unreadable_robots_txt_fails_the_run_and_changes_nothing() {
+    run(async {
+        let site = Site::start().await;
+        site.serve("/robots.txt", 200, "");
+        site.serve("/sida/1", 200, &page("<p>One</p>"));
+        let app = app_crawling(&site).await;
+        app.command(ADMIN, &["crawl", "--page", "/sida/1"])
+            .await
+            .unwrap();
+        let library = || async {
+            let pages: Vec<(String, String, String)> = sqlx::query_as(
+                "SELECT path, markdown, fetched::text FROM context.page ORDER BY path",
+            )
+            .fetch_all(app.db())
+            .await
+            .unwrap();
+            pages
+        };
+        let before = library().await;
+        site.serve("/robots.txt", 500, "");
+        let said = app.command(ADMIN, &["crawl", "--all"]).await.unwrap_err();
+        let last = status(&app).await["last_run"].clone();
+        assert_eq!(
+            (&last["status"], &last["errors"], library().await),
+            (&json!("failed"), &json!([said]), before)
+        );
+    });
+}

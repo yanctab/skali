@@ -99,12 +99,17 @@ impl Going {
     }
 
     /// Records how the run ended.
-    pub async fn finish(self, db: &PgPool, counts: &Counts) -> Result<(), sqlx::Error> {
+    pub async fn finish(
+        self,
+        db: &PgPool,
+        counts: &Counts,
+        failed: bool,
+    ) -> Result<(), sqlx::Error> {
         self.save(db, counts).await?;
-        let status = if counts.errors.is_empty() {
-            "done"
-        } else {
-            "done_with_errors"
+        let status = match (failed, counts.errors.is_empty()) {
+            (true, _) => "failed",
+            (false, true) => "done",
+            (false, false) => "done_with_errors",
         };
         sqlx::query("UPDATE context.run SET ended = now(), status = $2 WHERE id = $1")
             .bind(self.id)
