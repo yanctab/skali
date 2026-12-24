@@ -158,7 +158,11 @@ type Edit = (Range<usize>, String);
 /// contact links, and without images and raw HTML. Also the first `#`
 /// heading, which is the document's title.
 pub fn cleaned(text: &str) -> (Option<String>, String) {
-    let options = Options::ENABLE_TABLES | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
+    // Without footnotes, a note of one link would be read as a reference
+    // definition and keep the link
+    let options = Options::ENABLE_TABLES
+        | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
     let parser = Parser::new_ext(text, options);
     let mut edits: Vec<Edit> = parser
         .reference_definitions()
