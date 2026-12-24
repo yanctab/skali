@@ -4,7 +4,8 @@ use std::path::PathBuf;
 
 use chrono::{Days, NaiveDate};
 use skali_module_api::clap::{value_parser, Arg, ArgMatches, Command};
-use skali_module_api::{CommandResult, Ctx};
+use skali_module_api::serde::Deserialize;
+use skali_module_api::{serde_json, CommandResult, Ctx};
 
 use super::image::content_type;
 use super::look::{self, LookInput};
@@ -27,6 +28,10 @@ pub fn post_command() -> Command {
                 .help("The picture to draw on: PNG"),
         )
         .arg(path("out").required(true).help("Where to write the PNG"))
+        .arg(path("games").help(
+            "Draw the games of this file, as `games games <season> --json` prints them, \
+             instead of the stored ones",
+        ))
         .arg(option("venues").help("The home venues, comma-separated"))
         .arg(
             option("weekend")
@@ -101,7 +106,11 @@ async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
         .get_one::<NaiveDate>("weekend")
         .ok_or("--weekend is missing")?;
     let sunday = saturday + Days::new(1);
-    let listed = rows(stored(ctx, saturday, sunday).await?, &venues);
+    let games = match matches.get_one::<PathBuf>("games") {
+        Some(file) => filed(file, saturday, sunday)?,
+        None => stored(ctx, saturday, sunday).await?,
+    };
+    let listed = rows(games, &venues);
     if listed.days.is_empty() {
         return Err("no home games at the venues this weekend".to_string());
     }
@@ -121,6 +130,22 @@ async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
 
 fn read(path: &PathBuf, what: &str) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|error| format!("could not read {what}: {}", error.kind()))
+}
+
+/// The games of the weekend among those of the file.
+fn filed(file: &PathBuf, from: NaiveDate, to: NaiveDate) -> Result<Vec<Input>, String> {
+    let mut printed: Printed = serde_json::from_slice(&read(file, "the games file")?)
+        .map_err(|error| format!("the games file is not like `games --json` prints: {error}"))?;
+    printed
+        .games
+        .retain(|game| (from..=to).contains(&game.starts_at.date_naive()));
+    Ok(printed.games)
+}
+
+#[derive(Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+struct Printed {
+    games: Vec<Input>,
 }
 
 /// The stored games of the weekend, of every status.

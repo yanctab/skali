@@ -120,3 +120,36 @@ fn the_stored_games_are_drawn_on_the_background_and_the_post_is_printed() {
         );
     });
 }
+
+/// As `games games <season> --json` prints them.
+const GAMES: &str = r#"{"games": [
+    {"id": 7, "season_id": 1, "source_ref": "a", "kind": "match", "status": "scheduled",
+     "team": "P12", "home": "Example Club", "away": "North IF", "series": null,
+     "title": "Match: Example Club - North IF", "starts_at": "2098-02-08T10:00:00+01:00",
+     "ends_at": "2098-02-08T11:00:00+01:00", "all_day": false,
+     "gathers_at": "2098-02-08T09:00:00+01:00", "venue": "Sport Hall"},
+    {"id": 8, "status": "scheduled", "team": "F11", "home": "Example Club",
+     "away": "South BK", "series": null, "starts_at": "2098-02-09T13:30:00+01:00",
+     "all_day": false, "venue": "Sport Hall"},
+    {"id": 9, "status": "scheduled", "team": "F11", "home": "Example Club",
+     "away": "Next Week IK", "series": null, "starts_at": "2098-02-15T13:30:00+01:00",
+     "all_day": false, "venue": "Sport Hall"}
+]}"#;
+
+#[test]
+fn with_games_the_games_of_the_file_are_drawn_instead_of_the_stored_ones() {
+    run(async {
+        let dir = Dir::new();
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        let games = dir.file("games.json");
+        std::fs::write(&games, GAMES).unwrap();
+        let out = dir.file("post.png");
+        let mut command = render(PNG, &out);
+        command.extend(["--games", &games]);
+
+        let text = app.command(ADMIN, &command).await;
+
+        assert_eq!(text.as_deref(), Ok(POST));
+    });
+}

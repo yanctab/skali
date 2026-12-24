@@ -118,7 +118,7 @@ pub enum Kind {
     Cup,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(crate = "skali_module_api::serde", rename_all = "lowercase")]
 pub enum Status {
     Scheduled,

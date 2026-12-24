@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, FixedOffset, NaiveDate};
+use skali_module_api::serde::Deserialize;
 
 use crate::games::Listed;
 use crate::source::Status;
@@ -10,8 +11,10 @@ use crate::source::Status;
 #[cfg(test)]
 mod tests;
 
-/// What the rows need to know of a game.
-#[derive(Debug, Clone)]
+/// What the rows need to know of a game. It reads a game as `games games
+/// --json` prints it, and ignores the other fields.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
 pub struct Input {
     pub id: i64,
     pub status: Status,
