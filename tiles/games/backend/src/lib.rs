@@ -78,6 +78,21 @@ pub fn module() -> Module {
             Route::put("/admin/seasons/{id}/source", "configure", api::put_source),
             Route::put("/admin/seasons/{id}/dates", "configure", api::put_dates),
             Route::get("/weekend-post/weekend", "post", post::weekend),
+            Route::get(
+                "/admin/weekend-post/settings",
+                "configure",
+                post::routes::read_settings,
+            ),
+            Route::put(
+                "/admin/weekend-post/settings",
+                "configure",
+                post::routes::put_settings,
+            ),
+            Route::get(
+                "/admin/weekend-post/venues",
+                "configure",
+                post::routes::venues,
+            ),
         ])
         .commands([
             Command::new(cli::seasons_command(), "configure", cli::seasons),

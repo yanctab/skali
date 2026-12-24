@@ -17,7 +17,7 @@ days of next weekend, which the post will be about.
 | `games-admin` | Games settings | `calendar-cog` | admins; it is meant to stay without grants | not at all (hidden) |
 
 The weekend post is a tile of this module because it only presents the games (ADR 0024). Its
-settings will be on the "Weekend post" tab of `games-admin`, under `games.configure`, not in an
+settings are on the "Weekend post" tab of `games-admin`, under `games.configure`, not in an
 admin tile of their own.
 
 ## Actions and permissions
@@ -28,7 +28,7 @@ admin tile of their own.
 | `games.sync` | list the seasons with whether they have a source, and sync them | logged in | `games-sync` |
 | `games.runs.read` | read a season's source settings without the calendar address, its sync dates and its run log | logged in | `games-sync` |
 | `games.configure` | list, create and delete seasons, set their source and sync dates | logged in | `games-admin` |
-| `games.post` | read the days of next weekend | public | `weekend-post` |
+| `games.post` | read next weekend and its home games as rows of the post | public | `weekend-post` |
 
 It is the grant of the tile that decides. The tiles are of two kinds:
 
@@ -49,6 +49,7 @@ A season is half a year: spring is 1 January to 30 June, autumn 1 July to 31 Dec
 | `season` | `id`, `name` (unique), `half` (`spring` or `autumn`), `year`, `starts_on`, `ends_on`, `source_kind`, `source_settings` (`jsonb`), `created_at`, `updated_at` |
 | `planned_sync` | `season_id` (deleted with the season), `date`, `status` (`planned`, `done` or `failed`), `run_id` (the run that settled it, empty until the tick has synced for it), one row per season and date |
 | `game` | `id` (stays while the source's uid does), `season_id` (deleted with the season), `source`, `source_ref` (the uid), `kind`, `status` (`scheduled` or `cancelled`), `team`, `home`, `away`, `series`, `title`, `starts_at`, `ends_at`, `all_day`, `gathers_at`, `venue`, `synced_at`; unique on season, source and uid |
+| `post_settings` | the settings of the weekend post, at most one row (`id` is 1): `home_venues` (names), `updated_at` |
 | `run` | `id`, `season_id` (deleted with the season), `trigger` (`manual` for the button, `cli` for the command, or `schedule` for the tick), `actor_user_id` (the user's id only, ADR 0016; empty for the tick), `started_at`, `finished_at`, `result` (`ok`, `failed` or `stopped`), `added`, `updated`, `cancelled`, `deleted`, `error` |
 
 The source kind and its settings are both empty until an admin sets them.
@@ -61,7 +62,9 @@ result, with the season as target and the run's id and result as its details. A 
 sync that is refused before it becomes a run, leave no entry, and neither does a sync by the tick:
 it is in the run log only. Deleting a season puts
 `games.season.deleted` there, with the season's id as target and its `name` and number of stored
-games (`games`) as details.
+games (`games`) as details. Saving the weekend post's settings puts
+`games.weekend_post.settings_updated` there, with the number of home venues (`home_venues`) as
+its only detail.
 
 ## Deleting a season
 
@@ -216,6 +219,10 @@ Under `/api/modules/games`. Refusals are 400, 401, 403, 404 or 409 with `{"reaso
 | `GET /games?season=&team=&from=&to=&status=` | `games.read` | `200 {"games": [...]}`, see [Reading games](#reading-games) |
 | `GET /seasons` | `games.read` | `200 {"seasons": [{"id", "name", "starts_on", "ends_on"}]}`, the latest first; nothing about source or sync |
 | `GET /weekend-post/weekend` | `games.post` | `200 {"saturday", "sunday"}`, the days of next weekend: from Monday to Friday the coming one, on Saturday and Sunday the current one. The days are told in the timezone of the season that covers today (the date in Sweden), and in `Europe/Stockholm` when none does |
+| `GET /weekend-post` | `games.post` | `200 {"saturday", "sunday", "days", "left_out", "venues_set"}`, see [Rows of the post](#rows-of-the-post) |
+| `GET /admin/weekend-post/settings` | `games.configure` | `200 {"home_venues": [...]}`, empty until saved |
+| `PUT /admin/weekend-post/settings` with `{"home_venues": [...]}` | `games.configure` | `200` with the settings as stored: spaces around a name are removed, and blank names and repeats (ignoring case and extra spaces) are dropped; `400 {"reason": "settings_invalid"}` when not of this shape |
+| `GET /admin/weekend-post/venues` | `games.configure` | `200 {"venues": [{"venue", "count"}]}`: the venues of the stored games from today (the date in Sweden) to 56 days ahead, of every status, the most used first. A game without a venue is not counted |
 | `GET /sync/seasons` | `games.sync` | `200 {"seasons": [{"id", "name", "starts_on", "ends_on", "source_set"}], "is_admin"}`, the latest first; `is_admin` says whether the caller is an admin |
 | `GET /sync/seasons/{id}` | `games.runs.read` | `200 {"id", "name", "starts_on", "ends_on", "source", "sync_dates", "runs"}`; `404 {"reason": "season_unknown"}`. `source` is `null` or `{"kind", "team_suffix", "cup_words", "timezone"}`, without the calendar address; `sync_dates` is `[{"date", "status"}]`, the earliest first, with `run_id` on a date the tick has synced for; `runs` are the last ten, the latest first, see [Runs](#runs) |
 | `POST /sync/seasons/{id}` with `{"confirm": false}` | `games.sync` | fetches and syncs the season: `200` with the run, whether its `result` is `ok`, `failed` or `stopped`; `409 {"reason": "sync_running"}`; `400 {"reason": "no_source"}`; `404 {"reason": "season_unknown"}`, also when the season is deleted as the sync starts. `confirm` lets it delete more than half. The run is as in [Runs](#runs); the counts of a `stopped` run are of what it did not do |
@@ -225,6 +232,16 @@ Under `/api/modules/games`. Refusals are 400, 401, 403, 404 or 409 with `{"reaso
 | `DELETE /admin/seasons/{id}` | `games.configure` | `204`; `404 {"reason": "season_unknown"}`; `409 {"reason": "sync_running"}`, see [Deleting a season](#deleting-a-season) |
 | `PUT /admin/seasons/{id}/source` with `{"kind": "svenskalag", "url", "team_suffix", "cup_words", "timezone"}` | `games.configure` | `200` with the season; `400 {"reason": "url_not_https"}`, `"timezone_unknown"` or `"source_invalid"` (not of this shape); `404 {"reason": "season_unknown"}`. Settings left out are empty, the timezone the default |
 | `PUT /admin/seasons/{id}/dates` with `{"dates": ["2027-07-01", ...]}` | `games.configure` | `200` with the season; `400 {"reason": "date_twice"}` or `"date_invalid"` (not a date, or outside 2000 to 2099); `404 {"reason": "season_unknown"}` |
+
+### Rows of the post
+
+`GET /weekend-post` answers the home games of next weekend: the stored games of its Saturday and
+Sunday whose venue contains one of the home venues, made into rows as by
+[post render](#post-render). `days` is `[{"date", "rows"}]`, only days with a row, and a row is
+`{"id", "starts_at", "venue", "opponent", "chips", "series"}`: `id` is the game's number, or
+`<id>+<id>` for an internal game, `chips` are our team or teams, and `opponent` and `series` can
+be `null`. `left_out` is `{"cancelled", "all_day"}`, the home games that are not among the rows.
+`venues_set` is `false` while no home venue is saved; no game is then a home game.
 
 ### Runs
 
@@ -308,7 +325,7 @@ relative path is taken from the folder the command is run in.
 |---|---|---|
 | `--background <path>` | required: the picture to draw on, PNG, JPEG or WebP, told by its first bytes; SVG is refused | |
 | `--out <path>` | required: where the PNG is written | |
-| `--venues <names>` | the home venues, comma-separated. A game is a home game when its venue contains one of them, ignoring case and extra spaces | no game is a home game |
+| `--venues <names>` | the home venues, comma-separated. A game is a home game when its venue contains one of them, ignoring case and extra spaces | those saved on the Weekend post tab; with none saved, no game is a home game |
 | `--weekend <date>` | any date of the weekend: a weekday gives the coming one, a Saturday or Sunday its own | the next weekend, as for the tile `weekend-post` |
 | `--games <path>` | the games of this file, as `games games <name> --json` prints them, instead of the stored ones; only those starting that weekend are drawn | the stored games of every season |
 | `--font <name>` | `Inter`, `Montserrat`, `Oswald`, `Roboto Condensed`, `Bebas Neue` or `Titillium Web` | `Inter` |
@@ -346,9 +363,9 @@ In `frontend/` (ADR 0014).
 | Route | Tile | Page |
 |---|---|---|
 | `/games` | `games` | the games from today on, the day of the reader's device, grouped by the day they start and filtered by team among those listed: time, teams or title, team, cup, gathering time, venue and series, with a cancelled game struck through and marked "Cancelled". Says so when there are none. Reads `GET /games` only |
-| `/games/weekend-post` | `weekend-post` | the Saturday and Sunday of next weekend. Reads `GET /weekend-post/weekend` only |
+| `/games/weekend-post` | `weekend-post` | the Saturday and Sunday of next weekend. **Generate** lists its home games by day, each with a checkbox, all ticked, and says how many were left out. Says so when there is no home game at our venues, and when no home venue is set yet. Reads `GET /weekend-post/weekend` and `GET /weekend-post` only |
 | `/games/sync` | `games-sync` | every season with a **Sync now** button, off while its sync runs and for a season without a source. Shows the counts, or why it failed; after a `stopped` run it asks, with the number of games that would be deleted, and on yes syncs again with `confirm`. The calendar is then fetched anew, so the number deleted can differ. Under each season, to read only: the last ten runs with time, what started it (Sync now, the command or a planned date), result, counts and error; the sync dates with their status; and the source settings, with "Calendar: set" for the address. The runs are read again after each sync, also one that was refused or not answered. Admins get a link to `/games/admin`. Calls `/sync/...` only |
-| `/games/admin` | `games-admin` | two tabs. "Weekend post" is empty for now. "Seasons" has the seasons with their dates, the source settings of each on a tab per source kind and its sync dates, a **Delete season** button that first asks, with the season's name and its number of stored games as of then, and a form for a new one: half and year give the dates and pre-fill the name; shows why a season is refused |
+| `/games/admin` | `games-admin` | two tabs. "Weekend post" has the home venues, one a line, and beside them the venues of the games of the next 8 weeks with their counts. "Seasons" has the seasons with their dates, the source settings of each on a tab per source kind and its sync dates, a **Delete season** button that first asks, with the season's name and its number of stored games as of then, and a form for a new one: half and year give the dates and pre-fill the name; shows why a season is refused |
 
 ## MCP
 
