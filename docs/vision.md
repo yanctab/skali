@@ -43,8 +43,10 @@ for each customer. That shapes how skali is made:
 
 ## What skali is not
 
-- Not a collection of domain features. Domain services (match calendars, time registration,
-  board workflows) are tiles built per project on top of skali.
+- Not a finished product for one kind of organization. Domain services (match calendars, time
+  registration, board workflows) are tiles, and each build lists the ones it has. A generic one can
+  be in skali; what is specific to one customer is in that customer's repo
+  ([ADR 0025](adr/0025-example-variants.md)).
 - Not tied to one LLM vendor. The organization's members bring their own accounts; skali provides
   context and controlled access.
 
@@ -52,7 +54,8 @@ for each customer. That shapes how skali is made:
 
 - **As a base for custom setups:** a build variant per organization that lists its tiles, kept
   in a small private repo with skali as a submodule, its deploy values and any tiles that exist
-  only for it (ADR 0003, ADR 0010).
+  only for it (ADR 0003, ADR 0010). The tile list and panel config start as a copy of the closest
+  example variant in skali (ADR 0025).
 - **Possibly as a service later:** one isolated instance (own database, own domain) per
   organization, provisioned automatically. Instance per organization keeps data separated, which
   matters for boards and member data; skali itself stays single-tenant.
