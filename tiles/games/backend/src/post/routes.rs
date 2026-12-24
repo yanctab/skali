@@ -13,6 +13,7 @@ use skali_module_api::serde::Deserialize;
 use skali_module_api::serde_json::json;
 use skali_module_api::Ctx;
 
+use super::layout::TOO_MANY;
 use super::look::Look;
 use super::names::Language;
 use super::render::render_png;
@@ -140,10 +141,13 @@ pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Resp
                 Language::Swedish,
             )
         });
-        let Ok(Ok(drawn)) = drawn.await else {
-            return failed();
-        };
-        png = Some(STANDARD.encode(drawn));
+        match drawn.await {
+            Ok(Ok(drawn)) => png = Some(STANDARD.encode(drawn)),
+            Ok(Err(why)) if why == TOO_MANY => {
+                return refused(StatusCode::BAD_REQUEST, "too_many_games_for_area")
+            }
+            _ => return failed(),
+        }
     }
     Json(json!({ "text": text, "png_base64": png })).into_response()
 }

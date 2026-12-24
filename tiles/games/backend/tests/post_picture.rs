@@ -44,3 +44,24 @@ fn the_answer_has_the_picture_as_a_png_of_the_backgrounds_size() {
         );
     });
 }
+
+#[test]
+fn a_list_too_long_for_the_area_is_refused() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        // Too wide for the right half at any size of the font
+        let opponent = "North ".repeat(60);
+        let (_, ids) = next_weekend(&app, &[("P12", "10", &opponent)]).await;
+        let admin = app.admin().await;
+        app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
+
+        let answer = app
+            .send(&admin, "POST", RENDER, json!({ "rows": ids }))
+            .await;
+
+        assert_eq!(
+            (answer.status, answer.body),
+            (400, json!({ "reason": "too_many_games_for_area" }))
+        );
+    });
+}
