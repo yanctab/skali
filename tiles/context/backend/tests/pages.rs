@@ -99,16 +99,18 @@ fn a_page_of_either_template_is_read_from_its_own_text_under_its_own_title() {
             let markdown = page["markdown"].as_str().unwrap();
             pages.push((
                 page["title"].as_str().unwrap().to_string(),
-                markdown.split(['[', '\n']).filter(|part| !part.is_empty()).take(2).collect::<Vec<_>>().join(" / "),
+                markdown
+                    .split(['[', '\n'])
+                    .filter(|part| !part.is_empty())
+                    .take(2)
+                    .collect::<Vec<_>>()
+                    .join(" / "),
             ));
         }
         assert_eq!(
             pages,
             [
-                (
-                    "Avgifter",
-                    "## Avgifter / Alla medlemmar betalar en "
-                ),
+                ("Avgifter", "## Avgifter / Alla medlemmar betalar en "),
                 (
                     "Medlemsavgifter",
                     "## Medlemsavgifter / Avgiften betalas senast i mars."

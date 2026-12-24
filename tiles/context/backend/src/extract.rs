@@ -385,7 +385,9 @@ mod tests {
         let columns = |ids: &str| extracted(ids).markdown;
         assert_eq!(
             [
-                columns(r#"<div id="siteCol">Column</div><div id="contentContainer">Container</div>"#),
+                columns(
+                    r#"<div id="siteCol">Column</div><div id="contentContainer">Container</div>"#
+                ),
                 columns(r#"<div id="other">Other</div><div id="siteCol">Column</div>"#),
             ],
             ["Container", "Column"]
@@ -422,7 +424,9 @@ mod tests {
                     r#"<header><div class="pageTitle">Fees <span><button>Edit</button></span>
                     <div>Spara</div></div></header><h1>Juniors</h1>"#
                 ),
-                title(r#"<div class="modal"><h1>Log in</h1></div><h1>Junior <a href="/a">rules</a></h1>"#),
+                title(
+                    r#"<div class="modal"><h1>Log in</h1></div><h1>Junior <a href="/a">rules</a></h1>"#
+                ),
                 title("<p>No heading</p>"),
             ],
             ["Fees", "Junior rules", "Example Club"]

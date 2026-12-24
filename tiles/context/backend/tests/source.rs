@@ -282,7 +282,10 @@ fn a_stored_single_content_id_becomes_a_list_and_the_old_default_gets_the_new_on
         let mut read = Vec::new();
         for id in ["content", "contentContainer"] {
             let mut module = tile_context::module();
-            let later: Vec<_> = module.migrations.extract_if(.., |m| m.version > 7).collect();
+            let later: Vec<_> = module
+                .migrations
+                .extract_if(.., |m| m.version > 7)
+                .collect();
             let app = TestApp::new(module).await;
             let admin = app.admin().await;
             let mut sql = format!(

@@ -275,7 +275,7 @@ export function SourceForm({ source, save }: SourceFormProps) {
           <div className="mt-3 flex flex-col gap-3">
             <FormField
               label="Content element ids"
-              hint="One a line, tried in order: the first one a page has holds its text."
+              hint="One a line, tried in order: the first one a page has holds its text. A page with none of them is read whole, without its menus."
             >
               <TextArea rows={3} {...plain} {...input("contentIds")} />
             </FormField>
