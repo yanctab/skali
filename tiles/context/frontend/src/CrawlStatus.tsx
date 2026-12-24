@@ -21,6 +21,8 @@ interface Run {
   ended: string | null;
   /** A user's id; null when skali itself started it. */
   started_by: number | null;
+  /** That user's display name; left out when skali started it. */
+  started_by_name?: string;
   status: "running" | "done" | "done_with_errors" | "failed" | "interrupted";
   new: number;
   changed: number;
@@ -155,7 +157,7 @@ function History({ runs }: { runs: Run[] }) {
                 </>
               }
               title={
-                run.started_by === null ? "Started by skali" : `Started by user ${run.started_by}`
+                run.started_by === null ? "Started by skali" : `Started by ${run.started_by_name}`
               }
               marks={<Badge tone={statuses[run.status].tone}>{statuses[run.status].word}</Badge>}
             >
