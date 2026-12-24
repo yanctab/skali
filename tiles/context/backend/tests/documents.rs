@@ -707,3 +707,29 @@ fn an_edited_text_just_under_1_mb_is_saved_and_one_over_it_is_refused() {
         );
     });
 }
+
+async fn delete(app: &TestApp, id: i64) -> Answer {
+    let admin = app.admin().await;
+    let path = format!("/admin/documents/{id}");
+    app.send(&admin, "DELETE", &path, json!({})).await
+}
+
+#[test]
+fn a_deleted_document_is_no_longer_found_listed_or_read() {
+    run(async {
+        let (app, id) = with_fees().await;
+        assert_eq!(delete(&app, id).await.status, 204);
+        let found = parsed(&call(&app, "search_context", json!({ "query": "bananas" })).await);
+        let listed = parsed(&call(&app, "list_documents", json!({})).await);
+        let params = json!({ "name": "get_document", "arguments": { "id": id } });
+        let got = app.mcp("tools/call", params).await.body;
+        let admins = read(&app, "/admin/documents").await;
+        assert!(
+            found == json!([])
+                && listed == json!([])
+                && admins == json!({ "documents": [] })
+                && !got.to_string().contains("bananas"),
+            "{found} {listed} {admins} {got}"
+        );
+    });
+}

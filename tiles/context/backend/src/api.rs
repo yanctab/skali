@@ -300,6 +300,26 @@ async fn add(ctx: &Ctx, document: &Upload) -> Result<Response, ()> {
     Ok((StatusCode::CREATED, Json(json!({ "id": id }))).into_response())
 }
 
+/// `DELETE /admin/documents/{id}`: deletes a document.
+pub async fn delete_document(ctx: Ctx, Path(id): Path<i64>) -> Response {
+    remove(&ctx, id)
+        .await
+        .unwrap_or_else(|()| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+async fn remove(ctx: &Ctx, id: i64) -> Result<Response, ()> {
+    let failed = |_| ();
+    let mut transaction = ctx.db().begin().await.map_err(failed)?;
+    if !documents::delete(&mut transaction, id)
+        .await
+        .map_err(failed)?
+    {
+        return Ok(refused(StatusCode::NOT_FOUND, "no_document"));
+    }
+    transaction.commit().await.map_err(failed)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
 /// What the search page asks for.
 #[derive(Debug, Deserialize)]
 #[serde(crate = "skali_module_api::serde")]

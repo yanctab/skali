@@ -145,6 +145,15 @@ pub async fn update(
     Ok(true)
 }
 
+/// Deletes the document with its chunks; false when there is none.
+pub async fn delete(db: &mut PgConnection, id: i64) -> Result<bool, sqlx::Error> {
+    let deleted = sqlx::query("DELETE FROM context.page WHERE id = $1")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(deleted.rows_affected() > 0)
+}
+
 /// A document as the admin's list has it, without its text.
 #[derive(Debug, Serialize)]
 #[serde(crate = "skali_module_api::serde")]
