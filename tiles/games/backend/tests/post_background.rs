@@ -145,3 +145,49 @@ fn without_games_configure_an_upload_is_refused_and_there_is_no_background_befor
         assert_eq!((refused.status, missing.status), (403, 404));
     });
 }
+
+#[test]
+fn without_a_given_background_render_draws_on_the_stored_one_and_says_when_there_is_none() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+        let file = |name: &str| {
+            let name = format!("post-background-{}-{name}", std::process::id());
+            std::env::temp_dir().join(name)
+        };
+        let (games, out) = (file("games.json"), file("post.png"));
+        std::fs::write(
+            &games,
+            r#"{"games": [{"id": 1, "status": "scheduled", "team": "P12",
+                "home": "Example Club", "away": "North IF", "series": null,
+                "starts_at": "2098-02-08T10:00:00+01:00", "all_day": false,
+                "venue": "Sport Hall"}]}"#,
+        )
+        .unwrap();
+        let command = [
+            "post",
+            "render",
+            "--games",
+            games.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--venues",
+            "sport hall",
+            "--weekend",
+            "2098-02-08",
+        ];
+
+        let without = app.command("admin@club.example", &command).await;
+        app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
+        let with = app.command("admin@club.example", &command).await;
+
+        let drawn = std::fs::read(&out).unwrap_or_default();
+        let _ = (std::fs::remove_file(&games), std::fs::remove_file(&out));
+        let none = "there is no stored background: upload one in the games settings or give \
+                    --background";
+        assert_eq!(
+            (without, with.is_ok(), drawn.starts_with(b"\x89PNG")),
+            (Err(none.to_string()), true, true)
+        );
+    });
+}
