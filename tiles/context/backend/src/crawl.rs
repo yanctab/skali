@@ -213,7 +213,7 @@ pub async fn crawl(
         would_fetch: options.dry_run.then(Vec::new),
         ..Counts::default()
     };
-    walk(db, plan, options, &mut counts, progress).await?;
+    walk(db, plan, options, run.as_ref(), &mut counts, progress).await?;
     if let Some(run) = run {
         run.finish(db, &counts)
             .await
@@ -226,6 +226,7 @@ async fn walk(
     db: &PgPool,
     plan: Plan,
     options: &Options,
+    run: Option<&run::Going>,
     counts: &mut Counts,
     mut progress: impl FnMut(&str),
 ) -> Result<(), String> {
@@ -316,6 +317,12 @@ async fn walk(
         let url = start
             .join(&path)
             .map_err(|_| format!("{path} is no address"))?;
+        // Readable while the run goes on, and kept if it is cut off
+        if let Some(run) = run {
+            run.save(db, counts)
+                .await
+                .map_err(|_| "could not record the run")?;
+        }
         let answer = match ask(&client, &url, &path, &source).await {
             Ok(answer) => answer,
             Err(error) => {

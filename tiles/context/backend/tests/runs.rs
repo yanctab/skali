@@ -128,3 +128,37 @@ fn a_second_run_is_refused_while_one_is_going() {
         assert_eq!(second, Err("a crawl is already running".to_string()));
     });
 }
+
+#[test]
+fn a_run_cut_off_by_a_restart_is_read_as_interrupted_and_its_pages_stay() {
+    run(async {
+        let site = stalling_site().await;
+        let app = app_crawling(&site).await;
+        let read = || async {
+            let last = status(&app).await["last_run"].clone();
+            (last["status"].clone(), last["new"].clone())
+        };
+        let going = while_crawling(&app, &site, read()).await;
+        // The database notices a moment later that the run is gone
+        let mut after = read().await;
+        for _ in 0..100 {
+            if after.0 != "running" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            after = read().await;
+        }
+        let pages: Vec<String> = sqlx::query_scalar("SELECT path FROM context.page")
+            .fetch_all(app.db())
+            .await
+            .unwrap();
+        assert_eq!(
+            (going, after, pages),
+            (
+                (json!("running"), json!(1)),
+                (json!("interrupted"), json!(1)),
+                vec!["/sida/1".to_string()]
+            )
+        );
+    });
+}

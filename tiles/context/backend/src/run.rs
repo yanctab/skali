@@ -61,6 +61,10 @@ pub async fn start(db: &PgPool, started_by: Option<UserId>) -> Result<Going, Not
     if !locked {
         return Err(NotStarted::AlreadyRunning);
     }
+    // With the lock held here, no other run can be going
+    sqlx::query("UPDATE context.run SET status = 'interrupted' WHERE status = 'running'")
+        .execute(&mut lock)
+        .await?;
     let id = sqlx::query_scalar("INSERT INTO context.run (started_by) VALUES ($1) RETURNING id")
         .bind(started_by)
         .fetch_one(db)
@@ -76,20 +80,14 @@ pub async fn start(db: &PgPool, started_by: Option<UserId>) -> Result<Going, Not
 }
 
 impl Going {
-    /// Records how the run ended.
-    pub async fn finish(self, db: &PgPool, counts: &Counts) -> Result<(), sqlx::Error> {
-        let status = if counts.errors.is_empty() {
-            "done"
-        } else {
-            "done_with_errors"
-        };
+    /// Records what the run has counted so far.
+    pub async fn save(&self, db: &PgPool, counts: &Counts) -> Result<(), sqlx::Error> {
         sqlx::query(
-            "UPDATE context.run SET ended = now(), status = $2, new = $3, changed = $4,
-                 unchanged = $5, removed = $6, errors = $7
+            "UPDATE context.run SET new = $2, changed = $3, unchanged = $4, removed = $5,
+                 errors = $6
              WHERE id = $1",
         )
         .bind(self.id)
-        .bind(status)
         .bind(i64::from(counts.new))
         .bind(i64::from(counts.changed))
         .bind(i64::from(counts.unchanged))
@@ -97,6 +95,22 @@ impl Going {
         .bind(&counts.errors)
         .execute(db)
         .await?;
+        Ok(())
+    }
+
+    /// Records how the run ended.
+    pub async fn finish(self, db: &PgPool, counts: &Counts) -> Result<(), sqlx::Error> {
+        self.save(db, counts).await?;
+        let status = if counts.errors.is_empty() {
+            "done"
+        } else {
+            "done_with_errors"
+        };
+        sqlx::query("UPDATE context.run SET ended = now(), status = $2 WHERE id = $1")
+            .bind(self.id)
+            .bind(status)
+            .execute(db)
+            .await?;
         // Closing gives the lock up too, but only once the database notices
         self.lock.close().await?;
         Ok(())
@@ -118,8 +132,21 @@ fn run(row: PgRow) -> Result<Run, sqlx::Error> {
     })
 }
 
-/// The runs that are kept, the latest first.
+/// The runs that are kept, the latest first. A run that is recorded as going
+/// while nobody holds the lock was cut off, and is marked interrupted.
 pub async fn history(db: &PgPool) -> Result<Vec<Run>, sqlx::Error> {
+    // The lock is looked up, not taken: taking it would refuse a run that
+    // starts meanwhile
+    sqlx::query(&format!(
+        "UPDATE context.run SET status = 'interrupted'
+         WHERE status = 'running' AND NOT EXISTS (
+             SELECT 1 FROM pg_locks
+             WHERE locktype = 'advisory' AND objsubid = 1
+                 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                 AND (classid::bigint << 32) | objid::bigint = {LOCK})"
+    ))
+    .execute(db)
+    .await?;
     let rows = sqlx::query("SELECT * FROM context.run ORDER BY id DESC")
         .fetch_all(db)
         .await?;
