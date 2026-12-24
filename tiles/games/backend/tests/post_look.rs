@@ -41,3 +41,20 @@ fn a_saved_look_is_read_back() {
         );
     });
 }
+
+#[test]
+fn the_panel_the_opponent_weight_and_the_rest_of_the_look_are_stored() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+        let rest = json!({
+            "panel_colour": "#102030", "panel_opacity": 60, "opponent_weight": "regular",
+            "row_spacing": 150, "heading_size": 140, "date_weight": "semibold",
+        });
+
+        app.send(&admin, "PUT", LOOK, rest.clone()).await;
+        let read = app.get(&admin, LOOK).await;
+
+        assert_eq!(those_of(&read.body, &rest), rest);
+    });
+}

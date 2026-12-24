@@ -33,6 +33,15 @@ pub enum Weight {
 }
 
 impl Weight {
+    /// As it is written in a look.
+    pub fn name(self) -> &'static str {
+        match self {
+            Weight::Regular => "regular",
+            Weight::SemiBold => "semibold",
+            Weight::Bold => "bold",
+        }
+    }
+
     /// As font files and SVG number it.
     pub fn number(self) -> u16 {
         match self {

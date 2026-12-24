@@ -22,6 +22,12 @@ pub struct Fields {
     pub text_colour: String,
     /// Comma-separated.
     pub team_prefixes: String,
+    pub panel_colour: String,
+    pub panel_opacity: Value,
+    pub opponent_weight: String,
+    pub row_spacing: Value,
+    pub heading_size: Value,
+    pub date_weight: String,
 }
 
 impl Default for Fields {
@@ -37,6 +43,12 @@ impl Default for Fields {
             colour2: look.colour2,
             text_colour: look.text_colour,
             team_prefixes: look.team_prefixes.join(", "),
+            panel_colour: look.panel_colour,
+            panel_opacity: json!(look.panel_opacity),
+            opponent_weight: look.opponent_weight.name().to_string(),
+            row_spacing: json!(look.row_spacing),
+            heading_size: json!(look.heading_size),
+            date_weight: look.date_weight.name().to_string(),
         }
     }
 }
@@ -59,6 +71,8 @@ impl Fields {
         ]
         .map(written)
         .join(",");
+        let [panel_opacity, row_spacing, heading_size] =
+            [&self.panel_opacity, &self.row_spacing, &self.heading_size].map(written);
         look::validate(LookInput {
             area: Some(&area),
             font: Some(&self.font),
@@ -66,7 +80,12 @@ impl Fields {
             colour2: Some(&self.colour2),
             text_colour: Some(&self.text_colour),
             team_prefixes: Some(&self.team_prefixes),
-            ..LookInput::default()
+            panel_colour: Some(&self.panel_colour),
+            panel_opacity: Some(&panel_opacity),
+            opponent_weight: Some(&self.opponent_weight),
+            row_spacing: Some(&row_spacing),
+            heading_size: Some(&heading_size),
+            date_weight: Some(&self.date_weight),
         })
     }
 }
