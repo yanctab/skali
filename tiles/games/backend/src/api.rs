@@ -442,7 +442,7 @@ fn listed_run(run: Run, timezone: Tz) -> ListedRun {
 }
 
 /// The date in Sweden, by which planned syncs are counted.
-fn today() -> NaiveDate {
+pub(crate) fn today() -> NaiveDate {
     Utc::now()
         .with_timezone(&chrono_tz::Europe::Stockholm)
         .date_naive()

@@ -45,7 +45,8 @@ An early skeleton. What works today:
   `/games/sync` or with `skali games sync` (which also reads a saved file), each run logged, and
   see there, to read only, each season's settings, sync dates and last runs; `skali tick` syncs
   the seasons on their planned dates; `skali games games`
-  and `runs` print the games and the run log ([spec](tiles/games/README.md));
+  and `runs` print the games and the run log, and an LLM lists the games and seasons over MCP
+  ([spec](tiles/games/README.md));
 - the `context` module, as far as crawling, search and MCP: an admin sets up the organization's
   website on the page at `/context/admin`, `skali context crawl` fetches it, one run at a time,
   `skali tick` runs the scheduled crawl of what is due (nothing in the cluster runs the tick yet),

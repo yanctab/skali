@@ -113,6 +113,14 @@ pub async fn list_games(
     rows.into_iter().map(stored).collect()
 }
 
+/// The teams with games in the season, each once, sorted.
+pub async fn teams(db: impl PgExecutor<'_>, season: i64) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT DISTINCT team FROM games.game WHERE season_id = $1 ORDER BY team")
+        .bind(season)
+        .fetch_all(db)
+        .await
+}
+
 fn stored(row: PgRow) -> Result<Stored, sqlx::Error> {
     let timezone: Tz = row
         .try_get::<&str, _>("timezone")?

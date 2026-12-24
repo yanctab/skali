@@ -299,4 +299,15 @@ In `frontend/` (ADR 0014).
 
 ## MCP
 
-None.
+Two read-only tools, both taking `games.read`. An anonymous caller has them only when `games` is
+granted to the public. Neither gives an id. (The name `list_teams` is left for a future teams
+module.)
+
+| Tool | Arguments | Gives |
+|---|---|---|
+| `list_games` | all optional: `team` (ignores case), `from` and `to` (days as `2027-08-31`), `status` (`scheduled` or `cancelled`), `season` (a season's name), `limit` (50 without it, from 1 to 200; a value outside that is refused) | the games, the earliest first, each with `season` (its name), `team`, `kind`, `title`, `home`, `away`, `series`, `venue`, `starts_at`, `ends_at`, `all_day`, `gathers_at` and `status`; times are ISO 8601 in the timezone of the season's source |
+| `list_seasons` | none | the seasons, the latest first, each with `name`, `starts_on`, `ends_on` and `teams`: the names of the teams with games in it, each once, sorted |
+
+`list_games` without `season` and `from` starts today (in Sweden); with `season` and no `from`, at
+the season's first day. Cancelled games are included unless `status` asks otherwise. `limit` cuts
+the list after the filters.
