@@ -15,6 +15,7 @@ mod sync;
 #[cfg(test)]
 mod sync_routes_tests;
 mod tick;
+mod tools;
 
 pub fn module() -> Module {
     Module::new("games")
@@ -72,6 +73,7 @@ pub fn module() -> Module {
             Command::new(cli::games_command(), "read", cli::games),
             Command::new(cli::runs_command(), "runs.read", cli::runs),
         ])
+        .tools([tools::list_games(), tools::list_seasons()])
         .tick(tick::run)
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }
