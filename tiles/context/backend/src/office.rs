@@ -61,7 +61,10 @@ pub async fn convert(
             tree.to_string().as_bytes(),
         )
         .await?;
-    let (_, markdown) = convert::cleaned(convert::utf8(&written)?);
+    // Between two lists that follow each other, pandoc writes a space of its
+    // own where it may not write HTML
+    let written = convert::utf8(&written)?.replace("\n&nbsp;\n", "");
+    let (_, markdown) = convert::cleaned(&written);
     Ok(Converted {
         title: title.unwrap_or_else(|| stem.to_string()),
         markdown,

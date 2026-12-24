@@ -97,8 +97,6 @@ fn a_word_file_gives_its_text_and_title_by_the_rules() {
     run(async {
         let file = include_bytes!("fixtures/example-club-rules.docx");
         let (title, outline) = read("rules.docx", file).await;
-        // Word's lists are apart by an empty line of their own
-        let outline: Vec<String> = outline.into_iter().filter(|l| l != "p \u{a0}").collect();
         assert_eq!(
             (title.as_str(), outline),
             ("Example Club rules", RULES.map(String::from).to_vec())
