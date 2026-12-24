@@ -1,0 +1,238 @@
+//! `skali tick`: each module's tick function once, one after the other, as
+//! the system (ADR 0018).
+
+use crate::http::{system_context, AppState};
+
+/// Runs the tick of every module that has one, whether its tiles are on or
+/// off. Each runs as a task of its own, so that one that panics does not
+/// take the others with it. Fails when one of them erred or panicked.
+pub(crate) async fn run(state: AppState) -> Result<(), String> {
+    let mut failed = Vec::new();
+    for module in state.modules.iter() {
+        let Some(tick) = module.tick.clone() else {
+            continue;
+        };
+        let id = module.id.as_str();
+        let ctx = system_context(state.clone(), id.to_string());
+        match tokio::spawn(async move { tick.run(ctx).await }).await {
+            Ok(Ok(())) => tracing::info!(module = id, "tick done"),
+            Ok(Err(error)) => {
+                tracing::error!(module = id, %error, "the tick failed");
+                failed.push(id);
+            }
+            // The panic itself is already on stderr
+            Err(error) => {
+                tracing::error!(module = id, %error, "the tick panicked");
+                failed.push(id);
+            }
+        }
+    }
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("failed for: {}", failed.join(", ")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::ExitCode;
+    use std::sync::{Arc, Mutex};
+
+    use skali_module_api::{Actor, Module, Permission, Refused, Rule, Scope, ScopeType, Tile};
+
+    use crate::testdb::TestDb;
+    use crate::{auth::store, run_from, Build};
+
+    /// What the tick functions of a test say they saw.
+    type Seen = Arc<Mutex<Vec<String>>>;
+
+    fn module(id: &str) -> Module {
+        Module::new(id).tile(Tile::new(id).available_with(format!("{id}.read")))
+    }
+
+    /// A module whose tick says that it ran and then ends as `ends` does.
+    fn ticking(id: &'static str, seen: &Seen, ends: fn() -> Result<(), String>) -> Module {
+        let seen = seen.clone();
+        module(id)
+            .permissions([Permission::new("read", Rule::LoggedIn)])
+            .tick(move |_| {
+                let seen = seen.clone();
+                async move {
+                    seen.lock().unwrap().push(id.to_string());
+                    ends()
+                }
+            })
+    }
+
+    /// A database migrated for `modules`.
+    async fn migrated(modules: &[Module]) -> TestDb {
+        let db = TestDb::new().await;
+        crate::database::migrate_command(Some(&db.url()), modules)
+            .await
+            .unwrap();
+        db
+    }
+
+    /// The exit code of `skali tick` on the database at `url`.
+    fn tick(url: &str, modules: Vec<Module>) -> String {
+        let build = Build {
+            variant: "test",
+            panel: br#"{"name": "Example Club"}"#,
+            panel_file: "/repo/panel-test.json",
+        };
+        let line = ["skali", "tick", "--database-url", url];
+        format!("{:?}", run_from(line, build, modules))
+    }
+
+    fn exit(code: ExitCode) -> String {
+        format!("{code:?}")
+    }
+
+    /// `skali tick` on a database of its own: the exit code and what ran.
+    fn ticked(modules: impl Fn(&Seen) -> Vec<Module>) -> (String, Vec<String>) {
+        let seen = Seen::default();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let db = runtime.block_on(migrated(&modules(&seen)));
+        let code = tick(&db.url(), modules(&seen));
+        // Dropped on a runtime, which dropping the database needs
+        runtime.block_on(async { drop(db) });
+        let ran = seen.lock().unwrap().clone();
+        (code, ran)
+    }
+
+    #[test]
+    fn every_tick_function_runs_once_in_turn_and_the_exit_code_is_zero() {
+        let got = ticked(|seen| {
+            vec![
+                ticking("notes", seen, || Ok(())),
+                // One without a tick is passed over
+                module("board").permissions([Permission::new("read", Rule::LoggedIn)]),
+                ticking("lists", seen, || Ok(())),
+            ]
+        });
+        assert_eq!(
+            got,
+            (
+                exit(ExitCode::SUCCESS),
+                vec!["notes".into(), "lists".into()]
+            )
+        );
+    }
+
+    #[test]
+    fn after_a_tick_that_errs_or_panics_the_others_run_and_the_exit_code_is_not_zero() {
+        let erring = ticked(|seen| {
+            vec![
+                ticking("notes", seen, || Err("out of paper".into())),
+                ticking("lists", seen, || Ok(())),
+            ]
+        });
+        let panicking = ticked(|seen| {
+            vec![
+                ticking("notes", seen, || panic!("a bug in the tick")),
+                ticking("lists", seen, || Ok(())),
+            ]
+        });
+        let expected = (
+            exit(ExitCode::FAILURE),
+            vec!["notes".into(), "lists".into()],
+        );
+        assert_eq!((erring, panicking), (expected.clone(), expected));
+    }
+
+    #[test]
+    fn a_tick_without_a_reachable_or_migrated_database_does_not_start() {
+        let seen = Seen::default();
+        let unreachable = tick(
+            "postgres://nobody@127.0.0.1:1/none",
+            vec![ticking("notes", &seen, || Ok(()))],
+        );
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let db = runtime.block_on(TestDb::new());
+        let not_migrated = tick(&db.url(), vec![ticking("notes", &seen, || Ok(()))]);
+        runtime.block_on(async { drop(db) });
+        let failure = exit(ExitCode::FAILURE);
+        assert_eq!(
+            (unreachable, not_migrated, seen.lock().unwrap().len()),
+            (failure.clone(), failure, 0)
+        );
+    }
+
+    /// A module whose tick tries what the system may and may not do, and
+    /// writes to the audit log.
+    fn probing(seen: &Seen) -> Module {
+        let seen = seen.clone();
+        module("notes")
+            .scope_types([ScopeType::new("team", "Team")])
+            .permissions([
+                Permission::new("read", Rule::LoggedIn),
+                Permission::new("write", Rule::scoped("coach", "team")),
+            ])
+            .tick(move |ctx| {
+                let seen = seen.clone();
+                async move {
+                    let team = Scope::new("team", "u12-white");
+                    let tried = [
+                        ctx.authorize("read", None).await,
+                        ctx.authorize("write", Some(&team)).await,
+                        // Not declared; another module's, by its short and
+                        // its full name
+                        ctx.authorize("erase", None).await,
+                        ctx.authorize("post", None).await,
+                        ctx.authorize("board.post", None).await,
+                    ];
+                    let system = *ctx.actor() == Actor::System && ctx.actor().user().is_none();
+                    ctx.audit("notes.ticked", None, serde_json::json!({}))
+                        .await
+                        .map_err(|error| format!("{error:?}"))?;
+                    seen.lock().unwrap().push(format!("{system} {tried:?}"));
+                    Ok(())
+                }
+            })
+    }
+
+    #[test]
+    fn the_system_may_do_its_modules_actions_and_nothing_else_also_with_the_tile_off() {
+        let seen = Seen::default();
+        let modules = || {
+            vec![
+                probing(&seen),
+                module("board").permissions([
+                    Permission::new("read", Rule::LoggedIn),
+                    Permission::new("post", Rule::LoggedIn),
+                ]),
+            ]
+        };
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let (db, pool) = runtime.block_on(async {
+            let db = migrated(&modules()).await;
+            let pool = crate::database::pool(Some(&db.url())).await.unwrap();
+            store::record_tiles_seen(&pool, &modules()).await.unwrap();
+            store::set_tile_enabled(&pool, "notes", false)
+                .await
+                .unwrap();
+            (db, pool)
+        });
+        tick(&db.url(), modules());
+        let entry: (String, Option<i64>, bool) = runtime.block_on(async {
+            sqlx::query_as(
+                "SELECT actor_kind, actor_user_id, ip IS NULL FROM skali.audit_log
+                 WHERE action = 'notes.ticked'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        });
+        runtime.block_on(async { drop((pool, db)) });
+        let forbidden = Err::<(), _>(Refused::Forbidden);
+        let expected = [Ok(()), Ok(()), forbidden, forbidden, forbidden];
+        assert_eq!(
+            (seen.lock().unwrap().clone(), entry),
+            (
+                vec![format!("true {expected:?}")],
+                ("system".to_string(), None, true)
+            )
+        );
+    }
+}

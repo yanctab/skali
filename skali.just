@@ -31,6 +31,10 @@ admin variant *args:
 run variant *args:
     @"{{ skali_dir }}/scripts/run.sh" "$@"
 
+# run what is due in every module of a variant once, on the local database (skali tick)
+tick variant:
+    @"{{ skali_dir }}/scripts/run.sh" {{ variant }} tick
+
 # load example users with known passwords into the local development database
 seed variant:
     @"{{ skali_dir }}/scripts/seed.sh" {{ variant }}

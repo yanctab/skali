@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::time::Instant;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, Connection, PgConnection, PgExecutor, PgPool};
 
@@ -20,6 +20,8 @@ pub enum Trigger {
     /// The button Sync now.
     Manual,
     Cli,
+    /// A planned date, at `skali tick`.
+    Schedule,
 }
 
 impl Trigger {
@@ -27,6 +29,7 @@ impl Trigger {
         match self {
             Trigger::Manual => "manual",
             Trigger::Cli => "cli",
+            Trigger::Schedule => "schedule",
         }
     }
 }
@@ -219,6 +222,36 @@ pub async fn sync(
     by: By,
     now: DateTime<Utc>,
 ) -> Result<Run, SyncError> {
+    run_and_settle(db, season, feed, by, now, &[]).await
+}
+
+/// The sync of planned dates: [`sync`] with no user, never confirmed, which
+/// also settles the dates in `due` with its run. It does so in the same
+/// transaction, so that a date is never done without a sync; a sync that
+/// leaves no run leaves them as they are.
+pub async fn scheduled(
+    db: &PgPool,
+    season: &Season,
+    feed: impl Future<Output = Result<Vec<u8>, String>>,
+    due: &[NaiveDate],
+    now: DateTime<Utc>,
+) -> Result<Run, SyncError> {
+    let by = By {
+        trigger: Trigger::Schedule,
+        actor: None,
+        confirmed: false,
+    };
+    run_and_settle(db, season, feed, by, now, due).await
+}
+
+async fn run_and_settle(
+    db: &PgPool,
+    season: &Season,
+    feed: impl Future<Output = Result<Vec<u8>, String>>,
+    by: By,
+    now: DateTime<Utc>,
+    due: &[NaiveDate],
+) -> Result<Run, SyncError> {
     let source = season.source.as_ref().ok_or(SyncError::NoSource)?;
     let clock = Instant::now();
     let not_written = |_: sqlx::Error| SyncError::Database;
@@ -263,6 +296,10 @@ pub async fn sync(
                 .map_err(not_written)?
         }
     };
+    let settled = (run.id, run.result == Outcome::Ok);
+    repo::settle_dates(&mut transaction, season.id, due, settled)
+        .await
+        .map_err(not_written)?;
     transaction.commit().await.map_err(not_written)?;
     Ok(run)
 }

@@ -11,6 +11,7 @@ chrono-tz = { version = "0.10", default-features = false }
 # TLS is rustls with its own root certificates: no system library is needed
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 tokio = { version = "1", features = ["rt"] }
+tracing = "0.1"
 
 [dev-dependencies]
 skali-testing = { path = "../../../backend/crates/testing" }
@@ -18,7 +19,6 @@ skali-testing = { path = "../../../backend/crates/testing" }
 rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "test-util", "time"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
-# What the libraries log, for the test that no line holds the address
-tracing = "0.1"
+# What is logged, for the tests that read the lines
 tracing-log = "0.2"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }

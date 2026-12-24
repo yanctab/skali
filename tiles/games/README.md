@@ -1,10 +1,9 @@
 # Tile: games
 
-The games of a club's seasons. So far an admin creates and deletes the seasons, sets where their
-games come from and plans when they are to sync, those who are given the sync tile fetch a season's
-calendar with a button and see whether it is current, and those who are given the game schedule
-see the upcoming games.
-Nothing runs on the planned dates yet.
+The games of a club's seasons. An admin creates and deletes the seasons, sets where their games
+come from and plans when they are to sync, `skali tick` syncs them on those dates, those who are
+given the sync tile fetch a season's calendar with a button and see whether it is current, and
+those who are given the game schedule see the upcoming games.
 
 ## Tiles
 
@@ -36,9 +35,9 @@ A season is half a year: spring is 1 January to 30 June, autumn 1 July to 31 Dec
 | Table | Columns |
 |---|---|
 | `season` | `id`, `name` (unique), `half` (`spring` or `autumn`), `year`, `starts_on`, `ends_on`, `source_kind`, `source_settings` (`jsonb`), `created_at`, `updated_at` |
-| `planned_sync` | `season_id` (deleted with the season), `date`, `status` (`planned`, `done` or `failed`), one row per season and date |
+| `planned_sync` | `season_id` (deleted with the season), `date`, `status` (`planned`, `done` or `failed`), `run_id` (the run that settled it, empty until the tick has synced for it), one row per season and date |
 | `game` | `id` (stays while the source's uid does), `season_id` (deleted with the season), `source`, `source_ref` (the uid), `kind`, `status` (`scheduled` or `cancelled`), `team`, `home`, `away`, `series`, `title`, `starts_at`, `ends_at`, `all_day`, `gathers_at`, `venue`, `synced_at`; unique on season, source and uid |
-| `run` | `id`, `season_id` (deleted with the season), `trigger` (`manual` for the button, `cli` for the command, or `schedule`, which nothing makes yet), `actor_user_id` (the user's id only, ADR 0016), `started_at`, `finished_at`, `result` (`ok`, `failed` or `stopped`), `added`, `updated`, `cancelled`, `deleted`, `error` |
+| `run` | `id`, `season_id` (deleted with the season), `trigger` (`manual` for the button, `cli` for the command, or `schedule` for the tick), `actor_user_id` (the user's id only, ADR 0016; empty for the tick), `started_at`, `finished_at`, `result` (`ok`, `failed` or `stopped`), `added`, `updated`, `cancelled`, `deleted`, `error` |
 
 The source kind and its settings are both empty until an admin sets them.
 
@@ -47,7 +46,8 @@ target and no details. Saving a source puts `games.season.source_set` there, wit
 target and the source kind as its only detail. Saving the sync dates puts
 `games.season.dates_set` there, with the season as target and no details. A sync that a user starts puts `games.season.synced` there, whatever its
 result, with the season as target and the run's id and result as its details. A dry run, and a
-sync that is refused before it becomes a run, leave no entry. Deleting a season puts
+sync that is refused before it becomes a run, leave no entry, and neither does a sync by the tick:
+it is in the run log only. Deleting a season puts
 `games.season.deleted` there, with the season's id as target and its `name` and number of stored
 games (`games`) as details.
 
@@ -71,7 +71,41 @@ none until an admin adds them.
 An admin may add, change and remove dates, also before the season starts, and may remove them all.
 Saving replaces the dates that are `planned` or `failed`; a `failed` date that stays in the list
 stays `failed`. A `done` date is left as it is, whether it is given again or not. A new date is
-`planned`; nothing sets another status yet.
+`planned`; only the tick sets another status, see [Scheduled syncs](#scheduled-syncs).
+
+## Scheduled syncs
+
+`skali tick` (`just tick <variant>`) syncs what is planned, as the system, whether the tiles are on
+or off. It does nothing on its own: something outside skali has to run it, **once a day**, and
+nothing in this repo does that yet.
+
+A date is due when it is today or past, today being the date in the timezone of the season's
+source, and it is `planned` or `failed`. A season with due dates is synced once, however many there
+are, as by [Sync](#sync), with the trigger `schedule`, no user and never confirmed:
+
+| The sync | The due dates |
+|---|---|
+| goes through (`ok`) | `done`, linked to the run |
+| is `failed`, or `stopped` by the guard | `failed`, linked to the run, and due again at the next tick |
+| leaves no run: the season has no source, another sync of it is running, or the database refuses | stay as they are, and are due again at the next tick |
+
+The dates are settled in the transaction of the run, so a date is never `done` without a sync. Only
+the dates that were due when the season's sync began are settled: one an admin adds during the
+fetch stays `planned`, and one removed during it is not brought back.
+
+A stopped season is therefore tried every day until someone syncs it with the confirmation; the
+tick after that marks its dates `done`. A confirmed sync by hand does not settle them itself.
+
+**A season that is over** is not given up. From 30 days after its last day the window is empty, so
+a feed that can be had gives an `ok` run that changes nothing, and the dates become `done`. A
+calendar that can no longer be had gives a `failed` run every day, until an admin removes the
+`failed` date or deletes the season.
+
+The exit code is zero also when a sync failed or stopped, which the run log records, and when a
+season was passed over for want of a source or because its sync was running, which is logged. It
+is non-zero when the tick cannot start (no database, or one not migrated) and when the database
+refuses a season's sync or the seasons cannot be read, after the other seasons have had their
+turn. Whoever runs the tick learns of failed syncs from the sync page, not from the exit code.
 
 ## Sources
 
@@ -170,9 +204,9 @@ Under `/api/modules/games`. Refusals are 400, 401, 403, 404 or 409 with `{"reaso
 | `GET /games?season=&team=&from=&to=&status=` | `games.read` | `200 {"games": [...]}`, see [Reading games](#reading-games) |
 | `GET /seasons` | `games.read` | `200 {"seasons": [{"id", "name", "starts_on", "ends_on"}]}`, the latest first; nothing about source or sync |
 | `GET /sync/seasons` | `games.sync` | `200 {"seasons": [{"id", "name", "starts_on", "ends_on", "source_set"}], "is_admin"}`, the latest first; `is_admin` says whether the caller is an admin |
-| `GET /sync/seasons/{id}` | `games.runs.read` | `200 {"id", "name", "starts_on", "ends_on", "source", "sync_dates", "runs"}`; `404 {"reason": "season_unknown"}`. `source` is `null` or `{"kind", "team_suffix", "cup_words", "timezone"}`, without the calendar address; `sync_dates` is `[{"date", "status"}]`, the earliest first; `runs` are the last ten, the latest first, see [Runs](#runs) |
+| `GET /sync/seasons/{id}` | `games.runs.read` | `200 {"id", "name", "starts_on", "ends_on", "source", "sync_dates", "runs"}`; `404 {"reason": "season_unknown"}`. `source` is `null` or `{"kind", "team_suffix", "cup_words", "timezone"}`, without the calendar address; `sync_dates` is `[{"date", "status"}]`, the earliest first, with `run_id` on a date the tick has synced for; `runs` are the last ten, the latest first, see [Runs](#runs) |
 | `POST /sync/seasons/{id}` with `{"confirm": false}` | `games.sync` | fetches and syncs the season: `200` with the run, whether its `result` is `ok`, `failed` or `stopped`; `409 {"reason": "sync_running"}`; `400 {"reason": "no_source"}`; `404 {"reason": "season_unknown"}`, also when the season is deleted as the sync starts. `confirm` lets it delete more than half. The run is as in [Runs](#runs); the counts of a `stopped` run are of what it did not do |
-| `GET /admin/seasons` | `games.configure` | `200 {"seasons": [{"id", "name", "half", "year", "starts_on", "ends_on", "source", "sync_dates", "games"}]}`, the latest first; `source` is `null` or `{"kind", "url", "team_suffix", "cup_words", "timezone"}`; `sync_dates` is `[{"date", "status"}]`, the earliest first; `games` is the number of stored games |
+| `GET /admin/seasons` | `games.configure` | `200 {"seasons": [{"id", "name", "half", "year", "starts_on", "ends_on", "source", "sync_dates", "games"}]}`, the latest first; `source` is `null` or `{"kind", "url", "team_suffix", "cup_words", "timezone"}`; `sync_dates` is as above; `games` is the number of stored games |
 | `GET /admin/seasons/defaults?half=&year=` | `games.configure` | `200 {"name", "starts_on", "ends_on"}`, the name being `VT-<yy>` or `HT-<yy>`; `400 {"reason": "year_invalid"}` |
 | `POST /admin/seasons` with `{"half", "year", "name"}` | `games.configure` | `201` with the season; `400 {"reason": "name_empty"}` or `"year_invalid"` (outside 2000 to 2099); `409 {"reason": "name_taken"}`. Spaces around the name are removed |
 | `DELETE /admin/seasons/{id}` | `games.configure` | `204`; `404 {"reason": "season_unknown"}`; `409 {"reason": "sync_running"}`, see [Deleting a season](#deleting-a-season) |
@@ -244,7 +278,7 @@ With `--json`, a dry run prints `{"season", "from", "to", "added", "updated", "c
 
 ## Jobs
 
-None.
+One, run by `skali tick`: [Scheduled syncs](#scheduled-syncs).
 
 ## Settings
 

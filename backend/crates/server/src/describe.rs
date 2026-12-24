@@ -30,7 +30,8 @@ pub struct PlatformRouteView {
 
 /// A module as `describe` shows it: the descriptor, each permission with
 /// its full name and the tile it belongs to, the routes with their full
-/// paths, the commands as they are typed, the MCP tools, and the role names the rules use.
+/// paths, the commands as they are typed, the MCP tools, whether there is
+/// a tick, and the role names the rules use.
 #[derive(Debug, Serialize)]
 pub struct ModuleView<'a> {
     pub id: &'a str,
@@ -42,6 +43,8 @@ pub struct ModuleView<'a> {
     pub routes: Vec<RouteView>,
     pub commands: Vec<CommandView>,
     pub tools: Vec<ToolView<'a>>,
+    /// Whether `skali tick` calls the module.
+    pub tick: bool,
     pub roles: Vec<&'a str>,
 }
 
@@ -153,6 +156,7 @@ fn view(module: &Module) -> ModuleView<'_> {
                 read_only: tool.read_only,
             })
             .collect(),
+        tick: module.tick.is_some(),
         roles: module.roles(),
     }
 }
@@ -209,6 +213,9 @@ pub fn as_text(description: &Description) -> String {
                 "  tool        {} ({}{read_only}): {}\n",
                 tool.name, tool.permission, tool.description
             ));
+        }
+        if module.tick {
+            out.push_str("  tick        run by skali tick\n");
         }
         for scope_type in module.scope_types {
             out.push_str(&format!(
@@ -466,6 +473,22 @@ mod tests {
         let text = as_text(&describe(build("demo"), &modules, layout()));
         assert!(
             text.contains("command     games seasons add (games.configure)"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_module_with_a_tick_says_so_in_both_forms() {
+        let modules: Vec<Module> = games()
+            .into_iter()
+            .map(|module| module.tick(|_| async { Ok(()) }))
+            .collect();
+        let description = describe(build("demo"), &modules, layout());
+        let json = serde_json::to_value(&description).unwrap();
+        let text = as_text(&description);
+        assert_eq!(json["modules"][0]["tick"], true);
+        assert!(
+            text.contains("\n  tick        run by skali tick\n"),
             "{text}"
         );
     }

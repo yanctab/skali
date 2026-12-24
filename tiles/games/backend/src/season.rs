@@ -39,6 +39,9 @@ pub struct Season {
 pub struct SyncDate {
     pub date: NaiveDate,
     pub status: SyncStatus,
+    /// The run that settled it, when a tick has synced for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<i64>,
 }
 
 /// The date, followed by its status when it is no longer just planned.
@@ -60,6 +63,17 @@ pub enum SyncStatus {
     Planned,
     Done,
     Failed,
+}
+
+impl SyncStatus {
+    /// The status as it is stored.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SyncStatus::Planned => "planned",
+            SyncStatus::Done => "done",
+            SyncStatus::Failed => "failed",
+        }
+    }
 }
 
 impl Season {

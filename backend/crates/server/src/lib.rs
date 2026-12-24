@@ -35,6 +35,7 @@ mod testdb;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod theme;
+mod tick;
 mod validate;
 
 use std::net::SocketAddr;
@@ -102,6 +103,12 @@ enum Command {
     /// Apply the pending migrations of the platform and of every tile
     Migrate {
         /// The Postgres to migrate
+        #[arg(long, env = "SKALI_DATABASE_URL")]
+        database_url: Option<String>,
+    },
+    /// Run what is due in every module, once, and end; meant to run daily
+    Tick {
+        /// The Postgres to use; it must be migrated already
         #[arg(long, env = "SKALI_DATABASE_URL")]
         database_url: Option<String>,
     },
@@ -419,8 +426,8 @@ pub(crate) fn platform_commands() -> Vec<String> {
     let own = Cli::command();
     own.get_subcommands()
         .map(|command| command.get_name().to_string())
-        // clap adds `help` itself; `tick` comes with the tick (ADR 0018)
-        .chain(["help", "tick"].map(String::from))
+        // clap adds `help` itself
+        .chain(["help"].map(String::from))
         .collect()
 }
 
@@ -574,6 +581,13 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>, panel: PanelLayout) -> 
                 }
             });
             print_result(result, "the mcp command failed")
+        }
+        Command::Tick { database_url } => {
+            let result = block_on(async {
+                let state = cli_state(database_url.as_deref(), modules, panel).await?;
+                tick::run(state).await.map(|()| String::new())
+            });
+            print_result(result, "the tick failed")
         }
         Command::Describe { json } => {
             let description = describe(build, &modules, panel);

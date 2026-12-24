@@ -15,7 +15,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use axum::extract::ConnectInfo;
-use skali_module_api::{Audit, AuditError, Authorize, Ctx, Refused, Scope};
+use skali_module_api::{Actor, Audit, AuditError, Authorize, Ctx, Refused, Scope};
 
 use super::{ApiError, AppState};
 use crate::auth::access::ScopeRef;
@@ -190,12 +190,24 @@ pub(crate) async fn context(
 ) -> Result<Ctx, ApiError> {
     let checks = Checks {
         state,
-        principal,
+        acting: Acting::For(principal),
         module,
         ip,
     };
     checks.action(permission, None).await?;
     Ok(checks.into_ctx())
+}
+
+/// The context of a module's tick, whose actor is the system. Only
+/// `skali tick` and the test support for it call this.
+pub(crate) fn system_context(state: AppState, module: String) -> Ctx {
+    Checks {
+        state,
+        acting: Acting::System,
+        module,
+        ip: None,
+    }
+    .into_ctx()
 }
 
 /// Lets a request through only when its principal may do the action the
@@ -225,19 +237,29 @@ async fn action_guard(State(guarded): State<Guarded>, request: Request, next: Ne
 
 /// What a module's handler reaches through its context: the permission
 /// check, the same one the guard runs, for the same principal; and the
-/// audit log, where that principal is the actor.
+/// audit log, with the same actor.
 struct Checks {
     state: AppState,
-    principal: Principal,
+    acting: Acting,
     module: String,
     ip: Option<IpAddr>,
+}
+
+/// Whom a context works for. The system is not a [`Principal`]: that is who
+/// makes a request or runs a command, and neither can be the system.
+enum Acting {
+    For(Principal),
+    System,
 }
 
 impl Checks {
     fn into_ctx(self) -> Ctx {
         let checks = Arc::new(self);
         Ctx::new(
-            checks.principal.actor(),
+            match &checks.acting {
+                Acting::For(principal) => principal.actor(),
+                Acting::System => Actor::System,
+            },
             checks.state.pool.clone(),
             checks.clone(),
             checks,
@@ -249,13 +271,22 @@ impl Checks {
             scope_type: scope.scope_type.clone(),
             scope_id: scope.scope_id.clone(),
         });
-        authorize_action(
-            &self.state,
-            &self.principal,
-            &format!("{}.{action}", self.module),
-            scope.as_ref(),
-        )
-        .await
+        let name = format!("{}.{action}", self.module);
+        match &self.acting {
+            Acting::For(principal) => {
+                authorize_action(&self.state, principal, &name, scope.as_ref()).await
+            }
+            // Every action this module declares, on any scope and with its
+            // tile on or off, and nothing else
+            Acting::System => self
+                .state
+                .modules
+                .iter()
+                .find(|module| module.id == self.module)
+                .and_then(|module| module.rule_for(&name))
+                .map(|_| ())
+                .ok_or_else(ApiError::forbidden),
+        }
     }
 }
 
@@ -289,9 +320,10 @@ impl Audit for Checks {
             if !own {
                 return Err(AuditError::ForeignAction);
             }
-            let actor = match &self.principal {
-                Principal::User(user) => audit::Actor::User(user.id),
-                Principal::Anonymous => audit::Actor::Anonymous,
+            let actor = match &self.acting {
+                Acting::For(Principal::User(user)) => audit::Actor::User(user.id),
+                Acting::For(Principal::Anonymous) => audit::Actor::Anonymous,
+                Acting::System => audit::Actor::System,
             };
             audit::write(&self.state.pool, actor, action, target, details, self.ip)
                 .await

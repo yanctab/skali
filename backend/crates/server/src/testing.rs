@@ -7,14 +7,14 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{header, Request};
 use chrono::Utc;
-use skali_module_api::Module;
+use skali_module_api::{Ctx, Module};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
 use crate::auth::access::Grant;
 use crate::auth::{sessions, store, ScopedRole};
 use crate::config::{Config, Environment};
-use crate::http::{router, AppState};
+use crate::http::{router, system_context, AppState};
 use crate::testdb::TestDb;
 use crate::PanelLayout;
 
@@ -194,6 +194,18 @@ impl TestApp {
             .try_get_matches_from(line)
             .map_err(|error| error.to_string())?;
         crate::commands::run(self.state.clone(), &self.module, email, &matches).await
+    }
+
+    /// Runs the tile's tick as `skali tick` does, and gives why it failed
+    /// when it did.
+    pub async fn tick(&self) -> Result<(), String> {
+        crate::tick::run(self.state.clone()).await
+    }
+
+    /// The context the tile's tick gets: its actor is the system. For a
+    /// tile to call what its tick calls with a time of the test's choice.
+    pub fn system_context(&self) -> Ctx {
+        system_context(self.state.clone(), self.module.clone())
     }
 
     /// The panel as the caller sees it (`GET /api/panel`).

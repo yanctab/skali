@@ -7,7 +7,7 @@ use skali_module_api::sqlx::{
     self, postgres::PgRow, types::Json, PgConnection, PgExecutor, PgPool, Row,
 };
 
-use crate::season::{Half, Season, SyncDate};
+use crate::season::{Half, Season, SyncDate, SyncStatus};
 use crate::source::{Game, Source};
 use crate::sync::{By, Counts, Outcome, Run};
 
@@ -132,6 +132,33 @@ pub async fn set_sync_dates(
     let season = get(&mut transaction, id).await?;
     transaction.commit().await?;
     Ok(Some(season))
+}
+
+/// Settles the planned syncs on `dates` with the run `run_id`, which went
+/// through or did not. A date that is gone is not brought back, and a done
+/// one stays as it is.
+pub async fn settle_dates(
+    db: &mut PgConnection,
+    season_id: i64,
+    dates: &[NaiveDate],
+    (run_id, went_through): (i64, bool),
+) -> Result<(), sqlx::Error> {
+    let status = if went_through {
+        SyncStatus::Done
+    } else {
+        SyncStatus::Failed
+    };
+    sqlx::query(
+        "UPDATE games.planned_sync SET status = $3, run_id = $4
+         WHERE season_id = $1 AND date = ANY($2) AND status <> 'done'",
+    )
+    .bind(season_id)
+    .bind(dates)
+    .bind(status.as_str())
+    .bind(run_id)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// The season with that id.

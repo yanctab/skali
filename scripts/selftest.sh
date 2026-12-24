@@ -58,7 +58,7 @@ unset SKALI_DIR REPO_DIR INVOCATION_DIR
 recipes="$(just --summary)"
 has_fixed_recipes() {
     local r
-    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed run tiles panel-init; do
+    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed run tick tiles panel-init; do
         tr ' ' '\n' <<< "$recipes" | grep -qx "$r" || { echo "missing recipe: $r"; return 1; }
     done
 }
@@ -196,6 +196,10 @@ refuses "admin forwards its arguments to skali admin" "needs --as" just admin cl
 
 # one argument with a space stays one; the program answers before any database
 refuses "run passes its arguments to the program as they are" "unrecognized subcommand 'two words'" just run club "two words"
+
+# A port nothing listens on: the tick is the variant's own program
+refuses "tick runs the variant's skali tick on the database it is given" "could not connect" \
+    env SKALI_DATABASE_URL=postgres://nobody@127.0.0.1:1/none just tick club
 
 refuses "seed is refused in production" "seeding is refused in production" env SKALI_ENVIRONMENT=production just seed club
 
