@@ -3,6 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use chrono::{Datelike, TimeDelta, Utc};
+use chrono_tz::Europe::Stockholm;
+
 use skali_testing::{run, TestApp};
 
 const ADMIN: &str = "admin@club.example";
@@ -151,5 +154,55 @@ fn with_games_the_games_of_the_file_are_drawn_instead_of_the_stored_ones() {
         let text = app.command(ADMIN, &command).await;
 
         assert_eq!(text.as_deref(), Ok(POST));
+    });
+}
+
+/// `post render` of the file's games, for the weekend of `date` or, without
+/// one, the next weekend.
+async fn render_file(games: &str, date: Option<&str>) -> Result<String, String> {
+    let dir = Dir::new();
+    let app = TestApp::new(tile_games::module()).await;
+    app.admin().await;
+    let file = dir.file("games.json");
+    std::fs::write(&file, games).unwrap();
+    let out = dir.file("post.png");
+    let mut command = vec!["post", "render", "--background", PNG, "--out", &out];
+    command.extend(["--venues", "sport hall", "--games", &file]);
+    if let Some(date) = date {
+        command.extend(["--weekend", date]);
+    }
+    app.command(ADMIN, &command).await
+}
+
+#[test]
+fn a_wednesday_gives_the_weekend_after_it_and_a_sunday_its_own() {
+    run(async {
+        let wednesday = render_file(GAMES, Some("2098-02-05")).await;
+        let sunday = render_file(GAMES, Some("2098-02-09")).await;
+
+        assert_eq!(
+            (wednesday.as_deref(), sunday.as_deref()),
+            (Ok(POST), Ok(POST))
+        );
+    });
+}
+
+#[test]
+fn without_a_weekend_the_next_one_is_drawn() {
+    run(async {
+        // No season covers today here, so the weekend is told in Stockholm
+        let today = Utc::now().with_timezone(&Stockholm).date_naive();
+        let until_saturday = 5 - i64::from(today.weekday().num_days_from_monday());
+        let saturday = today + TimeDelta::days(until_saturday);
+        let games = format!(
+            r#"{{"games": [{{"id": 1, "status": "scheduled", "team": "P12",
+                "home": "Example Club", "away": "North IF", "series": null,
+                "starts_at": "{saturday}T12:00:00+01:00", "all_day": false,
+                "venue": "Sport Hall"}}]}}"#
+        );
+
+        let text = render_file(&games, None).await.unwrap();
+
+        assert!(text.contains("12:00 P12 – North IF"), "{text}");
     });
 }

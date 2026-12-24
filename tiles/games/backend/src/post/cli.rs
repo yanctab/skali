@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 
-use chrono::{Days, NaiveDate};
+use chrono::{NaiveDate, NaiveTime, Utc};
+use chrono_tz::Tz;
 use skali_module_api::clap::{value_parser, Arg, ArgMatches, Command};
 use skali_module_api::serde::Deserialize;
 use skali_module_api::{serde_json, CommandResult, Ctx};
@@ -13,6 +14,7 @@ use super::names::Language;
 use super::render::render_png;
 use super::rows::{rows, Input};
 use super::template::Templates;
+use super::weekend;
 use crate::api;
 use crate::games::{Filter, Listed};
 
@@ -35,9 +37,11 @@ pub fn post_command() -> Command {
         .arg(option("venues").help("The home venues, comma-separated"))
         .arg(
             option("weekend")
-                .required(true)
                 .value_parser(value_parser!(NaiveDate))
-                .help("The Saturday of the weekend, like 2027-02-06"),
+                .help(
+                    "Any date in the weekend, like 2027-02-06; a weekday gives the coming \
+                     one. Default: the next weekend",
+                ),
         )
         .arg(option("font").help("Inter, Montserrat, Oswald, Roboto Condensed or Bebas Neue"))
         .arg(option("colour1").help("The chips of the teams with a prefix, like #f4a582"))
@@ -102,10 +106,16 @@ async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
     let background = read(path("background")?, "the background")?;
     let content_type = content_type(&background).ok_or("the background has to be a PNG")?;
 
-    let saturday = *matches
-        .get_one::<NaiveDate>("weekend")
-        .ok_or("--weekend is missing")?;
-    let sunday = saturday + Days::new(1);
+    let (saturday, sunday) = match matches.get_one::<NaiveDate>("weekend") {
+        // The weekend of the week of that date, whatever the timezone
+        Some(date) => weekend::next(date.and_time(NaiveTime::MIN).and_utc(), Tz::UTC),
+        None => {
+            let zone = super::zone(ctx)
+                .await
+                .map_err(|_| "could not read the seasons")?;
+            weekend::next(Utc::now(), zone)
+        }
+    };
     let games = match matches.get_one::<PathBuf>("games") {
         Some(file) => filed(file, saturday, sunday)?,
         None => stored(ctx, saturday, sunday).await?,
