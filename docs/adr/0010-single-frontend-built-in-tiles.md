@@ -18,6 +18,8 @@
   section)
 - Revised by: ADR 0020 (§5: there is no `mcp` tile; the crawler gets a schedule; what the crawler
   keeps about people)
+- Revised by: ADR 0023 (§5: what the `context` tiles do with documents; a section instead of a
+  kind)
 
 ## Context
 
@@ -122,7 +124,7 @@ After step 1, skali gets only what a real tile needs. The tiles of step 3:
 
 | Tile | What its page is for |
 |---|---|
-| `context` | upload documents, review the converted Markdown, set kind, visibility and "allowed for LLM" (ADR 0006 §4) |
+| `context` | upload documents, review the converted Markdown, set title, section and source address (revised by ADR 0023: on the Documents tab of `context-admin`; no kind, visibility or "allowed for LLM") |
 | crawler (a second tile of the `context` module) | configure a crawler for a club's Svenskalag site: the site address and which parts to fetch; fetch now; see the latest runs. The pages become Markdown in the context library, marked with their source URL |
 | `mcp` | the MCP endpoint at `/mcp` (ADR 0006), inside the skali program. The page shows the address to paste into an LLM client and the user's connections; its settings are on/off, anonymous access and the server description (revised by ADR 0020: there is no `mcp` tile; the endpoint and its settings are skali's) |
 
@@ -132,7 +134,8 @@ After step 1, skali gets only what a real tile needs. The tiles of step 3:
   skali's. The panel's name and welcome section are in the variant's panel config.
 - The **`brand` tile is deferred**, not dropped. If it comes back, it reads the stored theme and
   serves it over MCP with the tone of voice. Until then brand material reaches an LLM only as
-  context documents of kind `brand` (ADR 0006 §4).
+  context documents of kind `brand` (ADR 0006 §4). (Revised by ADR 0023: documents have no kind,
+  only a section.)
 - The first crawler is specific to **Svenskalag**. What it shares with other kinds of crawlers
   (a general web crawler, other services) is pulled out into common code when the second one is
   written, not before.
