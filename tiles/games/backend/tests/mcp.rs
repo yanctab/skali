@@ -203,3 +203,15 @@ fn list_games_gives_each_game_with_the_name_of_its_season_and_no_ids() {
         );
     });
 }
+
+#[test]
+fn list_games_refuses_a_limit_outside_1_to_200_with_a_message() {
+    run(async {
+        let app = with_games().await;
+        let mut answers = Vec::new();
+        for limit in [0, 201] {
+            answers.push(call(&app, "list_games", json!({ "limit": limit })).await);
+        }
+        assert_eq!(answers, ["limit is from 1 to 200"; 2]);
+    });
+}

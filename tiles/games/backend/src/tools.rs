@@ -13,8 +13,9 @@ use crate::source::{Kind, Status};
 /// The permission both tools take.
 const PERMISSION: &str = "read";
 
-/// How many games `list_games` gives without a `limit`.
-const DEFAULT_GAMES: usize = 50;
+/// How many games `list_games` gives without a `limit`, and at most.
+const DEFAULT_GAMES: i64 = 50;
+const MOST_GAMES: i64 = 200;
 
 pub fn list_games() -> Tool {
     Tool::new(
@@ -56,7 +57,7 @@ pub fn list_games() -> Tool {
 struct ListGames {
     #[serde(flatten)]
     asked: Asked,
-    limit: Option<usize>,
+    limit: Option<i64>,
 }
 
 /// A game as the tool gives it: under the read API's names, but with the
@@ -81,6 +82,10 @@ struct Game {
 
 async fn games(ctx: Ctx, arguments: Value) -> ToolResult {
     let ListGames { mut asked, limit } = parsed(arguments)?;
+    let limit = limit.unwrap_or(DEFAULT_GAMES);
+    if !(1..=MOST_GAMES).contains(&limit) {
+        return Err(format!("limit is from 1 to {MOST_GAMES}"));
+    }
     let seasons = api::read_seasons(&ctx)
         .await
         .map_err(|error| error.to_string())?;
@@ -90,7 +95,7 @@ async fn games(ctx: Ctx, arguments: Value) -> ToolResult {
     let games = api::read_games(&ctx, asked).await.map_err(refusal)?;
     let games: Vec<Game> = games
         .into_iter()
-        .take(limit.unwrap_or(DEFAULT_GAMES))
+        .take(limit as usize)
         .map(|game| named(game, &seasons))
         .collect();
     given(&games)
