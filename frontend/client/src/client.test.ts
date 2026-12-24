@@ -624,3 +624,26 @@ test("a module delete sends no body", async () => {
     { method: "DELETE", mode: "same-origin", credentials: "same-origin" },
   ]);
 });
+
+test("a file is sent to a module as it is, and the answer is given", async () => {
+  let sent: [string, RequestInit | undefined] | null = null;
+  const fakeFetch: typeof fetch = async (input, init) => {
+    sent = [String(input), init];
+    return Response.json({ title: "rules" });
+  };
+  const file = new Blob(["# Rules"], { type: "text/markdown" });
+
+  const answer = await createClient(fakeFetch).sendFile(
+    "context",
+    "/admin/documents/convert?name=rules.md",
+    file,
+  );
+
+  expect([answer, sent]).toEqual([
+    { title: "rules" },
+    [
+      "/api/modules/context/admin/documents/convert?name=rules.md",
+      expect.objectContaining({ method: "POST", mode: "same-origin", body: file }),
+    ],
+  ]);
+});

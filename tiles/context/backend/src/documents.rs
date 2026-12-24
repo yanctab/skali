@@ -1,10 +1,10 @@
 //! The documents an admin uploads. They are pages of the library, so they are
 //! searched and read like the crawled ones.
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
-use skali_module_api::serde::Deserialize;
-use skali_module_api::sqlx::{self, PgConnection, Row};
+use skali_module_api::serde::{Deserialize, Serialize};
+use skali_module_api::sqlx::{self, PgConnection, PgPool, Row};
 
 use crate::store::{self, Page};
 
@@ -52,4 +52,37 @@ pub async fn add(db: &mut PgConnection, document: &Upload) -> Result<i64, sqlx::
     };
     store::rechunk(db, &page).await?;
     row.try_get("id")
+}
+
+/// A document as the admin's list has it, without its text.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Listed {
+    pub id: i64,
+    pub title: String,
+    pub section: String,
+    pub file_name: String,
+    pub changed: DateTime<Utc>,
+}
+
+/// Every uploaded document, by section and title.
+pub async fn listed(db: &PgPool) -> Result<Vec<Listed>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT id, title, section, file_name, changed FROM context.page
+         WHERE origin = 'upload'
+         ORDER BY section, title, id",
+    )
+    .fetch_all(db)
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            Ok(Listed {
+                id: row.try_get("id")?,
+                title: row.try_get("title")?,
+                section: row.try_get("section")?,
+                file_name: row.try_get("file_name")?,
+                changed: row.try_get("changed")?,
+            })
+        })
+        .collect()
 }

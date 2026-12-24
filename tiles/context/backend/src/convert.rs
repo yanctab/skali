@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd};
 use skali_module_api::serde::Serialize;
 
 /// What a file says.
@@ -138,9 +138,10 @@ fn cleaned(text: &str) -> (Option<String>, String) {
                 opened = Some((range, 0..0));
             }
             // An e-mail address between angle brackets has no `mailto:`
-            Event::Start(Tag::Link { link_type, .. })
-                if link_type == pulldown_cmark::LinkType::Email =>
-            {
+            Event::Start(Tag::Link {
+                link_type: LinkType::Email,
+                ..
+            }) => {
                 opened = Some((range, 0..0));
             }
             Event::Start(Tag::Image { .. } | Tag::HtmlBlock) | Event::InlineHtml(_) => {

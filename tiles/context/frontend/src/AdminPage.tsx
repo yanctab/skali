@@ -2,6 +2,7 @@ import { Button, Message, PageLayout, Panel, Tabs, type TilePageProps } from "@s
 import { useCallback, useEffect, useState } from "react";
 import { CrawlStatus } from "./CrawlStatus";
 import { DeleteSource } from "./DeleteSource";
+import { DocumentsTab } from "./DocumentsTab";
 import { PagesTab } from "./PagesTab";
 import { SourceForm, type Source } from "./SourceForm";
 
@@ -94,13 +95,18 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
       <div className="flex flex-col gap-4">
         {message && <Message>{message}</Message>}
         <Tabs
-          label="Source and pages"
+          label="Source, pages and documents"
           tabs={[
             { id: "svenskalag", label: "Svenskalag", content: svenskalag },
             {
               id: "pages",
               label: "Pages",
               content: <PagesTab client={client} moduleId={moduleId} />,
+            },
+            {
+              id: "documents",
+              label: "Documents",
+              content: <DocumentsTab client={client} moduleId={moduleId} />,
             },
           ]}
         />

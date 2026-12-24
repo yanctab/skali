@@ -85,6 +85,7 @@ pub fn module() -> Module {
                 "configure",
                 api::convert_document,
             ),
+            Route::get("/admin/documents", "configure", api::documents),
             Route::post("/admin/documents", "configure", api::add_document),
             Route::get("/search", "search", api::search_pages),
             // The admin's reader, for who may search

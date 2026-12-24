@@ -1,0 +1,111 @@
+import { ApiError } from "@skali/client";
+import { Button, FormField, Message, Panel, SectionTitle, TextArea, TextInput } from "@skali/kit";
+import { useId, useState, type FormEvent } from "react";
+
+/** What a document is in the library, as the admin fills it in. */
+export interface Draft {
+  title: string;
+  section: string;
+  url: string;
+  markdown: string;
+}
+
+/** Why the server refused a file or a document, by its reason. */
+const refusals: Record<string, string> = {
+  file_type_unknown: "Only .md and .txt files can be used.",
+  file_too_large: "The file is larger than 20 MB. Choose a smaller one, or split it.",
+  file_not_utf8: "The file is not UTF-8 text. Save it as UTF-8 and choose it again.",
+  file_unreadable: "The file holds characters that are not text. Check that it is a text file.",
+  text_too_large: "The text is larger than 1 MB. Split it into several documents.",
+  title_missing: "Give the document a title.",
+  section_missing: "Give the document a section.",
+  url_invalid: "The source address has to begin with http:// or https://, or be left empty.",
+};
+
+export function refusal(error: unknown, otherwise: string): string {
+  const reason = error instanceof ApiError ? error.reason : null;
+  return refusals[reason ?? ""] ?? otherwise;
+}
+
+/** The reason as the server would give it, for a file that is not even sent. */
+export const fileTooLarge = refusals.file_too_large;
+
+interface DocumentFormProps {
+  heading: string;
+  draft: Draft;
+  /** The sections offered to choose from; another may be typed. */
+  sections: string[];
+  save: (draft: Draft) => Promise<void>;
+  cancel: () => void;
+}
+
+/** A document's title, section, address and text, to see and correct. */
+export function DocumentForm({ heading, draft, sections, save, cancel }: DocumentFormProps) {
+  const [shown, setShown] = useState(draft);
+  const [message, setMessage] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  const suggestions = useId();
+
+  function input(name: keyof Draft) {
+    return {
+      value: shown[name],
+      onChange: (event: { target: { value: string } }) =>
+        setShown({ ...shown, [name]: event.target.value }),
+    };
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (waiting) return;
+    setMessage(null);
+    setWaiting(true);
+    try {
+      await save(shown);
+    } catch (error) {
+      setMessage(refusal(error, "The document could not be added. Try again."));
+      setWaiting(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="flex max-w-3xl flex-col gap-4">
+      <Panel>
+        <SectionTitle>{heading}</SectionTitle>
+        <FormField label="Title">
+          <TextInput required autoFocus {...input("title")} />
+        </FormField>
+        <FormField label="Section" hint="Choose one that is used already, or type a new one.">
+          <TextInput required list={suggestions} {...input("section")} />
+        </FormField>
+        <datalist id={suggestions}>
+          {sections.map((section) => (
+            <option key={section} value={section} />
+          ))}
+        </datalist>
+        <FormField
+          label="Source address"
+          hint="Where the document is also published, if it is. It begins with http:// or https://."
+        >
+          <TextInput inputMode="url" autoComplete="off" spellCheck={false} {...input("url")} />
+        </FormField>
+        <FormField label="Text" hint="In Markdown, as an LLM gets it. Correct what came out wrong.">
+          <TextArea rows={20} {...input("markdown")} />
+        </FormField>
+      </Panel>
+
+      {/* Right over the button: the last thing read before adding */}
+      <p className="font-semibold">
+        Everyone who may read the library can read this document, and so can their LLM.
+      </p>
+      {message && <Message>{message}</Message>}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" aria-disabled={waiting}>
+          Add to library
+        </Button>
+        <Button variant="quiet" onClick={cancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}

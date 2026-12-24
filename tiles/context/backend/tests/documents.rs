@@ -191,3 +191,30 @@ fn an_added_document_is_read_by_get_document() {
         );
     });
 }
+
+#[test]
+fn the_documents_are_listed_by_section_without_their_text() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        for (title, section) in [("Kit", "Guides"), ("Fees", "Documents")] {
+            let mut document = fees();
+            document["title"] = json!(title);
+            document["section"] = json!(section);
+            add(&app, document).await;
+        }
+        let admin = app.admin().await;
+        let mut listed = app.get(&admin, "/admin/documents").await.body;
+        for document in listed["documents"].as_array_mut().unwrap() {
+            let document = document.as_object_mut().unwrap();
+            assert!(document.remove("id").unwrap().is_i64());
+            assert!(document.remove("changed").unwrap().is_string());
+        }
+        assert_eq!(
+            listed,
+            json!({ "documents": [
+                { "title": "Fees", "section": "Documents", "file_name": "rules.md" },
+                { "title": "Kit", "section": "Guides", "file_name": "rules.md" },
+            ] })
+        );
+    });
+}

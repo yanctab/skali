@@ -12,8 +12,8 @@ use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
 use crate::crawl::{self, NotStarted, Options};
-use crate::source::{self, Invalid, Source};
 use crate::documents::{self, Upload};
+use crate::source::{self, Invalid, Source};
 use crate::{convert, library, repo, run, search};
 
 /// `GET /admin/source`: the source, and the pages of the library that go
@@ -173,6 +173,14 @@ pub async fn convert_document(_ctx: Ctx, Query(file): Query<FileName>, body: Byt
     match convert::convert(&file.name, &body) {
         Ok(converted) => Json(converted).into_response(),
         Err(refusal) => refused(StatusCode::BAD_REQUEST, refusal.reason()),
+    }
+}
+
+/// `GET /admin/documents`: the uploaded documents, without their text.
+pub async fn documents(ctx: Ctx) -> Response {
+    match documents::listed(ctx.db()).await {
+        Ok(documents) => Json(json!({ "documents": documents })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
 
