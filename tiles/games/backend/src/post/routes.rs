@@ -35,6 +35,13 @@ fn refused(status: StatusCode, reason: &str) -> Response {
     (status, Json(json!({ "reason": reason }))).into_response()
 }
 
+/// A picture that could not be drawn: the cause is logged, and the post goes
+/// without it.
+fn not_drawn(cause: &str) -> (Option<String>, Option<&'static str>) {
+    tracing::warn!(cause, "the weekend post picture could not be drawn");
+    (None, Some("render_failed"))
+}
+
 /// The home games of next weekend as the rows of the post, and the settings
 /// they were made with.
 struct Weekend {
@@ -145,7 +152,8 @@ pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Resp
             match drawn.await {
                 Ok(Ok(drawn)) => (Some(STANDARD.encode(drawn)), None),
                 Ok(Err(why)) if why == TOO_MANY => (None, Some("too_many_games_for_area")),
-                _ => return failed(),
+                Ok(Err(why)) => not_drawn(&why),
+                Err(why) => not_drawn(&why.to_string()),
             }
         }
     };

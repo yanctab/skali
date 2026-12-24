@@ -78,13 +78,30 @@ pub fn render_png(
     let layout = lay_out(&blocks, look, (width, height), &measure)?;
 
     let picture = format!("data:{content_type};base64,{}", STANDARD.encode(background));
-    let svg = svg(&layout, look, &picture, (width, height));
     let options = usvg::Options {
         fontdb: db.clone(),
         ..usvg::Options::default()
     };
-    let tree = usvg::Tree::from_str(&svg, &options).map_err(|_| "could not draw the picture")?;
-    resvg::render(&tree, Transform::identity(), &mut pixmap.as_mut());
+    let draw = |layout: &Layout, pixmap: &mut tiny_skia::Pixmap| {
+        let svg = svg(layout, look, &picture, (width, height));
+        let tree =
+            usvg::Tree::from_str(&svg, &options).map_err(|_| "could not draw the picture")?;
+        resvg::render(&tree, Transform::identity(), &mut pixmap.as_mut());
+        Ok::<_, &str>(())
+    };
+    // resvg leaves out a picture it cannot decode, and says nothing: the
+    // background on its own then draws nothing at all
+    let alone = Layout {
+        size: 0.0,
+        items: Vec::new(),
+        panel: None,
+    };
+    draw(&alone, &mut pixmap)?;
+    if pixmap.data().iter().all(|byte| *byte == 0) {
+        return Err("the background could not be decoded".to_string());
+    }
+    pixmap.fill(tiny_skia::Color::TRANSPARENT);
+    draw(&layout, &mut pixmap)?;
     pixmap
         .encode_png()
         .map_err(|_| "could not write the picture".to_string())
