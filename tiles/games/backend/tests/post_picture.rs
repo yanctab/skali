@@ -46,7 +46,7 @@ fn the_answer_has_the_picture_as_a_png_of_the_backgrounds_size() {
 }
 
 #[test]
-fn a_list_too_long_for_the_area_is_refused() {
+fn a_list_too_long_for_the_area_gives_the_text_without_a_picture() {
     run(async {
         let app = TestApp::new(tile_games::module()).await;
         // Too wide for the right half at any size of the font
@@ -59,9 +59,16 @@ fn a_list_too_long_for_the_area_is_refused() {
             .send(&admin, "POST", RENDER, json!({ "rows": ids }))
             .await;
 
+        let body = &answer.body;
+        let text = body["text"].as_str().unwrap_or_default();
         assert_eq!(
-            (answer.status, answer.body),
-            (400, json!({ "reason": "too_many_games_for_area" }))
+            (
+                answer.status,
+                text.contains("North"),
+                &body["png_base64"],
+                &body["picture_refused"]
+            ),
+            (200, true, &json!(null), &json!("too_many_games_for_area"))
         );
     });
 }
@@ -79,7 +86,7 @@ fn without_a_background_there_is_no_picture_and_the_reason_is_given() {
 
         let body = &answer.body;
         assert_eq!(
-            (answer.status, &body["png_base64"], &body["picture_reason"]),
+            (answer.status, &body["png_base64"], &body["picture_refused"]),
             (200, &json!(null), &json!("no_background"))
         );
     });
