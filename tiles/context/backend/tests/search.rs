@@ -354,3 +354,40 @@ fn a_member_searches_and_reads_only_once_the_search_tile_is_granted() {
         assert_eq!(statuses, [403, 403, 200, 200]);
     });
 }
+
+#[test]
+fn the_command_prints_an_uploaded_document_as_uploaded_and_with_the_address_it_has() {
+    run(async {
+        for (url, line) in [
+            (
+                "https://club.example/rules.pdf",
+                "https://club.example/rules.pdf\n",
+            ),
+            ("", ""),
+        ] {
+            let app = TestApp::new(tile_context::module()).await;
+            let admin = app.admin().await;
+            let document = json!({
+                "title": "Membership rules",
+                "section": "Documents",
+                "url": url,
+                "markdown": "Bananas",
+                "file_name": "rules.md",
+            });
+            let added = app.send(&admin, "POST", "/admin/documents", document).await;
+            assert_eq!(added.status, 201, "{}", added.body);
+            let said = app.command(ADMIN, &["search", "bananas"]).await.unwrap();
+            let hit = hits(&app, &["bananas"]).await.remove(0);
+            let day = |date: &str| hit[date].as_str().unwrap()[..10].to_string();
+            assert_eq!(
+                said,
+                format!(
+                    "Membership rules (page {})\n{line}uploaded {}, changed {}\nBananas",
+                    hit["page_id"],
+                    day("fetched"),
+                    day("changed")
+                )
+            );
+        }
+    });
+}
