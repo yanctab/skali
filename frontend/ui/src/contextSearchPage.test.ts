@@ -2,7 +2,12 @@ import { createClient } from "@skali/client";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { askAccess, readAddress, SearchPage, searchAddress } from "../../../tiles/context/frontend/src/SearchPage";
+import {
+  askAccess,
+  readAddress,
+  SearchPage,
+  searchAddress,
+} from "../../../tiles/context/frontend/src/SearchPage";
 
 /** A client whose every request the server answers with `status`. */
 function answering(status: number) {
