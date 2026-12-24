@@ -1,13 +1,13 @@
 //! The module's MCP tools: how an LLM reads the game schedule (ADR 0020).
 
-use chrono::DateTime;
+use chrono::{DateTime, NaiveDate};
 use chrono_tz::Tz;
 use skali_module_api::serde::{de::DeserializeOwned, Deserialize, Serialize};
 use skali_module_api::serde_json::{self, json, Value};
 use skali_module_api::{Ctx, Tool, ToolResult};
 
 use crate::api::{self, Asked, ListedSeason, ReadError};
-use crate::games::Listed;
+use crate::games::{self, Listed};
 use crate::source::{Kind, Status};
 
 /// The permission both tools take.
@@ -147,7 +147,9 @@ fn refusal(error: ReadError) -> String {
 pub fn list_seasons() -> Tool {
     Tool::new(
         "list_seasons",
-        "List the seasons of the games.",
+        "List the seasons of the games, the latest first, of each its name, first and last day, \
+         and the teams that have games in it. These are the names list_games takes as season \
+         and team.",
         json!({ "type": "object", "properties": {} }),
         PERMISSION,
         seasons,
@@ -155,8 +157,33 @@ pub fn list_seasons() -> Tool {
     .read_only()
 }
 
-async fn seasons(_ctx: Ctx, _arguments: Value) -> ToolResult {
-    Ok(json!([]))
+/// A season as the tool gives it: no id, and the teams that have games in it.
+#[derive(Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+struct Season {
+    name: String,
+    starts_on: NaiveDate,
+    ends_on: NaiveDate,
+    teams: Vec<String>,
+}
+
+async fn seasons(ctx: Ctx, _arguments: Value) -> ToolResult {
+    let seasons = api::read_seasons(&ctx)
+        .await
+        .map_err(|error| error.to_string())?;
+    let mut listed = Vec::new();
+    for season in seasons {
+        let teams = games::teams(ctx.db(), season.id)
+            .await
+            .map_err(|error| error.to_string())?;
+        listed.push(Season {
+            name: season.name,
+            starts_on: season.starts_on,
+            ends_on: season.ends_on,
+            teams,
+        });
+    }
+    given(&listed)
 }
 
 fn parsed<T: DeserializeOwned>(arguments: Value) -> Result<T, String> {

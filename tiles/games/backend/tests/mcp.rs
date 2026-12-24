@@ -215,3 +215,26 @@ fn list_games_refuses_a_limit_outside_1_to_200_with_a_message() {
         assert_eq!(answers, ["limit is from 1 to 200"; 2]);
     });
 }
+
+#[test]
+fn list_seasons_gives_each_season_with_its_teams_sorted_the_latest_first() {
+    run(async {
+        let app = with_games().await;
+        let text = call(&app, "list_seasons", json!({})).await;
+        let seasons: Vec<Value> = serde_json::from_str(&text).unwrap();
+        let (_, _, recent) = season_of(past());
+        assert_eq!(
+            (&seasons[0], &seasons[1]["name"], &seasons[1]["teams"]),
+            (
+                &json!({
+                    "name": "HT-98",
+                    "starts_on": "2098-07-01",
+                    "ends_on": "2098-12-31",
+                    "teams": ["F11", "P12"],
+                }),
+                &json!(recent),
+                &json!(["P10"])
+            )
+        );
+    });
+}
