@@ -151,6 +151,17 @@ new_tile_page_is_built() {
 }
 check "a variant tile with a frontend folder builds" new_tile_page_is_built
 
+# One set of compiled dependencies: the program is compiled in target/, only
+# the finished binary is under target/variant/<variant>/
+variant_build_shares_the_target_tree() {
+    rm -rf target/variant/club
+    just build club --quiet > /dev/null || return 1
+    [[ -x target/variant/club/debug/skali ]] || { echo "no program"; return 1; }
+    [[ -x "${CARGO_TARGET_DIR:-target}/debug/skali-club" ]] || { echo "not built in the shared tree"; return 1; }
+    [[ ! -e target/variant/club/debug/build ]] || { echo "a tree of its own in target/variant/club"; return 1; }
+}
+check "the variant builds into the checkout's target tree" variant_build_shares_the_target_tree
+
 one_target_only() {
     local out
     out="$(just test clubnews 2>&1)" || { echo "$out"; return 1; }

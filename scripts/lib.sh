@@ -154,3 +154,20 @@ database_url() {
         die "no database for the tests: set SKALI_DATABASE_URL, or run 'just db-up' to start a local Postgres $SKALI_POSTGRES_MAJOR"
     fi
 }
+
+# Builds a generated program (variant-app.sh) into the checkout's target/, so
+# that it shares the compiled dependencies with the workspace, and links it to
+# target/variant/<variant>/<profile>/<program>, where the other recipes run it.
+#
+#   variant_cargo_build <app> <variant> <program> [cargo build flags]
+variant_cargo_build() {
+    local app="$1" variant="$2" program="$3" profile=debug
+    shift 3
+    [[ " $* " == *" --release "* ]] && profile=release
+    local target="${CARGO_TARGET_DIR:-$REPO_DIR/target}"
+    local out="$REPO_DIR/target/variant/$variant/$profile"
+    cargo build --manifest-path "$app/Cargo.toml" --target-dir "$target" "$@"
+    mkdir -p "$out"
+    ln -f "$target/$profile/$program-$variant" "$out/$program" 2> /dev/null ||
+        cp --remove-destination "$target/$profile/$program-$variant" "$out/$program"
+}

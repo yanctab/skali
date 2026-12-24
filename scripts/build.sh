@@ -27,7 +27,7 @@ if [[ "${1:-}" == --panel-note ]]; then
 fi
 
 app="$("$SKALI_DIR/scripts/variant-app.sh" "$variant" "${panel_flags[@]}")"
-cargo build --manifest-path "$app/Cargo.toml" --target-dir "$REPO_DIR/target/variant/$variant" "$@"
+variant_cargo_build "$app" "$variant" skali "$@"
 
 profile=debug
 [[ " $* " == *" --release "* ]] && profile=release
