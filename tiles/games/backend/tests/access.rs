@@ -404,10 +404,7 @@ fn the_weekend_post_takes_games_post_and_is_in_both_panel_configs() {
     ]
     .map(|config| config.contains(r#"{ "id": "weekend-post" }"#));
     assert_eq!(
-        (
-            tile.and_then(|tile| tile.available_with.as_deref()),
-            placed
-        ),
+        (tile.and_then(|tile| tile.available_with.as_deref()), placed),
         (Some("games.post"), [true, true])
     );
 }

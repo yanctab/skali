@@ -172,9 +172,7 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
                   <PlannedDates
                     dates={season.sync_dates}
                     save={(dates) =>
-                      saveSetting(season.id, "dates", { dates }).then(
-                        (stored) => stored.sync_dates,
-                      )
+                      saveSetting(season.id, "dates", { dates }).then((stored) => stored.sync_dates)
                     }
                   />
                   <DeleteSeason
@@ -191,11 +189,7 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
           ))}
         </ul>
       )}
-      <form
-        onSubmit={submit}
-        aria-labelledby="new-season"
-        className="flex max-w-sm flex-col gap-4"
-      >
+      <form onSubmit={submit} aria-labelledby="new-season" className="flex max-w-sm flex-col gap-4">
         {/* Apart from the settings of the season that may be open above */}
         <h2 id="new-season" className="text-lg font-semibold">
           New season
