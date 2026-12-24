@@ -1,7 +1,8 @@
 //! The weekend post: next weekend's games, made ready to post (ADR 0024).
 
+pub(crate) mod api;
 pub(crate) mod cli;
-mod image;
+pub(crate) mod image;
 mod layout;
 mod look;
 mod names;
@@ -20,7 +21,7 @@ use skali_module_api::axum::Json;
 use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
-use crate::api;
+use crate::api as games_api;
 use crate::season::Season;
 
 /// The timezone of the season that covers `today`, else the games' own
@@ -29,12 +30,12 @@ fn zone_of(seasons: &[Season], today: NaiveDate) -> Tz {
     seasons
         .iter()
         .find(|season| (season.starts_on..=season.ends_on).contains(&today))
-        .map_or(chrono_tz::Europe::Stockholm, api::timezone_of)
+        .map_or(chrono_tz::Europe::Stockholm, games_api::timezone_of)
 }
 
 /// The timezone the weekend is told in.
 async fn zone(ctx: &Ctx) -> Result<Tz, sqlx::Error> {
-    Ok(zone_of(&api::seasons(ctx).await?, api::today()))
+    Ok(zone_of(&games_api::seasons(ctx).await?, games_api::today()))
 }
 
 /// `GET /weekend-post/weekend`: the two days of next weekend.

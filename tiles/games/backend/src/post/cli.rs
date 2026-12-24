@@ -8,7 +8,7 @@ use skali_module_api::clap::{value_parser, Arg, ArgMatches, Command};
 use skali_module_api::serde::Deserialize;
 use skali_module_api::{serde_json, CommandResult, Ctx};
 
-use super::image::content_type;
+use super::image::{self, Image};
 use super::look::{self, LookInput};
 use super::names::Language;
 use super::render::render_png;
@@ -27,8 +27,7 @@ pub fn post_command() -> Command {
         .about("Draw the home games of a weekend on a background and print the post text")
         .arg(
             path("background")
-                .required(true)
-                .help("The picture to draw on: PNG, JPEG or WebP"),
+                .help("The picture to draw on: PNG, JPEG or WebP. Default: the stored background"),
         )
         .arg(path("out").required(true).help("Where to write the PNG"))
         .arg(path("games").help(
@@ -112,9 +111,16 @@ async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
     };
 
     let path = |name: &str| matches.get_one::<PathBuf>(name).ok_or("a path is missing");
-    let background = read(path("background")?, "the background")?;
-    let content_type =
-        content_type(&background).ok_or("the background has to be a PNG, JPEG or WebP picture")?;
+    let background = match matches.get_one::<PathBuf>("background") {
+        Some(file) => given(file)?,
+        None => image::background(ctx.db())
+            .await
+            .map_err(|_| "could not read the stored background")?
+            .ok_or(
+                "there is no stored background: upload one in the games settings or give \
+                 --background",
+            )?,
+    };
 
     let (saturday, sunday) = match matches.get_one::<NaiveDate>("weekend") {
         // The weekend of the week of that date, whatever the timezone
@@ -139,13 +145,24 @@ async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
         &listed.days,
         &look,
         &templates,
-        &background,
-        content_type,
+        &background.bytes,
+        &background.content_type,
         language,
     )?;
     std::fs::write(path("out")?, picture)
         .map_err(|error| format!("could not write the picture: {}", error.kind()))?;
     Ok(templates.render(&listed.days, language))
+}
+
+/// The background of the file of `--background`.
+fn given(file: &PathBuf) -> Result<Image, String> {
+    let bytes = read(file, "the background")?;
+    let content_type = image::content_type(&bytes)
+        .ok_or("the background has to be a PNG, JPEG or WebP picture")?;
+    Ok(Image {
+        content_type: content_type.to_string(),
+        bytes,
+    })
 }
 
 fn read(path: &PathBuf, what: &str) -> Result<Vec<u8>, String> {
