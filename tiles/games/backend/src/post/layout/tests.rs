@@ -141,3 +141,34 @@ fn with_a_panel_the_list_keeps_a_padding_inside_the_area() {
         "{padded:?}"
     );
 }
+
+/// The layout of `count` rows at the size 10, with a panel.
+fn with_panel(count: usize) -> Layout {
+    let rows = rows(count);
+    let block = Block {
+        heading: "Saturday 6 Feb".to_string(),
+        rows: &rows,
+    };
+    layout(
+        &[block],
+        AREA,
+        true,
+        Weight::Regular,
+        (10.0, 10.0),
+        &measure,
+    )
+    .unwrap()
+}
+
+#[test]
+fn the_panel_starts_at_the_top_of_the_area_and_ends_a_padding_below_the_last_row() {
+    let panel = with_panel(3).panel.unwrap();
+    // A padding, the heading, three rows and a padding again
+    let height: f32 = 8.0 + 19.0 + 3.0 * 16.5 + 8.0;
+
+    assert_eq!(
+        (panel.y, (panel.height - height).abs() < 0.01),
+        (AREA.y, true),
+        "{panel:?}"
+    );
+}

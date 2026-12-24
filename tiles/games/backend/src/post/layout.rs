@@ -8,8 +8,8 @@ mod tests;
 
 pub const TOO_MANY: &str = "too many games for the area: untick some or make the area bigger";
 
-/// The list area in pixels.
-#[derive(Debug, Clone, Copy)]
+/// A rectangle in pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rect {
     pub x: f32,
     pub y: f32,
@@ -51,6 +51,8 @@ pub struct Layout {
     /// The size of the text of the rows.
     pub size: f32,
     pub items: Vec<Item>,
+    /// The rectangle behind the list, when it has one.
+    pub panel: Option<Rect>,
 }
 
 /// The layout at the largest size, from `max` down to `min`, at which every
@@ -67,8 +69,13 @@ pub fn layout(
     let mut size = max.max(min);
     loop {
         let padding = if panel { size * PANEL_PADDING } else { 0.0 };
-        if let Some(items) = place(blocks, inset(area, padding), size, opponent, measure) {
-            return Ok(Layout { size, items });
+        if let Some((items, bottom)) = place(blocks, inset(area, padding), size, opponent, measure)
+        {
+            let panel = panel.then(|| Rect {
+                height: bottom + padding - area.y,
+                ..area
+            });
+            return Ok(Layout { size, items, panel });
         }
         if size <= min {
             return Err(TOO_MANY);
@@ -104,14 +111,15 @@ fn time(row: &Row) -> String {
     row.starts_at.format("%H:%M").to_string()
 }
 
-/// Everything at this size, or nothing when it does not fit the area.
+/// Everything at this size and where the list ends, or nothing when it does
+/// not fit the area.
 fn place(
     blocks: &[Block],
     area: Rect,
     size: f32,
     opponent_weight: Weight,
     measure: &dyn Fn(&str, Weight, f32) -> f32,
-) -> Option<Vec<Item>> {
+) -> Option<(Vec<Item>, f32)> {
     // The times make a column, so that the teams line up
     let times = blocks.iter().flat_map(|block| block.rows);
     let time_width = times
@@ -189,5 +197,5 @@ fn place(
             top += height;
         }
     }
-    (widest <= right && top <= area.y + area.height).then_some(items)
+    (widest <= right && top <= area.y + area.height).then_some((items, top))
 }
