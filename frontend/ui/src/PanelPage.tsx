@@ -1,12 +1,11 @@
 import type { Panel } from "@skali/client";
-import { Card, Eyebrow, Message, Note, PageLayout } from "@skali/kit";
+import { Button, Card, Eyebrow, Message, Note, PageLayout } from "@skali/kit";
 import { ArrowRight, Lock, LogIn, PowerOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type Ref } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { panelCards, type Card as PanelCard, type CardSign, type CardState } from "./cards";
 import { client } from "./client";
 import { takeEditRequest } from "./editRequest";
-import { EditSwitch } from "./EditSwitch";
 import { useEditView } from "./editView";
 import { Icon } from "./Icon";
 import { preview } from "./preview";
@@ -117,6 +116,31 @@ export function Welcome({ panel }: { panel: Panel }) {
   );
 }
 
+/**
+ * What an admin has over the panel: the editing bar while edit view is on, else
+ * the note that the panel shown is the admin's.
+ */
+export function AdminTop({ editing, onDone }: { editing: boolean; onDone: () => void }) {
+  if (!editing) {
+    return (
+      <Note>
+        This is your view as an admin, not what every member sees. Switched-off tiles and tiles
+        without a page are left out.
+      </Note>
+    );
+  }
+  return (
+    <Note>
+      <span className="flex flex-wrap items-center justify-between gap-3">
+        <span className="font-semibold">Editing: click a tile to change who may use it</span>
+        <Button variant="accent" size="sm" onClick={onDone}>
+          Done
+        </Button>
+      </span>
+    </Note>
+  );
+}
+
 export function PanelPage() {
   const [panel, setPanel] = useState<Panel>(unanswered);
   const [failed, setFailed] = useState(false);
@@ -213,16 +237,8 @@ export function PanelPage() {
         {/* The visible heading takes its place */}
         {!(welcomed && panel.heading !== null) && <h1 className="sr-only">{name}</h1>}
         {panel.admin && (
-          <div className="mb-5 flex justify-end">
-            <EditSwitch on={edit} onChange={setEdit} />
-          </div>
-        )}
-        {panel.admin && !editing && (
           <div className="mb-5">
-            <Note>
-              This is your view as an admin, not what every member sees. Switched-off tiles and
-              tiles without a page are left out.
-            </Note>
+            <AdminTop editing={editing} onDone={() => setEdit(false)} />
           </div>
         )}
         {failed && (

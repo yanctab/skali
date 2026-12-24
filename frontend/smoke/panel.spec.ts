@@ -11,6 +11,13 @@ async function logIn(page: Page) {
   await page.getByRole("button", { name: "Log in" }).click();
 }
 
+/** Chooses Edit panel in the menu at the top right. */
+async function editPanel(page: Page) {
+  const banner = page.getByRole("banner");
+  await banner.locator("button[aria-expanded]").click();
+  await banner.getByRole("button", { name: "Edit panel" }).click();
+}
+
 // From the panel, through the login page and back, and on to an admin page
 test("the seeded admin logs in, sees the Hello tile and opens Users", async ({ page }) => {
   await logIn(page);
@@ -45,10 +52,44 @@ test("the seeded admin logs in, sees the Hello tile and opens Users", async ({ p
   await expect(logOut).toBeHidden();
 });
 
+// Only a browser has the history, the reload and the page that holds edit view
+test("edit view is started from the menu and ended by Done or by leaving", async ({ page }) => {
+  await logIn(page);
+  const bar = page.getByText("Editing: click a tile to change who may use it");
+  const menu = page.getByRole("banner").locator("button[aria-expanded]");
+  const users = page.getByRole("list", { name: "Users" });
+
+  await editPanel(page);
+  await expect(bar).toBeVisible();
+  await menu.click();
+  await expect(
+    page.getByRole("banner").getByRole("button", { name: "Stop editing" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(bar).toBeHidden();
+
+  // From another page, once: not again on a reload, nor after Back and Forward
+  await menu.click();
+  await page.getByRole("banner").getByRole("link", { name: "Users" }).click();
+  await expect(users).toBeVisible();
+  await editPanel(page);
+  await expect(bar).toBeVisible();
+  const note = page.getByText("This is your view as an admin");
+  await page.reload();
+  await expect(note).toBeVisible();
+  await expect(bar).toBeHidden();
+  await page.goBack();
+  await expect(users).toBeVisible();
+  await page.goForward();
+  await expect(note).toBeVisible();
+  await expect(bar).toBeHidden();
+});
+
 // Only a browser lays the page out, so the edit box's size is checked here
 test("the edit box fits its content", async ({ page }) => {
   await logIn(page);
-  await page.getByRole("switch", { name: "Edit" }).click();
+  await editPanel(page);
   const tile = page.getByRole("button", { name: /^Hello(?! settings)/ });
   const box = page.getByRole("dialog");
   const everyone = box.getByRole("checkbox", { name: "The public: anyone, without logging in" });
