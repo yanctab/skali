@@ -51,6 +51,9 @@ pub fn post_command() -> Command {
         .arg(option("colour2").help("The chips of the other teams"))
         .arg(option("text-colour").help("Default: #ffffff"))
         .arg(option("area").help("left,top,width,height in percent; default 50,0,50,100"))
+        .arg(option("panel-colour").help("The panel behind the list, like #000000"))
+        .arg(option("panel-opacity").help("0 to 100; default 0, which is no panel"))
+        .arg(option("opponent-weight").help("regular, semibold or bold; default semibold"))
         .arg(option("prefixes").help("Teams that start with one get colour 1, like F,D"))
         .arg(option("post-template").help("With {days}"))
         .arg(
@@ -90,6 +93,9 @@ async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
         colour2: text("colour2"),
         text_colour: text("text-colour"),
         team_prefixes: text("prefixes"),
+        panel_colour: text("panel-colour"),
+        panel_opacity: text("panel-opacity"),
+        opponent_weight: text("opponent-weight"),
     })?;
     let templates = Templates::new(
         text("post-template"),

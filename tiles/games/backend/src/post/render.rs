@@ -9,7 +9,7 @@ use resvg::usvg::{self, fontdb};
 use resvg::{tiny_skia, usvg::Transform};
 
 use super::layout::{layout, Block, Item, Layout, Rect};
-use super::look::{chip_colour, chip_text, Font, Look};
+use super::look::{chip_colour, chip_text, Font, Look, Weight};
 use super::names::Language;
 use super::rows::Day;
 use super::template::Templates;
@@ -17,19 +17,25 @@ use super::template::Templates;
 #[cfg(test)]
 mod tests;
 
-/// Regular and bold of each font of the look.
-const FONTS: [&[u8]; 12] = [
+/// Regular, SemiBold and bold of each font of the look; Bebas Neue has no
+/// SemiBold.
+const FONTS: [&[u8]; 17] = [
     include_bytes!("../../fonts/Inter-Regular.ttf"),
+    include_bytes!("../../fonts/Inter-SemiBold.ttf"),
     include_bytes!("../../fonts/Inter-Bold.ttf"),
     include_bytes!("../../fonts/Montserrat-Regular.ttf"),
+    include_bytes!("../../fonts/Montserrat-SemiBold.ttf"),
     include_bytes!("../../fonts/Montserrat-Bold.ttf"),
     include_bytes!("../../fonts/Oswald-Regular.ttf"),
+    include_bytes!("../../fonts/Oswald-SemiBold.ttf"),
     include_bytes!("../../fonts/Oswald-Bold.ttf"),
     include_bytes!("../../fonts/RobotoCondensed-Regular.ttf"),
+    include_bytes!("../../fonts/RobotoCondensed-SemiBold.ttf"),
     include_bytes!("../../fonts/RobotoCondensed-Bold.ttf"),
     include_bytes!("../../fonts/BebasNeue-Regular.ttf"),
     include_bytes!("../../fonts/BebasNeue-Bold.ttf"),
     include_bytes!("../../fonts/TitilliumWeb-Regular.ttf"),
+    include_bytes!("../../fonts/TitilliumWeb-SemiBold.ttf"),
     include_bytes!("../../fonts/TitilliumWeb-Bold.ttf"),
 ];
 
@@ -69,15 +75,7 @@ pub fn render_png(
             rows: &day.rows,
         })
         .collect();
-    let (width_px, height_px) = (width as f32, height as f32);
-    let area = Rect {
-        x: width_px * look.area.left / 100.0,
-        y: height_px * look.area.top / 100.0,
-        width: width_px * look.area.width / 100.0,
-        height: height_px * look.area.height / 100.0,
-    };
-    let short = width_px.min(height_px);
-    let layout = layout(&blocks, area, (short * SIZES.0, short * SIZES.1), &measure)?;
+    let layout = lay_out(&blocks, look, (width, height), &measure)?;
 
     let picture = format!("data:{content_type};base64,{}", STANDARD.encode(background));
     let svg = svg(&layout, look, &picture, (width, height));
@@ -92,19 +90,49 @@ pub fn render_png(
         .map_err(|_| "could not write the picture".to_string())
 }
 
+/// The list laid out on a picture of this size, as the look has it.
+fn lay_out(
+    blocks: &[Block],
+    look: &Look,
+    (width, height): (u32, u32),
+    measure: &dyn Fn(&str, Weight, f32) -> f32,
+) -> Result<Layout, &'static str> {
+    let short = width.min(height) as f32;
+    layout(
+        blocks,
+        list_area(look, (width, height)),
+        look.panel_opacity > 0.0,
+        look.font.weight(look.opponent_weight),
+        (short * SIZES.0, short * SIZES.1),
+        measure,
+    )
+}
+
+/// The list area of the look on a picture of this size.
+fn list_area(look: &Look, (width, height): (u32, u32)) -> Rect {
+    let (width, height) = (width as f32, height as f32);
+    Rect {
+        x: width * look.area.left / 100.0,
+        y: height * look.area.top / 100.0,
+        width: width * look.area.width / 100.0,
+        height: height * look.area.height / 100.0,
+    }
+}
+
 /// The width of a text in the font, from the advances of its glyphs. A
 /// character the font lacks counts as a square.
-fn measure(db: &fontdb::Database, font: Font) -> impl Fn(&str, bool, f32) -> f32 + '_ {
-    let face = |weight| {
+fn measure(db: &fontdb::Database, font: Font) -> impl Fn(&str, Weight, f32) -> f32 + '_ {
+    let face = |weight: Weight| {
         db.query(&fontdb::Query {
             families: &[fontdb::Family::Name(font.family())],
-            weight,
+            weight: fontdb::Weight(weight.number()),
             ..fontdb::Query::default()
         })
     };
-    let faces = [face(fontdb::Weight::NORMAL), face(fontdb::Weight::BOLD)];
-    move |text, bold, size| {
-        let width = faces[usize::from(bold)].and_then(|id| {
+    // In the order of `Weight`
+    let faces = [Weight::Regular, Weight::SemiBold, Weight::Bold].map(face);
+    move |text, weight: Weight, size| {
+        let width = faces[weight as usize].and_then(|id| {
             db.with_face_data(id, |data, index| {
                 let face = ttf_parser::Face::parse(data, index).ok()?;
                 let em = f32::from(face.units_per_em());
@@ -120,16 +148,37 @@ fn measure(db: &fontdb::Database, font: Font) -> impl Fn(&str, bool, f32) -> f32
     }
 }
 
-/// The picture as SVG: the background, then what the layout places.
+/// The picture as SVG: the background, the panel, then what the layout places.
 fn svg(layout: &Layout, look: &Look, background: &str, (width, height): (u32, u32)) -> String {
     let mut svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">
 <image width="{width}" height="{height}" preserveAspectRatio="none" href="{background}"/>
 "#
     );
+    if look.panel_opacity > 0.0 {
+        let Rect {
+            x,
+            y,
+            width,
+            height,
+        } = list_area(look, (width, height));
+        let colour = &look.panel_colour;
+        let opacity = look.panel_opacity / 100.0;
+        let radius = layout.size * 0.5;
+        let _ = writeln!(
+            svg,
+            r#"<rect x="{x}" y="{y}" width="{width}" height="{height}" rx="{radius}" fill="{colour}" fill-opacity="{opacity}"/>"#
+        );
+    }
     let family = look.font.family();
-    let text = |svg: &mut String, x: &f32, y: &f32, size: &f32, bold, fill: &str, text: &str| {
-        let weight = if bold { 700 } else { 400 };
+    let text = |svg: &mut String,
+                x: &f32,
+                y: &f32,
+                size: &f32,
+                weight: Weight,
+                fill: &str,
+                text: &str| {
+        let weight = weight.number();
         let text = escaped(text);
         let _ = writeln!(
             svg,
@@ -142,9 +191,9 @@ fn svg(layout: &Layout, look: &Look, background: &str, (width, height): (u32, u3
                 x,
                 y,
                 size,
-                bold,
+                weight,
                 text: written,
-            } => text(&mut svg, x, y, size, *bold, &look.text_colour, written),
+            } => text(&mut svg, x, y, size, *weight, &look.text_colour, written),
             Item::Chip {
                 x,
                 y,
@@ -166,7 +215,7 @@ fn svg(layout: &Layout, look: &Look, background: &str, (width, height): (u32, u3
                     text_x,
                     baseline,
                     size,
-                    true,
+                    Weight::Bold,
                     chip_text(colour),
                     team,
                 );

@@ -319,7 +319,7 @@ Draws the weekend post. It reads the stored games of the weekend and stores noth
 just run demo games post render --as ann@club.example \
   --out post.png \
   --venues "Sport Hall" --weekend 2027-02-06 \
-  --prefixes F,D --area 50,15,45,75 --font Oswald
+  --prefixes F,D --area 50,15,45,75 --font Oswald --panel-opacity 60
 ```
 
 The PNG, of the background's width and height, goes to `--out`, and the post text to stdout. A
@@ -336,6 +336,9 @@ relative path is taken from the folder the command is run in.
 | `--colour1 <#rrggbb>`, `--colour2 <#rrggbb>` | the chips of the teams with a prefix, and of the others; the text on a chip is dark or white, whichever contrasts better | `#d9dee5`, `#4a5564` |
 | `--prefixes <list>` | comma-separated: a team whose name starts with one, ignoring case, gets colour 1 | every team gets colour 2 |
 | `--text-colour <#rrggbb>` | the headings, times and opponents | `#ffffff` |
+| `--opponent-weight regular\|semibold\|bold` | how heavy the opponents' names are; Bebas Neue has no SemiBold and draws `semibold` in bold | `semibold` |
+| `--panel-colour <#rrggbb>` | the colour of a panel behind the list | `#000000` |
+| `--panel-opacity <0-100>` | how opaque the panel is, in percent. Above 0 it is a rounded rectangle filling the list area, under the text, and the list keeps a padding inside it | `0`, no panel |
 | `--area <left,top,width,height>` | where the list goes, in percent of the picture | `50,0,50,100`, the right half |
 | `--post-template <text>` | with `{days}`: each day's heading and game lines, a blank line between days | `🏀 Helgens hemmamatcher! 🏀`, `{days}`, `Kom och heja! 📣`, a blank line between |
 | `--line-template <text>` | with `{time}`, `{home}`, `{away}`, `{team}`, `{opponent}`, `{venue}` and `{series}`; `{home}` is our team and `{away}` whom it meets, as drawn | `{time} {home} – {away}` |
@@ -349,8 +352,8 @@ relative path is taken from the folder the command is run in.
   own club is in all of them; `away` when both are named as often.
 - The text is as large as fits the area. A list that does not fit at the smallest size is refused:
   "too many games for the area: untick some or make the area bigger".
-- A weekend without home games, an unknown placeholder, a bad colour, area or font is refused,
-  with a non-zero exit, and nothing is written.
+- A weekend without home games, an unknown placeholder, a bad colour, area, font, panel opacity
+  or opponent weight is refused, with a non-zero exit, and nothing is written.
 
 ## Jobs
 

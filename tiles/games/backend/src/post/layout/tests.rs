@@ -1,6 +1,7 @@
 use chrono::DateTime;
 
 use super::*;
+use crate::post::look::Weight;
 
 const AREA: Rect = Rect {
     x: 500.0,
@@ -10,7 +11,7 @@ const AREA: Rect = Rect {
 };
 
 /// Every character is half as wide as the text is high.
-fn measure(text: &str, _bold: bool, size: f32) -> f32 {
+fn measure(text: &str, _weight: Weight, size: f32) -> f32 {
     text.chars().count() as f32 * size * 0.5
 }
 
@@ -34,16 +35,23 @@ fn laid_out(count: usize) -> Result<(f32, bool), &'static str> {
         heading: "Saturday 6 Feb".to_string(),
         rows: &rows,
     };
-    let layout = layout(&[block], AREA, (10.0, 40.0), &measure)?;
+    let layout = layout(
+        &[block],
+        AREA,
+        false,
+        Weight::Regular,
+        (10.0, 40.0),
+        &measure,
+    )?;
     let inside = layout.items.iter().all(|item| {
         let (left, right, bottom) = match item {
             Item::Text {
                 x,
                 y,
                 size,
-                bold,
+                weight,
                 text,
-            } => (*x, x + measure(text, *bold, *size), *y),
+            } => (*x, x + measure(text, *weight, *size), *y),
             Item::Chip {
                 x,
                 y,
@@ -65,5 +73,71 @@ fn the_text_shrinks_as_rows_are_added_and_too_many_are_refused() {
     assert_eq!(
         (few > many, few_inside, many_inside, laid_out(60)),
         (true, true, true, Err(TOO_MANY))
+    );
+}
+
+/// The least distance from the list to the left, top, right and bottom of the
+/// area, in parts of the size of the text.
+fn margins(count: usize, panel: bool) -> [f32; 4] {
+    let mut rows = rows(count);
+    for row in &mut rows {
+        row.opponent = Some("Northern Harbour IF".to_string());
+    }
+    let block = Block {
+        heading: "Saturday 6 Feb".to_string(),
+        rows: &rows,
+    };
+    let layout = layout(
+        &[block],
+        AREA,
+        panel,
+        Weight::Regular,
+        (10.0, 40.0),
+        &measure,
+    )
+    .unwrap();
+    let mut margins = [f32::MAX; 4];
+    for item in &layout.items {
+        let (left, top, right, bottom) = match item {
+            Item::Text {
+                x,
+                y,
+                size,
+                weight,
+                text,
+            } => (*x, y - size, x + measure(text, *weight, *size), *y),
+            Item::Chip {
+                x,
+                y,
+                width,
+                height,
+                ..
+            } => (*x, *y, x + width, y + height),
+        };
+        let distances = [
+            left - AREA.x,
+            top - AREA.y,
+            AREA.x + AREA.width - right,
+            AREA.y + AREA.height - bottom,
+        ];
+        for (margin, distance) in margins.iter_mut().zip(distances) {
+            *margin = margin.min(distance / layout.size);
+        }
+    }
+    margins
+}
+
+#[test]
+fn with_a_panel_the_list_keeps_a_padding_inside_the_area() {
+    let padded = [3, 20].map(|count| margins(count, true));
+    let touching = margins(3, false)[0];
+
+    assert_eq!(
+        (
+            padded.map(|list| list.iter().all(|margin| *margin >= 0.79)),
+            touching
+        ),
+        ([true, true], 0.0),
+        "{padded:?}"
     );
 }

@@ -278,3 +278,40 @@ fn without_venues_the_saved_ones_are_used() {
         assert_eq!(text.as_deref(), Ok(POST));
     });
 }
+
+#[test]
+fn a_bad_panel_colour_opacity_or_opponent_weight_is_refused() {
+    run(async {
+        let dir = Dir::new();
+        let app = TestApp::new(tile_games::module()).await;
+        app.admin().await;
+        let games = dir.file("games.json");
+        std::fs::write(&games, GAMES).unwrap();
+        let out = dir.file("post.png");
+
+        let mut refused = Vec::new();
+        for [option, value] in [
+            ["--panel-colour", "black"],
+            ["--panel-opacity", "101"],
+            ["--panel-opacity", "-1"],
+            ["--panel-opacity", "half"],
+            ["--opponent-weight", "light"],
+        ] {
+            let mut command = render(PNG, &out);
+            command.extend(["--games", &games, option, value]);
+            refused.push(app.command(ADMIN, &command).await.err());
+        }
+
+        let opacity = Some("the panel opacity is a number from 0 to 100".to_string());
+        assert_eq!(
+            refused,
+            [
+                Some("the panel colour is not a colour: write it like #f4a582".to_string()),
+                opacity.clone(),
+                opacity.clone(),
+                opacity,
+                Some("the opponent weight is regular, semibold or bold".to_string()),
+            ]
+        );
+    });
+}

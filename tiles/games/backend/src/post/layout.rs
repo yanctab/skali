@@ -1,5 +1,6 @@
 //! Where everything of the list goes, and how large.
 
+use super::look::Weight;
 use super::rows::Row;
 
 #[cfg(test)]
@@ -29,7 +30,7 @@ pub enum Item {
         x: f32,
         y: f32,
         size: f32,
-        bold: bool,
+        weight: Weight,
         text: String,
     },
     /// The box of a team, with the team's name inside.
@@ -53,16 +54,20 @@ pub struct Layout {
 }
 
 /// The layout at the largest size, from `max` down to `min`, at which every
-/// day and row fits the area. `measure` gives the width of a text.
+/// day and row fits the area. With a `panel` behind the list, a padding is
+/// kept inside the area. `measure` gives the width of a text.
 pub fn layout(
     blocks: &[Block],
     area: Rect,
+    panel: bool,
+    opponent: Weight,
     (min, max): (f32, f32),
-    measure: &dyn Fn(&str, bool, f32) -> f32,
+    measure: &dyn Fn(&str, Weight, f32) -> f32,
 ) -> Result<Layout, &'static str> {
     let mut size = max.max(min);
     loop {
-        if let Some(items) = place(blocks, area, size, measure) {
+        let padding = if panel { size * PANEL_PADDING } else { 0.0 };
+        if let Some(items) = place(blocks, inset(area, padding), size, opponent, measure) {
             return Ok(Layout { size, items });
         }
         if size <= min {
@@ -82,6 +87,18 @@ const CHIP_PADDING: f32 = 0.4;
 const SPACE: f32 = 0.45;
 /// From the middle of a line down to its baseline.
 const BASELINE: f32 = 0.36;
+/// From the edge of the panel to the list.
+const PANEL_PADDING: f32 = 0.8;
+
+/// The area without a border of this width.
+fn inset(area: Rect, by: f32) -> Rect {
+    Rect {
+        x: area.x + by,
+        y: area.y + by,
+        width: area.width - 2.0 * by,
+        height: area.height - 2.0 * by,
+    }
+}
 
 fn time(row: &Row) -> String {
     row.starts_at.format("%H:%M").to_string()
@@ -92,22 +109,23 @@ fn place(
     blocks: &[Block],
     area: Rect,
     size: f32,
-    measure: &dyn Fn(&str, bool, f32) -> f32,
+    opponent_weight: Weight,
+    measure: &dyn Fn(&str, Weight, f32) -> f32,
 ) -> Option<Vec<Item>> {
     // The times make a column, so that the teams line up
     let times = blocks.iter().flat_map(|block| block.rows);
     let time_width = times
-        .map(|row| measure(&time(row), true, size))
+        .map(|row| measure(&time(row), Weight::Bold, size))
         .fold(0.0, f32::max);
     let right = area.x + area.width;
     let mut items = Vec::new();
     let mut widest = right;
     let mut top = area.y;
-    let text = |x, y, size, bold, text: &str| Item::Text {
+    let text = |x, y, size, weight, text: &str| Item::Text {
         x,
         y,
         size,
-        bold,
+        weight,
         text: text.to_string(),
     };
     for (at, block) in blocks.iter().enumerate() {
@@ -117,18 +135,24 @@ fn place(
         let heading = size * HEADING_SIZE;
         let height = size * HEADING_HEIGHT;
         let baseline = top + height / 2.0 + heading * BASELINE;
-        items.push(text(area.x, baseline, heading, true, &block.heading));
-        widest = widest.max(area.x + measure(&block.heading, true, heading));
+        items.push(text(
+            area.x,
+            baseline,
+            heading,
+            Weight::Bold,
+            &block.heading,
+        ));
+        widest = widest.max(area.x + measure(&block.heading, Weight::Bold, heading));
         top += height;
 
         for row in block.rows {
             let height = size * ROW_HEIGHT;
             let baseline = top + height / 2.0 + size * BASELINE;
             let mut x = area.x;
-            items.push(text(x, baseline, size, true, &time(row)));
+            items.push(text(x, baseline, size, Weight::Bold, &time(row)));
             x += time_width + size * SPACE;
             let chip = |x: f32, team: &str| {
-                let width = measure(team, true, size) + 2.0 * size * CHIP_PADDING;
+                let width = measure(team, Weight::Bold, size) + 2.0 * size * CHIP_PADDING;
                 let item = Item::Chip {
                     x,
                     y: top + (height - size * CHIP_HEIGHT) / 2.0,
@@ -150,16 +174,16 @@ fn place(
             let second = chips.next();
             if second.is_some() || row.opponent.is_some() {
                 x += size * SPACE;
-                items.push(text(x, baseline, size, false, "–"));
-                x += measure("–", false, size) + size * SPACE;
+                items.push(text(x, baseline, size, Weight::Regular, "–"));
+                x += measure("–", Weight::Regular, size) + size * SPACE;
             }
             if let Some(team) = second {
                 let (item, end) = chip(x, team);
                 items.push(item);
                 x = end;
             } else if let Some(opponent) = &row.opponent {
-                items.push(text(x, baseline, size, false, opponent));
-                x += measure(opponent, false, size);
+                items.push(text(x, baseline, size, opponent_weight, opponent));
+                x += measure(opponent, opponent_weight, size);
             }
             widest = widest.max(x);
             top += height;
