@@ -129,15 +129,19 @@ pub async fn get(db: &PgPool, id: i64) -> Result<Option<Upload>, sqlx::Error> {
 
 /// Writes the title, section, address and text over the document's, and its
 /// chunks anew; false when there is none. `changed` moves only when the text
-/// differs; the file's name and when it was uploaded stay.
+/// differs. When the file is replaced, its name is the new one and it was
+/// uploaded now; else both stay.
 pub async fn update(
     db: &mut PgConnection,
     id: i64,
     document: &Upload,
+    replacing: bool,
 ) -> Result<bool, sqlx::Error> {
     let row = sqlx::query(
         "UPDATE context.page SET url = $2, title = $3, markdown = $4, hash = $5, section = $6,
-             changed = CASE WHEN hash = $5 THEN changed ELSE $7 END
+             changed = CASE WHEN hash = $5 THEN changed ELSE $7 END,
+             fetched = CASE WHEN $8 THEN $7 ELSE fetched END,
+             file_name = CASE WHEN $8 THEN $9 ELSE file_name END
          WHERE id = $1 AND origin = 'upload'
          RETURNING path, fetched",
     )
@@ -148,6 +152,8 @@ pub async fn update(
     .bind(Sha256::digest(&document.markdown).to_vec())
     .bind(&document.section)
     .bind(Utc::now())
+    .bind(replacing)
+    .bind(&document.file_name)
     .fetch_optional(&mut *db)
     .await?;
     let Some(row) = row else {
