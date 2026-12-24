@@ -12,12 +12,15 @@ const PERMISSION: &str = "read";
 pub fn search_context() -> Tool {
     Tool::new(
         "search_context",
-        "Search the organization's library: the text of its own public web pages. Gives the \
-         matching pages, the best first, each once, with its page_id, title, heading_path, an \
-         extract of the text around the match, the source url, when it was fetched and last \
-         changed, and stale: true when the page may be out of date. The words are Swedish or as \
-         on the site; all must match, and \"a phrase\", or and -word work. Always give the \
-         source url, and read a whole page with get_document.",
+        "Search the organization's library: the text of its web pages and uploaded documents. \
+         Gives the matching pages, the best first, each once, with its page_id, title, \
+         heading_path, an extract of the text around the match, the source url, when it was \
+         fetched and last changed, stale: true when the page may be out of date, and uploaded: \
+         true for an uploaded document, which was uploaded when it says fetched. The url of a \
+         document that is published nowhere is empty. The words are Swedish or as in the text; \
+         all must match, and \"a phrase\", or and -word work. Always give the source: the source \
+         url, or without one the document's title and the date it was changed. Read a whole \
+         page with get_document.",
         json!({
             "type": "object",
             "properties": {
@@ -61,9 +64,11 @@ async fn search_library(ctx: Ctx, arguments: Value) -> ToolResult {
 pub fn list_documents() -> Tool {
     Tool::new(
         "list_documents",
-        "List the pages of the organization's library, without their text: of each its id, \
-         title, source url, section, and when it was fetched and last changed. Read one with \
-         get_document, and always give its source url.",
+        "List the organization's library, its web pages and uploaded documents, without their \
+         text: of each its id, title, source url, section, when it was fetched and last changed, \
+         and uploaded: true for an uploaded document, which was uploaded when it says fetched. \
+         Read one with get_document, and always give the source: the source url, or without one \
+         the document's title and the date it was changed.",
         json!({
             "type": "object",
             "properties": {
@@ -93,9 +98,10 @@ async fn list_library(ctx: Ctx, arguments: Value) -> ToolResult {
 pub fn get_document() -> Tool {
     Tool::new(
         "get_document",
-        "Read one page of the organization's library as Markdown, headed by its title, source \
-         url, and when it was fetched and last changed. Always give the source url. A long page \
-         comes in parts.",
+        "Read one of the organization's web pages and uploaded documents as Markdown, headed by \
+         its title, source url if it has one, when it was fetched or uploaded, and when it was \
+         last changed. Always give the source: the source url, or without one the document's \
+         title and the date it was changed. A long page comes in parts.",
         json!({
             "type": "object",
             "properties": {

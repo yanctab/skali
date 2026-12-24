@@ -333,3 +333,24 @@ fn search_context_and_list_documents_give_an_uploaded_document_with_the_address_
         }
     });
 }
+
+#[test]
+fn the_three_tools_say_what_the_library_holds_and_which_source_to_give() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        open_to_the_public(&app).await;
+        for tool in tools(&app).await {
+            let description = tool["description"].as_str().unwrap();
+            for said in [
+                "web pages and uploaded documents",
+                "the source url, or without one the document's title and the date it was changed",
+            ] {
+                assert!(
+                    description.contains(said),
+                    "{}: {description}",
+                    tool["name"]
+                );
+            }
+        }
+    });
+}

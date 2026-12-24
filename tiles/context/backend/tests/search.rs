@@ -302,6 +302,7 @@ fn the_search_page_gets_each_matching_page_once_with_stale_ones_marked() {
                     "extract": "Bananas",
                     "url": format!("{}/sida/1", site.address),
                     "stale": false,
+                    "uploaded": false,
                 },
                 {
                     "title": "Fruit",
@@ -309,6 +310,7 @@ fn the_search_page_gets_each_matching_page_once_with_stale_ones_marked() {
                     "extract": "Apples and also bananas",
                     "url": format!("{}/sida/2", site.address),
                     "stale": true,
+                    "uploaded": false,
                 },
             ])
         );
