@@ -120,3 +120,36 @@ it("says how to correct a refused field that the switch hides", () => {
 
   expect(said).toEqual([true, false]);
 });
+
+/** The start of a PNG of this size, in base64. */
+function pngOf(width: number, height: number) {
+  const number = (value: number) =>
+    String.fromCharCode(...[24, 16, 8, 0].map((shift) => (value >> shift) & 255));
+  return btoa(`\x89PNG\r\n\x1a\n${number(13)}IHDR${number(width)}${number(height)}`);
+}
+
+/** The preview of a picture of this size, as the server answers it. */
+async function previewOf(width: number, height: number, auto_adjust: boolean) {
+  const client = createClient(
+    async () => Response.json({ png_base64: pngOf(width, height), picture_refused: null }),
+    () => {},
+    () => {},
+  );
+  const shown = { ...look, auto_adjust };
+  const drawn = await drawPreview(client, "games", shown);
+  return renderToStaticMarkup(h(PreviewView, { look: shown, ...drawn }));
+}
+
+it("warns beside the preview when the standard layout is on a background not square", async () => {
+  const previews = await Promise.all([
+    previewOf(1080, 1350, true),
+    previewOf(1080, 1080, true),
+    previewOf(1080, 1350, false),
+  ]);
+
+  expect(previews.map((preview) => preview.includes("The background is not square"))).toEqual([
+    true,
+    false,
+    false,
+  ]);
+});

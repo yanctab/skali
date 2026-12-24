@@ -1,5 +1,5 @@
 import { ApiError, type Client } from "@skali/client";
-import type { TilePageProps } from "@skali/kit";
+import { Badge, type TilePageProps } from "@skali/kit";
 import { useEffect, useState } from "react";
 import { refusalText, type Look } from "./Look";
 
@@ -16,6 +16,14 @@ interface Drawn {
   /** The picture, or null when there is none. */
   image: string | null;
   problem: string | null;
+  /** Whether the picture, and so the background, is not square. */
+  stretched: boolean;
+}
+
+/** Whether a PNG in base64 is not square, by the width and height in its header. */
+function notSquare(png: string) {
+  const header = atob(png.slice(0, 32));
+  return header.slice(16, 20) !== header.slice(20, 24);
 }
 
 /** The made-up games drawn with a look that need not be saved. */
@@ -27,14 +35,23 @@ export async function drawPreview(client: Client, moduleId: string, look: Look):
   return {
     image: answer.png_base64 && `data:image/png;base64,${answer.png_base64}`,
     problem: undrawn[answer.picture_refused ?? ""] ?? null,
+    stretched: !!answer.png_base64 && notSquare(answer.png_base64),
   };
 }
 
 /** The picture, with the list area outlined on it. */
-export function PreviewView({ look, image, problem }: Drawn & { look: Look }) {
+export function PreviewView({ look, image, problem, stretched }: Drawn & { look: Look }) {
   const percent = (value: Look["area_left"]) => `${Number(value)}%`;
   return (
     <div className="flex flex-col gap-3">
+      <p role="status" className={stretched && look.auto_adjust ? "" : "sr-only"}>
+        {stretched && look.auto_adjust && (
+          <>
+            <Badge tone="accent">Check the background</Badge> The background is not square, so the
+            standard layout is stretched. Upload a square one.
+          </>
+        )}
+      </p>
       {image && (
         <div className="relative self-start overflow-hidden rounded-2xl border border-border">
           <img src={image} alt="Preview with made-up games" className="block max-w-full" />
@@ -65,7 +82,11 @@ interface PreviewProps extends Pick<TilePageProps, "client" | "moduleId"> {
 }
 
 export function Preview({ client, moduleId, look, background }: PreviewProps) {
-  const [drawn, setDrawn] = useState<Drawn>({ image: null, problem: "Drawing the preview…" });
+  const [drawn, setDrawn] = useState<Drawn>({
+    image: null,
+    problem: "Drawing the preview…",
+    stretched: false,
+  });
 
   useEffect(() => {
     let outdated = false;
@@ -80,7 +101,7 @@ export function Preview({ client, moduleId, look, background }: PreviewProps) {
           const reason = error instanceof ApiError ? error.reason : null;
           const problem = refusalText(reason) ?? "Could not draw the preview. Try again.";
           // The last picture stays, with why it is not the look written
-          setDrawn((last) => ({ image: last.image, problem }));
+          setDrawn((last) => ({ ...last, problem }));
         },
       );
     }, 400);
