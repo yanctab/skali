@@ -3,6 +3,9 @@
 #[path = "support/library.rs"]
 mod library;
 
+use std::io::Write;
+use std::sync::{Arc, Mutex};
+
 use library::{library_of, site::Site, ADMIN};
 use skali_module_api::serde_json::Value;
 use skali_testing::{json, run, Answer, TestApp};
@@ -533,4 +536,73 @@ fn a_long_text_without_a_space_is_stored() {
         document["markdown"] = json!("é".repeat(MOST_TEXT / 2));
         assert_eq!(add(&app, document).await.status, 201);
     });
+}
+
+#[test]
+fn an_add_is_audited_with_the_id_and_title_and_without_the_text() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let id = add(&app, fees()).await.body["id"].clone();
+        let entries: Vec<String> =
+            skali_module_api::sqlx::query_scalar("SELECT to_jsonb(a)::text FROM skali.audit_log a")
+                .fetch_all(app.db())
+                .await
+                .unwrap();
+        let entry = parsed(&entries[0]);
+        assert_eq!(
+            (
+                entries.len(),
+                &entry["action"],
+                &entry["details"],
+                entries[0].contains("bananas")
+            ),
+            (
+                1,
+                &json!("context.document.added"),
+                &json!({ "id": id, "title": "Membership rules" }),
+                false
+            )
+        );
+    });
+}
+
+#[derive(Clone, Default)]
+struct Logged(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Logged {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn nothing_of_the_text_is_logged() {
+    let logged = Logged::default();
+    let writer = logged.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_writer(move || writer.clone())
+        .finish();
+    // On one thread, so that the lines are caught
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let _default = tracing::subscriber::set_default(subscriber);
+        convert(&app, "rules.md", "The fee is due in bananas.").await;
+        add(&app, fees()).await;
+        // Also of one that is refused
+        let mut refused = fees();
+        refused["title"] = json!("");
+        add(&app, refused).await;
+    });
+    let logged = String::from_utf8(logged.0.lock().unwrap().clone()).unwrap();
+    assert!(!logged.contains("bananas"), "{logged}");
 }

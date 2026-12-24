@@ -42,8 +42,15 @@ fn a_non_admin_is_refused_the_admin_routes() {
             app.get(&bob, "/admin/runs").await.status,
             app.get(&bob, "/admin/pages").await.status,
             app.get(&bob, "/admin/pages/1").await.status,
+            app.post_file(&bob, "/admin/documents/convert?name=a.md", b"# A".to_vec())
+                .await
+                .status,
+            app.get(&bob, "/admin/documents").await.status,
+            app.send(&bob, "POST", "/admin/documents", json!({}))
+                .await
+                .status,
         ];
-        assert_eq!(statuses, [403; 7]);
+        assert_eq!(statuses, [403; 10]);
     });
 }
 

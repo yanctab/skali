@@ -244,6 +244,15 @@ async fn add(ctx: &Ctx, document: &Upload) -> Result<Response, ()> {
     let id = documents::add(&mut transaction, document)
         .await
         .map_err(failed)?;
+    // Before the add takes hold: one that cannot be audited does not. The id
+    // and the title, never the text
+    ctx.audit(
+        "context.document.added",
+        Some(("document", &id.to_string())),
+        json!({ "id": id, "title": document.title }),
+    )
+    .await
+    .map_err(|_| ())?;
     transaction.commit().await.map_err(failed)?;
     Ok((StatusCode::CREATED, Json(json!({ "id": id }))).into_response())
 }
