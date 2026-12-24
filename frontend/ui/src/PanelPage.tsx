@@ -123,11 +123,18 @@ export function Welcome({ panel }: { panel: Panel }) {
   );
 }
 
+interface AdminTopProps {
+  editing: boolean;
+  /** True when who may use the tiles could not be read: no card has a badge. */
+  unread?: boolean;
+  onDone: () => void;
+}
+
 /**
  * What an admin has over the panel: the editing bar while edit view is on, else
  * the note that the panel shown is the admin's.
  */
-export function AdminTop({ editing, onDone }: { editing: boolean; onDone: () => void }) {
+export function AdminTop({ editing, unread, onDone }: AdminTopProps) {
   if (!editing) {
     return (
       <Note>
@@ -137,14 +144,17 @@ export function AdminTop({ editing, onDone }: { editing: boolean; onDone: () => 
     );
   }
   return (
-    <Note>
-      <span className="flex flex-wrap items-center justify-between gap-3">
-        <span className="font-semibold">Editing: click a tile to change who may use it</span>
-        <Button variant="accent" size="sm" onClick={onDone}>
-          Done
-        </Button>
-      </span>
-    </Note>
+    <div className="flex flex-col gap-3">
+      <Note>
+        <span className="flex flex-wrap items-center justify-between gap-3">
+          <span className="font-semibold">Editing: click a tile to change who may use it</span>
+          <Button variant="accent" size="sm" onClick={onDone}>
+            Done
+          </Button>
+        </span>
+      </Note>
+      {unread && <Message>Who may use each tile could not be read. Open a tile to see it.</Message>}
+    </div>
   );
 }
 
@@ -186,8 +196,9 @@ export function PanelPage() {
   // The server says who is an admin; for anyone else there is nothing to edit
   const editing = panel.admin && edit && user !== null;
 
-  // The cards' access badges, read in the edit view and again after each change
-  const [badges, setBadges] = useState<Map<string, string | null>>();
+  // The cards' access badges, read in the edit view and again after each change;
+  // null when they could not be read
+  const [badges, setBadges] = useState<Map<string, string | null> | null>();
   useEffect(() => {
     if (!editing) return;
     let current = true;
@@ -198,7 +209,7 @@ export function PanelPage() {
         setBadges(new Map(tiles.map((tile) => [tile.id, accessBadge(tile, titles)])));
       },
       // Better none than what may no longer hold
-      () => current && setBadges(undefined),
+      () => current && setBadges(null),
     );
     return () => {
       current = false;
@@ -238,7 +249,7 @@ export function PanelPage() {
   const groups = panelCards({
     panel: editing ? panel : preview(panel),
     session: user,
-    options: { edit: editing, badges },
+    options: { edit: editing, badges: badges ?? undefined },
   });
 
   const changed = () => setChanges((count) => count + 1);
@@ -264,7 +275,11 @@ export function PanelPage() {
         {!(welcomed && panel.heading !== null) && <h1 className="sr-only">{name}</h1>}
         {panel.admin && (
           <div className="mb-5">
-            <AdminTop editing={editing} onDone={() => setEdit(false)} />
+            <AdminTop
+              editing={editing}
+              unread={badges === null}
+              onDone={() => setEdit(false)}
+            />
           </div>
         )}
         {failed && (
