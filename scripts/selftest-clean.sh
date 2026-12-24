@@ -133,6 +133,118 @@ removes_a_worktree_with_a_submodule() {
 }
 check "clean-worktrees removes a merged worktree that holds a submodule" removes_a_worktree_with_a_submodule
 
+skips_a_worktree_in_use() {
+    new_repo busy
+    add_worktree merged
+    mkdir "$wt/sub"
+    local pid rc=0
+    (cd "$wt/target/debug" && exec sleep 60) &
+    pid=$!
+    until [[ "$(readlink "/proc/$pid/cwd")" == "$wt/target/debug" ]]; do sleep 0.1; done
+    clean_worktrees || rc=1
+    kill "$pid"
+    ((rc == 0)) && row merged | grep -q 'left alone: in use' && [[ -d "$wt/target" ]] && has_branch merged
+}
+if [[ -e /proc/self/cwd ]]; then
+    check "clean-worktrees skips a worktree that a running process works in" skips_a_worktree_in_use
+fi
+
+# A stand-in for gh (a system boundary): the pull requests of a branch are
+# in $FAKE_GH/<branch>.json
+export FAKE_GH="$tmp/gh"
+mkdir -p "$FAKE_GH/bin"
+cat > "$FAKE_GH/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+while (($#)); do
+    [[ "$1" == --head ]] && branch="$2"
+    shift
+done
+cat "$FAKE_GH/$branch.json" 2> /dev/null || echo '[]'
+STUB
+chmod +x "$FAKE_GH/bin/gh"
+export PATH="$FAKE_GH/bin:$PATH"
+
+pull_request() { # pull_request <branch> <MERGED|CLOSED|OPEN> <head commit>
+    printf '[{"state": "%s", "headRefOid": "%s"}]\n' "$2" "$3" > "$FAKE_GH/$1.json"
+}
+
+# Branches that are not on origin/main, each with a pull request: squashed
+# (merged), closed, open, and moved (merged, but committed to since)
+pull_requests() { # pull_requests <repo name>
+    new_repo "$1"
+    local branch state
+    for branch in squashed:MERGED closed:CLOSED open:OPEN moved:MERGED; do
+        state="${branch#*:}" branch="${branch%:*}"
+        add_worktree "$branch"
+        commit_in "$wt" "$branch-file"
+        pull_request "$branch" "$state" "$(git -C "$wt" rev-parse HEAD)"
+    done
+    commit_in "$wt" later
+}
+
+kept() { # kept <branch>: worktree and branch are still there
+    [[ -e "$(worktrees)/$1/.git" ]] && has_branch "$1"
+}
+
+removed() { # removed <branch>
+    [[ ! -e "$(worktrees)/$1" ]] && ! has_branch "$1"
+}
+
+follows_the_pull_requests() {
+    pull_requests gh
+    clean_worktrees || return 1
+    removed squashed && kept open && [[ -d "$(worktrees)/open/target" ]] || return 1
+    # committed to after the merge: that work is nowhere else
+    kept moved && [[ -d "$(worktrees)/moved/target" ]] || return 1
+    kept closed && [[ ! -e "$(worktrees)/closed/target" ]]
+}
+check "clean-worktrees removes a squash-merged worktree and keeps a closed one without its target/" \
+    follows_the_pull_requests
+
+closed_removes_closed_worktrees() {
+    pull_requests closed
+    clean_worktrees --closed || return 1
+    removed closed && removed squashed && kept open && kept moved
+}
+check "clean-worktrees --closed removes a closed worktree and its branch" closed_removes_closed_worktrees
+
+targets_only_removes_no_worktree() {
+    pull_requests targets
+    clean_worktrees --targets-only --closed || return 1
+    local branch
+    for branch in squashed closed; do
+        kept "$branch" && [[ ! -e "$(worktrees)/$branch/target" ]] || return 1
+    done
+    [[ -d "$(worktrees)/open/target" && -d "$(worktrees)/moved/target" ]]
+}
+check "clean-worktrees --targets-only deletes only target/ folders" targets_only_removes_no_worktree
+
+# A PATH with what the recipe needs and no gh
+without_gh_only_origin_main_counts() {
+    pull_requests nogh
+    add_worktree merged
+    local bin="$tmp/nogh-bin" tool
+    mkdir -p "$bin"
+    for tool in just sh bash env git jq du sort xargs awk readlink dirname rm cat grep sed tr; do
+        ln -s "$(command -v "$tool")" "$bin/$tool"
+    done
+    PATH="$bin" clean_worktrees --closed || return 1
+    removed merged && kept squashed && kept closed && [[ -d "$(worktrees)/closed/target" ]]
+}
+check "clean-worktrees without gh acts only on what is on origin/main" without_gh_only_origin_main_counts
+
+never_touches_main_or_current() {
+    new_repo current
+    add_worktree here
+    local here="$wt"
+    add_worktree merged
+    mkdir "$main/target"
+    (cd "$here" && just clean-worktrees) > "$tmp/listing" 2>&1 || { cat "$tmp/listing"; return 1; }
+    cat "$tmp/listing"
+    removed merged && kept here && [[ -d "$here/target" && -d "$main/target" ]] && has_branch main
+}
+check "clean-worktrees never touches the main checkout or the current worktree" never_touches_main_or_current
+
 if [[ $failed -ne 0 ]]; then
     exit 1
 fi

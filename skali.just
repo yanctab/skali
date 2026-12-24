@@ -67,7 +67,7 @@ selftest:
 clean:
     @"{{ skali_dir }}/scripts/clean.sh"
 
-# remove the worktrees whose work is merged (--dry-run only lists)
+# remove the worktrees whose work is merged (flags: --dry-run, --targets-only, --closed)
 clean-worktrees *flags:
     @"{{ skali_dir }}/scripts/clean-worktrees.sh" {{ flags }}
 
