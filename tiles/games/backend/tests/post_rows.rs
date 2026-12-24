@@ -99,9 +99,9 @@ fn the_saved_venues_are_tidied_and_the_coming_venues_are_counted() {
         let coming = app.get(&admin, VENUES).await.body;
 
         assert_eq!(
-            (saved, coming),
+            (&saved["home_venues"], coming),
             (
-                json!({ "home_venues": ["Sport Hall", "Gym"] }),
+                &json!(["Sport Hall", "Gym"]),
                 json!({ "venues": [
                     { "venue": "Sport Hall", "count": 2 },
                     { "venue": "Away Arena", "count": 1 },

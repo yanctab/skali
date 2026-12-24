@@ -11,7 +11,7 @@ use skali_module_api::serde_json::json;
 use skali_module_api::Ctx;
 
 use super::rows::{rows, Input};
-use super::settings::{self, Settings};
+use super::settings::{self, Change};
 use super::{weekend, zone};
 use crate::api;
 use crate::games::{Filter, Listed};
@@ -21,6 +21,11 @@ const COMING: Days = Days::new(56);
 
 fn failed() -> Response {
     StatusCode::INTERNAL_SERVER_ERROR.into_response()
+}
+
+/// A refusal the page can explain.
+fn refused(status: StatusCode, reason: &str) -> Response {
+    (status, Json(json!({ "reason": reason }))).into_response()
 }
 
 /// `GET /weekend-post`: the home games of next weekend, as the rows of the
@@ -63,15 +68,17 @@ pub async fn read_settings(ctx: Ctx) -> Response {
 }
 
 /// `PUT /admin/weekend-post/settings`.
-pub async fn put_settings(ctx: Ctx, body: Result<Json<Settings>, JsonRejection>) -> Response {
-    let Ok(Json(mut settings)) = body else {
-        let reason = json!({ "reason": "settings_invalid" });
-        return (StatusCode::BAD_REQUEST, Json(reason)).into_response();
+pub async fn put_settings(ctx: Ctx, body: Result<Json<Change>, JsonRejection>) -> Response {
+    let Ok(Json(mut change)) = body else {
+        return refused(StatusCode::BAD_REQUEST, "settings_invalid");
     };
-    settings.home_venues = settings::checked(settings.home_venues);
-    if settings::save(ctx.db(), &settings).await.is_err() {
-        return failed();
+    if let Some(reason) = change.refusal() {
+        return refused(StatusCode::BAD_REQUEST, reason);
     }
+    change.home_venues = change.home_venues.map(settings::checked);
+    let Ok(settings) = settings::save(ctx.db(), &change).await else {
+        return failed();
+    };
     // Counts only: the log holds no names (ADR 0016)
     let details = json!({ "home_venues": settings.home_venues.len() });
     let action = "games.weekend_post.settings_updated";
