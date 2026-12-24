@@ -197,9 +197,9 @@ pub async fn convert_document(
         Err(refusal @ Refusal::TextTooLarge) => {
             refused(StatusCode::PAYLOAD_TOO_LARGE, refusal.reason())
         }
-        Err(refusal @ Refusal::Busy) => refused(StatusCode::SERVICE_UNAVAILABLE, refusal.reason()),
+        Err(refusal @ Refusal::Busy) => refused(StatusCode::TOO_MANY_REQUESTS, refusal.reason()),
         Err(refusal @ Refusal::NoConverter) => {
-            refused(StatusCode::NOT_IMPLEMENTED, refusal.reason())
+            refused(StatusCode::UNSUPPORTED_MEDIA_TYPE, refusal.reason())
         }
         Err(refusal) => refused(StatusCode::BAD_REQUEST, refusal.reason()),
     }

@@ -52,7 +52,7 @@ An early skeleton. What works today:
   `skali tick` runs the scheduled crawl of what is due (nothing in the cluster runs the tick yet),
   `skali context status` shows how the library stands, the page at `/context/search` and
   `skali context search` search it, and an LLM searches, lists and reads it over MCP; an admin
-  also uploads Markdown and text files to it on the Documents tab
+  also uploads Word, ODT, Markdown and text files to it on the Documents tab
   ([spec](tiles/context/README.md));
 - a first frontend: the panel as cards under section headings in the browser, with its name,
   welcome section, sections and order from the panel config, and an edit view for admins,

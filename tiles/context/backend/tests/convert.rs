@@ -276,7 +276,7 @@ fn a_second_conversion_that_waits_too_long_is_told_that_the_converter_is_busy() 
         outcomes.sort();
         assert_eq!(
             outcomes,
-            [(200, String::new()), (503, "converter_busy".to_string())]
+            [(200, String::new()), (429, "converter_busy".to_string())]
         );
     });
 }
@@ -312,7 +312,7 @@ fn a_server_without_pandoc_refuses_word_and_odt_files_for_the_missing_converter(
         let odt: &[u8] = include_bytes!("fixtures/example-club-rules.odt");
         for (name, bytes) in [("rules.docx", SMALL), ("rules.odt", odt)] {
             let answer = convert(&app, name, bytes).await;
-            assert_eq!(refused(&answer), (501, "converter_missing"), "{name}");
+            assert_eq!(refused(&answer), (415, "converter_missing"), "{name}");
         }
     });
 }
