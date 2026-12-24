@@ -216,3 +216,53 @@ fn all_three_tools_are_annotated_as_read_only() {
         assert_eq!(hints, [json!(true), json!(true), json!(true)]);
     });
 }
+
+async fn names(app: &TestApp) -> Vec<Value> {
+    let listed = tools(app).await;
+    listed.iter().map(|tool| tool["name"].clone()).collect()
+}
+
+#[test]
+fn an_anonymous_caller_lists_the_three_tools_and_searches_a_library_granted_to_the_public() {
+    run(async {
+        let (_site, app) = library_of(&[("Members", "<p>Bananas</p>")]).await;
+        open_to_the_public(&app).await;
+        assert_eq!(
+            (
+                names(&app).await,
+                searched(&app, json!({ "query": "bananas" })).await
+            ),
+            (
+                ["search_context", "list_documents", "get_document"]
+                    .map(|name| json!(name))
+                    .to_vec(),
+                vec![json!("Members")]
+            )
+        );
+    });
+}
+
+#[test]
+fn without_the_library_grant_or_anonymous_access_there_are_no_tools_and_a_call_is_refused() {
+    run(async {
+        // Anonymous access on or off, and the tile granted to the public
+        for (anonymous, granted) in [
+            (true, None),
+            (true, Some("context-search")),
+            (false, Some("context")),
+        ] {
+            let app = TestApp::new(tile_context::module()).await;
+            app.mcp_settings(true, anonymous).await;
+            if let Some(tile) = granted {
+                app.grant_to_public(tile).await;
+            }
+            let params = json!({ "name": "search_context", "arguments": { "query": "x" } });
+            let called = app.mcp("tools/call", params).await;
+            assert_eq!(
+                (names(&app).await, &called.body["error"]["message"]),
+                (vec![], &json!("there is no tool 'search_context'")),
+                "anonymous {anonymous}, granted {granted:?}"
+            );
+        }
+    });
+}
