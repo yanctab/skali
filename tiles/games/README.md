@@ -338,7 +338,7 @@ relative path is taken from the folder the command is run in.
 | `--text-colour <#rrggbb>` | the headings, times and opponents | `#ffffff` |
 | `--opponent-weight regular\|semibold\|bold` | how heavy the opponents' names are; Bebas Neue has no SemiBold and draws `semibold` in bold | `semibold` |
 | `--panel-colour <#rrggbb>` | the colour of a panel behind the list | `#000000` |
-| `--panel-opacity <0-100>` | how opaque the panel is, in percent. Above 0 it is a rounded rectangle filling the list area, under the text, and the list keeps a padding inside it | `0`, no panel |
+| `--panel-opacity <0-100>` | how opaque the panel is, in percent. Above 0 it is a rounded rectangle under the text. It has the list area's top and width and follows the list, not the area: it ends a padding below the last row. The list keeps that padding inside it | `0`, no panel |
 | `--area <left,top,width,height>` | where the list goes, in percent of the picture | `50,0,50,100`, the right half |
 | `--post-template <text>` | with `{days}`: each day's heading and game lines, a blank line between days | `🏀 Helgens hemmamatcher! 🏀`, `{days}`, `Kom och heja! 📣`, a blank line between |
 | `--line-template <text>` | with `{time}`, `{home}`, `{away}`, `{team}`, `{opponent}`, `{venue}` and `{series}`; `{home}` is our team and `{away}` whom it meets, as drawn | `{time} {home} – {away}` |
