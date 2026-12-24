@@ -13,6 +13,7 @@ use super::look::{self, LookInput};
 use super::names::Language;
 use super::render::render_png;
 use super::rows::{rows, Input};
+use super::settings;
 use super::template::Templates;
 use super::weekend;
 use crate::api;
@@ -34,7 +35,7 @@ pub fn post_command() -> Command {
             "Draw the games of this file, as `games games <season> --json` prints them, \
              instead of the stored ones",
         ))
-        .arg(option("venues").help("The home venues, comma-separated"))
+        .arg(option("venues").help("The home venues, comma-separated. Default: the saved ones"))
         .arg(
             option("weekend")
                 .value_parser(value_parser!(NaiveDate))
@@ -100,11 +101,15 @@ async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
         Some("en") => Language::English,
         _ => Language::Swedish,
     };
-    let venues: Vec<String> = text("venues")
-        .unwrap_or_default()
-        .split(',')
-        .map(str::to_string)
-        .collect();
+    let venues: Vec<String> = match text("venues") {
+        Some(written) => written.split(',').map(str::to_string).collect(),
+        None => {
+            settings::load(ctx.db())
+                .await
+                .map_err(|_| "could not read the settings")?
+                .home_venues
+        }
+    };
 
     let path = |name: &str| matches.get_one::<PathBuf>(name).ok_or("a path is missing");
     let background = read(path("background")?, "the background")?;

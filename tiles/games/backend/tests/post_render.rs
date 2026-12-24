@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use chrono::{Datelike, TimeDelta, Utc};
 use chrono_tz::Europe::Stockholm;
 
+use skali_module_api::serde_json::json;
 use skali_testing::{run, TestApp};
 
 const ADMIN: &str = "admin@club.example";
@@ -256,5 +257,24 @@ fn a_user_without_games_configure_may_not_render() {
             refused,
             Err("bob@club.example may not run `games post`: it takes games.configure".to_string())
         );
+    });
+}
+
+#[test]
+fn without_venues_the_saved_ones_are_used() {
+    run(async {
+        let dir = Dir::new();
+        let app = with_games(&dir).await;
+        let admin = app.admin().await;
+        let venues = json!({ "home_venues": ["sport hall"] });
+        app.send(&admin, "PUT", "/admin/weekend-post/settings", venues)
+            .await;
+        let out = dir.file("post.png");
+        let mut command = vec!["post", "render", "--background", PNG, "--out", &out];
+        command.extend(["--weekend", "2098-02-08"]);
+
+        let text = app.command(ADMIN, &command).await;
+
+        assert_eq!(text.as_deref(), Ok(POST));
     });
 }
