@@ -1,6 +1,6 @@
 // What the panel's grid draws, from what the server says about the visitor.
 
-import type { Panel, PanelTile, TileState } from "@skali/client";
+import type { AdminTile, Panel, PanelTile, TileState } from "@skali/client";
 import type { IconName } from "lucide-react/dynamic";
 import { iconNames } from "virtual:skali-icon-names";
 import { loginAddress } from "./returnAddress";
@@ -11,6 +11,8 @@ export type Session = { email: string } | null;
 export interface CardOptions {
   /** The admin's edit view: cards are selected, not opened. */
   edit: boolean;
+  /** The access badges by tile id, drawn in the edit view only. */
+  badges?: Map<string, string>;
 }
 
 /** `switched_off` is a card of the edit view only. */
@@ -35,6 +37,8 @@ export interface Card {
   /** Drawn faded. */
   greyedOut: boolean;
   selectable: boolean;
+  /** Who has access, in the edit view; null when there is nothing to say. */
+  badge: string | null;
 }
 
 const icons = new Set<string>(iconNames);
@@ -48,6 +52,19 @@ export interface CardGroup {
   /** Null for the group without a heading. */
   name: string | null;
   cards: Card[];
+}
+
+/** The broadest access to a tile, as its badge says it. */
+export function accessBadge(
+  { enabled, grants }: Pick<AdminTile, "enabled" | "grants">,
+  groupTitles: Map<string, string>,
+): string {
+  if (!enabled) return "Off";
+  if (grants.includes("public")) return "Public";
+  if (grants.includes("logged_in")) return "Everyone";
+  const users = grants.filter((grant) => typeof grant === "object" && "user" in grant).length;
+  if (users > 0) return users === 1 ? "1 user" : `${users} users`;
+  return "Admins only";
 }
 
 function target({ state, route }: PanelTile): string | null {
@@ -71,7 +88,7 @@ function sign(state: CardState, { route }: PanelTile): CardSign | null {
   }
 }
 
-function card(tile: PanelTile, { edit }: CardOptions): Card {
+function card(tile: PanelTile, { edit, badges }: CardOptions): Card {
   const state = edit && !tile.enabled ? "switched_off" : tile.state;
   const to = edit ? null : target(tile);
   return {
@@ -85,6 +102,7 @@ function card(tile: PanelTile, { edit }: CardOptions): Card {
     clickable: to !== null,
     greyedOut: state === "not_permitted" || state === "switched_off",
     selectable: edit,
+    badge: (edit && badges?.get(tile.id)) || null,
   };
 }
 

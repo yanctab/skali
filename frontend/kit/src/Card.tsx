@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Badge } from "./Badge";
 
 interface CardProps {
   /** Left out, or empty, the card starts with its title. */
@@ -9,6 +10,8 @@ interface CardProps {
   /** A small picture at the end of the title's row. The words are in `status`. */
   sign?: ReactNode;
   status?: string;
+  /** A few words that mark the card, such as who has access; drawn at its foot. */
+  badge?: string;
   /** Shown faded and without a fill: there is nothing to open. */
   disabled?: boolean;
   /** Turned off: shown grey with a dashed border. It can still be selected. */
@@ -31,6 +34,7 @@ export function Card({
   description,
   sign,
   status,
+  badge,
   disabled = false,
   switchedOff = false,
   selected = false,
@@ -76,6 +80,12 @@ export function Card({
         </span>
       )}
       {status && <span className="mt-auto pt-2.5 text-sm font-semibold">{status}</span>}
+      {badge && (
+        // At the foot, so that the badges of a row line up
+        <span className={`flex break-words ${status ? "pt-2" : "mt-auto pt-3"}`}>
+          <Badge on="dark">{badge}</Badge>
+        </span>
+      )}
     </span>
   );
 }
