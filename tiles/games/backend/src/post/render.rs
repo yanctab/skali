@@ -72,7 +72,8 @@ pub fn render_png(
     let (width_px, height_px) = (width as f32, height as f32);
     let area = list_area(look, (width, height));
     let short = width_px.min(height_px);
-    let layout = layout(&blocks, area, (short * SIZES.0, short * SIZES.1), &measure)?;
+    let sizes = (short * SIZES.0, short * SIZES.1);
+    let layout = layout(&blocks, area, look.panel_opacity > 0.0, sizes, &measure)?;
 
     let picture = format!("data:{content_type};base64,{}", STANDARD.encode(background));
     let svg = svg(&layout, look, &picture, (width, height));

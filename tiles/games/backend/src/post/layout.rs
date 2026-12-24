@@ -53,16 +53,19 @@ pub struct Layout {
 }
 
 /// The layout at the largest size, from `max` down to `min`, at which every
-/// day and row fits the area. `measure` gives the width of a text.
+/// day and row fits the area. With a `panel` behind the list, a padding is
+/// kept inside the area. `measure` gives the width of a text.
 pub fn layout(
     blocks: &[Block],
     area: Rect,
+    panel: bool,
     (min, max): (f32, f32),
     measure: &dyn Fn(&str, bool, f32) -> f32,
 ) -> Result<Layout, &'static str> {
     let mut size = max.max(min);
     loop {
-        if let Some(items) = place(blocks, area, size, measure) {
+        let padding = if panel { size * PANEL_PADDING } else { 0.0 };
+        if let Some(items) = place(blocks, inset(area, padding), size, measure) {
             return Ok(Layout { size, items });
         }
         if size <= min {
@@ -82,6 +85,18 @@ const CHIP_PADDING: f32 = 0.4;
 const SPACE: f32 = 0.45;
 /// From the middle of a line down to its baseline.
 const BASELINE: f32 = 0.36;
+/// From the edge of the panel to the list.
+const PANEL_PADDING: f32 = 0.8;
+
+/// The area without a border of this width.
+fn inset(area: Rect, by: f32) -> Rect {
+    Rect {
+        x: area.x + by,
+        y: area.y + by,
+        width: area.width - 2.0 * by,
+        height: area.height - 2.0 * by,
+    }
+}
 
 fn time(row: &Row) -> String {
     row.starts_at.format("%H:%M").to_string()
