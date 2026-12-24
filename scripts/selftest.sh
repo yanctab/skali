@@ -128,6 +128,21 @@ check "a tile frontend with a theme role colour passes lint" just lint
 rm "$colour_page"
 check "the variant builds with a generic tile and its own tile, and tests pass, the new tile's own included" just test
 check "describe lists the new tile's route with its permission" new_tile_route_is_described
+# Debug info: line tables for the workspace's own crates, none for dependencies
+variant_build_keeps_less_debug_info() {
+    local manifest=.skali/app/club/Cargo.toml
+    debug_of() { sed -n "/^\[profile\.dev\.package\.$1\]$/{n;p}" "$manifest"; }
+    [[ "$(debug_of '"\*"')" == 'debug = false' ]] &&
+        [[ "$(debug_of skali-server)" == 'debug = "line-tables-only"' ]] &&
+        [[ "$(debug_of tile-clubnews)" == 'debug = "line-tables-only"' ]] ||
+        { echo "$manifest lacks the debug settings of the dependencies or of its own crates"; cat "$manifest"; return 1; }
+    env -u CARGO_PROFILE_DEV_DEBUG -u CARGO_PROFILE_TEST_DEBUG bash -c \
+        'source skali/scripts/lib.sh; env | grep -c "^CARGO_PROFILE_\(DEV\|TEST\)_DEBUG=line-tables-only$" | grep -qx 2' ||
+        { echo "the scripts do not export line-tables-only for dev and test"; return 1; }
+}
+check "the variant build keeps line tables for its own crates and no debug info for dependencies" \
+    variant_build_keeps_less_debug_info
+
 new_tile_page_is_built() {
     just build club --quiet > /dev/null || return 1
     grep -q 'tiles/clubnews/frontend/src/index' .skali/pages/club.ts &&

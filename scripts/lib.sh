@@ -11,6 +11,14 @@ REPO_DIR="${REPO_DIR:-$(pwd)}"
 INVOCATION_DIR="${INVOCATION_DIR:-$(pwd)}"
 export SKALI_DIR REPO_DIR INVOCATION_DIR
 
+# Less debug info, so that target/ takes less disk: line tables only, which
+# still give file and line in a backtrace.
+export CARGO_PROFILE_DEV_DEBUG=line-tables-only
+export CARGO_PROFILE_TEST_DEBUG=line-tables-only
+# And none for dependencies. Cargo has no variable for this, and a variant
+# repo's own Cargo.toml does not say it, so cargo gets it as an option.
+SKALI_NO_DEP_DEBUG=(--config 'profile.dev.package."*".debug=false')
+
 die() {
     echo "error: $*" >&2
     exit 1
