@@ -15,6 +15,10 @@ function adminItem(entry: AdminMenuItem): MenuItem {
 }
 
 export function userMenu(viewer: Viewer, logOut: () => void): MenuGroup[] {
+  // A visitor has no menu: the bar gives them the way to log in
+  if (viewer === "anonymous") {
+    return [];
+  }
   const admin = adminMenu(viewer).map(adminItem);
   return [
     ...(admin.length > 0 ? [{ heading: "Admin", items: admin }] : []),

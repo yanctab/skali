@@ -42,4 +42,8 @@ describe("the menu at the top right", () => {
       "Log out",
     ]);
   });
+
+  it("has nothing in it for a visitor", () => {
+    expect(userMenu("anonymous", () => {})).toEqual([]);
+  });
 });
