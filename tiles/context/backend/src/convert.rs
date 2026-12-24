@@ -1,11 +1,34 @@
 //! From an uploaded file to the Markdown the library holds.
 
 use std::ops::Range;
+use std::path::PathBuf;
+use std::time::Duration;
 
 use pulldown_cmark::{Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd};
 use skali_module_api::serde::Serialize;
 
 use crate::office::{self, Kind};
+
+/// How files that another program reads are converted.
+#[derive(Debug, Clone)]
+pub struct Converting {
+    /// The pandoc that reads Word and ODT files.
+    pub pandoc: PathBuf,
+    /// The most memory pandoc may use, in MiB.
+    pub memory_mb: u32,
+    /// The longest a conversion may take.
+    pub time: Duration,
+}
+
+impl Default for Converting {
+    fn default() -> Converting {
+        Converting {
+            pandoc: PathBuf::from("pandoc"),
+            memory_mb: 512,
+            time: Duration::from_secs(60),
+        }
+    }
+}
 
 /// What a file says.
 #[derive(Debug, Serialize)]
@@ -28,6 +51,8 @@ pub enum Refusal {
     /// The content is not of the file's type.
     Unreadable,
     TextTooLarge,
+    TooSlow,
+    OutOfMemory,
 }
 
 impl Refusal {
@@ -38,12 +63,18 @@ impl Refusal {
             Refusal::NotUtf8 => "file_not_utf8",
             Refusal::Unreadable => "file_unreadable",
             Refusal::TextTooLarge => "text_too_large",
+            Refusal::TooSlow => "conversion_too_slow",
+            Refusal::OutOfMemory => "conversion_out_of_memory",
         }
     }
 }
 
 /// The file `bytes`, of the type that the extension of `name` says.
-pub async fn convert(name: &str, bytes: &[u8]) -> Result<Converted, Refusal> {
+pub async fn convert(
+    converting: &Converting,
+    name: &str,
+    bytes: &[u8],
+) -> Result<Converted, Refusal> {
     let (stem, extension) = name.rsplit_once('.').ok_or(Refusal::WrongType)?;
     let converted = match extension.to_ascii_lowercase().as_str() {
         "md" => {
@@ -57,8 +88,8 @@ pub async fn convert(name: &str, bytes: &[u8]) -> Result<Converted, Refusal> {
             title: stem.to_string(),
             markdown: utf8(bytes)?.to_string(),
         },
-        "docx" => office::convert(Kind::Docx, stem, bytes).await?,
-        "odt" => office::convert(Kind::Odt, stem, bytes).await?,
+        "docx" => office::convert(converting, Kind::Docx, stem, bytes).await?,
+        "odt" => office::convert(converting, Kind::Odt, stem, bytes).await?,
         _ => return Err(Refusal::WrongType),
     };
     if converted.markdown.len() > MOST_TEXT_BYTES {

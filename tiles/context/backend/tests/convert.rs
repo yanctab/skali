@@ -5,8 +5,12 @@
 //! Older versions of pandoc write other Markdown, so the tests read what it
 //! says and not how it is written.
 
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use skali_testing::{run, Answer, TestApp};
+use tile_context::Converting;
 
 /// Uploads a file to be converted, as an admin.
 async fn convert(app: &TestApp, name: &str, bytes: impl Into<Vec<u8>>) -> Answer {
@@ -165,5 +169,72 @@ fn a_file_that_is_broken_or_not_of_its_type_is_refused_as_unreadable() {
             let answer = convert(&app, name, bytes).await;
             assert_eq!(refused(&answer), (400, "file_unreadable"), "{name}");
         }
+    });
+}
+
+/// A folder of its own with a script of `fixtures` in it, to convert in
+/// place of pandoc. It goes when this does.
+struct StandIn {
+    folder: PathBuf,
+    program: PathBuf,
+}
+
+impl StandIn {
+    fn new(script: &str, test: &str) -> StandIn {
+        let folder = std::env::temp_dir().join(format!("skali-{test}-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let program = folder.join(script);
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(script);
+        std::os::unix::fs::symlink(fixture, &program).unwrap();
+        StandIn { folder, program }
+    }
+}
+
+impl Drop for StandIn {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+/// The module with conversion set up otherwise than a program has it.
+async fn app_converting(converting: Converting) -> TestApp {
+    TestApp::new(tile_context::module_with(converting)).await
+}
+
+const SMALL: &[u8] = include_bytes!("fixtures/example-club-rules.docx");
+
+#[test]
+fn a_conversion_that_takes_too_long_is_stopped_and_the_next_one_works() {
+    run(async {
+        let stand_in = StandIn::new("stalls-once.sh", "too-long");
+        let app = app_converting(Converting {
+            pandoc: stand_in.program.clone(),
+            time: Duration::from_secs(5),
+            ..Converting::default()
+        })
+        .await;
+        let first = convert(&app, "rules.docx", SMALL).await;
+        assert_eq!(refused(&first), (400, "conversion_too_slow"));
+        // Stopped and reaped: no process of that number is left
+        let pid = std::fs::read_to_string(stand_in.folder.join("pid")).unwrap();
+        assert!(!Path::new("/proc").join(pid.trim()).exists());
+        assert_eq!(convert(&app, "rules.docx", SMALL).await.status, 200);
+    });
+}
+
+#[test]
+fn a_conversion_that_runs_out_of_memory_is_stopped_and_the_next_one_works() {
+    run(async {
+        let app = app_converting(Converting {
+            memory_mb: 16,
+            ..Converting::default()
+        })
+        .await;
+        let long = include_bytes!("fixtures/example-club-long.docx");
+        let first = convert(&app, "long.docx", long).await;
+        assert_eq!(refused(&first), (400, "conversion_out_of_memory"));
+        assert_eq!(convert(&app, "rules.docx", SMALL).await.status, 200);
     });
 }

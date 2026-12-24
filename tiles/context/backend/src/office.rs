@@ -2,12 +2,14 @@
 //! tidied, and from the tree to Markdown.
 
 use std::io::{Cursor, Read, Write};
+use std::path::Path;
 
 use skali_module_api::serde_json::{self, json, Value};
+use tokio::time::Instant;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
-use crate::convert::{self, Converted, Refusal};
+use crate::convert::{self, Converted, Converting, Refusal};
 use crate::process;
 
 /// The largest part of an archive that is unpacked here, in bytes.
@@ -19,9 +21,17 @@ pub enum Kind {
     Odt,
 }
 
+/// What the pandoc that reads a file exits with when its heap is full.
+const OUT_OF_HEAP: i32 = 251;
+
 /// What the file `bytes` says. The title is the document's own if it has one,
 /// else `stem`, the file's name.
-pub async fn convert(kind: Kind, stem: &str, bytes: &[u8]) -> Result<Converted, Refusal> {
+pub async fn convert(
+    converting: &Converting,
+    kind: Kind,
+    stem: &str,
+    bytes: &[u8],
+) -> Result<Converted, Refusal> {
     let opened = match kind {
         Kind::Docx => open_docx(bytes)?,
         Kind::Odt => open_odt(bytes)?,
@@ -30,7 +40,14 @@ pub async fn convert(kind: Kind, stem: &str, bytes: &[u8]) -> Result<Converted, 
         Kind::Docx => "docx",
         Kind::Odt => "odt",
     };
-    let tree = pandoc(&["-f", format, "-t", "json"], &opened.bytes).await?;
+    let pandoc = Pandoc {
+        program: &converting.pandoc,
+        memory_mb: converting.memory_mb,
+        deadline: process::deadline(converting.time),
+    };
+    let tree = pandoc
+        .run(&["-f", format, "-t", "json"], &opened.bytes)
+        .await?;
     let mut tree: Value = serde_json::from_slice(&tree).map_err(|_| Refusal::Unreadable)?;
     let styled = words(&tree["meta"]["title"]);
     let title = [styled, opened.styled, opened.property]
@@ -38,11 +55,12 @@ pub async fn convert(kind: Kind, stem: &str, bytes: &[u8]) -> Result<Converted, 
         .map(|title| title.split_whitespace().collect::<Vec<_>>().join(" "))
         .find(|title| !title.is_empty());
     tidy(&mut tree, title.as_deref());
-    let written = pandoc(
-        &["-f", "json", "-t", "gfm-raw_html", "--wrap=none"],
-        tree.to_string().as_bytes(),
-    )
-    .await?;
+    let written = pandoc
+        .run(
+            &["-f", "json", "-t", "gfm-raw_html", "--wrap=none"],
+            tree.to_string().as_bytes(),
+        )
+        .await?;
     let (_, markdown) = convert::cleaned(convert::utf8(&written)?);
     Ok(Converted {
         title: title.unwrap_or_else(|| stem.to_string()),
@@ -50,14 +68,32 @@ pub async fn convert(kind: Kind, stem: &str, bytes: &[u8]) -> Result<Converted, 
     })
 }
 
-/// Runs pandoc, which `--sandbox` keeps from reading other files and the
-/// network.
-async fn pandoc(args: &[&str], input: &[u8]) -> Result<Vec<u8>, Refusal> {
-    let mut all = vec!["+RTS", "-M256M", "-RTS", "--sandbox"];
-    all.extend(args);
-    process::run("pandoc", &all, input)
-        .await
-        .map_err(|process::Failed::Status| Refusal::Unreadable)
+/// The pandoc of one conversion.
+struct Pandoc<'a> {
+    program: &'a Path,
+    memory_mb: u32,
+    deadline: Instant,
+}
+
+impl Pandoc<'_> {
+    /// Runs pandoc, which `--sandbox` keeps from reading other files and the
+    /// network.
+    async fn run(&self, args: &[&str], input: &[u8]) -> Result<Vec<u8>, Refusal> {
+        let memory = format!("-M{}M", self.memory_mb);
+        let mut all = vec!["+RTS", &memory, "-RTS", "--sandbox"];
+        all.extend(args);
+        process::run(self.program, &all, input, self.deadline)
+            .await
+            .map_err(|failed| match failed {
+                process::Failed::Missing => Refusal::Unreadable,
+                process::Failed::TooSlow => Refusal::TooSlow,
+                process::Failed::TooMuch => Refusal::TextTooLarge,
+                // A signal is how the system stops a program that takes its
+                // memory
+                process::Failed::Status(Some(OUT_OF_HEAP) | None) => Refusal::OutOfMemory,
+                process::Failed::Status(_) => Refusal::Unreadable,
+            })
+    }
 }
 
 /// A file as it is handed to pandoc, and what it says of its own title, which
