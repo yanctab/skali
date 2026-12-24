@@ -3,6 +3,9 @@
 
 use skali_module_api::sqlx::{self, PgPool};
 
+/// The most a picture may weigh: 5 MB.
+pub const MAX_BYTES: usize = 5 * 1024 * 1024;
+
 /// The media type the content is, by its first bytes. The name a file came
 /// with says nothing, and SVG is none of these: it can carry script. A copy
 /// from the server's images.rs, which a tile may not depend on.

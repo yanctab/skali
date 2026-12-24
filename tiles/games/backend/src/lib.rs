@@ -1,5 +1,7 @@
 //! The `games` module. See the tile spec in `../../README.md`.
 
+use skali_module_api::axum::extract::DefaultBodyLimit;
+use skali_module_api::axum::handler::Handler;
 use skali_module_api::{Command, Module, Permission, Route, Rule, Tile, Visibility};
 
 mod api;
@@ -97,7 +99,9 @@ pub fn module() -> Module {
             Route::post(
                 "/admin/weekend-post/background",
                 "configure",
-                post::api::put_background,
+                // axum's own limit for a body is below the picture's
+                post::api::put_background
+                    .layer(DefaultBodyLimit::max(post::image::MAX_BYTES + 1024)),
             ),
         ])
         .commands([

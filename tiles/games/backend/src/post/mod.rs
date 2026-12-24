@@ -2,7 +2,7 @@
 
 pub(crate) mod api;
 pub(crate) mod cli;
-mod image;
+pub(crate) mod image;
 mod layout;
 mod look;
 mod names;

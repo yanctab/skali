@@ -1,6 +1,7 @@
 //! The routes of the weekend post's settings.
 
 use skali_module_api::axum::body::Bytes;
+use skali_module_api::axum::extract::rejection::BytesRejection;
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
@@ -10,7 +11,19 @@ use skali_module_api::Ctx;
 use super::image;
 
 /// `POST /admin/weekend-post/background`: the picture, as the body.
-pub async fn put_background(ctx: Ctx, bytes: Bytes) -> Response {
+pub async fn put_background(ctx: Ctx, body: Result<Bytes, BytesRejection>) -> Response {
+    let too_large = || refused(StatusCode::PAYLOAD_TOO_LARGE, "image_too_large");
+    let bytes = match body {
+        Ok(bytes) => bytes,
+        // Over the route's limit for a body, which is above the picture's
+        Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            return too_large()
+        }
+        Err(rejection) => return rejection.into_response(),
+    };
+    if bytes.len() > image::MAX_BYTES {
+        return too_large();
+    }
     let Some(content_type) = image::content_type(&bytes) else {
         return refused(StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_image");
     };

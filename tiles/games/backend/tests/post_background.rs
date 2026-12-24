@@ -59,3 +59,25 @@ fn a_file_that_is_no_png_jpeg_or_webp_by_content_is_refused() {
         assert_eq!(answers, vec![refused; 4]);
     });
 }
+
+#[test]
+fn a_file_over_five_megabytes_is_refused() {
+    run(async {
+        let mut answers = Vec::new();
+        // the largest allowed, one byte more, and more than any body may be
+        for size in [5 * 1024 * 1024, 5 * 1024 * 1024 + 1, 7 * 1024 * 1024] {
+            let mut bytes = PNG.to_vec();
+            bytes.resize(size, 0);
+            let app = TestApp::new(tile_games::module()).await;
+            let admin = app.admin().await;
+            let answer = app.post_file(&admin, BACKGROUND, bytes).await;
+            answers.push((answer.status, answer.body));
+        }
+
+        let refused = (413, json!({ "reason": "image_too_large" }));
+        assert_eq!(
+            answers,
+            [(204, json!(null)), refused.clone(), refused]
+        );
+    });
+}
