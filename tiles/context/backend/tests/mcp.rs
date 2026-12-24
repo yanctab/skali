@@ -266,3 +266,48 @@ fn without_the_library_grant_or_anonymous_access_there_are_no_tools_and_a_call_i
         }
     });
 }
+
+/// A library open to the public with one uploaded document, published at
+/// `url`, and its id.
+async fn uploaded(url: &str) -> (TestApp, Value) {
+    let app = TestApp::new(tile_context::module()).await;
+    let admin = app.admin().await;
+    let document = json!({
+        "title": "Membership rules",
+        "section": "Documents",
+        "url": url,
+        "markdown": "## Fees\n\nThe fee is due in bananas.",
+        "file_name": "rules.md",
+    });
+    let added = app.send(&admin, "POST", "/admin/documents", document).await;
+    assert_eq!(added.status, 201, "{}", added.body);
+    open_to_the_public(&app).await;
+    (app, added.body["id"].clone())
+}
+
+/// Where the document is published, when it is.
+const PUBLISHED: &str = "https://club.example/rules.pdf";
+
+#[test]
+fn get_document_heads_an_uploaded_document_with_its_days_and_the_address_it_has() {
+    run(async {
+        for (url, source) in [
+            (PUBLISHED, format!("Source: {PUBLISHED}\n")),
+            ("", String::new()),
+        ] {
+            let (app, id) = uploaded(url).await;
+            let text = call(&app, "list_documents", json!({})).await;
+            let listed = serde_json::from_str::<Vec<Value>>(&text).unwrap().remove(0);
+            let day = |date: &str| listed[date].as_str().unwrap()[..10].to_string();
+            assert_eq!(
+                call(&app, "get_document", json!({ "id": id })).await,
+                format!(
+                    "# Membership rules\n\n{source}Uploaded: {}\nChanged: {}\n\n\
+                     ## Fees\n\nThe fee is due in bananas.",
+                    day("fetched"),
+                    day("changed")
+                )
+            );
+        }
+    });
+}
