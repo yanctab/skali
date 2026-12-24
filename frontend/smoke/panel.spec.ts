@@ -14,7 +14,7 @@ test("the seeded admin logs in, sees the Hello tile and opens Users", async ({ p
 
   // The Hello tile is public: only a logged-in panel says the login worked
   const button = page.getByRole("banner").locator("button[aria-expanded]");
-  const logOut = page.getByRole("button", { name: "Log out" });
+  const logOut = page.getByRole("banner").getByRole("button", { name: "Log out" });
   await button.click();
   await expect(logOut).toBeVisible();
   await page.keyboard.press("Escape");
