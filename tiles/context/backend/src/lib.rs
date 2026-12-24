@@ -75,6 +75,7 @@ pub fn module() -> Module {
             Route::post("/admin/crawl", "configure", api::crawl_now),
             Route::get("/admin/runs", "configure", api::runs),
             Route::get("/admin/pages", "configure", api::pages),
+            Route::get("/admin/pages/{id}", "configure", api::page),
         ])
         .commands([
             Command::new(cli::crawl_command(), "configure", cli::crawl),

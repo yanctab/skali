@@ -34,31 +34,62 @@ pub struct Listed {
     pub status: Freshness,
 }
 
+/// One page as the admin reads it.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Page {
+    #[serde(flatten)]
+    pub listed: Listed,
+    /// The text as the library holds it.
+    pub markdown: String,
+}
+
 /// Every page of the library with how fresh it is, by section and title.
 pub async fn listed(db: &PgPool) -> Result<Vec<Listed>, sqlx::Error> {
-    let rows = sqlx::query(concat!(
-        "SELECT page.id, page.title, page.url, page.section, page.fetched, page.changed, ",
+    admin_rows(db, None).await?.iter().map(as_listed).collect()
+}
+
+/// The page `id`, if the library has it.
+pub async fn page(db: &PgPool, id: i64) -> Result<Option<Page>, sqlx::Error> {
+    admin_rows(db, Some(id))
+        .await?
+        .first()
+        .map(|row| {
+            Ok(Page {
+                listed: as_listed(row)?,
+                markdown: row.try_get("markdown")?,
+            })
+        })
+        .transpose()
+}
+
+/// The library's pages as the admin sees them: all of them without their text,
+/// or the page `id` with it.
+async fn admin_rows(db: &PgPool, id: Option<i64>) -> Result<Vec<PgRow>, sqlx::Error> {
+    sqlx::query(concat!(
+        "SELECT page.id, page.title, page.url, page.section, page.fetched, page.changed,
+             CASE WHEN $1 IS NOT NULL THEN page.markdown END AS markdown, ",
         stale!(),
         " AS stale
          FROM context.page
          LEFT JOIN context.section ON section.name = page.section
-         WHERE page.status = 'ok'
+         WHERE page.status = 'ok' AND ($1 IS NULL OR page.id = $1)
          ORDER BY page.section, page.title, page.path"
     ))
+    .bind(id)
     .fetch_all(db)
-    .await?;
-    rows.into_iter()
-        .map(|row| {
-            Ok(Listed {
-                status: if row.try_get("stale")? {
-                    Freshness::Stale
-                } else {
-                    Freshness::Current
-                },
-                document: documented(&row)?,
-            })
-        })
-        .collect()
+    .await
+}
+
+fn as_listed(row: &PgRow) -> Result<Listed, sqlx::Error> {
+    Ok(Listed {
+        document: documented(row)?,
+        status: if row.try_get("stale")? {
+            Freshness::Stale
+        } else {
+            Freshness::Current
+        },
+    })
 }
 
 fn documented(row: &PgRow) -> Result<Document, sqlx::Error> {

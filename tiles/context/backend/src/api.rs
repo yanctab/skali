@@ -2,6 +2,7 @@
 
 use chrono::Utc;
 use skali_module_api::axum::extract::rejection::JsonRejection;
+use skali_module_api::axum::extract::Path;
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
@@ -111,6 +112,15 @@ pub async fn runs(ctx: Ctx) -> Response {
 pub async fn pages(ctx: Ctx) -> Response {
     match library::listed(ctx.db()).await {
         Ok(pages) => Json(json!({ "pages": pages })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `GET /admin/pages/{id}`: one page with its text.
+pub async fn page(ctx: Ctx, Path(id): Path<i64>) -> Response {
+    match library::page(ctx.db(), id).await {
+        Ok(Some(page)) => Json(page).into_response(),
+        Ok(None) => refused(StatusCode::NOT_FOUND, "no_page"),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }

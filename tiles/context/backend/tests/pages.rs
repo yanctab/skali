@@ -56,3 +56,21 @@ fn a_page_more_than_twice_its_sections_interval_old_is_stale() {
         );
     });
 }
+
+#[test]
+fn a_page_is_read_as_markdown_with_its_source_and_dates() {
+    run(async {
+        let (site, app) = library_of(&[("Fees", "<h1>Juniors</h1><p>Free</p>")]).await;
+        let listed = read(&app, "/admin/pages").await["pages"][0].clone();
+        let mut page = read(&app, &format!("/admin/pages/{}", listed["id"])).await;
+        let markdown = page.as_object_mut().unwrap().remove("markdown");
+        assert_eq!(
+            (markdown, page["url"].clone(), page),
+            (
+                Some(json!("## Juniors\n\nFree")),
+                json!(format!("{}/sida/1", site.address)),
+                listed
+            )
+        );
+    });
+}
