@@ -234,7 +234,11 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
         label="Games settings"
         tabs={[
           { id: "seasons", label: "Seasons", content: seasonsTab },
-          { id: "weekend-post", label: "Weekend post", content: <WeekendPostTab /> },
+          {
+            id: "weekend-post",
+            label: "Weekend post",
+            content: <WeekendPostTab client={client} moduleId={moduleId} />,
+          },
         ]}
       />
     </PageLayout>

@@ -1,4 +1,7 @@
-/** The settings of the weekend post: none yet. */
-export function WeekendPostTab() {
-  return <p className="text-muted">The look of the weekend post will be set here.</p>;
+import type { TilePageProps } from "@skali/kit";
+import { Venues } from "./Venues";
+
+/** The settings of the weekend post. */
+export function WeekendPostTab(props: Pick<TilePageProps, "client" | "moduleId">) {
+  return <Venues {...props} />;
 }

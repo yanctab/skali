@@ -121,9 +121,8 @@ fn next_weekends_home_games_are_answered_as_rows() {
         let cancelled = event("c", saturday, "P14", "East IK", "Sport Hall")
             .replace("END:VEVENT", "STATUS:CANCELLED\nEND:VEVENT");
         // One internal game, as the calendar has it once for each team
-        let internal = ["F11", "P12"].map(|team| {
-            event(team, saturday, team, "North IF", "Sport Hall")
-        });
+        let internal =
+            ["F11", "P12"].map(|team| event(team, saturday, team, "North IF", "Sport Hall"));
         let events = [internal.concat(), cancelled];
         stored(&app, &events.concat()).await;
         save_venues(&app, &admin, json!(["sport hall"])).await;
