@@ -452,12 +452,13 @@ fn the_status_the_page_count_and_the_pages_tab_leave_documents_out() {
 fn a_document_is_never_stale_whatever_its_age_and_section() {
     run(async {
         let (_site, app) = library_of(&[("News", "<p>Kit</p>")]).await;
-        // A section of the crawler, which is fetched every 7 days
-        let mut document = fees();
-        document["section"] = json!("Fixed pages");
-        let id = add(&app, document).await.body["id"].as_i64().unwrap();
+        let id = add(&app, fees()).await.body["id"].as_i64().unwrap();
+        // In a section of the crawler, which is fetched every 7 days: not to
+        // be had through the routes, which keep the names apart
         skali_module_api::sqlx::query(
-            "UPDATE context.page SET fetched = fetched - interval '1 year'",
+            "UPDATE context.page SET fetched = fetched - interval '1 year',
+                 section = 'Fixed pages'
+             WHERE origin = 'upload'",
         )
         .execute(app.db())
         .await
@@ -755,5 +756,57 @@ fn a_crawled_page_is_not_read_changed_or_deleted_by_the_document_routes() {
             )
         );
         assert_eq!(read(&app, &format!("/admin/pages/{id}")).await, before);
+    });
+}
+
+#[test]
+fn a_document_in_a_section_of_the_crawler_is_refused_when_added_and_when_saved() {
+    run(async {
+        let (_site, app) = library_of(&[("News", "<p>Kit</p>")]).await;
+        let mut document = fees();
+        document["section"] = json!(" Fixed pages ");
+        let added = add(&app, document).await;
+        let id = add(&app, fees()).await.body["id"].as_i64().unwrap();
+        let saved = edit(&app, id, "section", "Fixed pages").await;
+        assert_eq!(
+            (refused(&added), refused(&saved)),
+            ((400, "section_name_taken"), (400, "section_name_taken"))
+        );
+        let listed = read(&app, "/admin/documents").await;
+        assert_eq!(listed["documents"].as_array().unwrap().len(), 1);
+    });
+}
+
+/// Saves the source with its section of the fixed pages named `name`.
+async fn name_a_section(app: &TestApp, name: &str) -> Answer {
+    let mut source = read(app, "/admin/source").await["source"].clone();
+    source["sections"][3]["name"] = json!(name);
+    let admin = app.admin().await;
+    app.send(&admin, "PUT", "/admin/source", source).await
+}
+
+#[test]
+fn a_source_with_a_section_that_a_document_has_is_refused() {
+    run(async {
+        let (_site, app) = library_of(&[("News", "<p>Kit</p>")]).await;
+        add(&app, fees()).await;
+        let before = read(&app, "/admin/source").await;
+        let answer = name_a_section(&app, " Documents ").await;
+        assert_eq!(refused(&answer), (400, "section_name_of_documents"));
+        assert_eq!(read(&app, "/admin/source").await, before);
+    });
+}
+
+#[test]
+fn a_name_the_crawler_no_longer_has_is_free_for_documents() {
+    run(async {
+        let (_site, app) = library_of(&[("News", "<p>Kit</p>")]).await;
+        // The crawled page keeps the old name until it is fetched again
+        let old = read(&app, "/admin/pages").await["pages"][0]["section"].clone();
+        assert_eq!(old, json!("Fixed pages"));
+        assert_eq!(name_a_section(&app, "Renamed").await.status, 200);
+        let mut document = fees();
+        document["section"] = old;
+        assert_eq!(add(&app, document).await.status, 201);
     });
 }

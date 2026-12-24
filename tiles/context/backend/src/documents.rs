@@ -52,6 +52,27 @@ impl Upload {
     }
 }
 
+// A section is the crawler's or the documents'. What the crawler's are now
+// decides, not the names its pages may still have
+
+/// Whether the source has a section of this name.
+pub async fn name_of_the_crawler(db: &PgPool, section: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT FROM context.section WHERE name = $1)")
+        .bind(section)
+        .fetch_one(db)
+        .await
+}
+
+/// Whether a document is in a section of one of these names.
+pub async fn in_any_of(db: &PgPool, sections: &[&str]) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM context.page WHERE origin = 'upload' AND section = ANY($1))",
+    )
+    .bind(sections)
+    .fetch_one(db)
+    .await
+}
+
 /// Adds the document with its chunks and gives its id.
 pub async fn add(db: &mut PgConnection, document: &Upload) -> Result<i64, sqlx::Error> {
     let now = Utc::now();

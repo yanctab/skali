@@ -37,6 +37,12 @@ pub async fn put_source(ctx: Ctx, source: Result<Json<Source>, JsonRejection>) -
         Ok(source) => source.named(),
         Err(invalid) => return refused(StatusCode::BAD_REQUEST, reason(invalid)),
     };
+    let names: Vec<&str> = source.sections.iter().map(|s| s.name.as_str()).collect();
+    match documents::in_any_of(ctx.db(), &names).await {
+        Ok(false) => {}
+        Ok(true) => return refused(StatusCode::BAD_REQUEST, "section_name_of_documents"),
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
     if repo::save(ctx.db(), &source).await.is_err() {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
@@ -219,7 +225,7 @@ pub async fn put_document(
     Path(id): Path<i64>,
     document: Result<Json<Upload>, JsonRejection>,
 ) -> Response {
-    let document = match checked(document) {
+    let document = match checked(&ctx, document).await {
         Ok(document) => document,
         Err(refusal) => return *refusal,
     };
@@ -243,7 +249,7 @@ async fn update(ctx: &Ctx, id: i64, document: &Upload) -> Result<Response, ()> {
 
 /// `POST /admin/documents`: adds a document to the library.
 pub async fn add_document(ctx: Ctx, document: Result<Json<Upload>, JsonRejection>) -> Response {
-    let document = match checked(document) {
+    let document = match checked(&ctx, document).await {
         Ok(document) => document,
         Err(refusal) => return *refusal,
     };
@@ -254,7 +260,10 @@ pub async fn add_document(ctx: Ctx, document: Result<Json<Upload>, JsonRejection
 
 /// The document that is sent, tidied, if it is as an added or changed one has
 /// to be; else the answer that refuses it.
-fn checked(document: Result<Json<Upload>, JsonRejection>) -> Result<Upload, Box<Response>> {
+async fn checked(
+    ctx: &Ctx,
+    document: Result<Json<Upload>, JsonRejection>,
+) -> Result<Upload, Box<Response>> {
     let too_large = || {
         Box::new(refused(
             StatusCode::PAYLOAD_TOO_LARGE,
@@ -271,14 +280,19 @@ fn checked(document: Result<Json<Upload>, JsonRejection>) -> Result<Upload, Box<
     if document.markdown.len() > convert::MOST_TEXT_BYTES {
         return Err(too_large());
     }
-    document.checked().map_err(|invalid| {
-        let reason = match invalid {
+    let refusal = |reason| Box::new(refused(StatusCode::BAD_REQUEST, reason));
+    let document = document.checked().map_err(|invalid| {
+        refusal(match invalid {
             documents::Invalid::Title => "title_missing",
             documents::Invalid::Section => "section_missing",
             documents::Invalid::Url => "url_invalid",
-        };
-        Box::new(refused(StatusCode::BAD_REQUEST, reason))
-    })
+        })
+    })?;
+    match documents::name_of_the_crawler(ctx.db(), &document.section).await {
+        Ok(false) => Ok(document),
+        Ok(true) => Err(refusal("section_name_taken")),
+        Err(_) => Err(Box::new(StatusCode::INTERNAL_SERVER_ERROR.into_response())),
+    }
 }
 
 async fn add(ctx: &Ctx, document: &Upload) -> Result<Response, ()> {
