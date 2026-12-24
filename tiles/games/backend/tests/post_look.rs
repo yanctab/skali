@@ -247,3 +247,27 @@ fn with_auto_adjust_the_stored_area_sizes_and_weights_are_not_used() {
         assert!(standard == changed, "the stored values were used");
     });
 }
+
+#[test]
+fn the_preview_takes_1_to_12_made_up_games_and_refuses_another_number() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+        app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
+
+        let mut pictures = Vec::new();
+        for games in [json!(1), json!(12)] {
+            let body = json!({ "games": games });
+            pictures.push(png(&app.send(&admin, "POST", PREVIEW, body).await.body));
+        }
+        let mut refused = Vec::new();
+        for games in [json!(0), json!(13), json!(-1), json!(2.5), json!("six")] {
+            let body = json!({ "games": games });
+            let answer = app.send(&admin, "POST", PREVIEW, body).await;
+            refused.push((answer.status, answer.body["reason"].clone()));
+        }
+
+        assert!(pictures[0] != pictures[1] && pictures.iter().all(|png| !png.is_empty()));
+        assert_eq!(refused, vec![(400, json!("games_out_of_range")); 5]);
+    });
+}
