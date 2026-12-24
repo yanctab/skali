@@ -46,14 +46,24 @@ pub fn module() -> Module {
                 .available_with("games.sync")
                 .route("/games/sync"),
         )
-        // It is the grant of the tile that decides. `read` is public by rule,
-        // so that `games` can be granted to the public; the others take a
-        // logged-in user, and the grant of `games-admin` is left to admins.
+        .tile(
+            Tile::new("weekend-post")
+                .title("Weekend post")
+                .description("The coming weekend, ready to post")
+                .icon("image")
+                .available_with("games.post")
+                .route("/games/weekend-post"),
+        )
+        // It is the grant of the tile that decides. `read` and `post` are public
+        // by rule, so that `games` and `weekend-post` can be granted to the
+        // public; the others take a logged-in user, and the grant of
+        // `games-admin` is left to admins.
         .permissions([
             Permission::new("read", Rule::Public).tile("games"),
             Permission::new("sync", Rule::LoggedIn).tile("games-sync"),
             Permission::new("runs.read", Rule::LoggedIn).tile("games-sync"),
             Permission::new("configure", Rule::LoggedIn).tile("games-admin"),
+            Permission::new("post", Rule::Public).tile("weekend-post"),
         ])
         .routes([
             Route::get("/games", "read", api::read),
@@ -67,6 +77,7 @@ pub fn module() -> Module {
             Route::delete("/admin/seasons/{id}", "configure", api::delete),
             Route::put("/admin/seasons/{id}/source", "configure", api::put_source),
             Route::put("/admin/seasons/{id}/dates", "configure", api::put_dates),
+            Route::get("/weekend-post/weekend", "post", post::weekend),
         ])
         .commands([
             Command::new(cli::seasons_command(), "configure", cli::seasons),

@@ -365,3 +365,31 @@ fn the_game_schedule_is_in_both_panel_configs_and_locked_without_a_grant() {
         );
     });
 }
+
+#[test]
+fn the_weekend_post_has_a_grant_of_its_own() {
+    run(async {
+        const WEEKEND: &str = "/weekend-post/weekend";
+        let app = TestApp::new(tile_games::module()).await;
+        let bob = app.user("bob@club.example").await;
+        let visitor = app.anonymous();
+        let ungranted = [
+            refused(app.get(&visitor, WEEKEND).await),
+            refused(app.get(&bob, WEEKEND).await),
+        ];
+        app.grant_to_user("games", "bob@club.example").await;
+        let with_games = app.get(&bob, WEEKEND).await.status;
+        app.grant_to_public("weekend-post").await;
+        let public = app.get(&visitor, WEEKEND).await.status;
+        let games = app.get(&visitor, "/games").await.status;
+        assert_eq!(
+            (ungranted, with_games, public, games),
+            (
+                [(401, json!("login_required")), (403, json!("forbidden"))],
+                403,
+                200,
+                401
+            )
+        );
+    });
+}

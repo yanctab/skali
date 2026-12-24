@@ -2,8 +2,12 @@
 
 mod weekend;
 
-use chrono::NaiveDate;
+use chrono::{NaiveDate, Utc};
 use chrono_tz::Tz;
+use skali_module_api::axum::http::StatusCode;
+use skali_module_api::axum::response::{IntoResponse, Response};
+use skali_module_api::axum::Json;
+use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
 use crate::api;
@@ -21,6 +25,15 @@ fn zone_of(seasons: &[Season], today: NaiveDate) -> Tz {
 /// The timezone the weekend is told in.
 async fn zone(ctx: &Ctx) -> Result<Tz, sqlx::Error> {
     Ok(zone_of(&api::seasons(ctx).await?, api::today()))
+}
+
+/// `GET /weekend-post/weekend`: the two days of next weekend.
+pub async fn weekend(ctx: Ctx) -> Response {
+    let Ok(zone) = zone(&ctx).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let (saturday, sunday) = weekend::next(Utc::now(), zone);
+    Json(json!({ "saturday": saturday, "sunday": sunday })).into_response()
 }
 
 #[cfg(test)]
