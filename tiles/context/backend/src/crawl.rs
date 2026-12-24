@@ -48,6 +48,13 @@ pub struct Counts {
     pub would_fetch: Option<Vec<Planned>>,
 }
 
+impl Counts {
+    /// Whether pages failed and no page came through or left the library.
+    fn only_errors(&self) -> bool {
+        self.new + self.changed + self.unchanged + self.removed == 0 && !self.errors.is_empty()
+    }
+}
+
 #[derive(Debug, Serialize)]
 #[serde(crate = "skali_module_api::serde")]
 pub struct Planned {
@@ -236,7 +243,10 @@ impl Started {
             would_fetch: options.dry_run.then(Vec::new),
             ..Counts::default()
         };
-        let walked = walk(db, plan, options, run.as_ref(), &mut counts, progress).await;
+        let mut walked = walk(db, plan, options, run.as_ref(), &mut counts, progress).await;
+        if walked.is_ok() && counts.only_errors() {
+            walked = Err("every page failed".to_string());
+        }
         if let Some(run) = run {
             // Why a run failed is kept with what else went wrong
             counts.errors.extend(walked.clone().err());

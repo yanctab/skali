@@ -202,7 +202,8 @@ fetched or removed.
 one is going another is refused with "a crawl is already running" (a Postgres advisory lock). The
 counts, the errors and how far it has come are written as the run goes. Its `status` is `running`, `done`,
 `done_with_errors` (some pages could not be fetched or read), `failed` (the run stopped, for
-instance on an unreadable `robots.txt`; the reason is the last of its errors) or `interrupted`: a
+instance on an unreadable `robots.txt`, or it had errors and no page was new, changed, unchanged or
+removed: "every page failed"; the reason is the last of its errors) or `interrupted`: a
 run that is recorded as running while none holds the lock, because of a restart for instance. It
 has no end, and the pages it fetched stay. A crawl that is refused before it starts, such as for
 an unknown section, is no run.
