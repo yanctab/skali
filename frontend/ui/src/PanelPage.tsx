@@ -195,8 +195,8 @@ export function PanelPage() {
   return (
     // It reaches at least the bottom of the window, under the 4rem of the menu bar
     <div
-      // With a box open there is room below the last row for it
-      className={`surface-dark hero-glow min-h-[calc(100dvh-4rem)] px-4 sm:px-6 ${opened === null ? "pb-20" : "pb-[34rem]"} ${welcomed ? "pt-[clamp(2.75rem,8vw,6.5rem)]" : "pt-12"}`}
+      // With a box open there is room below the last row for it at its highest
+      className={`surface-dark hero-glow min-h-[calc(100dvh-4rem)] px-4 sm:px-6 ${opened === null ? "pb-20" : "pb-[calc(100dvh-4rem)]"} ${welcomed ? "pt-[clamp(2.75rem,8vw,6.5rem)]" : "pt-12"}`}
     >
       <div className="mx-auto max-w-6xl">
         {/* The visible heading takes its place */}
