@@ -60,6 +60,17 @@ fn tidy(values: &mut Vec<String>) {
 }
 
 impl Source {
+    /// How skali names itself when it reads the site. It is no setting.
+    // Nothing is fetched yet: the sync is the first to use it
+    #[cfg_attr(not(test), expect(dead_code))]
+    pub fn user_agent(&self) -> String {
+        format!(
+            "skali-crawler/{} (+{})",
+            env!("CARGO_PKG_VERSION"),
+            self.address
+        )
+    }
+
     /// The source without spaces around its values and without blank lines,
     /// if it can be used.
     pub fn checked(mut self) -> Result<Self, Invalid> {
@@ -90,5 +101,22 @@ pub fn defaults() -> Source {
         coach_headings: strings(&["Tränare", "Assisterande tränare", "Coacher", "Ledare"]),
         other_headings: strings(&["Kontaktperson", "Administratör", "Information"]),
         pause_ms: 1500,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_user_agent_names_skali_and_the_address() {
+        let source = Source {
+            address: "https://club.example/our-teams".to_string(),
+            ..defaults()
+        };
+        assert_eq!(
+            source.user_agent(),
+            "skali-crawler/0.1.0 (+https://club.example/our-teams)"
+        );
     }
 }
