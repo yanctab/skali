@@ -25,7 +25,7 @@ export function refusal(error: unknown): string {
 }
 
 /** The source as the fields show it: the headings one a line, the pause in seconds. */
-function fields(source: Source) {
+export function fields(source: Source) {
   return {
     address: source.address,
     coachHeadings: source.coach_headings.join("\n"),
@@ -36,12 +36,12 @@ function fields(source: Source) {
 
 type Fields = ReturnType<typeof fields>;
 
-function values(shown: Fields): Source {
+export function values(shown: Fields): Source {
   return {
     address: shown.address,
     coach_headings: shown.coachHeadings.split("\n"),
     other_headings: shown.otherHeadings.split("\n"),
-    pause_ms: Number(shown.pause),
+    pause_ms: Math.round(Number(shown.pause) * 1000),
   };
 }
 
