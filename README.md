@@ -54,6 +54,9 @@ An early skeleton. What works today:
   `skali context search` search it, and an LLM searches, lists and reads it over MCP; an admin
   also uploads Word, ODT, PDF, Markdown and text files to it on the Documents tab
   ([spec](tiles/context/README.md));
+- the `teams` module, as far as its settings: an admin saves the address of the club's team
+  list and the headings of its team pages on the page at `/teams/admin`. Nothing is fetched yet
+  ([spec](tiles/teams/README.md));
 - a first frontend: the panel as cards under section headings in the browser, with its name,
   welcome section, sections and order from the panel config, and an edit view for admins,
   started from the menu, that shows switched-off tiles too and opens an edit box on a tile, to
@@ -501,7 +504,7 @@ adds a tile to its build nor rearranges its panel.
 ## How a build is put together
 
 ```
-variants/demo.toml          tiles = ["hello", "games", "context"]
+variants/demo.toml          tiles = ["hello", "games", "context", "teams"]
 tiles/<id>/                 a tile: README.md (spec) + backend/ + frontend/
 frontend/client             @skali/client, how the frontend talks to the server
 frontend/kit                @skali/kit, the UI parts that pages share
