@@ -25,9 +25,33 @@ pub struct Run {
     pub added: i64,
     pub updated: i64,
     pub errors: Vec<String>,
+    pub teams: Teams,
+    /// The lines that were not read, by team.
+    pub unread: Vec<Unread>,
     /// Of a run that is going only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub progress: Option<Progress>,
+}
+
+/// The names of the teams a run says something about, in the order of the
+/// list; the names they have now.
+#[derive(Debug, Default, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Teams {
+    pub added: Vec<String>,
+    pub updated: Vec<String>,
+    pub without_coaches: Vec<String>,
+    /// Had coaches from their page before, and now none.
+    pub lost_coaches: Vec<String>,
+    pub lost_practices: Vec<String>,
+}
+
+/// The lines of a team's page that a run could not read.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Unread {
+    pub team: String,
+    pub lines: Vec<String>,
 }
 
 /// How far a run that is going has come.
@@ -171,6 +195,8 @@ fn run(row: PgRow) -> Result<Run, sqlx::Error> {
         added: row.try_get("added")?,
         updated: row.try_get("updated")?,
         errors: row.try_get("errors")?,
+        teams: Teams::default(),
+        unread: Vec::new(),
         progress,
     })
 }
@@ -193,5 +219,61 @@ pub async fn history(db: &PgPool) -> Result<Vec<Run>, sqlx::Error> {
     let rows = sqlx::query("SELECT * FROM teams.run ORDER BY id DESC")
         .fetch_all(db)
         .await?;
-    rows.into_iter().map(run).collect()
+    let mut runs: Vec<Run> = rows.into_iter().map(run).collect::<Result<_, _>>()?;
+    add_teams(db, &mut runs).await?;
+    add_unread(db, &mut runs).await?;
+    Ok(runs)
+}
+
+async fn add_teams(db: &PgPool, runs: &mut [Run]) -> Result<(), sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT r.run_id, r.kind, t.name FROM teams.run_team r
+         JOIN teams.team t ON t.id = r.team_id ORDER BY t.position, t.id",
+    )
+    .fetch_all(db)
+    .await?;
+    for row in rows {
+        let id: i64 = row.try_get("run_id")?;
+        let Some(run) = runs.iter_mut().find(|run| run.id == id) else {
+            continue;
+        };
+        let teams = match row.try_get("kind")? {
+            "added" => &mut run.teams.added,
+            "updated" => &mut run.teams.updated,
+            "without_coaches" => &mut run.teams.without_coaches,
+            "lost_coaches" => &mut run.teams.lost_coaches,
+            _ => &mut run.teams.lost_practices,
+        };
+        teams.push(row.try_get("name")?);
+    }
+    Ok(())
+}
+
+async fn add_unread(db: &PgPool, runs: &mut [Run]) -> Result<(), sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT u.run_id, u.team_id, t.name, u.line FROM teams.unread_line u
+         JOIN teams.team t ON t.id = u.team_id ORDER BY t.position, t.id, u.position",
+    )
+    .fetch_all(db)
+    .await?;
+    let mut before = None;
+    for row in rows {
+        let id: i64 = row.try_get("run_id")?;
+        let team: i64 = row.try_get("team_id")?;
+        let Some(run) = runs.iter_mut().find(|run| run.id == id) else {
+            continue;
+        };
+        // Two teams may have the same name
+        if before != Some((id, team)) {
+            run.unread.push(Unread {
+                team: row.try_get("name")?,
+                lines: Vec::new(),
+            });
+            before = Some((id, team));
+        }
+        if let Some(unread) = run.unread.last_mut() {
+            unread.lines.push(row.try_get("line")?);
+        }
+    }
+    Ok(())
 }

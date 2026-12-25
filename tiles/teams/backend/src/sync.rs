@@ -150,7 +150,7 @@ async fn read(
         run::progress(db, run, listed.len(), 0, None)
             .await
             .map_err(|_| "could not record the run")?;
-        repo::store(db, run, &listed, &pages)
+        repo::store(db, run, &listed, &pages, &changes)
             .await
             .map_err(|_| "could not store the teams")?;
     }

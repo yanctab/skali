@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use site::{Site, SILENT};
 use skali_module_api::serde_json::Value;
+use skali_module_api::sqlx;
 use skali_testing::{json, run, Caller, TestApp};
 
 /// The pause between requests, long enough for a sync to still be going
@@ -169,6 +170,55 @@ fn sync_now_is_refused_when_no_source_is_saved() {
         assert_eq!(
             sync_now(&app, &admin).await,
             (400, json!({ "reason": "no_source" }))
+        );
+    });
+}
+
+/// Presses Sync now and waits for the sync to end.
+async fn synced(app: &TestApp, caller: &Caller) -> Value {
+    assert_eq!(sync_now(app, caller).await.0, 202);
+    ended(app, caller).await
+}
+
+#[test]
+fn a_run_says_what_it_changed_and_what_it_could_not_read() {
+    run(async {
+        let site = club().await;
+        let practice = "Måndagar 17.00-18.00 North Hall";
+        site.serve(
+            "/a",
+            200,
+            &team_page(&["Coaches", "Anna Example", "", practice]),
+        );
+        let (app, admin) = app_reading(&site, 0).await;
+        synced(&app, &admin).await;
+        let list = list_of(&[("A2", "/a"), ("B", "/b"), ("C", "/c")]);
+        site.serve("/our-teams", 200, &list);
+        site.serve("/a", 200, &team_page(&["Onsdag 17-18.30"]));
+        site.serve("/b", 404, "");
+        site.serve(
+            "/c",
+            200,
+            &team_page(&["Coaches", "Cia Example", "we meet outside"]),
+        );
+        let ran = synced(&app, &admin).await;
+        assert_eq!(
+            json!([ran["status"], ran["teams"], ran["errors"], ran["unread"]]),
+            json!([
+                "done_with_errors",
+                {
+                    "added": ["C"],
+                    "updated": ["A2"],
+                    "without_coaches": ["A2"],
+                    "lost_coaches": ["A2"],
+                    "lost_practices": ["A2"]
+                },
+                ["/b: the site has no page at the address"],
+                [
+                    { "team": "A2", "lines": ["Onsdag 17-18.30"] },
+                    { "team": "C", "lines": ["we meet outside"] }
+                ]
+            ])
         );
     });
 }
