@@ -59,7 +59,8 @@ export function PreviewView({ look, image, problem, stretched }: Drawn & { look:
   const percent = (value: Look["area_left"]) => `${Number(value)}%`;
   const areas = look.auto_adjust ? standard : [look];
   return (
-    <div className="flex flex-col gap-3">
+    // The texts as wide as the picture, so that they read as about it
+    <div className="flex max-w-md flex-col gap-3">
       <p role="status" className={stretched && look.auto_adjust ? "" : "sr-only"}>
         {stretched && look.auto_adjust && (
           <>
