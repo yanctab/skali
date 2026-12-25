@@ -40,6 +40,8 @@ async fn club(list: &str) -> (Site, TestApp) {
     let site = Site::start().await;
     site.serve("/robots.txt", 200, "");
     site.serve("/our-teams", 200, list);
+    serve_coaches(&site, &PAGES);
+    serve_coaches(&site, &["/b"]);
     let app = TestApp::new(tile_teams::module()).await;
     set_address(&app, &format!("{}/our-teams", site.address)).await;
     (site, app)
@@ -213,7 +215,8 @@ fn json_prints_the_result_as_json() {
                 "updated": 0,
                 "teams": [
                     { "change": "added", "name": "Youth Red", "group": "Youth", "path": "/youth-red" }
-                ]
+                ],
+                "failed": []
             })
         );
     });
@@ -583,6 +586,52 @@ fn a_sync_adds_changes_and_removes_coaches_as_the_page_does() {
                     coach("Youth Red", "Anna Example", "Leaders"),
                     coach("Youth Red", "Cecilia Example", "Leaders"),
                 ]
+            )
+        );
+    });
+}
+
+/// Serves a page with one coach for each of these teams.
+fn serve_coaches(site: &Site, paths: &[&str]) {
+    for path in paths {
+        site.serve(path, 200, &team_page(&["Coaches", "Anna Example"]));
+    }
+}
+
+#[test]
+fn a_page_that_fails_leaves_the_team_s_coaches_and_is_named() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/a", "A"), ("/b", "B"), ("/c", "C")])).await;
+        serve_coaches(&site, &["/a", "/b", "/c"]);
+        sync(&app).await.unwrap();
+        let before = coaches(&app).await;
+        site.serve("/a", 500, "");
+        site.serve("/b", 302, "/b-new");
+        site.serve("/robots.txt", 200, "User-agent: *\nDisallow: /c\n");
+        let said = sync(&app).await.unwrap();
+        let latest = history(app.db()).await.unwrap().remove(0);
+        let failed = [
+            "/a: the site answered 500",
+            "/b: the page is redirected",
+            "/c: robots.txt does not allow the page",
+        ];
+        assert_eq!(
+            (
+                said.as_str(),
+                coaches(&app).await,
+                latest.status.as_str(),
+                latest.errors,
+                site.requested().contains(&"/b-new".to_string()),
+            ),
+            (
+                "0 added, 0 updated\n\
+                 failed: A /a: the site answered 500\n\
+                 failed: B /b: the page is redirected\n\
+                 failed: C /c: robots.txt does not allow the page",
+                before,
+                "done_with_errors",
+                failed.map(str::to_string).to_vec(),
+                false,
             )
         );
     });

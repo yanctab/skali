@@ -5,7 +5,7 @@ use skali_module_api::sqlx::PgPool;
 use skali_module_api::UserId;
 use url::Url;
 
-use crate::changes::{self, Changes};
+use crate::changes::{self, Changes, Failed};
 use crate::source::Source;
 use crate::{coaches, fetching, list, page, repo, run};
 
@@ -81,12 +81,8 @@ impl Started {
                 .await
                 .map_err(|_| "could not give up the lock of the sync")?,
             Held::Run(going) => {
-                let counts = match &result {
-                    Ok(changes) => Ok((changes.added, changes.updated)),
-                    Err(why) => Err(why.as_str()),
-                };
                 going
-                    .finish(db, counts)
+                    .finish(db, result.as_ref().map_err(String::as_str))
                     .await
                     .map_err(|_| "could not record the run")?;
             }
@@ -110,19 +106,31 @@ async fn read(
     let stored = repo::crawled(db)
         .await
         .map_err(|_| "could not read the teams")?;
-    let changes = changes::between(&listed, &stored);
+    let mut changes = changes::between(&listed, &stored);
     let mut pages = Vec::new();
+    let mut failed = Vec::new();
     for team in &listed {
-        let page = site.team_page(&team.path).await;
-        pages.push(page.ok().map(|html| {
-            let blocks = page::introduction(&html);
-            coaches::read(&blocks, &source.coach_headings, &source.other_headings)
-        }));
+        match site.team_page(&team.path).await {
+            Ok(html) => {
+                let blocks = page::introduction(&html);
+                let read = coaches::read(&blocks, &source.coach_headings, &source.other_headings);
+                pages.push(Some(read));
+            }
+            Err(why) => {
+                failed.push(Failed {
+                    name: team.name.clone(),
+                    path: team.path.clone(),
+                    why,
+                });
+                pages.push(None);
+            }
+        }
     }
     if !dry_run {
         repo::store(db, &listed, &pages)
             .await
             .map_err(|_| "could not store the teams")?;
     }
+    changes.failed = failed;
     Ok(changes)
 }

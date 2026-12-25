@@ -4,6 +4,8 @@ use chrono::{DateTime, Utc};
 use skali_module_api::sqlx::{self, postgres::PgRow, Connection, PgConnection, PgPool, Row};
 use skali_module_api::UserId;
 
+use crate::changes::Changes;
+
 /// How many runs are kept.
 const KEPT: i64 = 20;
 
@@ -71,16 +73,27 @@ pub async fn record(db: &PgPool, lock: Lock, by: Option<UserId>) -> Result<Going
 }
 
 impl Going {
-    /// Records how the run ended: the numbers added and updated, or why it
-    /// failed.
+    /// Records how the run ended: the numbers added and updated and the pages
+    /// that failed, or why it failed.
     pub async fn finish(
         self,
         db: &PgPool,
-        result: Result<(usize, usize), &str>,
+        result: Result<&Changes, &str>,
     ) -> Result<(), sqlx::Error> {
-        let (status, (added, updated), errors) = match result {
-            Ok(counts) => ("done", counts, vec![]),
-            Err(why) => ("failed", (0, 0), vec![why.to_string()]),
+        let (status, added, updated, errors) = match result {
+            Ok(changes) => {
+                let errors: Vec<String> = changes
+                    .failed
+                    .iter()
+                    .map(|page| format!("{}: {}", page.path, page.why))
+                    .collect();
+                let status = match errors.is_empty() {
+                    true => "done",
+                    false => "done_with_errors",
+                };
+                (status, changes.added, changes.updated, errors)
+            }
+            Err(why) => ("failed", 0, 0, vec![why.to_string()]),
         };
         sqlx::query(
             "UPDATE teams.run SET ended = now(), status = $2, added = $3, updated = $4,

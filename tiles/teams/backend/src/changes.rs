@@ -15,6 +15,16 @@ pub struct Changes {
     pub updated: usize,
     /// The teams behind those numbers, in the order of the list.
     pub teams: Vec<Change>,
+    /// The teams whose page could not be read: nothing of theirs is changed.
+    pub failed: Vec<Failed>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Failed {
+    pub name: String,
+    pub path: String,
+    pub why: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -59,5 +69,6 @@ pub fn between(listed: &[Listed], stored: &HashMap<String, Stored>) -> Changes {
         added: count(Kind::Added),
         updated: count(Kind::Updated),
         teams,
+        failed: Vec::new(),
     }
 }

@@ -40,8 +40,20 @@ pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
     }
     Ok(match dry_run {
         true => planned(&changes),
-        false => format!("{} added, {} updated", changes.added, changes.updated),
+        false => {
+            let numbers = format!("{} added, {} updated", changes.added, changes.updated);
+            let lines = [numbers].into_iter().chain(notes(&changes));
+            lines.collect::<Vec<_>>().join("\n")
+        }
     })
+}
+
+/// What there is to tell about the teams' pages.
+fn notes(changes: &Changes) -> impl Iterator<Item = String> + '_ {
+    changes
+        .failed
+        .iter()
+        .map(|page| format!("failed: {} {}: {}", page.name, page.path, page.why))
 }
 
 /// What a dry run prints: each team that would change, and the numbers.
@@ -61,5 +73,6 @@ fn planned(changes: &Changes) -> String {
         "{} would be added, {} updated",
         changes.added, changes.updated
     );
-    teams.chain([numbers]).collect::<Vec<_>>().join("\n")
+    let lines = teams.chain(notes(changes)).chain([numbers]);
+    lines.collect::<Vec<_>>().join("\n")
 }
