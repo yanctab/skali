@@ -77,8 +77,10 @@ digests=images.yaml
 
 # The highest published release, or nothing
 last_release() {
-    gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 100 \
-        --json tagName | jq -r '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true
+    local releases
+    releases="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+        --limit 100 --json tagName)" || die "GitHub could not be asked about the releases"
+    jq -r '.[].tagName' <<< "$releases" | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1
 }
 
 # unfinished_release <last>: the tag of a run that stopped after it made it

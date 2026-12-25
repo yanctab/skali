@@ -165,6 +165,7 @@ case "$1 $2" in
             {app: {slug: "github-actions"}, conclusion: "success"}]}'
         ;;
     "release list")
+        [[ ! -e "$STATE/fail-list" ]] || { echo "HTTP 502" >&2; exit 1; }
         for release in "$releases"/*; do
             [[ -d "$release" && ! -e "$release/draft" ]] && jq -n --arg tag "${release##*/}" '{tagName: $tag}'
         done | jq -s .
@@ -387,6 +388,17 @@ newest_that_passed() {
         grep -q '^package demo at fix: passed$' "$state/calls" || { cat "$state/calls"; return 1; }
 }
 check "the release is of the newest commit that has passed CI, built from that commit" newest_that_passed
+
+stops_without_the_list_of_releases() {
+    fresh
+    release || return 1
+    merge "fix: a fault"
+    : > "$state/calls"
+    touch "$state/fail-list"
+    ! release || { echo "succeeded"; return 1; }
+    [[ -z "$(steps)" && "$(released_tags)" == v0.1.0 ]] || { echo "steps: $(steps); tags: $(released_tags)"; return 1; }
+}
+check "without GitHub's list of releases nothing is done" stops_without_the_list_of_releases
 
 refuses_outside_the_job() {
     fresh
