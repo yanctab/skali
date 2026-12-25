@@ -113,6 +113,9 @@ async fn read(
     let coached = repo::coached(db)
         .await
         .map_err(|_| "could not read the coaches")?;
+    let practised = repo::practised(db)
+        .await
+        .map_err(|_| "could not read the practices")?;
     let mut pages = Vec::new();
     for (read_so_far, team) in listed.iter().enumerate() {
         if let Some(run) = run {
@@ -125,7 +128,7 @@ async fn read(
             Ok(html) => {
                 let blocks = page::introduction(&html);
                 let read = coaches::read(&blocks, &source.coach_headings, &source.other_headings);
-                changes.read(team, &read, &coached);
+                changes.read(team, &read, &coached, &practised);
                 pages.push(Some(read));
             }
             Err(why) => {

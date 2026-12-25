@@ -6,6 +6,7 @@ use skali_module_api::sqlx::{self, PgConnection, PgPool, Row};
 
 use crate::coaches::{Coach, Reading};
 use crate::list::Listed;
+use crate::practices::Practice;
 use crate::source::Source;
 
 /// What is stored of a team that the list is compared with.
@@ -82,9 +83,23 @@ pub async fn coached(db: &PgPool) -> Result<HashSet<String>, sqlx::Error> {
     Ok(paths.into_iter().collect())
 }
 
+/// The paths of the teams that have practices from their page.
+pub async fn practised(db: &PgPool) -> Result<HashSet<String>, sqlx::Error> {
+    let paths: Vec<String> = sqlx::query_scalar(
+        "SELECT t.source_ref FROM teams.team t
+         WHERE t.source_ref IS NOT NULL AND EXISTS (
+             SELECT 1 FROM teams.practice p
+             WHERE p.team_id = t.id AND p.origin = 'svenskalag')",
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(paths.into_iter().collect())
+}
+
 /// Stores the teams of the list, in its order, with what was read of each
 /// one's page. A team that is there keeps its `id`; one that is not on the list
-/// is left as it is, and so are the coaches of one whose page was not read.
+/// is left as it is, and so are the coaches and practices of one whose page
+/// was not read.
 pub async fn store(
     db: &PgPool,
     run: i64,
@@ -109,6 +124,7 @@ pub async fn store(
         .await?;
         if let Some(read) = page {
             store_coaches(&mut transaction, id, &read.coaches).await?;
+            store_practices(&mut transaction, id, &read.practices).await?;
             store_unread(&mut transaction, run, id, &read.unread).await?;
         }
     }
@@ -141,6 +157,35 @@ async fn store_coaches(
         .bind(team)
         .execute(&mut *db)
         .await?;
+    Ok(())
+}
+
+/// Replaces the practices that a team's page gave with those it gives now.
+async fn store_practices(
+    db: &mut PgConnection,
+    team: i64,
+    practices: &[Practice],
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM teams.practice WHERE team_id = $1 AND origin = 'svenskalag'")
+        .bind(team)
+        .execute(&mut *db)
+        .await?;
+    for (position, practice) in (0_i32..).zip(practices) {
+        sqlx::query(
+            "INSERT INTO teams.practice
+                 (team_id, weekday, starts_at, ends_at, venue, note, origin, position)
+             VALUES ($1, $2, $3::time, $4::time, $5, $6, 'svenskalag', $7)",
+        )
+        .bind(team)
+        .bind(i16::from(practice.weekday))
+        .bind(&practice.starts_at)
+        .bind(&practice.ends_at)
+        .bind(&practice.venue)
+        .bind(&practice.note)
+        .bind(position)
+        .execute(&mut *db)
+        .await?;
+    }
     Ok(())
 }
 

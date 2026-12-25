@@ -3,8 +3,8 @@
 A club's teams, who coaches them and when they practise, read from its Svenskalag website.
 
 So far the module has the settings of that source, on the Svenskalag tab of `teams-admin`, and
-the command that imports the teams on the club's team list with the coaches on each team's page.
-Practice times are not read yet, and there is no page for members.
+the command that imports the teams on the club's team list with the coaches and weekly practices
+on each team's page. There is no page for members yet.
 
 ## Tiles
 
@@ -28,6 +28,7 @@ Schema `teams`:
 | `team` | `id`, `name`, `origin` (`svenskalag` or `manual`), `source_ref` (the path of the team's page; empty for a manual team; unique), `group_heading`, `status` (`active`, `delisted` or `removed`), `position` (the place in the team list) |
 | `run` | the last 20 syncs: `id`, `started`, `ended`, `started_by` (the user's id only), `status` (`running`, `done`, `done_with_errors`, `failed` or `interrupted`), `added`, `updated`, `errors`; and for progress `fetched` (team pages gone through), `queue_left` and `current_page` |
 | `coach` | `team_id`, `name`, `role` (the heading they stand under), `origin` (`svenskalag` or `manual`), `position` |
+| `practice` | `team_id`, `weekday` (1 is Monday, 7 is Sunday), `starts_at`, `ends_at`, `venue` and `note` (empty when there is none), `origin` (`svenskalag` or `manual`), `position` |
 | `unread_line` | the lines of a team's page that a run could not read: `run_id`, `team_id`, `position`, `line` |
 
 `team` also has `last_read`, when the team's page was last read.
@@ -64,26 +65,30 @@ Under `/api/modules/teams`. Refusals are `{"reason": "..."}`.
 
 | Command | Permission | Does |
 |---|---|---|
-| `skali teams sync [--dry-run] [--json] --as <email>` | `teams.configure` | imports the teams on the team list, with their coaches |
+| `skali teams sync [--dry-run] [--json] --as <email>` | `teams.configure` | imports the teams on the team list, with their coaches and practices |
 
 A sync prints the numbers of teams added and updated (a team whose name or group changed; coaches
-do not count), and then a line for each of these:
+and practices do not count), and then a line for each of these:
 
 | Line | Means |
 |---|---|
-| `failed: <team> <path>: <why>` | the team's page could not be read; nothing of the team's coaches changed |
+| `failed: <team> <path>: <why>` | the team's page could not be read; nothing of the team's coaches and practices changed |
 | `had coaches, now none: <team> <path>` | its coaches were removed; the club may use a new heading |
+| `had practices, now none: <team> <path>` | its practices were removed |
 | `without coaches: <team> <path>` | the page was read and has no coach |
-| `unread: <team> <path>: <line>` | a line in a list of coaches that is neither a name nor contact details |
+| `unread: <team> <path>: <line>` | a line in a list of coaches that is neither a name nor contact details, or a line that starts with a weekday and cannot be read as a practice |
 
-`--dry-run` prints what would change, and stores no team, coach or run: a `would add:` or
-`would update:` line for each team that would change, a `coach: <team> <path>: <name> (<role>)` line
-for every coach on the pages, the lines above, and the numbers.
+`--dry-run` prints what would change, and stores no team, coach, practice or run: a `would add:` or
+`would update:` line for each team that would change; for every coach and practice on the pages a
+`coach: <team> <path>: <name> (<role>)` or
+`practice: <team> <path>: <weekday> <start>-<end>, <hall> (<note>)` line; the lines above; and the
+numbers.
 
 `--json` prints the result: `added`, `updated`; `teams`, each with `change` (`added` or
 `updated`), `name`, `group` and `path`; `pages`, each page that was read with `name`, `path`,
-`coaches` (`name`, `role`) and `unread`; `failed` (`name`, `path`, `why`); `without_coaches` and
-`lost_coaches` (`name`, `path`). A sync that fails ends the command with a non-zero exit code; one
+`coaches` (`name`, `role`), `practices` (`weekday` such as `monday`, `starts_at`, `ends_at`,
+`venue`, `note`) and `unread`; `failed` (`name`, `path`, `why`); `without_coaches`,
+`lost_coaches` and `lost_practices` (`name`, `path`). A sync that fails ends the command with a non-zero exit code; one
 where only some team pages fail does not.
 
 ## Sync
@@ -92,10 +97,10 @@ where only some team pages fail does not.
   of its page. A team linked twice is stored once. A second sync updates a new name or group.
 - A team is a link in the list of teams of a panel. Links of the site's menu, to profiles, to forms
   and to other websites are not imported.
-- A team that is no longer on the list is left as it is, its coaches too.
+- A team that is no longer on the list is left as it is, its coaches and practices too.
 - If the list cannot be fetched, or has no teams, the sync fails and changes nothing.
-- Then each team's page is read, and its crawled coaches become those on the page. A page that
-  cannot be read changes nothing for that team; the run ends as `done_with_errors`.
+- Then each team's page is read, and its crawled coaches and practices become those on the page. A
+  page that cannot be read changes nothing for that team; the run ends as `done_with_errors`.
 - One sync at a time, a dry run included: a second is refused with "a sync is already running". A
   run that was cut off is read as `interrupted`.
 
@@ -109,11 +114,22 @@ page, never anything in the news. A paragraph, or a part of one between line bre
   A label such as `Namn:` and contact details are taken off. Several names on a line are split at a
   comma, `och`, `&` or `/`. A line with only contact details is skipped.
 - The list ends at a blank line once it has had a coach or contact line, at another heading, at a
-  practice line (a line that starts with a Swedish weekday and has a time range), and at the end of
-  the text block.
+  line that starts with a Swedish weekday and has a time range, and at the end of the text block.
 - Any other line in a list is unread, and the list goes on. A line that starts with a weekday is
   never a name.
 - A name that is twice under one team is stored once, with the first role.
+
+**Practices.** A line of the introduction that starts with a Swedish weekday, singular or plural
+(`Måndag`, `Måndagar`), and has a time range is a weekly practice, under whatever heading it stands.
+
+- A time range is two times with a dash between them, spaces or not: `17.00-18.30`,
+  `17.00 - 18.30`, `17:00-18:30`. An hour may have one digit, and the dash may be a longer one.
+  A `kl.` before the range is left out.
+- The hall is the text before or after the time, and may be missing. Text in parentheses is the
+  note.
+- A line that starts with a weekday and is anything else is unread: no time range, such as
+  `17-18.30`; an end that is not after the start; two ranges; another weekday; text on both sides of
+  the time outside parentheses.
 
 **Fetching** (ADR 0028). Nothing is fetched but `robots.txt`, the entered address and the pages it
 links to as teams, with the pause of the source between requests.

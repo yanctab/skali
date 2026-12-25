@@ -1,6 +1,9 @@
-//! The coaches in the introduction of a team's page. Pure.
+//! The coaches and practices in the introduction of a team's page. Pure.
 
 use skali_module_api::serde::Serialize;
+
+use crate::contacts::{shown, without_contacts, Times, SEPARATOR};
+use crate::practices::{self, Line, Practice};
 
 /// A coach, with the heading they stand under.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -15,12 +18,14 @@ pub struct Coach {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Reading {
     pub coaches: Vec<Coach>,
+    pub practices: Vec<Practice>,
     /// The lines in a list of coaches that are neither a name nor contact
     /// details.
     pub unread: Vec<String>,
 }
 
-/// Reads the coaches under the `coach_headings`, block by block.
+/// Reads the coaches under the `coach_headings` and the weekly practices,
+/// block by block.
 pub fn read(
     blocks: &[Vec<String>],
     coach_headings: &[String],
@@ -42,14 +47,23 @@ pub fn read(
                 role = role.filter(|_| !begun);
                 continue;
             }
-            // Asked of the line as written: a time is not a phone number
-            if is_practice(line) {
-                role = None;
+            // No day is a name, with a time or without one
+            if practices::starts_with_weekday(line) {
+                match practices::read(line) {
+                    Line::Practice(practice) => read.practices.push(practice),
+                    Line::Unread => {
+                        let line = without_contacts(line, Times::Kept);
+                        read.unread.push(shown(&line));
+                    }
+                    Line::Neither => {}
+                }
+                // Asked of the line as written: a time is not a phone number
+                if practices::has_time_range(line) {
+                    role = None;
+                }
                 continue;
             }
-            // No day is a name, with a time or without one
-            let weekday = starts_with_weekday(line);
-            let line = without_contacts(line);
+            let line = without_contacts(line, Times::Counted);
             let (start, rest) = match headings.find(&line) {
                 Some((Heading::Coach(heading), rest)) => {
                     role = Some(heading);
@@ -66,7 +80,7 @@ pub fn read(
             if start && rest.is_empty() {
                 continue;
             }
-            match names(rest, &headings).filter(|_| !weekday) {
+            match names(rest, &headings) {
                 Some(names) => {
                     begun = true;
                     for name in names {
@@ -91,53 +105,6 @@ impl Reading {
             });
         }
     }
-}
-
-const WEEKDAYS: [&str; 7] = [
-    "måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag", "söndag",
-];
-
-/// Whether the line starts with a weekday, singular or plural.
-fn starts_with_weekday(line: &str) -> bool {
-    let first: String = line
-        .trim_start()
-        .chars()
-        .take_while(|c| c.is_alphabetic())
-        .collect::<String>()
-        .to_lowercase();
-    let day = first.strip_suffix("ar").unwrap_or(&first);
-    WEEKDAYS.contains(&day)
-}
-
-/// Whether the line is a weekly practice: a weekday and a time range.
-fn is_practice(line: &str) -> bool {
-    // `17.00 - 18.30` as `17.00-18.30`
-    let dense: String = line
-        .chars()
-        .filter(|c| !c.is_whitespace())
-        .map(|c| match c {
-            '‐' | '‑' | '‒' | '–' | '—' | '−' => '-',
-            '.' => ':',
-            other => other,
-        })
-        .collect();
-    let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
-    let ends_with_time = |text: &str| {
-        let mut back = text.chars().rev();
-        digit(back.next()) && digit(back.next()) && back.next() == Some(':') && digit(back.next())
-    };
-    let starts_with_time = |text: &str| {
-        let hour = text.chars().take_while(char::is_ascii_digit).count();
-        let mut rest = text.chars().skip(hour);
-        (1..=2).contains(&hour)
-            && rest.next() == Some(':')
-            && digit(rest.next())
-            && digit(rest.next())
-    };
-    starts_with_weekday(line)
-        && dense
-            .match_indices('-')
-            .any(|(at, _)| ends_with_time(&dense[..at]) && starts_with_time(&dense[at + 1..]))
 }
 
 enum Heading {
@@ -180,82 +147,6 @@ impl Headings<'_> {
         let rest = rest.trim_matches(SEPARATOR).trim();
         Some((self.of(start)?, rest))
     }
-}
-
-/// Stands where a contact detail or a label was taken out, so that the names
-/// on each side of it stay apart.
-const SEPARATOR: char = '|';
-
-/// The words before a name or a contact detail that are no part of either.
-const LABELS: [&str; 12] = [
-    "namn", "tel", "tfn", "telefon", "mobil", "mob", "mail", "mejl", "e-post", "epost", "e-mail",
-    "email",
-];
-
-/// The fewest digits that are a phone number.
-const PHONE_DIGITS: usize = 6;
-
-/// The line without phone numbers, email addresses and their labels.
-fn without_contacts(line: &str) -> String {
-    let line = ["(at)", "[at]", "(a)"]
-        .iter()
-        .fold(line.replace(['\u{ad}', '\u{200b}'], ""), |line, at| {
-            line.replace(&format!(" {at} "), "@")
-        });
-    // An address and whatever is written together with it
-    let words: Vec<&str> = line
-        .split_whitespace()
-        .map(|word| match word.contains('@') {
-            true => "|",
-            false => word,
-        })
-        .collect();
-    let words = without_phone_numbers(&words.join(" "));
-    words
-        .replace(':', ": ")
-        .split_whitespace()
-        .map(|word| {
-            let label = word.trim_end_matches([':', '.']).to_lowercase();
-            match LABELS.contains(&label.as_str()) {
-                true => "|",
-                false => word,
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-/// Takes out each stretch of digits, and what is written between them, that
-/// is long enough to be a phone number.
-fn without_phone_numbers(line: &str) -> String {
-    let in_number = |c: char| c.is_ascii_digit() || " +-()./‐‑‒–—−".contains(c);
-    let mut kept = String::new();
-    let mut rest = line;
-    while !rest.is_empty() {
-        let end = rest.find(|c| !in_number(c)).unwrap_or(rest.len());
-        if end == 0 {
-            let other = rest.find(in_number).unwrap_or(rest.len());
-            kept.push_str(&rest[..other]);
-            rest = &rest[other..];
-            continue;
-        }
-        let stretch = &rest[..end];
-        match stretch.chars().filter(char::is_ascii_digit).count() < PHONE_DIGITS {
-            true => kept.push_str(stretch),
-            false => kept.push_str(" | "),
-        }
-        rest = &rest[end..];
-    }
-    kept
-}
-
-/// A line without contact details as it is shown to a reader.
-fn shown(line: &str) -> String {
-    let words = line.split(|c: char| c.is_whitespace() || c == SEPARATOR);
-    words
-        .filter(|word| !word.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 /// The names on a line: none when it has only contact details, and no answer
@@ -464,6 +355,23 @@ mod tests {
                 "{practice}"
             );
         }
+    }
+
+    #[test]
+    fn a_team_can_have_several_practices_in_and_after_a_list_of_coaches() {
+        let found = reading(
+            "Måndag 17.00-18.30 Example Hall\nTränare\nAnna Example\nTorsdagar 18.00-19.00\n\n\
+             Lördag 9.00-10.00 Sample Hall",
+        );
+        let practices: Vec<(u8, &str)> = found
+            .practices
+            .iter()
+            .map(|practice| (practice.weekday, practice.venue.as_str()))
+            .collect();
+        assert_eq!(
+            practices,
+            [(1, "Example Hall"), (4, ""), (6, "Sample Hall")]
+        );
     }
 
     #[test]

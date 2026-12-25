@@ -229,10 +229,12 @@ fn json_prints_the_result_as_json() {
                     "name": "Youth Red",
                     "path": "/youth-red",
                     "coaches": [{ "name": "Anna Example", "role": "Coaches" }],
+                    "practices": [],
                     "unread": []
                 }],
                 "without_coaches": [],
-                "lost_coaches": []
+                "lost_coaches": [],
+                "lost_practices": []
             })
         );
     });
@@ -788,10 +790,13 @@ fn no_phone_number_email_address_or_player_gets_anywhere() {
             "Anna Example",
             "Bertil Example",
             "Call or write to any time",
+            "Sample Hall",
+            "bring shoes",
+            "Onsdag ring eller",
         ];
         assert_eq!(
             (found, read.map(|text| all.contains(text))),
-            (vec![], [true; 3])
+            (vec![], [true; 6])
         );
     });
 }
@@ -839,5 +844,132 @@ fn a_run_that_is_going_says_how_far_it_has_come() {
         })
         .await;
         assert_eq!(so_far, (1, 1, Some("/b".to_string())));
+    });
+}
+
+#[test]
+fn a_weekday_line_that_cannot_be_read_is_unread_except_in_the_news() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/a", "A")])).await;
+        let news = "<div class=\"colMid\"><div class=\"start-news\">\
+             <div class=\"section-content published\"><div class=\"template-text\">\
+             <p>Måndag 17.00-18.00 Example Hall</p><p>Tisdag we meet outside</p>\
+             </div></div></div></div>";
+        let page = team_page(&["Welcome", "Onsdag 17-18.30", "Coaches", "Anna Example"]);
+        site.serve("/a", 200, &format!("{page}{news}"));
+        let said = sync(&app).await.unwrap();
+        let kept: Vec<String> = sqlx::query_scalar("SELECT line FROM teams.unread_line")
+            .fetch_all(app.db())
+            .await
+            .unwrap();
+        assert_eq!(
+            (said.as_str(), kept),
+            (
+                "1 added, 0 updated\nunread: A /a: Onsdag 17-18.30",
+                vec!["Onsdag 17-18.30".to_string()]
+            )
+        );
+    });
+}
+
+/// The team, weekday, times, hall and note of each stored practice.
+async fn practices(app: &TestApp) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT concat_ws('|', t.name, p.weekday, to_char(p.starts_at, 'HH24:MI'),
+             to_char(p.ends_at, 'HH24:MI'), p.venue, p.note)
+         FROM teams.practice p JOIN teams.team t ON t.id = p.team_id
+         ORDER BY t.position, p.position",
+    )
+    .fetch_all(app.db())
+    .await
+    .unwrap()
+}
+
+#[test]
+fn a_sync_adds_changes_and_removes_practices_as_the_page_does() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/a", "A")])).await;
+        let first = [
+            "Måndag 17.00-18.30 Example Hall",
+            "Torsdagar: Sample Hall 18:00-19:00 (outdoors in May)",
+        ];
+        site.serve("/a", 200, &team_page(&first));
+        sync(&app).await.unwrap();
+        let added = practices(&app).await;
+        site.serve("/a", 200, &team_page(&["Tisdag 16.00-17.00 Example Hall"]));
+        sync(&app).await.unwrap();
+        let changed = practices(&app).await;
+        site.serve("/a", 500, "");
+        sync(&app).await.unwrap();
+        let after_failure = practices(&app).await;
+        site.serve("/a", 200, &team_page(&["Welcome"]));
+        sync(&app).await.unwrap();
+        let tuesday = vec!["A|2|16:00|17:00|Example Hall|".to_string()];
+        assert_eq!(
+            (added, changed, after_failure, practices(&app).await),
+            (
+                vec![
+                    "A|1|17:00|18:30|Example Hall|".to_string(),
+                    "A|4|18:00|19:00|Sample Hall|outdoors in May".to_string(),
+                ],
+                tuesday.clone(),
+                tuesday,
+                vec![]
+            )
+        );
+    });
+}
+
+#[test]
+fn the_result_names_teams_that_had_practices_and_now_have_none() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/a", "A"), ("/b", "B")])).await;
+        let coach = ["Coaches", "Anna Example", ""];
+        let practising = team_page(&[&coach[..], &["Måndag 17.00-18.30"]].concat());
+        site.serve("/a", 200, &practising);
+        site.serve("/b", 200, &team_page(&coach));
+        sync(&app).await.unwrap();
+        site.serve("/a", 200, &team_page(&coach));
+        assert_eq!(
+            sync(&app).await.unwrap(),
+            "0 added, 0 updated\nhad practices, now none: A /a"
+        );
+    });
+}
+
+#[test]
+fn a_dry_run_prints_the_practices_and_stores_nothing() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/a", "A")])).await;
+        let page = [
+            "Måndag 17.00-18.30",
+            "Torsdagar Example Hall 18:00-19:00 (outdoors in May)",
+        ];
+        site.serve("/a", 200, &team_page(&page));
+        let printed = dry_run(&app).await;
+        let json = app.command(ADMIN, &["sync", "--dry-run", "--json"]).await;
+        let json: Value = serde_json::from_str(&json.unwrap()).unwrap();
+        assert_eq!(
+            (
+                printed.as_str(),
+                json["pages"][0]["practices"][1].clone(),
+                practices(&app).await,
+            ),
+            (
+                "would add: A (Youth) /a\n\
+                 practice: A /a: Monday 17:00-18:30\n\
+                 practice: A /a: Thursday 18:00-19:00, Example Hall (outdoors in May)\n\
+                 without coaches: A /a\n\
+                 1 would be added, 0 updated",
+                json!({
+                    "weekday": "thursday",
+                    "starts_at": "18:00",
+                    "ends_at": "19:00",
+                    "venue": "Example Hall",
+                    "note": "outdoors in May"
+                }),
+                vec![],
+            )
+        );
     });
 }

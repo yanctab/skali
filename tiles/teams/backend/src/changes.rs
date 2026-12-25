@@ -6,6 +6,7 @@ use skali_module_api::serde::Serialize;
 
 use crate::coaches::{Coach, Reading};
 use crate::list::Listed;
+use crate::practices::Practice;
 use crate::repo::Stored;
 
 /// What a sync changes, or would change.
@@ -24,6 +25,8 @@ pub struct Changes {
     pub without_coaches: Vec<Named>,
     /// Those of them that had coaches from their page before.
     pub lost_coaches: Vec<Named>,
+    /// The teams that had practices from their page before, and now none.
+    pub lost_practices: Vec<Named>,
 }
 
 #[derive(Debug, Serialize)]
@@ -32,6 +35,7 @@ pub struct Page {
     pub name: String,
     pub path: String,
     pub coaches: Vec<Coach>,
+    pub practices: Vec<Practice>,
     /// The lines that could not be read.
     pub unread: Vec<String>,
 }
@@ -97,18 +101,28 @@ pub fn between(listed: &[Listed], stored: &HashMap<String, Stored>) -> Changes {
         pages: Vec::new(),
         without_coaches: Vec::new(),
         lost_coaches: Vec::new(),
+        lost_practices: Vec::new(),
     }
 }
 
 impl Changes {
-    /// Adds what the page of a team says; `coached` are the paths of the teams
-    /// that had coaches from their page.
-    pub fn read(&mut self, team: &Listed, read: &Reading, coached: &HashSet<String>) {
+    /// Adds what the page of a team says; `coached` and `practised` are the
+    /// paths of the teams that had coaches and practices from their page.
+    pub fn read(
+        &mut self,
+        team: &Listed,
+        read: &Reading,
+        coached: &HashSet<String>,
+        practised: &HashSet<String>,
+    ) {
+        let named = Named {
+            name: team.name.clone(),
+            path: team.path.clone(),
+        };
+        if read.practices.is_empty() && practised.contains(&team.path) {
+            self.lost_practices.push(named.clone());
+        }
         if read.coaches.is_empty() {
-            let named = Named {
-                name: team.name.clone(),
-                path: team.path.clone(),
-            };
             if coached.contains(&team.path) {
                 self.lost_coaches.push(named.clone());
             }
@@ -118,6 +132,7 @@ impl Changes {
             name: team.name.clone(),
             path: team.path.clone(),
             coaches: read.coaches.clone(),
+            practices: read.practices.clone(),
             unread: read.unread.clone(),
         });
     }

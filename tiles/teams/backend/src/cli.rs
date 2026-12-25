@@ -4,13 +4,14 @@ use skali_module_api::clap::{Arg, ArgAction, ArgMatches, Command};
 use skali_module_api::serde_json::{self, json};
 use skali_module_api::{CommandResult, Ctx};
 
-use crate::changes::{Changes, Kind};
+use crate::changes::{Changes, Kind, Page};
+use crate::practices::{self, Practice};
 use crate::sync;
 
 /// `skali teams sync`.
 pub fn sync_command() -> Command {
     Command::new("sync")
-        .about("Import the teams on the club's team list, with their coaches")
+        .about("Import the teams on the club's team list, with their coaches and practices")
         .arg(flag("dry-run", "Only print what would change"))
         .arg(flag("json", "Print the result as JSON"))
 }
@@ -58,6 +59,10 @@ fn notes(changes: &Changes) -> Vec<String> {
         .lost_coaches
         .iter()
         .map(|team| format!("had coaches, now none: {} {}", team.name, team.path));
+    let lost_practices = changes
+        .lost_practices
+        .iter()
+        .map(|team| format!("had practices, now none: {} {}", team.name, team.path));
     let without = changes
         .without_coaches
         .iter()
@@ -67,7 +72,45 @@ fn notes(changes: &Changes) -> Vec<String> {
             .iter()
             .map(|line| format!("unread: {} {}: {line}", page.name, page.path))
     });
-    failed.chain(lost).chain(without).chain(unread).collect()
+    failed
+        .chain(lost)
+        .chain(lost_practices)
+        .chain(without)
+        .chain(unread)
+        .collect()
+}
+
+/// The coaches and practices on a team's page, a line each.
+fn on_page(page: &Page) -> impl Iterator<Item = String> + '_ {
+    let (name, path) = (&page.name, &page.path);
+    let coaches = page
+        .coaches
+        .iter()
+        .map(move |coach| format!("coach: {name} {path}: {} ({})", coach.name, coach.role));
+    let practices = page
+        .practices
+        .iter()
+        .map(move |practice| format!("practice: {name} {path}: {}", written(practice)));
+    coaches.chain(practices)
+}
+
+/// A practice as `Monday 17:00-18:30, Example Hall (outdoors)`.
+fn written(practice: &Practice) -> String {
+    let Practice {
+        weekday,
+        starts_at,
+        ends_at,
+        venue,
+        note,
+    } = practice;
+    let mut written = format!("{} {starts_at}-{ends_at}", practices::day_name(*weekday));
+    if !venue.is_empty() {
+        written = format!("{written}, {venue}");
+    }
+    if !note.is_empty() {
+        written = format!("{written} ({note})");
+    }
+    written
 }
 
 /// What a dry run prints: each team that would change, and the numbers.
@@ -87,12 +130,7 @@ fn planned(changes: &Changes) -> String {
         "{} would be added, {} updated",
         changes.added, changes.updated
     );
-    let coaches = changes.pages.iter().flat_map(|page| {
-        page.coaches.iter().map(|coach| {
-            let (name, path) = (&page.name, &page.path);
-            format!("coach: {name} {path}: {} ({})", coach.name, coach.role)
-        })
-    });
-    let lines = teams.chain(coaches).chain(notes(changes)).chain([numbers]);
+    let found = changes.pages.iter().flat_map(on_page);
+    let lines = teams.chain(found).chain(notes(changes)).chain([numbers]);
     lines.collect::<Vec<_>>().join("\n")
 }
