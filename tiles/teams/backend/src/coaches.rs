@@ -44,6 +44,8 @@ pub fn read(
                 role = None;
                 continue;
             }
+            // No day is a name, with a time or without one
+            let weekday = starts_with_weekday(line);
             let line = without_contacts(line);
             let (start, rest) = match headings.find(&line) {
                 Some((Heading::Coach(heading), rest)) => {
@@ -61,11 +63,14 @@ pub fn read(
             if start && rest.is_empty() {
                 continue;
             }
-            if let Some(names) = names(rest, &headings) {
-                begun = true;
-                for name in names {
-                    read.add(name, role);
+            match names(rest, &headings).filter(|_| !weekday) {
+                Some(names) => {
+                    begun = true;
+                    for name in names {
+                        read.add(name, role);
+                    }
                 }
+                None => read.unread.push(shown(rest)),
             }
         }
     }
@@ -241,15 +246,27 @@ fn without_phone_numbers(line: &str) -> String {
     kept
 }
 
+/// A line without contact details as it is shown to a reader.
+fn shown(line: &str) -> String {
+    let words = line.split(|c: char| c.is_whitespace() || c == SEPARATOR);
+    words
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// The names on a line: none when it has only contact details, and no answer
 /// when it is something else than names.
 fn names(line: &str, headings: &Headings) -> Option<Vec<String>> {
-    let words: Vec<&str> = line.split_whitespace().collect();
-    words
-        .join(" ")
-        .replace(" och ", ",")
+    // `Anna Example: 070-...` is a name before its contact details
+    let contacts = line.contains(SEPARATOR);
+    line.replace(" och ", ",")
         .split([',', '&', '/', SEPARATOR])
         .map(|part| part.trim_matches(|c: char| c.is_whitespace() || "-–—;.()·•*".contains(c)))
+        .map(|part| match contacts {
+            true => part.trim_end_matches(':'),
+            false => part,
+        })
         .filter(|part| !part.is_empty())
         .map(|part| is_name(part, headings).then(|| part.to_string()))
         .collect()
@@ -455,5 +472,31 @@ mod tests {
         ];
         let found = read(&blocks, &defaults.coach_headings, &defaults.other_headings);
         assert_eq!(coaches(&found), ["Anna Example (Tränare)"]);
+    }
+
+    #[test]
+    fn a_free_text_line_is_unread_and_the_coaches_after_it_are_read() {
+        let found = reading(
+            "Tränare\nAnna Example\nVi tränar ute när vädret tillåter\n\
+             Ring 070-123 45 67 eller mejla anna@club.example vid frågor\n\
+             Måndagar Example Hall\nMaterialare:\nHej, alla är välkomna\n\
+             Bertil Example: 070-123 45 67",
+        );
+        let names: Vec<&str> = found.coaches.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(
+            (names, found.unread.clone()),
+            (
+                vec!["Anna Example", "Bertil Example"],
+                [
+                    "Vi tränar ute när vädret tillåter",
+                    "Ring eller mejla vid frågor",
+                    "Måndagar Example Hall",
+                    "Materialare:",
+                    "Hej, alla är välkomna",
+                ]
+                .map(str::to_string)
+                .to_vec()
+            )
+        );
     }
 }
