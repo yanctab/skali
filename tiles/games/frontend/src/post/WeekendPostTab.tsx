@@ -24,7 +24,9 @@ export function WeekendPostTab(props: Pick<TilePageProps, "client" | "moduleId">
       <div className="max-w-2xl">
         <Templates {...props} />
       </div>
-      <Venues {...props} />
+      <div className="max-w-2xl">
+        <Venues {...props} />
+      </div>
     </div>
   );
 }

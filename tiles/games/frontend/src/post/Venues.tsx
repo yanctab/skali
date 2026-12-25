@@ -37,61 +37,56 @@ interface VenuesViewProps {
   onSave: (event: FormEvent<HTMLFormElement>) => void;
 }
 
-/** The home venues, and beside them the venues of the games to come to tell them by. */
+/** The home venues, and below them the venues of the games to come to tell them by. */
 export function VenuesView(props: VenuesViewProps) {
   const { text, coming, saving, said, failed, onText, onSave } = props;
   return (
-    <div className="flex flex-col gap-4">
+    <Panel>
+      <SectionTitle>Venues</SectionTitle>
       {failed && <Message>{failed}</Message>}
-      <div className="grid items-start gap-6 md:grid-cols-2">
-        {/* Not before they are read: saving an empty box would remove them */}
-        {text !== null && (
-          <form onSubmit={onSave} className="flex flex-col items-start gap-3">
-            <div className="self-stretch">
-              <FormField
-                label="Home venues"
-                hint="One a line. A game is a home game when its venue contains one of them."
-              >
-                <TextArea rows={6} value={text} onChange={(event) => onText(event.target.value)} />
-              </FormField>
-            </div>
-            <Button type="submit" disabled={saving}>
-              Save venues
-            </Button>
-            <p role="status" className={said ? "" : "sr-only"}>
-              {said}
-            </p>
-          </form>
-        )}
-        {coming && (
-          <section className="flex flex-col gap-2">
-            <SectionTitle as="h2">Venues in the next 8 weeks</SectionTitle>
-            {coming.length === 0 ? (
-              <p>No games with a venue are stored for the next 8 weeks.</p>
-            ) : (
-              <Panel>
-                <RowList>
-                  {coming.map(({ venue, count }) => (
-                    <Row
-                      key={venue}
-                      lead={
-                        <>
-                          <span className="text-lg font-semibold">{count}</span>
-                          <span className="text-sm text-muted">
-                            {count === 1 ? "game" : "games"}
-                          </span>
-                        </>
-                      }
-                      title={venue}
-                    />
-                  ))}
-                </RowList>
-              </Panel>
-            )}
-          </section>
-        )}
-      </div>
-    </div>
+      {/* Not before they are read: saving an empty box would remove them */}
+      {text !== null && (
+        <form onSubmit={onSave} className="flex flex-col items-start gap-3">
+          <div className="self-stretch">
+            <FormField
+              label="Home venues"
+              hint="One a line. A game is a home game when its venue contains one of them."
+            >
+              <TextArea rows={6} value={text} onChange={(event) => onText(event.target.value)} />
+            </FormField>
+          </div>
+          <Button type="submit" disabled={saving}>
+            Save venues
+          </Button>
+          <p role="status" className={said ? "" : "sr-only"}>
+            {said}
+          </p>
+        </form>
+      )}
+      {coming && (
+        <section className="flex flex-col gap-2">
+          <SectionTitle as="h3">Venues in the next 8 weeks</SectionTitle>
+          {coming.length === 0 ? (
+            <p className="text-muted">No games with a venue are stored for the next 8 weeks.</p>
+          ) : (
+            <RowList>
+              {coming.map(({ venue, count }) => (
+                <Row
+                  key={venue}
+                  lead={
+                    <>
+                      <span className="text-lg font-semibold">{count}</span>
+                      <span className="text-sm text-muted">{count === 1 ? "game" : "games"}</span>
+                    </>
+                  }
+                  title={venue}
+                />
+              ))}
+            </RowList>
+          )}
+        </section>
+      )}
+    </Panel>
   );
 }
 
