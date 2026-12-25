@@ -5,6 +5,8 @@ use std::collections::HashSet;
 use scraper::{ElementRef, Html, Selector};
 use url::Url;
 
+use crate::website;
+
 /// A team as the list has it.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Listed {
@@ -28,7 +30,7 @@ pub fn teams(html: &str, address: &Url) -> Vec<Listed> {
     page.select(&links)
         .filter_map(|link| {
             let name = spaced(link.select(&bold).next()?.text());
-            let path = address.join(link.attr("href")?.trim()).ok()?.path().to_string();
+            let path = team_path(link.attr("href")?, address)?;
             (!name.is_empty() && seen.insert(path.clone())).then(|| Listed {
                 name,
                 group: group_of(link),
@@ -36,6 +38,17 @@ pub fn teams(html: &str, address: &Url) -> Vec<Listed> {
             })
         })
         .collect()
+}
+
+/// The path of the page a link leads to, if that can be a team's page: one on
+/// the same website, and no profile or form.
+fn team_path(href: &str, address: &Url) -> Option<String> {
+    let url = address.join(href.trim()).ok()?;
+    let path = url.path();
+    let no_team = ["/profil/", "/formular/"]
+        .iter()
+        .any(|part| path.contains(part));
+    (website::same(&url, address) && !no_team).then(|| path.to_string())
 }
 
 /// The text of the link's panel that is not in its list of teams.

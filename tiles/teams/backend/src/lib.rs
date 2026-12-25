@@ -8,6 +8,7 @@ mod list;
 mod repo;
 mod source;
 mod sync;
+mod website;
 
 pub fn module() -> Module {
     Module::new("teams")

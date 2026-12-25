@@ -4,7 +4,6 @@
 mod site;
 
 use site::Site;
-use skali_module_api::serde_json::Value;
 use skali_module_api::sqlx;
 use skali_testing::{json, run, TestApp};
 
@@ -70,5 +69,39 @@ fn a_sync_stores_every_team_on_the_list_with_its_group_and_path() {
                 team("Walking group", "", "/walking"),
             ]
         );
+    });
+}
+
+/// A list page with a menu and these items in one panel.
+fn list_of(items: &[(&str, &str)]) -> String {
+    let items: String = items
+        .iter()
+        .map(|(href, name)| {
+            format!(
+                "<div class=\"list-group-item\"><a href=\"{href}\" class=\"ListLinkGrey\">\
+                 <b>{name}</b> <span class=\"sz14\"></span></a></div>"
+            )
+        })
+        .collect();
+    format!(
+        "<ul class=\"nav\"><li><a href=\"/menu-team\">Menu team</a></li></ul>\
+         <div class=\"panel panel-default\"><div class=\"panel-heading\">Youth</div>\
+         <div class=\"panel-collapse\"><div class=\"list-group\">{items}</div></div></div>"
+    )
+}
+
+#[test]
+fn links_that_are_no_teams_are_not_imported() {
+    run(async {
+        let (_site, app) = club(&list_of(&[
+            ("/youth-red", "Youth Red"),
+            ("/youth-red/profil/1", "Anna Example"),
+            ("/youth-red/formular/2", "Sign up"),
+            ("https://other.example/youth-red-2", "Friends"),
+            ("mailto:club@club.example", "Mail"),
+        ]))
+        .await;
+        sync(&app).await.unwrap();
+        assert_eq!(stored(&app).await, [team("Youth Red", "Youth", "/youth-red")]);
     });
 }
