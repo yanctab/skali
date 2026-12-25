@@ -8,9 +8,12 @@ mod cli;
 mod fetching;
 mod list;
 mod repo;
+mod run;
 mod source;
 mod sync;
 mod website;
+
+pub use run::{history, Run};
 
 pub fn module() -> Module {
     Module::new("teams")

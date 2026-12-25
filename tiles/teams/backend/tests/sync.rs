@@ -3,10 +3,14 @@
 #[path = "support/site.rs"]
 mod site;
 
-use site::Site;
+use std::future::Future;
+use std::time::Duration;
+
+use site::{Site, SILENT};
 use skali_module_api::serde_json::{self, Value};
 use skali_module_api::sqlx;
 use skali_testing::{json, run, TestApp};
+use tile_teams::history;
 
 const ADMIN: &str = "admin@club.example";
 
@@ -371,5 +375,137 @@ fn the_pause_of_the_source_is_kept_between_requests() {
         let start = std::time::Instant::now();
         sync(&app).await.unwrap();
         assert!(start.elapsed().as_millis() >= 300);
+    });
+}
+
+/// Starts a sync of a list that never comes, does `meanwhile` once the site
+/// has been asked for it, and then cuts the sync off.
+async fn while_syncing<T>(site: &Site, app: &TestApp, meanwhile: impl Future<Output = T>) -> T {
+    site.serve("/our-teams", SILENT, "");
+    let asked = async {
+        while !site.requested().iter().any(|path| path == "/our-teams") {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        meanwhile.await
+    };
+    tokio::select! {
+        ended = sync(app) => panic!("the sync ended: {ended:?}"),
+        got = asked => got,
+    }
+}
+
+#[test]
+fn a_second_sync_while_one_is_going_is_refused() {
+    run(async {
+        let (site, app) = club(LIST).await;
+        let refused = while_syncing(&site, &app, async {
+            [
+                sync(&app).await,
+                app.command(ADMIN, &["sync", "--dry-run"]).await,
+            ]
+        })
+        .await;
+        let expected = Err("a sync is already running".to_string());
+        assert_eq!(refused, [expected.clone(), expected]);
+    });
+}
+
+#[test]
+fn a_run_that_was_cut_off_is_read_as_interrupted() {
+    run(async {
+        let (site, app) = club(LIST).await;
+        while_syncing(&site, &app, async {}).await;
+        // The database takes a moment to notice that the lock is given up
+        let mut status = String::new();
+        for _ in 0..500 {
+            status = history(app.db()).await.unwrap()[0].status.clone();
+            if status != "running" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(status, "interrupted");
+    });
+}
+
+#[test]
+fn a_run_has_who_started_it_when_it_ran_and_how_it_ended() {
+    run(async {
+        let (site, app) = club(LIST).await;
+        sync(&app).await.unwrap();
+        site.serve("/our-teams", 500, "");
+        sync(&app).await.unwrap_err();
+        app.command(ADMIN, &["sync", "--dry-run"]).await.unwrap_err();
+        let admin: i64 = sqlx::query_scalar("SELECT id FROM skali.users WHERE email = $1")
+            .bind(ADMIN)
+            .fetch_one(app.db())
+            .await
+            .unwrap();
+        let runs: Vec<_> = history(app.db())
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|run| {
+                let ended = run.ended.is_some_and(|ended| ended >= run.started);
+                let counts = (run.added, run.updated);
+                (run.started_by, ended, run.status, counts, run.errors)
+            })
+            .collect();
+        let failed = vec!["the site answered 500".to_string()];
+        assert_eq!(
+            runs,
+            [
+                (Some(admin), true, "failed".to_string(), (0, 0), failed),
+                (Some(admin), true, "done".to_string(), (4, 0), vec![]),
+            ]
+        );
+    });
+}
+
+#[test]
+fn the_last_20_runs_are_kept() {
+    run(async {
+        let (site, app) = club(LIST).await;
+        site.serve("/our-teams", 500, "");
+        for _ in 0..21 {
+            sync(&app).await.unwrap_err();
+        }
+        assert_eq!(history(app.db()).await.unwrap().len(), 20);
+    });
+}
+
+#[test]
+fn a_sync_that_stores_is_audited_with_its_numbers_only() {
+    run(async {
+        let (site, app) = club(LIST).await;
+        app.command(ADMIN, &["sync", "--dry-run"]).await.unwrap();
+        sync(&app).await.unwrap();
+        site.serve("/our-teams", 500, "");
+        sync(&app).await.unwrap_err();
+        let audited: Vec<(String, Value)> = sqlx::query_as(
+            "SELECT u.email || ' ' || a.action, a.details FROM skali.audit_log a
+             JOIN skali.users u ON u.id = a.actor_user_id
+             WHERE a.action LIKE 'teams.sync.%'",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        assert_eq!(
+            audited,
+            [(
+                "admin@club.example teams.sync.run".to_string(),
+                json!({ "added": 4, "updated": 0 })
+            )]
+        );
+    });
+}
+
+#[test]
+fn a_user_without_the_permission_is_refused_the_command() {
+    run(async {
+        let (site, app) = club(LIST).await;
+        app.user("bob@club.example").await;
+        let answer = app.command("bob@club.example", &["sync"]).await;
+        assert_eq!((answer.is_err(), site.requested()), (true, vec![]));
     });
 }
