@@ -213,7 +213,8 @@ deletes everything in it.
 ([ADR 0026](docs/adr/0026-first-local-cluster.md)). It creates the cluster (k3d), installs
 cert-manager and CloudNativePG, builds the variant's images, loads them into the cluster, installs
 the Helm chart in `deploy/chart` and ends by printing an HTTPS address that it has checked, the one
-[its values file](#the-values-file) sets, such as `https://skali-demo.localhost`. Without a variant it takes the repo's only one, else `demo`.
+[its values file](#the-values-file) sets, such as `https://skali-demo.localhost`. Without a variant
+it takes the repo's only one, else `demo`.
 Run it again after a change to [update the deployment](#updating-and-what-is-kept).
 
 What runs there, all on that one address:
@@ -281,7 +282,7 @@ value. A value the chart does not know, such as a misspelled one, is refused wit
 anything is built. `just cluster-up` passes the images itself. A variant's `just test` needs neither
 the file nor helm.
 
-
+### Updating, and what is kept
 
 **`just cluster-up` keeps the data, `just cluster-down` deletes it.**
 
