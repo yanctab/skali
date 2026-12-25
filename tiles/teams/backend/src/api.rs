@@ -11,7 +11,7 @@ use skali_module_api::serde_json::json;
 use skali_module_api::sqlx;
 use skali_module_api::{AuditError, Ctx};
 
-use crate::repo::{Change, Removal, Restore};
+use crate::repo::{Change, Keep, Removal, Restore};
 use crate::source::Source;
 use crate::sync::NotStarted;
 use crate::{repo, run, source, sync};
@@ -108,6 +108,16 @@ pub async fn remove_team(ctx: Ctx, Path(id): Path<i64>) -> Response {
         Ok(Removal::Removed) => audited(&ctx, "teams.team.removed", id).await,
         Ok(Removal::Deleted) => audited(&ctx, "teams.team.deleted", id).await,
         Ok(Removal::Unknown) => refused(StatusCode::NOT_FOUND, "team_unknown"),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `POST /admin/teams/{id}/keep`: keeps a delisted team as a manual one.
+pub async fn keep_team(ctx: Ctx, Path(id): Path<i64>) -> Response {
+    match repo::keep(ctx.db(), id).await {
+        Ok(Keep::Done) => audited(&ctx, "teams.team.kept", id).await,
+        Ok(Keep::NotDelisted) => refused(StatusCode::CONFLICT, "team_not_delisted"),
+        Ok(Keep::Unknown) => refused(StatusCode::NOT_FOUND, "team_unknown"),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }

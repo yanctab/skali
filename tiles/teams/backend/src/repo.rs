@@ -249,6 +249,49 @@ pub async fn remove(db: &PgPool, id: i64) -> Result<Removal, sqlx::Error> {
     })
 }
 
+/// How keeping a delisted team went.
+pub enum Keep {
+    Done,
+    NotDelisted,
+    Unknown,
+}
+
+/// Makes a delisted team a manual one with its coaches and practices, and
+/// active. It loses its tie to the page, so a team with the same path is
+/// imported anew.
+pub async fn keep(db: &PgPool, id: i64) -> Result<Keep, sqlx::Error> {
+    let mut transaction = db.begin().await?;
+    let kept = sqlx::query(
+        "UPDATE teams.team SET origin = 'manual', status = 'active', source_ref = NULL,
+             position = 0, last_read = NULL
+         WHERE id = $1 AND origin = 'svenskalag' AND status = 'delisted'",
+    )
+    .bind(id)
+    .execute(&mut *transaction)
+    .await?;
+    if kept.rows_affected() == 0 {
+        return Ok(match exists(db, id).await? {
+            true => Keep::NotDelisted,
+            false => Keep::Unknown,
+        });
+    }
+    // Those of the page stay before those added by hand, in their order
+    sqlx::query(
+        "UPDATE teams.coach SET origin = 'manual', position = position -
+             (SELECT count(*)::integer FROM teams.coach WHERE team_id = $1)
+         WHERE team_id = $1 AND origin = 'svenskalag'",
+    )
+    .bind(id)
+    .execute(&mut *transaction)
+    .await?;
+    sqlx::query("UPDATE teams.practice SET origin = 'manual' WHERE team_id = $1")
+        .bind(id)
+        .execute(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(Keep::Done)
+}
+
 /// How a restore went.
 pub enum Restore {
     Done,

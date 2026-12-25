@@ -55,6 +55,7 @@ pub fn module() -> Module {
             Route::put("/admin/teams/{id}", "configure", api::change_team),
             Route::delete("/admin/teams/{id}", "configure", api::remove_team),
             Route::post("/admin/teams/{id}/restore", "configure", api::restore_team),
+            Route::post("/admin/teams/{id}/keep", "configure", api::keep_team),
             Route::post("/admin/teams/{id}/coaches", "configure", entries::add_coach),
             Route::put(
                 "/admin/teams/{id}/coaches/{coach}",
