@@ -1,0 +1,331 @@
+//! The coaches in the introduction of a team's page. Pure.
+
+/// A coach, with the heading they stand under.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Coach {
+    pub name: String,
+    pub role: String,
+}
+
+/// What was read of an introduction. No phone number or email address is in
+/// any of it.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Reading {
+    pub coaches: Vec<Coach>,
+    /// The lines in a list of coaches that are neither a name nor contact
+    /// details.
+    pub unread: Vec<String>,
+}
+
+/// Reads the coaches under the `coach_headings`, block by block.
+pub fn read(
+    blocks: &[Vec<String>],
+    coach_headings: &[String],
+    other_headings: &[String],
+) -> Reading {
+    let headings = Headings {
+        coach: coach_headings,
+        other: other_headings,
+    };
+    let mut read = Reading::default();
+    for block in blocks {
+        // The role of the list that is being read, if one is
+        let mut role: Option<String> = None;
+        for line in block {
+            let line = without_contacts(line);
+            let (start, rest) = match headings.find(&line) {
+                Some((Heading::Coach(heading), rest)) => {
+                    role = Some(heading);
+                    (true, rest)
+                }
+                Some((Heading::Other, _)) => {
+                    role = None;
+                    continue;
+                }
+                None => (false, line.as_str()),
+            };
+            let Some(role) = &role else { continue };
+            if start && rest.is_empty() {
+                continue;
+            }
+            for name in names(rest, &headings).unwrap_or_default() {
+                read.add(name, role);
+            }
+        }
+    }
+    read
+}
+
+impl Reading {
+    /// Adds a coach; a name counts once, with its first role.
+    fn add(&mut self, name: String, role: &str) {
+        let known = name.to_lowercase();
+        if !self.coaches.iter().any(|c| c.name.to_lowercase() == known) {
+            self.coaches.push(Coach {
+                name,
+                role: role.to_string(),
+            });
+        }
+    }
+}
+
+enum Heading {
+    Coach(String),
+    Other,
+}
+
+struct Headings<'a> {
+    coach: &'a [String],
+    other: &'a [String],
+}
+
+impl Headings<'_> {
+    /// The heading that `text` is, with neither case nor a colon at the end
+    /// mattering.
+    fn of(&self, text: &str) -> Option<Heading> {
+        let written = |heading: &str| {
+            let heading = heading.trim();
+            let heading = heading.strip_suffix(':').unwrap_or(heading);
+            heading.trim_end().to_string()
+        };
+        let sought = written(text).to_lowercase();
+        let found = |headings: &[String]| {
+            let mut headings = headings.iter().map(|heading| written(heading));
+            headings.find(|heading| heading.to_lowercase() == sought)
+        };
+        found(self.coach)
+            .map(Heading::Coach)
+            .or_else(|| found(self.other).map(|_| Heading::Other))
+    }
+
+    /// The heading of a line, and what the line has after it: a line is a
+    /// heading, or starts with one and a colon.
+    fn find<'l>(&self, line: &'l str) -> Option<(Heading, &'l str)> {
+        let line = line.trim_matches(SEPARATOR).trim();
+        if let Some(heading) = self.of(line) {
+            return Some((heading, ""));
+        }
+        let (start, rest) = line.split_once(':')?;
+        let rest = rest.trim_matches(SEPARATOR).trim();
+        Some((self.of(start)?, rest))
+    }
+}
+
+/// Stands where a contact detail or a label was taken out, so that the names
+/// on each side of it stay apart.
+const SEPARATOR: char = '|';
+
+/// The words before a name or a contact detail that are no part of either.
+const LABELS: [&str; 12] = [
+    "namn", "tel", "tfn", "telefon", "mobil", "mob", "mail", "mejl", "e-post", "epost", "e-mail",
+    "email",
+];
+
+/// The fewest digits that are a phone number.
+const PHONE_DIGITS: usize = 6;
+
+/// The line without phone numbers, email addresses and their labels.
+fn without_contacts(line: &str) -> String {
+    let line = ["(at)", "[at]", "(a)"]
+        .iter()
+        .fold(line.replace(['\u{ad}', '\u{200b}'], ""), |line, at| {
+            line.replace(&format!(" {at} "), "@")
+        });
+    // An address and whatever is written together with it
+    let words: Vec<&str> = line
+        .split_whitespace()
+        .map(|word| match word.contains('@') {
+            true => "|",
+            false => word,
+        })
+        .collect();
+    let words = without_phone_numbers(&words.join(" "));
+    words
+        .replace(':', ": ")
+        .split_whitespace()
+        .map(|word| {
+            let label = word.trim_end_matches([':', '.']).to_lowercase();
+            match LABELS.contains(&label.as_str()) {
+                true => "|",
+                false => word,
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Takes out each stretch of digits, and what is written between them, that
+/// is long enough to be a phone number.
+fn without_phone_numbers(line: &str) -> String {
+    let in_number = |c: char| c.is_ascii_digit() || " +-()./‐‑‒–—−".contains(c);
+    let mut kept = String::new();
+    let mut rest = line;
+    while !rest.is_empty() {
+        let end = rest.find(|c| !in_number(c)).unwrap_or(rest.len());
+        if end == 0 {
+            let other = rest.find(in_number).unwrap_or(rest.len());
+            kept.push_str(&rest[..other]);
+            rest = &rest[other..];
+            continue;
+        }
+        let stretch = &rest[..end];
+        match stretch.chars().filter(char::is_ascii_digit).count() < PHONE_DIGITS {
+            true => kept.push_str(stretch),
+            false => kept.push_str(" | "),
+        }
+        rest = &rest[end..];
+    }
+    kept
+}
+
+/// The names on a line: none when it has only contact details, and no answer
+/// when it is something else than names.
+fn names(line: &str, headings: &Headings) -> Option<Vec<String>> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    words
+        .join(" ")
+        .replace(" och ", ",")
+        .split([',', '&', '/', SEPARATOR])
+        .map(|part| part.trim_matches(|c: char| c.is_whitespace() || "-–—;.()·•*".contains(c)))
+        .filter(|part| !part.is_empty())
+        .map(|part| is_name(part, headings).then(|| part.to_string()))
+        .collect()
+}
+
+/// 1 to 5 words that each start with an upper-case letter, without digits,
+/// none of them a heading.
+fn is_name(part: &str, headings: &Headings) -> bool {
+    let words: Vec<&str> = part.split_whitespace().collect();
+    (1..=5).contains(&words.len())
+        && headings.of(part).is_none()
+        && words.iter().all(|word| {
+            word.starts_with(char::is_uppercase)
+                && !word.contains(|c: char| c.is_numeric() || c == ':')
+                && headings.of(word).is_none()
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::source;
+
+    /// Reads one block, a line a line, with these headings.
+    fn read_with(text: &str, coach: &[String], other: &[String]) -> Reading {
+        read(&[text.lines().map(str::to_string).collect()], coach, other)
+    }
+
+    fn reading(text: &str) -> Reading {
+        let defaults = source::defaults();
+        read_with(text, &defaults.coach_headings, &defaults.other_headings)
+    }
+
+    /// Each coach as `name (role)`.
+    fn coaches(read: &Reading) -> Vec<String> {
+        read.coaches
+            .iter()
+            .map(|coach| format!("{} ({})", coach.name, coach.role))
+            .collect()
+    }
+
+    #[test]
+    fn each_default_coach_heading_starts_a_list() {
+        for heading in ["Tränare", "Assisterande tränare", "Coacher", "Ledare"] {
+            let found = reading(&format!("{}:\nAnna Example", heading.to_uppercase()));
+            assert_eq!(coaches(&found), [format!("Anna Example ({heading})")]);
+        }
+    }
+
+    #[test]
+    fn a_name_on_the_heading_s_line_and_a_name_label_count() {
+        let found = reading("Ledare: Anna Example\nNamn: Bertil Example\nNamn:Cecilia Example");
+        assert_eq!(
+            coaches(&found),
+            [
+                "Anna Example (Ledare)",
+                "Bertil Example (Ledare)",
+                "Cecilia Example (Ledare)"
+            ]
+        );
+    }
+
+    #[test]
+    fn contact_details_are_taken_off() {
+        let found = reading(
+            "Tränare\nAnna Example 070-123 45 67\nanna@club.example\nTel: +46 (0)70 123 45 67\n\
+             Bertil Example, bertil@club.example\nMobil 0701234567, E-post: c@club.example",
+        );
+        let names: Vec<&str> = found.coaches.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(
+            (names, found.unread),
+            (vec!["Anna Example", "Bertil Example"], Vec::<String>::new())
+        );
+    }
+
+    #[test]
+    fn the_typical_shapes_are_read() {
+        let shapes = [
+            "Tränare\nAnna Example\nanna@club.example\n070-123 45 67\n",
+            "Tränare\nAnna Example 070-123 45 67\nanna@club.example\nBertil Example\n\
+             Cecilia Example\n",
+            "Ledare: Anna Example\n070-123 45 67\nanna@club.example",
+        ];
+        let found: Vec<(Vec<String>, usize)> = shapes
+            .into_iter()
+            .map(|shape| {
+                let read = reading(shape);
+                (coaches(&read), read.unread.len())
+            })
+            .collect();
+        let named = |names: &[&str], role: &str| {
+            let coaches = names.iter().map(|name| format!("{name} ({role})"));
+            (coaches.collect::<Vec<_>>(), 0)
+        };
+        assert_eq!(
+            found,
+            [
+                named(&["Anna Example"], "Tränare"),
+                named(
+                    &["Anna Example", "Bertil Example", "Cecilia Example"],
+                    "Tränare"
+                ),
+                named(&["Anna Example"], "Ledare"),
+            ]
+        );
+    }
+
+    #[test]
+    fn several_names_on_one_line_are_split() {
+        let found = reading("Tränare\nAnna Example, Bertil och Cecilia Example & David/Erik");
+        let names: Vec<&str> = found.coaches.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["Anna Example", "Bertil", "Cecilia Example", "David", "Erik"]
+        );
+    }
+
+    #[test]
+    fn several_coach_headings_give_each_coach_its_role_and_a_name_counts_once() {
+        let found = reading(
+            "Tränare\nAnna Example\nAssisterande tränare\nBertil Example\nanna example\n\
+             Ledare: Anna Example",
+        );
+        assert_eq!(
+            coaches(&found),
+            [
+                "Anna Example (Tränare)",
+                "Bertil Example (Assisterande tränare)"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_headings_are_those_of_the_source() {
+        let found = read_with(
+            "Tränare\nAnna Example\nInstruktörer\nBertil Example\nKassör\nCecilia Example",
+            &["Instruktörer:".to_string()],
+            &["kassör".to_string()],
+        );
+        assert_eq!(coaches(&found), ["Bertil Example (Instruktörer)"]);
+    }
+}
