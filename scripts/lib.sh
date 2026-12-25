@@ -109,6 +109,12 @@ SKALI_DEV_URL=http://localhost:5173
 SKALI_NODE_MAJOR=22
 SKALI_PNPM_MAJOR=10
 
+# The tools of the local cluster; `just setup` installs these versions. kubectl
+# is at most one minor version from the cluster's Kubernetes.
+SKALI_K3D_VERSION=v5.9.0
+SKALI_KUBECTL_VERSION=v1.36.8
+SKALI_HELM_VERSION=v4.3.3
+
 # Installs what the frontend packages of the repo need.
 frontend_install() {
     "$SKALI_DIR/scripts/workspace.sh"
