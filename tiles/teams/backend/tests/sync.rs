@@ -48,12 +48,10 @@ async fn sync(app: &TestApp) -> Result<String, String> {
 
 /// The name, group and path of each stored team, in the order of the list.
 async fn stored(app: &TestApp) -> Vec<(String, String, String)> {
-    sqlx::query_as(
-        "SELECT name, group_heading, source_ref FROM teams.team ORDER BY position, id",
-    )
-    .fetch_all(app.db())
-    .await
-    .unwrap()
+    sqlx::query_as("SELECT name, group_heading, source_ref FROM teams.team ORDER BY position, id")
+        .fetch_all(app.db())
+        .await
+        .unwrap()
 }
 
 fn team(name: &str, group: &str, path: &str) -> (String, String, String) {
@@ -107,7 +105,10 @@ fn links_that_are_no_teams_are_not_imported() {
         ]))
         .await;
         sync(&app).await.unwrap();
-        assert_eq!(stored(&app).await, [team("Youth Red", "Youth", "/youth-red")]);
+        assert_eq!(
+            stored(&app).await,
+            [team("Youth Red", "Youth", "/youth-red")]
+        );
     });
 }
 
@@ -146,10 +147,23 @@ fn a_new_name_or_group_updates_the_team_which_keeps_its_id() {
         site.serve("/our-teams", 200, &changed);
         let said = sync(&app).await.unwrap();
         let expected = vec![
-            (before[0].0, "Youth Green".to_string(), "Juniors".to_string(), "/youth-red".to_string()),
-            (before[1].0, "B".to_string(), "Juniors".to_string(), "/b".to_string()),
+            (
+                before[0].0,
+                "Youth Green".to_string(),
+                "Juniors".to_string(),
+                "/youth-red".to_string(),
+            ),
+            (
+                before[1].0,
+                "B".to_string(),
+                "Juniors".to_string(),
+                "/b".to_string(),
+            ),
         ];
-        assert_eq!((said.as_str(), with_ids(&app).await), ("0 added, 2 updated", expected));
+        assert_eq!(
+            (said.as_str(), with_ids(&app).await),
+            ("0 added, 2 updated", expected)
+        );
     });
 }
 
@@ -435,7 +449,9 @@ fn a_run_has_who_started_it_when_it_ran_and_how_it_ended() {
         sync(&app).await.unwrap();
         site.serve("/our-teams", 500, "");
         sync(&app).await.unwrap_err();
-        app.command(ADMIN, &["sync", "--dry-run"]).await.unwrap_err();
+        app.command(ADMIN, &["sync", "--dry-run"])
+            .await
+            .unwrap_err();
         let admin: i64 = sqlx::query_scalar("SELECT id FROM skali.users WHERE email = $1")
             .bind(ADMIN)
             .fetch_one(app.db())

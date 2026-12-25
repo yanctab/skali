@@ -66,7 +66,12 @@ fn group_of(link: ElementRef) -> String {
             !node
                 .ancestors()
                 .filter_map(ElementRef::wrap)
-                .any(|element| element.value().classes().any(|class| class == "panel-collapse"))
+                .any(|element| {
+                    element
+                        .value()
+                        .classes()
+                        .any(|class| class == "panel-collapse")
+                })
         })
         .filter_map(|node| node.value().as_text().map(|text| &**text));
     spaced(outside)
