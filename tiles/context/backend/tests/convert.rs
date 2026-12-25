@@ -599,3 +599,26 @@ fn a_pdf_that_needs_more_memory_than_allowed_is_stopped() {
         assert_eq!(refused(&answer), (400, "conversion_out_of_memory"));
     });
 }
+
+/// Four pages with a footer that counts them, a header from the second on,
+/// a table that goes on with its heading repeated, and a sentence that runs
+/// over the first page break.
+#[test]
+fn a_pdf_leaves_out_what_repeats_at_the_top_and_bottom_of_its_pages() {
+    run(async {
+        let file = include_bytes!("fixtures/example-club-handbook.pdf");
+        let (_, outline) = read("handbook.pdf", file).await;
+        assert_eq!(
+            outline,
+            [
+                // A header is said once, before the text
+                "p Example Club members' handbook",
+                "p Rules of the hall Every member helps to keep the hall tidy. Fees Member Fee \
+                 Junior 100 The last one to leave locks the door and hands the key to the \
+                 caretaker. 12 players make a full squad.",
+                "p Member Fee Senior 200",
+                "p Member Fee Support 50 The board meets once a month.",
+            ]
+        );
+    });
+}
