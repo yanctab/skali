@@ -45,28 +45,34 @@ fn is_full_url(written: &str) -> bool {
 }
 
 /// A heading as it is compared with others: neither case nor a colon at the
-/// end matters. Empty for a blank line.
+/// end matters.
 fn heading(written: &str) -> String {
-    let written = written.trim();
     let written = written.strip_suffix(':').unwrap_or(written);
     written.trim_end().to_lowercase()
 }
 
+/// Trims the values of a list and leaves out the blank ones.
+fn tidy(values: &mut Vec<String>) {
+    values
+        .iter_mut()
+        .for_each(|value| *value = value.trim().to_string());
+    values.retain(|value| !value.is_empty());
+}
+
 impl Source {
-    /// The source, if it can be used.
-    pub fn checked(self) -> Result<Self, Invalid> {
+    /// The source without spaces around its values and without blank lines,
+    /// if it can be used.
+    pub fn checked(mut self) -> Result<Self, Invalid> {
+        self.address = self.address.trim().to_string();
+        tidy(&mut self.coach_headings);
+        tidy(&mut self.other_headings);
         if !is_full_url(&self.address) {
             return Err(Invalid::Address);
         }
-        let coaches: Vec<String> = self
-            .coach_headings
-            .iter()
-            .map(|written| heading(written))
-            .filter(|heading| !heading.is_empty())
-            .collect();
-        if coaches.is_empty() {
+        if self.coach_headings.is_empty() {
             return Err(Invalid::CoachHeadingsEmpty);
         }
+        let coaches: Vec<String> = self.coach_headings.iter().map(|h| heading(h)).collect();
         let mut others = self.other_headings.iter().map(|written| heading(written));
         if others.any(|other| coaches.contains(&other)) {
             return Err(Invalid::HeadingInBoth);

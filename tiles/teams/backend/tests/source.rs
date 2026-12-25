@@ -80,3 +80,17 @@ fn a_value_that_cannot_be_used_is_refused_with_its_reason() {
         assert_eq!(answers, expected);
     });
 }
+
+#[test]
+fn spaces_around_values_and_blank_lines_are_removed() {
+    run(async {
+        let app = TestApp::new(tile_teams::module()).await;
+        let admin = app.admin().await;
+        let mut written = edited();
+        written["address"] = json!("  https://club.example/our-teams ");
+        written["coach_headings"] = json!([" Head coach ", "", "Coaches", "   "]);
+        written["other_headings"] = json!(["", "Contact\r"]);
+        let saved = app.send(&admin, "PUT", SOURCE, written).await;
+        assert_eq!(saved.body, edited());
+    });
+}
