@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Builds the skali program and the frontend for one variant.
 #
-#   build.sh <variant> [--default-panel] [--panel-note] [--release]
+#   build.sh <variant> [--default-panel] [--panel-note] [--program-only] [cargo flags]
 #
 # --panel-note ends by naming, on stderr, the tiles of the build that the
 # panel config does not list; `just build` and `just dev` give it.
+# --program-only builds the program and no frontend, for the recipes that
+# only run it (describe, admin, run, seed, tick).
+# Other flags, such as --release, go to cargo.
 #
 # The program ends up at target/variant/<variant>/{debug,release}/skali, the
 # frontend's static files at target/variant/<variant>/frontend. It is compiled
@@ -15,17 +18,21 @@ variant="${1:-}"
 [[ -n "$variant" ]] || die "usage: just build <variant> [--release]   (variants: $(variants | tr '\n' ' '))"
 shift
 
-# Set by dev.sh when it was given no variant: build with panel-skali.json
+# --default-panel is set by dev.sh when it was given no variant: build with
+# panel-skali.json
 panel_flags=()
-if [[ "${1:-}" == --default-panel ]]; then
-    panel_flags=(--default-panel)
-    shift
-fi
 panel_note=false
-if [[ "${1:-}" == --panel-note ]]; then
-    panel_note=true
-    shift
-fi
+program_only=false
+cargo_flags=()
+for flag in "$@"; do
+    case "$flag" in
+        --default-panel) panel_flags=(--default-panel) ;;
+        --panel-note) panel_note=true ;;
+        --program-only) program_only=true ;;
+        *) cargo_flags+=("$flag") ;;
+    esac
+done
+set -- "${cargo_flags[@]}"
 
 app="$("$SKALI_DIR/scripts/variant-app.sh" "$variant" "${panel_flags[@]}")"
 variant_cargo_build "$app" "$variant" skali "$@"
@@ -33,6 +40,7 @@ variant_cargo_build "$app" "$variant" skali "$@"
 profile=debug
 [[ " $* " == *" --release "* ]] && profile=release
 echo "built: target/variant/$variant/$profile/skali"
+$program_only && exit 0
 
 pages="$("$SKALI_DIR/scripts/variant-pages.sh" "$variant" "$REPO_DIR/target/variant/$variant/$profile/skali")"
 
