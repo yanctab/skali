@@ -25,6 +25,20 @@ pub struct Run {
     pub added: i64,
     pub updated: i64,
     pub errors: Vec<String>,
+    /// Of a run that is going only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub progress: Option<Progress>,
+}
+
+/// How far a run that is going has come.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Progress {
+    /// The team pages gone through.
+    pub read: i64,
+    pub left: i64,
+    /// The one it is at; none before the first and after the last.
+    pub current_page: Option<String>,
 }
 
 /// The lock of the one sync that may be going: a connection of its own,
@@ -139,15 +153,25 @@ pub async fn progress(
 }
 
 fn run(row: PgRow) -> Result<Run, sqlx::Error> {
+    let status: String = row.try_get("status")?;
+    let progress = match status.as_str() {
+        "running" => Some(Progress {
+            read: row.try_get("fetched")?,
+            left: row.try_get("queue_left")?,
+            current_page: row.try_get("current_page")?,
+        }),
+        _ => None,
+    };
     Ok(Run {
         id: row.try_get("id")?,
         started: row.try_get("started")?,
         ended: row.try_get("ended")?,
         started_by: row.try_get("started_by")?,
-        status: row.try_get("status")?,
+        status,
         added: row.try_get("added")?,
         updated: row.try_get("updated")?,
         errors: row.try_get("errors")?,
+        progress,
     })
 }
 

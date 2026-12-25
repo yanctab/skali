@@ -6,7 +6,7 @@ mod site;
 
 use std::time::Duration;
 
-use site::Site;
+use site::{Site, SILENT};
 use skali_module_api::serde_json::Value;
 use skali_testing::{json, run, Caller, TestApp};
 
@@ -92,6 +92,41 @@ async fn ended(app: &TestApp, caller: &Caller) -> Value {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     panic!("the sync does not end");
+}
+
+/// Waits for the site to be asked for `path`.
+async fn asked_for(site: &Site, path: &str) {
+    for _ in 0..500 {
+        if site.requested().iter().any(|asked| asked == path) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("{path} is not asked for");
+}
+
+/// A sync that has got as far as the page of B, which is never answered.
+async fn stuck_at_b() -> (Site, TestApp, Caller) {
+    let site = club().await;
+    site.serve("/b", SILENT, "");
+    let (app, admin) = app_reading(&site, 0).await;
+    sync_now(&app, &admin).await;
+    asked_for(&site, "/b").await;
+    (site, app, admin)
+}
+
+#[test]
+fn a_run_that_is_going_says_how_far_it_has_come_to_any_admin() {
+    run(async {
+        let (_site, app, _admin) = stuck_at_b().await;
+        let other = app.user("other@club.example").await;
+        app.grant_to_user("teams-admin", "other@club.example").await;
+        let going = latest(&app, &other).await;
+        assert_eq!(
+            going["progress"],
+            json!({ "read": 1, "left": 0, "current_page": "/b" })
+        );
+    });
 }
 
 #[test]
