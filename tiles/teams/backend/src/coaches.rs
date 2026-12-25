@@ -358,6 +358,23 @@ mod tests {
     }
 
     #[test]
+    fn a_team_can_have_several_practices_in_and_after_a_list_of_coaches() {
+        let found = reading(
+            "Måndag 17.00-18.30 Example Hall\nTränare\nAnna Example\nTorsdagar 18.00-19.00\n\n\
+             Lördag 9.00-10.00 Sample Hall",
+        );
+        let practices: Vec<(u8, &str)> = found
+            .practices
+            .iter()
+            .map(|practice| (practice.weekday, practice.venue.as_str()))
+            .collect();
+        assert_eq!(
+            practices,
+            [(1, "Example Hall"), (4, ""), (6, "Sample Hall")]
+        );
+    }
+
+    #[test]
     fn a_list_ends_at_the_end_of_the_block() {
         let defaults = source::defaults();
         let blocks = [
