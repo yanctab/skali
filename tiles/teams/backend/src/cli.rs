@@ -4,7 +4,7 @@ use skali_module_api::clap::{Arg, ArgAction, ArgMatches, Command};
 use skali_module_api::serde_json;
 use skali_module_api::{CommandResult, Ctx};
 
-use crate::changes::{Changes, Kind, Page};
+use crate::changes::{Changes, Kind, Named, Page};
 use crate::practices::{self, Practice};
 use crate::sync;
 
@@ -41,10 +41,24 @@ pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
         true => planned(&changes),
         false => {
             let numbers = format!("{} added, {} updated", changes.added, changes.updated);
-            let lines = [numbers].into_iter().chain(notes(&changes));
+            let lines = [numbers]
+                .into_iter()
+                .chain(moved(&changes, "delisted", "back on the list"))
+                .chain(notes(&changes));
             lines.collect::<Vec<_>>().join("\n")
         }
     })
+}
+
+/// The teams that left the list and those that are on it again.
+fn moved<'a>(
+    changes: &'a Changes,
+    delisted: &'a str,
+    returned: &'a str,
+) -> impl Iterator<Item = String> + 'a {
+    let line = |what: &'a str| move |team: &Named| format!("{what}: {} {}", team.name, team.path);
+    let gone = changes.delisted.iter().map(line(delisted));
+    gone.chain(changes.returned.iter().map(line(returned)))
 }
 
 /// What there is to tell about the teams' pages.
@@ -129,6 +143,10 @@ fn planned(changes: &Changes) -> String {
         changes.added, changes.updated
     );
     let found = changes.pages.iter().flat_map(on_page);
-    let lines = teams.chain(found).chain(notes(changes)).chain([numbers]);
+    let lines = teams
+        .chain(moved(changes, "would delist", "would bring back"))
+        .chain(found)
+        .chain(notes(changes))
+        .chain([numbers]);
     lines.collect::<Vec<_>>().join("\n")
 }

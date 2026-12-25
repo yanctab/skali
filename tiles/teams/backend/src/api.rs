@@ -8,13 +8,14 @@ use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
 use skali_module_api::serde::Deserialize;
 use skali_module_api::serde_json::json;
-use skali_module_api::sqlx;
+use skali_module_api::sqlx::{self, PgPool};
 use skali_module_api::{AuditError, Ctx};
+use url::Url;
 
-use crate::repo::{Change, Removal, Restore};
+use crate::repo::{Change, Keep, Removal, Restore};
 use crate::source::Source;
 use crate::sync::NotStarted;
-use crate::{repo, run, source, sync};
+use crate::{repo, run, source, sync, website};
 
 /// The teams that are shown to those who have the `teams` tile.
 pub async fn read_teams(ctx: &Ctx) -> Result<Vec<repo::Team>, sqlx::Error> {
@@ -112,6 +113,16 @@ pub async fn remove_team(ctx: Ctx, Path(id): Path<i64>) -> Response {
     }
 }
 
+/// `POST /admin/teams/{id}/keep`: keeps a delisted team as a manual one.
+pub async fn keep_team(ctx: Ctx, Path(id): Path<i64>) -> Response {
+    match repo::keep(ctx.db(), id).await {
+        Ok(Keep::Done) => audited(&ctx, "teams.team.kept", id).await,
+        Ok(Keep::NotDelisted) => refused(StatusCode::CONFLICT, "team_not_delisted"),
+        Ok(Keep::Unknown) => refused(StatusCode::NOT_FOUND, "team_unknown"),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
 /// `POST /admin/teams/{id}/restore`: takes a removal back.
 pub async fn restore_team(ctx: Ctx, Path(id): Path<i64>) -> Response {
     match repo::restore(ctx.db(), id).await {
@@ -137,26 +148,55 @@ async fn audited(ctx: &Ctx, action: &str, id: i64) -> Response {
     }
 }
 
-/// `GET /admin/source`: the source, `null` when none is saved, and what the
-/// form starts from then.
+/// `GET /admin/source`: the source, `null` when none is saved, what the form
+/// starts from then, and how many teams another website's list would delist.
 pub async fn get_source(ctx: Ctx) -> Response {
-    match repo::load(ctx.db()).await {
-        Ok(saved) => {
-            Json(json!({ "source": saved, "defaults": source::defaults() })).into_response()
-        }
+    let read = async {
+        let saved = repo::load(ctx.db()).await?;
+        Ok::<_, sqlx::Error>((saved, repo::crawled_count(ctx.db()).await?))
+    };
+    match read.await {
+        Ok((saved, crawled_teams)) => Json(json!({
+            "source": saved,
+            "defaults": source::defaults(),
+            "crawled_teams": crawled_teams
+        }))
+        .into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
 
-/// `PUT /admin/source`: saves the source and gives it as saved.
-pub async fn put_source(ctx: Ctx, source: Result<Json<Source>, JsonRejection>) -> Response {
-    let Ok(Json(source)) = source else {
+/// The source as it is saved from the form.
+#[derive(Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct SavedSource {
+    #[serde(flatten)]
+    source: Source,
+    /// The admin knows that the address is on another website.
+    #[serde(default)]
+    confirmed: bool,
+}
+
+/// `PUT /admin/source`: saves the source and gives it as saved. An address on
+/// another website, whose list would delist the teams, has to be confirmed.
+pub async fn put_source(ctx: Ctx, body: Result<Json<SavedSource>, JsonRejection>) -> Response {
+    let Ok(Json(SavedSource { source, confirmed })) = body else {
         return refused(StatusCode::BAD_REQUEST, "source_invalid");
     };
     let source = match source.checked() {
         Ok(source) => source,
         Err(invalid) => return refused(StatusCode::BAD_REQUEST, invalid.reason()),
     };
+    if !confirmed {
+        match teams_left_behind(ctx.db(), &source).await {
+            Ok(0) => {}
+            Ok(crawled_teams) => {
+                let why = json!({ "reason": "address_elsewhere", "crawled_teams": crawled_teams });
+                return (StatusCode::CONFLICT, Json(why)).into_response();
+            }
+            Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        }
+    }
     if repo::save(ctx.db(), &source).await.is_err() {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
@@ -168,6 +208,19 @@ pub async fn put_source(ctx: Ctx, source: Result<Json<Source>, JsonRejection>) -
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
     Json(source).into_response()
+}
+
+/// How many teams the new address leaves behind: none while it is on the
+/// website of the saved one.
+async fn teams_left_behind(db: &PgPool, source: &Source) -> Result<i64, sqlx::Error> {
+    let Some(saved) = repo::load(db).await? else {
+        return Ok(0);
+    };
+    let parse = |address: &str| Url::parse(address).ok();
+    match (parse(&saved.address), parse(&source.address)) {
+        (Some(one), Some(other)) if website::same(&one, &other) => Ok(0),
+        _ => repo::crawled_count(db).await,
+    }
 }
 
 /// `POST /admin/sync`: starts a sync and answers at once.

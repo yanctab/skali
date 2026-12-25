@@ -224,6 +224,8 @@ fn json_prints_the_result_as_json() {
                 "teams": [
                     { "change": "added", "name": "Youth Red", "group": "Youth", "path": "/youth-red" }
                 ],
+                "delisted": [],
+                "returned": [],
                 "failed": [],
                 "pages": [{
                     "name": "Youth Red",

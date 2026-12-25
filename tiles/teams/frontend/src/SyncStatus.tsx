@@ -38,11 +38,16 @@ interface Run {
   status: "running" | "done" | "done_with_errors" | "failed" | "interrupted";
   added: number;
   updated: number;
+  delisted: number;
+  /** Delisted before, and on the list again. */
+  returned: number;
   errors: string[];
   /** The names of the teams the run says something about. */
   teams: {
     added: string[];
     updated: string[];
+    delisted: string[];
+    returned: string[];
     without_coaches: string[];
     lost_coaches: string[];
     lost_practices: string[];
@@ -309,9 +314,25 @@ function Lost({ what, teams }: { what: string; teams: string[] }) {
   );
 }
 
+/** The teams that left the list, which an admin decides about. */
+function Delisted({ teams }: { teams: string[] }) {
+  if (teams.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      <SectionTitle as="h3">Delisted</SectionTitle>
+      <p className="text-sm text-muted">
+        No longer on the team list, so members and LLMs do not see them. Decide on the Teams tab
+        what happens to each.
+      </p>
+      <Lines lines={teams} />
+    </div>
+  );
+}
+
 /** What a sync that stored changed and found, what needs a look first. */
 function Result({ run, teams, onAdd }: UnreadProps & { run: Run }) {
-  const { added, updated, without_coaches, lost_coaches, lost_practices } = run.teams;
+  const { added, updated, delisted, returned } = run.teams;
+  const { without_coaches, lost_coaches, lost_practices } = run.teams;
   return (
     <div className="flex flex-col gap-6">
       <Figures
@@ -319,8 +340,10 @@ function Result({ run, teams, onAdd }: UnreadProps & { run: Run }) {
           { label: "Added", value: run.added },
           { label: "Updated", value: run.updated },
           { label: "Pages failed", value: run.errors.length },
+          ...(run.delisted > 0 ? [{ label: "Delisted", value: run.delisted }] : []),
         ]}
       />
+      <Delisted teams={delisted} />
       <Unread unread={run.unread} teams={teams ?? null} onAdd={onAdd} />
       <Lost what="coaches" teams={lost_coaches} />
       <Lost what="practices" teams={lost_practices} />
@@ -328,6 +351,7 @@ function Result({ run, teams, onAdd }: UnreadProps & { run: Run }) {
         <Failures errors={run.errors} />
         <Folded summary={`${counted(added.length, "team")} added`} lines={added} />
         <Folded summary={`${counted(updated.length, "team")} updated`} lines={updated} />
+        <Folded summary={`${counted(returned.length, "team")} back on the list`} lines={returned} />
         <Folded
           summary={`${counted(without_coaches.length, "team")} without coaches`}
           lines={without_coaches}
@@ -414,7 +438,15 @@ export function History({ runs }: { runs: Run[] }) {
               </p>
               {run.status !== "running" && (
                 <p>
-                  {run.added} added, {run.updated} updated.
+                  {[
+                    `${run.added} added`,
+                    `${run.updated} updated`,
+                    run.delisted > 0 && `${run.delisted} delisted`,
+                    run.returned > 0 && `${run.returned} back on the list`,
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
+                  .
                 </p>
               )}
               {run.status === "failed" ? (

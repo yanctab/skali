@@ -13,10 +13,14 @@ const run = {
   status: "done" as const,
   added: 0,
   updated: 0,
+  delisted: 0,
+  returned: 0,
   errors: [] as string[],
   teams: {
     added: [] as string[],
     updated: [] as string[],
+    delisted: [] as string[],
+    returned: [] as string[],
     without_coaches: [] as string[],
     lost_coaches: [] as string[],
     lost_practices: [] as string[],
@@ -81,6 +85,8 @@ describe("a sync that has ended", () => {
         teams: {
           added: ["Juniors"],
           updated: ["Ladies division 3"],
+          delisted: [],
+          returned: [],
           without_coaches: ["Summer camp"],
           lost_coaches: ["Girls 11"],
           lost_practices: ["Boys 13"],

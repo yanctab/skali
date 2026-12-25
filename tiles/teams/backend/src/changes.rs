@@ -17,6 +17,11 @@ pub struct Changes {
     pub updated: usize,
     /// The teams behind those numbers, in the order of the list.
     pub teams: Vec<Change>,
+    /// The teams that left the list: no member sees them until an admin
+    /// decides, or they come back.
+    pub delisted: Vec<Named>,
+    /// The delisted teams that are on the list again.
+    pub returned: Vec<Named>,
     /// The teams whose page could not be read: nothing of theirs is changed.
     pub failed: Vec<Failed>,
     /// What each team's page that was read says.
@@ -97,11 +102,42 @@ pub fn between(listed: &[Listed], stored: &HashMap<String, Stored>) -> Changes {
         added: count(Kind::Added),
         updated: count(Kind::Updated),
         teams,
+        delisted: delisted(listed, stored),
+        returned: listed
+            .iter()
+            .filter(|team| stored.get(&team.path).is_some_and(|before| before.delisted))
+            .map(Named::from)
+            .collect(),
         failed: Vec::new(),
         pages: Vec::new(),
         without_coaches: Vec::new(),
         lost_coaches: Vec::new(),
         lost_practices: Vec::new(),
+    }
+}
+
+/// The active teams that are no longer on the list, in the order they had.
+fn delisted(listed: &[Listed], stored: &HashMap<String, Stored>) -> Vec<Named> {
+    let on_list: HashSet<&str> = listed.iter().map(|team| team.path.as_str()).collect();
+    let mut gone: Vec<(&String, &Stored)> = stored
+        .iter()
+        .filter(|(path, team)| !team.removed && !team.delisted && !on_list.contains(path.as_str()))
+        .collect();
+    gone.sort_by_key(|(path, team)| (team.position, *path));
+    gone.into_iter()
+        .map(|(path, team)| Named {
+            name: team.name.clone(),
+            path: path.clone(),
+        })
+        .collect()
+}
+
+impl From<&Listed> for Named {
+    fn from(team: &Listed) -> Self {
+        Named {
+            name: team.name.clone(),
+            path: team.path.clone(),
+        }
     }
 }
 
@@ -116,6 +152,8 @@ impl Changes {
             (kind, team.path.as_str())
         });
         let found = [
+            ("delisted", &self.delisted),
+            ("returned", &self.returned),
             ("without_coaches", &self.without_coaches),
             ("lost_coaches", &self.lost_coaches),
             ("lost_practices", &self.lost_practices),
@@ -136,10 +174,7 @@ impl Changes {
         coached: &HashSet<String>,
         practised: &HashSet<String>,
     ) {
-        let named = Named {
-            name: team.name.clone(),
-            path: team.path.clone(),
-        };
+        let named = Named::from(team);
         if read.practices.is_empty() && practised.contains(&team.path) {
             self.lost_practices.push(named.clone());
         }

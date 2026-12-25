@@ -1,5 +1,14 @@
 import { ApiError } from "@skali/client";
-import { Button, FormField, Message, Panel, SectionTitle, TextArea, TextInput } from "@skali/kit";
+import {
+  Button,
+  ConfirmDialog,
+  FormField,
+  Message,
+  Panel,
+  SectionTitle,
+  TextArea,
+  TextInput,
+} from "@skali/kit";
 import { useState, type FormEvent } from "react";
 
 /** Where the list of the teams is, and how their pages are read. */
@@ -45,15 +54,59 @@ export function values(shown: Fields): Source {
   };
 }
 
-interface SourceFormProps {
-  source: Source;
-  /** Saves the source and gives it as saved. */
-  save: (source: Source) => Promise<Source>;
+/** Saves the source and gives it as saved; `confirmed` for one on another website. */
+type Save = (source: Source, confirmed: boolean) => Promise<Source>;
+
+/**
+ * Saves the source. Where the server asks to have another website confirmed,
+ * nothing is saved, and what is given back is the number of teams to ask about.
+ */
+export async function attempt(
+  save: Save,
+  crawledTeams: () => Promise<number>,
+  source: Source,
+  confirmed: boolean,
+): Promise<{ saved: Source } | { ask: number }> {
+  try {
+    return { saved: await save(source, confirmed) };
+  } catch (error) {
+    if (error instanceof ApiError && error.reason === "address_elsewhere") {
+      return { ask: await crawledTeams() };
+    }
+    throw error;
+  }
 }
 
-export function SourceForm({ source, save }: SourceFormProps) {
+interface ElsewhereProps {
+  /** How many teams are read from the website of the saved address. */
+  teams: number;
+  onConfirm: () => void;
+  onCancel: () => void;
+}
+
+/** What is asked before the address moves to another website. */
+export function ElsewhereQuestion({ teams, onConfirm, onCancel }: ElsewhereProps) {
+  const [those, are, them] = teams === 1 ? ["team", "is", "it"] : ["teams", "are", "them"];
+  return (
+    <ConfirmDialog confirmLabel="Save address" onConfirm={onConfirm} onCancel={onCancel}>
+      {`This address is on another website. A sync reads the list there, and of the ${teams} ${those} from the current website, those that are not on it ${are} delisted: members and LLMs no longer see ${them}. Save the address?`}
+    </ConfirmDialog>
+  );
+}
+
+interface SourceFormProps {
+  source: Source;
+  save: Save;
+  /** How many teams another website's list would delist. */
+  crawledTeams: () => Promise<number>;
+}
+
+export function SourceForm({ source, save, crawledTeams }: SourceFormProps) {
   const [shown, setShown] = useState(() => fields(source));
-  const [saved, setSaved] = useState(false);
+  // What the line beside the button says of the last save
+  const [outcome, setOutcome] = useState("");
+  // The number of teams in the open question about another website
+  const [ask, setAsk] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
 
@@ -62,23 +115,31 @@ export function SourceForm({ source, save }: SourceFormProps) {
       value: shown[name],
       onChange: (event: { target: { value: string } }) => {
         setShown({ ...shown, [name]: event.target.value });
-        setSaved(false);
+        setOutcome("");
       },
     };
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSaved(false);
+  async function store(confirmed: boolean) {
+    setOutcome("");
     setMessage(null);
     setWaiting(true);
     try {
-      setShown(fields(await save(values(shown))));
-      setSaved(true);
+      const done = await attempt(save, crawledTeams, values(shown), confirmed);
+      if ("ask" in done) setAsk(done.ask);
+      else {
+        setShown(fields(done.saved));
+        setOutcome("Saved.");
+      }
     } catch (error) {
       setMessage(refusal(error));
     }
     setWaiting(false);
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    store(false);
   }
 
   return (
@@ -128,8 +189,21 @@ export function SourceForm({ source, save }: SourceFormProps) {
           Save settings
         </Button>
         {/* There from the start, so that a screen reader hears it fill */}
-        <span role="status">{saved && "Saved."}</span>
+        <span role="status">{outcome}</span>
       </div>
+      {ask !== null && (
+        <ElsewhereQuestion
+          teams={ask}
+          onConfirm={() => {
+            setAsk(null);
+            store(true);
+          }}
+          onCancel={() => {
+            setAsk(null);
+            setOutcome("Not saved.");
+          }}
+        />
+      )}
     </form>
   );
 }

@@ -8,6 +8,8 @@ interface Answer {
   /** Null until the first save. */
   source: Source | null;
   defaults: Source;
+  /** How many teams another website's list would delist. */
+  crawled_teams: number;
 }
 
 export function AdminPage({ client, moduleId }: TilePageProps) {
@@ -40,8 +42,8 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
   }, [read]);
 
   /** Saves the source and gives it as saved: the server tidies it. */
-  async function save(values: Source): Promise<Source> {
-    await client.writeModule(moduleId, "PUT", "/admin/source", values);
+  async function save(values: Source, confirmed: boolean): Promise<Source> {
+    await client.writeModule(moduleId, "PUT", "/admin/source", { ...values, confirmed });
     const saved = await read();
     // Sync now is off until a source is saved
     setAnswer(saved);
@@ -80,7 +82,11 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
                     teams={teams}
                     reload={loadTeams}
                   />
-                  <SourceForm source={answer.source ?? answer.defaults} save={save} />
+                  <SourceForm
+                    source={answer.source ?? answer.defaults}
+                    save={save}
+                    crawledTeams={() => read().then((answer) => answer.crawled_teams)}
+                  />
                 </div>
               ),
             },
