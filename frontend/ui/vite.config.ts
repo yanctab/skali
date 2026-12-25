@@ -1,6 +1,8 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import dynamicIconImports from "lucide-react/dynamicIconImports";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { defineConfig, type Plugin } from "vite";
 
 // The names of Lucide's icons, without the table that loads them: that table
@@ -14,8 +16,29 @@ const iconNames: Plugin = {
       : undefined,
 };
 
+// The tile frontends of the variant are outside this folder, so Tailwind is
+// told where they are, or the classes only a tile uses are left out. They are
+// the folders the page registry imports from.
+const tileSources = (pages: string | undefined): string[] => {
+  if (!pages) return [];
+  const imports = readFileSync(pages, "utf8").matchAll(/from "([^"]+)"/g);
+  return [...imports].map(([, from]) => dirname(resolve(dirname(pages), from)));
+};
+
+const tileClasses: Plugin = {
+  name: "skali-tile-classes",
+  enforce: "pre",
+  transform: (code, id) =>
+    id.split("?")[0].endsWith("/src/styles.css")
+      ? [
+          code,
+          ...tileSources(process.env.SKALI_PAGES).map((from) => `@source ${JSON.stringify(from)};`),
+        ].join("\n")
+      : undefined,
+};
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), iconNames],
+  plugins: [react(), tileClasses, tailwindcss(), iconNames],
   resolve: {
     // The variant's page registry, build output that the recipes point at
     alias: process.env.SKALI_PAGES ? { "virtual:skali-pages": process.env.SKALI_PAGES } : {},
