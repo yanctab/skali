@@ -74,7 +74,9 @@ fn day_named(word: &str) -> Option<u8> {
 /// The weekday that the line starts with, and what follows it.
 fn weekday(line: &str) -> Option<(u8, &str)> {
     let line = line.trim_start();
-    let end = line.find(|c: char| !c.is_alphabetic()).unwrap_or(line.len());
+    let end = line
+        .find(|c: char| !c.is_alphabetic())
+        .unwrap_or(line.len());
     let (word, rest) = line.split_at(end);
     Some((day_named(word)?, rest))
 }
@@ -100,7 +102,12 @@ struct Time {
 /// The time that starts at `at`: `17.00` or `9:00`.
 fn time(line: &str, at: usize) -> Option<Time> {
     let text = &line.as_bytes()[at..];
-    let digits = |from: usize| text[from..].iter().take_while(|b| b.is_ascii_digit()).count();
+    let digits = |from: usize| {
+        text[from..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count()
+    };
     let hour = digits(0);
     if !(1..=2).contains(&hour) || !matches!(text.get(hour), Some(b'.' | b':')) {
         return None;
@@ -214,7 +221,10 @@ fn hall_and_notes(text: &str) -> (String, Vec<String>) {
     // Addresses first: `(at)` is no note
     let (kept, notes) = notes_of(&contacts::without_addresses(text));
     let notes = notes.iter().map(|note| clean(note));
-    (clean(&kept), notes.filter(|note| !note.is_empty()).collect())
+    (
+        clean(&kept),
+        notes.filter(|note| !note.is_empty()).collect(),
+    )
 }
 
 /// Takes out the texts in parentheses. Parentheses without a letter stay: they
