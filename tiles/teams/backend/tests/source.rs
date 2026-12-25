@@ -1,7 +1,8 @@
 //! The source routes, called through skali's real router.
 
 use skali_module_api::serde_json::Value;
-use skali_testing::{json, run, TestApp};
+use skali_module_api::sqlx;
+use skali_testing::{json, run, Caller, TestApp};
 
 const SOURCE: &str = "/admin/source";
 
@@ -92,5 +93,59 @@ fn spaces_around_values_and_blank_lines_are_removed() {
         written["other_headings"] = json!(["", "Contact\r"]);
         let saved = app.send(&admin, "PUT", SOURCE, written).await;
         assert_eq!(saved.body, edited());
+    });
+}
+
+#[test]
+fn a_saved_source_keeps_its_own_headings_and_not_the_defaults() {
+    run(async {
+        let app = TestApp::new(tile_teams::module()).await;
+        let admin = app.admin().await;
+        let mut own = edited();
+        own["other_headings"] = json!([]);
+        app.send(&admin, "PUT", SOURCE, own.clone()).await;
+        let answer = app.get(&admin, SOURCE).await;
+        assert_eq!(answer.body["source"], own);
+    });
+}
+
+#[test]
+fn saving_the_source_is_audited() {
+    run(async {
+        let app = TestApp::new(tile_teams::module()).await;
+        let admin = app.admin().await;
+        app.send(&admin, "PUT", SOURCE, edited()).await;
+        let audited: Vec<String> = sqlx::query_scalar(
+            "SELECT u.email || ' ' || a.action FROM skali.audit_log a
+             JOIN skali.users u ON u.id = a.actor_user_id",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        assert_eq!(audited, ["admin@club.example teams.source.updated"]);
+    });
+}
+
+/// Whether the panel the caller gets has the tile.
+async fn sees_the_tile(app: &TestApp, caller: &Caller) -> bool {
+    let panel = app.panel(caller).await.body;
+    panel.to_string().contains("\"teams-admin\"")
+}
+
+#[test]
+fn a_user_without_the_permission_is_refused_both_routes_and_sees_no_tile() {
+    run(async {
+        let app = TestApp::new(tile_teams::module()).await;
+        let admin = app.admin().await;
+        let bob = app.user("bob@club.example").await;
+        let refused = [
+            app.get(&bob, SOURCE).await.status,
+            app.send(&bob, "PUT", SOURCE, edited()).await.status,
+        ];
+        let seen = [
+            sees_the_tile(&app, &admin).await,
+            sees_the_tile(&app, &bob).await,
+        ];
+        assert_eq!((refused, seen), ([403, 403], [true, false]));
     });
 }
