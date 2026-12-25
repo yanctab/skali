@@ -121,6 +121,8 @@ just seed demo       load example users with known passwords into the local data
 just package demo     build the images of the demo variant (needs only Docker), see below
 just cluster-up       create or update the local Kubernetes cluster, see below
 just cluster-down     remove the local cluster and all its data
+just cluster-run demo tick
+                      run a skali command in the local cluster, see below
 just cluster-trust    make this machine and your browsers trust its authority (asks for sudo)
 just describe demo    show what the build contains
 just tiles demo       list its tiles and whether the panel config has them
@@ -221,8 +223,8 @@ What runs there, all on that one address:
 
 An update stops the old `api` before an init container runs `skali migrate`, and the new one starts
 after that. If the migration fails, `skali serve` does not start: the pod's status shows
-`Init:Error` or `Init:CrashLoopBackOff`, and the container `migrate` logs why. There is no admin yet
-and nothing runs the tick.
+`Init:Error` or `Init:CrashLoopBackOff`, and the container `migrate` logs why. There is no admin
+until [you make one](#the-first-admin-and-other-commands), and nothing runs the tick by itself.
 
 It needs Docker, a free port 443, and k3d, kubectl and helm, which `just setup` installs in
 `~/.local/bin`. There is one cluster per machine, shared by all variants and repos. Only the HTTPS
@@ -233,6 +235,30 @@ The certificate comes from a certificate authority of your own, made on the firs
 `~/.local/share/skali/authority/`. It can sign for `localhost` names only, its key is readable by
 you only, and `just cluster-down` keeps it. Your machine does not trust it by itself, so a browser
 warns until you have run `just cluster-trust`.
+
+### The first admin and other commands
+
+`just cluster-run <variant> <args...>` runs `skali <args...>` in the cluster, as `just run` does on
+the local database: stdout holds the command's own output, errors are plain text on stderr, and the
+exit code is the command's. It only ever acts on the local skali cluster.
+
+The first admin is made with it:
+
+```
+just cluster-run demo admin create --email ann@club.example
+```
+
+It prints a one-time setup link that starts with `https://skali-demo.localhost`. Open it, set a
+password and log in. The link goes to your terminal only and is never written to skali's log.
+
+```
+just cluster-run demo tick                                       run what is due now, by hand
+just cluster-run demo games seasons list --as ann@club.example   any other command
+```
+
+**`cluster-run` cannot see files on your machine.** The command runs in the container, so
+`skali games sync <name> --file <path>` reads a file in the container, not one in your folder,
+unlike `just run`. `seed` is refused, since the cluster runs in production mode.
 
 ### Trusting the authority
 
@@ -271,8 +297,9 @@ repo sets its own in `deploy/<variant>/values.yaml` (skali's demo is in `example
 Work that is planned for a day, such as the games module's syncs and the context module's crawl of
 what is due, is done by `skali tick` and by nothing else: no worker runs in between. Something
 outside skali has to run it, **once a day**;
-there is no cron job, timer or Helm chart for it yet. It needs `SKALI_DATABASE_URL` and a
-migrated database, takes no `--as`, prints nothing on stdout and logs to stderr.
+there is no cron job, timer or Helm chart for it yet (in the local cluster you run it by hand,
+with `just cluster-run <variant> tick`). It needs `SKALI_DATABASE_URL` and a migrated database,
+takes no `--as`, prints nothing on stdout and logs to stderr.
 
 It exits with zero when every module's tick did its work, also when some of that work failed and
 the module recorded it, such as a calendar that did not answer: look on the module's own pages for
