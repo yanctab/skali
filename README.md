@@ -124,6 +124,8 @@ just seed demo       load example users with known passwords into the local data
 just package demo     build the images of the demo variant (needs only Docker), see below
 just cluster-up       create or update the local Kubernetes cluster, see below
 just cluster-down     remove the local cluster and all its data
+just argocd-up        Argo CD takes over the demo as the test environment, see below
+just try              put the latest main into the test environment
 just status demo      what runs in the local cluster and whether it is healthy
 just logs demo        the logs of api and its migration in the local cluster
 just cluster-run demo tick
@@ -219,6 +221,7 @@ the Helm chart in `deploy/chart` and ends by printing an HTTPS address that it h
 [its values file](#the-values-file) sets, such as `https://skali-demo.localhost`. Without a variant
 it takes the repo's only one, else `demo`.
 Run it again after a change to [update the deployment](#updating-and-what-is-kept).
+A deployment that Argo CD owns is left to it, see [The test environment](#the-test-environment).
 
 What runs there, all on that one address:
 
@@ -287,7 +290,8 @@ the file nor helm.
 
 ### Updating, and what is kept
 
-**`just cluster-up` keeps the data, `just cluster-down` deletes it.**
+**`just cluster-up` keeps the data, `just cluster-down` deletes it.** After `just argocd-up` the
+demo is updated by [`just try`](#the-test-environment) instead.
 
 Run `just cluster-up` again after a change to the code. Only what the change altered is replaced,
 and without a change nothing is. Users, groups, grants, settings and content stay, and whoever is
@@ -373,6 +377,44 @@ for db in ~/.pki/nssdb ~/snap/chromium/current/.pki/nssdb \
     [ -f "${db%/}/cert9.db" ] && certutil -D -d "sql:${db%/}" -n 'skali local authority'
 done
 ```
+
+## The test environment
+
+```
+just argocd-up   install Argo CD and hand it the demo, as the test environment
+just try         make the test environment the latest main, built on this machine
+```
+
+Argo CD keeps what runs in the cluster equal to what a branch of this repo says
+([ADR 0027](docs/adr/0027-argocd-and-releases.md)). Both commands are for skali's own demo; a
+variant repo has no test environment yet.
+
+**`just argocd-up`** takes over the deployment `skali-demo` that `just cluster-up` made, at the same
+address and with its users, content and logins: nothing is uninstalled, and the database stays the
+same one. It also works on a machine without a cluster or a demo, and is safe to run again. It
+needs the right to push to the repo's remote.
+
+From then on the demo is the **test environment**, which follows the branch `test`. `just cluster-up`
+still starts the cluster and its shared tools, but leaves this deployment alone; every other
+deployment it installs as before.
+
+**`just try`** fetches the latest `main` of the remote, builds the images from it on this machine,
+loads them into the cluster and pushes `test`: `main` and one commit that names the images. It ends
+when Argo CD has deployed that commit and the address answers. It works in a clone of its own,
+`~/.local/share/skali/test`, so your working copy and branch are not touched.
+
+`test` is disposable: it is rebuilt and force-pushed every time, so never commit to it, and never
+merge it into `main`. The database is the one the deployment had before. Should it hold a migration
+that `main` does not have, for example one of a branch that you ran with `just cluster-up`, the
+update fails at the migration.
+
+**Argo CD's page** is at <https://argocd.localhost>, reachable from this machine only. Log in as
+`admin`, with the password in `~/.local/share/skali/argocd-password`. There you see the test
+environment's version, the commit of `test`, and its health. What is changed by hand in the cluster
+is put back, and an object that `test` no longer has is removed. The database and its storage are
+never removed by Argo CD, also when `test` no longer has them or the Application is deleted.
+
+`just cluster-down` removes Argo CD with the rest of the cluster; the branch `test` stays.
 
 ## Running the tick
 
