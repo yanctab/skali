@@ -4,43 +4,47 @@
   "additionalProperties": false,
   "required": ["address", "images", "certificateIssuer", "database", "tick", "logLevel", "resources"],
   "properties": {
-    "address": { "type": "string", "minLength": 1 },
+    "address": { "description": "The host name of the deployment, such as skali-club.localhost. It has no default.", "type": "string", "minLength": 1 },
     "images": {
+      "description": "The images that run; `just cluster-up` sets them.",
       "type": "object",
       "additionalProperties": false,
       "required": ["program", "site"],
       "properties": {
-        "program": { "type": "string", "minLength": 1 },
-        "site": { "type": "string", "minLength": 1 }
+        "program": { "description": "The image of skali's program, as `just package` names it.", "type": "string", "minLength": 1 },
+        "site": { "description": "The image of the frontend's web server, as `just package` names it.", "type": "string", "minLength": 1 }
       }
     },
-    "certificateIssuer": { "type": "string", "minLength": 1 },
+    "certificateIssuer": { "description": "The cert-manager ClusterIssuer that signs the address's certificate.", "type": "string", "minLength": 1 },
     "database": {
+      "description": "The deployment's Postgres.",
       "type": "object",
       "additionalProperties": false,
       "required": ["size"],
       "properties": {
-        "size": { "type": "string", "minLength": 1 }
+        "size": { "description": "The storage of the database, such as 1Gi.", "type": "string", "minLength": 1 }
       }
     },
     "tick": {
+      "description": "When `skali tick` runs what is due.",
       "type": "object",
       "additionalProperties": false,
       "required": ["schedule", "timeZone"],
       "properties": {
-        "schedule": { "type": "string", "minLength": 1 },
-        "timeZone": { "type": "string", "minLength": 1 }
+        "schedule": { "description": "The time in cron's five fields; 0 5 * * * is every day at 05:00.", "type": "string", "minLength": 1 },
+        "timeZone": { "description": "The timezone the schedule is read in, by its name in the tz database, such as Europe/Stockholm.", "type": "string", "minLength": 1 }
       }
     },
-    "logLevel": { "type": "string", "minLength": 1 },
+    "logLevel": { "description": "What skali logs: a level such as info or debug, or info,context=debug.", "type": "string", "minLength": 1 },
     "resources": {
+      "description": "What each part asks for and may use of the machine.",
       "type": "object",
       "additionalProperties": false,
       "required": ["site", "api", "database"],
       "properties": {
-        "site": { "$ref": "#/definitions/resources" },
-        "api": { "$ref": "#/definitions/resources" },
-        "database": { "$ref": "#/definitions/resources" }
+        "site": { "description": "The frontend's web server.", "$ref": "#/definitions/resources" },
+        "api": { "description": "skali's program, also in the migration and the tick.", "$ref": "#/definitions/resources" },
+        "database": { "description": "The Postgres.", "$ref": "#/definitions/resources" }
       }
     }
   },
@@ -49,16 +53,16 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "cpu": { "type": ["string", "number"] },
-        "memory": { "type": ["string", "number"] }
+        "cpu": { "description": "CPU, such as 100m or 1.", "type": ["string", "number"] },
+        "memory": { "description": "Memory, such as 256Mi.", "type": ["string", "number"] }
       }
     },
     "resources": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "requests": { "$ref": "#/definitions/quantities" },
-        "limits": { "$ref": "#/definitions/quantities" }
+        "requests": { "description": "What is reserved.", "$ref": "#/definitions/quantities" },
+        "limits": { "description": "What may be used at most.", "$ref": "#/definitions/quantities" }
       }
     }
   }
