@@ -1,6 +1,7 @@
 //! Applies the migrations of the platform and of every module.
 
 use std::fmt;
+use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 use skali_module_api::{Migration, Module};
@@ -16,6 +17,13 @@ const LOCK_KEY: i64 = 0x736b_616c_6931;
 /// The key of the advisory lock that keeps migrations and ticks apart: a
 /// tick holds it shared, a migration run alone.
 const TICK_LOCK_KEY: i64 = 0x736b_616c_6932;
+
+/// How long one run waits for the running ticks. `just cluster-up` gives
+/// Helm 10 minutes, which one such wait fits in.
+const TICK_WAIT: Duration = Duration::from_secs(5 * 60);
+
+/// Postgres's error code for a lock not granted within `lock_timeout`.
+const LOCK_NOT_AVAILABLE: &str = "55P03";
 
 /// Takes a tick's share of the lock, held until `conn` ends.
 pub(crate) async fn lock_for_tick(conn: &mut PgConnection) -> Result<(), sqlx::Error> {
@@ -290,6 +298,8 @@ pub enum MigrateError {
     UnknownVersion { module: String, version: u32 },
     /// A declared version is unapplied while a later one is applied.
     Gap { module: String, version: u32 },
+    /// A tick was still running when the wait for it reached its limit.
+    TickRunning { waited: Duration },
 }
 
 impl fmt::Display for MigrateError {
@@ -317,6 +327,10 @@ impl fmt::Display for MigrateError {
                 f,
                 "migration {version} of module {module} is unapplied while a later one is applied"
             ),
+            MigrateError::TickRunning { waited } => write!(
+                f,
+                "a tick is running: waited {waited:?} for it to end, and changed nothing"
+            ),
         }
     }
 }
@@ -328,8 +342,18 @@ impl std::error::Error for MigrateError {}
 ///
 /// A Postgres advisory lock held for the whole run lets only one run
 /// at a time apply migrations. The run waits for the ticks that are
-/// running, and changes nothing before they have ended.
+/// running, five minutes at most, and changes nothing before they have
+/// ended.
 pub async fn migrate(conn: &mut PgConnection, modules: &[Module]) -> Result<Report, MigrateError> {
+    migrate_waiting(conn, modules, TICK_WAIT).await
+}
+
+/// [`migrate`], waiting for running ticks for `limit` at the most.
+async fn migrate_waiting(
+    conn: &mut PgConnection,
+    modules: &[Module],
+    limit: Duration,
+) -> Result<Report, MigrateError> {
     let locked = |source| MigrateError::Database {
         module: PLATFORM.to_string(),
         version: None,
@@ -340,7 +364,7 @@ pub async fn migrate(conn: &mut PgConnection, modules: &[Module]) -> Result<Repo
         .execute(&mut *conn)
         .await
         .map_err(locked)?;
-    let result = migrate_without_ticks(conn, modules).await;
+    let result = migrate_without_ticks(conn, modules, limit).await;
     let unlocked = sqlx::query("SELECT pg_advisory_unlock($1)")
         .bind(LOCK_KEY)
         .execute(&mut *conn)
@@ -388,14 +412,32 @@ pub async fn pending(conn: &mut PgConnection, modules: &[Module]) -> Result<bool
 async fn migrate_without_ticks(
     conn: &mut PgConnection,
     modules: &[Module],
+    limit: Duration,
 ) -> Result<Report, MigrateError> {
     let locked = |source| MigrateError::Database {
         module: PLATFORM.to_string(),
         version: None,
         source,
     };
+    // Only this wait is limited: the migrations themselves are not
+    sqlx::query("SELECT set_config('lock_timeout', $1, false)")
+        .bind(format!("{}ms", limit.as_millis()))
+        .execute(&mut *conn)
+        .await
+        .map_err(locked)?;
     sqlx::query("SELECT pg_advisory_lock($1)")
         .bind(TICK_LOCK_KEY)
+        .execute(&mut *conn)
+        .await
+        .map_err(|source| {
+            let code = source.as_database_error().and_then(|error| error.code());
+            if code.as_deref() == Some(LOCK_NOT_AVAILABLE) {
+                MigrateError::TickRunning { waited: limit }
+            } else {
+                locked(source)
+            }
+        })?;
+    sqlx::query("RESET lock_timeout")
         .execute(&mut *conn)
         .await
         .map_err(locked)?;
@@ -732,6 +774,27 @@ mod tests {
             )
         );
         assert_eq!(rows.len(), 19);
+    }
+
+    #[tokio::test]
+    async fn at_the_limit_a_run_gives_up_says_that_a_tick_is_running_and_changes_nothing() {
+        let db = TestDb::new().await;
+        let mut tick = db.connect().await;
+        lock_for_tick(&mut tick).await.unwrap();
+        let mut conn = db.connect().await;
+        let short = Duration::from_millis(200);
+        let modules = [club()];
+        let run = migrate_waiting(&mut conn, &modules, short);
+        let error = tokio::time::timeout(Duration::from_secs(30), run)
+            .await
+            .expect("the run gives up at its limit")
+            .unwrap_err()
+            .to_string();
+        let untouched = pending(&mut tick, &modules).await.unwrap();
+        assert!(
+            error.contains("a tick is running") && untouched,
+            "{error}, untouched: {untouched}"
+        );
     }
 
     fn club_with(sql: &str) -> Module {
