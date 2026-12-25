@@ -4,7 +4,8 @@ A club's teams, who coaches them and when they practise, read from its Svenskala
 
 So far the module has a page with the teams, their coaches and weekly practices, the settings of
 that source, on the Svenskalag tab of `teams-admin`, and the command that imports the teams on the
-club's team list with the coaches and weekly practices on each team's page.
+club's team list with the coaches and weekly practices on each team's page. An LLM lists the
+teams over [MCP](#mcp).
 
 ## Tiles
 
@@ -17,7 +18,7 @@ club's team list with the coaches and weekly practices on each team's page.
 
 | Action | Allows | Rule | Tile |
 |---|---|---|---|
-| `teams.read` | see the teams with their coaches and practices | public | `teams` |
+| `teams.read` | see the teams with their coaches and practices, on the page and over MCP | public | `teams` |
 | `teams.configure` | read and save the settings of the source, and sync | logged in | `teams-admin` |
 
 ## Data
@@ -175,4 +176,16 @@ In `frontend/` (ADR 0014).
 
 ## MCP
 
-None.
+One tool, read-only, with `teams.read` (ADR 0020).
+
+| Tool | Arguments | Gives |
+|---|---|---|
+| `list_teams` | both optional: `team`, teams whose name contains it, and `coach`, teams with a coach whose name contains it; both ignore case, and together they narrow the list | the active teams as `GET /teams` gives them, without the `teams` wrapper: each with `name`, `group`, `coaches` (`name`, `role`) and `practices` (`weekday`, `starts_at`, `ends_at`, `venue`, `note`); no ids |
+
+A team that `coach` finds is given with all its coaches. Practices are the regular weekly times, so
+a cancelled practice does not show; the tool's description tells the LLM so.
+
+Login over MCP is not there yet (ADR 0020 §3), so callers over MCP are anonymous: `list_teams` is
+there only while `teams` is granted to the public and an admin has turned MCP and anonymous access
+on. **That grant also makes the page `/teams` public.** The command line, `skali mcp`, can call the
+tool as a user who has the tile.
