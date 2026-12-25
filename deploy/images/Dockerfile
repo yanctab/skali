@@ -51,3 +51,11 @@ COPY --from=build /out/skali /usr/local/bin/skali
 # A number, so that Kubernetes can tell that it is not root
 USER 10001:10001
 ENTRYPOINT ["skali"]
+
+FROM nginxinc/nginx-unprivileged:stable-alpine AS site
+ARG SKALI_PATH
+# in place of the base image's own server
+COPY ${SKALI_PATH}/deploy/images/site.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /out/site /usr/share/nginx/html
+# A number, so that Kubernetes can tell that it is not root
+USER 101:101

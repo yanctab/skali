@@ -26,6 +26,9 @@ build() { # build <target>: builds it and prints the image's id
     rm -f "$iid"
 }
 
-id="$(build program)" || exit 1
-docker tag "$id" "skali-$variant"
+program="$(build program)" || exit 1
+site="$(build site)" || exit 1
+docker tag "$program" "skali-$variant"
+docker tag "$site" "skali-$variant-site"
 echo "program=skali-$variant"
+echo "site=skali-$variant-site"
