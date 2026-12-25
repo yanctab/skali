@@ -60,6 +60,8 @@ fi
 # helm go into ~/.local/bin, which needs no sudo
 need openssl || sudo apt-get install -y openssl
 "$SKALI_DIR/scripts/cluster-tools.sh"
+# certutil adds that authority to the browsers (just cluster-trust)
+need certutil || sudo apt-get install -y libnss3-tools
 
 # gh from GitHub's own apt repository: Ubuntu's is too old for GitHub's
 # API (it still asks for Projects classic, which GitHub refuses)

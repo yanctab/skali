@@ -678,6 +678,27 @@ nothing_changed() {
         { echo "something was changed"; ls -A "$trust/home"; cat "$trust/sudo-calls"; return 1; }
 }
 check "cluster-trust without an authority changes nothing" nothing_changed
+# an authority of the test's own
+mkdir -p "$trust/data/skali/authority"
+new_authority() {
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
+        -subj "/CN=skali local authority" -keyout "$trust/data/skali/authority/ca.key" \
+        -out "$trust/data/skali/authority/ca.crt" 2> /dev/null
+}
+new_authority
+
+# a PATH with what the recipe needs so far, but no certutil
+mkdir -p "$trust/without-certutil"
+for tool in bash sh env just dirname cat update-ca-certificates; do
+    ln -s "$(PATH="$PATH:/usr/sbin" command -v "$tool")" "$trust/without-certutil/$tool"
+done
+refuses "cluster-trust without certutil names just setup" "certutil is not installed: run 'just setup'" \
+    cluster_trust "$trust/bin:$trust/without-certutil"
+check "cluster-trust without certutil changes nothing" nothing_changed
+setup_installs_certutil() {
+    grep -q 'need certutil || sudo apt-get install -y libnss3-tools' skali/scripts/setup.sh
+}
+check "setup installs certutil" setup_installs_certutil
 # cluster-trust: end
 
 # clean and clean-worktrees, in temporary repos of their own
