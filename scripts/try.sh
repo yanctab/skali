@@ -36,6 +36,13 @@ checkout_main() {
     git -C "$test_folder" clean --quiet -fdx
 }
 
+# Prints the pull requests as "#487, #490"
+pull_names() {
+    local names
+    names="$(printf ', #%s' "${pulls[@]}")"
+    echo "${names:2}"
+}
+
 # Merges the pull requests, in the order given, into what test_folder has
 merge_pulls() {
     local number
@@ -48,20 +55,24 @@ merge_pulls() {
 # Makes `test` the latest main and one commit that names the images built from
 # it here; sets `commit`. `test` is pushed last, when all else has worked.
 publish_test() {
-    local main program site
+    local main what program site
     checkout_main
     main="$(git -C "$test_folder" rev-parse --short HEAD)"
     merge_pulls
+    what="main at $main"
+    if ((${#pulls[@]})); then
+        what+=" with $(pull_names)"
+    fi
     address="$(SKALI_DIR="$test_folder" values_address "$name" "$test_folder/examples/$variant/values.yaml")" || exit 1
     build_and_load "$test_folder" "$test_folder" "$variant"
     cat > "$test_folder/$test_images" << YAML
-# Written by 'just try', only on the branch test: the images it built from main
+# Written by 'just try', only on the branch test: the images it built
 images:
   program: "$program"
   site: "$site"
 YAML
     git -C "$test_folder" add --force "$test_images"
-    git -C "$test_folder" commit --quiet -m "test: main at $main" -m "$program"$'\n'"$site"
+    git -C "$test_folder" commit --quiet -m "test: $what" -m "$program"$'\n'"$site"
     commit="$(git -C "$test_folder" rev-parse HEAD)"
     # test is rebuilt every time, and the only branch that is ever forced
     git -C "$test_folder" push --quiet --force origin HEAD:refs/heads/test
@@ -107,7 +118,11 @@ try() {
     publish_test
     wait_for_test
     trust_hint "https://$address"
-    echo "the test environment, main with the images built here, is at https://$address"
+    local what="main"
+    if ((${#pulls[@]})); then
+        what+=" with $(pull_names)"
+    fi
+    echo "the test environment, $what with the images built here, is at https://$address"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

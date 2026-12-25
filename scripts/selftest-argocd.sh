@@ -333,6 +333,15 @@ tries_pull_requests() {
 }
 check "just try 487 490 makes test the latest main plus both pull requests" tries_pull_requests
 
+# the commit that names the images, which Argo CD's page shows
+names_the_pull_requests() {
+    local subject
+    subject="$(git -C "$origin" log -1 --format=%s test)"
+    [[ "$subject" == "test: main at $(git -C "$origin" rev-parse --short main) with #487, #490" ]] &&
+        git -C "$origin" log -1 --format=%b test | grep -q '^skali-demo:' || { echo "$subject"; return 1; }
+}
+check "the commit on test that names the images also names the pull requests" names_the_pull_requests
+
 if ((failed)); then
     echo "$failed selftest check(s) failed."
     exit 1
