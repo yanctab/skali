@@ -2,10 +2,10 @@
 
 A club's teams, who coaches them and when they practise, read from its Svenskalag website.
 
-So far the module has a page with the teams, their coaches and weekly practices, the settings of
-that source, on the Svenskalag tab of `teams-admin`, and the command that imports the teams on the
-club's team list with the coaches and weekly practices on each team's page. An LLM lists the
-teams over [MCP](#mcp).
+So far the module has a page with the teams, their coaches and weekly practices; on the Svenskalag
+tab of `teams-admin` the settings of that source and **Sync now**; and the command that does the same
+sync: it imports the teams on the club's team list with the coaches and weekly practices on each
+team's page. An LLM lists the teams over [MCP](#mcp).
 
 ## Tiles
 
@@ -32,14 +32,17 @@ Schema `teams`:
 | `run` | the last 20 syncs: `id`, `started`, `ended`, `started_by` (the user's id only), `status` (`running`, `done`, `done_with_errors`, `failed` or `interrupted`), `added`, `updated`, `errors`; and for progress `fetched` (team pages gone through), `queue_left` and `current_page` |
 | `coach` | `team_id`, `name`, `role` (the heading they stand under), `origin` (`svenskalag` or `manual`), `position` |
 | `practice` | `team_id`, `weekday` (1 is Monday, 7 is Sunday), `starts_at`, `ends_at`, `venue` and `note` (empty when there is none), `origin` (`svenskalag` or `manual`), `position` |
+| `run_team` | `run_id`, `team_id` and `kind`: the teams a run added or updated (`added`, `updated`), found without coaches (`without_coaches`), or removed the coaches or practices of (`lost_coaches`, `lost_practices`) |
 | `unread_line` | the lines of a team's page that a run could not read: `run_id`, `team_id`, `position`, `line` |
 
 `team` also has `last_read`, when the team's page was last read.
 
 A team is known by the path of its page: its `id` stays when its name changes.
 
-Saving the source puts `teams.source.updated` in skali's audit log, without details. A sync that
-stores puts `teams.sync.run` there, with the numbers added and updated and no names.
+Saving the source puts `teams.source.updated` in skali's audit log, without details. A sync started
+with **Sync now** puts `teams.sync.started` there before it sets out, with the run's id, whatever
+comes of it. A sync started with the command puts `teams.sync.run` there once it has stored, with
+the numbers added and updated. Neither holds a name; how a run ended is on its record.
 
 **Personal data.** A coach's name is personal data that is not tied to an account: deleting an
 account (ADR 0016) does not remove it. It goes when the team page no longer has it, or by hand.
@@ -57,6 +60,14 @@ Under `/api/modules/teams`. Refusals are `{"reason": "..."}`.
 | `GET /teams` | `teams.read` | `200 {"teams": ...}`, the active teams in the order of the team list, each with `name`, `group` (empty when there is none), `coaches` (`name`, `role`) and `practices` (`weekday` such as `monday`, `starts_at`, `ends_at`, `venue`, `note`), from Monday to Sunday. Delisted and removed teams are not in it, and nothing says whether an entry is crawled or manual |
 | `GET /admin/source` | `teams.configure` | `200 {"source": ..., "defaults": ...}`; `source` is null until one is saved, `defaults` is what the form starts from |
 | `PUT /admin/source` | `teams.configure` | `200` with the source as saved; `400` with a reason |
+| `POST /admin/sync` | `teams.configure` | `202 {"run": <id>}` at once, and the sync goes on; `409` while a sync is running; `400` when no source is saved |
+| `GET /admin/runs` | `teams.configure` | `200 {"now": ..., "runs": ...}`, the last 20 syncs, the latest first, and the server's time |
+
+A run has `id`, `started`, `ended`, `started_by`, `started_by_name` (`a deleted account` for one),
+`status`, `added`, `updated`, `errors` (the pages that failed, or why the run failed), `teams` (the
+names now of the teams under `added`, `updated`, `without_coaches`, `lost_coaches` and
+`lost_practices`), `unread` (`team` and its `lines`) and, while it is running, `progress` (`read` and
+`left` team pages, and `current_page`).
 
 | Reason | Means |
 |---|---|
@@ -64,6 +75,8 @@ Under `/api/modules/teams`. Refusals are `{"reason": "..."}`.
 | `coach_headings_empty` | there is no coach heading |
 | `heading_in_both` | a heading is in both lists; case and a colon at the end do not matter |
 | `source_invalid` | the body is not a source, such as one with a negative pause |
+| `sync_running` | a sync is already running |
+| `no_source` | no source is saved |
 
 ## Commands
 
@@ -172,7 +185,7 @@ In `frontend/` (ADR 0014).
 | Route | Tile | Page |
 |---|---|---|
 | `/teams` | `teams` | the active teams under their group headings, in the order of the club's list, each with its coaches and weekly practices, or "No coach listed" and "No practice times listed". Teams under no heading stand under "Other teams" when there are groups too |
-| `/teams/admin` | `teams-admin` | the Svenskalag tab: the form for the settings |
+| `/teams/admin` | `teams-admin` | the Svenskalag tab: **Sync now** with the progress of a running sync, the result of the latest one with the unread lines under their team, and the earlier runs; below them the form for the settings. A sync started with the command shows too |
 
 ## MCP
 

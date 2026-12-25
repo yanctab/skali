@@ -141,7 +141,7 @@ function Lost({ what, teams }: { what: string; teams: string[] }) {
 function Result({ run }: { run: Run }) {
   const { added, updated, without_coaches, lost_coaches, lost_practices } = run.teams;
   return (
-    <>
+    <div className="flex flex-col gap-6">
       <Figures
         figures={[
           { label: "Added", value: run.added },
@@ -161,7 +161,7 @@ function Result({ run }: { run: Run }) {
           lines={without_coaches}
         />
       </div>
-    </>
+    </div>
   );
 }
 
@@ -177,12 +177,15 @@ export function Latest({ run, now }: { run: Run; now: string }) {
       </p>
       {run.progress && (
         <>
-          <Figures
-            figures={[
-              { label: "Team pages read", value: run.progress.read },
-              { label: "Left to read", value: run.progress.left },
-            ]}
-          />
+          {/* Until the list is read, how many pages there are is not known */}
+          {(run.progress.current_page || run.progress.read > 0) && (
+            <Figures
+              figures={[
+                { label: "Team pages read", value: run.progress.read },
+                { label: "Left to read", value: run.progress.left },
+              ]}
+            />
+          )}
           <p>Running for {elapsed(run.started, now)}.</p>
           <p className="text-sm break-all text-muted">
             {run.progress.current_page
@@ -234,9 +237,11 @@ export function History({ runs }: { runs: Run[] }) {
                     ? "Not ended yet."
                     : "No end recorded."}
               </p>
-              <p>
-                {run.added} added, {run.updated} updated.
-              </p>
+              {run.status !== "running" && (
+                <p>
+                  {run.added} added, {run.updated} updated.
+                </p>
+              )}
               {run.status === "failed" ? (
                 <p className="break-words">{run.errors.at(-1)}</p>
               ) : (
@@ -256,18 +261,22 @@ interface StartProps {
   running: boolean;
   /** The runs are not read yet, or a press is being answered. */
   waiting: boolean;
+  /** A press was refused, and why is said below. */
+  refused?: boolean;
   onStart: () => void;
 }
 
 /** Sync now, and why it is off when it is. */
-export function Start({ hasSource, running, waiting, onStart }: StartProps) {
+export function Start({ hasSource, running, waiting, refused, onStart }: StartProps) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <Button disabled={waiting || running || !hasSource} onClick={onStart}>
         {running ? "Syncing…" : "Sync now"}
       </Button>
       {running ? (
-        <p className="text-sm text-muted">A sync is running, so another cannot be started.</p>
+        !refused && (
+          <p className="text-sm text-muted">A sync is running, so another cannot be started.</p>
+        )
       ) : (
         !hasSource && (
           <p className="text-sm text-muted">
@@ -354,6 +363,7 @@ export function SyncStatus({ client, moduleId, hasSource }: SyncStatusProps) {
         hasSource={hasSource}
         running={latest?.status === "running"}
         waiting={!read || starting}
+        refused={message !== null}
         onStart={start}
       />
       {message && <Message>{message}</Message>}
