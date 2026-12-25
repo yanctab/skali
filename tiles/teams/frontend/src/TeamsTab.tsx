@@ -1,4 +1,4 @@
-import type { Client } from "@skali/client";
+import { ApiError, type Client } from "@skali/client";
 import { Button, ConfirmDialog, Message, Panel, SectionTitle } from "@skali/kit";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { byGroup, type Team } from "./TeamsPage";
@@ -7,6 +7,17 @@ import { byGroup, type Team } from "./TeamsPage";
 export interface AdminTeam extends Team {
   id: number;
   status: "active" | "delisted" | "removed";
+}
+
+/** Why a team was not removed or restored, by the server's reason. */
+export function refusal(error: unknown, name: string): string {
+  const reason = error instanceof ApiError ? error.reason : null;
+  if (reason === "team_unknown") return `${name} is no longer there.`;
+  if (reason === "team_not_removed") {
+    return `${name} is not removed, so there is nothing to restore.`;
+  }
+  // The answer may have been lost, so it may have been done all the same
+  return `That may not have worked for ${name}. Check the list below, then try again.`;
 }
 
 interface TeamsTabProps {
@@ -48,15 +59,15 @@ export function TeamsTab({ client, moduleId, refresh }: TeamsTabProps) {
   useEffect(() => void load(), [load, refresh]);
 
   /** Does it, reads the teams as they are then, and says how it went. */
-  async function change(write: () => Promise<void>, done: string) {
+  async function change(team: AdminTeam, write: () => Promise<void>, done: string) {
     setSaid(null);
     setMessage(null);
     setWaiting(true);
     let refused: string | null = null;
     try {
       await write();
-    } catch {
-      refused = "That did not work. Reload the page and try again.";
+    } catch (error) {
+      refused = refusal(error, team.name);
     }
     await load();
     setWaiting(false);
@@ -66,11 +77,13 @@ export function TeamsTab({ client, moduleId, refresh }: TeamsTabProps) {
 
   const remove = (team: AdminTeam) =>
     change(
+      team,
       () => client.writeModule(moduleId, "DELETE", `/admin/teams/${team.id}`),
       `${team.name} is removed. It is under Removed teams, further down.`,
     );
   const restore = (team: AdminTeam) =>
     change(
+      team,
       () => client.writeModule(moduleId, "POST", `/admin/teams/${team.id}/restore`),
       `${team.name} is restored.`,
     );

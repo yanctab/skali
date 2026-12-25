@@ -117,21 +117,40 @@ pub async fn all(db: &PgPool) -> Result<Vec<AdminTeam>, sqlx::Error> {
 }
 
 /// Removes a team: it keeps what it has, and is shown to nobody but admins.
-pub async fn remove(db: &PgPool, id: i64) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE teams.team SET status = 'removed' WHERE id = $1")
+/// False when there is no such team.
+pub async fn remove(db: &PgPool, id: i64) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query("UPDATE teams.team SET status = 'removed' WHERE id = $1")
         .bind(id)
         .execute(db)
         .await?;
-    Ok(())
+    Ok(done.rows_affected() > 0)
+}
+
+/// How a restore went.
+pub enum Restore {
+    Done,
+    NotRemoved,
+    Unknown,
 }
 
 /// Makes a removed team active again, with what it has.
-pub async fn restore(db: &PgPool, id: i64) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE teams.team SET status = 'active' WHERE id = $1 AND status = 'removed'")
+pub async fn restore(db: &PgPool, id: i64) -> Result<Restore, sqlx::Error> {
+    let done =
+        sqlx::query("UPDATE teams.team SET status = 'active' WHERE id = $1 AND status = 'removed'")
+            .bind(id)
+            .execute(db)
+            .await?;
+    if done.rows_affected() > 0 {
+        return Ok(Restore::Done);
+    }
+    let there: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM teams.team WHERE id = $1)")
         .bind(id)
-        .execute(db)
+        .fetch_one(db)
         .await?;
-    Ok(())
+    Ok(match there {
+        true => Restore::NotRemoved,
+        false => Restore::Unknown,
+    })
 }
 
 /// The source, if one is saved.

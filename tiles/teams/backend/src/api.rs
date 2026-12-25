@@ -10,6 +10,7 @@ use skali_module_api::serde_json::json;
 use skali_module_api::sqlx;
 use skali_module_api::Ctx;
 
+use crate::repo::Restore;
 use crate::source::Source;
 use crate::sync::NotStarted;
 use crate::{repo, run, source, sync};
@@ -38,7 +39,8 @@ pub async fn admin_teams(ctx: Ctx) -> Response {
 /// `DELETE /admin/teams/{id}`: removes an entry that is no team.
 pub async fn remove_team(ctx: Ctx, Path(id): Path<i64>) -> Response {
     match repo::remove(ctx.db(), id).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => refused(StatusCode::NOT_FOUND, "team_unknown"),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
@@ -46,7 +48,9 @@ pub async fn remove_team(ctx: Ctx, Path(id): Path<i64>) -> Response {
 /// `POST /admin/teams/{id}/restore`: takes a removal back.
 pub async fn restore_team(ctx: Ctx, Path(id): Path<i64>) -> Response {
     match repo::restore(ctx.db(), id).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Restore::Done) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Restore::NotRemoved) => refused(StatusCode::CONFLICT, "team_not_removed"),
+        Ok(Restore::Unknown) => refused(StatusCode::NOT_FOUND, "team_unknown"),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
