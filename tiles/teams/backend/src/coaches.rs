@@ -2,6 +2,8 @@
 
 use skali_module_api::serde::Serialize;
 
+use crate::practices;
+
 /// A coach, with the heading they stand under.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(crate = "skali_module_api::serde")]
@@ -42,14 +44,19 @@ pub fn read(
                 role = role.filter(|_| !begun);
                 continue;
             }
-            // Asked of the line as written: a time is not a phone number
-            if is_practice(line) {
-                role = None;
+            // No day is a name, with a time or without one
+            if practices::starts_with_weekday(line) {
+                if practices::read(line) == practices::Line::Unread {
+                    let line = without_contacts(line, Times::Kept);
+                    read.unread.push(shown(&line));
+                }
+                // Asked of the line as written: a time is not a phone number
+                if practices::has_time_range(line) {
+                    role = None;
+                }
                 continue;
             }
-            // No day is a name, with a time or without one
-            let weekday = starts_with_weekday(line);
-            let line = without_contacts(line);
+            let line = without_contacts(line, Times::Counted);
             let (start, rest) = match headings.find(&line) {
                 Some((Heading::Coach(heading), rest)) => {
                     role = Some(heading);
@@ -66,7 +73,7 @@ pub fn read(
             if start && rest.is_empty() {
                 continue;
             }
-            match names(rest, &headings).filter(|_| !weekday) {
+            match names(rest, &headings) {
                 Some(names) => {
                     begun = true;
                     for name in names {
@@ -91,53 +98,6 @@ impl Reading {
             });
         }
     }
-}
-
-const WEEKDAYS: [&str; 7] = [
-    "måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag", "söndag",
-];
-
-/// Whether the line starts with a weekday, singular or plural.
-fn starts_with_weekday(line: &str) -> bool {
-    let first: String = line
-        .trim_start()
-        .chars()
-        .take_while(|c| c.is_alphabetic())
-        .collect::<String>()
-        .to_lowercase();
-    let day = first.strip_suffix("ar").unwrap_or(&first);
-    WEEKDAYS.contains(&day)
-}
-
-/// Whether the line is a weekly practice: a weekday and a time range.
-fn is_practice(line: &str) -> bool {
-    // `17.00 - 18.30` as `17.00-18.30`
-    let dense: String = line
-        .chars()
-        .filter(|c| !c.is_whitespace())
-        .map(|c| match c {
-            '‐' | '‑' | '‒' | '–' | '—' | '−' => '-',
-            '.' => ':',
-            other => other,
-        })
-        .collect();
-    let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
-    let ends_with_time = |text: &str| {
-        let mut back = text.chars().rev();
-        digit(back.next()) && digit(back.next()) && back.next() == Some(':') && digit(back.next())
-    };
-    let starts_with_time = |text: &str| {
-        let hour = text.chars().take_while(char::is_ascii_digit).count();
-        let mut rest = text.chars().skip(hour);
-        (1..=2).contains(&hour)
-            && rest.next() == Some(':')
-            && digit(rest.next())
-            && digit(rest.next())
-    };
-    starts_with_weekday(line)
-        && dense
-            .match_indices('-')
-            .any(|(at, _)| ends_with_time(&dense[..at]) && starts_with_time(&dense[at + 1..]))
 }
 
 enum Heading {
@@ -195,8 +155,16 @@ const LABELS: [&str; 12] = [
 /// The fewest digits that are a phone number.
 const PHONE_DIGITS: usize = 6;
 
+/// Whether the digits of a time count towards a phone number.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Times {
+    Counted,
+    /// In a line about a weekday, where a stretch of nothing but times is one
+    Kept,
+}
+
 /// The line without phone numbers, email addresses and their labels.
-fn without_contacts(line: &str) -> String {
+fn without_contacts(line: &str, times: Times) -> String {
     let line = ["(at)", "[at]", "(a)"]
         .iter()
         .fold(line.replace(['\u{ad}', '\u{200b}'], ""), |line, at| {
@@ -210,9 +178,8 @@ fn without_contacts(line: &str) -> String {
             false => word,
         })
         .collect();
-    let words = without_phone_numbers(&words.join(" "));
-    words
-        .replace(':', ": ")
+    let words = without_phone_numbers(&words.join(" "), times);
+    spaced_colons(&words)
         .split_whitespace()
         .map(|word| {
             let label = word.trim_end_matches([':', '.']).to_lowercase();
@@ -225,9 +192,59 @@ fn without_contacts(line: &str) -> String {
         .join(" ")
 }
 
+/// A space after each colon that is not in a time, so that a label stands on
+/// its own.
+fn spaced_colons(line: &str) -> String {
+    let mut spaced = String::new();
+    let mut after_digit = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        spaced.push(c);
+        if c == ':' && !(after_digit && chars.peek().is_some_and(char::is_ascii_digit)) {
+            spaced.push(' ');
+        }
+        after_digit = c.is_ascii_digit();
+    }
+    spaced
+}
+
+/// Whether there is nothing in the stretch but times and time ranges, such as
+/// `17-18.30`.
+fn only_times(stretch: &str) -> bool {
+    let joined = stretch
+        .split(['‐', '‑', '‒', '–', '—', '−', '-'])
+        .map(str::trim)
+        .collect::<Vec<_>>()
+        .join("-");
+    // An hour, with or without minutes, and whether it has them
+    let time = |text: &str| {
+        let (hour, minute) = match text.split_once('.') {
+            Some((hour, minute)) => (hour, Some(minute)),
+            None => (text, None),
+        };
+        let number = |text: &str, digits: std::ops::RangeInclusive<usize>, below: u32| {
+            digits.contains(&text.len()) && text.parse::<u32>().is_ok_and(|n| n < below)
+        };
+        let is_time = number(hour, 1..=2, 24) && minute.is_none_or(|m| number(m, 2..=2, 60));
+        is_time.then_some(minute.is_some())
+    };
+    let mut words = joined
+        .split_whitespace()
+        .map(|word| word.trim_matches(|c: char| "().,/-".contains(c)))
+        .filter(|word| !word.is_empty())
+        .peekable();
+    words.peek().is_some()
+        && words.all(|word| match word.split_once('-') {
+            Some((from, to)) => {
+                matches!((time(from), time(to)), (Some(a), Some(b)) if a || b)
+            }
+            None => time(word) == Some(true),
+        })
+}
+
 /// Takes out each stretch of digits, and what is written between them, that
 /// is long enough to be a phone number.
-fn without_phone_numbers(line: &str) -> String {
+fn without_phone_numbers(line: &str, times: Times) -> String {
     let in_number = |c: char| c.is_ascii_digit() || " +-()./‐‑‒–—−".contains(c);
     let mut kept = String::new();
     let mut rest = line;
@@ -240,7 +257,8 @@ fn without_phone_numbers(line: &str) -> String {
             continue;
         }
         let stretch = &rest[..end];
-        match stretch.chars().filter(char::is_ascii_digit).count() < PHONE_DIGITS {
+        let few = stretch.chars().filter(char::is_ascii_digit).count() < PHONE_DIGITS;
+        match few || times == Times::Kept && only_times(stretch) {
             true => kept.push_str(stretch),
             false => kept.push_str(" | "),
         }

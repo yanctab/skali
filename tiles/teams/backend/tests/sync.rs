@@ -841,3 +841,28 @@ fn a_run_that_is_going_says_how_far_it_has_come() {
         assert_eq!(so_far, (1, 1, Some("/b".to_string())));
     });
 }
+
+#[test]
+fn a_weekday_line_that_cannot_be_read_is_unread_except_in_the_news() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/a", "A")])).await;
+        let news = "<div class=\"colMid\"><div class=\"start-news\">\
+             <div class=\"section-content published\"><div class=\"template-text\">\
+             <p>Måndag 17.00-18.00 Example Hall</p><p>Tisdag we meet outside</p>\
+             </div></div></div></div>";
+        let page = team_page(&["Welcome", "Onsdag 17-18.30", "Coaches", "Anna Example"]);
+        site.serve("/a", 200, &format!("{page}{news}"));
+        let said = sync(&app).await.unwrap();
+        let kept: Vec<String> = sqlx::query_scalar("SELECT line FROM teams.unread_line")
+            .fetch_all(app.db())
+            .await
+            .unwrap();
+        assert_eq!(
+            (said.as_str(), kept),
+            (
+                "1 added, 0 updated\nunread: A /a: Onsdag 17-18.30",
+                vec!["Onsdag 17-18.30".to_string()]
+            )
+        );
+    });
+}
