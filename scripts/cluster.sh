@@ -101,6 +101,24 @@ install_cert_manager() {
     kube apply -f "$SKALI_DIR/deploy/cluster/issuer.yaml"
 }
 
+# The operator that runs the databases, apart from the skali chart
+install_cloudnative_pg() {
+    helm_cluster upgrade --install cloudnative-pg oci://ghcr.io/cloudnative-pg/charts/cloudnative-pg \
+        --version "$SKALI_CNPG_CHART_VERSION" --namespace cnpg-system --create-namespace \
+        --wait --timeout 5m ||
+        die "CloudNativePG did not install: see 'kubectl --kubeconfig $KUBECONFIG -n cnpg-system get pods'"
+}
+
+# answers <url>: prints what it answers with, checked against the authority
+answers() {
+    local check=(curl --fail --max-time 10 --cacert "$SKALI_AUTHORITY_DIR/ca.crt" "$1")
+    # quietly: until Traefik has the certificate, an attempt fails
+    if ! "${check[@]}" -s --retry 30 --retry-delay 2 --retry-all-errors; then
+        "${check[@]}" -sS > /dev/null || true # says why
+        return 1
+    fi
+}
+
 up() {
     local variant="${1:-}" all
     if [[ -z "$variant" ]]; then
@@ -119,6 +137,7 @@ up() {
     start_cluster
     create_authority
     install_cert_manager
+    install_cloudnative_pg
 
     local images site program
     images="$("$SKALI_DIR/scripts/package.sh" "$variant")" || exit 1
@@ -132,19 +151,19 @@ up() {
     file="$(values_file "$variant")"
     [[ -f "$file" ]] && values=(-f "$file")
     grep -qxF "$name" "$installed_list" 2> /dev/null || echo "$name" >> "$installed_list"
+    # long enough for a new database: the migration is retried until it is up
     helm_cluster upgrade --install "$name" "$SKALI_DIR/deploy/chart" \
         --namespace "$name" --create-namespace "${values[@]}" \
-        --set-string "address=$address" --set-string "images.site=$site" --wait --timeout 5m ||
+        --set-string "address=$address" --set-string "images.program=$program" \
+        --set-string "images.site=$site" --wait --timeout 10m ||
         die "$name did not install: see 'kubectl --kubeconfig $KUBECONFIG -n $name get pods,certificates'"
 
-    local url="https://$address" page
-    local check=(curl --fail --max-time 10 --cacert "$SKALI_AUTHORITY_DIR/ca.crt" "$url/")
-    # quietly: until Traefik has the certificate, an attempt fails
-    if ! page="$("${check[@]}" -s --retry 30 --retry-delay 2 --retry-all-errors)"; then
-        "${check[@]}" -sS > /dev/null || true # says why
-        die "$name is installed, but $url does not answer"
-    fi
+    local url="https://$address" page health
+    page="$(answers "$url/")" || die "$name is installed, but $url does not answer"
     grep -q 'id="root"' <<< "$page" || die "$url answers, but not with the panel's start page"
+    health="$(answers "$url/api/healthz")" || die "$name is installed, but $url/api/healthz does not answer"
+    jq -e '.status == "ok"' <<< "$health" > /dev/null 2>&1 ||
+        die "$url/api/healthz answers, but not that skali is well"
 
     if ! curl -sS -o /dev/null --max-time 10 "$url/" 2> /dev/null; then
         echo "This machine does not trust the local certificate authority yet, so a browser warns about"

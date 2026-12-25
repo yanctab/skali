@@ -78,8 +78,8 @@ take their colours from a theme of five roles (hero, primary, accent, secondary 
 `just lint` refuses hard-coded ones
 ([ADR 0019](docs/adr/0019-colour-roles-and-form-language.md)).
 
-Not there yet: the first real tile, context, login over MCP, and deployment beyond the first steps
-of [the local cluster](#the-local-cluster). The order is in
+Not there yet: the first real tile, context, login over MCP, and deployment beyond
+[the local cluster](#the-local-cluster). The order is in
 [ADR 0010](docs/adr/0010-single-frontend-built-in-tiles.md), section 5.
 
 ## Getting started
@@ -206,11 +206,22 @@ deletes everything in it.
 
 `just cluster-up [variant]` runs skali in a Kubernetes cluster on your own machine
 ([ADR 0026](docs/adr/0026-first-local-cluster.md)). It creates the cluster (k3d), installs
-cert-manager, builds the variant's images, loads them into the cluster, installs the Helm chart in
-`deploy/chart` and ends by printing an HTTPS address that it has checked,
+cert-manager and CloudNativePG, builds the variant's images, loads them into the cluster, installs
+the Helm chart in `deploy/chart` and ends by printing an HTTPS address that it has checked,
 `https://skali-<variant>.localhost`. Without a variant it takes the repo's only one, else `demo`.
-Run it again after a change to update the deployment. So far only the frontend runs there: the page
-loads and says that the panel could not be loaded, since there is no API yet.
+Run it again after a change to update the deployment.
+
+What runs there, all on that one address:
+
+- `site`, the frontend's web server;
+- `api`, `skali serve`, which answers `/api` and `/mcp`, in production mode with JSON logs;
+- one Postgres 17 with the locale `en_US.utf8`. CloudNativePG makes up its password and keeps it in
+  the cluster; skali's user owns its database and is no superuser.
+
+An update stops the old `api` before an init container runs `skali migrate`, and the new one starts
+after that. If the migration fails, `skali serve` does not start: the pod's status shows
+`Init:Error` or `Init:CrashLoopBackOff`, and the container `migrate` logs why. There is no admin yet
+and nothing runs the tick.
 
 It needs Docker, a free port 443, and k3d, kubectl and helm, which `just setup` installs in
 `~/.local/bin`. There is one cluster per machine, shared by all variants and repos. Only the HTTPS
