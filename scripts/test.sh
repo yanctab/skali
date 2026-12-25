@@ -38,6 +38,18 @@ done
 $run_rust || $run_frontend || die "--rust and --frontend exclude each other: $usage"
 
 cargo_scope=(--workspace)
+# In a variant repo skali's crates are workspace members too: Cargo makes a
+# path dependency inside the workspace's folder one. Their tests are skali's,
+# run by skali's CI, so a variant repo runs only those of its own crates.
+if [[ "$REPO_DIR" != "$SKALI_DIR" ]]; then
+    cargo_scope=()
+    for folder in $(test_targets); do
+        for manifest in "$REPO_DIR/tiles/$folder/backend/Cargo.toml" "$REPO_DIR/backend/crates/$folder/Cargo.toml"; do
+            [[ -f "$manifest" ]] || continue
+            cargo_scope+=(-p "$(sed -n 's/^name[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' "$manifest" | head -n 1)")
+        done
+    done
+fi
 frontend_scope=(--dir "$REPO_DIR" --recursive)
 if [[ -n "$target" ]]; then
     targets="$(test_targets)"

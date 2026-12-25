@@ -44,13 +44,15 @@ refuses() {
 }
 
 # A fresh copy of skali's files (tracked and new, never build output),
-# keeping the scratch repo's own target/ (programs and frontends)
+# keeping the scratch repo's own target/ (programs and frontends). The files
+# keep their times, so that cargo rebuilds only what has changed since the
+# last run.
 mkdir -p "$repo"
 rm -rf "$repo/skali" "$repo/tiles" "$repo/variants" "$repo/Cargo.toml" "$repo/.skali" "$repo/pnpm-lock.yaml" \
     "$repo"/panel-*.json "$repo/rust-toolchain.toml" "$repo/work \"here\"" "$repo/elsewhere" \
     "$repo/deploy"
 mkdir -p "$repo/skali" "$repo/variants"
-(cd "$skali" && git ls-files -co --exclude-standard -z | xargs -0 cp --parents -t "$repo/skali")
+(cd "$skali" && git ls-files -co --exclude-standard -z | xargs -0 cp --parents --preserve=timestamps -t "$repo/skali")
 printf "import 'skali/skali.just'\n" > "$repo/justfile"
 cd "$repo"
 
@@ -132,6 +134,19 @@ printf 'export const colours = "bg-accent";\n' > "$colour_page"
 check "a tile frontend with a theme role colour passes lint" just lint
 rm "$colour_page"
 check "the variant builds with a generic tile and its own tile, and tests pass, the new tile's own included" just test
+# skali's crates are members of the variant repo's workspace (Cargo makes a
+# path dependency inside the workspace's folder one); their tests are skali's.
+# The stand-in for cargo only records what it is asked to test.
+tests_only_the_repos_own_crates() {
+    local bin="$repo/.fake-cargo"
+    mkdir -p "$bin"
+    printf '#!/usr/bin/env bash\necho "$*" > "%s/args"\n' "$bin" > "$bin/cargo"
+    chmod +x "$bin/cargo"
+    PATH="$bin:$PATH" just test --rust --no-variants > /dev/null || return 1
+    grep -q -- '-p tile-clubnews' "$bin/args" && ! grep -q -- '--workspace' "$bin/args" ||
+        { echo "cargo $(cat "$bin/args")"; return 1; }
+}
+check "just test in a variant repo runs the tests of its own crates, not skali's" tests_only_the_repos_own_crates
 check "describe lists the new tile's route with its permission" new_tile_route_is_described
 # Debug info: line tables for the workspace's own crates, none for dependencies
 variant_build_keeps_less_debug_info() {
@@ -252,6 +267,16 @@ hello_scope_types() {
     [[ "$(just describe club --json | jq -c '.modules[] | select(.id=="hello") | .scope_types')" == '[]' ]]
 }
 check "describe lists the hello module's scope types" hello_scope_types
+
+# The recipes that only run the program build no frontend
+program_only_builds_no_frontend() {
+    rm -rf target/variant/club/frontend
+    just describe club > /dev/null
+    just admin club audit > /dev/null 2>&1 || true
+    just run club --version > /dev/null 2>&1 || true
+    [[ ! -e target/variant/club/frontend ]] || { echo "a frontend was built"; return 1; }
+}
+check "describe, admin and run build the program only" program_only_builds_no_frontend
 
 refuses "admin forwards its arguments to skali admin" "needs --as" just admin club audit
 

@@ -7,7 +7,7 @@ source "$(dirname "$0")/lib.sh"
 variant="${1:-}"
 [[ -n "$variant" ]] || die "usage: just run <variant> <args...>, e.g. games seasons list --as <email>"
 shift
-"$SKALI_DIR/scripts/build.sh" "$variant" --quiet > /dev/null
+"$SKALI_DIR/scripts/build.sh" "$variant" --program-only --quiet > /dev/null
 export SKALI_DATABASE_URL="${SKALI_DATABASE_URL:-$SKALI_DB_LOCAL_URL}"
 export SKALI_PUBLIC_URL="${SKALI_PUBLIC_URL:-$SKALI_DEV_URL}"
 cd "$INVOCATION_DIR"

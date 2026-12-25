@@ -125,7 +125,7 @@ new-tile id:
 
 # print what a variant's build contains (add --json for tools)
 describe variant *flags:
-    @"{{ skali_dir }}/scripts/build.sh" {{ variant }} --quiet > /dev/null
+    @"{{ skali_dir }}/scripts/build.sh" {{ variant }} --program-only --quiet > /dev/null
     @"{{ justfile_directory() }}/target/variant/{{ variant }}/debug/skali" describe {{ flags }}
 
 # list the tiles of a variant and whether its panel config has them (add --json for tools)
