@@ -203,6 +203,40 @@ fn a_footnote_is_written_right_after_what_refers_to_it() {
     });
 }
 
+/// The fixtures' underlined words, one of them a link, are not italic; what
+/// the file has in italics stays so.
+#[test]
+fn underlined_text_does_not_become_italic() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let files: [(&str, &[u8]); 2] = [
+            (
+                "notes.docx",
+                include_bytes!("fixtures/example-club-notes.docx"),
+            ),
+            (
+                "notes.odt",
+                include_bytes!("fixtures/example-club-notes.odt"),
+            ),
+        ];
+        for (name, file) in files {
+            let answer = convert(&app, name, file).await;
+            let markdown = answer.body["markdown"].as_str().unwrap();
+            let mut italic = Vec::new();
+            let mut within = false;
+            for event in Parser::new_ext(markdown, marks()) {
+                match event {
+                    Event::Start(Tag::Emphasis) => within = true,
+                    Event::End(TagEnd::Emphasis) => within = false,
+                    Event::Text(words) if within => italic.push(words.to_string()),
+                    _ => {}
+                }
+            }
+            assert_eq!(italic, ["early", "March"], "{name}");
+        }
+    });
+}
+
 fn refused(answer: &Answer) -> (u16, &str) {
     (answer.status, answer.body["reason"].as_str().unwrap_or(""))
 }

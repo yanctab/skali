@@ -156,25 +156,55 @@ fn open_docx(bytes: &[u8]) -> Result<Opened, Refusal> {
 }
 
 /// An ODT file, with the header rows of its tables as rows like the others:
-/// pandoc leaves out a header row altogether.
+/// pandoc leaves out a header row altogether. And with nothing underlined:
+/// pandoc reads an underline of ODT as italics, which the tree cannot tell
+/// from real ones.
 fn open_odt(bytes: &[u8]) -> Result<Opened, Refusal> {
     let mut archive = archive(bytes)?;
     let content = part(&mut archive, "content.xml")?.ok_or(Refusal::Unreadable)?;
     let styled = styled_title(&xml(&content)?);
     let property = property(&mut archive, "meta.xml")?;
-    let rows = content
+    let mut changed = Vec::new();
+    let rows = not_underlined(&content)
         .replace("<table:table-header-rows>", "")
         .replace("</table:table-header-rows>", "");
-    let bytes = if rows == content {
+    if rows != content {
+        changed.push(("content.xml", rows));
+    }
+    if let Some(styles) = part(&mut archive, "styles.xml")? {
+        let plain = not_underlined(&styles);
+        if plain != styles {
+            changed.push(("styles.xml", plain));
+        }
+    }
+    let bytes = if changed.is_empty() {
         bytes.to_vec()
     } else {
-        rewritten(&mut archive, "content.xml", &rows).map_err(|_| Refusal::Unreadable)?
+        rewritten(&mut archive, &changed).map_err(|_| Refusal::Unreadable)?
     };
     Ok(Opened {
         bytes,
         styled,
         property,
     })
+}
+
+/// The XML of a part of an ODT file, with every underline in it turned off.
+fn not_underlined(xml: &str) -> String {
+    const UNDERLINE: &str = "style:text-underline-style=\"";
+    let mut parts = xml.split(UNDERLINE);
+    let mut plain = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        plain.push_str(UNDERLINE);
+        match part.split_once('"') {
+            Some((_, after)) => {
+                plain.push_str("none\"");
+                plain.push_str(after);
+            }
+            None => plain.push_str(part),
+        }
+    }
+    plain
 }
 
 /// The first paragraph of an ODT file in the style "Title", or in a style of
@@ -209,18 +239,20 @@ fn styled_title(content: &roxmltree::Document) -> String {
         .unwrap_or_default()
 }
 
-/// The archive with `text` as the part `name`.
-fn rewritten(archive: &mut Archive, name: &str, text: &str) -> zip::result::ZipResult<Vec<u8>> {
+/// The archive with the parts in `changed`, each a name and its new text.
+fn rewritten(archive: &mut Archive, changed: &[(&str, String)]) -> zip::result::ZipResult<Vec<u8>> {
     let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
     for index in 0..archive.len() {
         let file = archive.by_index_raw(index)?;
-        if file.name() != name {
+        if changed.iter().all(|(name, _)| file.name() != *name) {
             writer.raw_copy_file(file)?;
         }
     }
     let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
-    writer.start_file(name, stored)?;
-    writer.write_all(text.as_bytes())?;
+    for (name, text) in changed {
+        writer.start_file(*name, stored)?;
+        writer.write_all(text.as_bytes())?;
+    }
     Ok(writer.finish()?.into_inner())
 }
 
@@ -242,9 +274,10 @@ fn words(node: &Value) -> String {
 
 /// Makes the tree one that Markdown can say all of: the title is not said
 /// again, what stands beside the title (such as a subtitle) is kept as text,
-/// every table is one of plain rows, and footnotes stand where they are
-/// referred to.
+/// every table is one of plain rows, footnotes stand where they are referred
+/// to, and underlined text is plain.
 fn tidy(tree: &mut Value, title: Option<&str>) {
+    drop_underlines(tree);
     let meta = tree["meta"].take();
     tree["meta"] = json!({});
     let Some(blocks) = tree["blocks"].as_array_mut() else {
@@ -333,6 +366,29 @@ fn mark_notes(node: &mut Value, count: &mut usize, notes: &mut Vec<Value>) {
         Value::Object(fields) => fields
             .values_mut()
             .for_each(|node| mark_notes(node, count, notes)),
+        _ => {}
+    }
+}
+
+/// Leaves of underlined text the text only: Markdown has no underline, and
+/// pandoc would write it as italics.
+fn drop_underlines(node: &mut Value) {
+    match node {
+        Value::Array(nodes) => {
+            let mut kept = Vec::with_capacity(nodes.len());
+            for mut node in nodes.drain(..) {
+                drop_underlines(&mut node);
+                match (
+                    node["t"] == "Underline",
+                    node.get_mut("c").and_then(Value::as_array_mut),
+                ) {
+                    (true, Some(within)) => kept.append(within),
+                    _ => kept.push(node),
+                }
+            }
+            *nodes = kept;
+        }
+        Value::Object(fields) => fields.values_mut().for_each(drop_underlines),
         _ => {}
     }
 }
