@@ -115,6 +115,27 @@ impl Going {
     }
 }
 
+/// Records how far a run that is going has come: the team pages read and
+/// left, and the one it is at.
+pub async fn progress(
+    db: &PgPool,
+    id: i64,
+    read: usize,
+    left: usize,
+    page: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE teams.run SET fetched = $2, queue_left = $3, current_page = $4 WHERE id = $1",
+    )
+    .bind(id)
+    .bind(i64::try_from(read).unwrap_or(i64::MAX))
+    .bind(i64::try_from(left).unwrap_or(i64::MAX))
+    .bind(page)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 fn run(row: PgRow) -> Result<Run, sqlx::Error> {
     Ok(Run {
         id: row.try_get("id")?,

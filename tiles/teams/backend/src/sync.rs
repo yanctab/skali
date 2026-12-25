@@ -114,7 +114,13 @@ async fn read(
         .await
         .map_err(|_| "could not read the coaches")?;
     let mut pages = Vec::new();
-    for team in &listed {
+    for (read_so_far, team) in listed.iter().enumerate() {
+        if let Some(run) = run {
+            let left = listed.len() - read_so_far - 1;
+            run::progress(db, run, read_so_far, left, Some(&team.path))
+                .await
+                .map_err(|_| "could not record the run")?;
+        }
         match site.team_page(&team.path).await {
             Ok(html) => {
                 let blocks = page::introduction(&html);
@@ -133,6 +139,9 @@ async fn read(
         }
     }
     if let Some(run) = run {
+        run::progress(db, run, listed.len(), 0, None)
+            .await
+            .map_err(|_| "could not record the run")?;
         repo::store(db, run, &listed, &pages)
             .await
             .map_err(|_| "could not store the teams")?;

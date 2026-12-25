@@ -424,9 +424,19 @@ fn the_pause_of_the_source_is_kept_between_requests() {
 /// Starts a sync of a list that never comes, does `meanwhile` once the site
 /// has been asked for it, and then cuts the sync off.
 async fn while_syncing<T>(site: &Site, app: &TestApp, meanwhile: impl Future<Output = T>) -> T {
-    site.serve("/our-teams", SILENT, "");
+    stuck_at("/our-teams", site, app, meanwhile).await
+}
+
+/// Like [`while_syncing`], for a sync that gets as far as `page`.
+async fn stuck_at<T>(
+    page: &str,
+    site: &Site,
+    app: &TestApp,
+    meanwhile: impl Future<Output = T>,
+) -> T {
+    site.serve(page, SILENT, "");
     let asked = async {
-        while !site.requested().iter().any(|path| path == "/our-teams") {
+        while !site.requested().iter().any(|path| path == page) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         meanwhile.await
@@ -811,5 +821,23 @@ fn only_robots_txt_the_list_and_the_team_pages_are_asked_for_with_the_pause_betw
                 true
             )
         );
+    });
+}
+
+#[test]
+fn a_run_that_is_going_says_how_far_it_has_come() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/a", "A"), ("/b", "B"), ("/c", "C")])).await;
+        serve_coaches(&site, &["/a"]);
+        let so_far = stuck_at("/b", &site, &app, async {
+            sqlx::query_as::<_, (i64, i64, Option<String>)>(
+                "SELECT fetched, queue_left, current_page FROM teams.run",
+            )
+            .fetch_one(app.db())
+            .await
+            .unwrap()
+        })
+        .await;
+        assert_eq!(so_far, (1, 1, Some("/b".to_string())));
     });
 }
