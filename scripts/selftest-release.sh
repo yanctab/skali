@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests `just release`, in a scratch repo with a local remote. docker, gh and
+# Tests `just release` and `just deploy`, in a scratch repo with a local remote. docker, gh and
 # curl are stand-ins (system boundaries); git is real. Part of `just selftest`.
 set -euo pipefail
 
@@ -152,7 +152,7 @@ source_repo="$tmp/source" origin="$tmp/origin.git" runner="$tmp/runner"
 state="$tmp/state"
 mkdir -p "$source_repo/scripts" "$source_repo/variants" "$tmp/bin"
 cp "$skali/skali.just" "$skali/justfile" "$skali/.gitignore" "$source_repo/"
-cp "$skali/scripts/lib.sh" "$skali/scripts/release.sh" "$source_repo/scripts/"
+cp "$skali/scripts/"{lib,release,deploy,version-lib}.sh "$source_repo/scripts/"
 printf 'tiles = []\n' > "$source_repo/variants/demo.toml"
 cat > "$source_repo/scripts/package.sh" << 'STUB'
 #!/usr/bin/env bash
@@ -182,6 +182,7 @@ field() {
     done
 }
 case "$1 $2" in
+    "repo view") echo Club/skali ;;
     "pr list")
         if compgen -G "$pulls/*.json" > /dev/null; then jq -s . "$pulls"/*.json; else echo '[]'; fi
         ;;
@@ -192,7 +193,9 @@ case "$1 $2" in
         number="$(($(ls "$pulls" | wc -l) + 1))"
         jq -n --argjson number "$number" --arg title "$(field --title "$@")" \
             --rawfile body "$(field --body-file "$@")" \
-            '{number: $number, state: "OPEN", title: $title, body: $body}' > "$pulls/$number.json"
+            '{number: $number, state: "OPEN", title: $title, body: $body,
+              url: "https://github.com/Club/skali/pull/\($number)"}' > "$pulls/$number.json"
+        jq -r .url "$pulls/$number.json"
         ;;
     "api -X")
         number="${4##*/}" title="" body=""
@@ -596,6 +599,53 @@ opens_only_the_missing_one() {
     [[ -z "$(steps)" && "$(pull_count)" == 1 ]] || { echo "steps: $(steps); pulls: $(pull_count)"; return 1; }
 }
 check "running a stopped run again opens the pull request if only that was missing" opens_only_the_missing_one
+
+# `just deploy <version>`, run by a person in a clone of their own
+person="$tmp/person"
+
+# deploy <version>
+deploy() {
+    rm -rf "$person"
+    git clone -q "$origin" "$person" || return 1
+    env -u GH_TOKEN -u GITHUB_REPOSITORY STATE="$state" PATH="$tmp/bin:$PATH" \
+        just --justfile "$person/justfile" --working-directory "$person" deploy "$1"
+}
+
+# Two releases, both merged: production runs v0.1.1
+two_releases() {
+    fresh
+    release && merge_version || return 1
+    merge "fix: a fault"
+    release && merge_version
+}
+
+goes_back() {
+    two_releases || return 1
+    deploy v0.1.0 || return 1
+    [[ "$(pull_count)" == 3 && "$(pull 3 .title)" == "chore(release): production to v0.1.0" ]] ||
+        { pull_count; cat "$state/calls"; return 1; }
+    [[ "$(git -C "$origin" rev-parse "$branch^")" == "$(git -C "$origin" rev-parse main)" &&
+        "$(git -C "$origin" diff --name-only main "$branch")" == "$version_file" ]] ||
+        { git -C "$origin" diff --stat main "$branch"; return 1; }
+    on_branch | grep -qx 'release: v0.1.0' || { on_branch; return 1; }
+}
+check "just deploy opens the version pull request for an older release without a migration between" goes_back
+
+digests_of_the_release() {
+    [[ "$(on_branch | sed -n '/^images:/,$p')" == "$(cat "$state/releases/v0.1.0/images.yaml")" ]] ||
+        { on_branch; return 1; }
+}
+check "the digests are those of the file attached to the release" digests_of_the_release
+
+updates_the_open_one() {
+    two_releases || return 1
+    merge "fix: another fault"
+    release || return 1
+    deploy v0.1.0 || return 1
+    [[ "$(pull_count)" == 3 && "$(pull 3 .title)" == *v0.1.0 && "$(pull 3 .state)" == OPEN ]] &&
+        on_branch | grep -qx 'release: v0.1.0' || { pull_count; pull 3 .title; on_branch; return 1; }
+}
+check "just deploy updates the open version pull request" updates_the_open_one
 
 if ((failed)); then
     echo "$failed selftest check(s) failed."

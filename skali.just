@@ -147,3 +147,7 @@ package variant="":
 # build, check and publish a release of what has changed on main; CI's release job runs it (skali only)
 release:
     @"{{ skali_dir }}/scripts/release.sh"
+
+# open the version pull request that moves production to any release, older or newer (skali only)
+deploy version:
+    @"{{ skali_dir }}/scripts/deploy.sh" "{{ version }}"
