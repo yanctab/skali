@@ -26,6 +26,10 @@ pub async fn put_source(ctx: Ctx, source: Result<Json<Source>, JsonRejection>) -
     let Ok(Json(source)) = source else {
         return refused(StatusCode::BAD_REQUEST, "source_invalid");
     };
+    let source = match source.checked() {
+        Ok(source) => source,
+        Err(invalid) => return refused(StatusCode::BAD_REQUEST, invalid.reason()),
+    };
     if repo::save(ctx.db(), &source).await.is_err() {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }

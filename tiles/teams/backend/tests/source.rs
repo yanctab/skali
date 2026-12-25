@@ -51,3 +51,32 @@ fn before_the_first_save_the_defaults_are_there_with_an_empty_address() {
         );
     });
 }
+
+#[test]
+fn a_value_that_cannot_be_used_is_refused_with_its_reason() {
+    run(async {
+        let app = TestApp::new(tile_teams::module()).await;
+        let admin = app.admin().await;
+        let mut answers = Vec::new();
+        for (setting, value) in [
+            ("address", json!("")),
+            ("address", json!("club.example/our-teams")),
+            ("address", json!("ftp://club.example/our-teams")),
+            ("address", json!("https://")),
+            ("address", json!("https:club.example")),
+            ("coach_headings", json!([])),
+            ("coach_headings", json!(["  "])),
+            ("other_headings", json!(["head coach:"])),
+        ] {
+            let mut source = edited();
+            source[setting] = value;
+            let answer = app.send(&admin, "PUT", SOURCE, source).await;
+            answers.push((answer.status, answer.body["reason"].clone()));
+        }
+        let refused = |reason: &str| (400, json!(reason));
+        let mut expected = vec![refused("address_invalid"); 5];
+        expected.extend(vec![refused("coach_headings_empty"); 2]);
+        expected.push(refused("heading_in_both"));
+        assert_eq!(answers, expected);
+    });
+}
