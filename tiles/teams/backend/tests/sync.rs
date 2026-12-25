@@ -9,7 +9,7 @@ use std::time::Duration;
 use site::{Site, SILENT};
 use skali_module_api::serde_json::{self, Value};
 use skali_module_api::sqlx;
-use skali_testing::{json, run, TestApp};
+use skali_testing::{json, record_logs, run, TestApp};
 use tile_teams::history;
 
 const ADMIN: &str = "admin@club.example";
@@ -17,14 +17,21 @@ const ADMIN: &str = "admin@club.example";
 /// A list of teams under several headings, one of them linked twice.
 const LIST: &str = include_str!("fixtures/team-list.html");
 
+/// The pages of the teams of [`LIST`], in its order.
+const PAGES: [&str; 4] = ["/youth-red", "/youth-blue", "/seniors", "/walking"];
+
+/// A team page with coaches, their contact details, a contact person and
+/// news that names players.
+const TEAM_PAGE: &str = include_str!("fixtures/team-page.html");
+
 /// Saves a source with its list at `address`, without a pause between
 /// requests.
 async fn set_address(app: &TestApp, address: &str) {
     let admin = app.admin().await;
     let source = json!({
         "address": address,
-        "coach_headings": ["Coaches"],
-        "other_headings": [],
+        "coach_headings": ["Coaches", "Leaders"],
+        "other_headings": ["Contact"],
         "pause_ms": 0
     });
     let saved = app.send(&admin, "PUT", "/admin/source", source).await;
@@ -37,6 +44,8 @@ async fn club(list: &str) -> (Site, TestApp) {
     let site = Site::start().await;
     site.serve("/robots.txt", 200, "");
     site.serve("/our-teams", 200, list);
+    serve_coaches(&site, &PAGES);
+    serve_coaches(&site, &["/b"]);
     let app = TestApp::new(tile_teams::module()).await;
     set_address(&app, &format!("{}/our-teams", site.address)).await;
     (site, app)
@@ -187,9 +196,13 @@ fn a_dry_run_says_what_would_change_and_stores_nothing() {
         assert_eq!(
             (first.as_str(), nothing, then.as_str(), stored(&app).await),
             (
-                "would add: Youth Red (Youth) /youth-red\n1 would be added, 0 updated",
+                "would add: Youth Red (Youth) /youth-red\n\
+                 coach: Youth Red /youth-red: Anna Example (Coaches)\n\
+                 1 would be added, 0 updated",
                 vec![],
                 "would update: Youth Green (Youth) /youth-red\nwould add: B (Youth) /b\n\
+                 coach: Youth Green /youth-red: Anna Example (Coaches)\n\
+                 coach: B /b: Anna Example (Coaches)\n\
                  1 would be added, 1 updated",
                 vec![team("Youth Red", "Youth", "/youth-red")]
             )
@@ -210,7 +223,16 @@ fn json_prints_the_result_as_json() {
                 "updated": 0,
                 "teams": [
                     { "change": "added", "name": "Youth Red", "group": "Youth", "path": "/youth-red" }
-                ]
+                ],
+                "failed": [],
+                "pages": [{
+                    "name": "Youth Red",
+                    "path": "/youth-red",
+                    "coaches": [{ "name": "Anna Example", "role": "Coaches" }],
+                    "unread": []
+                }],
+                "without_coaches": [],
+                "lost_coaches": []
             })
         );
     });
@@ -252,7 +274,10 @@ fn the_list_may_be_at_any_path_and_nothing_else_is_asked_for() {
             sync(&app).await.unwrap();
             asked.push((stored(&app).await.len(), site.requested()));
         }
-        let expected = |path: &str| (4, vec!["/robots.txt".to_string(), path.to_string()]);
+        let expected = |path: &str| {
+            let asked = ["/robots.txt", path].into_iter().chain(PAGES);
+            (4, asked.map(str::to_string).collect::<Vec<_>>())
+        };
         assert_eq!(
             asked,
             [
@@ -287,7 +312,7 @@ fn five_redirects_are_followed_and_a_sixth_fails() {
         assert_eq!(
             answers,
             [
-                (Ok("4 added, 0 updated".to_string()), 7),
+                (Ok("4 added, 0 updated".to_string()), 11),
                 (Err("too many redirects".to_string()), 7),
             ]
         );
@@ -339,7 +364,11 @@ fn a_robots_txt_redirected_to_one_on_the_same_website_is_read_there() {
         site.serve("/our-teams", 301, &format!("{}/our-teams", other.address));
         sync(&app).await.unwrap();
         // Its rules are read once, though the list leads there too
-        assert_eq!(other.requested(), ["/robots.txt", "/our-teams"]);
+        let asked: Vec<&str> = ["/robots.txt", "/our-teams"]
+            .into_iter()
+            .chain(PAGES)
+            .collect();
+        assert_eq!(other.requested(), asked);
     });
 }
 
@@ -395,9 +424,19 @@ fn the_pause_of_the_source_is_kept_between_requests() {
 /// Starts a sync of a list that never comes, does `meanwhile` once the site
 /// has been asked for it, and then cuts the sync off.
 async fn while_syncing<T>(site: &Site, app: &TestApp, meanwhile: impl Future<Output = T>) -> T {
-    site.serve("/our-teams", SILENT, "");
+    stuck_at("/our-teams", site, app, meanwhile).await
+}
+
+/// Like [`while_syncing`], for a sync that gets as far as `page`.
+async fn stuck_at<T>(
+    page: &str,
+    site: &Site,
+    app: &TestApp,
+    meanwhile: impl Future<Output = T>,
+) -> T {
+    site.serve(page, SILENT, "");
     let asked = async {
-        while !site.requested().iter().any(|path| path == "/our-teams") {
+        while !site.requested().iter().any(|path| path == page) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         meanwhile.await
@@ -523,5 +562,282 @@ fn a_user_without_the_permission_is_refused_the_command() {
         app.user("bob@club.example").await;
         let answer = app.command("bob@club.example", &["sync"]).await;
         assert_eq!((answer.is_err(), site.requested()), (true, vec![]));
+    });
+}
+
+/// A team page with these lines in its introduction.
+fn team_page(lines: &[&str]) -> String {
+    let lines: String = lines.iter().map(|line| format!("<p>{line}</p>")).collect();
+    format!(
+        "<div class=\"colMid\"><div class=\"section-content published\">\
+         <div class=\"template template-type-1\"><div class=\"template-text\">{lines}\
+         </div></div></div></div>"
+    )
+}
+
+/// The team, name and role of each stored coach.
+async fn coaches(app: &TestApp) -> Vec<(String, String, String)> {
+    sqlx::query_as(
+        "SELECT t.name, c.name, c.role FROM teams.coach c JOIN teams.team t ON t.id = c.team_id
+         ORDER BY t.position, c.position",
+    )
+    .fetch_all(app.db())
+    .await
+    .unwrap()
+}
+
+fn coach(team: &str, name: &str, role: &str) -> (String, String, String) {
+    (team.to_string(), name.to_string(), role.to_string())
+}
+
+#[test]
+fn a_sync_adds_changes_and_removes_coaches_as_the_page_does() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/youth-red", "Youth Red")])).await;
+        let first = ["Coaches", "Anna Example", "Bertil Example"];
+        site.serve("/youth-red", 200, &team_page(&first));
+        sync(&app).await.unwrap();
+        let added = coaches(&app).await;
+        let then = ["Leaders", "Anna Example", "Cecilia Example"];
+        site.serve("/youth-red", 200, &team_page(&then));
+        sync(&app).await.unwrap();
+        assert_eq!(
+            (added, coaches(&app).await),
+            (
+                vec![
+                    coach("Youth Red", "Anna Example", "Coaches"),
+                    coach("Youth Red", "Bertil Example", "Coaches"),
+                ],
+                vec![
+                    coach("Youth Red", "Anna Example", "Leaders"),
+                    coach("Youth Red", "Cecilia Example", "Leaders"),
+                ]
+            )
+        );
+    });
+}
+
+/// Serves a page with one coach for each of these teams.
+fn serve_coaches(site: &Site, paths: &[&str]) {
+    for path in paths {
+        site.serve(path, 200, &team_page(&["Coaches", "Anna Example"]));
+    }
+}
+
+#[test]
+fn a_page_that_fails_leaves_the_team_s_coaches_and_is_named() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/a", "A"), ("/b", "B"), ("/c", "C")])).await;
+        serve_coaches(&site, &["/a", "/b", "/c"]);
+        sync(&app).await.unwrap();
+        let before = coaches(&app).await;
+        site.serve("/a", 500, "");
+        site.serve("/b", 302, "/b-new");
+        site.serve("/robots.txt", 200, "User-agent: *\nDisallow: /c\n");
+        let said = sync(&app).await.unwrap();
+        let latest = history(app.db()).await.unwrap().remove(0);
+        let failed = [
+            "/a: the site answered 500",
+            "/b: the page is redirected",
+            "/c: robots.txt does not allow the page",
+        ];
+        assert_eq!(
+            (
+                said.as_str(),
+                coaches(&app).await,
+                latest.status.as_str(),
+                latest.errors,
+                site.requested().contains(&"/b-new".to_string()),
+            ),
+            (
+                "0 added, 0 updated\n\
+                 failed: A /a: the site answered 500\n\
+                 failed: B /b: the page is redirected\n\
+                 failed: C /c: robots.txt does not allow the page",
+                before,
+                "done_with_errors",
+                failed.map(str::to_string).to_vec(),
+                false,
+            )
+        );
+    });
+}
+
+#[test]
+fn the_result_names_teams_without_coaches_unread_lines_and_lost_coaches() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/a", "A"), ("/b", "B")])).await;
+        let page = ["Coaches", "Anna Example", "we meet outside"];
+        site.serve("/a", 200, &team_page(&page));
+        site.serve("/b", 200, &team_page(&["Welcome"]));
+        let first = sync(&app).await.unwrap();
+        site.serve("/a", 200, &team_page(&["Welcome"]));
+        let second = sync(&app).await.unwrap();
+        assert_eq!(
+            (first.as_str(), second.as_str(), coaches(&app).await),
+            (
+                "2 added, 0 updated\n\
+                 without coaches: B /b\n\
+                 unread: A /a: we meet outside",
+                "0 added, 0 updated\n\
+                 had coaches, now none: A /a\n\
+                 without coaches: A /a\n\
+                 without coaches: B /b",
+                vec![]
+            )
+        );
+    });
+}
+
+/// How many teams, coaches, unread lines and runs are stored.
+async fn counts(app: &TestApp) -> (i64, i64, i64, i64) {
+    sqlx::query_as(
+        "SELECT (SELECT count(*) FROM teams.team), (SELECT count(*) FROM teams.coach),
+             (SELECT count(*) FROM teams.unread_line), (SELECT count(*) FROM teams.run)",
+    )
+    .fetch_one(app.db())
+    .await
+    .unwrap()
+}
+
+#[test]
+fn unread_lines_are_kept_with_the_run_and_a_dry_run_only_prints_them() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/a", "A")])).await;
+        let page = ["Coaches", "Anna Example", "we meet outside"];
+        site.serve("/a", 200, &team_page(&page));
+        let printed = dry_run(&app).await;
+        let after_dry_run = counts(&app).await;
+        sync(&app).await.unwrap();
+        let kept: Vec<(i64, String, String)> = sqlx::query_as(
+            "SELECT u.run_id, t.name, u.line FROM teams.unread_line u
+             JOIN teams.team t ON t.id = u.team_id",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        let run_id = history(app.db()).await.unwrap()[0].id;
+        assert_eq!(
+            (printed.as_str(), after_dry_run, kept),
+            (
+                "would add: A (Youth) /a\n\
+                 coach: A /a: Anna Example (Coaches)\n\
+                 unread: A /a: we meet outside\n\
+                 1 would be added, 0 updated",
+                (0, 0, 0, 0),
+                vec![(run_id, "A".to_string(), "we meet outside".to_string())]
+            )
+        );
+    });
+}
+
+/// Every row of the module's tables of teams, and of the audit log, as text.
+async fn everything_stored(app: &TestApp) -> String {
+    let mut all = String::new();
+    for table in [
+        "teams.team",
+        "teams.coach",
+        "teams.unread_line",
+        "teams.run",
+        "skali.audit_log",
+    ] {
+        let rows: Vec<String> = sqlx::query_scalar(&format!("SELECT r::text FROM {table} r"))
+            .fetch_all(app.db())
+            .await
+            .unwrap();
+        all.push_str(&rows.join("\n"));
+    }
+    all
+}
+
+#[test]
+fn no_phone_number_email_address_or_player_gets_anywhere() {
+    run(async {
+        let logs = record_logs();
+        let (site, app) = club(&list_of(&[("/youth-red", "Youth Red")])).await;
+        site.serve("/youth-red", 200, TEAM_PAGE);
+        let mut all = String::new();
+        for arguments in [
+            &["sync", "--dry-run"][..],
+            &["sync", "--dry-run", "--json"],
+            &["sync"],
+            &["sync", "--json"],
+        ] {
+            all.push_str(&app.command(ADMIN, arguments).await.unwrap());
+        }
+        all.push_str(&everything_stored(&app).await);
+        all.push_str(&logs.text());
+        let secrets = [
+            "070-",
+            "0701234567",
+            "123 45 67",
+            "765 43 21",
+            "222 33 44",
+            // Not `@club` alone: the admin who syncs has such an address
+            "anna@",
+            "cecilia@",
+            "(at)",
+            "Player",
+        ];
+        let found: Vec<&str> = secrets
+            .into_iter()
+            .filter(|secret| all.contains(secret))
+            .collect();
+        // What is around them did get there
+        let read = [
+            "Anna Example",
+            "Bertil Example",
+            "Call or write to any time",
+        ];
+        assert_eq!(
+            (found, read.map(|text| all.contains(text))),
+            (vec![], [true; 3])
+        );
+    });
+}
+
+#[test]
+fn only_robots_txt_the_list_and_the_team_pages_are_asked_for_with_the_pause_between() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/youth-red", "Youth Red"), ("/b", "B")])).await;
+        site.serve("/youth-red", 200, TEAM_PAGE);
+        let admin = app.admin().await;
+        let source = json!({
+            "address": format!("{}/our-teams", site.address),
+            "coach_headings": ["Coaches"],
+            "other_headings": [],
+            "pause_ms": 200
+        });
+        app.send(&admin, "PUT", "/admin/source", source).await;
+        let start = std::time::Instant::now();
+        sync(&app).await.unwrap();
+        let paused = start.elapsed().as_millis() >= 3 * 200;
+        assert_eq!(
+            (site.requested(), paused),
+            (
+                ["/robots.txt", "/our-teams", "/youth-red", "/b"]
+                    .map(str::to_string)
+                    .to_vec(),
+                true
+            )
+        );
+    });
+}
+
+#[test]
+fn a_run_that_is_going_says_how_far_it_has_come() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/a", "A"), ("/b", "B"), ("/c", "C")])).await;
+        serve_coaches(&site, &["/a"]);
+        let so_far = stuck_at("/b", &site, &app, async {
+            sqlx::query_as::<_, (i64, i64, Option<String>)>(
+                "SELECT fetched, queue_left, current_page FROM teams.run",
+            )
+            .fetch_one(app.db())
+            .await
+            .unwrap()
+        })
+        .await;
+        assert_eq!(so_far, (1, 1, Some("/b".to_string())));
     });
 }

@@ -10,7 +10,7 @@ use crate::sync;
 /// `skali teams sync`.
 pub fn sync_command() -> Command {
     Command::new("sync")
-        .about("Import the teams on the club's team list")
+        .about("Import the teams on the club's team list, with their coaches")
         .arg(flag("dry-run", "Only print what would change"))
         .arg(flag("json", "Print the result as JSON"))
 }
@@ -40,8 +40,34 @@ pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
     }
     Ok(match dry_run {
         true => planned(&changes),
-        false => format!("{} added, {} updated", changes.added, changes.updated),
+        false => {
+            let numbers = format!("{} added, {} updated", changes.added, changes.updated);
+            let lines = [numbers].into_iter().chain(notes(&changes));
+            lines.collect::<Vec<_>>().join("\n")
+        }
     })
+}
+
+/// What there is to tell about the teams' pages.
+fn notes(changes: &Changes) -> Vec<String> {
+    let failed = changes
+        .failed
+        .iter()
+        .map(|page| format!("failed: {} {}: {}", page.name, page.path, page.why));
+    let lost = changes
+        .lost_coaches
+        .iter()
+        .map(|team| format!("had coaches, now none: {} {}", team.name, team.path));
+    let without = changes
+        .without_coaches
+        .iter()
+        .map(|team| format!("without coaches: {} {}", team.name, team.path));
+    let unread = changes.pages.iter().flat_map(|page| {
+        page.unread
+            .iter()
+            .map(|line| format!("unread: {} {}: {line}", page.name, page.path))
+    });
+    failed.chain(lost).chain(without).chain(unread).collect()
 }
 
 /// What a dry run prints: each team that would change, and the numbers.
@@ -61,5 +87,12 @@ fn planned(changes: &Changes) -> String {
         "{} would be added, {} updated",
         changes.added, changes.updated
     );
-    teams.chain([numbers]).collect::<Vec<_>>().join("\n")
+    let coaches = changes.pages.iter().flat_map(|page| {
+        page.coaches.iter().map(|coach| {
+            let (name, path) = (&page.name, &page.path);
+            format!("coach: {name} {path}: {} ({})", coach.name, coach.role)
+        })
+    });
+    let lines = teams.chain(coaches).chain(notes(changes)).chain([numbers]);
+    lines.collect::<Vec<_>>().join("\n")
 }

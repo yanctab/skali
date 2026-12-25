@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use scraper::{ElementRef, Html, Selector};
 use url::Url;
 
+use crate::html::quietly;
 use crate::website;
 
 /// A team as the list has it.
@@ -23,6 +24,10 @@ const TEAM_LINK: &str = "div.panel.panel-default > div.panel-collapse > div.list
 
 /// The teams on the list at `address`, in its order, each only once.
 pub fn teams(html: &str, address: &Url) -> Vec<Listed> {
+    quietly(|| listed(html, address))
+}
+
+fn listed(html: &str, address: &Url) -> Vec<Listed> {
     let page = Html::parse_document(html);
     let links = Selector::parse(TEAM_LINK).expect("a selector");
     let bold = Selector::parse("b").expect("a selector");
@@ -51,7 +56,8 @@ fn team_path(href: &str, address: &Url) -> Option<String> {
     (website::same(&url, address) && !no_team).then(|| path.to_string())
 }
 
-/// The text of the link's panel that is not in its list of teams.
+/// The title of the link's panel, which may stand next to the number of teams.
+/// Without one: the panel's text that is not in its list of teams.
 fn group_of(link: ElementRef) -> String {
     let Some(panel) = link
         .ancestors()
@@ -60,6 +66,10 @@ fn group_of(link: ElementRef) -> String {
     else {
         return String::new();
     };
+    let title = Selector::parse("h4.panel-title").expect("a selector");
+    if let Some(title) = panel.select(&title).next() {
+        return spaced(title.text());
+    }
     let outside = panel
         .descendants()
         .filter(|node| {

@@ -1,4 +1,4 @@
-//! Fetching the team list, as politely as the source says (ADR 0028 §4):
+//! Fetching the team list and the teams' pages, as politely as the source says (ADR 0028 §4):
 //! `robots.txt` first, the pause between requests, and only the redirects
 //! that are followed here.
 
@@ -53,8 +53,37 @@ impl Asker {
     }
 }
 
-/// The team list at the source's `address`: its HTML and where it was found.
-pub async fn list_page(source: &Source, address: &Url) -> Result<(String, Url), String> {
+/// The club's website, once its team list has been read: the pages of the
+/// teams are asked for under the same rules.
+pub struct Site {
+    asker: Asker,
+    /// The rules of the site of `found`.
+    robots: Robots,
+    /// Where the team list was found.
+    pub found: Url,
+}
+
+impl Site {
+    /// The page of a team, by its path. No redirect is followed.
+    pub async fn team_page(&mut self, path: &str) -> Result<String, String> {
+        // Set as a path, so that `//other.example` cannot name another website
+        let mut url = self.found.clone();
+        url.set_path(path);
+        url.set_query(None);
+        url.set_fragment(None);
+        if !self.robots.allows(url.path()) {
+            return Err("robots.txt does not allow the page".to_string());
+        }
+        match self.asker.ask(&url).await? {
+            Answer::Text(html) => Ok(html),
+            Answer::Gone => Err("the site has no page at the address".to_string()),
+            Answer::Moved(_) => Err("the page is redirected".to_string()),
+        }
+    }
+}
+
+/// The team list at the source's `address`: its HTML, and the site it is on.
+pub async fn list_page(source: &Source, address: &Url) -> Result<(String, Site), String> {
     let mut asker = Asker {
         client: fetch::client(&source.user_agent())?,
         pause: Duration::from_millis(source.pause_ms.into()),
@@ -79,7 +108,14 @@ pub async fn list_page(source: &Source, address: &Url) -> Result<(String, Url), 
             return Err("robots.txt does not allow the list".to_string());
         }
         let location = match asker.ask(&url).await? {
-            Answer::Text(html) => return Ok((html, url)),
+            Answer::Text(html) => {
+                let site = Site {
+                    asker,
+                    robots,
+                    found: url,
+                };
+                return Ok((html, site));
+            }
             Answer::Gone => return Err("the site has no page at the address".to_string()),
             Answer::Moved(location) => location,
         };

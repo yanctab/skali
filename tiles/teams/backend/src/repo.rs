@@ -1,9 +1,10 @@
 //! The queries of the `teams` module. Its tables are in the schema `teams`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use skali_module_api::sqlx::{self, PgPool, Row};
+use skali_module_api::sqlx::{self, PgConnection, PgPool, Row};
 
+use crate::coaches::{Coach, Reading};
 use crate::list::Listed;
 use crate::source::Source;
 
@@ -68,24 +69,99 @@ pub async fn crawled(db: &PgPool) -> Result<HashMap<String, Stored>, sqlx::Error
         .collect()
 }
 
-/// Stores the teams of the list, in its order. A team that is there keeps its
-/// `id`; one that is not on the list is left as it is.
-pub async fn store(db: &PgPool, teams: &[Listed]) -> Result<(), sqlx::Error> {
+/// The paths of the teams that have coaches from their page.
+pub async fn coached(db: &PgPool) -> Result<HashSet<String>, sqlx::Error> {
+    let paths: Vec<String> = sqlx::query_scalar(
+        "SELECT t.source_ref FROM teams.team t
+         WHERE t.source_ref IS NOT NULL AND EXISTS (
+             SELECT 1 FROM teams.coach c
+             WHERE c.team_id = t.id AND c.origin = 'svenskalag')",
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(paths.into_iter().collect())
+}
+
+/// Stores the teams of the list, in its order, with what was read of each
+/// one's page. A team that is there keeps its `id`; one that is not on the list
+/// is left as it is, and so are the coaches of one whose page was not read.
+pub async fn store(
+    db: &PgPool,
+    run: i64,
+    teams: &[Listed],
+    pages: &[Option<Reading>],
+) -> Result<(), sqlx::Error> {
     let mut transaction = db.begin().await?;
-    for (position, team) in (0_i32..).zip(teams) {
-        sqlx::query(
+    for ((position, team), page) in (0_i32..).zip(teams).zip(pages) {
+        let id: i64 = sqlx::query_scalar(
             "INSERT INTO teams.team (name, origin, source_ref, group_heading, position)
              VALUES ($1, 'svenskalag', $2, $3, $4)
              ON CONFLICT (source_ref) DO UPDATE SET
                  (name, group_heading, position) =
-                 (EXCLUDED.name, EXCLUDED.group_heading, EXCLUDED.position)",
+                 (EXCLUDED.name, EXCLUDED.group_heading, EXCLUDED.position)
+             RETURNING id",
         )
         .bind(&team.name)
         .bind(&team.path)
         .bind(&team.group)
         .bind(position)
-        .execute(&mut *transaction)
+        .fetch_one(&mut *transaction)
         .await?;
+        if let Some(read) = page {
+            store_coaches(&mut transaction, id, &read.coaches).await?;
+            store_unread(&mut transaction, run, id, &read.unread).await?;
+        }
     }
     transaction.commit().await
+}
+
+/// Replaces the coaches that a team's page gave with those it gives now.
+async fn store_coaches(
+    db: &mut PgConnection,
+    team: i64,
+    coaches: &[Coach],
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM teams.coach WHERE team_id = $1 AND origin = 'svenskalag'")
+        .bind(team)
+        .execute(&mut *db)
+        .await?;
+    for (position, coach) in (0_i32..).zip(coaches) {
+        sqlx::query(
+            "INSERT INTO teams.coach (team_id, name, role, origin, position)
+             VALUES ($1, $2, $3, 'svenskalag', $4)",
+        )
+        .bind(team)
+        .bind(&coach.name)
+        .bind(&coach.role)
+        .bind(position)
+        .execute(&mut *db)
+        .await?;
+    }
+    sqlx::query("UPDATE teams.team SET last_read = now() WHERE id = $1")
+        .bind(team)
+        .execute(&mut *db)
+        .await?;
+    Ok(())
+}
+
+/// Keeps with the run the lines of a team's page that it could not read.
+async fn store_unread(
+    db: &mut PgConnection,
+    run: i64,
+    team: i64,
+    lines: &[String],
+) -> Result<(), sqlx::Error> {
+    for (position, line) in (0_i32..).zip(lines) {
+        sqlx::query(
+            "INSERT INTO teams.unread_line (run_id, team_id, position, line)
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(run)
+        .bind(team)
+        .bind(position)
+        .bind(line)
+        .execute(&mut *db)
+        .await?;
+    }
+    Ok(())
 }

@@ -3,8 +3,8 @@
 A club's teams, who coaches them and when they practise, read from its Svenskalag website.
 
 So far the module has the settings of that source, on the Svenskalag tab of `teams-admin`, and
-the command that imports the teams on the club's team list. The teams' own pages are not read yet,
-and there is no page for members.
+the command that imports the teams on the club's team list with the coaches on each team's page.
+Practice times are not read yet, and there is no page for members.
 
 ## Tiles
 
@@ -26,7 +26,11 @@ Schema `teams`:
 |---|---|
 | `source` | at most one row: `kind` (`svenskalag`), `address`, `coach_headings`, `other_headings`, `pause_ms`, `updated_at` |
 | `team` | `id`, `name`, `origin` (`svenskalag` or `manual`), `source_ref` (the path of the team's page; empty for a manual team; unique), `group_heading`, `status` (`active`, `delisted` or `removed`), `position` (the place in the team list) |
-| `run` | the last 20 syncs: `id`, `started`, `ended`, `started_by` (the user's id only), `status` (`running`, `done`, `done_with_errors`, `failed` or `interrupted`), `added`, `updated`, `errors`; and `fetched`, `queue_left`, `current_page` for progress, which nothing writes yet |
+| `run` | the last 20 syncs: `id`, `started`, `ended`, `started_by` (the user's id only), `status` (`running`, `done`, `done_with_errors`, `failed` or `interrupted`), `added`, `updated`, `errors`; and for progress `fetched` (team pages gone through), `queue_left` and `current_page` |
+| `coach` | `team_id`, `name`, `role` (the heading they stand under), `origin` (`svenskalag` or `manual`), `position` |
+| `unread_line` | the lines of a team's page that a run could not read: `run_id`, `team_id`, `position`, `line` |
+
+`team` also has `last_read`, when the team's page was last read.
 
 A team is known by the path of its page: its `id` stays when its name changes.
 
@@ -35,7 +39,10 @@ stores puts `teams.sync.run` there, with the numbers added and updated and no na
 
 **Personal data.** A coach's name is personal data that is not tied to an account: deleting an
 account (ADR 0016) does not remove it. It goes when the team page no longer has it, or by hand.
-No coach is stored yet.
+An unread line is the page's own text, so it can name a person; it goes with its run, after 20
+syncs. Phone numbers, email addresses and players are not stored, printed or logged: contact
+details are taken out of what is read, the news and the squad page are never read, and the pages are
+read without logging.
 
 ## API
 
@@ -57,11 +64,27 @@ Under `/api/modules/teams`. Refusals are `{"reason": "..."}`.
 
 | Command | Permission | Does |
 |---|---|---|
-| `skali teams sync [--dry-run] [--json] --as <email>` | `teams.configure` | imports the teams on the team list |
+| `skali teams sync [--dry-run] [--json] --as <email>` | `teams.configure` | imports the teams on the team list, with their coaches |
 
-`--dry-run` prints what would change, and stores no team and no run. `--json` prints the result:
-`added`, `updated`, and `teams`, each with `change` (`added` or `updated`), `name`, `group` and
-`path`. A sync that fails ends the command with a non-zero exit code.
+A sync prints the numbers of teams added and updated (a team whose name or group changed; coaches
+do not count), and then a line for each of these:
+
+| Line | Means |
+|---|---|
+| `failed: <team> <path>: <why>` | the team's page could not be read; nothing of the team's coaches changed |
+| `had coaches, now none: <team> <path>` | its coaches were removed; the club may use a new heading |
+| `without coaches: <team> <path>` | the page was read and has no coach |
+| `unread: <team> <path>: <line>` | a line in a list of coaches that is neither a name nor contact details |
+
+`--dry-run` prints what would change, and stores no team, coach or run: a `would add:` or
+`would update:` line for each team that would change, a `coach: <team> <path>: <name> (<role>)` line
+for every coach on the pages, the lines above, and the numbers.
+
+`--json` prints the result: `added`, `updated`; `teams`, each with `change` (`added` or
+`updated`), `name`, `group` and `path`; `pages`, each page that was read with `name`, `path`,
+`coaches` (`name`, `role`) and `unread`; `failed` (`name`, `path`, `why`); `without_coaches` and
+`lost_coaches` (`name`, `path`). A sync that fails ends the command with a non-zero exit code; one
+where only some team pages fail does not.
 
 ## Sync
 
@@ -69,19 +92,39 @@ Under `/api/modules/teams`. Refusals are `{"reason": "..."}`.
   of its page. A team linked twice is stored once. A second sync updates a new name or group.
 - A team is a link in the list of teams of a panel. Links of the site's menu, to profiles, to forms
   and to other websites are not imported.
-- A team that is no longer on the list is left as it is.
+- A team that is no longer on the list is left as it is, its coaches too.
 - If the list cannot be fetched, or has no teams, the sync fails and changes nothing.
+- Then each team's page is read, and its crawled coaches become those on the page. A page that
+  cannot be read changes nothing for that team; the run ends as `done_with_errors`.
 - One sync at a time, a dry run included: a second is refused with "a sync is already running". A
   run that was cut off is read as `interrupted`.
 
-**Fetching** (ADR 0028). Nothing is fetched but `robots.txt` and the entered address, with the
-pause of the source between requests.
+**Coaches.** Only the introduction is read: the texts at the top of the main column of the team's
+page, never anything in the news. A paragraph, or a part of one between line breaks, is a line.
+
+- A line that is a coach heading of the source starts a list; case and a colon at the end do not
+  matter. A name may follow on the same line: `Ledare: Anna Example`. The role is the heading as
+  the settings have it.
+- A name is 1 to 5 words that each start with an upper-case letter, without digits, and no heading.
+  A label such as `Namn:` and contact details are taken off. Several names on a line are split at a
+  comma, `och`, `&` or `/`. A line with only contact details is skipped.
+- The list ends at a blank line once it has had a coach or contact line, at another heading, at a
+  practice line (a line that starts with a Swedish weekday and has a time range), and at the end of
+  the text block.
+- Any other line in a list is unread, and the list goes on. A line that starts with a weekday is
+  never a name.
+- A name that is twice under one team is stored once, with the first role.
+
+**Fetching** (ADR 0028). Nothing is fetched but `robots.txt`, the entered address and the pages it
+links to as teams, with the pause of the source between requests.
 
 - `robots.txt` is read first and followed. If it cannot be read (any answer but success), nothing
   is fetched. A redirect of it is followed only to `/robots.txt` on the same website.
 - A redirect of the list is followed, 5 at most, only on the same website: the same host, with or
   without `www.`, over `http` or `https`. When the list leads to another origin, its `robots.txt`
   is read before the list is asked for there.
+- A team's page is asked for at its path on the website where the list was found, if `robots.txt`
+  allows it. No redirect of it is followed.
 
 ## Jobs
 
