@@ -35,7 +35,7 @@ pub(crate) async fn lock_for_tick(conn: &mut PgConnection) -> Result<bool, sqlx:
 }
 
 /// The platform's own migrations. Version 1 creates the history table.
-fn platform_migrations() -> Vec<Migration> {
+pub(crate) fn platform_migrations() -> Vec<Migration> {
     vec![
         Migration::new(
             1,
@@ -468,7 +468,7 @@ async fn migrate_locked(
     Ok(report)
 }
 
-fn checksum(sql: &str) -> String {
+pub(crate) fn checksum(sql: &str) -> String {
     Sha256::digest(sql.as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -774,6 +774,46 @@ mod tests {
             )
         );
         assert_eq!(rows.len(), 19);
+    }
+
+    #[tokio::test]
+    async fn describe_lists_the_checksums_that_a_run_records() {
+        let db = TestDb::new().await;
+        let mut conn = db.connect().await;
+        let modules = [club()];
+        migrate(&mut conn, &modules).await.unwrap();
+        let recorded: Vec<(String, i32, String)> = sqlx::query_as(
+            "SELECT module, version, checksum FROM skali.migration_history ORDER BY module, version",
+        )
+        .fetch_all(&mut conn)
+        .await
+        .unwrap();
+
+        let build = crate::Build {
+            variant: "demo",
+            panel: b"",
+            panel_file: "panel.json",
+        };
+        let panel = crate::panel_config::parse(br#"{"name": "Example Club", "tiles": []}"#, &[])
+            .expect("a valid config");
+        let json = serde_json::to_value(crate::describe(build, &modules, panel)).unwrap();
+        let listed = |module: &str, migrations: &serde_json::Value| {
+            migrations
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|m| {
+                    (
+                        module.to_string(),
+                        m["version"].as_i64().unwrap() as i32,
+                        m["checksum"].as_str().unwrap_or_default().to_string(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut described = listed("club", &json["modules"][0]["migrations"]);
+        described.extend(listed("skali", &json["migrations"]));
+        assert_eq!(described, recorded);
     }
 
     #[tokio::test]
