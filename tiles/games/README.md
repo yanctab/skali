@@ -229,8 +229,8 @@ Under `/api/modules/games`. Refusals are 400, 401, 403, 404 or 409 with `{"reaso
 | `PUT /admin/weekend-post/settings` with any of those fields | `games.configure` | `200` with the settings as stored; a field that is left out stays as it was. Spaces around a venue's name are removed, and blank names and repeats (ignoring case and extra spaces) are dropped. `400 {"reason": "post_placeholder_unknown"}`, `"line_placeholder_unknown"` or `"day_placeholder_unknown"` for a template with a placeholder it does not have, and nothing is saved; `400 {"reason": "settings_invalid"}` when not of this shape |
 | `GET /admin/weekend-post/look` | `games.configure` | `200` with the fields of [the look](#the-look); until saved, the defaults |
 | `PUT /admin/weekend-post/look` with those fields | `games.configure` | `200` with the look as stored. The whole look is replaced: a field that is left out gets its default. `400 {"reason"}` for a value that is refused, see [the look](#the-look), and nothing is saved; `400 {"reason": "look_invalid"}` when not of this shape |
-| `POST /admin/weekend-post/preview` with those fields | `games.configure` | `200 {"png_base64", "picture_refused"}`: a PNG in base64 of that look, saved or not, with made-up games on the stored background, and `picture_refused` as for [the post picture](#post-picture). It stores nothing. Refuses a look as `PUT` does |
-| `POST /admin/weekend-post/sample` | `games.configure` | `204`: draws the saved look with the made-up games of the preview on the stored background and keeps the PNG as the sample, in the place of the one there was. `409 {"reason": "no_background"}`, `"too_many_games_for_area"` or `"render_failed"` when there is no picture, and the sample stays as it was |
+| `POST /admin/weekend-post/preview` with those fields and `games` | `games.configure` | `200 {"png_base64", "picture_refused"}`: a PNG in base64 of that look, saved or not, with `games` made-up games (a whole number from 1 to 12, `5` when left out; `400 {"reason": "games_out_of_range"}` for another number) on the stored background, and `picture_refused` as for [the post picture](#post-picture). It stores nothing. Refuses a look as `PUT` does |
+| `POST /admin/weekend-post/sample` | `games.configure` | `204`: draws the saved look with 5 made-up games on the stored background and keeps the PNG as the sample, in the place of the one there was. `409 {"reason": "no_background"}`, `"too_many_games_for_area"` or `"render_failed"` when there is no picture, and the sample stays as it was |
 | `GET /weekend-post/sample` | `games.post` | the sample, a PNG, with `Cache-Control: no-cache` and `X-Content-Type-Options: nosniff`; `404 {"reason": "not_found"}` before any sample is saved |
 | `GET /admin/weekend-post/venues` | `games.configure` | `200 {"venues": [{"venue", "count"}]}`: the venues of the stored games from today (the date in Sweden) to 56 days ahead, of every status, the most used first. A game without a venue is not counted |
 | `GET /sync/seasons` | `games.sync` | `200 {"seasons": [{"id", "name", "starts_on", "ends_on", "source_set"}], "is_admin"}`, the latest first; `is_admin` says whether the caller is an admin |
@@ -300,7 +300,31 @@ are those of the options there.
 | `opponent_weight`, `date_weight` | `--opponent-weight`, `--date-weight` | `opponent_weight_unknown`, `date_weight_unknown` |
 | `row_spacing`, `heading_size` | `--row-spacing`, `--heading-size` | `row_spacing_out_of_range`, `heading_size_out_of_range` |
 
+| `auto_adjust` (`true` or `false`) | `--auto-adjust` | |
+
 A number may be written as a number or as text, and reads back as it was written.
+
+`auto_adjust` is the switch **Adjust to the number of games**. It is on in a look that was never
+saved, and when a `PUT` leaves it out; a look saved before the switch existed has it off. When it
+is on, the picture is in [the standard layout](#the-standard-layout): the stored area, row
+spacing, heading size and weights are kept, and checked as usual, but not used.
+
+#### The standard layout
+
+With the switch on, an admin uploads a background made for the layout and sets only the font, the
+colours, the team prefixes and, if wanted, the panel behind the list.
+
+The background is **square**, with the **right side free from 44 % across**, where the list goes.
+The left side and the top-left corner are free for the club's own headline and logo. A background
+that is not square is drawn on all the same, with the areas stretched; the tab warns about it.
+
+| Rows | Area (left, top, width, height) |
+|---|---|
+| 1–4 | `54,20,42,64` |
+| 5–12 and more | `44,10,52,80` |
+
+Row spacing and heading size are those of [Auto-adjust](#auto-adjust), and the opponents and the
+date (day number and month) are in regular weight, the weekday in bold.
 
 ### Runs
 
@@ -381,7 +405,9 @@ The PNG, of the background's width and height, goes to `--out`, and the post tex
 relative path is taken from the folder the command is run in.
 
 A look option that is left out is as [the saved look](#the-look) has it; the values in the last
-column are those of a look that was never saved.
+column are those of a look that was never saved, with auto-adjust off. A look that was never
+saved has it on, so the areas and weights are then those of
+[the standard layout](#the-standard-layout).
 
 | Option | Is | Without it |
 |---|---|---|
@@ -401,8 +427,8 @@ column are those of a look that was never saved.
 | `--panel-opacity <0-100>` | how opaque the panel is, in percent. Above 0 it is a rounded rectangle under the text. It has the list area's width and follows the list, not the area: it starts at the area's top (with `--auto-adjust` the list and its panel are centred instead) and ends a padding below the last row. The list keeps that padding inside it | `0`, no panel |
 | `--row-spacing <percent>` | the height of a game's row, in percent of the usual one, a whole number from 90 to 300 (below 90 the chips of neighbouring rows would touch): `150` gives rows half again as tall. The day headings and the gaps between days stay. With a large spacing on a small area the text gets smaller, or the list is refused as too long | `100` |
 | `--area <left,top,width,height>` | where the list goes, in percent of the picture | `50,0,50,100`, the right half |
-| `--auto-adjust` | picks row spacing, heading size and area by the number of rows, and centres the list, see [Auto-adjust](#auto-adjust) | off |
-| `--area-many <left,top,width,height>` | the area of a weekend of 5 rows or more with `--auto-adjust`, written and checked like `--area`. Without `--auto-adjust` it is not used | the area of `--area` |
+| `--auto-adjust` | picks row spacing, heading size and area by the number of rows, and centres the list, see [Auto-adjust](#auto-adjust) | as the saved look; on in a look that was never saved |
+| `--area-many <left,top,width,height>` | the area of a weekend of 5 rows or more with `--auto-adjust`, written and checked like `--area`. Without auto-adjust it is not used | the area of `--area`; without that either, `44,10,52,80` |
 | `--post-template <text>` | the post template, see [Post text](#post-text) | the stored one |
 | `--line-template <text>` | the game line template | the stored one |
 | `--day-template <text>` | the day heading template | the stored one |
@@ -415,24 +441,28 @@ The number of home games differs from weekend to weekend. With `--auto-adjust` t
 
 | Rows | Row spacing | Heading size | Area |
 |---|---|---|---|
-| 2 | 190 | 150 | `--area` |
-| 4 | 170 | 145 | `--area` |
-| 6 | 140 | 130 | `--area-many` |
-| 8 | 130 | 130 | `--area-many` |
-| 10 | 95 | 110 | `--area-many` |
-| 12 | 90 | 105 | `--area-many` |
+| 2 | 190 | 150 | few |
+| 4 | 170 | 145 | few |
+| 6 | 140 | 130 | many |
+| 8 | 130 | 130 | many |
+| 10 | 95 | 110 | many |
+| 12 | 90 | 105 | many |
 
 - More than 12 rows are set as 12: the text gets smaller, or the list is refused as too long.
-- The saved row spacing and heading size are not used. A `--row-spacing` or `--heading-size` that
-  is given wins over the table.
-- The areas are yours, since skali cannot know where a background has room. Many games usually
-  need a larger one than few. Without `--area-many` every weekend is in `--area`.
+- The saved areas, row spacing, heading size and weights are not used. A `--row-spacing`,
+  `--heading-size`, `--opponent-weight` or `--date-weight` that is given wins.
+- Without `--area` and `--area-many` the areas are those of
+  [the standard layout](#the-standard-layout): `54,20,42,64` for few rows, `44,10,52,80` for
+  many. For another background, give your own: with `--area` and no `--area-many` every weekend
+  is in `--area`; with only `--area-many`, few rows are in the standard area.
+- Without the weight flags the opponents and the date are in regular weight.
 - The list, with its panel if it has one, is in the middle of the area from top to bottom, not at
   its top.
+- A saved look with the switch on is auto-adjusted without the flag too; no flag turns it off.
 
 ```
 just run demo games post render --as ann@club.example \
-  --out post.png --auto-adjust --area 54,20,42,64 --area-many 44,10,52,80
+  --out post.png --auto-adjust
 ```
 
 #### What is drawn
@@ -465,7 +495,7 @@ In `frontend/` (ADR 0014).
 | `/games` | `games` | the games from today on, the day of the reader's device, grouped by the day they start and filtered by team among those listed: time, teams or title, team, cup, gathering time, venue and series, with a cancelled game struck through and marked "Cancelled". Says so when there are none. Reads `GET /games` only |
 | `/games/weekend-post` | `weekend-post` | the Saturday and Sunday of next weekend. Before **Generate**, the sample picture saved by an admin, or "No sample yet". **Generate** lists its home games by day, each with a checkbox, all ticked, and says how many were left out. Below them is the post text of the ticked games, in a box to edit, with **Copy**; it is written anew when a tick changes, and edits are not saved. Below it is the [picture](#post-picture) of the ticked games with **Download PNG**, drawn anew when a tick changes; without a background the page says that an admin needs to upload one, and when the list does not fit the area or the picture cannot be drawn the page says so in its place. The text and **Copy** are there in every case. When a listed game is no longer among the weekend's, the list is read again and the page says so. Says so when there is no home game at our venues, and when no home venue is set yet. Calls `/weekend-post...` only |
 | `/games/sync` | `games-sync` | every season with a **Sync now** button, off while its sync runs and for a season without a source. Shows the counts, or why it failed; after a `stopped` run it asks, with the number of games that would be deleted, and on yes syncs again with `confirm`. The calendar is then fetched anew, so the number deleted can differ. Under each season, to read only: the last ten runs with time, what started it (Sync now, the command or a planned date), result, counts and error; the sync dates with their status; and the source settings, with "Calendar: set" for the address. The runs are read again after each sync, also one that was refused or not answered. Admins get a link to `/games/admin`. Calls `/sync/...` only |
-| `/games/admin` | `games-admin` | two tabs. "Weekend post" uploads the background, refusing in words a file that is no PNG, WebP or JPEG or is over 5 MB, and shows the stored one. Below it is the look: the list area as four numbers, the font, the colours, the team prefixes, the weights, the heading size, the row spacing and the panel behind the list, beside a preview with made-up games that outlines the list area and is drawn anew shortly after a change, saved or not; **Save look** stores it, and a refused value is said at its field. **Save as sample** draws the saved look with the made-up games and keeps it as the sample of the `weekend-post` page, saying why when there is no picture. Then come the three templates of the post text, with their placeholders, and why one is refused; then the home venues, one a line, and beside them the venues of the games of the next 8 weeks with their counts. "Seasons" has the seasons with their dates, the source settings of each on a tab per source kind and its sync dates, a **Delete season** button that first asks, with the season's name and its number of stored games as of then, and a form for a new one: half and year give the dates and pre-fill the name; shows why a season is refused |
+| `/games/admin` | `games-admin` | two tabs. "Weekend post" uploads the background, refusing in words a file that is no PNG, WebP or JPEG or is over 5 MB, and shows the stored one. Below it is the look: the switch **Adjust to the number of games**, then the list area as four numbers, the font, the colours, the team prefixes, the weights, the heading size, the row spacing and the panel behind the list. With the switch on, the list area, the weights, the heading size and the row spacing are hidden and a hint says what background [the standard layout](#the-standard-layout) needs. Beside the look is a preview with 1 to 12 made-up games, as chosen, that outlines the list area (with the switch on, both standard areas), warns when the switch is on and the background is not square, and is drawn anew shortly after a change, saved or not; **Save look** stores it, and a refused value is said at its field. **Save as sample** draws the saved look with 5 made-up games and keeps it as the sample of the `weekend-post` page, saying why when there is no picture. Then come the three templates of the post text, with their placeholders, and why one is refused; then the home venues, one a line, and beside them the venues of the games of the next 8 weeks with their counts. "Seasons" has the seasons with their dates, the source settings of each on a tab per source kind and its sync dates, a **Delete season** button that first asks, with the season's name and its number of stored games as of then, and a form for a new one: half and year give the dates and pre-fill the name; shows why a season is refused |
 
 ## MCP
 

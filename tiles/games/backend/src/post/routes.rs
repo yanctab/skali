@@ -10,7 +10,7 @@ use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
 use skali_module_api::serde::{Deserialize, Serialize};
-use skali_module_api::serde_json::json;
+use skali_module_api::serde_json::{json, Value};
 use skali_module_api::{sqlx, Ctx};
 
 use super::layout::TOO_MANY;
@@ -196,11 +196,34 @@ async fn draw(
     })
 }
 
+/// What the preview draws: a look, and how many made-up games.
+#[derive(Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Previewed {
+    #[serde(flatten)]
+    look: Fields,
+    games: Option<Value>,
+}
+
 /// `POST /admin/weekend-post/preview`: a look that is not saved, drawn with
 /// made-up games.
-pub async fn preview(ctx: Ctx, body: Result<Json<Fields>, JsonRejection>) -> Response {
-    let Ok(Json(fields)) = body else {
+pub async fn preview(ctx: Ctx, body: Result<Json<Previewed>, JsonRejection>) -> Response {
+    let Ok(Json(Previewed {
+        look: fields,
+        games,
+    })) = body
+    else {
         return refused(StatusCode::BAD_REQUEST, "look_invalid");
+    };
+    let games = match games {
+        None => sample::USUAL,
+        Some(number) => match number
+            .as_u64()
+            .filter(|number| (1..=sample::MOST).contains(number))
+        {
+            Some(number) => number,
+            None => return refused(StatusCode::BAD_REQUEST, "games_out_of_range"),
+        },
     };
     let look = match fields.look(LookInput::default()) {
         Ok(look) => look,
@@ -212,7 +235,7 @@ pub async fn preview(ctx: Ctx, body: Result<Json<Fields>, JsonRejection>) -> Res
     let Ok(templates) = settings.templates() else {
         return failed();
     };
-    match draw(&ctx, sample::days(), look, templates).await {
+    match draw(&ctx, sample::days(games), look, templates).await {
         Ok(drawn) => Json(Drawn::from(drawn)).into_response(),
         Err(_) => failed(),
     }
@@ -233,7 +256,7 @@ pub async fn save_sample(ctx: Ctx) -> Response {
     let Ok(templates) = settings.templates() else {
         return failed();
     };
-    let png = match draw(&ctx, sample::days(), look, templates).await {
+    let png = match draw(&ctx, sample::days(sample::USUAL), look, templates).await {
         Ok(Ok(png)) => png,
         // The sample there was stays
         Ok(Err(reason)) => return refused(StatusCode::CONFLICT, reason),

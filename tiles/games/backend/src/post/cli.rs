@@ -59,7 +59,7 @@ pub fn post_command() -> Command {
                 .action(ArgAction::SetTrue)
                 .help(
                     "Pick row spacing, heading size and area by the number of rows, and centre \
-                     the list",
+                     the list; without --area and --area-many in the standard areas",
                 ),
         )
         .arg(option("panel-colour").help("The panel behind the list, like #000000"))

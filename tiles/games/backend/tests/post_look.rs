@@ -30,6 +30,7 @@ fn look() -> Value {
         "font": "Oswald",
         "colour1": "#f4a582", "colour2": "#92c5de", "text_colour": "#fefefe",
         "team_prefixes": "F, D",
+        "auto_adjust": false,
     })
 }
 
@@ -176,6 +177,8 @@ fn the_saved_look_is_what_render_draws_on_the_page_and_the_command_line() {
             }
         };
 
+        app.send(&admin, "PUT", LOOK, json!({ "auto_adjust": false }))
+            .await;
         let flagged = drawn(flags.to_vec()).await;
         app.send(&admin, "PUT", LOOK, look()).await;
         let saved = drawn(Vec::new()).await;
@@ -193,5 +196,78 @@ fn the_saved_look_is_what_render_draws_on_the_page_and_the_command_line() {
             (saved == flagged, png(&answer.body) == flagged),
             (true, true)
         );
+    });
+}
+
+#[test]
+fn auto_adjust_is_on_in_a_new_look_and_is_stored() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+
+        let new = app.get(&admin, LOOK).await;
+        app.send(&admin, "PUT", LOOK, json!({ "auto_adjust": false }))
+            .await;
+        let read = app.get(&admin, LOOK).await;
+
+        assert_eq!(
+            (&new.body["auto_adjust"], &read.body["auto_adjust"]),
+            (&json!(true), &json!(false))
+        );
+    });
+}
+
+#[test]
+fn with_auto_adjust_the_stored_area_sizes_and_weights_are_not_used() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let (_, ids) = next_weekend(&app, &TWO).await;
+        let admin = app.admin().await;
+        app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
+        let other = json!({
+            "area_left": 0, "area_top": 0, "area_width": 60, "area_height": 90,
+            "row_spacing": 220, "heading_size": 180,
+            "opponent_weight": "bold", "date_weight": "semibold",
+        });
+        let drawn = |look: Value| {
+            let (app, admin, ids) = (&app, &admin, &ids);
+            async move {
+                let preview = app.send(admin, "POST", PREVIEW, look.clone()).await;
+                app.send(admin, "PUT", LOOK, look).await;
+                let rows = json!({ "rows": ids });
+                let real = app.send(admin, "POST", "/weekend-post/render", rows).await;
+                (png(&preview.body), png(&real.body))
+            }
+        };
+
+        let standard = drawn(json!({})).await;
+        let changed = drawn(other).await;
+
+        assert!(!standard.0.is_empty() && !standard.1.is_empty());
+        assert!(standard == changed, "the stored values were used");
+    });
+}
+
+#[test]
+fn the_preview_takes_1_to_12_made_up_games_and_refuses_another_number() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+        app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
+
+        let mut pictures = Vec::new();
+        for games in [json!(1), json!(12)] {
+            let body = json!({ "games": games });
+            pictures.push(png(&app.send(&admin, "POST", PREVIEW, body).await.body));
+        }
+        let mut refused = Vec::new();
+        for games in [json!(0), json!(13), json!(-1), json!(2.5), json!("six")] {
+            let body = json!({ "games": games });
+            let answer = app.send(&admin, "POST", PREVIEW, body).await;
+            refused.push((answer.status, answer.body["reason"].clone()));
+        }
+
+        assert!(pictures[0] != pictures[1] && pictures.iter().all(|png| !png.is_empty()));
+        assert_eq!(refused, vec![(400, json!("games_out_of_range")); 5]);
     });
 }
