@@ -202,4 +202,45 @@ logs_of_an_api_that_does_not_start() {
 }
 check "just logs prints why an api that keeps restarting does not start" logs_of_an_api_that_does_not_start
 
+# The other tools of `just cluster-up`; helm fails for the release named in
+# helm-fails, and package.sh, which builds the images, is a stand-in too
+for tool in docker openssl curl; do
+    printf '#!/usr/bin/env bash\n' > "$tmp/bin/$tool"
+done
+cat > "$tmp/bin/helm" << 'STUB'
+#!/usr/bin/env bash
+if [[ -f "$STATE/helm-fails" && " $* " == *" --install $(cat "$STATE/helm-fails") "* ]]; then
+    echo "Error: context deadline exceeded" >&2
+    exit 1
+fi
+STUB
+chmod +x "$tmp/bin/"*
+printf '#!/usr/bin/env bash\necho program=skali-demo:test\necho site=skali-demo-site:test\n' \
+    > "$tmp/repo/skali/scripts/package.sh"
+mkdir -p "$tmp/data/skali/authority"
+touch "$tmp/data/skali/authority/ca.crt" "$tmp/data/skali/authority/ca.key"
+
+# fails_to_install <release>: `just cluster-up demo` when this release does not install
+fails_to_install() {
+    echo "$1" > "$state/helm-fails"
+    ! cluster_just cluster-up demo > "$tmp/said" 2>&1 || { echo "cluster-up succeeded" && return 1; }
+}
+a_failed_install_says_where_to_look() {
+    a_failed_migration
+    fails_to_install skali-demo || return 1
+    says 'skali-demo did not install, not healthy: api' 'column exists' 'just status demo.*just logs demo'
+}
+check "a failed install names the failing part, shows its log and points to status and logs" \
+    a_failed_install_says_where_to_look
+
+a_failed_shared_tool_says_where_to_look() {
+    healthy
+    items '{"involvedObject":{"name":"cert-manager-1"},"reason":"Failed","message":"no such image"}' \
+        > "$state/events.json"
+    fails_to_install cert-manager || return 1
+    says 'cert-manager did not install' 'no such image' 'just status demo.*just logs demo'
+}
+check "a failed install of cert-manager shows its events and points to status and logs" \
+    a_failed_shared_tool_says_where_to_look
+
 [[ $failed -eq 0 ]] || exit 1

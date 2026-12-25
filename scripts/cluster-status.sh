@@ -15,8 +15,13 @@ kube=(kubectl --kubeconfig "$SKALI_CLUSTER_DIR/kubeconfig" -n "$namespace")
 # items <kind>: the namespace's objects of one kind, as JSON
 items() { "${kube[@]}" get "$1" -o json --request-timeout=10s; }
 
+failing=()
+
 # line <part> <health> [what]
 line() {
+    case "$2" in
+        "not ok" | missing) [[ " ${failing[*]} " == *" $1 "* ]] || failing+=("$1") ;;
+    esac
     printf '  %-12s %-8s %s\n' "$1" "$2" "${3:-}"
 }
 
@@ -110,8 +115,15 @@ ticks() {
         line tick ok "none has run yet"
         return
     fi
+    local latest=1
     while IFS=$'\t' read -r name created health; do
-        line tick "$health" "$name $created"
+        # an older run that failed is shown, but the tick has worked since
+        if [[ -n "$latest" ]]; then
+            line tick "$health" "$name $created"
+            latest=""
+        else
+            printf '  %-12s %-8s %s\n' tick "$health" "$name $created"
+        fi
         [[ "$health" != "not ok" ]] ||
             { "${kube[@]}" logs "job/$name" --all-containers --tail=5 2>&1 || true; } | detail
     done <<< "$runs"
@@ -129,3 +141,7 @@ app site
 part database "$ready" "$message" "$database" database
 part certificate "$ready" "$message" "$certificates" address
 ticks
+if ((${#failing[@]})); then
+    list="$(printf '%s, ' "${failing[@]}")"
+    echo "not healthy: ${list%, }"
+fi
