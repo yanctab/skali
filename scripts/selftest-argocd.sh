@@ -115,6 +115,7 @@ while [[ $# -gt 0 ]]; do
     shift
 done
 case "${words[0]}" in
+    rollout) [[ ! -e "$STATE/fail-rollout" || "${words[2]}" != deployment/api ]] || exit 1 ;;
     apply)
         manifest="$(if [[ "$file" == - ]]; then cat; else cat "$file"; fi)"
         if grep -q '^kind: Application$' <<< "$manifest"; then
@@ -141,6 +142,8 @@ case "${words[0]}" in
                 printf '{"status":{"sync":{"status":"Synced","revision":"%s"}}}\n' "$revision"
                 ;;
             secret) printf 'the-password' | base64 ;;
+            namespace) echo namespace/skali-demo ;;
+            *) [[ "$all" != *"-o json"* ]] || echo '{"items":[]}' ;;
         esac
         ;;
 esac
@@ -383,6 +386,20 @@ main 'main' is not the number of a pull request
 CASES
 }
 check "a closed, merged or unknown pull request is refused and the message says which" refuses_what_is_not_open
+
+explains_a_failed_rollout() {
+    local before pointer
+    fresh argocd
+    before="$(working_copy)"
+    touch "$state/fail-rollout"
+    ! cluster_just try 487 || { said; return 1; }
+    for pointer in 'api of [0-9a-f]* does not start' 'not healthy: .*api' "'just status demo'" "'just logs demo'" \
+        'https://argocd.localhost'; do
+        grep -q "$pointer" "$tmp/said" || { echo "no $pointer"; said; return 1; }
+    done
+    [[ "$(working_copy)" == "$before" ]] || { echo "the working copy changed"; return 1; }
+}
+check "a failed rollout names the part and points to status, logs and Argo CD's page" explains_a_failed_rollout
 
 if ((failed)); then
     echo "$failed selftest check(s) failed."

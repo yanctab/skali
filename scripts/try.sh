@@ -114,6 +114,8 @@ argocd_application() {
 # Waits until Argo CD has deployed `commit`, and checks the address
 wait_for_test() {
     local application="" deadline=$((SECONDS + 600))
+    # shown by every failure from here on, see install_failed
+    local hint="Argo CD's page shows the test environment too: https://argocd.localhost"
     # look at once, not at the next round
     kube -n argocd annotate application.argoproj.io "$name" argocd.argoproj.io/refresh=normal --overwrite > /dev/null
     echo "waiting for Argo CD to deploy ${commit:0:7}"
@@ -124,7 +126,7 @@ wait_for_test() {
         if ((SECONDS >= deadline)); then
             jq -r '.status.conditions[]?.message, .status.operationState.message // empty' \
                 <<< "${application:-null}" >&2 || true
-            deployment_failed "Argo CD has not deployed $commit (see https://argocd.localhost)"
+            deployment_failed "Argo CD has not deployed $commit"
         fi
         sleep 3
     done
