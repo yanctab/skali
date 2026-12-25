@@ -360,6 +360,15 @@ names_the_conflict() {
 }
 check "a conflict names the pull request and the files, and test is not pushed" names_the_conflict
 
+pull 492 forked theirs OPEN true
+refuses_a_fork() {
+    refused 487 492 || return 1
+    grep -q 'pull request #492 comes from a fork' "$tmp/said" || { said; return 1; }
+    ! git -C "$folder" cat-file -e "$(git -C "$origin" rev-parse refs/pull/492/head)" 2> /dev/null ||
+        { echo "its content was fetched"; return 1; }
+}
+check "a pull request from a fork is refused before it is fetched or built" refuses_a_fork
+
 if ((failed)); then
     echo "$failed selftest check(s) failed."
     exit 1

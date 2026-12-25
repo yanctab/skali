@@ -43,6 +43,19 @@ pull_names() {
     echo "${names:2}"
 }
 
+# Ends when one of the pull requests may not be tried: its code is built and run
+# here. Only GitHub's facts about it are read, none of its content.
+check_pulls() {
+    local number url facts
+    url="$(git -C "$REPO_DIR" remote get-url origin)" || die "this repo has no remote 'origin'"
+    for number in "${pulls[@]}"; do
+        facts="$(gh pr view "$number" --repo "$url" --json state,isCrossRepository)" ||
+            die "GitHub could not be asked about pull request #$number, see above"
+        jq -e '.isCrossRepository == false' <<< "$facts" > /dev/null ||
+            die "pull request #$number comes from a fork: only branches of this repo are tried"
+    done
+}
+
 # Merges the pull requests, in the order given, into what test_folder has
 merge_pulls() {
     local number output files onto="main"
@@ -121,6 +134,10 @@ try() {
         die "the local cluster does not run: run 'just argocd-up'"
     argocd_owns "$name" || die "Argo CD does not have the test environment: run 'just argocd-up'"
     local address commit
+    if ((${#pulls[@]})); then
+        require gh
+        check_pulls
+    fi
     publish_test
     wait_for_test
     trust_hint "https://$address"
