@@ -161,6 +161,7 @@ in_local_deployment() {
     [[ -z "$found" ]] || return 0
     others="$("${kube[@]}" get namespaces -o name | sed -n 's|^namespace/skali-||p' | tr '\n' ' ')"
     [[ -f "$REPO_DIR/variants/$deployment.toml" ]] && die "there is no deployment $deployment in the local cluster: run '$up'"
+    others="${others% }"
     die "there is no deployment $deployment in the local cluster (there: ${others:-none})"
 }
 
@@ -168,10 +169,15 @@ in_local_deployment() {
 # container wrote; the previous run's when it keeps restarting. Nothing when it
 # has not started. Needs the array `kube`, a kubectl with cluster and namespace.
 container_log() {
-    local pod="$1" container="$2" restarts="$3"
+    local pod="$1" container="$2" restarts="$3" earlier
     shift 3
-    [[ "${restarts:-0}" -gt 0 ]] &&
-        "${kube[@]}" logs "$pod" -c "$container" --previous "$@" 2> /dev/null && return
+    # kubectl also succeeds when it only says that the earlier log is removed
+    if [[ "${restarts:-0}" -gt 0 ]] &&
+        earlier="$("${kube[@]}" logs "$pod" -c "$container" --previous "$@" 2> /dev/null)" &&
+        [[ "$earlier" != "unable to retrieve container logs"* ]]; then
+        printf '%s\n' "$earlier"
+        return
+    fi
     "${kube[@]}" logs "$pod" -c "$container" "$@" 2> /dev/null || true
 }
 

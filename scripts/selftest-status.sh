@@ -191,6 +191,15 @@ logs_of_a_failed_migration() {
 }
 check "just logs prints the migration's log when it keeps failing" logs_of_a_failed_migration
 
+# kubectl says this, and succeeds, when the earlier run's log is removed
+logs_when_the_earlier_run_is_gone() {
+    a_failed_migration
+    echo "unable to retrieve container logs for containerd://abc" > "$state/log-api-1-migrate-previous"
+    cluster_just logs demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    says 'column exists'
+}
+check "just logs prints the last run's log when the one before is gone" logs_when_the_earlier_run_is_gone
+
 logs_of_an_api_that_does_not_start() {
     healthy
     items "$(pod api-1 api "$migrated" \
