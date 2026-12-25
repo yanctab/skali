@@ -91,6 +91,11 @@ cluster-down:
 cluster-trust:
     @"{{ skali_dir }}/scripts/cluster-trust.sh"
 
+# run any command of a variant's program in the local cluster, e.g. just cluster-run demo admin create --email ann@club.example
+[positional-arguments]
+cluster-run variant *args:
+    @"{{ skali_dir }}/scripts/cluster-run.sh" "$@"
+
 # what skali's CI runs: lint, then test
 ci-gate: lint test
 

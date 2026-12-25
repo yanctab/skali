@@ -62,7 +62,7 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$skali/target}"
 recipes="$(just --summary)"
 has_fixed_recipes() {
     local r
-    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed run tick tiles panel-init clean clean-worktrees cluster-up cluster-down cluster-trust; do
+    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed run tick tiles panel-init clean clean-worktrees cluster-up cluster-down cluster-trust cluster-run; do
         tr ' ' '\n' <<< "$recipes" | grep -qx "$r" || { echo "missing recipe: $r"; return 1; }
     done
 }
@@ -742,6 +742,42 @@ check "cluster-trust is safe to run again" browsers_trust_the_authority
 new_authority
 check "cluster-trust replaces an authority that was made anew" browsers_trust_the_authority
 # cluster-trust: end
+
+# cluster-run: begin
+# kubectl and the program in the container are stand-ins (system boundaries):
+# `exec` runs what follows `--` here, so no cluster is needed.
+run="$repo/.cluster-run"
+rm -rf "$run"
+mkdir -p "$run/bin" "$run/data/skali"
+touch "$run/data/skali/kubeconfig"
+cat > "$run/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$RUN/kubectl-calls"
+while [[ $# -gt 0 && "$1" != -- ]]; do
+    [[ "$1" == exec ]] && is_exec=1
+    shift
+done
+[[ -n "${is_exec:-}" ]] || exit 0
+shift
+exec "$@"
+STUB
+cat > "$run/bin/skali" <<'STUB'
+#!/usr/bin/env bash
+printf '[%s]\n' "$@"
+STUB
+chmod +x "$run/bin/kubectl" "$run/bin/skali"
+cluster_run() { # cluster_run <variant> <args...>: just cluster-run among the stand-ins
+    env RUN="$run" XDG_DATA_HOME="$run/data" PATH="$run/bin:$PATH" just cluster-run "$@"
+}
+runs_in_the_api_container() {
+    rm -f "$run/kubectl-calls"
+    [[ "$(cluster_run demo admin create --email ann@club.example)" == $'[admin]\n[create]\n[--email]\n[ann@club.example]' ]] &&
+        grep -q -- "^--kubeconfig $run/data/skali/kubeconfig -n skali-demo exec deploy/api -c api -- " "$run/kubectl-calls" ||
+        { cat "$run/kubectl-calls"; return 1; }
+}
+check "cluster-run runs skali in the api container of the variant, with the cluster's own kubeconfig" \
+    runs_in_the_api_container
+# cluster-run: end
 
 # clean and clean-worktrees, in temporary repos of their own
 skali/scripts/selftest-clean.sh || failed=$((failed + 1))
