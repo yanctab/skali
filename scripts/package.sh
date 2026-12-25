@@ -28,7 +28,14 @@ build() { # build <target>: builds it and prints the image's id
 
 program="$(build program)" || exit 1
 site="$(build site)" || exit 1
-docker tag "$program" "skali-$variant"
-docker tag "$site" "skali-$variant-site"
-echo "program=skali-$variant"
-echo "site=skali-$variant-site"
+
+# The tag follows the content: it is the start of the image's id (ADR 0026)
+name() { # name <image> <id>: tags the image and prints its full name
+    local full="$1:${2:7:12}"
+    docker tag "$2" "$full"
+    echo "$full"
+}
+full="$(name "skali-$variant" "$program")"
+echo "program=$full"
+full="$(name "skali-$variant-site" "$site")"
+echo "site=$full"
