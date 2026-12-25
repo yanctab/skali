@@ -190,6 +190,16 @@ values_file() {
     echo "$REPO_DIR/$folder/$1/values.yaml"
 }
 
+# The values file a variant cannot be deployed without; prints it
+require_values_file() { # require_values_file <variant>
+    local file
+    file="$(values_file "$1")"
+    [[ -f "$file" ]] || die "$file is missing. The smallest one that works is this one line:
+
+    address: skali-$1.localhost"
+    echo "$file"
+}
+
 # Installs what the frontend packages of the repo need.
 frontend_install() {
     "$SKALI_DIR/scripts/workspace.sh"

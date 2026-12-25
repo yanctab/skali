@@ -47,7 +47,8 @@ refuses() {
 # keeping the scratch repo's own target/ (programs and frontends)
 mkdir -p "$repo"
 rm -rf "$repo/skali" "$repo/tiles" "$repo/variants" "$repo/Cargo.toml" "$repo/.skali" "$repo/pnpm-lock.yaml" \
-    "$repo"/panel-*.json "$repo/rust-toolchain.toml" "$repo/work \"here\"" "$repo/elsewhere"
+    "$repo"/panel-*.json "$repo/rust-toolchain.toml" "$repo/work \"here\"" "$repo/elsewhere" \
+    "$repo/deploy"
 mkdir -p "$repo/skali" "$repo/variants"
 (cd "$skali" && git ls-files -co --exclude-standard -z | xargs -0 cp --parents -t "$repo/skali")
 printf "import 'skali/skali.just'\n" > "$repo/justfile"
@@ -265,6 +266,20 @@ refuses "an unknown variant is refused" "no such variant" just build nosuch
 # Both end before docker is used
 refuses "package without a variant says so and lists the variants" "usage: just package <variant>.*variants: club" just package
 refuses "package refuses an unknown variant and lists the variants" "no such variant: nosuch.*variants: club" just package nosuch
+
+# The values file of a deployment. Both checks end before Docker is used, and
+# could not reach it: the daemon named here is not there.
+cluster_up() {
+    DOCKER_HOST=unix:///nonexistent XDG_DATA_HOME="$repo/.no-cluster" just cluster-up "$@"
+}
+names_the_missing_values_file() {
+    ! cluster_up club > .said 2>&1 &&
+        grep -q "$repo/deploy/club/values.yaml is missing" .said &&
+        grep -qx ' *address: skali-club.localhost' .said ||
+        { cat .said; return 1; }
+}
+check "cluster-up without a values file names it and shows the smallest one that works" \
+    names_the_missing_values_file
 
 # The database recipes, against a stand-in for docker (a system boundary)
 fake="$repo/.fake-docker"

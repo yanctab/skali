@@ -142,6 +142,8 @@ up() {
     fi
     [[ -f "$REPO_DIR/variants/$variant.toml" ]] ||
         die "no such variant: $variant   (variants: $(variants | tr '\n' ' '))"
+    local file
+    file="$(require_values_file "$variant")" || exit 1
     require docker k3d kubectl helm openssl curl jq
 
     mkdir -p "$SKALI_CLUSTER_DIR"
@@ -158,10 +160,8 @@ up() {
     k3d image import "$program" "$site" --cluster "$SKALI_CLUSTER"
 
     # release, namespace and host name are one name
-    local name="skali-$variant" file
-    local address="$name.localhost" values=()
-    file="$(values_file "$variant")"
-    [[ -f "$file" ]] && values=(-f "$file")
+    local name="skali-$variant"
+    local address="$name.localhost"
     grep -qxF "$name" "$installed_list" 2> /dev/null || echo "$name" >> "$installed_list"
     # 10 minutes are long enough for a new database: the migration is retried
     # until it is up. One wait of `skali migrate` for a running tick, 5 minutes
@@ -170,7 +170,7 @@ up() {
     local error hint=""
     # stderr is kept apart, to see why helm gave up
     if ! { error="$(helm_cluster upgrade --install "$name" "$SKALI_DIR/deploy/chart" \
-        --namespace "$name" --create-namespace "${values[@]}" \
+        --namespace "$name" --create-namespace -f "$file" \
         --set-string "address=$address" --set-string "images.program=$program" \
         --set-string "images.site=$site" --wait --timeout 10m 2>&1 1>&3)"; } 3>&1; then
         echo "$error" >&2

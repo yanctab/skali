@@ -27,6 +27,8 @@ mkdir -p "$tmp/repo/skali" "$tmp/repo/variants" "$tmp/bin" "$tmp/data/skali"
 cp -r "$skali/skali.just" "$skali/scripts" "$skali/deploy" "$tmp/repo/skali/"
 printf "import 'skali/skali.just'\n" > "$tmp/repo/justfile"
 printf 'tiles = []\n' > "$tmp/repo/variants/demo.toml"
+mkdir -p "$tmp/repo/deploy/demo"
+printf 'address: skali-demo.localhost\n' > "$tmp/repo/deploy/demo/values.yaml"
 touch "$tmp/data/skali/kubeconfig"
 state="$tmp/state"
 
