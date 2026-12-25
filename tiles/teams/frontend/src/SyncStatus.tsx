@@ -154,44 +154,21 @@ export function UnreadLine({
     wasOpen.current = open;
   }, [open]);
   const writes = team && team.status !== "removed";
+  const refused = useRef<HTMLDivElement>(null);
+  // The form and its button may both be gone with the team
+  useEffect(() => {
+    if (problem) refused.current?.focus();
+  }, [problem]);
+
+  const beside = writes && open;
+  const text = <p className="min-w-0 border-l-4 border-border pl-3 text-sm break-words">{line}</p>;
 
   return (
     <li className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <p className="min-w-0 border-l-4 border-border pl-3 text-sm break-words">{line}</p>
-        {writes && !open && (
-          <div ref={button}>
-            <Button variant="quiet" size="sm" onClick={onOpen}>
-              Add {kind}
-              <span className="sr-only">
-                {" "}
-                from the line {line} to {team.name}
-              </span>
-            </Button>
-          </div>
-        )}
-      </div>
-      {/* There from the start, so that a screen reader hears it fill */}
-      <p role="status" className={added ? "flex flex-wrap items-center gap-2 text-sm" : "sr-only"}>
-        {added && (
-          <>
-            <Badge>Added by hand</Badge> {added}
-          </>
-        )}
-      </p>
-      {problem && <Message>{problem}</Message>}
-      {team === undefined && (
-        <p className="text-sm text-muted">
-          This team is no longer there, so nothing can be added to it.
-        </p>
-      )}
-      {team?.status === "removed" && (
-        <p className="text-sm text-muted">
-          This team is removed. Restore it on the Teams tab to add to it.
-        </p>
-      )}
-      {writes && open && (
-        <div className="border-t border-border pt-3">
+      {beside ? (
+        // On a narrow screen the line stands over the form
+        <div className="grid items-start gap-x-6 gap-y-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+          {text}
           <EntryForm
             kind={kind}
             level="h3"
@@ -202,6 +179,45 @@ export function UnreadLine({
             onCancel={onCancel}
           />
         </div>
+      ) : (
+        <div className="flex items-start justify-between gap-x-4">
+          {text}
+          {writes && (
+            // Raised by the button's own padding, to stand on the line's first line
+            <div ref={button} className="-my-1 shrink-0">
+              <Button variant="quiet" size="sm" onClick={onOpen}>
+                Add {kind}
+                <span className="sr-only">
+                  {" "}
+                  from the line {line} to {team.name}
+                </span>
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+      {/* There from the start, so that a screen reader hears it fill */}
+      <p role="status" className={added ? "flex flex-wrap items-center gap-2 text-sm" : "sr-only"}>
+        {added && (
+          <>
+            <Badge>Added by hand</Badge> {added}
+          </>
+        )}
+      </p>
+      {problem ? (
+        <div ref={refused} tabIndex={-1}>
+          <Message>{problem}</Message>
+        </div>
+      ) : team === undefined ? (
+        <p className="text-sm text-muted">
+          This team is no longer there, so nothing can be added to it.
+        </p>
+      ) : (
+        team?.status === "removed" && (
+          <p className="text-sm text-muted">
+            This team is removed. Restore it on the Teams tab to add to it.
+          </p>
+        )
       )}
     </li>
   );

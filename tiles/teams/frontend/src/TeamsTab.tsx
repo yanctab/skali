@@ -504,7 +504,7 @@ function TeamRows({ teams, withGroup = false, instead, below, entries, children 
         return (
           <li key={team.id} className="py-4 first:pt-0 last:pb-0">
             {instead?.(team) ?? (
-              <div className="grid items-start gap-x-6 gap-y-3 break-words md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.5fr)_9rem]">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-6 gap-y-3 break-words md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.5fr)_9rem]">
                 <div>
                   <p className="font-semibold">{team.name}</p>
                   {withGroup && team.group && <p className="text-sm text-muted">{team.group}</p>}
@@ -541,8 +541,11 @@ function TeamRows({ teams, withGroup = false, instead, below, entries, children 
                     </>
                   )}
                 </EntryList>
-                {/* Raised on a wide screen, to stand level with the row's first line */}
-                <div className="flex gap-1 justify-self-end md:-mt-1">{children(team)}</div>
+                {/* Level with the team's name, on a narrow screen too: under the practices it
+                    would read as theirs. Raised to stand on the name's line */}
+                <div className="col-start-2 row-start-1 -mt-1 flex gap-1 justify-self-end md:col-start-4">
+                  {children(team)}
+                </div>
               </div>
             )}
             {under && <div className="mt-4 border-t border-border pt-4">{under}</div>}
@@ -582,11 +585,11 @@ function EntryList<T extends AdminCoach | AdminPractice>({
   const writes = team.status === "removed" ? undefined : entries;
   const ref = (entry: number | null): EntryRef => ({ kind, team: team.id, entry });
   return (
-    <div className="flex min-w-0 flex-col items-start gap-1 text-sm">
+    <div className="col-span-2 flex min-w-0 flex-col items-start gap-1 text-sm md:col-span-1">
       {items.length === 0 ? (
         <p className="text-muted">{none}</p>
       ) : (
-        <ul aria-label={kind === "coach" ? "Coaches" : "Practices"} className="flex flex-col gap-1">
+        <ul aria-label={kind === "coach" ? "Coaches" : "Practices"} className="flex flex-col gap-2">
           {items.map((item) => (
             <li key={item.id}>
               {children(item)}
