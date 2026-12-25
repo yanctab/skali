@@ -1,22 +1,27 @@
-//! The module's own HTTP client. It follows no redirect: where one leads has
-//! not been checked against robots.txt or the source.
+//! The fetch of one address. It follows no redirect: where one leads has not
+//! been checked against robots.txt or the module's own rules.
 
 use std::time::Duration;
 
 use reqwest::redirect::Policy;
-use reqwest::{header, Client, StatusCode};
+use reqwest::{header, StatusCode};
 use url::Url;
 
 /// For one page, its body included.
 const TIMEOUT: Duration = Duration::from_secs(30);
 
+/// What [`fetch`] asks with. Only [`client`] makes one, so none follows
+/// redirects.
+pub struct Client(reqwest::Client);
+
 /// A client that says it is `user_agent`.
 pub fn client(user_agent: &str) -> Result<Client, String> {
-    Client::builder()
+    reqwest::Client::builder()
         .timeout(TIMEOUT)
         .redirect(Policy::none())
         .user_agent(user_agent)
         .build()
+        .map(Client)
         .map_err(reason)
 }
 
@@ -32,7 +37,7 @@ pub enum Answer {
 
 /// The answer at `url`, or why there is none to use.
 pub async fn fetch(client: &Client, url: &Url) -> Result<Answer, String> {
-    let answer = client.get(url.clone()).send().await.map_err(reason)?;
+    let answer = client.0.get(url.clone()).send().await.map_err(reason)?;
     let status = answer.status();
     if matches!(status, StatusCode::NOT_FOUND | StatusCode::GONE) {
         return Ok(Answer::Gone);

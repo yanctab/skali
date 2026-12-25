@@ -22,7 +22,7 @@ one needs a new decision record, not a quiet exception.
 - `backend/crates/testing` — test support for tiles (`skali-testing`):
   calls a tile's routes through the real router on a fresh database.
 - `backend/crates/crawling` — `skali-crawling`, shared code a tile may choose to use: the fetch
-  of a page and the `robots.txt` reader (ADR 0028; the code is still in `tiles/context`).
+  of a page and the `robots.txt` reader (ADR 0028).
 - `tiles/<id>/` — one folder per generic tile: `README.md` (the tile
   spec), `backend/`, later `frontend/`.
 - `frontend/client` — `@skali/client`, plain TypeScript: the only way

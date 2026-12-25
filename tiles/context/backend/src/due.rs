@@ -1,8 +1,8 @@
 //! Which pages a run fetches. Pure.
 
 use chrono::{DateTime, Days, TimeDelta, Utc};
+use skali_crawling::robots::{decoded, matches};
 
-use crate::robots::{decoded, matches};
 use crate::source::{Interval, Section, Source};
 
 /// Whether a whole path is as the pattern says: `*` stands for any text,

@@ -4,17 +4,16 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use reqwest::Client;
+use skali_crawling::fetch::{self, Answer, Client};
+use skali_crawling::robots::{self, Robots};
 use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, PgPool};
 use skali_module_api::UserId;
 use url::Url;
 
-use crate::fetch::Answer;
-use crate::robots::Robots;
 use crate::source::{Section, Source};
 use crate::store::{self, Away, Known, Outcome, Page};
-use crate::{due, extract, fetch, links, repo, robots, run};
+use crate::{due, extract, links, repo, run};
 
 #[cfg(test)]
 #[path = "../tests/support/site.rs"]

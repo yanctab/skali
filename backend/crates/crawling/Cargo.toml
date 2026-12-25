@@ -1,0 +1,17 @@
+[package]
+name = "skali-crawling"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Crawling code a tile may choose to use: the fetch of a page and the robots.txt reader"
+publish = false
+
+[dependencies]
+percent-encoding = "2"
+# TLS is rustls with its own root certificates: no system library is needed
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+url = "2"
+
+[dev-dependencies]
+# The clock of the fetch's test is paused and jumps to its time limit
+tokio = { version = "1", features = ["net", "rt", "test-util", "time"] }
