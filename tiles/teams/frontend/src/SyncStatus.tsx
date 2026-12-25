@@ -218,19 +218,11 @@ export function UnreadLine({
           This team is no longer there, so nothing can be added to it.
         </p>
       ) : (
-        <>
-          {team?.status === "removed" && (
-            <p className="text-sm text-muted">
-              This team is removed. Restore it on the Teams tab to add to it.
-            </p>
-          )}
-          {team?.status === "delisted" && (
-            <p className="text-sm text-muted">
-              This team is delisted, so members do not see what you add until it is back on the list
-              or kept as a manual team.
-            </p>
-          )}
-        </>
+        team?.status === "removed" && (
+          <p className="text-sm text-muted">
+            This team is removed. Restore it on the Teams tab to add to it.
+          </p>
+        )
       )}
     </li>
   );
