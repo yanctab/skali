@@ -10,7 +10,7 @@ use crate::sync;
 /// `skali teams sync`.
 pub fn sync_command() -> Command {
     Command::new("sync")
-        .about("Import the teams on the club's team list")
+        .about("Import the teams on the club's team list, with their coaches")
         .arg(flag("dry-run", "Only print what would change"))
         .arg(flag("json", "Print the result as JSON"))
 }

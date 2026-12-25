@@ -56,7 +56,8 @@ An early skeleton. What works today:
   ([spec](tiles/context/README.md));
 - the `teams` module, as far as its settings and the team list: an admin saves the address of the
   club's team list and the headings of its team pages on the page at `/teams/admin`, and
-  `skali teams sync` imports the teams on the list. No page shows them yet
+  `skali teams sync` imports the teams on the list with the coaches on their pages. No page shows
+  them yet
   ([spec](tiles/teams/README.md));
 - a first frontend: the panel as cards under section headings in the browser, with its name,
   welcome section, sections and order from the panel config, and an edit view for admins,
