@@ -159,7 +159,7 @@ One source per deployment. Spaces around the values and blank lines are removed 
 | Address of the team list: the full URL of the page that lists the teams, such as `https://club.example/our-teams` | `address` | none; no path is assumed |
 | Coach headings, one a line | `coach_headings` | `Tränare`, `Assisterande tränare`, `Coacher`, `Ledare` |
 | Other headings, one a line: they end a list of coaches, and the people under them are not stored | `other_headings` | `Kontaktperson`, `Administratör`, `Information` |
-| Pause between requests, in milliseconds | `pause_ms` | `1500` |
+| Pause between requests, in seconds | `pause_ms` | `1.5` |
 
 A saved source keeps its own headings when the defaults change.
 

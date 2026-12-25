@@ -2,7 +2,7 @@ import { ApiError } from "@skali/client";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { refusal, SourceForm } from "../../../tiles/teams/frontend/src/SourceForm";
+import { fields, refusal, SourceForm, values } from "../../../tiles/teams/frontend/src/SourceForm";
 
 const defaults = {
   address: "",
@@ -18,9 +18,21 @@ it("starts from the default headings and pause, with an empty address", () => {
   const inputs = [...form.matchAll(/<input[^>]* value="([^"]*)"/g)].map((input) => input[1]);
   const areas = [...form.matchAll(/<textarea[^>]*>([^<]*)</g)].map((area) => area[1]);
   expect([inputs, areas]).toEqual([
-    ["", "1500"],
+    ["", "1.5"],
     ["Tränare\nCoacher", "Kontaktperson\nInformation"],
   ]);
+});
+
+it("asks for the pause in seconds", () => {
+  const form = renderToStaticMarkup(
+    h(SourceForm, { source: defaults, save: async () => defaults }),
+  );
+  expect(form).toContain("Pause between requests, in seconds");
+});
+
+it("saves a pause given in seconds as milliseconds, and shows it again in seconds", () => {
+  const saved = values({ ...fields(defaults), pause: "2.5" });
+  expect([saved.pause_ms, fields(saved).pause]).toEqual([2500, "2.5"]);
 });
 
 it("says each reason for a refusal in words of its own", () => {
