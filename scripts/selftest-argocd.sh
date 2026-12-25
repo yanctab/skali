@@ -78,6 +78,8 @@ STUB
 cat > "$tmp/bin/gh" << 'STUB'
 #!/usr/bin/env bash
 echo "gh $*" >> "$STATE/calls"
+# gh also writes hints to stderr when all is well
+echo "hint: there is another way to wait for this pull request" >&2
 cat "$PULLS/$3.json" 2> /dev/null && exit 0
 echo "GraphQL: Could not resolve to a PullRequest with the number of $3. (repository.pullRequest)" >&2
 exit 1
