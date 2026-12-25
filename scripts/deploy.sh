@@ -7,6 +7,17 @@
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/version-lib.sh"
 
+# older_text <release> <production>: the text for going back
+older_text() {
+    echo "**This goes back**, from $2, which production runs now, to $1."
+    echo
+    echo "These changes disappear:"
+    echo
+    changes "$1" "$2" || return 1
+    echo
+    echo "**Merging this is what deploys $1.**"
+}
+
 deploy() (
     version="$1"
     [[ "$REPO_DIR" == "$SKALI_DIR" ]] || die "only skali itself has releases; a variant repo has none yet"
@@ -16,12 +27,36 @@ deploy() (
         die "GitHub could not be asked about $origin; are you logged in ('gh auth login')?"
     git -C "$REPO_DIR" fetch --quiet --tags origin main
 
+    all="$(releases)" || exit 1
+    if ! grep -qxF -- "$version" <<< "$all"; then
+        [[ -n "$all" ]] || die "there is no release $version: there are no releases yet"
+        die "there is no release $version. The latest: $(tail -n 5 <<< "$all" | sort -rV | paste -sd ' ')"
+    fi
     production="$(production_release)"
+    [[ "$version" != "$production" ]] || die "production already runs $version"
 
     work="$(mktemp -d)"
     trap 'rm -rf "$work"' EXIT
     write_version_file "$version" "$work"
-    version_text "$version" "$production" "$work" > "$work/text.md" || die "the text could not be written"
+    [[ -z "$production" ]] || require docker
+    if [[ -n "$production" ]] && is_newer "$production" "$version"; then
+        compare_migrations "$work" || exit 1
+        lost="$(migrations_beyond "$work/new-migrations" "$work/old-migrations")"
+        [[ -z "$lost" ]] || die "going back to $version takes a restore of the database, so no pull request was opened.
+skali refuses a database with migrations it does not know (ADR 0027), and these lie between
+$version and $production, which production runs now:
+$lost
+Restoring comes with https://github.com/$GITHUB_REPOSITORY/issues/541."
+        older_text "$version" "$production" > "$work/text.md" || die "the text could not be written"
+    else
+        version_text "$version" "$production" "$work" > "$work/text.md" || die "the text could not be written"
+    fi
+    # release.sh looks for this sentence, and leaves the choice until then
+    {
+        echo
+        echo "Chosen by hand with \`just deploy $version\`. $(replaced_after "$(tail -n 1 <<< "$all")")."
+        echo "Merge it before that."
+    } >> "$work/text.md"
 
     title="$(version_title "$version")"
     pulls="$(version_pulls)" || exit 1
