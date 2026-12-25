@@ -11,6 +11,9 @@ pub fn sync_command() -> Command {
 }
 
 pub async fn sync(ctx: Ctx, _matches: ArgMatches) -> CommandResult {
-    sync::sync(ctx.db()).await?;
-    Ok("the teams are stored".to_string())
+    let changes = sync::sync(ctx.db()).await?;
+    Ok(format!(
+        "{} added, {} updated",
+        changes.added, changes.updated
+    ))
 }

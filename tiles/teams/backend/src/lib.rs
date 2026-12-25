@@ -3,6 +3,7 @@
 use skali_module_api::{Command, Module, Permission, Route, Rule, Tile, Visibility};
 
 mod api;
+mod changes;
 mod cli;
 mod list;
 mod repo;

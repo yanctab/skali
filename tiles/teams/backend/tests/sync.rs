@@ -105,3 +105,45 @@ fn links_that_are_no_teams_are_not_imported() {
         assert_eq!(stored(&app).await, [team("Youth Red", "Youth", "/youth-red")]);
     });
 }
+
+/// Each stored team's `id` and name, group and path.
+async fn with_ids(app: &TestApp) -> Vec<(i64, String, String, String)> {
+    sqlx::query_as(
+        "SELECT id, name, group_heading, source_ref FROM teams.team ORDER BY position, id",
+    )
+    .fetch_all(app.db())
+    .await
+    .unwrap()
+}
+
+#[test]
+fn a_second_sync_with_nothing_changed_changes_nothing() {
+    run(async {
+        let (_site, app) = club(LIST).await;
+        let first = sync(&app).await.unwrap();
+        let before = with_ids(&app).await;
+        let second = sync(&app).await.unwrap();
+        assert_eq!(
+            (first.as_str(), second.as_str(), with_ids(&app).await),
+            ("4 added, 0 updated", "0 added, 0 updated", before)
+        );
+    });
+}
+
+#[test]
+fn a_new_name_or_group_updates_the_team_which_keeps_its_id() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/youth-red", "Youth Red"), ("/b", "B")])).await;
+        sync(&app).await.unwrap();
+        let before = with_ids(&app).await;
+        let changed = list_of(&[("/youth-red", "Youth Green"), ("/b", "B")])
+            .replace(">Youth</div>", ">Juniors</div>");
+        site.serve("/our-teams", 200, &changed);
+        let said = sync(&app).await.unwrap();
+        let expected = vec![
+            (before[0].0, "Youth Green".to_string(), "Juniors".to_string(), "/youth-red".to_string()),
+            (before[1].0, "B".to_string(), "Juniors".to_string(), "/b".to_string()),
+        ];
+        assert_eq!((said.as_str(), with_ids(&app).await), ("0 added, 2 updated", expected));
+    });
+}
