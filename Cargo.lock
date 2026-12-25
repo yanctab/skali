@@ -2970,6 +2970,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tile-teams"
+version = "0.1.0"
+dependencies = [
+ "skali-module-api",
+ "skali-testing",
+ "url",
+]
+
+[[package]]
 name = "time"
 version = "0.3.55"
 source = "registry+https://github.com/rust-lang/crates.io-index"

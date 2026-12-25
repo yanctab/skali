@@ -12,6 +12,7 @@
       "title": "Settings",
       "tiles": [
         { "id": "games-admin", "visibility": "hidden" },
+        { "id": "teams-admin", "visibility": "hidden" },
         { "id": "context-admin", "visibility": "hidden" },
         { "id": "context-search", "visibility": "hidden" },
         { "id": "context", "visibility": "hidden" }
