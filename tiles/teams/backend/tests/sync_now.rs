@@ -217,6 +217,8 @@ fn a_run_says_what_it_changed_and_what_it_could_not_read() {
                 {
                     "added": ["C"],
                     "updated": ["A2"],
+                    "delisted": [],
+                    "returned": [],
                     "without_coaches": ["A2"],
                     "lost_coaches": ["A2"],
                     "lost_practices": ["A2"]
