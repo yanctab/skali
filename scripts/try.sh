@@ -49,8 +49,17 @@ check_pulls() {
     local number url facts
     url="$(git -C "$REPO_DIR" remote get-url origin)" || die "this repo has no remote 'origin'"
     for number in "${pulls[@]}"; do
-        facts="$(gh pr view "$number" --repo "$url" --json state,isCrossRepository)" ||
-            die "GitHub could not be asked about pull request #$number, see above"
+        [[ "$number" =~ ^[0-9]+$ ]] || die "'$number' is not the number of a pull request"
+        if ! facts="$(gh pr view "$number" --repo "$url" --json state,isCrossRepository 2>&1)"; then
+            [[ "$facts" != *"Could not resolve to a PullRequest"* ]] || die "there is no pull request #$number"
+            die "GitHub could not be asked about pull request #$number: $facts"
+        fi
+        case "$(jq -r .state <<< "$facts")" in
+            OPEN) ;;
+            MERGED) die "pull request #$number is already merged" ;;
+            CLOSED) die "pull request #$number is closed" ;;
+            *) die "pull request #$number is not open" ;;
+        esac
         jq -e '.isCrossRepository == false' <<< "$facts" > /dev/null ||
             die "pull request #$number comes from a fork: only branches of this repo are tried"
     done

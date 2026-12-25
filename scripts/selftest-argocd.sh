@@ -369,6 +369,21 @@ refuses_a_fork() {
 }
 check "a pull request from a fork is refused before it is fetched or built" refuses_a_fork
 
+pull 493 closed gone CLOSED
+pull 494 merged done MERGED
+refuses_what_is_not_open() {
+    local number message
+    while read -r number message <&3; do
+        refused 487 "$number" && grep -q "$message" "$tmp/said" || { said; return 1; }
+    done 3<< 'CASES'
+493 pull request #493 is closed
+494 pull request #494 is already merged
+999 there is no pull request #999
+main 'main' is not the number of a pull request
+CASES
+}
+check "a closed, merged or unknown pull request is refused and the message says which" refuses_what_is_not_open
+
 if ((failed)); then
     echo "$failed selftest check(s) failed."
     exit 1
