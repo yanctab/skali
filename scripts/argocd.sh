@@ -26,7 +26,7 @@ apply_manifest() {
 install_argocd() {
     helm_cluster upgrade --install argocd oci://ghcr.io/argoproj/argo-helm/argo-cd \
         --version "$SKALI_ARGOCD_CHART_VERSION" --namespace argocd --create-namespace \
-        -f "$manifests/values.yaml" --wait --timeout 10m ||
+        -f "$manifests/values.yaml" --hide-notes --wait --timeout 10m ||
         tool_failed "Argo CD" argocd
 }
 
