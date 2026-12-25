@@ -111,8 +111,9 @@ export function DocumentForm({
         )}
         {pdf && (
           <p>
-            A PDF gives plain text: headings and tables are mostly lost. Check the text and correct
-            what came out wrong.
+            A PDF gives plain text: headings and tables are mostly lost. Check the title, which may
+            be only the file’s name, and the text for words that lost their hyphen at a line end and
+            for page headers or footers that remain.
           </p>
         )}
         <FormField label="Title">
