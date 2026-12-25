@@ -38,6 +38,7 @@ mod process;
 mod repo;
 mod robots;
 mod run;
+mod running;
 mod search;
 mod source;
 mod status;

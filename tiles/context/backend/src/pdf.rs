@@ -7,6 +7,7 @@ use tokio::time::Instant;
 
 use crate::convert::{Converted, Converting, Refusal};
 use crate::process;
+use crate::running::without_running_lines;
 
 /// What the file `bytes` says, as Markdown. The title is the document's own
 /// if it has one, else `stem`, the file's name.
@@ -25,7 +26,8 @@ pub async fn convert(
     let text = poppler
         .run(&converting.pdftotext, &["-enc", "UTF-8", "-", "-"], bytes)
         .await?;
-    let markdown = markdown(&String::from_utf8_lossy(&text));
+    let text = without_running_lines(&String::from_utf8_lossy(&text));
+    let markdown = markdown(&text);
     if markdown.is_empty() {
         return Err(Refusal::Scanned);
     }
@@ -75,10 +77,9 @@ fn title(info: &str) -> Option<String> {
     Some(words.join(" ")).filter(|title| !title.is_empty())
 }
 
-/// The plain text as Markdown that says the same: without page breaks, and
-/// with what Markdown would read as a mark written as itself.
+/// The plain text as Markdown that says the same, with what Markdown would read as a mark written as itself.
 fn markdown(text: &str) -> String {
-    let text = text.replace(['\u{c}', '\r'], "\n");
+    let text = text.replace('\r', "\n");
     let mut markdown = String::new();
     let mut gap = false;
     for line in text.lines() {

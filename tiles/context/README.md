@@ -98,11 +98,41 @@ their LLM**; the preview says so.
 | Type | Text | Suggested title |
 |---|---|---|
 | `.docx`, `.odt` | read by [pandoc](#the-converter): headings move one level down, lists, tables and links are kept, images and raw HTML are left out, and of a `mailto:` or `tel:` link only the text is kept. A table is written with one line a cell and its first row as the head; a cell that spans others leaves them empty | the paragraph in the style "Title", else the title among the file's properties, else the file's name without extension; a title that begins the text is not repeated in it |
-| `.pdf` | read by [pdftotext](#the-converter), as plain text: headings and tables are mostly lost, and the preview says so. What Markdown would read as a mark is written with a backslash before it, page breaks are left out, and links are not treated as in the other types | the document's own title, else the file's name without extension |
+| `.pdf` | read by [pdftotext](#the-converter), as plain text: headings and tables are mostly lost, and the preview says so. What Markdown would read as a mark is written with a backslash before it, page breaks and [page headers and footers](#headers) are left out, and links are not treated as in the other types | the document's own title, else the file's name without extension |
 | `.md` | as written, but headings move one level down (`#` is free for the title), of a `mailto:` or `tel:` link only the text is kept, and images and raw HTML are removed | its first `#` heading, else the file's name without extension |
 | `.txt` | left untouched | the file's name without extension |
 
 `.md` and `.txt` files are UTF-8.
+
+### What comes out of a PDF
+
+<a id="headers"></a>**Headers and footers.** A line is left out when it is the outermost one, at
+the top or at the bottom, of every page with text, the first apart, and there are at least three
+such pages; up to three lines at each edge. The lines have to be the same, but for page numbers: a
+number that goes up with the pages, after the word "page", "p", "sida" or "sid", or in a line with
+no other words ("3", "- 3 -", "3 of 4"). What the rest of the text does not say is not lost: a
+header is said once before the text, a footer once after it. Where something was left out at a page
+break, a sentence that runs over it reads on.
+
+Losing text is worse than keeping a header, so these stay, and the admin takes them out in the
+preview:
+
+- those of a PDF of one or two pages, or on fewer than three pages
+- those that are missing on a page after the first, such as on a last page without a footer
+- those that differ between left and right pages or from chapter to chapter
+- a page number beside other words than those for page, as in "Handbook 3"
+- those that `pdftotext` does not put first or last on the page, as can happen when a header or
+  footer has parts beside each other
+
+Also to look for:
+
+- **A line of the text can be taken for a header** if the same line begins, or ends, all those
+  pages. It is then taken off them; the text still says it, though maybe only once.
+- **A hyphen at a line end is lost** when `pdftotext` joins the two halves of the word, also when
+  it belongs to the word: "first-" and "aid" become "firstaid", which a search for "first-aid" does
+  not find. The text alone does not tell such a hyphen from one that only divides a word.
+- **The title is the file's name** when the PDF has no title of its own, also when the first page
+  has a clear heading.
 
 ### The converter
 
