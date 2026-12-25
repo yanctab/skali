@@ -77,3 +77,41 @@ fn list_teams_gives_the_active_teams_with_coaches_and_practices_and_nothing_else
         );
     });
 }
+
+/// The names of the teams `list_teams` gives.
+async fn names(app: &TestApp, arguments: Value) -> Vec<Value> {
+    let teams = list_teams(app, arguments).await;
+    let teams = teams.as_array().expect("a list of teams");
+    teams.iter().map(|team| team["name"].clone()).collect()
+}
+
+#[test]
+fn team_and_coach_narrow_the_list_ignoring_case_also_of_swedish_letters() {
+    run(async {
+        let app = with_teams().await;
+        let mut answers = Vec::new();
+        for arguments in [
+            json!({ "team": "östra" }),
+            json!({ "team": "ÄLDRE" }),
+            json!({ "coach": "åsa" }),
+            json!({ "coach": "ÖRJAN" }),
+            json!({ "team": "herrar", "coach": "exempel" }),
+            json!({ "team": "herrar", "coach": "åsa" }),
+        ] {
+            answers.push(names(&app, arguments).await);
+        }
+        let east = vec![json!("Östra flickor")];
+        let older = vec![json!("Äldre herrar")];
+        assert_eq!(
+            answers,
+            [
+                east.clone(),
+                older.clone(),
+                east,
+                older.clone(),
+                older,
+                vec![]
+            ]
+        );
+    });
+}
