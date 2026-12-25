@@ -46,7 +46,9 @@ export function LookSection({ client, moduleId, background }: LookSectionProps) 
       <SectionTitle>Look</SectionTitle>
       {/* Not before it is read: saving empty fields would replace it */}
       {look ? (
-        <div className="grid items-start gap-6 lg:grid-cols-2">
+        <div className="flex flex-col gap-6">
+          {/* Above the fields, so that it is seen while they are changed */}
+          <Preview client={client} moduleId={moduleId} look={look} background={background} />
           {/* The server says what is wrong, at the field */}
           <form noValidate onSubmit={save} className="flex flex-col items-start gap-6">
             <div className="self-stretch">
@@ -68,9 +70,6 @@ export function LookSection({ client, moduleId, background }: LookSectionProps) 
               {said}
             </p>
           </form>
-          <div className="lg:sticky lg:top-4">
-            <Preview client={client} moduleId={moduleId} look={look} background={background} />
-          </div>
         </div>
       ) : (
         failed && <Message>{failed}</Message>
