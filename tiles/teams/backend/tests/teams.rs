@@ -1,5 +1,6 @@
 //! `GET /teams`, called through skali's real router, on stored teams.
 
+use skali_module_api::serde_json::Value;
 use skali_module_api::sqlx;
 use skali_testing::{json, run, TestApp};
 
@@ -128,6 +129,42 @@ fn a_restore_of_what_is_not_removed_and_a_change_of_no_team_are_refused() {
                 unknown.clone(),
                 unknown
             ]
+        );
+    });
+}
+
+#[test]
+fn a_removal_and_a_restore_are_audited_with_the_teams_id_and_no_names() {
+    run(async {
+        let app = TestApp::new(tile_teams::module()).await;
+        sqlx::raw_sql(STORED).execute(app.db()).await.unwrap();
+        let admin = app.admin().await;
+        let id: i64 = sqlx::query_scalar("SELECT id FROM teams.team WHERE name = 'Youth Red'")
+            .fetch_one(app.db())
+            .await
+            .unwrap();
+        let path = format!("/admin/teams/{id}");
+        app.send(&admin, "DELETE", &path, json!({})).await;
+        app.send(&admin, "POST", &format!("{path}/restore"), json!({}))
+            .await;
+        let audited: Vec<(String, String, String, Value)> = sqlx::query_as(
+            "SELECT action, target_kind, target_id, details FROM skali.audit_log
+             WHERE action LIKE 'teams.team.%' ORDER BY id",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        let entry = |action: &str| {
+            (
+                action.to_string(),
+                "team".to_string(),
+                id.to_string(),
+                json!({}),
+            )
+        };
+        assert_eq!(
+            audited,
+            [entry("teams.team.removed"), entry("teams.team.restored")]
         );
     });
 }
