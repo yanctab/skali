@@ -144,6 +144,6 @@ docs:
 package variant="":
     @"{{ skali_dir }}/scripts/package.sh" {{ variant }}
 
-# tag and trigger the release pipeline (comes with the deployment step)
+# build, check and publish a release of what has changed on main; CI's release job runs it (skali only)
 release:
-    @echo "release: not available yet; releases come with the deployment step (ADR 0008)" >&2; exit 1
+    @"{{ skali_dir }}/scripts/release.sh"
