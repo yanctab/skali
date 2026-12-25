@@ -1,0 +1,71 @@
+# Production, so far rehearsed in the local cluster (ADR 0027): what the version
+# file on main names. `just argocd-up` fills in @REPO_URL@.
+
+# What production may consist of: this repo, its namespace and the kinds of
+# objects the chart has
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: skali-production
+  namespace: argocd
+spec:
+  sourceRepos:
+    - "@REPO_URL@"
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: skali-demo-production
+  namespaceResourceWhitelist:
+    - { group: "", kind: Service }
+    - { group: apps, kind: Deployment }
+    - { group: batch, kind: CronJob }
+    - { group: cert-manager.io, kind: Certificate }
+    - { group: networking.k8s.io, kind: Ingress }
+    - { group: postgresql.cnpg.io, kind: Cluster }
+---
+# Writes the Application from the version file's fields. Without the file there
+# is none. It never deletes: not the Application, when the file is gone or cannot
+# be read, and not what is installed, when it or this object is deleted.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: skali-demo-production
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: "@REPO_URL@"
+        revision: main
+        files:
+          - path: deploy/production/version.yaml
+  syncPolicy:
+    applicationsSync: create-update
+    preserveResourcesOnDeletion: true
+  template:
+    metadata:
+      name: skali-demo-production
+    spec:
+      project: skali-production
+      source:
+        repoURL: "@REPO_URL@"
+        targetRevision: "{{.release}}"
+        path: deploy/chart
+        helm:
+          releaseName: skali-demo-production
+          valueFiles:
+            - ../production/values.yaml
+          parameters:
+            - name: images.program
+              value: "{{.images.program}}"
+            - name: images.site
+              value: "{{.images.site}}"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: skali-demo-production
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        retry:
+          limit: 5

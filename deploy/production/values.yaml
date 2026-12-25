@@ -1,0 +1,4 @@
+# The rehearsal of production (ADR 0027): the demo as the latest merged version
+# pull request has it. Argo CD reads this file from that release's tag, so a
+# change here takes a release. The images are named in version.yaml, next to it.
+address: skali-demo-production.localhost

@@ -32,6 +32,7 @@ mkdir -p "$repo/variants" "$repo/deploy" "$state" "$pulls" "$tmp/bin" "$data"
 cp -r "$skali/skali.just" "$skali/justfile" "$skali/scripts" "$repo/"
 cp -r "$skali/deploy/chart" "$skali/deploy/cluster" "$skali/deploy/images" "$repo/deploy/"
 cp -r "$skali/examples" "$repo/"
+if [[ -d "$skali/deploy/production" ]]; then cp -r "$skali/deploy/production" "$repo/deploy/"; fi
 cp "$skali/.gitignore" "$repo/"
 printf 'tiles = []\n' > "$repo/variants/demo.toml"
 printf 'tiles = []\n' > "$repo/variants/club.toml"
@@ -106,6 +107,7 @@ cat > "$tmp/bin/helm" << 'STUB'
 #!/usr/bin/env bash
 echo "helm $*" >> "$STATE/calls"
 case "$*" in
+    "template skali-demo-production "*) echo '    - host: "skali-demo-production.localhost"' ;;
     template*) echo '    - host: "skali-demo.localhost"' ;;
     *argo-cd*) touch "$STATE/argocd" ;;
 esac
@@ -145,6 +147,9 @@ case "${words[0]}" in
             echo "applied Application" >> "$STATE/calls"
             printf '%s\n' "$manifest" > "$STATE/application.yaml"
             git -C "$ORIGIN" rev-parse -q --verify refs/heads/test > "$STATE/test-at-apply" || true
+        fi
+        if grep -q '^kind: ApplicationSet$' <<< "$manifest"; then
+            printf '%s\n' "$manifest" > "$STATE/production.yaml"
         fi
         ;;
     get)
@@ -317,6 +322,26 @@ takes_over() {
 }
 check "argocd-up hands the demo to Argo CD without helm uninstall, after test is ready" takes_over
 
+rehearsal_waits() {
+    grep -q 'repoURL: "https://code.example/club/skali.git"' "$state/production.yaml" &&
+        ! grep -q '@REPO_URL@' "$state/production.yaml" || { echo "no rehearsal was set up"; return 1; }
+    grep -q 'create namespace skali-demo-production ' "$state/calls" || { echo "no namespace"; return 1; }
+    grep -q 'the rehearsal waits.*deploy/production/version.yaml' "$tmp/said" || { said; return 1; }
+}
+check "argocd-up sets up the rehearsal, which waits while main has no version file" rehearsal_waits
+
+rehearsal_names_its_release() {
+    git clone -q "$origin" "$tmp/other"
+    mkdir -p "$tmp/other/deploy/production"
+    printf 'release: v0.2.0\n' > "$tmp/other/deploy/production/version.yaml"
+    git -C "$tmp/other" add -A
+    git -C "$tmp/other" commit -qm "production to v0.2.0"
+    git -C "$origin" fetch -q "$tmp/other" main:main
+    rm -rf "$tmp/other"
+    cluster_just argocd-up || { said; return 1; }
+    grep -q 'the rehearsal is v0.2.0, at https://skali-demo-production.localhost' "$tmp/said" || { said; return 1; }
+}
+
 runs_again() {
     local tip
     tip="$(test_tip)"
@@ -326,6 +351,7 @@ runs_again() {
         { echo "it rebuilt test"; return 1; }
 }
 check "argocd-up run again keeps the test environment as it is" runs_again
+check "argocd-up names the release that the rehearsal runs, from the version file on main" rehearsal_names_its_release
 
 keeps_helms_records_when_it_fails() {
     fresh
