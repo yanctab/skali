@@ -122,3 +122,10 @@ echo "ok   chart: shows a failed tick as a failed job, not retried"
 ! grep -qE '^ *(startingDeadlineSeconds|suspend):' <<< "$tick" ||
     die "chart: a tick missed while the cluster was stopped is not run when it is back"
 echo "ok   chart: runs a missed tick when the cluster is back"
+
+# right after a stopped cluster starts, the missed tick comes before the database is up
+has "$tick" 'initContainers:' "the tick does not wait for the database"
+has "$tick" 'name: wait-for-database' "the tick does not wait for the database"
+grep -qF 'pg_isready' <<< "$tick" || die "chart: the tick does not ask whether the database is up"
+has "$tick" 'timeout' "the tick waits for the database for ever"
+echo "ok   chart: waits for the database, for a limited time, before the tick"

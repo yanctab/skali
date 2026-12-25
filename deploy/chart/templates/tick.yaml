@@ -22,6 +22,30 @@ spec:
             seccompProfile:
               type: RuntimeDefault
           restartPolicy: Never
+          # A tick missed while the cluster was stopped starts as soon as it is
+          # back, often before the database is. It is not retried, so it waits,
+          # five minutes at most: with no database it is then a failed job.
+          initContainers:
+            - name: wait-for-database
+              image: {{ include "skali.postgresImage" . }}
+              command:
+                - timeout
+                - "300"
+                - sh
+                - -c
+                - until pg_isready -q -d "$SKALI_DATABASE_URL"; do sleep 2; done
+              env:
+                - name: SKALI_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: uri
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                {{- toYaml .Values.resources.api | nindent 16 }}
           containers:
             - name: tick
               args: ["tick"]
