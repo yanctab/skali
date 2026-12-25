@@ -47,6 +47,11 @@ RUN --mount=type=cache,target=/usr/local/rustup,sharing=locked \
     cp -r "target/variant/${VARIANT}/frontend" /out/site
 
 FROM debian:${DEBIAN_RELEASE}-slim AS program
+# The programs that read uploaded documents (ADR 0023): pandoc for Word and
+# ODT, poppler for PDF, prlimit (util-linux) for the memory limit
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends pandoc poppler-utils util-linux && \
+    rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/skali /usr/local/bin/skali
 # A number, so that Kubernetes can tell that it is not root
 USER 10001:10001
