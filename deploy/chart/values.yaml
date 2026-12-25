@@ -16,6 +16,13 @@ database:
   # the storage of the database
   size: 1Gi
 
+# when `skali tick` runs what is due
+tick:
+  # in cron's five fields: every day at 05:00
+  schedule: "0 5 * * *"
+  # the timezone the schedule is read in, by its name in the tz database
+  timeZone: Europe/Stockholm
+
 # what skali logs: a level such as info or debug, or info,context=debug
 logLevel: info
 
@@ -26,7 +33,7 @@ resources:
       memory: 16Mi
     limits:
       memory: 64Mi
-  # also of the migration; reading an uploaded document can take 512Mi
+  # also of the migration and the tick; reading an uploaded document can take 512Mi
   api:
     requests:
       cpu: 50m

@@ -84,3 +84,28 @@ echo "ok   chart: has no hooks, random values or look-ups"
 refuses database.sise
 refuses resources.api.limits.memroy
 echo "ok   chart: refuses an unknown value of api and the database"
+
+tick="$(rendered tick.yaml)" || exit 1
+has "$tick" 'kind: CronJob' "the tick is no CronJob"
+has "$tick" 'args: ["tick"]' "the CronJob does not run skali tick"
+has "$tick" 'schedule: "0 5 * * *"' "the tick is not run daily at 05:00"
+has "$tick" 'timeZone: "Europe/Stockholm"' "the tick's timezone is not Europe/Stockholm"
+other="$(rendered tick.yaml --set-string 'tick.schedule=30 2 * * *' \
+    --set-string tick.timeZone=Europe/Helsinki)" || exit 1
+has "$other" 'schedule: "30 2 * * *"' "a deployment cannot set the tick's time"
+has "$other" 'timeZone: "Europe/Helsinki"' "a deployment cannot set the tick's timezone"
+echo "ok   chart: runs skali tick daily, at a time a deployment can set"
+
+# program <yaml> <args line>: the image and settings of the container with these args
+program() {
+    sed -E 's/^ *(- )?//' <<< "$1" | awk -v args="$2" '
+        $0 == args { found = 1; next }
+        found && /^image:/ { printing = 1 }
+        printing { print }
+        printing && /^drop:/ { exit }'
+}
+served="$(program "$api" 'args: ["serve"]')"
+[[ -n "$served" && "$(program "$tick" 'args: ["tick"]')" == "$served" ]] ||
+    die "chart: the tick does not have the same image and settings as api"
+echo "ok   chart: runs the tick with the image and database settings of api"
+refuses tick.shedule

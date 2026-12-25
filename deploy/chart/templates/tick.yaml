@@ -1,0 +1,28 @@
+# `skali tick` once a day: what is due in every module (ADR 0018, ADR 0026)
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: tick
+spec:
+  schedule: {{ .Values.tick.schedule | quote }}
+  timeZone: {{ .Values.tick.timeZone | quote }}
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: tick
+            app.kubernetes.io/instance: {{ .Release.Name }}
+        spec:
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          restartPolicy: OnFailure
+          containers:
+            - name: tick
+              args: ["tick"]
+              {{- include "skali.program" . | nindent 14 }}
+              resources:
+                {{- toYaml .Values.resources.api | nindent 16 }}
