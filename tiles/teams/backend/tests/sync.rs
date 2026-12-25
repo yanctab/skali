@@ -192,9 +192,13 @@ fn a_dry_run_says_what_would_change_and_stores_nothing() {
         assert_eq!(
             (first.as_str(), nothing, then.as_str(), stored(&app).await),
             (
-                "would add: Youth Red (Youth) /youth-red\n1 would be added, 0 updated",
+                "would add: Youth Red (Youth) /youth-red\n\
+                 coach: Youth Red /youth-red: Anna Example (Coaches)\n\
+                 1 would be added, 0 updated",
                 vec![],
                 "would update: Youth Green (Youth) /youth-red\nwould add: B (Youth) /b\n\
+                 coach: Youth Green /youth-red: Anna Example (Coaches)\n\
+                 coach: B /b: Anna Example (Coaches)\n\
                  1 would be added, 1 updated",
                 vec![team("Youth Red", "Youth", "/youth-red")]
             )
@@ -666,6 +670,48 @@ fn the_result_names_teams_without_coaches_unread_lines_and_lost_coaches() {
                  without coaches: A /a\n\
                  without coaches: B /b",
                 vec![]
+            )
+        );
+    });
+}
+
+/// How many teams, coaches, unread lines and runs are stored.
+async fn counts(app: &TestApp) -> (i64, i64, i64, i64) {
+    sqlx::query_as(
+        "SELECT (SELECT count(*) FROM teams.team), (SELECT count(*) FROM teams.coach),
+             (SELECT count(*) FROM teams.unread_line), (SELECT count(*) FROM teams.run)",
+    )
+    .fetch_one(app.db())
+    .await
+    .unwrap()
+}
+
+#[test]
+fn unread_lines_are_kept_with_the_run_and_a_dry_run_only_prints_them() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/a", "A")])).await;
+        let page = ["Coaches", "Anna Example", "we meet outside"];
+        site.serve("/a", 200, &team_page(&page));
+        let printed = dry_run(&app).await;
+        let after_dry_run = counts(&app).await;
+        sync(&app).await.unwrap();
+        let kept: Vec<(i64, String, String)> = sqlx::query_as(
+            "SELECT u.run_id, t.name, u.line FROM teams.unread_line u
+             JOIN teams.team t ON t.id = u.team_id",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        let run_id = history(app.db()).await.unwrap()[0].id;
+        assert_eq!(
+            (printed.as_str(), after_dry_run, kept),
+            (
+                "would add: A (Youth) /a\n\
+                 coach: A /a: Anna Example (Coaches)\n\
+                 unread: A /a: we meet outside\n\
+                 1 would be added, 0 updated",
+                (0, 0, 0, 0),
+                vec![(run_id, "A".to_string(), "we meet outside".to_string())]
             )
         );
     });

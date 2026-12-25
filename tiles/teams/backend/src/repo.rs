@@ -87,6 +87,7 @@ pub async fn coached(db: &PgPool) -> Result<HashSet<String>, sqlx::Error> {
 /// is left as it is, and so are the coaches of one whose page was not read.
 pub async fn store(
     db: &PgPool,
+    run: i64,
     teams: &[Listed],
     pages: &[Option<Reading>],
 ) -> Result<(), sqlx::Error> {
@@ -108,6 +109,7 @@ pub async fn store(
         .await?;
         if let Some(read) = page {
             store_coaches(&mut transaction, id, &read.coaches).await?;
+            store_unread(&mut transaction, run, id, &read.unread).await?;
         }
     }
     transaction.commit().await
@@ -139,5 +141,27 @@ async fn store_coaches(
         .bind(team)
         .execute(&mut *db)
         .await?;
+    Ok(())
+}
+
+/// Keeps with the run the lines of a team's page that it could not read.
+async fn store_unread(
+    db: &mut PgConnection,
+    run: i64,
+    team: i64,
+    lines: &[String],
+) -> Result<(), sqlx::Error> {
+    for (position, line) in (0_i32..).zip(lines) {
+        sqlx::query(
+            "INSERT INTO teams.unread_line (run_id, team_id, position, line)
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(run)
+        .bind(team)
+        .bind(position)
+        .bind(line)
+        .execute(&mut *db)
+        .await?;
+    }
     Ok(())
 }

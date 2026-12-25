@@ -73,6 +73,10 @@ pub async fn record(db: &PgPool, lock: Lock, by: Option<UserId>) -> Result<Going
 }
 
 impl Going {
+    pub fn id(&self) -> i64 {
+        self.id
+    }
+
     /// Records how the run ended: the numbers added and updated and the pages
     /// that failed, or why it failed.
     pub async fn finish(

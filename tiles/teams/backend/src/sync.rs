@@ -73,8 +73,11 @@ impl Started {
     /// Reads the team list and stores its teams, or for a dry run only tells
     /// what that would change.
     pub async fn go(self, db: &PgPool) -> Result<Changes, String> {
-        let dry_run = matches!(self.held, Held::DryRun(_));
-        let result = read(db, &self.source, &self.address, dry_run).await;
+        let run = match &self.held {
+            Held::DryRun(_) => None,
+            Held::Run(going) => Some(going.id()),
+        };
+        let result = read(db, &self.source, &self.address, run).await;
         match self.held {
             Held::DryRun(lock) => lock
                 .release()
@@ -95,7 +98,7 @@ async fn read(
     db: &PgPool,
     source: &Source,
     address: &Url,
-    dry_run: bool,
+    run: Option<i64>,
 ) -> Result<Changes, String> {
     let (html, mut site) = fetching::list_page(source, address).await?;
     let listed = list::teams(&html, &site.found);
@@ -129,8 +132,8 @@ async fn read(
             }
         }
     }
-    if !dry_run {
-        repo::store(db, &listed, &pages)
+    if let Some(run) = run {
+        repo::store(db, run, &listed, &pages)
             .await
             .map_err(|_| "could not store the teams")?;
     }

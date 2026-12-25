@@ -87,6 +87,12 @@ fn planned(changes: &Changes) -> String {
         "{} would be added, {} updated",
         changes.added, changes.updated
     );
-    let lines = teams.chain(notes(changes)).chain([numbers]);
+    let coaches = changes.pages.iter().flat_map(|page| {
+        page.coaches.iter().map(|coach| {
+            let (name, path) = (&page.name, &page.path);
+            format!("coach: {name} {path}: {} ({})", coach.name, coach.role)
+        })
+    });
+    let lines = teams.chain(coaches).chain(notes(changes)).chain([numbers]);
     lines.collect::<Vec<_>>().join("\n")
 }
