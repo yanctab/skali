@@ -31,11 +31,24 @@ pub fn read(
     for block in blocks {
         // The role of the list that is being read, if one is
         let mut role: Option<String> = None;
+        // Whether that list has had a coach or contact details, after which
+        // a blank line ends it
+        let mut begun = false;
         for line in block {
+            if line.trim().is_empty() {
+                role = role.filter(|_| !begun);
+                continue;
+            }
+            // Asked of the line as written: a time is not a phone number
+            if is_practice(line) {
+                role = None;
+                continue;
+            }
             let line = without_contacts(line);
             let (start, rest) = match headings.find(&line) {
                 Some((Heading::Coach(heading), rest)) => {
                     role = Some(heading);
+                    begun = false;
                     (true, rest)
                 }
                 Some((Heading::Other, _)) => {
@@ -48,8 +61,11 @@ pub fn read(
             if start && rest.is_empty() {
                 continue;
             }
-            for name in names(rest, &headings).unwrap_or_default() {
-                read.add(name, role);
+            if let Some(names) = names(rest, &headings) {
+                begun = true;
+                for name in names {
+                    read.add(name, role);
+                }
             }
         }
     }
@@ -67,6 +83,53 @@ impl Reading {
             });
         }
     }
+}
+
+const WEEKDAYS: [&str; 7] = [
+    "måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag", "söndag",
+];
+
+/// Whether the line starts with a weekday, singular or plural.
+fn starts_with_weekday(line: &str) -> bool {
+    let first: String = line
+        .trim_start()
+        .chars()
+        .take_while(|c| c.is_alphabetic())
+        .collect::<String>()
+        .to_lowercase();
+    let day = first.strip_suffix("ar").unwrap_or(&first);
+    WEEKDAYS.contains(&day)
+}
+
+/// Whether the line is a weekly practice: a weekday and a time range.
+fn is_practice(line: &str) -> bool {
+    // `17.00 - 18.30` as `17.00-18.30`
+    let dense: String = line
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .map(|c| match c {
+            '‐' | '‑' | '‒' | '–' | '—' | '−' => '-',
+            '.' => ':',
+            other => other,
+        })
+        .collect();
+    let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
+    let ends_with_time = |text: &str| {
+        let mut back = text.chars().rev();
+        digit(back.next()) && digit(back.next()) && back.next() == Some(':') && digit(back.next())
+    };
+    let starts_with_time = |text: &str| {
+        let hour = text.chars().take_while(char::is_ascii_digit).count();
+        let mut rest = text.chars().skip(hour);
+        (1..=2).contains(&hour)
+            && rest.next() == Some(':')
+            && digit(rest.next())
+            && digit(rest.next())
+    };
+    starts_with_weekday(line)
+        && dense
+            .match_indices('-')
+            .any(|(at, _)| ends_with_time(&dense[..at]) && starts_with_time(&dense[at + 1..]))
 }
 
 enum Heading {
@@ -327,5 +390,70 @@ mod tests {
             &["kassör".to_string()],
         );
         assert_eq!(coaches(&found), ["Bertil Example (Instruktörer)"]);
+    }
+
+    fn names_of(text: &str) -> Vec<String> {
+        reading(text).coaches.into_iter().map(|c| c.name).collect()
+    }
+
+    #[test]
+    fn a_list_ends_at_a_blank_line() {
+        assert_eq!(
+            names_of("Tränare\nAnna Example\n\nBertil Example"),
+            ["Anna Example"]
+        );
+        assert_eq!(
+            names_of("Tränare\n070-123 45 67\n\nBertil Example"),
+            [""; 0]
+        );
+    }
+
+    #[test]
+    fn a_blank_line_right_after_the_heading_does_not_end_the_list() {
+        assert_eq!(names_of("Tränare\n\n\nAnna Example"), ["Anna Example"]);
+    }
+
+    #[test]
+    fn a_list_ends_at_a_coach_heading_which_starts_the_next() {
+        assert_eq!(
+            coaches(&reading("Tränare\nAnna Example\nLedare\nBertil Example")),
+            ["Anna Example (Tränare)", "Bertil Example (Ledare)"]
+        );
+    }
+
+    #[test]
+    fn a_list_ends_at_another_heading() {
+        for other in ["Kontaktperson", "Kontaktperson: Bertil Example"] {
+            let text = format!("Tränare\nAnna Example\n{other}\nCecilia Example");
+            assert_eq!(names_of(&text), ["Anna Example"]);
+        }
+    }
+
+    #[test]
+    fn a_list_ends_at_a_practice_line() {
+        for practice in [
+            "Måndag 17.00-18.30 Example Hall",
+            "Tisdagar: Example Hall 17:00 – 18:30",
+            "Söndagar kl. 9.00 - 10.00",
+        ] {
+            let text = format!("Tränare\nAnna Example\n{practice}\nBertil Example");
+            let found = reading(&text);
+            assert_eq!(
+                (coaches(&found), found.unread.len()),
+                (vec!["Anna Example (Tränare)".to_string()], 0),
+                "{practice}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_list_ends_at_the_end_of_the_block() {
+        let defaults = source::defaults();
+        let blocks = [
+            vec!["Tränare".to_string(), "Anna Example".to_string()],
+            vec!["Bertil Example".to_string()],
+        ];
+        let found = read(&blocks, &defaults.coach_headings, &defaults.other_headings);
+        assert_eq!(coaches(&found), ["Anna Example (Tränare)"]);
     }
 }
