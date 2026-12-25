@@ -468,8 +468,9 @@ just run demo games post render --as ann@club.example \
 #### What is drawn
 
 - Cancelled and all-day games are left out.
-- The two entries of an internal game (same start, venue, `home` and `away`) are one row with two
-  chips.
+- The two entries of an internal game are one row with two chips. They are two home games of
+  different teams with the same start and venue; `home` and `away` are not compared, as the two
+  entries can name the teams differently. This assumes that a home venue has one game at a time.
 - The opponent is the side of `home` and `away` named in fewer of the weekend's games, since our
   own club is in all of them; `away` when both are named as often.
 - The text is as large as fits the area. A list that does not fit at the smallest size is refused:

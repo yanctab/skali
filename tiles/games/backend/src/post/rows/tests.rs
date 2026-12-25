@@ -80,3 +80,51 @@ fn home_games_become_rows_by_day_with_the_rest_counted() {
         }
     );
 }
+
+#[test]
+fn an_internal_game_is_one_row_however_its_entries_name_the_teams() {
+    let games = vec![
+        game(
+            1,
+            "F11",
+            ("Club Black", "Club FU16 red"),
+            "2027-02-06T10:00",
+            "Sport hall",
+        ),
+        game(
+            2,
+            "F12",
+            ("Club FU16 Black", "Club Red"),
+            "2027-02-06T10:00",
+            "sport  hall",
+        ),
+        game(
+            3,
+            "P12",
+            ("Club Black", "North IF"),
+            "2027-02-06T12:00",
+            "Sport hall",
+        ),
+    ];
+    let venues = ["sport hall".to_string()];
+
+    assert_eq!(
+        rows(games, &venues).days[0].rows,
+        vec![
+            row(
+                "1+2",
+                "2027-02-06T10:00",
+                "Sport hall",
+                &["F11", "F12"],
+                None
+            ),
+            row(
+                "3",
+                "2027-02-06T12:00",
+                "Sport hall",
+                &["P12"],
+                Some("North IF")
+            ),
+        ]
+    );
+}

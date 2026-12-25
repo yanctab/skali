@@ -150,13 +150,10 @@ pub fn rows(games: Vec<Input>, venues: &[String]) -> Rows {
     Rows { days, left_out }
 }
 
-/// Whether two games are the two entries of one internal game.
+/// Whether two home games are the two entries of one internal game. A home
+/// venue has one game at a time, so the sides need not be named the same.
 fn twins(a: &Input, b: &Input) -> bool {
-    a.home.is_some()
-        && a.away.is_some()
-        && a.team != b.team
-        && (a.starts_at, &a.home, &a.away) == (b.starts_at, &b.home, &b.away)
-        && normalized(&a.venue) == normalized(&b.venue)
+    a.team != b.team && a.starts_at == b.starts_at && normalized(&a.venue) == normalized(&b.venue)
 }
 
 /// The side that is not our club: the one named in fewer games. At our own
