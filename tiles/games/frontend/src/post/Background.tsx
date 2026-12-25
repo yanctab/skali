@@ -71,7 +71,7 @@ export function Background({
           src={`/api/modules/${moduleId}${path}?v=${version}`}
           alt="The stored background"
           onError={() => setMissing(true)}
-          className="max-h-96 max-w-full self-start rounded-2xl border border-border"
+          className="max-h-64 max-w-full self-start rounded-2xl border border-border"
         />
       )}
       <FormField label="Upload a background" hint="PNG, WebP or JPEG, at most 5 MB.">

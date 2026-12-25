@@ -69,8 +69,8 @@ export function PreviewView({ look, image, problem, stretched }: Drawn & { look:
         )}
       </p>
       {image && (
-        <div className="relative self-start overflow-hidden rounded-2xl border border-border">
-          <img src={image} alt="Preview with made-up games" className="block max-w-full" />
+        <div className="relative w-full max-w-md self-start overflow-hidden rounded-2xl border border-border">
+          <img src={image} alt="Preview with made-up games" className="block w-full" />
           {/* Two lines, so that one of them shows on any background */}
           {areas.map((area, at) => (
             <div
