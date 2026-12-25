@@ -222,3 +222,33 @@ fn a_run_says_what_it_changed_and_what_it_could_not_read() {
         );
     });
 }
+
+#[test]
+fn a_run_names_who_started_it_also_when_that_account_is_deleted() {
+    run(async {
+        let site = club().await;
+        let (app, admin) = app_reading(&site, 0).await;
+        let other = app.user("other@club.example").await;
+        app.grant_to_user("teams-admin", "other@club.example").await;
+        synced(&app, &other).await;
+        // What deleting an account leaves of it (ADR 0016)
+        sqlx::query(
+            "UPDATE skali.users SET status = 'deleted', deleted_at = now(), email = NULL,
+                 display_name = NULL WHERE email = 'other@club.example'",
+        )
+        .execute(app.db())
+        .await
+        .unwrap();
+        synced(&app, &admin).await;
+        let name: String =
+            sqlx::query_scalar("SELECT display_name FROM skali.users WHERE is_admin")
+                .fetch_one(app.db())
+                .await
+                .unwrap();
+        let runs = app.get(&admin, "/admin/runs").await.body["runs"].clone();
+        assert_eq!(
+            json!([runs[0]["started_by_name"], runs[1]["started_by_name"]]),
+            json!([name, "a deleted account"])
+        );
+    });
+}

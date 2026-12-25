@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, postgres::PgRow, Connection, PgConnection, PgPool, Row};
-use skali_module_api::UserId;
+use skali_module_api::{Ctx, UserId};
 
 use crate::changes::Changes;
 
@@ -21,6 +21,9 @@ pub struct Run {
     pub started: DateTime<Utc>,
     pub ended: Option<DateTime<Utc>>,
     pub started_by: Option<UserId>,
+    /// That user's display name, asked for when the runs are shown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started_by_name: Option<String>,
     pub status: String,
     pub added: i64,
     pub updated: i64,
@@ -191,6 +194,7 @@ fn run(row: PgRow) -> Result<Run, sqlx::Error> {
         started: row.try_get("started")?,
         ended: row.try_get("ended")?,
         started_by: row.try_get("started_by")?,
+        started_by_name: None,
         status,
         added: row.try_get("added")?,
         updated: row.try_get("updated")?,
@@ -199,6 +203,16 @@ fn run(row: PgRow) -> Result<Run, sqlx::Error> {
         unread: Vec::new(),
         progress,
     })
+}
+
+/// Fills in the display names of the users who started these runs.
+pub async fn name_starters(ctx: &Ctx, runs: &mut [Run]) -> Result<(), sqlx::Error> {
+    let ids: Vec<UserId> = runs.iter().filter_map(|run| run.started_by).collect();
+    let names = ctx.display_names(&ids).await?;
+    for run in runs {
+        run.started_by_name = run.started_by.and_then(|id| names.get(&id).cloned());
+    }
+    Ok(())
 }
 
 /// The runs that are kept, the latest first. A run that is recorded as going

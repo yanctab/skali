@@ -84,7 +84,12 @@ pub async fn sync_now(ctx: Ctx) -> Response {
 /// `GET /admin/runs`: the runs that are kept, the latest first, and the time
 /// by the server's clock, which a run's elapsed time is counted to.
 pub async fn runs(ctx: Ctx) -> Response {
-    match run::history(ctx.db()).await {
+    let named = async {
+        let mut runs = run::history(ctx.db()).await?;
+        run::name_starters(&ctx, &mut runs).await?;
+        Ok::<_, sqlx::Error>(runs)
+    };
+    match named.await {
         Ok(runs) => Json(json!({ "now": Utc::now(), "runs": runs })).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
