@@ -336,3 +336,21 @@ fn an_add_a_change_and_a_delete_are_audited_with_the_teams_id_and_no_names() {
         );
     });
 }
+
+#[test]
+fn an_admin_is_told_which_teams_are_manual() {
+    run(async {
+        let app = TestApp::new(tile_teams::module()).await;
+        sqlx::raw_sql(STORED).execute(app.db()).await.unwrap();
+        let admin = app.admin().await;
+        let answer = app.get(&admin, "/admin/teams").await;
+        let manual: Vec<_> = answer.body["teams"]
+            .as_array()
+            .expect("teams")
+            .iter()
+            .filter(|team| team["manual"] == true)
+            .map(|team| team["name"].clone())
+            .collect();
+        assert_eq!(manual, ["Walking group"]);
+    });
+}

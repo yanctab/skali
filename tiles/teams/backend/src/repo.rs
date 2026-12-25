@@ -39,6 +39,8 @@ pub struct AdminTeam {
     pub id: i64,
     /// `active`, `delisted` or `removed`.
     pub status: String,
+    /// Added by hand, not read from the source.
+    pub manual: bool,
     #[serde(flatten)]
     pub team: Team,
 }
@@ -62,7 +64,7 @@ pub async fn all(db: &PgPool) -> Result<Vec<AdminTeam>, sqlx::Error> {
         .execute(&mut *transaction)
         .await?;
     let teams = sqlx::query(
-        "SELECT t.id, t.name, group_heading, t.status
+        "SELECT t.id, t.name, group_heading, t.status, t.origin = 'manual' AS manual
          FROM teams.team t
          LEFT JOIN (
              SELECT group_heading, max(position) AS last FROM teams.team
@@ -117,6 +119,7 @@ pub async fn all(db: &PgPool) -> Result<Vec<AdminTeam>, sqlx::Error> {
             Ok(AdminTeam {
                 id,
                 status: row.try_get("status")?,
+                manual: row.try_get("manual")?,
                 team: Team {
                     name: row.try_get("name")?,
                     group: row.try_get("group_heading")?,
