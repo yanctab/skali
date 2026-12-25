@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, PgConnection, PgPool, Row};
 
+use crate::changes::Changes;
 use crate::coaches::{Coach, Reading};
 use crate::list::Listed;
 use crate::practices::Practice;
@@ -173,7 +174,7 @@ pub async fn practised(db: &PgPool) -> Result<HashSet<String>, sqlx::Error> {
 }
 
 /// Stores the teams of the list, in its order, with what was read of each
-/// one's page. A team that is there keeps its `id`; one that is not on the list
+/// one's page and what the run changes. A team that is there keeps its `id`; one that is not on the list
 /// is left as it is, and so are the coaches and practices of one whose page
 /// was not read.
 pub async fn store(
@@ -181,8 +182,10 @@ pub async fn store(
     run: i64,
     teams: &[Listed],
     pages: &[Option<Reading>],
+    changes: &Changes,
 ) -> Result<(), sqlx::Error> {
     let mut transaction = db.begin().await?;
+    let mut ids = HashMap::new();
     for ((position, team), page) in (0_i32..).zip(teams).zip(pages) {
         let id: i64 = sqlx::query_scalar(
             "INSERT INTO teams.team (name, origin, source_ref, group_heading, position)
@@ -198,11 +201,20 @@ pub async fn store(
         .bind(position)
         .fetch_one(&mut *transaction)
         .await?;
+        ids.insert(team.path.as_str(), id);
         if let Some(read) = page {
             store_coaches(&mut transaction, id, &read.coaches).await?;
             store_practices(&mut transaction, id, &read.practices).await?;
             store_unread(&mut transaction, run, id, &read.unread).await?;
         }
+    }
+    for (kind, path) in changes.by_kind() {
+        sqlx::query("INSERT INTO teams.run_team (run_id, team_id, kind) VALUES ($1, $2, $3)")
+            .bind(run)
+            .bind(ids.get(path))
+            .bind(kind)
+            .execute(&mut *transaction)
+            .await?;
     }
     transaction.commit().await
 }

@@ -51,6 +51,8 @@ pub fn module() -> Module {
             Route::get("/teams", "read", api::teams),
             Route::get("/admin/source", "configure", api::get_source),
             Route::put("/admin/source", "configure", api::put_source),
+            Route::post("/admin/sync", "configure", api::sync_now),
+            Route::get("/admin/runs", "configure", api::runs),
         ])
         .commands([Command::new(cli::sync_command(), "configure", cli::sync)])
         .tools([tools::list_teams()])

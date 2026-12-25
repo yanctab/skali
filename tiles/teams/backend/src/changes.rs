@@ -106,6 +106,27 @@ pub fn between(listed: &[Listed], stored: &HashMap<String, Stored>) -> Changes {
 }
 
 impl Changes {
+    /// The paths of the teams of each thing a run records, by its name.
+    pub fn by_kind(&self) -> impl Iterator<Item = (&'static str, &str)> {
+        let changed = self.teams.iter().map(|team| {
+            let kind = match team.change {
+                Kind::Added => "added",
+                Kind::Updated => "updated",
+            };
+            (kind, team.path.as_str())
+        });
+        let found = [
+            ("without_coaches", &self.without_coaches),
+            ("lost_coaches", &self.lost_coaches),
+            ("lost_practices", &self.lost_practices),
+        ];
+        changed.chain(
+            found
+                .into_iter()
+                .flat_map(|(kind, teams)| teams.iter().map(move |team| (kind, team.path.as_str()))),
+        )
+    }
+
     /// Adds what the page of a team says; `coached` and `practised` are the
     /// paths of the teams that had coaches and practices from their page.
     pub fn read(

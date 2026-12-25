@@ -1,8 +1,9 @@
 //! The record of syncs, and the lock of the one that may be going.
 
 use chrono::{DateTime, Utc};
+use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, postgres::PgRow, Connection, PgConnection, PgPool, Row};
-use skali_module_api::UserId;
+use skali_module_api::{Ctx, UserId};
 
 use crate::changes::Changes;
 
@@ -13,16 +14,58 @@ const KEPT: i64 = 20;
 const LOCK: &str = "hashtextextended('teams.sync', 0)";
 
 /// One run, as recorded.
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
 pub struct Run {
     pub id: i64,
     pub started: DateTime<Utc>,
     pub ended: Option<DateTime<Utc>>,
     pub started_by: Option<UserId>,
+    /// That user's display name, asked for when the runs are shown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started_by_name: Option<String>,
     pub status: String,
     pub added: i64,
     pub updated: i64,
     pub errors: Vec<String>,
+    pub teams: Teams,
+    /// The lines that were not read, by team.
+    pub unread: Vec<Unread>,
+    /// Of a run that is going only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub progress: Option<Progress>,
+}
+
+/// The names of the teams a run says something about, in the order of the
+/// list; the names they have now.
+#[derive(Debug, Default, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Teams {
+    pub added: Vec<String>,
+    pub updated: Vec<String>,
+    pub without_coaches: Vec<String>,
+    /// Had coaches from their page before, and now none.
+    pub lost_coaches: Vec<String>,
+    pub lost_practices: Vec<String>,
+}
+
+/// The lines of a team's page that a run could not read.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Unread {
+    pub team: String,
+    pub lines: Vec<String>,
+}
+
+/// How far a run that is going has come.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Progress {
+    /// The team pages gone through.
+    pub read: i64,
+    pub left: i64,
+    /// The one it is at; none before the first and after the last.
+    pub current_page: Option<String>,
 }
 
 /// The lock of the one sync that may be going: a connection of its own,
@@ -89,7 +132,7 @@ impl Going {
                 let errors: Vec<String> = changes
                     .failed
                     .iter()
-                    .map(|page| format!("{}: {}", page.path, page.why))
+                    .map(|page| format!("{} ({}): {}", page.name, page.path, page.why))
                     .collect();
                 let status = match errors.is_empty() {
                     true => "done",
@@ -137,16 +180,39 @@ pub async fn progress(
 }
 
 fn run(row: PgRow) -> Result<Run, sqlx::Error> {
+    let status: String = row.try_get("status")?;
+    let progress = match status.as_str() {
+        "running" => Some(Progress {
+            read: row.try_get("fetched")?,
+            left: row.try_get("queue_left")?,
+            current_page: row.try_get("current_page")?,
+        }),
+        _ => None,
+    };
     Ok(Run {
         id: row.try_get("id")?,
         started: row.try_get("started")?,
         ended: row.try_get("ended")?,
         started_by: row.try_get("started_by")?,
-        status: row.try_get("status")?,
+        started_by_name: None,
+        status,
         added: row.try_get("added")?,
         updated: row.try_get("updated")?,
         errors: row.try_get("errors")?,
+        teams: Teams::default(),
+        unread: Vec::new(),
+        progress,
     })
+}
+
+/// Fills in the display names of the users who started these runs.
+pub async fn name_starters(ctx: &Ctx, runs: &mut [Run]) -> Result<(), sqlx::Error> {
+    let ids: Vec<UserId> = runs.iter().filter_map(|run| run.started_by).collect();
+    let names = ctx.display_names(&ids).await?;
+    for run in runs {
+        run.started_by_name = run.started_by.and_then(|id| names.get(&id).cloned());
+    }
+    Ok(())
 }
 
 /// The runs that are kept, the latest first. A run that is recorded as going
@@ -167,5 +233,61 @@ pub async fn history(db: &PgPool) -> Result<Vec<Run>, sqlx::Error> {
     let rows = sqlx::query("SELECT * FROM teams.run ORDER BY id DESC")
         .fetch_all(db)
         .await?;
-    rows.into_iter().map(run).collect()
+    let mut runs: Vec<Run> = rows.into_iter().map(run).collect::<Result<_, _>>()?;
+    add_teams(db, &mut runs).await?;
+    add_unread(db, &mut runs).await?;
+    Ok(runs)
+}
+
+async fn add_teams(db: &PgPool, runs: &mut [Run]) -> Result<(), sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT r.run_id, r.kind, t.name FROM teams.run_team r
+         JOIN teams.team t ON t.id = r.team_id ORDER BY t.position, t.id",
+    )
+    .fetch_all(db)
+    .await?;
+    for row in rows {
+        let id: i64 = row.try_get("run_id")?;
+        let Some(run) = runs.iter_mut().find(|run| run.id == id) else {
+            continue;
+        };
+        let teams = match row.try_get("kind")? {
+            "added" => &mut run.teams.added,
+            "updated" => &mut run.teams.updated,
+            "without_coaches" => &mut run.teams.without_coaches,
+            "lost_coaches" => &mut run.teams.lost_coaches,
+            _ => &mut run.teams.lost_practices,
+        };
+        teams.push(row.try_get("name")?);
+    }
+    Ok(())
+}
+
+async fn add_unread(db: &PgPool, runs: &mut [Run]) -> Result<(), sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT u.run_id, u.team_id, t.name, u.line FROM teams.unread_line u
+         JOIN teams.team t ON t.id = u.team_id ORDER BY u.run_id, t.position, t.id, u.position",
+    )
+    .fetch_all(db)
+    .await?;
+    let mut before = None;
+    for row in rows {
+        let id: i64 = row.try_get("run_id")?;
+        let team: i64 = row.try_get("team_id")?;
+        let Some(run) = runs.iter_mut().find(|run| run.id == id) else {
+            continue;
+        };
+        // Two teams may have the same name
+        if before != Some((id, team)) {
+            run.unread.push(Unread {
+                team: row.try_get("name")?,
+                lines: Vec::new(),
+            });
+            before = Some((id, team));
+        }
+        if let Some(unread) = run.unread.last_mut() {
+            unread.lines.push(row.try_get("line")?);
+        }
+    }
+    Ok(())
 }

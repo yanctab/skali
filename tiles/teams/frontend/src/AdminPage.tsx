@@ -1,6 +1,7 @@
 import { Message, PageLayout, Tabs, type TilePageProps } from "@skali/kit";
 import { useCallback, useEffect, useState } from "react";
 import { SourceForm, type Source } from "./SourceForm";
+import { SyncStatus } from "./SyncStatus";
 
 interface Answer {
   /** Null until the first save. */
@@ -24,7 +25,10 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
   /** Saves the source and gives it as saved: the server tidies it. */
   async function save(values: Source): Promise<Source> {
     await client.writeModule(moduleId, "PUT", "/admin/source", values);
-    return (await read()).source!;
+    const saved = await read();
+    // Sync now is off until a source is saved
+    setAnswer(saved);
+    return saved.source!;
   }
 
   return (
@@ -38,7 +42,12 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
               id: "svenskalag",
               label: "Svenskalag",
               content: answer && (
-                <div className="max-w-2xl">
+                <div className="flex max-w-2xl flex-col gap-4">
+                  <SyncStatus
+                    client={client}
+                    moduleId={moduleId}
+                    hasSource={answer.source !== null}
+                  />
                   <SourceForm source={answer.source ?? answer.defaults} save={save} />
                 </div>
               ),
