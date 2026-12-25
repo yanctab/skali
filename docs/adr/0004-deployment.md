@@ -13,6 +13,9 @@
 > **Revised by ADR 0026:** images are built with cache mounts, not cargo-chef, and their tags follow
 > their content, not the commit.
 >
+> **Revised by ADR 0027:** images are published by releases, not on every push; there is a test
+> environment and a rehearsal of production.
+>
 > **After ADR 0010** the public site is outside skali. What this ADR says about the existing
 > existing public site and its news-feed proxy therefore concerns that site's own hosting,
 > not skali.
@@ -94,6 +97,7 @@ cert-manager takes over certificates. Nothing in the application changes.
   (distroless or debian-slim).
   (Revised by ADR 0026 §5 and §6: cache mounts instead of cargo-chef, and tags that follow the
   content instead of the commit.)
+  (Revised by ADR 0027 §3: images are pushed by releases, not on every push to `main`.)
 - **CI is not tied to GitHub:** the pipeline steps are `just` recipes (`just ci`, `just image`,
   `just push`), and the GitHub workflow only calls them. The same recipes can run in Forgejo
   Actions on the NAS, or on a laptop, with a different registry setting.
@@ -195,3 +199,4 @@ Related recipes: `just server-bootstrap`, `just status`, `just logs`, `just roll
 - **OS:** newest Ubuntu LTS that Docker officially supports.
 - **Droplet options:** SSH key at creation, droplet backups on, free monitoring agent on, IPv6 on.
 - **No staging** until there is a release; the layout supports adding it later.
+  (ADR 0027 §1: a test environment and a rehearsal of production run in the local cluster.)

@@ -5,7 +5,8 @@
 - Changes: ADR 0004 (runtime, edge, deploy, backups, monitoring, droplet size). What ADR 0004 says
   about hosting, region, images in GHCR, CI as just recipes and sops + age stays.
 - Revised by: ADR 0026 (the first local cluster; no `worker`; migration in an init container, not a
-  Job; image tags follow the content)
+  Job; image tags follow the content), ADR 0027 (releases and a version file; going back past a
+  migration needs a restore)
 
 ## Context
 
@@ -68,6 +69,9 @@
 (ADR 0026 §3: the first local cluster holds only part of this, installed with Helm; Argo CD,
 monitoring, a registry and S3 storage come later.)
 
+(ADR 0027: `just argocd-up` adds Argo CD. Test images are built locally and loaded into the cluster,
+without a local registry.)
+
 ### 2. The tool set
 
 | Need | Tool | Replaces (ADR 0004) |
@@ -81,6 +85,9 @@ monitoring, a registry and S3 storage come later.)
 | Secrets | sops + age stays; Argo CD decrypts with the age key (a sops plugin such as KSOPS) | decrypt and copy over SSH |
 | Monitoring | **Grafana** with Prometheus-compatible metrics and alerts by mail; **Loki** for logs added later (logging itself: ADR 0009); one shared stack per cluster | uptime checks only |
 | Images | GHCR, tagged by commit (unchanged; revised by ADR 0026 §6: the tag follows the content) | |
+
+(Revised by ADR 0027 §2 and §3: a release has a version number, and a deployment names its images by
+digest.)
 
 Exact plugin and chart choices (which sops plugin, which metrics database) are checked when
 building; the categories above are the commitment.
@@ -116,6 +123,10 @@ building; the categories above are the commitment.
    - a version whose migration removed or changed data the old version needs: restore the
      database to the time before the update (CloudNativePG point-in-time restore, section 5),
      then revert the commit.
+   (Corrected by ADR 0027 §5: after any migration, also one the old version could live with, going
+   back needs a restored database, because `skali migrate` refuses the newer one. Revised by ADR
+   0027 §2 and §3: a release opens a pull request that changes the version file, and merging it is
+   what deploys.)
 5. Updates without downtime can be introduced later as a rule for how new migrations are written
    (each one compatible with the previous version, removals in two steps). Nothing has to be
    rebuilt for that.

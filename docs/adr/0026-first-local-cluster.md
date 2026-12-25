@@ -6,6 +6,7 @@
   `migrate` Job, network policies later; §4: how a new version starts), ADR 0004 (cargo-chef, tags),
   ADR 0003 (no `skali worker`, tags), ADR 0001 (no `skali worker`). See "Edits made in other
   documents" at the end.
+- Revised by: ADR 0027 (the tick guard of §7; what production means; Argo CD)
 
 ## Context
 
@@ -60,6 +61,9 @@ So that Argo CD can take over without rework, the shared tools are installed apa
 chart, and the chart has no install hooks, no generated random values and no look-ups in the
 cluster.
 
+(ADR 0027: Argo CD is decided there. `just cluster-up` leaves a deployment that Argo CD owns alone.
+Secrets and backups get a decision record of their own.)
+
 ### 4. The database's locale is always set explicitly
 
 - The database is created with the locale **`en_US.utf8`** and the encoding **UTF-8**, as in
@@ -96,6 +100,10 @@ The order of §2 holds for `api` only. skali is not in production until it runs 
 cluster holds no data that cannot be set up again, a tick runs once a day, and the risk only bites
 when an update falls inside a running tick. The worst case is a failed sync or a database that is
 wiped and set up again.
+
+(Settled by ADR 0027 §4: the database lock, with a limit of 5 minutes per try. ADR 0027 §1 also
+replaces what "production" means here: the environment that follows releases, not whatever runs
+under Argo CD.)
 
 **Must be settled before skali runs under Argo CD**, which is when skali is in production, with a
 guard that works there (a new decision record):
