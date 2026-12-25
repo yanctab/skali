@@ -117,3 +117,8 @@ echo "ok   chart: never overlaps two ticks"
 has "$tick" 'backoffLimit: 0' "a failed tick is retried"
 has "$tick" 'restartPolicy: Never' "a failed tick is restarted in its pod"
 echo "ok   chart: shows a failed tick as a failed job, not retried"
+
+# with a deadline, a tick missed for longer than it would be skipped, not run late
+! grep -qE '^ *(startingDeadlineSeconds|suspend):' <<< "$tick" ||
+    die "chart: a tick missed while the cluster was stopped is not run when it is back"
+echo "ok   chart: runs a missed tick when the cluster is back"
