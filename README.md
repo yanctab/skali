@@ -126,7 +126,7 @@ just package demo     build the images of the demo variant (needs only Docker), 
 just cluster-up       create or update the local Kubernetes cluster, see below
 just cluster-down     remove the local cluster and all its data
 just argocd-up        Argo CD takes over the demo as the test environment, see below
-just try [<number>...]
+just try [--recreate-database] [<number>...]
                       put the latest main, and pull requests, into the test environment
 just status demo      what runs in the local cluster and whether it is healthy
 just logs demo        the logs of api and its migration in the local cluster
@@ -388,6 +388,8 @@ done
 just argocd-up   install Argo CD and hand it the demo, as the test environment
 just try         make the test environment the latest main, built on this machine
 just try 487 490 the same, with these pull requests on top
+just try --recreate-database 487
+                 the same, starting from an empty test database
 ```
 
 Argo CD keeps what runs in the cluster equal to what a branch of this repo says
@@ -424,9 +426,20 @@ When the rollout fails or takes too long, `just try` names the part that failed.
 for example without the numbers.
 
 `test` is disposable: it is rebuilt and force-pushed every time, so never commit to it, and never
-merge it into `main`. The database is the one the deployment had before. Should it hold a migration
-that `main` does not have, for example one of a branch that you ran with `just cluster-up`, the
-update fails at the migration.
+merge it into `main`.
+
+**The test database** stays from one `just try` to the next, and skali does not start on one that
+has a migration its build lacks, or one whose content has changed since it was applied. That happens
+after trying a pull request that adds a migration and then leaving it out again, or after a branch
+that you ran with `just cluster-up`. So before it pushes, `just try` compares the two, with or
+without pull requests, and stops with the module and the version of each such migration, `test` left
+as it was. A module that the new content does not have at all is no reason to stop: skali keeps its
+data.
+
+`--recreate-database` deletes the test environment's database, with everything in it, users and
+content included, and no other database: Argo CD makes an empty one and skali is started again on it.
+Nothing else makes `just try` delete data. The new database has no admin; create one with
+`just cluster-run demo admin create --email <email>`.
 
 **Argo CD's page** is at <https://argocd.localhost>, reachable from this machine only. Log in as
 `admin`, with the password in `~/.local/share/skali/argocd-password`. There you see the test
