@@ -62,7 +62,7 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$skali/target}"
 recipes="$(just --summary)"
 has_fixed_recipes() {
     local r
-    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed run tick tiles panel-init clean clean-worktrees cluster-up cluster-down; do
+    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed run tick tiles panel-init clean clean-worktrees cluster-up cluster-down cluster-trust; do
         tr ' ' '\n' <<< "$recipes" | grep -qx "$r" || { echo "missing recipe: $r"; return 1; }
     done
 }
@@ -654,6 +654,94 @@ misnamed_migration_stops_the_build() {
 refuses "a misnamed migration file fails the build and the message names it" "Bad-Name.sql" misnamed_migration_stops_the_build
 rm skali/tiles/hello/backend/migrations/Bad-Name.sql
 touch skali/tiles/hello/backend/src/lib.rs
+
+# cluster-trust: begin
+# The authority, the home folder and sudo are all stand-ins (system
+# boundaries), so nothing of this machine's trust is read or changed.
+trust="$repo/.trust"
+rm -rf "$trust"
+mkdir -p "$trust/bin" "$trust/home"
+cat > "$trust/bin/sudo" <<'STUB'
+#!/usr/bin/env bash
+# only records what was asked for: nothing is run
+echo "$*" >> "$TRUST/sudo-calls"
+STUB
+chmod +x "$trust/bin/sudo"
+cluster_trust() { # cluster_trust [PATH]: just cluster-trust among the stand-ins
+    env TRUST="$trust" HOME="$trust/home" XDG_DATA_HOME="$trust/data" XDG_CONFIG_HOME="$trust/home/.config" \
+        PATH="${1:-$trust/bin:$PATH}" just cluster-trust
+}
+
+refuses "cluster-trust without an authority says to run cluster-up first" "run 'just cluster-up' first" cluster_trust
+nothing_changed() {
+    [[ ! -e "$trust/sudo-calls" && -z "$(ls -A "$trust/home")" ]] ||
+        { echo "something was changed"; ls -A "$trust/home"; cat "$trust/sudo-calls"; return 1; }
+}
+check "cluster-trust without an authority changes nothing" nothing_changed
+# an authority of the test's own
+mkdir -p "$trust/data/skali/authority"
+new_authority() {
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
+        -subj "/CN=skali local authority" -keyout "$trust/data/skali/authority/ca.key" \
+        -out "$trust/data/skali/authority/ca.crt" 2> /dev/null
+}
+new_authority
+
+# a PATH with what the recipe needs so far, but no certutil
+mkdir -p "$trust/without-certutil"
+for tool in bash sh env just dirname cat update-ca-certificates; do
+    ln -s "$(PATH="$PATH:/usr/sbin" command -v "$tool")" "$trust/without-certutil/$tool"
+done
+refuses "cluster-trust without certutil names just setup" "certutil is not installed: run 'just setup'" \
+    cluster_trust "$trust/bin:$trust/without-certutil"
+check "cluster-trust without certutil changes nothing" nothing_changed
+setup_installs_certutil() {
+    grep -q 'need certutil || sudo apt-get install -y libnss3-tools' skali/scripts/setup.sh
+}
+check "setup installs certutil" setup_installs_certutil
+adds_to_the_machine() {
+    local certificate="$trust/data/skali/authority/ca.crt" expected
+    rm -f "$trust/sudo-calls"
+    cluster_trust > "$trust/output" || { cat "$trust/output"; return 1; }
+    expected="install -m 0644 $certificate /usr/local/share/ca-certificates/skali-local-authority.crt
+update-ca-certificates"
+    [[ "$(cat "$trust/sudo-calls")" == "$expected" ]] || { cat "$trust/sudo-calls"; return 1; }
+}
+check "cluster-trust adds the certificate, not the key, to the machine's trusted ones" adds_to_the_machine
+says_what_it_will_change_first() {
+    local before
+    before="$(sed -n '1,/sudo will ask/p' "$trust/output")"
+    grep -q '/usr/local/share/ca-certificates/skali-local-authority.crt' <<< "$before" &&
+        grep -q "$trust/home/.pki/nssdb" <<< "$before" &&
+        grep -q 'sudo will ask' <<< "$before" || { cat "$trust/output"; return 1; }
+}
+check "cluster-trust says beforehand what it will change and that it asks for sudo" says_what_it_will_change_first
+# the browsers' stores as browsers leave them: Firefox profiles, one of a
+# snap, and a Chromium snap
+firefox_profiles=(.mozilla/firefox/one.default snap/firefox/common/.mozilla/firefox/two.default
+    .config/mozilla/firefox/three.default)
+for profile in "${firefox_profiles[@]}"; do
+    mkdir -p "$trust/home/$profile"
+    certutil -N -d "sql:$trust/home/$profile" --empty-password
+done
+mkdir -p "$trust/home/snap/chromium/current"
+# every store trusts the authority of now, for web sites, and holds no other
+browsers_trust_the_authority() {
+    cluster_trust > "$trust/output" || { cat "$trust/output"; return 1; }
+    local store listed
+    for store in .pki/nssdb snap/chromium/current/.pki/nssdb "${firefox_profiles[@]}"; do
+        listed="$(certutil -L -d "sql:$trust/home/$store")" || return 1
+        [[ "$(grep -c '^skali local authority  *C,, *$' <<< "$listed")" == 1 ]] ||
+            { echo "$store: $listed"; return 1; }
+        [[ "$(certutil -L -d "sql:$trust/home/$store" -n 'skali local authority' -a | tr -d '\r')" == \
+            "$(cat "$trust/data/skali/authority/ca.crt")" ]] || { echo "$store: another certificate"; return 1; }
+    done
+}
+check "cluster-trust adds the authority to the user's browsers" browsers_trust_the_authority
+check "cluster-trust is safe to run again" browsers_trust_the_authority
+new_authority
+check "cluster-trust replaces an authority that was made anew" browsers_trust_the_authority
+# cluster-trust: end
 
 # clean and clean-worktrees, in temporary repos of their own
 skali/scripts/selftest-clean.sh || failed=$((failed + 1))
