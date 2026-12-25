@@ -6,6 +6,7 @@ use skali_module_api::axum::extract::Path;
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
+use skali_module_api::serde::Deserialize;
 use skali_module_api::serde_json::json;
 use skali_module_api::sqlx;
 use skali_module_api::Ctx;
@@ -34,6 +35,30 @@ pub async fn admin_teams(ctx: Ctx) -> Response {
         Ok(teams) => Json(json!({ "teams": teams })).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
+}
+
+/// What an admin writes of a team that the website does not have.
+#[derive(Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct ManualTeam {
+    name: String,
+    /// Empty, or left out, for a team under no heading.
+    #[serde(default)]
+    group: String,
+}
+
+/// `POST /admin/teams`: adds a team by hand.
+pub async fn add_team(ctx: Ctx, Json(team): Json<ManualTeam>) -> Response {
+    match repo::add(ctx.db(), &tidied(&team.name), &tidied(&team.group)).await {
+        Ok(id) => (StatusCode::CREATED, Json(json!({ "id": id }))).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// Without spaces around it, and with one between words, as a heading of the
+/// website is read.
+fn tidied(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// `DELETE /admin/teams/{id}`: removes an entry that is no team.

@@ -94,9 +94,9 @@ fn an_admin_gets_every_team_with_its_id_status_coaches_and_practices() {
             json!([
                 [true, "Youth Red", "Youth", "active", 2, 3],
                 [true, "Seniors", "Seniors", "active", 0, 0],
-                [true, "Walking group", "", "active", 0, 0],
                 [true, "Gone", "Youth", "delisted", 0, 0],
-                [true, "Camp", "Youth", "removed", 0, 0]
+                [true, "Camp", "Youth", "removed", 0, 0],
+                [true, "Walking group", "", "active", 0, 0]
             ])
         );
     });
@@ -165,6 +165,44 @@ fn a_removal_and_a_restore_are_audited_with_the_teams_id_and_no_names() {
         assert_eq!(
             audited,
             [entry("teams.team.removed"), entry("teams.team.restored")]
+        );
+    });
+}
+
+#[test]
+fn an_added_team_is_in_the_teams_under_its_group_and_one_without_a_group_comes_last() {
+    run(async {
+        let app = TestApp::new(tile_teams::module()).await;
+        sqlx::raw_sql(STORED).execute(app.db()).await.unwrap();
+        let admin = app.admin().await;
+        let mut statuses = Vec::new();
+        for team in [
+            json!({ "name": "Choir" }),
+            json!({ "name": "Masters", "group": "Veterans" }),
+            json!({ "name": " Youth Blue ", "group": " Youth " }),
+        ] {
+            statuses.push(app.send(&admin, "POST", "/admin/teams", team).await.status);
+        }
+        let answer = app.get(&admin, "/teams").await;
+        let teams: Vec<_> = answer.body["teams"]
+            .as_array()
+            .expect("teams")
+            .iter()
+            .map(|team| json!([team["name"], team["group"]]))
+            .collect();
+        assert_eq!(
+            json!([statuses, teams]),
+            json!([
+                [201, 201, 201],
+                [
+                    ["Youth Red", "Youth"],
+                    ["Youth Blue", "Youth"],
+                    ["Seniors", "Seniors"],
+                    ["Masters", "Veterans"],
+                    ["Choir", ""],
+                    ["Walking group", ""]
+                ]
+            ])
         );
     });
 }

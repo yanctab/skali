@@ -43,7 +43,7 @@ pub struct AdminTeam {
     pub team: Team,
 }
 
-/// The active teams, in the order of the team list.
+/// The active teams, in the order of [`all`].
 pub async fn active(db: &PgPool) -> Result<Vec<Team>, sqlx::Error> {
     let teams = all(db).await?.into_iter();
     Ok(teams
@@ -52,17 +52,29 @@ pub async fn active(db: &PgPool) -> Result<Vec<Team>, sqlx::Error> {
         .collect())
 }
 
-/// Every team, in the order of the team list.
+/// Every team, the crawled ones in the order of the team list. A manual team
+/// follows the last listed team of its group; then come the manual teams of a
+/// group of their own, and last every team under no heading.
 pub async fn all(db: &PgPool) -> Result<Vec<AdminTeam>, sqlx::Error> {
     // One snapshot, so that a sync that stores meanwhile is not half seen
     let mut transaction = db.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *transaction)
         .await?;
-    let teams =
-        sqlx::query("SELECT id, name, group_heading, status FROM teams.team ORDER BY position, id")
-            .fetch_all(&mut *transaction)
-            .await?;
+    let teams = sqlx::query(
+        "SELECT t.id, t.name, group_heading, t.status
+         FROM teams.team t
+         LEFT JOIN (
+             SELECT group_heading, max(position) AS last FROM teams.team
+             WHERE origin = 'svenskalag' AND status = 'active'
+             GROUP BY group_heading
+         ) listed USING (group_heading)
+         ORDER BY group_heading = '',
+             CASE t.origin WHEN 'manual' THEN listed.last ELSE t.position END,
+             t.origin = 'manual', group_heading, t.position, t.name, t.id",
+    )
+    .fetch_all(&mut *transaction)
+    .await?;
     let mut coaches: HashMap<i64, Vec<Coach>> = HashMap::new();
     for row in sqlx::query("SELECT team_id, name, role FROM teams.coach ORDER BY position, id")
         .fetch_all(&mut *transaction)
@@ -114,6 +126,18 @@ pub async fn all(db: &PgPool) -> Result<Vec<AdminTeam>, sqlx::Error> {
             })
         })
         .collect()
+}
+
+/// Adds a manual team and gives its `id`.
+pub async fn add(db: &PgPool, name: &str, group: &str) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "INSERT INTO teams.team (name, origin, group_heading)
+         VALUES ($1, 'manual', $2) RETURNING id",
+    )
+    .bind(name)
+    .bind(group)
+    .fetch_one(db)
+    .await
 }
 
 /// Removes a team: it keeps what it has, and is shown to nobody but admins.
