@@ -599,13 +599,37 @@ check "CI installs the pinned version of helm" ci_installs_the_pinned_helm
 
 ci_passes_url_and_runs_only_just_ci_gate() {
     local workflow=skali/.github/workflows/ci.yml
-    # The toolchain and the system packages the tests need, then the recipe
-    local expected=$'rustup toolchain install --no-self-update\nsudo apt-get update -q && sudo apt-get install -y pandoc poppler-utils\njust ci-gate'
+    # The toolchain and the system packages the tests need, then the recipe;
+    # the release job's only step of its own is its recipe
+    local expected=$'rustup toolchain install --no-self-update\nsudo apt-get update -q && sudo apt-get install -y pandoc poppler-utils\njust ci-gate\njust release'
     grep -q 'SKALI_DATABASE_URL:' "$workflow" &&
         [[ "$(sed -n 's/^ *\(- \)\?run: //p' "$workflow")" == "$expected" ]]
 }
-check "CI passes SKALI_DATABASE_URL and, after installing the toolchain, pandoc and poppler, runs only just ci-gate" \
+check "CI passes SKALI_DATABASE_URL and, after installing the toolchain, pandoc and poppler, runs only just ci-gate, and just release" \
     ci_passes_url_and_runs_only_just_ci_gate
+
+# A job of the workflow, its comments left out
+ci_job() { # ci_job <name>
+    sed -n "/^  $1:\$/,/^  [a-z-]*:\$/p" skali/.github/workflows/ci.yml | grep -v '^ *#'
+}
+ci_releases_only_after_ci_on_main() {
+    local job
+    job="$(ci_job release)"
+    grep -qx '    needs: check' <<< "$job" &&
+        grep -qx "    if: github.event_name == 'push' && github.ref == 'refs/heads/main'" <<< "$job" ||
+        { echo "$job"; return 1; }
+}
+check "CI releases only after its check has passed on a push to main" ci_releases_only_after_ci_on_main
+only_the_release_job_may_write() {
+    local workflow=skali/.github/workflows/ci.yml job
+    job="$(ci_job release)"
+    [[ "$(sed -n '/^permissions:$/,/^[a-z]*:$/p' "$workflow" | grep '^ ')" == '  contents: read' ]] ||
+        { echo "the workflow's own permissions are not to read only"; return 1; }
+    [[ "$(grep -c ': write$' "$workflow")" == 2 ]] && grep -qx '      contents: write' <<< "$job" &&
+        grep -qx '      packages: write' <<< "$job" && grep -qx '      checks: read' <<< "$job" ||
+        { echo "$job"; return 1; }
+}
+check "only the release job may write packages and releases, and it says so itself" only_the_release_job_may_write
 
 ci_takes_rust_from_the_toolchain_file() {
     local workflow=skali/.github/workflows/ci.yml
@@ -878,6 +902,7 @@ refuses "cluster-run without a cluster says so and names just cluster-up" \
 # A variant repo has the recipes, but no test environment
 refuses "argocd-up is refused in a variant repo" "only skali itself has a test environment" just argocd-up
 refuses "try is refused in a variant repo" "only skali itself has a test environment" just try
+refuses "release in a variant repo says that it has none" "only skali itself has releases" just release
 
 # clean and clean-worktrees, in temporary repos of their own
 skali/scripts/selftest-clean.sh || failed=$((failed + 1))
@@ -885,6 +910,8 @@ skali/scripts/selftest-clean.sh || failed=$((failed + 1))
 skali/scripts/selftest-status.sh || failed=$((failed + 1))
 # just try and just argocd-up, against a local remote, without a cluster
 skali/scripts/selftest-argocd.sh || failed=$((failed + 1))
+# whether to release, the number and the steps of just release
+skali/scripts/selftest-release.sh || failed=$((failed + 1))
 
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) failed."
