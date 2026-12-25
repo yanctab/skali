@@ -21,6 +21,8 @@
 - Revised by: ADR 0023 (§5: what the `context` tiles do with documents; a section instead of a
   kind)
 - Revised by: ADR 0025 (§4: the skali repo also has example variants)
+- Revised by: ADR 0028 (§5: the fetch of a page and the `robots.txt` reader are shared by the
+  crawlers of `context` and `teams`; the crawl itself is each module's own)
 
 ## Context
 
@@ -141,7 +143,8 @@ After step 1, skali gets only what a real tile needs. The tiles of step 3:
   only a section.)
 - The first crawler is specific to **Svenskalag**. What it shares with other kinds of crawlers
   (a general web crawler, other services) is pulled out into common code when the second one is
-  written, not before.
+  written, not before. (Revised by ADR 0028: the second one is that of `teams`. The two share the
+  fetch of a page and the `robots.txt` reader, and each has its own crawl.)
 - The crawler is in the `context` module, not a module of its own (revised 2026-12-22): it
   writes to the context library, and a module does not touch another module's tables. It is
   split out if a second feature needs its data (ADR 0012 §7). Where other documents say "the

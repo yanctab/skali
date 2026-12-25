@@ -4,6 +4,7 @@
 - Date: 2026-12-23
 - Changes: ADR 0012 (§2 and §3: what the contract holds), ADR 0005 (§1, §4, §5, §9 and §13:
   commands, the tick, the system as actor, audit). See "Edits made in other documents" at the end.
+- Revised by: ADR 0028 (§6: a module may also depend on skali's shared crates)
 
 ## Context
 
@@ -95,6 +96,7 @@
   HTTP (ADR 0012 §3).
 - `skali-module-api` is the only **skali** crate a module depends on. A module **may use
   third-party crates** for what it brings itself, such as an HTTP client.
+  (Revised by ADR 0028: it may also depend on skali's shared crates.)
 
 ## Example
 

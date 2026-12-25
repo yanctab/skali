@@ -13,7 +13,7 @@ one needs a new decision record, not a quiet exception.
 ## Layout
 
 - `backend/crates/module-api` — the contract between skali and a tile.
-  The only crate a tile depends on.
+  The one crate every tile depends on.
 - `backend/crates/module-api-macros` — compile-time helpers that
   module-api re-exports (`embed_migrations!`); a tile never depends on
   it directly.
@@ -21,6 +21,8 @@ one needs a new decision record, not a quiet exception.
   tiles of a build and runs them.
 - `backend/crates/testing` — test support for tiles (`skali-testing`):
   calls a tile's routes through the real router on a fresh database.
+- `backend/crates/crawling` — `skali-crawling`, shared code a tile may choose to use: the fetch
+  of a page and the `robots.txt` reader (ADR 0028; the code is still in `tiles/context`).
 - `tiles/<id>/` — one folder per generic tile: `README.md` (the tile
   spec), `backend/`, later `frontend/`.
 - `frontend/client` — `@skali/client`, plain TypeScript: the only way
@@ -62,9 +64,11 @@ one needs a new decision record, not a quiet exception.
   are flags handed to the script.
 - Nothing in this repo may name a customer: no names, domains,
   addresses or texts, in code or in docs. Examples use a neutral club.
-- A tile depends only on `skali-module-api`, never on the server crate
-  or on another tile's tables. For its tests only, it may list
-  `skali-testing` under `[dev-dependencies]`.
+- A tile depends only on `skali-module-api` and, if it wants them, on
+  skali's shared crates (today `skali-crawling`; a new one takes a
+  decision record, ADR 0028), never on the server crate or on another
+  tile's tables. For its tests only, it may list `skali-testing` under
+  `[dev-dependencies]`.
 - A new tile goes into the `demo` variant, which must have every tile, and
   into the examples it suits, `club` or `company`; add it to the panel
   config of each, and to `panel-skali.json`.

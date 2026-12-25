@@ -12,6 +12,8 @@
 - Revised by: ADR 0022 (§2: the contract also holds a lookup of display names)
 - Revised by: ADR 0024 (§4 and §7: a tile that only presents the data may stay in the data's
   module; its configuration may be a tab of the admin tile)
+- Revised by: ADR 0028 (§3: the first shared code a module chooses to use is `skali-crawling`; it
+  is not part of the contract)
 
 ## Context
 
