@@ -24,9 +24,11 @@ const team = (id: number, name: string, over: Partial<AdminTeam> = {}): AdminTea
 
 const teams = [
   team(1, "Youth Red", {
-    coaches: [{ name: "Kim Sample", role: "Ledare" }],
+    coaches: [{ id: 10, manual: false, name: "Kim Sample", role: "Ledare" }],
     practices: [
       {
+        id: 20,
+        manual: false,
         weekday: "monday",
         starts_at: "17:00",
         ends_at: "18:00",
@@ -60,7 +62,7 @@ describe("the Teams tab", () => {
   it("lists the teams under their groups, with the removed ones apart", () => {
     const shown = text(roster({ teams }));
     expect(shown).toMatch(
-      /Youth Youth Red Kim Sample Ledare Monday 17:00–18:00 North Hall, outdoors in May Remove Youth Red Adults Seniors No coach listed No practice times listed Remove Seniors Removed teams .*Summer camp .*Restore Summer camp/,
+      /Youth Youth Red Kim Sample Ledare Add coach to Youth Red Monday 17:00–18:00 North Hall, outdoors in May Add practice to Youth Red Remove Youth Red Adults Seniors No coach listed Add coach to Seniors No practice times listed Add practice to Seniors Remove Seniors Removed teams .*Summer camp .*Restore Summer camp/,
     );
   });
 });
@@ -72,6 +74,8 @@ const roster = (over: Partial<Parameters<typeof Roster>[0]> = {}) =>
       editing: null,
       onEdit() {},
       onSave: async () => null,
+      onSaveEntry: async () => null,
+      onDeleteEntry() {},
       onRemove() {},
       onRestore() {},
       ...over,
@@ -81,7 +85,7 @@ const roster = (over: Partial<Parameters<typeof Roster>[0]> = {}) =>
 describe("a team added by hand", () => {
   it("is marked, and is the only one that is edited and deleted", () => {
     expect(text(roster())).toMatch(
-      /Walking group Added by hand No coach listed No practice times listed Edit Walking group Delete Walking group/,
+      /Walking group Added by hand No coach listed Add coach to Walking group No practice times listed Add practice to Walking group Edit Walking group Delete Walking group/,
     );
     expect([...roster().matchAll(/Added by hand|>Edit</g)]).toHaveLength(2);
   });

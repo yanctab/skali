@@ -2,7 +2,7 @@ import { Message, PageLayout, Tabs, type TilePageProps } from "@skali/kit";
 import { useCallback, useEffect, useState } from "react";
 import { SourceForm, type Source } from "./SourceForm";
 import { SyncStatus } from "./SyncStatus";
-import { TeamsTab } from "./TeamsTab";
+import { TeamsTab, type AdminTeam } from "./TeamsTab";
 
 interface Answer {
   /** Null until the first save. */
@@ -13,9 +13,22 @@ interface Answer {
 export function AdminPage({ client, moduleId }: TilePageProps) {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [failed, setFailed] = useState(false);
-  // Counted up when a sync has ended, which may have changed the teams
-  const [syncs, setSyncs] = useState(0);
-  const synced = useCallback(() => setSyncs((count) => count + 1), []);
+  // Both tabs show and change the teams
+  const [teams, setTeams] = useState<AdminTeam[] | null>(null);
+  const [teamsFailed, setTeamsFailed] = useState(false);
+  const loadTeams = useCallback(
+    () =>
+      client.readModule<{ teams: AdminTeam[] }>(moduleId, "/admin/teams").then(
+        (answer) => {
+          setTeams(answer.teams);
+          setTeamsFailed(false);
+        },
+        () => setTeamsFailed(true),
+      ),
+    [client, moduleId],
+  );
+
+  useEffect(() => void loadTeams(), [loadTeams]);
 
   const read = useCallback(
     () => client.readModule<Answer>(moduleId, "/admin/source"),
@@ -45,7 +58,15 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
             {
               id: "teams",
               label: "Teams",
-              content: <TeamsTab client={client} moduleId={moduleId} refresh={syncs} />,
+              content: (
+                <TeamsTab
+                  client={client}
+                  moduleId={moduleId}
+                  teams={teams}
+                  failed={teamsFailed}
+                  reload={loadTeams}
+                />
+              ),
             },
             {
               id: "svenskalag",
@@ -56,7 +77,8 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
                     client={client}
                     moduleId={moduleId}
                     hasSource={answer.source !== null}
-                    onSynced={synced}
+                    teams={teams}
+                    reload={loadTeams}
                   />
                   <SourceForm source={answer.source ?? answer.defaults} save={save} />
                 </div>

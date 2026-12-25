@@ -41,8 +41,36 @@ pub struct AdminTeam {
     pub status: String,
     /// Added by hand, not read from the source.
     pub manual: bool,
+    /// The heading it is listed under; empty when there is none.
+    pub group: String,
+    pub name: String,
+    pub coaches: Vec<AdminEntry<Coach>>,
+    /// From Monday to Sunday.
+    pub practices: Vec<AdminEntry<Practice>>,
+}
+
+/// A coach or practice as an admin sees it: with its `id`, which a sync
+/// changes for a crawled one, and where it comes from.
+#[derive(Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct AdminEntry<T> {
+    pub id: i64,
+    /// Added by hand, not read from the source.
+    pub manual: bool,
     #[serde(flatten)]
-    pub team: Team,
+    pub entry: T,
+}
+
+impl AdminTeam {
+    /// What everyone with access sees of it.
+    fn shown(self) -> Team {
+        Team {
+            name: self.name,
+            group: self.group,
+            coaches: self.coaches.into_iter().map(|coach| coach.entry).collect(),
+            practices: self.practices.into_iter().map(|one| one.entry).collect(),
+        }
+    }
 }
 
 /// The active teams, in the order of [`all`].
@@ -50,7 +78,7 @@ pub async fn active(db: &PgPool) -> Result<Vec<Team>, sqlx::Error> {
     let teams = all(db).await?.into_iter();
     Ok(teams
         .filter(|team| team.status == "active")
-        .map(|team| team.team)
+        .map(AdminTeam::shown)
         .collect())
 }
 
@@ -77,24 +105,33 @@ pub async fn all(db: &PgPool) -> Result<Vec<AdminTeam>, sqlx::Error> {
     )
     .fetch_all(&mut *transaction)
     .await?;
-    let mut coaches: HashMap<i64, Vec<Coach>> = HashMap::new();
-    for row in sqlx::query("SELECT team_id, name, role FROM teams.coach ORDER BY position, id")
-        .fetch_all(&mut *transaction)
-        .await?
+    // Those added by hand after those of the page
+    let mut coaches: HashMap<i64, Vec<AdminEntry<Coach>>> = HashMap::new();
+    for row in sqlx::query(
+        "SELECT id, team_id, name, role, origin = 'manual' AS manual
+         FROM teams.coach ORDER BY manual, position, id",
+    )
+    .fetch_all(&mut *transaction)
+    .await?
     {
         coaches
             .entry(row.try_get("team_id")?)
             .or_default()
-            .push(Coach {
-                name: row.try_get("name")?,
-                role: row.try_get("role")?,
+            .push(AdminEntry {
+                id: row.try_get("id")?,
+                manual: row.try_get("manual")?,
+                entry: Coach {
+                    name: row.try_get("name")?,
+                    role: row.try_get("role")?,
+                },
             });
     }
-    let mut practices: HashMap<i64, Vec<Practice>> = HashMap::new();
+    let mut practices: HashMap<i64, Vec<AdminEntry<Practice>>> = HashMap::new();
     for row in sqlx::query(
-        "SELECT team_id, weekday, to_char(starts_at, 'HH24:MI') AS starts_at,
-                to_char(ends_at, 'HH24:MI') AS ends_at, venue, note
-         FROM teams.practice p ORDER BY weekday, p.starts_at, position, id",
+        "SELECT id, team_id, weekday, to_char(starts_at, 'HH24:MI') AS starts_at,
+                to_char(ends_at, 'HH24:MI') AS ends_at, venue, note,
+                origin = 'manual' AS manual
+         FROM teams.practice p ORDER BY weekday, p.starts_at, manual, position, id",
     )
     .fetch_all(&mut *transaction)
     .await?
@@ -102,13 +139,17 @@ pub async fn all(db: &PgPool) -> Result<Vec<AdminTeam>, sqlx::Error> {
         practices
             .entry(row.try_get("team_id")?)
             .or_default()
-            .push(Practice {
-                weekday: u8::try_from(row.try_get::<i16, _>("weekday")?)
-                    .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
-                starts_at: row.try_get("starts_at")?,
-                ends_at: row.try_get("ends_at")?,
-                venue: row.try_get("venue")?,
-                note: row.try_get("note")?,
+            .push(AdminEntry {
+                id: row.try_get("id")?,
+                manual: row.try_get("manual")?,
+                entry: Practice {
+                    weekday: u8::try_from(row.try_get::<i16, _>("weekday")?)
+                        .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+                    starts_at: row.try_get("starts_at")?,
+                    ends_at: row.try_get("ends_at")?,
+                    venue: row.try_get("venue")?,
+                    note: row.try_get("note")?,
+                },
             });
     }
     transaction.commit().await?;
@@ -120,12 +161,10 @@ pub async fn all(db: &PgPool) -> Result<Vec<AdminTeam>, sqlx::Error> {
                 id,
                 status: row.try_get("status")?,
                 manual: row.try_get("manual")?,
-                team: Team {
-                    name: row.try_get("name")?,
-                    group: row.try_get("group_heading")?,
-                    coaches: coaches.remove(&id).unwrap_or_default(),
-                    practices: practices.remove(&id).unwrap_or_default(),
-                },
+                name: row.try_get("name")?,
+                group: row.try_get("group_heading")?,
+                coaches: coaches.remove(&id).unwrap_or_default(),
+                practices: practices.remove(&id).unwrap_or_default(),
             })
         })
         .collect()
