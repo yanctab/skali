@@ -1,7 +1,20 @@
 //! `skali tick`: each module's tick function once, one after the other, as
 //! the system (ADR 0018).
 
+use sqlx::PgConnection;
+
 use crate::http::{system_context, AppState};
+
+/// Holds off a migration for as long as the connection given back is open.
+/// The server releases the lock when the connection ends, also when the
+/// process is killed.
+pub(crate) async fn lock(database_url: Option<&str>) -> Result<PgConnection, String> {
+    let mut conn = crate::database::connect(database_url).await?;
+    crate::migrate::lock_for_tick(&mut conn)
+        .await
+        .map_err(|error| format!("could not take the tick's lock: {error}"))?;
+    Ok(conn)
+}
 
 /// Runs the tick of every module that has one, whether its tiles are on or
 /// off. Each runs as a task of its own, so that one that panics does not
@@ -37,9 +50,14 @@ pub(crate) async fn run(state: AppState) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use std::process::ExitCode;
-    use std::sync::{Arc, Mutex};
+    use std::sync::{mpsc, Arc, Mutex};
+    use std::thread::JoinHandle;
+    use std::time::Duration;
 
-    use skali_module_api::{Actor, Module, Permission, Refused, Rule, Scope, ScopeType, Tile};
+    use skali_module_api::{
+        Actor, Migration, Module, Permission, Refused, Rule, Scope, ScopeType, Tile,
+    };
+    use tokio::sync::Semaphore;
 
     use crate::testdb::TestDb;
     use crate::{auth::store, run_from, Build};
@@ -234,5 +252,74 @@ mod tests {
                 ("system".to_string(), None, true)
             )
         );
+    }
+
+    /// A `skali tick` that is under way: its module's tick function waits.
+    struct Running {
+        tick: JoinHandle<String>,
+        release: Arc<Semaphore>,
+    }
+
+    impl Running {
+        /// Lets the tick end, and gives its exit code.
+        fn finish(self) -> String {
+            self.release.add_permits(1);
+            self.tick.join().unwrap()
+        }
+    }
+
+    /// Starts a tick on the migrated database at `url`, and returns once
+    /// its module's tick function runs.
+    fn start_tick(url: String) -> Running {
+        let release = Arc::new(Semaphore::new(0));
+        let (started, has_started) = mpsc::channel();
+        let held = release.clone();
+        let notes = module("notes")
+            .permissions([Permission::new("read", Rule::LoggedIn)])
+            .tick(move |_| {
+                let (started, held) = (started.clone(), held.clone());
+                async move {
+                    started.send(()).unwrap();
+                    held.acquire().await.unwrap().forget();
+                    Ok(())
+                }
+            });
+        let tick = std::thread::spawn(move || tick(&url, vec![notes]));
+        has_started.recv_timeout(Duration::from_secs(30)).unwrap();
+        Running { tick, release }
+    }
+
+    /// The next version of the running tick's module: it adds a table.
+    fn newer() -> Module {
+        module("notes").migrations([Migration::new(
+            1,
+            "create notes",
+            "CREATE TABLE note (id int);",
+        )])
+    }
+
+    async fn pending(db: &TestDb) -> bool {
+        crate::migrate::pending(&mut db.connect().await, &[newer()])
+            .await
+            .unwrap()
+    }
+
+    /// Longer than a migration of an empty module takes.
+    const A_WHILE: Duration = Duration::from_millis(500);
+
+    #[tokio::test]
+    async fn a_migration_changes_nothing_until_a_running_tick_has_ended() {
+        let db = migrated(&[]).await;
+        let running = start_tick(db.url());
+        let url = db.url();
+        let migrating = tokio::spawn(async move {
+            crate::database::migrate_command(Some(&url), &[newer()]).await
+        });
+        tokio::time::sleep(A_WHILE).await;
+        let waited = !migrating.is_finished();
+        let untouched = pending(&db).await;
+        running.finish();
+        migrating.await.unwrap().unwrap();
+        assert_eq!((waited, untouched, pending(&db).await), (true, true, false));
     }
 }

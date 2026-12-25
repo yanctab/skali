@@ -13,6 +13,19 @@ const PLATFORM: &str = "skali";
 /// The key of the advisory lock that serializes migration runs.
 const LOCK_KEY: i64 = 0x736b_616c_6931;
 
+/// The key of the advisory lock that keeps migrations and ticks apart: a
+/// tick holds it shared, a migration run alone.
+const TICK_LOCK_KEY: i64 = 0x736b_616c_6932;
+
+/// Takes a tick's share of the lock, held until `conn` ends.
+pub(crate) async fn lock_for_tick(conn: &mut PgConnection) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_lock_shared($1)")
+        .bind(TICK_LOCK_KEY)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 /// The platform's own migrations. Version 1 creates the history table.
 fn platform_migrations() -> Vec<Migration> {
     vec![
@@ -314,7 +327,8 @@ impl std::error::Error for MigrateError {}
 /// module, in the order given, on one connection.
 ///
 /// A Postgres advisory lock held for the whole run lets only one run
-/// at a time apply migrations.
+/// at a time apply migrations. The run waits for the ticks that are
+/// running, and changes nothing before they have ended.
 pub async fn migrate(conn: &mut PgConnection, modules: &[Module]) -> Result<Report, MigrateError> {
     let locked = |source| MigrateError::Database {
         module: PLATFORM.to_string(),
@@ -326,7 +340,7 @@ pub async fn migrate(conn: &mut PgConnection, modules: &[Module]) -> Result<Repo
         .execute(&mut *conn)
         .await
         .map_err(locked)?;
-    let result = migrate_locked(conn, modules).await;
+    let result = migrate_without_ticks(conn, modules).await;
     let unlocked = sqlx::query("SELECT pg_advisory_unlock($1)")
         .bind(LOCK_KEY)
         .execute(&mut *conn)
@@ -368,6 +382,31 @@ pub async fn pending(conn: &mut PgConnection, modules: &[Module]) -> Result<bool
         }
     }
     Ok(false)
+}
+
+/// Runs the migrations while no tick runs.
+async fn migrate_without_ticks(
+    conn: &mut PgConnection,
+    modules: &[Module],
+) -> Result<Report, MigrateError> {
+    let locked = |source| MigrateError::Database {
+        module: PLATFORM.to_string(),
+        version: None,
+        source,
+    };
+    sqlx::query("SELECT pg_advisory_lock($1)")
+        .bind(TICK_LOCK_KEY)
+        .execute(&mut *conn)
+        .await
+        .map_err(locked)?;
+    let result = migrate_locked(conn, modules).await;
+    let unlocked = sqlx::query("SELECT pg_advisory_unlock($1)")
+        .bind(TICK_LOCK_KEY)
+        .execute(&mut *conn)
+        .await;
+    let report = result?;
+    unlocked.map_err(locked)?;
+    Ok(report)
 }
 
 async fn migrate_locked(
