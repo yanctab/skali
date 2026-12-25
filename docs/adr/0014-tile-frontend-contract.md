@@ -79,7 +79,8 @@ what the user may do, not which page asks:
   added when the admin pages came, PRD #122.)
 
 `just lint` checks section 3; in a test file a tile frontend may also import `vitest`.
-`just test` checks this section for every variant, against `describe --json`. `just build` does
+`just test` checks this section for every variant, against `describe --json` (revised by
+ADR 0029: for the test variant, which has every tile). `just build` does
 not check, so the shell mounts the pages whose route is declared and leaves the others out.
 
 ### 5. How pages get into a build

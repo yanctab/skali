@@ -90,7 +90,8 @@ tiles/
   that is not listed is not in the program at all (no code, no routes, no pages).
 - The only purpose of variants is to build different skali for different customers. Inside a
   build, tiles are still turned on and off at runtime, in the panel's edit view (section 6).
-- CI builds every variant in the repo, so a tile cannot break a variant unnoticed.
+- CI builds every variant in the repo, so a tile cannot break a variant unnoticed (revised by
+  ADR 0029: one test variant with every tile is built in full, the others get the light checks).
 - The skali repo has only generic tiles and a `demo` variant (revised by ADR 0025: and example
   variants for typical kinds of organizations). A customer's variant file, deploy
   values and any tile that exists only for that customer live in that customer's private repo
