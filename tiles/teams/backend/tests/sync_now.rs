@@ -146,7 +146,13 @@ fn sync_now_answers_while_the_sync_is_still_going_and_it_goes_on_to_its_end() {
                 &done["status"],
                 &done["added"]
             ),
-            (202, &done["id"], &json!("running"), &json!("done"), &json!(2))
+            (
+                202,
+                &done["id"],
+                &json!("running"),
+                &json!("done"),
+                &json!(2)
+            )
         );
     });
 }

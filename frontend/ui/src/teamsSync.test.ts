@@ -60,9 +60,7 @@ describe("Sync now", () => {
   });
 
   it("says each reason the server refuses in words of its own", () => {
-    const said = ["sync_running", "no_source"].map((reason) =>
-      refusal(new ApiError(409, reason)),
-    );
+    const said = ["sync_running", "no_source"].map((reason) => refusal(new ApiError(409, reason)));
     expect(new Set([...said, refusal(new ApiError(500, null))]).size).toBe(3);
   });
 });

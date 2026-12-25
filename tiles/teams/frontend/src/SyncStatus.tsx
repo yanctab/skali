@@ -273,17 +273,15 @@ export function Start({ hasSource, running, waiting, refused, onStart }: StartPr
       <Button disabled={waiting || running || !hasSource} onClick={onStart}>
         {running ? "Syncing…" : "Sync now"}
       </Button>
-      {running ? (
-        !refused && (
-          <p className="text-sm text-muted">A sync is running, so another cannot be started.</p>
-        )
-      ) : (
-        !hasSource && (
-          <p className="text-sm text-muted">
-            To sync, first save the address of the team list below.
-          </p>
-        )
-      )}
+      {running
+        ? !refused && (
+            <p className="text-sm text-muted">A sync is running, so another cannot be started.</p>
+          )
+        : !hasSource && (
+            <p className="text-sm text-muted">
+              To sync, first save the address of the team list below.
+            </p>
+          )}
     </div>
   );
 }
