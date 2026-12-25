@@ -394,4 +394,37 @@ mod tests {
         migrating.await.unwrap().unwrap();
         assert_eq!(late, (Some(exit(ExitCode::FAILURE)), 0));
     }
+
+    /// Migrates to the next version, which must not have to wait long.
+    async fn migrate_at_once(db: &TestDb) {
+        let url = db.url();
+        let modules = [newer()];
+        let migrating = crate::database::migrate_command(Some(&url), &modules);
+        tokio::time::timeout(Duration::from_secs(30), migrating)
+            .await
+            .expect("no lock is left behind")
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_tick_that_fails_leaves_no_lock_behind() {
+        let db = migrated(&[]).await;
+        let url = db.url();
+        let code = std::thread::spawn(move || {
+            let seen = Seen::default();
+            tick(&url, vec![ticking("notes", &seen, || panic!("a bug"))])
+        });
+        assert_eq!(code.join().unwrap(), exit(ExitCode::FAILURE));
+        migrate_at_once(&db).await;
+    }
+
+    #[tokio::test]
+    async fn a_tick_that_is_killed_leaves_no_lock_behind() {
+        let db = migrated(&[]).await;
+        let lock = super::lock(Some(&db.url())).await.unwrap();
+        // All that is left of a killed process: its connection ends, with
+        // nothing unlocked and no goodbye
+        drop(lock);
+        migrate_at_once(&db).await;
+    }
 }
