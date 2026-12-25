@@ -6,6 +6,7 @@ use skali_module_api::sqlx::{self, postgres::PgRow, Connection, PgConnection, Pg
 use skali_module_api::{Ctx, UserId};
 
 use crate::changes::Changes;
+use crate::practices;
 
 /// How many runs are kept.
 const KEPT: i64 = 20;
@@ -53,8 +54,18 @@ pub struct Teams {
 #[derive(Debug, Serialize)]
 #[serde(crate = "skali_module_api::serde")]
 pub struct Unread {
+    /// The team's `id`, by which the line is added by hand.
+    pub team_id: i64,
     pub team: String,
-    pub lines: Vec<String>,
+    pub lines: Vec<UnreadLine>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct UnreadLine {
+    pub line: String,
+    /// It starts with a weekday, so it is a practice if it is anything.
+    pub practice: bool,
 }
 
 /// How far a run that is going has come.
@@ -280,13 +291,18 @@ async fn add_unread(db: &PgPool, runs: &mut [Run]) -> Result<(), sqlx::Error> {
         // Two teams may have the same name
         if before != Some((id, team)) {
             run.unread.push(Unread {
+                team_id: team,
                 team: row.try_get("name")?,
                 lines: Vec::new(),
             });
             before = Some((id, team));
         }
         if let Some(unread) = run.unread.last_mut() {
-            unread.lines.push(row.try_get("line")?);
+            let line: String = row.try_get("line")?;
+            unread.lines.push(UnreadLine {
+                practice: practices::starts_with_weekday(&line),
+                line,
+            });
         }
     }
     Ok(())

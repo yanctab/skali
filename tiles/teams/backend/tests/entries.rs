@@ -158,3 +158,207 @@ fn an_admin_is_told_which_entries_are_manual_and_their_ids() {
         );
     });
 }
+
+/// The status and reason of an answer.
+async fn answered(app: &TestApp, caller: &Caller, method: &str, path: &str, body: Value) -> Value {
+    let answer = app.send(caller, method, path, body).await;
+    json!([answer.status, answer.body["reason"]])
+}
+
+/// The path of the team's only crawled coach, or practice of Monday.
+async fn crawled_path(app: &TestApp, team: i64, what: &str, table: &str) -> String {
+    let id: i64 = sqlx::query_scalar(&format!(
+        "SELECT min(id) FROM teams.{table} WHERE team_id = $1 AND origin = 'svenskalag'"
+    ))
+    .bind(team)
+    .fetch_one(app.db())
+    .await
+    .unwrap();
+    format!("/admin/teams/{team}/{what}/{id}")
+}
+
+#[test]
+fn a_crawled_entry_is_neither_changed_nor_deleted() {
+    run(async {
+        let (app, admin) = stored().await;
+        let team = id_of(&app, "Youth Red").await;
+        let before = shown(&app, &admin, "Youth Red").await;
+        let coach_path = crawled_path(&app, team, "coaches", "coach").await;
+        let practice_path = crawled_path(&app, team, "practices", "practice").await;
+        let monday = practice("monday", "08:00", "09:00", "", "");
+        let mut answers = Vec::new();
+        for (method, path, body) in [
+            ("PUT", &coach_path, coach("Kim Sample", "")),
+            ("DELETE", &coach_path, json!({})),
+            ("PUT", &practice_path, monday),
+            ("DELETE", &practice_path, json!({})),
+        ] {
+            answers.push(answered(&app, &admin, method, path, body).await);
+        }
+        let refused = json!([409, "entry_crawled"]);
+        assert_eq!(
+            (answers, shown(&app, &admin, "Youth Red").await),
+            (vec![refused; 4], before)
+        );
+    });
+}
+
+#[test]
+fn a_blank_name_no_weekday_and_an_end_not_after_the_start_are_refused_with_a_reason() {
+    run(async {
+        let (app, admin) = stored().await;
+        let team = id_of(&app, "Walking group").await;
+        let coaches = format!("/admin/teams/{team}/coaches");
+        let practices = format!("/admin/teams/{team}/practices");
+        let on = |weekday: &str, starts: &str, ends: &str| practice(weekday, starts, ends, "", "");
+        let mut answers = Vec::new();
+        for (path, body) in [
+            (&coaches, coach(" \t ", "Ledare")),
+            (&coaches, json!({})),
+            (&practices, on("", "17:00", "18:00")),
+            (&practices, on("someday", "17:00", "18:00")),
+            (&practices, on("monday", "", "18:00")),
+            (&practices, on("monday", "17:00", "25:00")),
+            (&practices, on("monday", "17:00", "17:00")),
+            (&practices, on("monday", "17:00", "9:00")),
+        ] {
+            answers.push(answered(&app, &admin, "POST", path, body).await);
+        }
+        let changed = added(&app, &admin, team, "coaches", coach("Kim Sample", "")).await;
+        answers.push(answered(&app, &admin, "PUT", &changed, coach("", "")).await);
+        let reasons: Vec<_> = [
+            "name_empty",
+            "name_empty",
+            "weekday_unknown",
+            "weekday_unknown",
+            "start_invalid",
+            "end_invalid",
+            "end_not_after_start",
+            "end_not_after_start",
+            "name_empty",
+        ]
+        .map(|reason| json!([400, reason]))
+        .into();
+        assert_eq!(answers, reasons);
+        let walking = shown(&app, &admin, "Walking group").await;
+        assert_eq!(
+            json!([walking["coaches"], walking["practices"]]),
+            json!([[coach("Kim Sample", "")], []])
+        );
+    });
+}
+
+#[test]
+fn what_is_no_longer_there_and_an_add_to_a_removed_team_are_refused() {
+    run(async {
+        let (app, admin) = stored().await;
+        let team = id_of(&app, "Youth Red").await;
+        let other = id_of(&app, "Walking group").await;
+        let kim = coach("Kim Sample", "");
+        let path = added(&app, &admin, team, "coaches", kim.clone()).await;
+        // The entry is another team's
+        let entry = path.rsplit('/').next().unwrap();
+        let mut answers = Vec::new();
+        for (method, path) in [
+            ("PUT", format!("/admin/teams/{other}/coaches/{entry}")),
+            ("DELETE", format!("/admin/teams/{team}/practices/999999")),
+            ("POST", "/admin/teams/999999/coaches".to_string()),
+        ] {
+            answers.push(answered(&app, &admin, method, &path, kim.clone()).await);
+        }
+        let removed = format!("/admin/teams/{team}");
+        app.send(&admin, "DELETE", &removed, json!({})).await;
+        let coaches = format!("{removed}/coaches");
+        answers.push(answered(&app, &admin, "POST", &coaches, kim).await);
+        assert_eq!(
+            json!(answers),
+            json!([
+                [404, "coach_unknown"],
+                [404, "practice_unknown"],
+                [404, "team_unknown"],
+                [409, "team_removed"]
+            ])
+        );
+    });
+}
+
+#[test]
+fn manual_entries_stay_with_a_removed_team_and_go_with_a_deleted_one() {
+    run(async {
+        let (app, admin) = stored().await;
+        let crawled = id_of(&app, "Youth Red").await;
+        let manual = id_of(&app, "Walking group").await;
+        for team in [crawled, manual] {
+            added(&app, &admin, team, "coaches", coach("Kim Sample", "")).await;
+        }
+        let path = format!("/admin/teams/{crawled}");
+        app.send(&admin, "DELETE", &path, json!({})).await;
+        app.send(&admin, "POST", &format!("{path}/restore"), json!({}))
+            .await;
+        let path = format!("/admin/teams/{manual}");
+        app.send(&admin, "DELETE", &path, json!({})).await;
+        let left: Vec<i64> =
+            sqlx::query_scalar("SELECT team_id FROM teams.coach WHERE origin = 'manual'")
+                .fetch_all(app.db())
+                .await
+                .unwrap();
+        assert_eq!(left, [crawled]);
+    });
+}
+
+#[test]
+fn every_change_is_audited_with_ids_and_no_names() {
+    run(async {
+        let (app, admin) = stored().await;
+        let team = id_of(&app, "Youth Red").await;
+        let mut expected = Vec::new();
+        for (kind, what, entry) in [
+            ("coach", "coaches", coach("Kim Sample", "Ledare")),
+            (
+                "practice",
+                "practices",
+                practice("monday", "17:00", "18:00", "North hall", "Kim has the key"),
+            ),
+        ] {
+            let path = added(&app, &admin, team, what, entry.clone()).await;
+            app.send(&admin, "PUT", &path, entry).await;
+            app.send(&admin, "DELETE", &path, json!({})).await;
+            let id = path.rsplit('/').next().unwrap().to_string();
+            for done in ["added", "changed", "deleted"] {
+                expected.push((
+                    format!("teams.{kind}.{done}"),
+                    kind.to_string(),
+                    id.clone(),
+                    json!({ "team": team }),
+                ));
+            }
+        }
+        let audited: Vec<(String, String, String, Value)> = sqlx::query_as(
+            "SELECT action, target_kind, target_id, details FROM skali.audit_log ORDER BY id",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        assert_eq!(audited, expected);
+    });
+}
+
+#[test]
+fn a_user_without_the_permission_is_refused_each_route() {
+    run(async {
+        let (app, _admin) = stored().await;
+        let member = app.user("player@club.example").await;
+        app.grant_to_user("teams", "player@club.example").await;
+        let mut answers = Vec::new();
+        for what in ["coaches", "practices"] {
+            for (method, path) in [
+                ("POST", format!("/admin/teams/1/{what}")),
+                ("PUT", format!("/admin/teams/1/{what}/1")),
+                ("DELETE", format!("/admin/teams/1/{what}/1")),
+            ] {
+                answers.push(app.send(&member, method, &path, json!({})).await.status);
+            }
+        }
+        assert_eq!(answers, [403; 6]);
+    });
+}

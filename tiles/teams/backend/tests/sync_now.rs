@@ -208,6 +208,8 @@ fn a_run_says_what_it_changed_and_what_it_could_not_read() {
             &team_page(&["Coaches", "Cia Example", "we meet outside"]),
         );
         let ran = synced(&app, &admin).await;
+        let a = admin_team(&app, &admin, "A2").await["id"].clone();
+        let c = admin_team(&app, &admin, "C").await["id"].clone();
         assert_eq!(
             json!([ran["status"], ran["teams"], ran["errors"], ran["unread"]]),
             json!([
@@ -221,8 +223,16 @@ fn a_run_says_what_it_changed_and_what_it_could_not_read() {
                 },
                 ["B (/b): the site has no page at the address"],
                 [
-                    { "team": "A2", "lines": ["Onsdag 17-18.30"] },
-                    { "team": "C", "lines": ["we meet outside"] }
+                    {
+                        "team_id": a,
+                        "team": "A2",
+                        "lines": [{ "line": "Onsdag 17-18.30", "practice": true }]
+                    },
+                    {
+                        "team_id": c,
+                        "team": "C",
+                        "lines": [{ "line": "we meet outside", "practice": false }]
+                    }
                 ]
             ])
         );
@@ -304,9 +314,15 @@ fn a_teams_unread_lines_stay_together_when_earlier_runs_have_them_too() {
         let (app, admin) = app_reading(&site, 0).await;
         synced(&app, &admin).await;
         let latest = synced(&app, &admin).await;
+        let id = admin_team(&app, &admin, "A").await["id"].clone();
+        let unread = |line: &str| json!({ "line": line, "practice": false });
         assert_eq!(
             latest["unread"],
-            json!([{ "team": "A", "lines": ["we meet outside", "bring your own ball"] }])
+            json!([{
+                "team_id": id,
+                "team": "A",
+                "lines": [unread("we meet outside"), unread("bring your own ball")]
+            }])
         );
     });
 }
@@ -444,5 +460,52 @@ fn a_sync_leaves_manual_teams_as_they_are_also_one_named_as_a_listed_team() {
             json!([0, 0, 3])
         );
         assert_eq!(manual(teams), Some(before));
+    });
+}
+
+#[test]
+fn a_sync_that_adds_changes_or_removes_entries_leaves_the_manual_ones() {
+    run(async {
+        let site = club().await;
+        let (app, admin) = app_reading(&site, 0).await;
+        synced(&app, &admin).await;
+        let team = admin_team(&app, &admin, "A").await["id"].clone();
+        for (what, entry) in [
+            ("coaches", json!({ "name": "Kim Sample", "role": "" })),
+            (
+                "practices",
+                json!({ "weekday": "friday", "starts_at": "17:00", "ends_at": "18:00" }),
+            ),
+        ] {
+            let path = format!("/admin/teams/{team}/{what}");
+            let added = app.send(&admin, "POST", &path, entry).await;
+            assert_eq!(added.status, 201);
+        }
+        let mut seen = Vec::new();
+        for lines in [
+            &["Coaches", "Cia Example", "", "M\u{e5}ndag 17.00-18.00"][..],
+            &["Coaches", "Bo Example", "", "Tisdag 17.00-18.00"],
+            &["Welcome"],
+        ] {
+            site.serve("/a", 200, &team_page(lines));
+            synced(&app, &admin).await;
+            let team = admin_team(&app, &admin, "A").await;
+            let listed = |what: &str, by: &str| -> Vec<Value> {
+                let entries = team[what].as_array().expect("entries").iter();
+                entries.map(|entry| entry[by].clone()).collect()
+            };
+            seen.push(json!([
+                listed("coaches", "name"),
+                listed("practices", "weekday")
+            ]));
+        }
+        assert_eq!(
+            json!(seen),
+            json!([
+                [["Cia Example", "Kim Sample"], ["monday", "friday"]],
+                [["Bo Example", "Kim Sample"], ["tuesday", "friday"]],
+                [["Kim Sample"], ["friday"]]
+            ])
+        );
     });
 }
