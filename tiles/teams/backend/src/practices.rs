@@ -2,6 +2,8 @@
 
 use skali_module_api::serde::{Serialize, Serializer};
 
+use crate::contacts::{self, Times};
+
 /// What a line says about practising.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Line {
@@ -161,7 +163,13 @@ fn time_ranges(line: &str) -> Vec<Range> {
 /// The practice on a `day`, from what the line has after its weekday: one time
 /// range, the hall before or after it, and a note in parentheses.
 fn practice(weekday: u8, rest: &str) -> Option<Practice> {
-    let ranges = time_ranges(rest);
+    // A time in parentheses is a part of a note
+    let open = |range: &Range| {
+        let before = &rest[..range.start];
+        before.matches('(').count() > before.matches(')').count()
+    };
+    let mut ranges = time_ranges(rest);
+    ranges.retain(|range| !open(range));
     let [range] = ranges.as_slice() else {
         return None;
     };
@@ -172,10 +180,10 @@ fn practice(weekday: u8, rest: &str) -> Option<Practice> {
     if starts_at >= ends_at {
         return None;
     }
-    let (before, mut notes) = notes_of(&rest[..range.start]);
-    let (after, more) = notes_of(&rest[range.to.end..]);
+    let (before, mut notes) = hall_and_notes(&rest[..range.start]);
+    let (after, more) = hall_and_notes(&rest[range.to.end..]);
     notes.extend(more);
-    let venue = match (hall(without_kl(&before)), hall(&after)) {
+    let venue = match (hall(without_kl(&before)), after) {
         (before, after) if after.is_empty() => before,
         (before, after) if before.is_empty() => after,
         _ => return None,
@@ -196,7 +204,21 @@ fn practice(weekday: u8, rest: &str) -> Option<Practice> {
     })
 }
 
-/// Takes out the texts in parentheses.
+/// What one side of the time says of the hall, and its notes, with no
+/// contact details in either.
+fn hall_and_notes(text: &str) -> (String, Vec<String>) {
+    let clean = |text: &str| {
+        let line = contacts::without_contacts(text, Times::Kept);
+        hall(&contacts::shown(&line))
+    };
+    // Addresses first: `(at)` is no note
+    let (kept, notes) = notes_of(&contacts::without_addresses(text));
+    let notes = notes.iter().map(|note| clean(note));
+    (clean(&kept), notes.filter(|note| !note.is_empty()).collect())
+}
+
+/// Takes out the texts in parentheses. Parentheses without a letter stay: they
+/// can be a part of a phone number, as in `+46 (0)70`.
 fn notes_of(text: &str) -> (String, Vec<String>) {
     let mut kept = String::new();
     let mut notes = Vec::new();
@@ -205,11 +227,13 @@ fn notes_of(text: &str) -> (String, Vec<String>) {
         let Some(length) = rest[open..].find(')') else {
             break;
         };
-        kept.push_str(&rest[..open]);
-        kept.push(' ');
-        let note = hall(&rest[open + 1..open + length]);
-        if !note.is_empty() {
-            notes.push(note);
+        let inside = &rest[open + 1..open + length];
+        if inside.contains(char::is_alphabetic) {
+            kept.push_str(&rest[..open]);
+            kept.push(' ');
+            notes.push(inside.to_string());
+        } else {
+            kept.push_str(&rest[..=open + length]);
         }
         rest = &rest[open + length + 1..];
     }
@@ -315,6 +339,26 @@ mod tests {
                 "Example Hall",
                 "the small one, from week 34"
             )
+        );
+    }
+
+    #[test]
+    fn contact_details_are_in_no_hall_or_note() {
+        for line in [
+            "Måndag Example Hall 070-123 45 67 17.00-18.30 (indoors, anna@club.example)",
+            "Måndag 17.00-18.30 Example Hall, +46 (0)70 765 43 21 (indoors 0701234567)",
+            "Måndag 17.00-18.30 Example Hall tel: 070 222 33 44 (indoors anna (at) club.example)",
+            "Måndag anna (at) club.example Example Hall 17.00-18.30 (indoors) (070-123 45 67)",
+        ] {
+            assert_eq!(
+                read(line),
+                practice(1, "17:00", "18:30", "Example Hall", "indoors"),
+                "{line}"
+            );
+        }
+        assert_eq!(
+            read("Måndag 17.00-18.30 (changing 16.45-17.00)"),
+            practice(1, "17:00", "18:30", "", "changing 16.45-17.00")
         );
     }
 

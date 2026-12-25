@@ -6,6 +6,7 @@ mod api;
 mod changes;
 mod cli;
 mod coaches;
+mod contacts;
 mod fetching;
 mod html;
 mod list;

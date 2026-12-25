@@ -790,10 +790,13 @@ fn no_phone_number_email_address_or_player_gets_anywhere() {
             "Anna Example",
             "Bertil Example",
             "Call or write to any time",
+            "Sample Hall",
+            "bring shoes",
+            "Onsdag ring eller",
         ];
         assert_eq!(
             (found, read.map(|text| all.contains(text))),
-            (vec![], [true; 3])
+            (vec![], [true; 6])
         );
     });
 }
