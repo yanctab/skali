@@ -9,6 +9,11 @@ variant="${1:-}"
 shift
 
 # the local cluster's kubeconfig only, never the user's current one
-kube=(kubectl --kubeconfig "$SKALI_CLUSTER_DIR/kubeconfig" -n "skali-$variant")
+kubeconfig="$SKALI_CLUSTER_DIR/kubeconfig"
+[[ -f "$kubeconfig" ]] || die "there is no local cluster: run 'just cluster-up $variant'"
+command -v kubectl > /dev/null 2>&1 || die "kubectl is not installed: run 'just setup'"
+kube=(kubectl --kubeconfig "$kubeconfig" -n "skali-$variant")
+"${kube[@]}" get deployment api --request-timeout=10s > /dev/null ||
+    die "skali-$variant is not installed in the local cluster, or the cluster does not run: run 'just cluster-up $variant'"
 # the container logs JSON; for someone at a terminal the errors are plain text
 exec "${kube[@]}" exec deploy/api -c api -- env SKALI_LOG_FORMAT=pretty skali "$@"

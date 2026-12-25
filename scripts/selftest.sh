@@ -757,7 +757,12 @@ while [[ $# -gt 0 && "$1" != -- ]]; do
     [[ "$1" == exec ]] && is_exec=1
     shift
 done
-[[ -n "${is_exec:-}" ]] || exit 0
+if [[ -z "${is_exec:-}" ]]; then
+    # the only deployment there is
+    grep -q -- '-n skali-demo ' <<< "$(tail -n 1 "$RUN/kubectl-calls")" && exit 0
+    echo 'Error from server (NotFound): namespaces not found' >&2
+    exit 1
+fi
 shift
 exec "$@"
 STUB
@@ -788,6 +793,12 @@ passes_the_command_through() {
 }
 check "cluster-run keeps arguments whole, stdout and the exit code the command's, and errors readable" \
     passes_the_command_through
+refuses "cluster-run with a variant that is not installed names just cluster-up" \
+    "skali-club is not installed in the local cluster, or the cluster does not run: run 'just cluster-up club'" \
+    cluster_run club tick
+refuses "cluster-run without a cluster says so and names just cluster-up" \
+    "there is no local cluster: run 'just cluster-up demo'" \
+    env RUN="$run" XDG_DATA_HOME="$run/nothing" PATH="$run/bin:$PATH" just cluster-run demo tick
 # cluster-run: end
 
 # clean and clean-worktrees, in temporary repos of their own
