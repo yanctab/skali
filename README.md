@@ -129,6 +129,7 @@ just cluster-down     remove the local cluster and all its data
 just argocd-up        Argo CD takes over the demo as the test environment, see below
 just try [--recreate-database] [<number>...]
                       put the latest main, and pull requests, into the test environment
+just release          release what has changed on main; CI runs it, see below
 just status demo      what runs in the local cluster and whether it is healthy
 just logs demo        the logs of api and its migration in the local cluster
 just cluster-run demo tick
@@ -449,6 +450,35 @@ is put back, and an object that `test` no longer has is removed. The database an
 never removed by Argo CD, also when `test` no longer has them or the Application is deleted.
 
 `just cluster-down` removes Argo CD with the rest of the cluster; the branch `test` stays.
+
+## Releases
+
+A merge that changes what runs becomes a release: the demo's two images in GHCR,
+`ghcr.io/yanctab/skali-demo` and `skali-demo-site`, public, and a GitHub Release with its tag
+([ADR 0027](docs/adr/0027-argocd-and-releases.md)). The release's file `images.yaml` names both
+images by digest, and its text lists what is new. Only skali has releases; a variant repo has none
+yet.
+
+CI's job `release` runs `just release` after the check has passed on a push to `main`; there is
+nothing to run by hand. Only that job may write packages and releases.
+
+- **Which commit.** The newest on `main` whose CI has passed, so several quick merges give one
+  release, also when their CI runs finish in another order.
+- **Whether.** The files are compared with those of the last release. A change to documentation or
+  tests only gives none (`*.md`, `docs/`, the licence, the tests and the selftest's scripts); any
+  other path counts as something that runs.
+- **The number** follows the types of the commits that change what runs: `fix` raises the last,
+  `feat` the middle, and a breaking change (`!`, or a `BREAKING CHANGE:` line) the middle until 1.0,
+  then the first. Any other commit raises the last. The first release is `v0.1.0`.
+- **The steps** are decide, number, build, upload, check, tag and release, and a failed one stops
+  the rest. The check fetches both images by digest without a login and starts them: the program
+  migrates an empty database and answers on `/api/healthz`, and the site shows the start page.
+- **A stopped run** is continued by running the job again ("Re-run failed jobs"), or by the next
+  run: it makes no second number and no second release.
+
+**Once, for the first release:** GitHub makes a new package private, so the check fails and says so;
+nothing is tagged or released. Make both packages public on their settings pages, which the message
+names, and run the job again.
 
 ## Running the tick
 
