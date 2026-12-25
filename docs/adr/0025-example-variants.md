@@ -5,6 +5,8 @@
 - Changes: ADR 0010 (§4: the skali repo has more variants than the demo), ADR 0003 (what a new
   project starts from; where a tile starts and when it moves). See "Edits made in other documents"
   at the end.
+- Revised by: ADR 0029 (one test variant is built and checked in full; the others get the
+  light checks)
 
 ## Context
 
@@ -77,7 +79,8 @@ customer repos keep making the same change to theirs.
 
 - Positive: skali can be run the way a club or a company would have it.
 - Positive: a customer repo starts from something that works, with no new concept to learn.
-- Negative: every variant is built and checked by the tests, so the full run takes longer.
+- Negative: every variant is built and checked by the tests, so the full run takes longer
+  (revised by ADR 0029: only the test variant in full, the others with the light checks).
 - Negative: a tile that is added to an example does not reach the customer repos that started from
   it. Each adds the tile itself.
 - Negative: the `context` module has two sources, the crawler of a club service's website and files
