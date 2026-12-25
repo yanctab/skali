@@ -109,10 +109,7 @@ export function SourceForm({ source, save }: SourceFormProps) {
           >
             <TextArea rows={6} {...input("coachHeadings")} />
           </FormField>
-          <FormField
-            label="Other headings"
-            hint="One a line. One of these ends a list of coaches."
-          >
+          <FormField label="Other headings" hint="One a line. One of these ends a list of coaches.">
             <TextArea rows={6} {...input("otherHeadings")} />
           </FormField>
         </div>
