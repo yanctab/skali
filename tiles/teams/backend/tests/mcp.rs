@@ -1,7 +1,12 @@
 //! The module's MCP tool, through `/mcp`.
 
+#[path = "support/site.rs"]
+#[allow(dead_code)]
+mod site;
+
 use skali_module_api::serde_json::{self, Value};
 use skali_module_api::sqlx;
+use site::Site;
 use skali_testing::{json, run, TestApp};
 
 /// Teams in every state, as syncs and admins leave them.
@@ -178,5 +183,39 @@ fn the_description_says_what_practices_are_and_that_cancelled_ones_do_not_show()
             said.iter().all(|words| description.contains(words)),
             "{description}"
         );
+    });
+}
+
+#[test]
+fn no_phone_number_or_email_address_of_a_team_page_is_in_an_answer() {
+    run(async {
+        let site = Site::start().await;
+        site.serve("/robots.txt", 200, "");
+        site.serve(
+            "/our-teams",
+            200,
+            include_str!("fixtures/team-list.html"),
+        );
+        site.serve("/youth-red", 200, include_str!("fixtures/team-page.html"));
+        let app = TestApp::new(tile_teams::module()).await;
+        let admin = app.admin().await;
+        let source = json!({
+            "address": format!("{}/our-teams", site.address),
+            "coach_headings": ["Coaches", "Leaders"],
+            "other_headings": ["Contact"],
+            "pause_ms": 0
+        });
+        app.send(&admin, "PUT", "/admin/source", source).await;
+        app.command("admin@club.example", &["sync"]).await.unwrap();
+        app.mcp_settings(true, true).await;
+        app.grant_to_public("teams").await;
+        let answer = list_teams(&app, json!({})).await.to_string();
+        // The page was read: its coaches and practices are there
+        for read in ["Anna Example", "Bertil Example", "Example Hall", "Sample Hall"] {
+            assert!(answer.contains(read), "{read} is not in {answer}");
+        }
+        for secret in ["070", "123 45", "765 43", "222 33", "@", "(at)"] {
+            assert!(!answer.contains(secret), "{secret} is in {answer}");
+        }
     });
 }
