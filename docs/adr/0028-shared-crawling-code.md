@@ -1,6 +1,6 @@
 # ADR 0028: Shared crawling code that a tile may choose to use
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Changes: ADR 0005 (§1: which shared crates; §10: the fetch and the `robots.txt` reader are
   shared), ADR 0010 (§5: what the two crawlers share), ADR 0012 (§3: the first shared code),
