@@ -17,14 +17,17 @@ const ADMIN: &str = "admin@club.example";
 /// A list of teams under several headings, one of them linked twice.
 const LIST: &str = include_str!("fixtures/team-list.html");
 
+/// The pages of the teams of [`LIST`], in its order.
+const PAGES: [&str; 4] = ["/youth-red", "/youth-blue", "/seniors", "/walking"];
+
 /// Saves a source with its list at `address`, without a pause between
 /// requests.
 async fn set_address(app: &TestApp, address: &str) {
     let admin = app.admin().await;
     let source = json!({
         "address": address,
-        "coach_headings": ["Coaches"],
-        "other_headings": [],
+        "coach_headings": ["Coaches", "Leaders"],
+        "other_headings": ["Contact"],
         "pause_ms": 0
     });
     let saved = app.send(&admin, "PUT", "/admin/source", source).await;
@@ -252,7 +255,10 @@ fn the_list_may_be_at_any_path_and_nothing_else_is_asked_for() {
             sync(&app).await.unwrap();
             asked.push((stored(&app).await.len(), site.requested()));
         }
-        let expected = |path: &str| (4, vec!["/robots.txt".to_string(), path.to_string()]);
+        let expected = |path: &str| {
+            let asked = ["/robots.txt", path].into_iter().chain(PAGES);
+            (4, asked.map(str::to_string).collect::<Vec<_>>())
+        };
         assert_eq!(
             asked,
             [
@@ -287,7 +293,7 @@ fn five_redirects_are_followed_and_a_sixth_fails() {
         assert_eq!(
             answers,
             [
-                (Ok("4 added, 0 updated".to_string()), 7),
+                (Ok("4 added, 0 updated".to_string()), 11),
                 (Err("too many redirects".to_string()), 7),
             ]
         );
@@ -339,7 +345,11 @@ fn a_robots_txt_redirected_to_one_on_the_same_website_is_read_there() {
         site.serve("/our-teams", 301, &format!("{}/our-teams", other.address));
         sync(&app).await.unwrap();
         // Its rules are read once, though the list leads there too
-        assert_eq!(other.requested(), ["/robots.txt", "/our-teams"]);
+        let asked: Vec<&str> = ["/robots.txt", "/our-teams"]
+            .into_iter()
+            .chain(PAGES)
+            .collect();
+        assert_eq!(other.requested(), asked);
     });
 }
 
@@ -523,5 +533,57 @@ fn a_user_without_the_permission_is_refused_the_command() {
         app.user("bob@club.example").await;
         let answer = app.command("bob@club.example", &["sync"]).await;
         assert_eq!((answer.is_err(), site.requested()), (true, vec![]));
+    });
+}
+
+/// A team page with these lines in its introduction.
+fn team_page(lines: &[&str]) -> String {
+    let lines: String = lines.iter().map(|line| format!("<p>{line}</p>")).collect();
+    format!(
+        "<div class=\"colMid\"><div class=\"section-content published\">\
+         <div class=\"template template-type-1\"><div class=\"template-text\">{lines}\
+         </div></div></div></div>"
+    )
+}
+
+/// The team, name and role of each stored coach.
+async fn coaches(app: &TestApp) -> Vec<(String, String, String)> {
+    sqlx::query_as(
+        "SELECT t.name, c.name, c.role FROM teams.coach c JOIN teams.team t ON t.id = c.team_id
+         ORDER BY t.position, c.position",
+    )
+    .fetch_all(app.db())
+    .await
+    .unwrap()
+}
+
+fn coach(team: &str, name: &str, role: &str) -> (String, String, String) {
+    (team.to_string(), name.to_string(), role.to_string())
+}
+
+#[test]
+fn a_sync_adds_changes_and_removes_coaches_as_the_page_does() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/youth-red", "Youth Red")])).await;
+        let first = ["Coaches", "Anna Example", "Bertil Example"];
+        site.serve("/youth-red", 200, &team_page(&first));
+        sync(&app).await.unwrap();
+        let added = coaches(&app).await;
+        let then = ["Leaders", "Anna Example", "Cecilia Example"];
+        site.serve("/youth-red", 200, &team_page(&then));
+        sync(&app).await.unwrap();
+        assert_eq!(
+            (added, coaches(&app).await),
+            (
+                vec![
+                    coach("Youth Red", "Anna Example", "Coaches"),
+                    coach("Youth Red", "Bertil Example", "Coaches"),
+                ],
+                vec![
+                    coach("Youth Red", "Anna Example", "Leaders"),
+                    coach("Youth Red", "Cecilia Example", "Leaders"),
+                ]
+            )
+        );
     });
 }

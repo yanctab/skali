@@ -2,8 +2,9 @@
 
 use std::collections::HashMap;
 
-use skali_module_api::sqlx::{self, PgPool, Row};
+use skali_module_api::sqlx::{self, PgConnection, PgPool, Row};
 
+use crate::coaches::{Coach, Reading};
 use crate::list::Listed;
 use crate::source::Source;
 
@@ -68,24 +69,62 @@ pub async fn crawled(db: &PgPool) -> Result<HashMap<String, Stored>, sqlx::Error
         .collect()
 }
 
-/// Stores the teams of the list, in its order. A team that is there keeps its
-/// `id`; one that is not on the list is left as it is.
-pub async fn store(db: &PgPool, teams: &[Listed]) -> Result<(), sqlx::Error> {
+/// Stores the teams of the list, in its order, with what was read of each
+/// one's page. A team that is there keeps its `id`; one that is not on the list
+/// is left as it is, and so are the coaches of one whose page was not read.
+pub async fn store(
+    db: &PgPool,
+    teams: &[Listed],
+    pages: &[Option<Reading>],
+) -> Result<(), sqlx::Error> {
     let mut transaction = db.begin().await?;
-    for (position, team) in (0_i32..).zip(teams) {
-        sqlx::query(
+    for ((position, team), page) in (0_i32..).zip(teams).zip(pages) {
+        let id: i64 = sqlx::query_scalar(
             "INSERT INTO teams.team (name, origin, source_ref, group_heading, position)
              VALUES ($1, 'svenskalag', $2, $3, $4)
              ON CONFLICT (source_ref) DO UPDATE SET
                  (name, group_heading, position) =
-                 (EXCLUDED.name, EXCLUDED.group_heading, EXCLUDED.position)",
+                 (EXCLUDED.name, EXCLUDED.group_heading, EXCLUDED.position)
+             RETURNING id",
         )
         .bind(&team.name)
         .bind(&team.path)
         .bind(&team.group)
         .bind(position)
-        .execute(&mut *transaction)
+        .fetch_one(&mut *transaction)
         .await?;
+        if let Some(read) = page {
+            store_coaches(&mut transaction, id, &read.coaches).await?;
+        }
     }
     transaction.commit().await
+}
+
+/// Replaces the coaches that a team's page gave with those it gives now.
+async fn store_coaches(
+    db: &mut PgConnection,
+    team: i64,
+    coaches: &[Coach],
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM teams.coach WHERE team_id = $1 AND origin = 'svenskalag'")
+        .bind(team)
+        .execute(&mut *db)
+        .await?;
+    for (position, coach) in (0_i32..).zip(coaches) {
+        sqlx::query(
+            "INSERT INTO teams.coach (team_id, name, role, origin, position)
+             VALUES ($1, $2, $3, 'svenskalag', $4)",
+        )
+        .bind(team)
+        .bind(&coach.name)
+        .bind(&coach.role)
+        .bind(position)
+        .execute(&mut *db)
+        .await?;
+    }
+    sqlx::query("UPDATE teams.team SET last_read = now() WHERE id = $1")
+        .bind(team)
+        .execute(&mut *db)
+        .await?;
+    Ok(())
 }

@@ -1,4 +1,5 @@
-//! The sync: reads the team list and stores its teams, one sync at a time.
+//! The sync: reads the team list and the teams' pages and stores what they
+//! say, one sync at a time.
 
 use skali_module_api::sqlx::PgPool;
 use skali_module_api::UserId;
@@ -6,7 +7,7 @@ use url::Url;
 
 use crate::changes::{self, Changes};
 use crate::source::Source;
-use crate::{fetching, list, repo, run};
+use crate::{coaches, fetching, list, page, repo, run};
 
 /// Why a sync does not start.
 pub enum NotStarted {
@@ -100,8 +101,8 @@ async fn read(
     address: &Url,
     dry_run: bool,
 ) -> Result<Changes, String> {
-    let (html, found) = fetching::list_page(source, address).await?;
-    let listed = list::teams(&html, &found);
+    let (html, mut site) = fetching::list_page(source, address).await?;
+    let listed = list::teams(&html, &site.found);
     // A changed page layout must not look like a club without teams
     if listed.is_empty() {
         return Err("there are no teams on the list".to_string());
@@ -110,8 +111,16 @@ async fn read(
         .await
         .map_err(|_| "could not read the teams")?;
     let changes = changes::between(&listed, &stored);
+    let mut pages = Vec::new();
+    for team in &listed {
+        let page = site.team_page(&team.path).await;
+        pages.push(page.ok().map(|html| {
+            let blocks = page::introduction(&html);
+            coaches::read(&blocks, &source.coach_headings, &source.other_headings)
+        }));
+    }
     if !dry_run {
-        repo::store(db, &listed)
+        repo::store(db, &listed, &pages)
             .await
             .map_err(|_| "could not store the teams")?;
     }
