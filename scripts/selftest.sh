@@ -699,6 +699,45 @@ setup_installs_certutil() {
     grep -q 'need certutil || sudo apt-get install -y libnss3-tools' skali/scripts/setup.sh
 }
 check "setup installs certutil" setup_installs_certutil
+adds_to_the_machine() {
+    local certificate="$trust/data/skali/authority/ca.crt" expected
+    rm -f "$trust/sudo-calls"
+    cluster_trust > "$trust/output" || { cat "$trust/output"; return 1; }
+    expected="install -m 0644 $certificate /usr/local/share/ca-certificates/skali-local-authority.crt
+update-ca-certificates"
+    [[ "$(cat "$trust/sudo-calls")" == "$expected" ]] || { cat "$trust/sudo-calls"; return 1; }
+}
+check "cluster-trust adds the certificate, not the key, to the machine's trusted ones" adds_to_the_machine
+says_what_it_will_change_first() {
+    local before
+    before="$(sed -n '1,/sudo will ask/p' "$trust/output")"
+    grep -q '/usr/local/share/ca-certificates/skali-local-authority.crt' <<< "$before" &&
+        grep -q "$trust/home/.pki/nssdb" <<< "$before" &&
+        grep -q 'sudo will ask' <<< "$before" || { cat "$trust/output"; return 1; }
+}
+check "cluster-trust says beforehand what it will change and that it asks for sudo" says_what_it_will_change_first
+# the browsers' stores as browsers leave them: Firefox profiles, one of a
+# snap, and a Chromium snap
+firefox_profiles=(.mozilla/firefox/one.default snap/firefox/common/.mozilla/firefox/two.default
+    .config/mozilla/firefox/three.default)
+for profile in "${firefox_profiles[@]}"; do
+    mkdir -p "$trust/home/$profile"
+    certutil -N -d "sql:$trust/home/$profile" --empty-password
+done
+mkdir -p "$trust/home/snap/chromium/current"
+# every store trusts the authority of now, for web sites, and holds no other
+browsers_trust_the_authority() {
+    cluster_trust > "$trust/output" || { cat "$trust/output"; return 1; }
+    local store listed
+    for store in .pki/nssdb snap/chromium/current/.pki/nssdb "${firefox_profiles[@]}"; do
+        listed="$(certutil -L -d "sql:$trust/home/$store")" || return 1
+        [[ "$(grep -c '^skali local authority  *C,, *$' <<< "$listed")" == 1 ]] ||
+            { echo "$store: $listed"; return 1; }
+        [[ "$(certutil -L -d "sql:$trust/home/$store" -n 'skali local authority' -a | tr -d '\r')" == \
+            "$(cat "$trust/data/skali/authority/ca.crt")" ]] || { echo "$store: another certificate"; return 1; }
+    done
+}
+check "cluster-trust adds the authority to the user's browsers" browsers_trust_the_authority
 # cluster-trust: end
 
 # clean and clean-worktrees, in temporary repos of their own
