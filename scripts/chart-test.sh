@@ -142,3 +142,32 @@ echo "ok   chart: describes every value"
 has "$database" 'argocd.argoproj.io/sync-options: Prune=false,Delete=false' \
     "Argo CD may remove the database"
 echo "ok   chart: protects the database from removal by Argo CD"
+
+# What Argo CD is given (deploy/cluster/argocd)
+argocd="$SKALI_DIR/deploy/cluster/argocd"
+[[ -f "$argocd/project.yaml" && -f "$argocd/application.yaml" ]] || die "argocd: no project or Application"
+
+# group/kind of everything the chart has, and of everything the project allows
+rendered_kinds="$(helm template skali-demo "$chart" "${values[@]}" | awk '
+    $1 == "apiVersion:" && /^apiVersion/ { group = index($2, "/") ? substr($2, 1, index($2, "/") - 1) : "" }
+    /^kind:/ { print group "/" $2 }' | sort -u)"
+allowed_kinds="$(sed -nE 's/^ *- \{ group: "?([a-z0-9.-]*)"?, kind: ([A-Za-z]+) \}$/\1\/\2/p' "$argocd/project.yaml" | sort -u)"
+[[ "$rendered_kinds" == "$allowed_kinds" ]] ||
+    die "argocd: the project allows [$(tr '\n' ' ' <<< "$allowed_kinds")], the chart has [$(tr '\n' ' ' <<< "$rendered_kinds")]"
+project="$(cat "$argocd/project.yaml")"
+has "$project" 'namespace: skali-demo' "the project does not name the test namespace"
+[[ "$(grep -c 'namespace: ' <<< "$project")" == 2 ]] || die "argocd: the project allows more than one namespace"
+has "$project" '"@REPO_URL@"' "the project does not allow this repo"
+[[ "$(grep -c 'REPO_URL@"$' <<< "$project")" == 1 ]] || die "argocd: the project has no single repo"
+! grep -qE 'clusterResourceWhitelist|"\*"|'"'\*'" <<< "$project" || die "argocd: the project allows too much"
+echo "ok   argocd: the test project allows this repo, its namespace and the chart's kinds only"
+
+application="$(cat "$argocd/application.yaml")"
+# the chart's selectors hold the release's name, which cannot be changed later
+has "$application" 'name: skali-demo' "the Application does not have the Helm release's name"
+has "$application" 'releaseName: skali-demo' "the Application's release has another name"
+has "$application" 'targetRevision: test' "the Application does not follow the test branch"
+has "$application" 'prune: true' "what git no longer has is not removed"
+has "$application" 'selfHeal: true' "a change made by hand is not put back"
+! grep -q 'finalizers' <<< "$application" || die "argocd: deleting the Application would delete the deployment"
+echo "ok   argocd: the test Application follows test, under the release's name"
