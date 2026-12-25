@@ -10,6 +10,7 @@ mod fetching;
 mod html;
 mod list;
 mod page;
+mod practices;
 mod repo;
 mod run;
 mod source;
