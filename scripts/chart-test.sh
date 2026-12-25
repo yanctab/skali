@@ -112,3 +112,8 @@ refuses tick.shedule
 
 has "$tick" 'concurrencyPolicy: Forbid' "two ticks can overlap"
 echo "ok   chart: never overlaps two ticks"
+
+# a tick that cannot do its work ends non-zero: one attempt, then a failed job
+has "$tick" 'backoffLimit: 0' "a failed tick is retried"
+has "$tick" 'restartPolicy: Never' "a failed tick is restarted in its pod"
+echo "ok   chart: shows a failed tick as a failed job, not retried"
