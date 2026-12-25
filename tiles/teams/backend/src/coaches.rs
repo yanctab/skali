@@ -1,8 +1,8 @@
-//! The coaches in the introduction of a team's page. Pure.
+//! The coaches and practices in the introduction of a team's page. Pure.
 
 use skali_module_api::serde::Serialize;
 
-use crate::practices;
+use crate::practices::{self, Line, Practice};
 
 /// A coach, with the heading they stand under.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -17,12 +17,14 @@ pub struct Coach {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Reading {
     pub coaches: Vec<Coach>,
+    pub practices: Vec<Practice>,
     /// The lines in a list of coaches that are neither a name nor contact
     /// details.
     pub unread: Vec<String>,
 }
 
-/// Reads the coaches under the `coach_headings`, block by block.
+/// Reads the coaches under the `coach_headings` and the weekly practices,
+/// block by block.
 pub fn read(
     blocks: &[Vec<String>],
     coach_headings: &[String],
@@ -46,9 +48,13 @@ pub fn read(
             }
             // No day is a name, with a time or without one
             if practices::starts_with_weekday(line) {
-                if practices::read(line) == practices::Line::Unread {
-                    let line = without_contacts(line, Times::Kept);
-                    read.unread.push(shown(&line));
+                match practices::read(line) {
+                    Line::Practice(practice) => read.practices.push(practice),
+                    Line::Unread => {
+                        let line = without_contacts(line, Times::Kept);
+                        read.unread.push(shown(&line));
+                    }
+                    Line::Neither => {}
                 }
                 // Asked of the line as written: a time is not a phone number
                 if practices::has_time_range(line) {

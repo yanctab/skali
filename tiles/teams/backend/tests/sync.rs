@@ -866,3 +866,51 @@ fn a_weekday_line_that_cannot_be_read_is_unread_except_in_the_news() {
         );
     });
 }
+
+/// The team, weekday, times, hall and note of each stored practice.
+async fn practices(app: &TestApp) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT concat_ws('|', t.name, p.weekday, to_char(p.starts_at, 'HH24:MI'),
+             to_char(p.ends_at, 'HH24:MI'), p.venue, p.note)
+         FROM teams.practice p JOIN teams.team t ON t.id = p.team_id
+         ORDER BY t.position, p.position",
+    )
+    .fetch_all(app.db())
+    .await
+    .unwrap()
+}
+
+#[test]
+fn a_sync_adds_changes_and_removes_practices_as_the_page_does() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/a", "A")])).await;
+        let first = [
+            "Måndag 17.00-18.30 Example Hall",
+            "Torsdagar: Sample Hall 18:00-19:00 (outdoors in May)",
+        ];
+        site.serve("/a", 200, &team_page(&first));
+        sync(&app).await.unwrap();
+        let added = practices(&app).await;
+        site.serve("/a", 200, &team_page(&["Tisdag 16.00-17.00 Example Hall"]));
+        sync(&app).await.unwrap();
+        let changed = practices(&app).await;
+        site.serve("/a", 500, "");
+        sync(&app).await.unwrap();
+        let after_failure = practices(&app).await;
+        site.serve("/a", 200, &team_page(&["Welcome"]));
+        sync(&app).await.unwrap();
+        let tuesday = vec!["A|2|16:00|17:00|Example Hall|".to_string()];
+        assert_eq!(
+            (added, changed, after_failure, practices(&app).await),
+            (
+                vec![
+                    "A|1|17:00|18:30|Example Hall|".to_string(),
+                    "A|4|18:00|19:00|Sample Hall|outdoors in May".to_string(),
+                ],
+                tuesday.clone(),
+                tuesday,
+                vec![]
+            )
+        );
+    });
+}
