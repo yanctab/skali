@@ -46,14 +46,19 @@ pull_names() {
 # Ends when one of the pull requests may not be tried: its code is built and run
 # here. Only GitHub's facts about it are read, none of its content.
 check_pulls() {
-    local number url facts
+    local number url facts errors why
     url="$(git -C "$REPO_DIR" remote get-url origin)" || die "this repo has no remote 'origin'"
     for number in "${pulls[@]}"; do
         [[ "$number" =~ ^[0-9]+$ ]] || die "'$number' is not the number of a pull request"
-        if ! facts="$(gh pr view "$number" --repo "$url" --json state,isCrossRepository 2>&1)"; then
-            [[ "$facts" != *"Could not resolve to a PullRequest"* ]] || die "there is no pull request #$number"
-            die "GitHub could not be asked about pull request #$number: $facts"
+        # apart from the answer: gh writes hints to stderr also when all is well
+        errors="$(mktemp)"
+        if ! facts="$(gh pr view "$number" --repo "$url" --json state,isCrossRepository 2> "$errors")"; then
+            why="$(cat "$errors")"
+            rm -f "$errors"
+            [[ "$why" != *"Could not resolve to a PullRequest"* ]] || die "there is no pull request #$number"
+            die "GitHub could not be asked about pull request #$number: $why"
         fi
+        rm -f "$errors"
         case "$(jq -r .state <<< "$facts")" in
             OPEN) ;;
             MERGED) die "pull request #$number is already merged" ;;
