@@ -126,7 +126,7 @@ just seed demo       load example users with known passwords into the local data
 just package demo     build the images of the demo variant (needs only Docker), see below
 just cluster-up       create or update the local Kubernetes cluster, see below
 just cluster-down     remove the local cluster and all its data
-just argocd-up        Argo CD takes over the demo as the test environment, see below
+just argocd-up        Argo CD runs the test environment and the rehearsal, see below
 just try [--recreate-database] [<number>...]
                       put the latest main, and pull requests, into the test environment
 just release          release what has changed on main; CI runs it, see below
@@ -387,7 +387,7 @@ done
 ## The test environment
 
 ```
-just argocd-up   install Argo CD and hand it the demo, as the test environment
+just argocd-up   install Argo CD, hand it the demo as the test environment, and set up the rehearsal
 just try         make the test environment the latest main, built on this machine
 just try 487 490 the same, with these pull requests on top
 just try --recreate-database 487
@@ -401,7 +401,8 @@ variant repo has no test environment yet.
 **`just argocd-up`** takes over the deployment `skali-demo` that `just cluster-up` made, at the same
 address and with its users, content and logins: nothing is uninstalled, and the database stays the
 same one. It also works on a machine without a cluster or a demo, and is safe to run again. It
-needs the right to push to the repo's remote.
+needs the right to push to the repo's remote. It also sets up [the rehearsal](#production-rehearsed) of
+production.
 
 From then on the demo is the **test environment**, which follows the branch `test`. `just cluster-up`
 still starts the cluster and its shared tools, but leaves this deployment alone; every other
@@ -464,9 +465,10 @@ nothing to run by hand. Only that job may write packages and releases.
 
 - **Which commit.** The newest on `main` whose CI has passed, so several quick merges give one
   release, also when their CI runs finish in another order.
-- **Whether.** The files are compared with those of the last release. A change to documentation or
-  tests only gives none (`*.md`, `docs/`, the licence, the tests and the selftest's scripts); any
-  other path counts as something that runs.
+- **Whether.** The files are compared with those of the last release. A change to documentation,
+  tests or [the version file](#production-rehearsed) only gives none (`*.md`, `docs/`, the licence,
+  the tests, the selftest's scripts and `deploy/production/version.yaml`); any other path counts as
+  something that runs.
 - **The number** follows the types of the commits that change what runs: `fix` raises the last,
   `feat` the middle, and a breaking change (`!`, or a `BREAKING CHANGE:` line) the middle until 1.0,
   then the first. Any other commit raises the last. The first release is `v0.1.0`.
@@ -479,6 +481,36 @@ nothing to run by hand. Only that job may write packages and releases.
 **Once, for the first release:** GitHub makes a new package private, so the check fails and says so;
 nothing is tagged or released. Make both packages public on their settings pages, which the message
 names, and run the job again.
+
+## Production, rehearsed
+
+Production is the environment that follows releases ([ADR 0027](docs/adr/0027-argocd-and-releases.md)).
+Until there is a public server it is rehearsed in the local cluster: the deployment
+`skali-demo-production` at <https://skali-demo-production.localhost>, with its own namespace,
+database and users. It shares nothing with the test environment.
+
+**It is updated by merging a pull request.** As its last step the release job opens one, from the
+branch `release/production`, that changes one file, `deploy/production/version.yaml`: the release by
+its tag, and both images by digest. There is only one, always for the newest release. Its text lists
+what is new since the version production runs, and says at the top when there are database
+migrations, since going back past them means restoring the database. **Merging it is what deploys**,
+and gives no new release. GitHub asks you to approve its CI run, because a workflow opened it. A pull
+request that you close is not opened again for the same release. To go to another release, change the
+file in a pull request of your own.
+
+**Argo CD** looks at the file on `main` every few minutes and runs what it names, with the chart and
+the other values (`deploy/production/values.yaml`) of that release's tag. So a change to a setting of
+production takes a release, like a change of the code. Argo CD's page shows the version and its
+health, and so does `just status demo-production`. Without a version file on `main` the rehearsal
+waits, and that is no error. Argo CD never deletes it: not the deployment, when the file is gone or
+cannot be read, and never the database.
+
+`just argocd-up` sets it up. It has no users until you make one:
+`just cluster-run demo-production admin create --email <email>`.
+
+The release job may open pull requests only when "Allow GitHub Actions to create and approve pull
+requests" is on, both in the organization's and in the repo's Actions settings; else its last step
+fails and says so.
 
 ## Running the tick
 

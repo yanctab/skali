@@ -131,6 +131,20 @@ only_what_runs_counts() {
 }
 check "a commit that changes only tests does not raise the number" only_what_runs_counts
 
+version_file_is_no_release() {
+    released v0.3.2
+    commit "chore(release): production to v0.3.2" deploy/production/version.yaml
+    decides ""
+}
+check "a change of only the version file makes no release" version_file_is_no_release
+
+other_settings_of_production_are() {
+    released v0.3.2
+    commit "fix: another setting" deploy/production/values.yaml
+    decides v0.3.3
+}
+check "a change of production's other values makes one" other_settings_of_production_are
+
 # `just release` itself, as GitHub Actions runs it: every run in a fresh clone
 # of the remote. A commit of the scratch repo has a package.sh that stands in
 # for the image build.
@@ -156,7 +170,42 @@ cat > "$tmp/bin/gh" << 'STUB'
 echo "gh $*" >> "$STATE/calls"
 releases="$STATE/releases"
 mkdir -p "$releases"
+pulls="$STATE/pulls"
+mkdir -p "$pulls"
+# field <name> <argument...>: the value that follows the option
+field() {
+    local name="$1"
+    shift
+    while [[ $# -gt 1 ]]; do
+        [[ "$1" == "$name" ]] && echo "$2" && return
+        shift
+    done
+}
 case "$1 $2" in
+    "pr list")
+        if compgen -G "$pulls/*.json" > /dev/null; then jq -s . "$pulls"/*.json; else echo '[]'; fi
+        ;;
+    "pr create")
+        [[ ! -e "$STATE/fail-pr" ]] || { echo "GitHub Actions is not permitted to create pull requests" >&2; exit 1; }
+        git ls-remote --exit-code --heads origin "$(field --head "$@")" > /dev/null || { echo "no branch" >&2; exit 1; }
+        ! grep -q '"OPEN"' "$pulls"/*.json 2> /dev/null || { echo "there is one already" >&2; exit 1; }
+        number="$(($(ls "$pulls" | wc -l) + 1))"
+        jq -n --argjson number "$number" --arg title "$(field --title "$@")" \
+            --rawfile body "$(field --body-file "$@")" \
+            '{number: $number, state: "OPEN", title: $title, body: $body}' > "$pulls/$number.json"
+        ;;
+    "api -X")
+        number="${4##*/}" title="" body=""
+        for argument in "$@"; do
+            case "$argument" in
+                title=*) title="${argument#title=}" ;;
+                body=@*) body="${argument#body=@}" ;;
+            esac
+        done
+        jq --arg title "$title" --rawfile body "$body" '.title = $title | .body = $body' "$pulls/$number.json" \
+            > "$pulls/new" && mv "$pulls/new" "$pulls/$number.json"
+        ;;
+    "release download") cp "$releases/$3/images.yaml" "$(field --dir "$@")/" ;;
     "api "*)
         sha="${2#*commits/}"
         passed=0
@@ -201,7 +250,8 @@ case "$1" in
     login) cat > /dev/null && touch "${DOCKER_CONFIG:?}/config.json" ;;
     push)
         [[ ! -e "$STATE/fail-upload" ]] || exit 1
-        sum="$(sha256sum <<< "${2%:*}" | cut -d ' ' -f 1)"
+        sum="$(sha256sum <<< "$2" | cut -d ' ' -f 1)"
+        echo "$sum ${2##*:}" >> "$STATE/digests"
         echo "${2##*:}: digest: sha256:$sum size: 1"
         ;;
     pull)
@@ -210,7 +260,15 @@ case "$1" in
             exit 1
         fi
         ;;
-    run) [[ "${*: -1}" != migrate || ! -e "$STATE/fail-migrate" ]] || exit 1 ;;
+    run)
+        [[ "${*: -1}" != migrate || ! -e "$STATE/fail-migrate" ]] || exit 1
+        if [[ "${*: -2}" == "describe --json" ]]; then
+            image="${*: -3:1}"
+            version="$(sed -n "s/^${image##*:} //p" "$STATE/digests" | tail -n 1)"
+            cat "$STATE/migrations-$version" 2> /dev/null ||
+                echo '{"migrations":[{"version":1,"description":"accounts","checksum":"aaa"}],"modules":[]}'
+        fi
+        ;;
     port) echo "127.0.0.1:40000" ;;
 esac
 STUB
@@ -243,7 +301,7 @@ merge() {
 
 # A remote with one commit, and no release yet
 fresh() {
-    rm -rf "$source_repo/.git" "$source_repo/backend" "$origin" "$state" "$runner"
+    rm -rf "$source_repo/.git" "$source_repo/backend" "$source_repo/deploy" "$origin" "$state" "$runner"
     mkdir -p "$state"
     git init -q -b main "$source_repo"
     git -C "$source_repo" add -A
@@ -406,6 +464,138 @@ refuses_outside_the_job() {
         grep -q "release job" "$tmp/run" && [[ ! -e "$state/calls" ]] || { cat "$tmp/run"; return 1; }
 }
 check "just release outside the release job says so and does nothing" refuses_outside_the_job
+
+# The version pull request
+branch=release/production
+version_file=deploy/production/version.yaml
+
+# pull <number> <jq filter>: of a pull request
+pull() { jq -r "$2" "$state/pulls/$1.json"; }
+pull_count() { ls "$state/pulls" 2> /dev/null | wc -l; }
+on_branch() { git -C "$origin" show "$branch:$version_file"; }
+
+# merge_version: merges the version pull request, as a squash
+merge_version() {
+    local open
+    open="$(grep -l '"OPEN"' "$state/pulls"/*.json)" || return 1
+    git -C "$source_repo" fetch -q "$origin" "$branch" || return 1
+    git -C "$source_repo" checkout -q FETCH_HEAD -- "$version_file" || return 1
+    git -C "$source_repo" commit -qm "$(jq -r .title "$open") (#1)"
+    to_main
+    git -C "$source_repo" rev-parse HEAD >> "$state/passed"
+    jq '.state = "MERGED"' "$open" > "$open.new" && mv "$open.new" "$open"
+}
+
+opens_the_first_one() {
+    fresh
+    release || return 1
+    [[ "$(pull_count)" == 1 && "$(pull 1 .title)" == "chore(release): production to v0.1.0" ]] ||
+        { cat "$state/calls"; return 1; }
+    [[ "$(git -C "$origin" rev-parse "$branch^")" == "$(git -C "$origin" rev-parse main)" &&
+        "$(git -C "$origin" diff --name-only main "$branch")" == "$version_file" ]] ||
+        { git -C "$origin" diff --stat main "$branch"; return 1; }
+    on_branch | grep -qx 'release: v0.1.0' &&
+        [[ "$(on_branch | sed -n '/^images:/,$p')" == "$(cat "$state/releases/v0.1.0/images.yaml")" ]] ||
+        { on_branch; return 1; }
+    pull 1 .body | grep -qi 'first version' && ! pull 1 .body | grep -qi migration || { pull 1 .body; return 1; }
+    [[ "$(grep -n -m 1 '^gh pr create' "$state/calls" | cut -d : -f 1)" -gt \
+        "$(grep -n -m 1 '^gh release edit' "$state/calls" | cut -d : -f 1)" ]] || { echo "before the release"; return 1; }
+}
+check "just release opens the version pull request, which changes only the version file" opens_the_first_one
+
+one_for_the_newest() {
+    merge "fix: a fault"
+    release || return 1
+    [[ "$(pull_count)" == 1 && "$(pull 1 .title)" == "chore(release): production to v0.1.1" ]] &&
+        on_branch | grep -qx 'release: v0.1.1' && pull 1 .body | grep -qi 'first version' ||
+        { pull_count; pull 1 .title; on_branch; return 1; }
+}
+check "there is only one version pull request, for the newest release" one_for_the_newest
+
+lists_all_since_production() {
+    fresh
+    release && merge_version || return 1
+    merge "fix: skipped"
+    release || return 1
+    merge "feat: newest"
+    release || return 1
+    local body
+    body="$(pull 2 .body)"
+    [[ "$(pull_count)" == 2 && "$body" == *"since v0.1.0"* && "$body" == *"fix: skipped"* &&
+        "$body" == *"feat: newest"* && "$body" != *"the start"* && "$body" != *"production to"* &&
+        "$body" != *[Mm]igration* ]] || { echo "$body"; return 1; }
+}
+check "it lists the changes since the version production runs, also of skipped versions" lists_all_since_production
+
+warns_of_migrations() {
+    fresh
+    release && merge_version || return 1
+    merge "feat: scores"
+    cat > "$state/migrations-v0.2.0" << 'JSON'
+{"migrations":[{"version":1,"description":"accounts","checksum":"aaa"}],
+ "modules":[{"id":"games","migrations":[{"version":2,"description":"add scores","checksum":"bbb"}]}]}
+JSON
+    release || return 1
+    local body
+    body="$(pull 2 .body)"
+    [[ "$(head -n 1 <<< "$body")" == *"Warning"*"migration"* && "$body" == *"games: migration 2, add scores"* &&
+        "$body" != *"skali: migration 1"* ]] || { echo "$body"; return 1; }
+}
+check "a migration between the two versions is warned about at the top, and named" warns_of_migrations
+
+never_back() {
+    fresh
+    release || return 1
+    merge "fix: a fault"
+    release || return 1
+    local tip
+    tip="$(git -C "$origin" rev-parse "$branch")"
+    # an older run that sees only the older release
+    touch "$state/releases/v0.1.1/draft"
+    git -C "$origin" tag -d v0.1.1 > /dev/null
+    git -C "$origin" update-ref refs/heads/main "$(git -C "$origin" rev-parse v0.1.0)"
+    release || return 1
+    [[ "$(pull 1 .title)" == *v0.1.1 && "$(git -C "$origin" rev-parse "$branch")" == "$tip" ]] ||
+        { pull 1 .title; on_branch; return 1; }
+}
+check "an older run does not move the pull request back" never_back
+
+leaves_a_rollback() {
+    fresh
+    release && merge_version || return 1
+    merge "fix: a fault"
+    release && merge_version || return 1
+    # production goes back to the first release, by a pull request of a person
+    git -C "$source_repo" checkout -q HEAD~2 -- "$version_file"
+    git -C "$source_repo" commit -qm "chore(release): back to v0.1.0"
+    to_main
+    git -C "$source_repo" rev-parse HEAD >> "$state/passed"
+    release || return 1
+    [[ "$(pull_count)" == 2 ]] || { echo "opened again"; return 1; }
+}
+check "a version that was merged is not proposed again" leaves_a_rollback
+
+no_release_for_the_merge() {
+    fresh
+    release && merge_version || return 1
+    : > "$state/calls"
+    release || return 1
+    [[ -z "$(steps)" && "$(released_tags)" == v0.1.0 && "$(pull_count)" == 1 ]] ||
+        { echo "steps: $(steps); tags: $(released_tags); pulls: $(pull_count)"; return 1; }
+}
+check "merging the version pull request gives no release and no new pull request" no_release_for_the_merge
+
+opens_only_the_missing_one() {
+    fresh
+    touch "$state/fail-pr"
+    ! release > "$tmp/run" 2>&1 || { echo "succeeded"; return 1; }
+    grep -q 'create pull requests' "$tmp/run" && [[ "$(published)" == v0.1.0 ]] || { cat "$tmp/run"; return 1; }
+    rm "$state/fail-pr"
+    : > "$state/calls"
+    release || return 1
+    [[ -z "$(steps)" && "$(pull_count)" == 1 ]] || { echo "steps: $(steps); pulls: $(pull_count)"; return 1; }
+}
+check "running a stopped run again opens the pull request if only that was missing" opens_only_the_missing_one
 
 if ((failed)); then
     echo "$failed selftest check(s) failed."
