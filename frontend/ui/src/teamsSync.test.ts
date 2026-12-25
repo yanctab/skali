@@ -2,7 +2,7 @@ import { ApiError } from "@skali/client";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Latest, refusal, Start } from "../../../tiles/teams/frontend/src/SyncStatus";
+import { History, Latest, refusal, Start } from "../../../tiles/teams/frontend/src/SyncStatus";
 
 const run = {
   id: 2,
@@ -64,5 +64,72 @@ describe("Sync now", () => {
       refusal(new ApiError(409, reason)),
     );
     expect(new Set([...said, refusal(new ApiError(500, null))]).size).toBe(3);
+  });
+});
+
+describe("a sync that has ended", () => {
+  it("shows what it changed and could not read, each team's lines under its name", () => {
+    const shown = text(
+      card({
+        ...run,
+        status: "done_with_errors",
+        added: 1,
+        updated: 1,
+        errors: ["/teams/gentlemen: the site has no page at the address"],
+        teams: {
+          added: ["Juniors"],
+          updated: ["Ladies division 3"],
+          without_coaches: ["Summer camp"],
+          lost_coaches: ["Girls 11"],
+          lost_practices: ["Boys 13"],
+        },
+        unread: [
+          { team: "Girls 9", lines: ["Onsdag 17-18.30"] },
+          { team: "Ladies", lines: ["we meet outside"] },
+        ],
+      }),
+    );
+    expect(shown).toMatch(
+      new RegExp(
+        [
+          "Girls 9 Onsdag 17-18.30",
+          "Ladies we meet outside",
+          "Had coaches, now none",
+          "Girls 11",
+          "Had practices, now none",
+          "Boys 13",
+          "1 page failed",
+          "/teams/gentlemen: the site has no page at the address",
+          "1 team added",
+          "Juniors",
+          "1 team updated",
+          "Ladies division 3",
+          "1 team without coaches",
+          "Summer camp",
+        ].join(".*"),
+      ),
+    );
+  });
+
+  it("says of a failed one why, and that nothing changed", () => {
+    const shown = text(
+      card({ ...run, status: "failed", errors: ["there are no teams on the list"] }),
+    );
+    expect(shown).toMatch(/Failed .*there are no teams on the list .*Nothing changed/);
+  });
+});
+
+describe("earlier syncs", () => {
+  it("say when, by whom, how each ended and the counts, also of a deleted user", () => {
+    const shown = text(
+      renderToStaticMarkup(
+        h(History, {
+          runs: [{ ...run, added: 3, updated: 1, started_by_name: "a deleted account" }],
+        }),
+      ),
+    );
+    expect(shown).toMatch(
+      /2 Mar .*Started by a deleted account .*Done .*Ended 2 Mar .*3 added, 1 updated/,
+    );
   });
 });

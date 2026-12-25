@@ -1,5 +1,15 @@
 import { ApiError, type Client } from "@skali/client";
-import { Badge, Button, Figures, Message, Panel, SectionTitle } from "@skali/kit";
+import {
+  Badge,
+  Button,
+  Figures,
+  Message,
+  Panel,
+  Row,
+  RowList,
+  SectionTitle,
+  Summary,
+} from "@skali/kit";
 import { useEffect, useState } from "react";
 
 /** One run, as `GET /admin/runs` has it. */
@@ -60,6 +70,101 @@ function elapsed(from: string, to: string): string {
   return minutes === 0 ? `${seconds} s` : `${minutes} min ${seconds % 60} s`;
 }
 
+const counted = (count: number, one: string, many = `${one}s`) =>
+  `${count} ${count === 1 ? one : many}`;
+
+function Lines({ lines }: { lines: string[] }) {
+  return (
+    <ul className="flex flex-col gap-1 text-sm break-words">
+      {lines.map((line, index) => (
+        <li key={index}>{line}</li>
+      ))}
+    </ul>
+  );
+}
+
+/** A list folded under how much of it there is; nothing when it is empty. */
+function Folded({ summary, lines }: { summary: string; lines: string[] }) {
+  if (lines.length === 0) return null;
+  return (
+    <details>
+      <Summary>{summary}</Summary>
+      <div className="mt-2">
+        <Lines lines={lines} />
+      </div>
+    </details>
+  );
+}
+
+function Failures({ errors }: { errors: string[] }) {
+  return <Folded summary={`${counted(errors.length, "page")} failed`} lines={errors} />;
+}
+
+/** The lines of the teams' pages that the sync could not read, each team's under its name. */
+function Unread({ unread }: { unread: Run["unread"] }) {
+  if (unread.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      <SectionTitle as="h3">Lines not read</SectionTitle>
+      <p className="text-sm text-muted">
+        These lines of the teams' pages gave no coach and no practice.
+      </p>
+      <ul className="flex flex-col gap-3">
+        {unread.map(({ team, lines }, index) => (
+          <li key={index} className="flex flex-col gap-1">
+            <p className="font-semibold break-words">{team}</p>
+            <div className="border-l-4 border-border pl-3">
+              <Lines lines={lines} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Teams that had something from their page before, and now none of it. */
+function Lost({ what, teams }: { what: string; teams: string[] }) {
+  if (teams.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      <SectionTitle as="h3">{`Had ${what}, now none`}</SectionTitle>
+      <p className="text-sm text-muted">
+        Their {what} are removed. Check the team's page: the club may write it in a new way.
+      </p>
+      <Lines lines={teams} />
+    </div>
+  );
+}
+
+/** What a sync that stored changed and found, what needs a look first. */
+function Result({ run }: { run: Run }) {
+  const { added, updated, without_coaches, lost_coaches, lost_practices } = run.teams;
+  return (
+    <>
+      <Figures
+        figures={[
+          { label: "Added", value: run.added },
+          { label: "Updated", value: run.updated },
+          { label: "Pages failed", value: run.errors.length },
+        ]}
+      />
+      <Unread unread={run.unread} />
+      <Lost what="coaches" teams={lost_coaches} />
+      <Lost what="practices" teams={lost_practices} />
+      <div className="flex flex-col gap-2">
+        <Failures errors={run.errors} />
+        <Folded summary={`${counted(added.length, "team")} added`} lines={added} />
+        <Folded summary={`${counted(updated.length, "team")} updated`} lines={updated} />
+        <Folded
+          summary={`${counted(without_coaches.length, "team")} without coaches`}
+          lines={without_coaches}
+        />
+      </div>
+    </>
+  );
+}
+
 /** The latest run: how far it has come, or how it ended. It stays until the next one. */
 export function Latest({ run, now }: { run: Run; now: string }) {
   const { word, tone } = statuses[run.status];
@@ -88,7 +193,60 @@ export function Latest({ run, now }: { run: Run; now: string }) {
           </p>
         </>
       )}
+      {(run.status === "done" || run.status === "done_with_errors") && <Result run={run} />}
+      {run.status === "failed" && (
+        <p className="break-words">
+          <span>{run.errors.at(-1)}</span>
+          <strong className="block">Nothing changed.</strong>
+        </p>
+      )}
+      {run.status === "interrupted" && (
+        <p>The sync was cut off, for instance by a restart. Sync now runs it again.</p>
+      )}
     </div>
+  );
+}
+
+export function History({ runs }: { runs: Run[] }) {
+  return (
+    <details>
+      <Summary>Sync history</Summary>
+      <div className="mt-3">
+        <RowList>
+          {runs.map((run) => (
+            <Row
+              key={run.id}
+              lead={
+                <>
+                  <span className="font-semibold">{clock.format(new Date(run.started))}</span>
+                  <span className="text-sm text-muted">{date.format(new Date(run.started))}</span>
+                </>
+              }
+              title={
+                run.started_by === null ? "Started by skali" : `Started by ${run.started_by_name}`
+              }
+              marks={<Badge tone={statuses[run.status].tone}>{statuses[run.status].word}</Badge>}
+            >
+              <p>
+                {run.ended
+                  ? `Ended ${at(run.ended)}.`
+                  : run.status === "running"
+                    ? "Not ended yet."
+                    : "No end recorded."}
+              </p>
+              <p>
+                {run.added} added, {run.updated} updated.
+              </p>
+              {run.status === "failed" ? (
+                <p className="break-words">{run.errors.at(-1)}</p>
+              ) : (
+                <Failures errors={run.errors} />
+              )}
+            </Row>
+          ))}
+        </RowList>
+      </div>
+    </details>
   );
 }
 
@@ -203,7 +361,12 @@ export function SyncStatus({ client, moduleId, hasSource }: SyncStatusProps) {
       {read && !latest && (
         <p>No sync yet. Sync now reads the team list and then each team's page.</p>
       )}
-      {read && latest && <Latest run={latest} now={read.now} />}
+      {read && latest && (
+        <>
+          <Latest run={latest} now={read.now} />
+          <History runs={read.runs} />
+        </>
+      )}
     </Panel>
   );
 }
