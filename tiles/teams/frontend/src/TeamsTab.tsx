@@ -38,11 +38,14 @@ export function TeamsTab({ client, moduleId, refresh }: TeamsTabProps) {
   const [message, setMessage] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
   const notice = useRef<HTMLParagraphElement>(null);
+  const refused = useRef<HTMLDivElement>(null);
 
-  // The row whose button was pressed has moved, and the focus with it
+  // What is said is brought into view: the row whose button was pressed may
+  // have moved, and the focus with it
   useEffect(() => {
     if (said) notice.current?.focus();
-  }, [said]);
+    if (message) refused.current?.focus();
+  }, [said, message]);
 
   const load = useCallback(
     () =>
@@ -63,15 +66,15 @@ export function TeamsTab({ client, moduleId, refresh }: TeamsTabProps) {
     setSaid(null);
     setMessage(null);
     setWaiting(true);
-    let refused: string | null = null;
+    let why: string | null = null;
     try {
       await write();
     } catch (error) {
-      refused = refusal(error, team.name);
+      why = refusal(error, team.name);
     }
     await load();
     setWaiting(false);
-    if (refused) setMessage(refused);
+    if (why) setMessage(why);
     else setSaid(done);
   }
 
@@ -91,7 +94,11 @@ export function TeamsTab({ client, moduleId, refresh }: TeamsTabProps) {
   return (
     <div className="flex flex-col gap-4">
       {failed && <Message>The teams could not be loaded. Reload the page to try again.</Message>}
-      {message && <Message>{message}</Message>}
+      {message && (
+        <div ref={refused} tabIndex={-1}>
+          <Message>{message}</Message>
+        </div>
+      )}
       {/* There from the start, so that a screen reader hears it fill */}
       <p ref={notice} role="status" tabIndex={-1} className={said ? "" : "sr-only"}>
         {said}
@@ -151,7 +158,12 @@ export function Roster({ teams, waiting = false, onRemove, onRestore }: RosterPr
           {heading && <SectionTitle as="h2">{heading}</SectionTitle>}
           <TeamRows teams={inGroup}>
             {(team) => (
-              <Button variant="quiet" aria-disabled={waiting} onClick={press(onRemove, team)}>
+              <Button
+                variant="quiet"
+                size="sm"
+                aria-disabled={waiting}
+                onClick={press(onRemove, team)}
+              >
                 Remove<span className="sr-only"> {team.name}</span>
               </Button>
             )}
@@ -228,7 +240,8 @@ function TeamRows({ teams, withGroup = false, children }: TeamRowsProps) {
               ))}
             </ul>
           )}
-          <div className="md:justify-self-end">{children(team)}</div>
+          {/* Raised on a wide screen, to stand level with the row's first line */}
+          <div className="justify-self-end md:-mt-1">{children(team)}</div>
         </li>
       ))}
     </ul>
