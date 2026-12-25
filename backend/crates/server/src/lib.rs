@@ -609,8 +609,13 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>, panel: PanelLayout) -> 
         }
         Command::Tick { database_url } => {
             let result = block_on(async {
+                // Before the database is checked, so that nothing migrates in between
+                let lock = tick::lock(database_url.as_deref()).await?;
                 let state = cli_state(database_url.as_deref(), modules, panel).await?;
-                tick::run(state).await.map(|()| String::new())
+                let ran = tick::run(state).await.map(|()| String::new());
+                // Held until here: closing the connection releases it
+                drop(lock);
+                ran
             });
             print_result(result, "the tick failed")
         }

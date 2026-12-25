@@ -242,6 +242,15 @@ a_failed_install_says_where_to_look() {
 check "a failed install names the failing part, shows its log and points to status and logs" \
     a_failed_install_says_where_to_look
 
+# helm gives up with "context deadline exceeded" when its time runs out
+an_install_that_runs_out_of_time_names_the_tick() {
+    healthy
+    fails_to_install skali-demo || return 1
+    says 'a running tick can be the cause' 'the update goes on by itself when the tick ends'
+}
+check "an install that runs out of time says that a running tick can be the cause" \
+    an_install_that_runs_out_of_time_names_the_tick
+
 a_failed_shared_tool_says_where_to_look() {
     healthy
     items '{"involvedObject":{"name":"cert-manager-1"},"reason":"Failed","message":"no such image"}' \

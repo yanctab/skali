@@ -227,7 +227,15 @@ What runs there, all on that one address:
 An update stops the old `api` before an init container runs `skali migrate`, and the new one starts
 after that. If the migration fails, `skali serve` does not start: the pod's status shows
 `Init:Error` or `Init:CrashLoopBackOff`, and the container `migrate` logs why; `just status` shows it
-as the reason that `api` is down. There is no admin
+as the reason that `api` is down.
+
+**An update during a tick keeps skali down until the tick ends.** `skali migrate` waits for a running
+tick, so that the old and the new version never use the database at once. It waits 5 minutes at most
+per try, then fails and says that a tick is running; Kubernetes tries again. `just cluster-up` waits
+10 minutes: when that runs out it says that a running tick can be the cause, and the update still goes
+on by itself when the tick ends.
+
+There is no admin
 until [you make one](#the-first-admin-and-other-commands).
 
 It needs Docker, a free port 443, and k3d, kubectl and helm, which `just setup` installs in
@@ -342,6 +350,10 @@ Two scheduled ticks never overlap. A tick missed while the machine slept or the 
 runs when it is back, once, however many days were missed. Before it runs, it waits for the
 database, five minutes at most. A tick run by hand
 (`just cluster-run <variant> tick`) is not one of them: it runs also while a scheduled one does.
+
+A tick and a migration never run at once: `skali migrate` waits for the running ticks
+([an update](#the-local-cluster) then keeps skali down), and a tick that starts while a migration
+runs or waits exits non-zero without doing any work.
 
 Without a cluster you run it yourself, with `just tick <variant>`. It needs `SKALI_DATABASE_URL` and
 a migrated database, takes no `--as`, prints nothing on stdout and logs to stderr.
