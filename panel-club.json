@@ -1,0 +1,21 @@
+{
+  "name": "Example Sports Club",
+  "header": {
+    "label": "Members",
+    "heading": "Welcome to the club",
+    "description": "Games and everything else the club uses, in one place.",
+    "shown": true
+  },
+  "tiles": [{ "id": "games" }, { "id": "games-sync" }, { "id": "weekend-post" }],
+  "sections": [
+    {
+      "title": "Settings",
+      "tiles": [
+        { "id": "games-admin", "visibility": "hidden" },
+        { "id": "context-admin", "visibility": "hidden" },
+        { "id": "context-search", "visibility": "hidden" },
+        { "id": "context", "visibility": "hidden" }
+      ]
+    }
+  ]
+}

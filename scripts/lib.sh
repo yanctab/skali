@@ -82,6 +82,7 @@ variants() {
     for f in "$REPO_DIR"/variants/*.toml; do
         [[ -e "$f" ]] && basename "$f" .toml
     done
+    return 0
 }
 
 # What `just test <target>` accepts: the repo's own tiles and crates, by folder name.

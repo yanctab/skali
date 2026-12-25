@@ -14,7 +14,7 @@ export INVOCATION_DIR := invocation_directory()
 setup:
     @"{{ skali_dir }}/scripts/setup.sh"
 
-# build a variant and serve it locally; without a variant the panel config is panel-skali.json
+# build a variant and serve it locally; without one: the repo's only variant, else demo, with panel-skali.json
 dev variant="":
     @"{{ skali_dir }}/scripts/dev.sh" {{ variant }}
 

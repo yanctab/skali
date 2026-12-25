@@ -102,7 +102,8 @@ A variant's own CI installs that version with `rustup toolchain install`.
 just setup            install tools, the git hooks and the Claude Code plugins
 just build demo       build the demo variant: the program and the frontend
 just dev demo         build, start the local database, migrate it and serve: open
-                      http://localhost:5173 (the program itself is on 127.0.0.1:8080)
+                      http://localhost:5173 (the program itself is on 127.0.0.1:8080);
+                      without a name it serves the repo's only variant, else demo
 just admin-create demo ann@club.example   create an admin on the local database and print
                       the one-time setup link
 just admin demo audit --as ann@club.example   print the audit log (logins, logouts, link redemptions, admin actions) as JSON, newest
@@ -123,8 +124,9 @@ just lint             format check and static analysis; for the frontend Prettie
                       ESLint (which keeps tile frontends to their imports) and the type check
 just lint-file <path> fast check of one file
 just test             all tests, and every variant built and checked, its tiles'
-                      pages against the declared routes too; in skali a full run ends with
-                      the browser smoke test, on a database of its own
+                      pages against the declared routes too; in skali the demo must list
+                      every tile, and a full run ends with the browser smoke test, on a
+                      database of its own
 just test hello       the tests of one tile or crate (--rust, --frontend and
                       --no-variants narrow a run too)
 just selftest         test the recipes the way a variant repo uses them (skali only)
@@ -248,10 +250,38 @@ not edited at runtime: a change of the config is a new build. What an
 earlier version stored of them in the database is dropped by its
 migrations.
 
+## The example variants
+
+This repo has three variants (ADR 0025):
+
+| Variant | What it is for |
+|---|---|
+| `demo` | every tile in skali, to try everything in one place |
+| `club` | the tiles of a typical sports club |
+| `company` | the tiles of a typical company |
+
+`club` and `company` are ordinary variants: nothing in skali behaves
+differently because of them. A new tile goes into `demo`, which `just test`
+checks, and into the examples it suits: into `variants/<name>.toml` and
+`panel-<name>.json`, and into `panel-skali.json` too.
+
+A customer's repo starts from the closest example. With skali in place as
+its submodule, copy the tile list and the panel config under the
+customer's own name, then change the name, the texts and the tiles:
+
+```
+mkdir -p variants
+cp skali/variants/club.toml variants/<name>.toml
+cp skali/panel-club.json panel-<name>.json
+```
+
+From then on the files are the repo's own: a new version of skali neither
+adds a tile to its build nor rearranges its panel.
+
 ## How a build is put together
 
 ```
-variants/demo.toml          tiles = ["hello", "games"]
+variants/demo.toml          tiles = ["hello", "games", "context"]
 tiles/<id>/                 a tile: README.md (spec) + backend/ + frontend/
 frontend/client             @skali/client, how the frontend talks to the server
 frontend/kit                @skali/kit, the UI parts that pages share

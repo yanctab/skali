@@ -1,0 +1,19 @@
+{
+  "name": "Example Company",
+  "header": {
+    "label": "Staff",
+    "heading": "Welcome to Example Company",
+    "description": "The company's tools and documents, in one place.",
+    "shown": true
+  },
+  "sections": [
+    {
+      "title": "Settings",
+      "tiles": [
+        { "id": "context-admin", "visibility": "hidden" },
+        { "id": "context-search", "visibility": "hidden" },
+        { "id": "context", "visibility": "hidden" }
+      ]
+    }
+  ]
+}

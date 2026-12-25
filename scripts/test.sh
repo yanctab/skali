@@ -2,7 +2,8 @@
 # Runs the tests: the crates' own tests, the frontend's, then every variant of
 # the repo is built and asked to describe itself, which must list exactly its
 # tiles, and its page registry must hold exactly their pages. In the skali
-# repo the browser smoke test (smoke.sh) ends a full run.
+# repo the variant checks begin with the demo, which must list every tile, and
+# the browser smoke test (smoke.sh) ends a full run.
 #
 #   test.sh [target] [--rust | --frontend] [--no-variants]
 #
@@ -51,6 +52,18 @@ if [[ -n "$target" ]]; then
         cargo_scope=(-p "skali-$target")
         run_frontend=false
     fi
+fi
+
+# In skali the demo has every tile, so that none escapes the variant checks
+# (ADR 0025). First, because it takes no time and needs no database.
+if $check_variants && [[ "$REPO_DIR" == "$SKALI_DIR" ]]; then
+    in_demo="$(variant_tiles demo)"
+    missing=""
+    for manifest in "$REPO_DIR"/tiles/*/backend/Cargo.toml; do
+        id="$(basename "$(dirname "$(dirname "$manifest")")")"
+        grep -qx -- "$id" <<< "$in_demo" || missing+=" $id"
+    done
+    [[ -z "$missing" ]] || die "variants/demo.toml must list every tile in tiles/; missing:$missing"
 fi
 
 # The crates' tests and the variant checks need the database

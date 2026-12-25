@@ -29,7 +29,8 @@ one needs a new decision record, not a quiet exception.
   colours and fonts are in `src/theme.ts`. The shared UI kit is
   `frontend/kit` (`@skali/kit`).
 - `variants/<name>.toml` — the tiles built into a variant. This repo has
-  only `demo`.
+  `demo`, with every tile, and the examples `club` (a typical sports club)
+  and `company` (a typical company). See ADR 0025.
 - `panel-<variant>.json` — a variant's panel config: the panel's name,
   header, sections and order of tiles. `panel-skali.json` is used when no
   variant is given.
@@ -60,6 +61,9 @@ one needs a new decision record, not a quiet exception.
 - A tile depends only on `skali-module-api`, never on the server crate
   or on another tile's tables. For its tests only, it may list
   `skali-testing` under `[dev-dependencies]`.
+- A new tile goes into the `demo` variant, which must have every tile, and
+  into the examples it suits, `club` or `company`; add it to the panel
+  config of each, and to `panel-skali.json`.
 - Every tile names the permission that makes it available. Access is
   denied by default.
 - Facts about a build come from `just describe <variant> --json`, not
