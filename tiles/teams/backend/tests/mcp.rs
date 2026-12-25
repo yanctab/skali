@@ -115,3 +115,51 @@ fn team_and_coach_narrow_the_list_ignoring_case_also_of_swedish_letters() {
         );
     });
 }
+
+/// What `tools/list` gives an anonymous caller.
+async fn tools(app: &TestApp) -> Vec<Value> {
+    let answer = app.mcp("tools/list", json!({})).await;
+    let tools = answer.body["result"]["tools"].as_array();
+    tools.cloned().unwrap_or_default()
+}
+
+#[test]
+fn an_anonymous_caller_lists_and_calls_the_tool_only_while_teams_is_public() {
+    run(async {
+        let app = TestApp::new(tile_teams::module()).await;
+        app.mcp_settings(true, true).await;
+        let mut answers = Vec::new();
+        for granted in [false, true] {
+            if granted {
+                app.grant_to_public("teams").await;
+            }
+            let listed: Vec<Value> = tools(&app)
+                .await
+                .iter()
+                .map(|tool| tool["name"].clone())
+                .collect();
+            let params = json!({ "name": "list_teams", "arguments": {} });
+            let called = app.mcp("tools/call", params).await;
+            let text = called.body["result"]["content"][0]["text"].clone();
+            answers.push((listed, text));
+        }
+        assert_eq!(
+            answers,
+            [
+                (vec![], Value::Null),
+                (vec![json!("list_teams")], json!("[]")),
+            ]
+        );
+    });
+}
+
+#[test]
+fn the_tool_is_annotated_as_read_only() {
+    run(async {
+        let app = with_teams().await;
+        assert_eq!(
+            tools(&app).await[0]["annotations"]["readOnlyHint"],
+            json!(true)
+        );
+    });
+}

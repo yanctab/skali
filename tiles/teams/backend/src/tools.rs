@@ -26,6 +26,7 @@ pub fn list_teams() -> Tool {
         "read",
         teams,
     )
+    .read_only()
 }
 
 #[derive(Deserialize)]
