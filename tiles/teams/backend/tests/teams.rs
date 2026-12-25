@@ -274,3 +274,30 @@ fn a_deleted_manual_team_is_gone_and_not_among_the_removed_ones() {
         assert_eq!((status, there), (204, false));
     });
 }
+
+#[test]
+fn a_blank_name_is_refused_and_nothing_is_added_or_changed() {
+    run(async {
+        let app = TestApp::new(tile_teams::module()).await;
+        sqlx::raw_sql(STORED).execute(app.db()).await.unwrap();
+        let admin = app.admin().await;
+        let before = shown(&app, &admin).await;
+        let change = format!("/admin/teams/{}", id_of(&app, "Walking group").await);
+        let mut answers = Vec::new();
+        for (method, path) in [("POST", "/admin/teams"), ("PUT", change.as_str())] {
+            let answer = app
+                .send(&admin, method, path, json!({ "name": " \t " }))
+                .await;
+            answers.push(json!([answer.status, answer.body["reason"]]));
+        }
+        let no_name = app.send(&admin, "POST", "/admin/teams", json!({})).await;
+        answers.push(json!([no_name.status, no_name.body["reason"]]));
+        assert_eq!(
+            (json!(answers), shown(&app, &admin).await),
+            (
+                json!([[400, "name_empty"], [400, "name_empty"], [400, "team_invalid"]]),
+                before
+            )
+        );
+    });
+}

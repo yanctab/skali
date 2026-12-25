@@ -48,16 +48,28 @@ pub struct ManualTeam {
 }
 
 /// `POST /admin/teams`: adds a team by hand.
-pub async fn add_team(ctx: Ctx, Json(team): Json<ManualTeam>) -> Response {
-    match repo::add(ctx.db(), &tidied(&team.name), &tidied(&team.group)).await {
+pub async fn add_team(ctx: Ctx, team: Result<Json<ManualTeam>, JsonRejection>) -> Response {
+    let team = match checked(team) {
+        Ok(team) => team,
+        Err(reason) => return refused(StatusCode::BAD_REQUEST, reason),
+    };
+    match repo::add(ctx.db(), &team.name, &team.group).await {
         Ok(id) => (StatusCode::CREATED, Json(json!({ "id": id }))).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
 
 /// `PUT /admin/teams/{id}`: changes the name and group of a manual team.
-pub async fn change_team(ctx: Ctx, Path(id): Path<i64>, Json(team): Json<ManualTeam>) -> Response {
-    match repo::change(ctx.db(), id, &tidied(&team.name), &tidied(&team.group)).await {
+pub async fn change_team(
+    ctx: Ctx,
+    Path(id): Path<i64>,
+    team: Result<Json<ManualTeam>, JsonRejection>,
+) -> Response {
+    let team = match checked(team) {
+        Ok(team) => team,
+        Err(reason) => return refused(StatusCode::BAD_REQUEST, reason),
+    };
+    match repo::change(ctx.db(), id, &team.name, &team.group).await {
         Ok(Change::Done) => StatusCode::NO_CONTENT.into_response(),
         Ok(Change::Crawled) => refused(StatusCode::CONFLICT, "team_crawled"),
         Ok(Change::Unknown) => refused(StatusCode::NOT_FOUND, "team_unknown"),
@@ -65,10 +77,21 @@ pub async fn change_team(ctx: Ctx, Path(id): Path<i64>, Json(team): Json<ManualT
     }
 }
 
-/// Without spaces around it, and with one between words, as a heading of the
-/// website is read.
-fn tidied(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+/// The team as it is stored: without spaces around its texts and with one
+/// between words, as a heading of the website is read. Or why it is refused.
+fn checked(team: Result<Json<ManualTeam>, JsonRejection>) -> Result<ManualTeam, &'static str> {
+    let Ok(Json(team)) = team else {
+        return Err("team_invalid");
+    };
+    let tidied = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let team = ManualTeam {
+        name: tidied(&team.name),
+        group: tidied(&team.group),
+    };
+    match team.name.is_empty() {
+        true => Err("name_empty"),
+        false => Ok(team),
+    }
 }
 
 /// `DELETE /admin/teams/{id}`: removes a crawled entry that is no team, or
