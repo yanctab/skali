@@ -137,3 +137,8 @@ undescribed="$(jq -r '[paths(objects) as $path
     | $path | map(select(. != "properties")) | join(".")] | join(", ")' "$chart/values.schema.json")"
 [[ -z "$undescribed" ]] || die "chart: values without a description in the schema: $undescribed"
 echo "ok   chart: describes every value"
+
+# Argo CD may own the deployment: it must never take the data with it
+has "$database" 'argocd.argoproj.io/sync-options: Prune=false,Delete=false' \
+    "Argo CD may remove the database"
+echo "ok   chart: protects the database from removal by Argo CD"
