@@ -109,3 +109,6 @@ served="$(program "$api" 'args: ["serve"]')"
     die "chart: the tick does not have the same image and settings as api"
 echo "ok   chart: runs the tick with the image and database settings of api"
 refuses tick.shedule
+
+has "$tick" 'concurrencyPolicy: Forbid' "two ticks can overlap"
+echo "ok   chart: never overlaps two ticks"

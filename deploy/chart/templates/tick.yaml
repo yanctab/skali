@@ -6,6 +6,7 @@ metadata:
 spec:
   schedule: {{ .Values.tick.schedule | quote }}
   timeZone: {{ .Values.tick.timeZone | quote }}
+  concurrencyPolicy: Forbid
   jobTemplate:
     spec:
       template:
