@@ -2,20 +2,22 @@
 
 A club's teams, who coaches them and when they practise, read from its Svenskalag website.
 
-So far the module has the settings of that source, on the Svenskalag tab of `teams-admin`, and
-the command that imports the teams on the club's team list with the coaches and weekly practices
-on each team's page. There is no page for members yet.
+So far the module has a page with the teams, their coaches and weekly practices, the settings of
+that source, on the Svenskalag tab of `teams-admin`, and the command that imports the teams on the
+club's team list with the coaches and weekly practices on each team's page.
 
 ## Tiles
 
 | Id | Title | Icon | Page | Who gets it by default |
 |---|---|---|---|---|
+| `teams` | Teams | `users` | `/teams` | admins only, until an admin grants it; it may be granted to the public |
 | `teams-admin` | Teams settings | `users-round` | `/teams/admin` | admins only; hidden |
 
 ## Actions and permissions
 
 | Action | Allows | Rule | Tile |
 |---|---|---|---|
+| `teams.read` | see the teams with their coaches and practices | public | `teams` |
 | `teams.configure` | read and save the settings of the source, and sync | logged in | `teams-admin` |
 
 ## Data
@@ -51,6 +53,7 @@ Under `/api/modules/teams`. Refusals are `{"reason": "..."}`.
 
 | Route | Permission | Answers |
 |---|---|---|
+| `GET /teams` | `teams.read` | `200 {"teams": ...}`, the active teams in the order of the team list, each with `name`, `group` (empty when there is none), `coaches` (`name`, `role`) and `practices` (`weekday` such as `monday`, `starts_at`, `ends_at`, `venue`, `note`), from Monday to Sunday. Delisted and removed teams are not in it, and nothing says whether an entry is crawled or manual |
 | `GET /admin/source` | `teams.configure` | `200 {"source": ..., "defaults": ...}`; `source` is null until one is saved, `defaults` is what the form starts from |
 | `PUT /admin/source` | `teams.configure` | `200` with the source as saved; `400` with a reason |
 
@@ -167,6 +170,7 @@ In `frontend/` (ADR 0014).
 
 | Route | Tile | Page |
 |---|---|---|
+| `/teams` | `teams` | the active teams under their group headings, in the order of the club's list, each with its coaches and weekly practices, or "No coach listed" and "No practice times listed". Teams under no heading stand under "Other teams" when there are groups too |
 | `/teams/admin` | `teams-admin` | the Svenskalag tab: the form for the settings |
 
 ## MCP
