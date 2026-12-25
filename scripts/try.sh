@@ -45,10 +45,16 @@ pull_names() {
 
 # Merges the pull requests, in the order given, into what test_folder has
 merge_pulls() {
-    local number
+    local number output files onto="main"
     for number in "${pulls[@]}"; do
         git -C "$test_folder" fetch --quiet origin "refs/pull/$number/head"
-        git -C "$test_folder" merge --quiet --no-ff -m "Merge pull request #$number into test" FETCH_HEAD
+        if ! output="$(git -C "$test_folder" merge --quiet --no-ff \
+            -m "Merge pull request #$number into test" FETCH_HEAD 2>&1)"; then
+            files="$(git -C "$test_folder" diff --name-only --diff-filter=U | paste -sd ' ')"
+            [[ -n "$files" ]] || die "pull request #$number could not be merged: $output"
+            die "pull request #$number conflicts with $onto, test is left as it was; in: $files"
+        fi
+        onto+=" and #$number"
     done
 }
 

@@ -342,6 +342,24 @@ names_the_pull_requests() {
 }
 check "the commit on test that names the images also names the pull requests" names_the_pull_requests
 
+# refused <args...>: just try fails, leaves test as it was and the working copy alone
+refused() {
+    local tip before
+    fresh argocd
+    tip="$(test_tip)" before="$(working_copy)"
+    ! cluster_just try "$@" || { said; return 1; }
+    [[ "$(test_tip)" == "$tip" ]] || { echo "test was pushed"; return 1; }
+    [[ "$(working_copy)" == "$before" ]] || { echo "the working copy changed"; return 1; }
+    ! grep -q '^docker build' "$state/calls" || { echo "it was built"; return 1; }
+}
+
+pull 491 first other
+names_the_conflict() {
+    refused 487 491 || return 1
+    grep -q 'pull request #491 conflicts with main and #487, .*: first$' "$tmp/said" || { said; return 1; }
+}
+check "a conflict names the pull request and the files, and test is not pushed" names_the_conflict
+
 if ((failed)); then
     echo "$failed selftest check(s) failed."
     exit 1
