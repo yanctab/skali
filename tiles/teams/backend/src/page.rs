@@ -2,6 +2,8 @@
 
 use scraper::{ElementRef, Html, Node, Selector};
 
+use crate::html::quietly;
+
 /// The texts of the introduction, at the top of the main column.
 const BLOCK: &str = "div.colMid div.section-content.published div.template-text";
 
@@ -10,6 +12,10 @@ const NEWS: &str = "start-news";
 
 /// The lines of the introduction, block by block. A blank line is empty.
 pub fn introduction(html: &str) -> Vec<Vec<String>> {
+    quietly(|| blocks(html))
+}
+
+fn blocks(html: &str) -> Vec<Vec<String>> {
     let page = Html::parse_document(html);
     let blocks = Selector::parse(BLOCK).expect("a selector");
     let paragraphs = Selector::parse("p").expect("a selector");

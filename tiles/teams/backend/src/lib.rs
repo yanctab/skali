@@ -7,6 +7,7 @@ mod changes;
 mod cli;
 mod coaches;
 mod fetching;
+mod html;
 mod list;
 mod page;
 mod repo;

@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use scraper::{ElementRef, Html, Selector};
 use url::Url;
 
+use crate::html::quietly;
 use crate::website;
 
 /// A team as the list has it.
@@ -23,6 +24,10 @@ const TEAM_LINK: &str = "div.panel.panel-default > div.panel-collapse > div.list
 
 /// The teams on the list at `address`, in its order, each only once.
 pub fn teams(html: &str, address: &Url) -> Vec<Listed> {
+    quietly(|| listed(html, address))
+}
+
+fn listed(html: &str, address: &Url) -> Vec<Listed> {
     let page = Html::parse_document(html);
     let links = Selector::parse(TEAM_LINK).expect("a selector");
     let bold = Selector::parse("b").expect("a selector");

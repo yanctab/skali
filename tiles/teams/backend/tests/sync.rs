@@ -9,7 +9,7 @@ use std::time::Duration;
 use site::{Site, SILENT};
 use skali_module_api::serde_json::{self, Value};
 use skali_module_api::sqlx;
-use skali_testing::{json, run, TestApp};
+use skali_testing::{json, record_logs, run, TestApp};
 use tile_teams::history;
 
 const ADMIN: &str = "admin@club.example";
@@ -19,6 +19,10 @@ const LIST: &str = include_str!("fixtures/team-list.html");
 
 /// The pages of the teams of [`LIST`], in its order.
 const PAGES: [&str; 4] = ["/youth-red", "/youth-blue", "/seniors", "/walking"];
+
+/// A team page with coaches, their contact details, a contact person and
+/// news that names players.
+const TEAM_PAGE: &str = include_str!("fixtures/team-page.html");
 
 /// Saves a source with its list at `address`, without a pause between
 /// requests.
@@ -712,6 +716,99 @@ fn unread_lines_are_kept_with_the_run_and_a_dry_run_only_prints_them() {
                  1 would be added, 0 updated",
                 (0, 0, 0, 0),
                 vec![(run_id, "A".to_string(), "we meet outside".to_string())]
+            )
+        );
+    });
+}
+
+/// Every row of the module's tables of teams, and of the audit log, as text.
+async fn everything_stored(app: &TestApp) -> String {
+    let mut all = String::new();
+    for table in [
+        "teams.team",
+        "teams.coach",
+        "teams.unread_line",
+        "teams.run",
+        "skali.audit_log",
+    ] {
+        let rows: Vec<String> = sqlx::query_scalar(&format!("SELECT r::text FROM {table} r"))
+            .fetch_all(app.db())
+            .await
+            .unwrap();
+        all.push_str(&rows.join("\n"));
+    }
+    all
+}
+
+#[test]
+fn no_phone_number_email_address_or_player_gets_anywhere() {
+    run(async {
+        let logs = record_logs();
+        let (site, app) = club(&list_of(&[("/youth-red", "Youth Red")])).await;
+        site.serve("/youth-red", 200, TEAM_PAGE);
+        let mut all = String::new();
+        for arguments in [
+            &["sync", "--dry-run"][..],
+            &["sync", "--dry-run", "--json"],
+            &["sync"],
+            &["sync", "--json"],
+        ] {
+            all.push_str(&app.command(ADMIN, arguments).await.unwrap());
+        }
+        all.push_str(&everything_stored(&app).await);
+        all.push_str(&logs.text());
+        let secrets = [
+            "070-",
+            "0701234567",
+            "123 45 67",
+            "765 43 21",
+            "222 33 44",
+            // Not `@club` alone: the admin who syncs has such an address
+            "anna@",
+            "cecilia@",
+            "(at)",
+            "Player",
+        ];
+        let found: Vec<&str> = secrets
+            .into_iter()
+            .filter(|secret| all.contains(secret))
+            .collect();
+        // What is around them did get there
+        let read = [
+            "Anna Example",
+            "Bertil Example",
+            "Call or write to any time",
+        ];
+        assert_eq!(
+            (found, read.map(|text| all.contains(text))),
+            (vec![], [true; 3])
+        );
+    });
+}
+
+#[test]
+fn only_robots_txt_the_list_and_the_team_pages_are_asked_for_with_the_pause_between() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/youth-red", "Youth Red"), ("/b", "B")])).await;
+        site.serve("/youth-red", 200, TEAM_PAGE);
+        let admin = app.admin().await;
+        let source = json!({
+            "address": format!("{}/our-teams", site.address),
+            "coach_headings": ["Coaches"],
+            "other_headings": [],
+            "pause_ms": 200
+        });
+        app.send(&admin, "PUT", "/admin/source", source).await;
+        let start = std::time::Instant::now();
+        sync(&app).await.unwrap();
+        let paused = start.elapsed().as_millis() >= 3 * 200;
+        assert_eq!(
+            (site.requested(), paused),
+            (
+                ["/robots.txt", "/our-teams", "/youth-red", "/b"]
+                    .map(str::to_string)
+                    .to_vec(),
+                true
             )
         );
     });
