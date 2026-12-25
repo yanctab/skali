@@ -288,3 +288,19 @@ fn a_user_without_the_permission_is_refused_the_sync_and_the_runs() {
         );
     });
 }
+
+#[test]
+fn a_teams_unread_lines_stay_together_when_earlier_runs_have_them_too() {
+    run(async {
+        let site = club().await;
+        let lines = ["Coaches", "we meet outside", "bring your own ball"];
+        site.serve("/a", 200, &team_page(&lines));
+        let (app, admin) = app_reading(&site, 0).await;
+        synced(&app, &admin).await;
+        let latest = synced(&app, &admin).await;
+        assert_eq!(
+            latest["unread"],
+            json!([{ "team": "A", "lines": ["we meet outside", "bring your own ball"] }])
+        );
+    });
+}

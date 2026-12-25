@@ -266,7 +266,7 @@ async fn add_teams(db: &PgPool, runs: &mut [Run]) -> Result<(), sqlx::Error> {
 async fn add_unread(db: &PgPool, runs: &mut [Run]) -> Result<(), sqlx::Error> {
     let rows = sqlx::query(
         "SELECT u.run_id, u.team_id, t.name, u.line FROM teams.unread_line u
-         JOIN teams.team t ON t.id = u.team_id ORDER BY t.position, t.id, u.position",
+         JOIN teams.team t ON t.id = u.team_id ORDER BY u.run_id, t.position, t.id, u.position",
     )
     .fetch_all(db)
     .await?;
