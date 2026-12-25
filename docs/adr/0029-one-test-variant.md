@@ -1,6 +1,6 @@
 # ADR 0029: One test variant gets the full checks
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Changes: ADR 0025 (consequences: not every variant is built and checked in full), ADR 0010 (§4:
   what CI builds), ADR 0014 (§4: the page contract is checked on the test variant). See "Edits

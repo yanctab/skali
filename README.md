@@ -139,10 +139,12 @@ just fmt              format the code, the frontend with Prettier
 just lint             format check and static analysis; for the frontend Prettier,
                       ESLint (which keeps tile frontends to their imports) and the type check
 just lint-file <path> fast check of one file
-just test             all tests, and every variant built and checked, its tiles'
-                      pages against the declared routes too; in skali the demo must list
-                      every tile, and a full run ends with the browser smoke test, on a
-                      database of its own
+just test             all tests; every variant's tile list and panel config checked,
+                      and the test variant, which has every tile, built and checked,
+                      its tiles' pages against the declared routes too (in skali the
+                      demo, which must list every tile; in a variant repo one
+                      generated in .skali/test/); a full run ends with the browser
+                      smoke test, on a database of its own
 just test hello       the tests of one tile or crate (--rust, --frontend and
                       --no-variants narrow a run too)
 just selftest         test the recipes the way a variant repo uses them (skali only)

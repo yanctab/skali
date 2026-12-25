@@ -7,6 +7,11 @@
 source "$(dirname "$0")/lib.sh"
 
 name="panel-${1:-skali}.json"
+# The generated test variant's is next to its tile list (ADR 0029)
+if [[ "${1:-}" == "$SKALI_TEST_VARIANT" && "$REPO_DIR" != "$SKALI_DIR" ]]; then
+    echo "$SKALI_TEST_VARIANT_DIR/$name"
+    exit 0
+fi
 for folder in "$INVOCATION_DIR" "$REPO_DIR"; do
     if [[ -f "$folder/$name" ]]; then
         echo "$folder/$name"
