@@ -275,4 +275,22 @@ for recipe in status logs; do
     check "just $recipe says that the variant is not installed" a_variant_that_is_not_installed "$recipe"
 done
 
+# a deployment that is no variant
+a_deployment_that_is_no_variant() {
+    healthy
+    touch "$state/namespace-skali-demo-production"
+    items "$(pod api-1 api "$migrated" "$running")" > "$state/pods.json"
+    echo '{"message":"listening"}' > "$state/log-api-1-api"
+    cluster_just "$1" demo-production > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    says "$2" && grep -q -- ' -n skali-demo-production ' "$state/kubectl-calls"
+}
+check "just status takes a deployment that is no variant" a_deployment_that_is_no_variant status '^skali-demo-production'
+check "just logs takes a deployment that is no variant" a_deployment_that_is_no_variant logs listening
+no_such_deployment() {
+    healthy
+    refuses "there is no deployment demo-production in the local cluster \(there: demo" "$1" demo-production
+}
+check "just status says that there is no such deployment" no_such_deployment status
+check "just logs says that there is no such deployment" no_such_deployment logs
+
 [[ $failed -eq 0 ]] || exit 1
