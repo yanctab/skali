@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests `just try`, `just argocd-up` and what `just cluster-up` leaves to Argo CD,
-# with a copy of skali as a repo of its own and a local remote. docker, k3d,
+# with a copy of skali as a repo of its own and a local remote. docker, gh, k3d,
 # kubectl, helm and curl are stand-ins (system boundaries), so no cluster is
 # needed; git is real. Part of `just selftest`.
 set -euo pipefail
@@ -27,7 +27,8 @@ check() { # check <name> <command...>
 
 repo="$tmp/repo" origin="$tmp/club/skali.git" state="$tmp/state" data="$tmp/data"
 folder="$data/skali/test"
-mkdir -p "$repo/variants" "$repo/deploy" "$state" "$tmp/bin" "$data"
+pulls="$tmp/pulls"
+mkdir -p "$repo/variants" "$repo/deploy" "$state" "$pulls" "$tmp/bin" "$data"
 cp -r "$skali/skali.just" "$skali/justfile" "$skali/scripts" "$repo/"
 cp -r "$skali/deploy/chart" "$skali/deploy/cluster" "$skali/deploy/images" "$repo/deploy/"
 cp -r "$skali/examples" "$repo/"
@@ -73,6 +74,14 @@ done
 # the image's id follows what is built
 printf 'sha256:%s' "$({ echo "$target"; git -C "$last" rev-parse HEAD; } | sha256sum | cut -d ' ' -f 1)" > "$iid"
 STUB
+# answers `gh pr view <number>` from $PULLS/<number>.json
+cat > "$tmp/bin/gh" << 'STUB'
+#!/usr/bin/env bash
+echo "gh $*" >> "$STATE/calls"
+cat "$PULLS/$3.json" 2> /dev/null && exit 0
+echo "GraphQL: Could not resolve to a PullRequest with the number of $3. (repository.pullRequest)" >&2
+exit 1
+STUB
 cat > "$tmp/bin/k3d" << 'STUB'
 #!/usr/bin/env bash
 echo "k3d $*" >> "$STATE/calls"
@@ -106,6 +115,7 @@ while [[ $# -gt 0 ]]; do
     shift
 done
 case "${words[0]}" in
+    rollout) [[ ! -e "$STATE/fail-rollout" || "${words[2]}" != deployment/api ]] || exit 1 ;;
     apply)
         manifest="$(if [[ "$file" == - ]]; then cat; else cat "$file"; fi)"
         if grep -q '^kind: Application$' <<< "$manifest"; then
@@ -132,6 +142,8 @@ case "${words[0]}" in
                 printf '{"status":{"sync":{"status":"Synced","revision":"%s"}}}\n' "$revision"
                 ;;
             secret) printf 'the-password' | base64 ;;
+            namespace) echo namespace/skali-demo ;;
+            *) [[ "$all" != *"-o json"* ]] || echo '{"items":[]}' ;;
         esac
         ;;
 esac
@@ -155,7 +167,7 @@ fresh() {
 }
 # cluster_just <recipe args...>: just, in the repo, among the stand-ins
 cluster_just() {
-    (cd "$repo" && env STATE="$state" ORIGIN="$origin" XDG_DATA_HOME="$data" PATH="$tmp/bin:$PATH" \
+    (cd "$repo" && env STATE="$state" ORIGIN="$origin" PULLS="$pulls" XDG_DATA_HOME="$data" PATH="$tmp/bin:$PATH" \
         just "$@") > "$tmp/said" 2>&1
 }
 said() { cat "$tmp/said"; }
@@ -296,6 +308,113 @@ keeps_helms_records_when_it_fails() {
     ! grep -qE 'delete secret|^applied Application' "$state/calls" || { cat "$state/calls"; return 1; }
 }
 check "argocd-up leaves the demo to Helm when test cannot be built" keeps_helms_records_when_it_fails
+
+# pull <number> <file> <text> [state] [fork]: a pull request on the remote that
+# writes that file, on top of the main of now
+pull() {
+    git clone -q "$origin" "$tmp/other"
+    echo "$3" > "$tmp/other/$2"
+    git -C "$tmp/other" add "$2"
+    git -C "$tmp/other" commit -qm "pull request $1"
+    git -C "$origin" fetch -q "$tmp/other" "HEAD:refs/pull/$1/head"
+    rm -rf "$tmp/other"
+    printf '{"state":"%s","isCrossRepository":%s}\n' "${4:-OPEN}" "${5:-false}" > "$pulls/$1.json"
+}
+pull 487 first one
+pull 490 second two
+
+tries_pull_requests() {
+    fresh argocd
+    newer_main
+    cluster_just try 487 490 || { said; return 1; }
+    local ref
+    for ref in main refs/pull/487/head refs/pull/490/head; do
+        git -C "$origin" merge-base --is-ancestor "$ref" test || { echo "test lacks $ref"; return 1; }
+    done
+    [[ "$(git -C "$origin" show test:first),$(git -C "$origin" show test:second)" == one,two ]] &&
+        grep -q 'https://skali-demo.localhost' "$tmp/said" || { said; return 1; }
+}
+check "just try 487 490 makes test the latest main plus both pull requests" tries_pull_requests
+
+# the commit that names the images, which Argo CD's page shows
+names_the_pull_requests() {
+    local subject
+    subject="$(git -C "$origin" log -1 --format=%s test)"
+    [[ "$subject" == "test: main at $(git -C "$origin" rev-parse --short main) with #487, #490" ]] &&
+        git -C "$origin" log -1 --format=%b test | grep -q '^skali-demo:' || { echo "$subject"; return 1; }
+}
+check "the commit on test that names the images also names the pull requests" names_the_pull_requests
+
+# refused <args...>: just try fails, leaves test as it was and the working copy alone
+refused() {
+    local tip before
+    fresh argocd
+    tip="$(test_tip)" before="$(working_copy)"
+    ! cluster_just try "$@" || { said; return 1; }
+    [[ "$(test_tip)" == "$tip" ]] || { echo "test was pushed"; return 1; }
+    [[ "$(working_copy)" == "$before" ]] || { echo "the working copy changed"; return 1; }
+    ! grep -q '^docker build' "$state/calls" || { echo "it was built"; return 1; }
+}
+
+pull 491 first other
+names_the_conflict() {
+    refused 487 491 || return 1
+    grep -q 'pull request #491 conflicts with main and #487, .*: first$' "$tmp/said" || { said; return 1; }
+}
+check "a conflict names the pull request and the files, and test is not pushed" names_the_conflict
+
+pull 492 forked theirs OPEN true
+refuses_a_fork() {
+    refused 487 492 || return 1
+    grep -q 'pull request #492 comes from a fork' "$tmp/said" || { said; return 1; }
+    ! git -C "$folder" cat-file -e "$(git -C "$origin" rev-parse refs/pull/492/head)" 2> /dev/null ||
+        { echo "its content was fetched"; return 1; }
+}
+check "a pull request from a fork is refused before it is fetched or built" refuses_a_fork
+
+pull 493 closed gone CLOSED
+pull 494 merged done MERGED
+refuses_what_is_not_open() {
+    local number message
+    while read -r number message <&3; do
+        refused 487 "$number" && grep -q "$message" "$tmp/said" || { said; return 1; }
+    done 3<< 'CASES'
+493 pull request #493 is closed
+494 pull request #494 is already merged
+999 there is no pull request #999
+main 'main' is not the number of a pull request
+CASES
+}
+check "a closed, merged or unknown pull request is refused and the message says which" refuses_what_is_not_open
+
+explains_a_failed_rollout() {
+    local before pointer
+    fresh argocd
+    before="$(working_copy)"
+    touch "$state/fail-rollout"
+    ! cluster_just try 487 || { said; return 1; }
+    for pointer in 'api of [0-9a-f]* does not start' 'not healthy: .*api' "'just status demo'" "'just logs demo'" \
+        'https://argocd.localhost'; do
+        grep -q "$pointer" "$tmp/said" || { echo "no $pointer"; said; return 1; }
+    done
+    [[ "$(working_copy)" == "$before" ]] || { echo "the working copy changed"; return 1; }
+}
+check "a failed rollout names the part and points to status, logs and Argo CD's page" explains_a_failed_rollout
+
+# no --force, which forces whatever is pushed: only the one refspec that names test
+forces_only_test() {
+    local pushes others
+    pushes="$(grep -hE '^[^#]*git( -C "[^"]*")? push( |$)' "$repo/scripts/try.sh" "$repo/scripts/argocd.sh" | sed 's/^ *//')"
+    [[ "$pushes" == 'git -C "$test_folder" push --quiet --no-follow-tags origin +HEAD:refs/heads/test' ]] ||
+        { echo "$pushes"; return 1; }
+    fresh argocd
+    newer_main
+    others="$(git -C "$origin" for-each-ref | grep -v 'refs/heads/test$')"
+    cluster_just try 487 || { said; return 1; }
+    [[ "$(git -C "$origin" for-each-ref | grep -v 'refs/heads/test$')" == "$others" ]] ||
+        { echo "another ref changed"; return 1; }
+}
+check "test is the only branch that just try can force push" forces_only_test
 
 if ((failed)); then
     echo "$failed selftest check(s) failed."
