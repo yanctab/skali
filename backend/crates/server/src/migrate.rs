@@ -25,13 +25,13 @@ const TICK_WAIT: Duration = Duration::from_secs(5 * 60);
 /// Postgres's error code for a lock not granted within `lock_timeout`.
 const LOCK_NOT_AVAILABLE: &str = "55P03";
 
-/// Takes a tick's share of the lock, held until `conn` ends.
-pub(crate) async fn lock_for_tick(conn: &mut PgConnection) -> Result<(), sqlx::Error> {
-    sqlx::query("SELECT pg_advisory_lock_shared($1)")
+/// Takes a tick's share of the lock, held until `conn` ends. Gives false,
+/// without waiting, while a migration runs or waits.
+pub(crate) async fn lock_for_tick(conn: &mut PgConnection) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT pg_try_advisory_lock_shared($1)")
         .bind(TICK_LOCK_KEY)
-        .execute(conn)
-        .await?;
-    Ok(())
+        .fetch_one(conn)
+        .await
 }
 
 /// The platform's own migrations. Version 1 creates the history table.
@@ -780,7 +780,7 @@ mod tests {
     async fn at_the_limit_a_run_gives_up_says_that_a_tick_is_running_and_changes_nothing() {
         let db = TestDb::new().await;
         let mut tick = db.connect().await;
-        lock_for_tick(&mut tick).await.unwrap();
+        assert!(lock_for_tick(&mut tick).await.unwrap());
         let mut conn = db.connect().await;
         let short = Duration::from_millis(200);
         let modules = [club()];

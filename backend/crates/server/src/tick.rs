@@ -7,12 +7,15 @@ use crate::http::{system_context, AppState};
 
 /// Holds off a migration for as long as the connection given back is open.
 /// The server releases the lock when the connection ends, also when the
-/// process is killed.
+/// process is killed. Refused while a migration runs or waits.
 pub(crate) async fn lock(database_url: Option<&str>) -> Result<PgConnection, String> {
     let mut conn = crate::database::connect(database_url).await?;
-    crate::migrate::lock_for_tick(&mut conn)
+    let locked = crate::migrate::lock_for_tick(&mut conn)
         .await
         .map_err(|error| format!("could not take the tick's lock: {error}"))?;
+    if !locked {
+        return Err("a migration is running or waiting; run the tick again after it".to_string());
+    }
     Ok(conn)
 }
 
@@ -304,8 +307,37 @@ mod tests {
             .unwrap()
     }
 
-    /// Longer than a migration of an empty module takes.
-    const A_WHILE: Duration = Duration::from_millis(500);
+    /// Returns once a lock in the database is being waited for.
+    async fn until_one_waits(db: &TestDb) {
+        let mut conn = db.connect().await;
+        let waiting = async {
+            while !sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+                 WHERE d.datname = current_database() AND NOT l.granted)",
+            )
+            .fetch_one(&mut conn)
+            .await
+            .unwrap()
+            {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(30), waiting)
+            .await
+            .unwrap();
+    }
+
+    /// Starts a tick of the running version: its exit code, if it ends
+    /// without being let, and how many tick functions ran.
+    fn late_tick(url: String) -> (Option<String>, usize) {
+        let seen = Seen::default();
+        let notes = ticking("notes", &seen, || Ok(()));
+        let (ended, has_ended) = mpsc::channel();
+        std::thread::spawn(move || ended.send(tick(&url, vec![notes])));
+        let code = has_ended.recv_timeout(Duration::from_secs(20)).ok();
+        let ran = seen.lock().unwrap().len();
+        (code, ran)
+    }
 
     #[tokio::test]
     async fn a_migration_changes_nothing_until_a_running_tick_has_ended() {
@@ -315,11 +347,51 @@ mod tests {
         let migrating = tokio::spawn(async move {
             crate::database::migrate_command(Some(&url), &[newer()]).await
         });
-        tokio::time::sleep(A_WHILE).await;
+        until_one_waits(&db).await;
         let waited = !migrating.is_finished();
         let untouched = pending(&db).await;
         running.finish();
         migrating.await.unwrap().unwrap();
         assert_eq!((waited, untouched, pending(&db).await), (true, true, false));
+    }
+
+    #[tokio::test]
+    async fn a_tick_that_starts_while_a_migration_waits_fails_and_calls_no_module() {
+        let db = migrated(&[]).await;
+        let running = start_tick(db.url());
+        let url = db.url();
+        let migrating = tokio::spawn(async move {
+            crate::database::migrate_command(Some(&url), &[newer()]).await
+        });
+        until_one_waits(&db).await;
+        let late = late_tick(db.url());
+        running.finish();
+        migrating.await.unwrap().unwrap();
+        assert_eq!(late, (Some(exit(ExitCode::FAILURE)), 0));
+    }
+
+    #[tokio::test]
+    async fn a_tick_that_starts_during_a_migration_fails_and_calls_no_module() {
+        let db = migrated(&[]).await;
+        // The migration stays under way for as long as the test holds this
+        let mut gate = db.connect().await;
+        sqlx::query("SELECT pg_advisory_lock(1)")
+            .execute(&mut gate)
+            .await
+            .unwrap();
+        let url = db.url();
+        let migrating = tokio::spawn(async move {
+            let slow = module("notes").migrations([Migration::new(
+                1,
+                "create notes, slowly",
+                "SELECT pg_advisory_xact_lock(1);",
+            )]);
+            crate::database::migrate_command(Some(&url), &[slow]).await
+        });
+        until_one_waits(&db).await;
+        let late = late_tick(db.url());
+        sqlx::Connection::close(gate).await.unwrap();
+        migrating.await.unwrap().unwrap();
+        assert_eq!(late, (Some(exit(ExitCode::FAILURE)), 0));
     }
 }
