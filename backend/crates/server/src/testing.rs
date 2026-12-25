@@ -16,6 +16,7 @@ use crate::auth::{sessions, store, ScopedRole};
 use crate::config::{Config, Environment};
 use crate::http::{router, system_context, AppState};
 use crate::mcp_settings::{self, McpSettingsChange};
+pub use crate::recording::{record_logs, Logs};
 use crate::testdb::TestDb;
 use crate::PanelLayout;
 
