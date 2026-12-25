@@ -256,3 +256,21 @@ fn the_name_and_group_of_a_manual_team_are_changed_and_those_of_a_crawled_one_ar
         );
     });
 }
+
+#[test]
+fn a_deleted_manual_team_is_gone_and_not_among_the_removed_ones() {
+    run(async {
+        let app = TestApp::new(tile_teams::module()).await;
+        sqlx::raw_sql(STORED).execute(app.db()).await.unwrap();
+        let admin = app.admin().await;
+        let path = format!("/admin/teams/{}", id_of(&app, "Walking group").await);
+        let status = app.send(&admin, "DELETE", &path, json!({})).await.status;
+        let answer = app.get(&admin, "/admin/teams").await;
+        let there = answer.body["teams"]
+            .as_array()
+            .expect("teams")
+            .iter()
+            .any(|team| team["name"] == "Walking group");
+        assert_eq!((status, there), (204, false));
+    });
+}

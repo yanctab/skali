@@ -175,14 +175,32 @@ async fn exists(db: &PgPool, id: i64) -> Result<bool, sqlx::Error> {
         .await
 }
 
-/// Removes a team: it keeps what it has, and is shown to nobody but admins.
-/// False when there is no such team.
-pub async fn remove(db: &PgPool, id: i64) -> Result<bool, sqlx::Error> {
-    let done = sqlx::query("UPDATE teams.team SET status = 'removed' WHERE id = $1")
+/// What taking a team away did.
+pub enum Removal {
+    /// A crawled team: it keeps what it has, and is shown to nobody but admins.
+    Removed,
+    /// A manual team: it is gone for good.
+    Deleted,
+    Unknown,
+}
+
+/// Takes away a team. No sync brings a manual one back, so it is deleted.
+pub async fn remove(db: &PgPool, id: i64) -> Result<Removal, sqlx::Error> {
+    let deleted = sqlx::query("DELETE FROM teams.team WHERE id = $1 AND origin = 'manual'")
         .bind(id)
         .execute(db)
         .await?;
-    Ok(done.rows_affected() > 0)
+    if deleted.rows_affected() > 0 {
+        return Ok(Removal::Deleted);
+    }
+    let removed = sqlx::query("UPDATE teams.team SET status = 'removed' WHERE id = $1")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(match removed.rows_affected() {
+        0 => Removal::Unknown,
+        _ => Removal::Removed,
+    })
 }
 
 /// How a restore went.

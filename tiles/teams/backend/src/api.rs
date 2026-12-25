@@ -11,7 +11,7 @@ use skali_module_api::serde_json::json;
 use skali_module_api::sqlx;
 use skali_module_api::Ctx;
 
-use crate::repo::{Change, Restore};
+use crate::repo::{Change, Removal, Restore};
 use crate::source::Source;
 use crate::sync::NotStarted;
 use crate::{repo, run, source, sync};
@@ -71,11 +71,13 @@ fn tidied(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// `DELETE /admin/teams/{id}`: removes an entry that is no team.
+/// `DELETE /admin/teams/{id}`: removes a crawled entry that is no team, or
+/// deletes a manual team.
 pub async fn remove_team(ctx: Ctx, Path(id): Path<i64>) -> Response {
     match repo::remove(ctx.db(), id).await {
-        Ok(true) => audited(&ctx, "teams.team.removed", id).await,
-        Ok(false) => refused(StatusCode::NOT_FOUND, "team_unknown"),
+        Ok(Removal::Removed) => audited(&ctx, "teams.team.removed", id).await,
+        Ok(Removal::Deleted) => audited(&ctx, "teams.team.deleted", id).await,
+        Ok(Removal::Unknown) => refused(StatusCode::NOT_FOUND, "team_unknown"),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
