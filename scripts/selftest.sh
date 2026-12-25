@@ -280,6 +280,10 @@ names_the_missing_values_file() {
 }
 check "cluster-up without a values file names it and shows the smallest one that works" \
     names_the_missing_values_file
+mkdir -p deploy/club
+printf 'address: skali-club.localhost\nadress: skali-club.localhost\n' > deploy/club/values.yaml
+refuses "cluster-up refuses a misspelled value in the values file and names it" "'adress'" cluster_up club
+rm -r deploy
 
 # The database recipes, against a stand-in for docker (a system boundary)
 fake="$repo/.fake-docker"

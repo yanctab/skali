@@ -131,6 +131,15 @@ answers() {
     fi
 }
 
+# check_values <release> <values file>: renders the chart with the file before
+# anything is built or installed, so that a value the chart does not know ends
+# here, named
+check_values() {
+    helm template "$1" "$SKALI_DIR/deploy/chart" -f "$2" \
+        --set-string images.program=unbuilt --set-string images.site=unbuilt > /dev/null ||
+        die "$2: the chart refuses these values, see above"
+}
+
 up() {
     local variant="${1:-}" all
     if [[ -z "$variant" ]]; then
@@ -145,6 +154,7 @@ up() {
     local file
     file="$(require_values_file "$variant")" || exit 1
     require docker k3d kubectl helm openssl curl jq
+    check_values "skali-$variant" "$file"
 
     mkdir -p "$SKALI_CLUSTER_DIR"
     chmod 700 "$SKALI_CLUSTER_DIR"
