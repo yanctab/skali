@@ -79,6 +79,14 @@ db-up:
 db-down:
     @"{{ skali_dir }}/scripts/db.sh" down
 
+# create or update the local Kubernetes cluster and check its address; without a variant: the repo's only one, else demo
+cluster-up variant="":
+    @"{{ skali_dir }}/scripts/cluster.sh" up {{ variant }}
+
+# remove the local cluster and all its data; the certificate authority is kept
+cluster-down:
+    @"{{ skali_dir }}/scripts/cluster.sh" down
+
 # what skali's CI runs: lint, then test
 ci-gate: lint test
 

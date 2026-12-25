@@ -56,6 +56,11 @@ if ! id -nG "$USER" | tr ' ' '\n' | grep -qx docker; then
     echo "added $USER to the docker group: log out and in again (or run 'newgrp docker') before 'just db-up'"
 fi
 
+# The local cluster: openssl makes its certificate authority; k3d, kubectl and
+# helm go into ~/.local/bin, which needs no sudo
+need openssl || sudo apt-get install -y openssl
+"$SKALI_DIR/scripts/cluster-tools.sh"
+
 # gh from GitHub's own apt repository: Ubuntu's is too old for GitHub's
 # API (it still asks for Projects classic, which GitHub refuses)
 if [[ ! -f /etc/apt/sources.list.d/github-cli.list ]]; then

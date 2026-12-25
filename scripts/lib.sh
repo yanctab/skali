@@ -109,6 +109,31 @@ SKALI_DEV_URL=http://localhost:5173
 SKALI_NODE_MAJOR=22
 SKALI_PNPM_MAJOR=10
 
+# The tools of the local cluster; `just setup` installs these versions. kubectl
+# is at most one minor version from the cluster's Kubernetes.
+SKALI_K3D_VERSION=v5.9.0
+SKALI_KUBECTL_VERSION=v1.36.8
+SKALI_HELM_VERSION=v4.3.3
+# The cluster's Kubernetes (the k3s image) and the cert-manager in it
+SKALI_K3S_VERSION=v1.36.8-k3s1
+SKALI_CERT_MANAGER_VERSION=v1.22.0
+
+# The local cluster: one per machine, shared by all variants and repos. What
+# belongs to it is in the user's own data folder, outside every repo: its
+# kubeconfig, and the certificate authority, which outlives the cluster.
+SKALI_CLUSTER=skali
+SKALI_CLUSTER_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/skali"
+SKALI_AUTHORITY_DIR="$SKALI_CLUSTER_DIR/authority"
+
+# The values file of a variant's deployment; it need not exist. A project keeps
+# them in deploy/ of its own repo; skali's, where deploy/ holds the chart, are
+# in examples/.
+values_file() {
+    local folder=deploy
+    [[ "$REPO_DIR" == "$SKALI_DIR" ]] && folder=examples
+    echo "$REPO_DIR/$folder/$1/values.yaml"
+}
+
 # Installs what the frontend packages of the repo need.
 frontend_install() {
     "$SKALI_DIR/scripts/workspace.sh"

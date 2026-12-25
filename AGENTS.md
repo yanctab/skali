@@ -28,6 +28,10 @@ one needs a new decision record, not a quiet exception.
 - `frontend/ui` — the panel app, skali's one frontend. Name, logo,
   colours and fonts are in `src/theme.ts`. The shared UI kit is
   `frontend/kit` (`@skali/kit`).
+- `deploy/` — the images (`images/`), the Helm chart `skali` (`chart/`)
+  and what the local cluster needs besides it (`cluster/`).
+- `examples/<variant>/values.yaml` — the values of skali's own example
+  deployments; a variant repo has them in `deploy/<variant>/`.
 - `variants/<name>.toml` — the tiles built into a variant. This repo has
   `demo`, with every tile, and the examples `club` (a typical sports club)
   and `company` (a typical company). See ADR 0025.

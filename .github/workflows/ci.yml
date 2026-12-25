@@ -41,4 +41,8 @@ jobs:
       # read the Word, ODT and PDF files of the context tile's tests
       - name: Install pandoc and poppler
         run: sudo apt-get update -q && sudo apt-get install -y pandoc poppler-utils
+      # `just test` lints and renders the chart; the version is that of scripts/lib.sh
+      - uses: azure/setup-helm@v5
+        with:
+          version: v4.3.3
       - run: just ci-gate
