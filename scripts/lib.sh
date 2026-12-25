@@ -53,9 +53,24 @@ find_tile() {
     esac
 }
 
+# The test variant that `just test` generates in a variant repo: every tile
+# of the repo's variants (ADR 0029). Its files are build output.
+SKALI_TEST_VARIANT=skali-test
+SKALI_TEST_VARIANT_DIR="$REPO_DIR/.skali/test"
+
+# Prints the file that lists the tiles of a variant.
+variant_file() {
+    if [[ "$1" == "$SKALI_TEST_VARIANT" && "$REPO_DIR" != "$SKALI_DIR" ]]; then
+        echo "$SKALI_TEST_VARIANT_DIR/$1.toml"
+    else
+        echo "$REPO_DIR/variants/$1.toml"
+    fi
+}
+
 # Prints the tile ids listed in variants/<variant>.toml, one per line.
 variant_tiles() {
-    local variant="$1" file="$REPO_DIR/variants/$1.toml" list id
+    local variant="$1" file list id
+    file="$(variant_file "$1")"
     [[ -f "$file" ]] || die "no such variant: $file"
     list="$(grep -v '^[[:space:]]*#' "$file" | tr '\n' ' ' | sed -n 's/.*tiles[[:space:]]*=[[:space:]]*\[\([^]]*\)\].*/\1/p')"
     grep -v '^[[:space:]]*#' "$file" | tr '\n' ' ' | grep -q 'tiles[[:space:]]*=[[:space:]]*\[' ||

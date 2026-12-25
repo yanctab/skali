@@ -133,7 +133,23 @@ refuses "a tile frontend with a colour of Tailwind's palette fails lint" "'text-
 printf 'export const colours = "bg-accent";\n' > "$colour_page"
 check "a tile frontend with a theme role colour passes lint" just lint
 rm "$colour_page"
+# Only the test variant, generated from the tiles of the variants, is built in
+# full (ADR 0029)
+rm -rf target/variant/club/frontend target/variant/skali-test/frontend
 check "the variant builds with a generic tile and its own tile, and tests pass, the new tile's own included" just test
+cp .last-output .test-output
+only_the_test_variant_in_full() {
+    grep -q '^ok   variant skali-test: clubnews hello' .test-output || { cat .test-output; return 1; }
+    [[ -d target/variant/skali-test/frontend ]] || { echo "the test variant has no frontend"; return 1; }
+    [[ ! -e target/variant/club/frontend ]] || { echo "club was built in full"; return 1; }
+}
+check "just test builds only the test variant in full, which has every tile of the variants" only_the_test_variant_in_full
+# Each variant's own tile list and panel config, before anything is built in full
+printf 'tiles = ["hello"]\n' > variants/second.toml
+panel_config panel-second.json "Second" clubnews
+refuses "just test stops on a variant whose panel config does not fit, and names it" \
+    "variant second: .*unknown tile 'clubnews'" just test --rust
+rm variants/second.toml panel-second.json
 # skali's crates are members of the variant repo's workspace (Cargo makes a
 # path dependency inside the workspace's folder one); their tests are skali's.
 # The stand-in for cargo only records what it is asked to test.
