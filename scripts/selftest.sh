@@ -62,7 +62,7 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$skali/target}"
 recipes="$(just --summary)"
 has_fixed_recipes() {
     local r
-    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed run tick tiles panel-init clean clean-worktrees cluster-up cluster-down cluster-trust; do
+    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed run tick tiles panel-init clean clean-worktrees cluster-up cluster-down cluster-trust cluster-run; do
         tr ' ' '\n' <<< "$recipes" | grep -qx "$r" || { echo "missing recipe: $r"; return 1; }
     done
 }
@@ -742,6 +742,64 @@ check "cluster-trust is safe to run again" browsers_trust_the_authority
 new_authority
 check "cluster-trust replaces an authority that was made anew" browsers_trust_the_authority
 # cluster-trust: end
+
+# cluster-run: begin
+# kubectl and the program in the container are stand-ins (system boundaries):
+# `exec` runs what follows `--` here, so no cluster is needed.
+run="$repo/.cluster-run"
+rm -rf "$run"
+mkdir -p "$run/bin" "$run/data/skali"
+touch "$run/data/skali/kubeconfig"
+cat > "$run/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$RUN/kubectl-calls"
+while [[ $# -gt 0 && "$1" != -- ]]; do
+    [[ "$1" == exec ]] && is_exec=1
+    shift
+done
+if [[ -z "${is_exec:-}" ]]; then
+    # the only deployment there is
+    grep -q -- '-n skali-demo ' <<< "$(tail -n 1 "$RUN/kubectl-calls")" && exit 0
+    echo 'Error from server (NotFound): namespaces not found' >&2
+    exit 1
+fi
+shift
+exec "$@"
+STUB
+cat > "$run/bin/skali" <<'STUB'
+#!/usr/bin/env bash
+printf '[%s]\n' "$@"
+echo "log format: ${SKALI_LOG_FORMAT:-unset}" >&2
+exit "${SKALI_EXIT:-0}"
+STUB
+chmod +x "$run/bin/kubectl" "$run/bin/skali"
+cluster_run() { # cluster_run <variant> <args...>: just cluster-run among the stand-ins
+    env RUN="$run" XDG_DATA_HOME="$run/data" PATH="$run/bin:$PATH" just cluster-run "$@"
+}
+runs_in_the_api_container() {
+    rm -f "$run/kubectl-calls"
+    [[ "$(cluster_run demo admin create --email ann@club.example)" == $'[admin]\n[create]\n[--email]\n[ann@club.example]' ]] &&
+        grep -q -- "^--kubeconfig $run/data/skali/kubeconfig -n skali-demo exec deploy/api -c api -- " "$run/kubectl-calls" ||
+        { cat "$run/kubectl-calls"; return 1; }
+}
+check "cluster-run runs skali in the api container of the variant, with the cluster's own kubeconfig" \
+    runs_in_the_api_container
+passes_the_command_through() {
+    local status=0
+    SKALI_EXIT=3 cluster_run demo games sync "Spring 2026" > "$run/out" 2> "$run/err" || status=$?
+    [[ $status -eq 3 && "$(cat "$run/out")" == $'[games]\n[sync]\n[Spring 2026]' ]] &&
+        grep -qx "log format: pretty" "$run/err" ||
+        { echo "status $status"; cat "$run/out" "$run/err"; return 1; }
+}
+check "cluster-run keeps arguments whole, stdout and the exit code the command's, and errors readable" \
+    passes_the_command_through
+refuses "cluster-run with a variant that is not installed names just cluster-up" \
+    "skali-club is not installed in the local cluster, or the cluster does not run: run 'just cluster-up club'" \
+    cluster_run club tick
+refuses "cluster-run without a cluster says so and names just cluster-up" \
+    "there is no local cluster: run 'just cluster-up demo'" \
+    env RUN="$run" XDG_DATA_HOME="$run/nothing" PATH="$run/bin:$PATH" just cluster-run demo tick
+# cluster-run: end
 
 # clean and clean-worktrees, in temporary repos of their own
 skali/scripts/selftest-clean.sh || failed=$((failed + 1))
