@@ -738,6 +738,9 @@ browsers_trust_the_authority() {
     done
 }
 check "cluster-trust adds the authority to the user's browsers" browsers_trust_the_authority
+check "cluster-trust is safe to run again" browsers_trust_the_authority
+new_authority
+check "cluster-trust replaces an authority that was made anew" browsers_trust_the_authority
 # cluster-trust: end
 
 # clean and clean-worktrees, in temporary repos of their own

@@ -38,6 +38,8 @@ for store in "${stores[@]}"; do
         mkdir -p -m 700 "$store"
         certutil -N -d "sql:$store" --empty-password
     fi
+    # an authority made anew has the same name: the old one goes first
+    while certutil -D -d "sql:$store" -n "$name" > /dev/null 2>&1; do :; done
     certutil -A -d "sql:$store" -n "$name" -t C,, -i "$certificate"
 done
 
