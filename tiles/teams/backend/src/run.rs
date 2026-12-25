@@ -28,6 +28,9 @@ pub struct Run {
     pub status: String,
     pub added: i64,
     pub updated: i64,
+    pub delisted: i64,
+    /// Delisted before, and on the list again.
+    pub returned: i64,
     pub errors: Vec<String>,
     pub teams: Teams,
     /// The lines that were not read, by team.
@@ -44,6 +47,8 @@ pub struct Run {
 pub struct Teams {
     pub added: Vec<String>,
     pub updated: Vec<String>,
+    pub delisted: Vec<String>,
+    pub returned: Vec<String>,
     pub without_coaches: Vec<String>,
     /// Had coaches from their page before, and now none.
     pub lost_coaches: Vec<String>,
@@ -131,14 +136,14 @@ impl Going {
         self.id
     }
 
-    /// Records how the run ended: the numbers added and updated and the pages
-    /// that failed, or why it failed.
+    /// Records how the run ended: the numbers of teams added, updated, delisted
+    /// and back again and the pages that failed, or why it failed.
     pub async fn finish(
         self,
         db: &PgPool,
         result: Result<&Changes, &str>,
     ) -> Result<(), sqlx::Error> {
-        let (status, added, updated, errors) = match result {
+        let (status, counts, errors) = match result {
             Ok(changes) => {
                 let errors: Vec<String> = changes
                     .failed
@@ -149,20 +154,30 @@ impl Going {
                     true => "done",
                     false => "done_with_errors",
                 };
-                (status, changes.added, changes.updated, errors)
+                let counts = [
+                    changes.added,
+                    changes.updated,
+                    changes.delisted.len(),
+                    changes.returned.len(),
+                ];
+                (status, counts, errors)
             }
-            Err(why) => ("failed", 0, 0, vec![why.to_string()]),
+            Err(why) => ("failed", [0; 4], vec![why.to_string()]),
         };
+        let [added, updated, delisted, returned] =
+            counts.map(|count| i64::try_from(count).unwrap_or(i64::MAX));
         sqlx::query(
             "UPDATE teams.run SET ended = now(), status = $2, added = $3, updated = $4,
-                 errors = $5
+                 errors = $5, delisted = $6, returned = $7
              WHERE id = $1",
         )
         .bind(self.id)
         .bind(status)
-        .bind(i64::try_from(added).unwrap_or(i64::MAX))
-        .bind(i64::try_from(updated).unwrap_or(i64::MAX))
+        .bind(added)
+        .bind(updated)
         .bind(errors)
+        .bind(delisted)
+        .bind(returned)
         .execute(db)
         .await?;
         self.lock.release().await
@@ -209,6 +224,8 @@ fn run(row: PgRow) -> Result<Run, sqlx::Error> {
         status,
         added: row.try_get("added")?,
         updated: row.try_get("updated")?,
+        delisted: row.try_get("delisted")?,
+        returned: row.try_get("returned")?,
         errors: row.try_get("errors")?,
         teams: Teams::default(),
         unread: Vec::new(),
@@ -265,6 +282,8 @@ async fn add_teams(db: &PgPool, runs: &mut [Run]) -> Result<(), sqlx::Error> {
         let teams = match row.try_get("kind")? {
             "added" => &mut run.teams.added,
             "updated" => &mut run.teams.updated,
+            "delisted" => &mut run.teams.delisted,
+            "returned" => &mut run.teams.returned,
             "without_coaches" => &mut run.teams.without_coaches,
             "lost_coaches" => &mut run.teams.lost_coaches,
             _ => &mut run.teams.lost_practices,

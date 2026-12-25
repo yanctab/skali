@@ -17,6 +17,10 @@ pub struct Stored {
     pub group: String,
     /// An admin removed it: a sync leaves it out.
     pub removed: bool,
+    /// An earlier sync did not find it on the list.
+    pub delisted: bool,
+    /// Its place in the list it was last on.
+    pub position: i32,
 }
 
 /// A team as everyone with access to it sees it: nothing says where an entry
@@ -307,17 +311,20 @@ pub async fn save(db: &PgPool, source: &Source) -> Result<(), sqlx::Error> {
 /// Each team read from the source, by the path of its page.
 pub async fn crawled(db: &PgPool) -> Result<HashMap<String, Stored>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT source_ref, name, group_heading, status FROM teams.team
+        "SELECT source_ref, name, group_heading, status, position FROM teams.team
          WHERE origin = 'svenskalag'",
     )
     .fetch_all(db)
     .await?;
     rows.into_iter()
         .map(|row| {
+            let status: String = row.try_get("status")?;
             let stored = Stored {
                 name: row.try_get("name")?,
                 group: row.try_get("group_heading")?,
-                removed: row.try_get::<String, _>("status")? == "removed",
+                removed: status == "removed",
+                delisted: status == "delisted",
+                position: row.try_get("position")?,
             };
             Ok((row.try_get("source_ref")?, stored))
         })
@@ -351,9 +358,10 @@ pub async fn practised(db: &PgPool) -> Result<HashSet<String>, sqlx::Error> {
 }
 
 /// Stores the teams of the list, in its order, with what was read of each
-/// one's page and what the run changes. A team that is there keeps its `id`; one that is not on the list
-/// is left as it is, and so are the coaches and practices of one whose page
-/// was not read, and of one that was removed, also while the sync was going.
+/// one's page and what the run changes. A team that is there keeps its `id`,
+/// and a delisted one is active again. Those the run delists keep what they
+/// have, and so do the coaches and practices of one whose page was not read,
+/// and of one that was removed, also while the sync was going.
 pub async fn store(
     db: &PgPool,
     run: i64,
@@ -369,7 +377,9 @@ pub async fn store(
              VALUES ($1, 'svenskalag', $2, $3, $4)
              ON CONFLICT (source_ref) DO UPDATE SET
                  (name, group_heading, position) =
-                 (EXCLUDED.name, EXCLUDED.group_heading, EXCLUDED.position)
+                 (EXCLUDED.name, EXCLUDED.group_heading, EXCLUDED.position),
+                 status = CASE teams.team.status
+                     WHEN 'delisted' THEN 'active' ELSE teams.team.status END
              RETURNING id, status",
         )
         .bind(&team.name)
@@ -389,6 +399,19 @@ pub async fn store(
             store_coaches(&mut transaction, id, &read.coaches).await?;
             store_practices(&mut transaction, id, &read.practices).await?;
             store_unread(&mut transaction, run, id, &read.unread).await?;
+        }
+    }
+    // Only one that is still active: an admin may have removed it meanwhile
+    for team in &changes.delisted {
+        let id: Option<i64> = sqlx::query_scalar(
+            "UPDATE teams.team SET status = 'delisted'
+             WHERE source_ref = $1 AND status = 'active' RETURNING id",
+        )
+        .bind(&team.path)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        if let Some(id) = id {
+            ids.insert(team.path.as_str(), id);
         }
     }
     for (kind, path) in changes.by_kind() {
