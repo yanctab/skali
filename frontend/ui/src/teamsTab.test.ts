@@ -58,7 +58,7 @@ describe("the Teams tab", () => {
   });
 
   it("lists the teams under their groups, with the removed ones apart", () => {
-    const shown = text(renderToStaticMarkup(h(Roster, { teams, onRemove() {}, onRestore() {} })));
+    const shown = text(roster({ teams }));
     expect(shown).toMatch(
       /Youth Youth Red Kim Sample Ledare Monday 17:00–18:00 North Hall, outdoors in May Remove Youth Red Adults Seniors No coach listed No practice times listed Remove Seniors Removed teams .*Summer camp .*Restore Summer camp/,
     );
