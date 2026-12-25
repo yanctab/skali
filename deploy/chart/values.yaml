@@ -4,11 +4,20 @@
 address: ""
 
 images:
+  # skali's program, as `just package` names it
+  program: ""
   # the frontend's web server, as `just package` names it
   site: ""
 
 # The cert-manager ClusterIssuer that signs the address's certificate
 certificateIssuer: skali-local
+
+database:
+  # the storage of the database
+  size: 1Gi
+
+# what skali logs: a level such as info or debug, or info,context=debug
+logLevel: info
 
 resources:
   site:
@@ -17,3 +26,16 @@ resources:
       memory: 16Mi
     limits:
       memory: 64Mi
+  # also of the migration; reading an uploaded document can take 512Mi
+  api:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 1Gi
+  database:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi

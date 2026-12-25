@@ -114,9 +114,11 @@ SKALI_PNPM_MAJOR=10
 SKALI_K3D_VERSION=v5.9.0
 SKALI_KUBECTL_VERSION=v1.36.8
 SKALI_HELM_VERSION=v4.3.3
-# The cluster's Kubernetes (the k3s image) and the cert-manager in it
+# The cluster's Kubernetes (the k3s image), and the cert-manager and the
+# CloudNativePG operator in it, as their Helm charts number them
 SKALI_K3S_VERSION=v1.36.8-k3s1
 SKALI_CERT_MANAGER_VERSION=v1.22.0
+SKALI_CNPG_CHART_VERSION=0.30.0
 
 # The local cluster: one per machine, shared by all variants and repos. What
 # belongs to it is in the user's own data folder, outside every repo: its

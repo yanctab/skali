@@ -2,24 +2,36 @@
   "$schema": "https://json-schema.org/draft-07/schema#",
   "type": "object",
   "additionalProperties": false,
-  "required": ["address", "images", "certificateIssuer", "resources"],
+  "required": ["address", "images", "certificateIssuer", "database", "logLevel", "resources"],
   "properties": {
     "address": { "type": "string", "minLength": 1 },
     "images": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["site"],
+      "required": ["program", "site"],
       "properties": {
+        "program": { "type": "string", "minLength": 1 },
         "site": { "type": "string", "minLength": 1 }
       }
     },
     "certificateIssuer": { "type": "string", "minLength": 1 },
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["size"],
+      "properties": {
+        "size": { "type": "string", "minLength": 1 }
+      }
+    },
+    "logLevel": { "type": "string", "minLength": 1 },
     "resources": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["site"],
+      "required": ["site", "api", "database"],
       "properties": {
-        "site": { "$ref": "#/definitions/resources" }
+        "site": { "$ref": "#/definitions/resources" },
+        "api": { "$ref": "#/definitions/resources" },
+        "database": { "$ref": "#/definitions/resources" }
       }
     }
   },
