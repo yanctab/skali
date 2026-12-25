@@ -1,0 +1,2 @@
+# Example: the tiles of a typical company (ADR 0025).
+tiles = ["context"]

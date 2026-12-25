@@ -394,6 +394,43 @@ mv panel-club.away panel-club.json
 rm panel-skali.json
 PATH="$fake/bin:$PATH" just db-down > /dev/null
 
+# Which variant `just dev` starts without a name. One variant is the check of
+# panel-skali.json above. These stop before anything is built: the demo lists a
+# tile that does not exist, so the message shows that it was the one chosen.
+dev_without_a_name() {
+    env SKALI_DATABASE_URL=no-database PATH="$fake/bin:$PATH" just dev
+}
+printf 'tiles = ["hello"]\n' > variants/second.toml
+refuses "just dev without a variant names them when there are several and no demo" \
+    "just dev <variant>.*variants: club second" dev_without_a_name
+printf 'tiles = ["onlyindemo"]\n' > variants/demo.toml
+refuses "just dev without a variant starts the demo when there are several" \
+    "tile 'onlyindemo' not found" dev_without_a_name
+rm variants/second.toml variants/demo.toml
+mv variants variants.away
+refuses "just dev in a repo without variants says so" "no variants" dev_without_a_name
+mv variants.away variants
+
+# In skali itself the demo has every tile. That a variant repo is not asked for
+# it is shown by "test without any database" above: it has no demo.
+mkdir -p skali/tiles/orphan/backend skali/tiles/leftover/node_modules
+touch skali/tiles/orphan/backend/Cargo.toml
+skali_test_without_database() {
+    env -C skali -u SKALI_DATABASE_URL PATH="$fake/bin:$PATH" just test "$@"
+}
+names_only_the_missing_tile() {
+    ! skali_test_without_database > .orphan-output 2>&1 || return 1
+    grep -q 'variants/demo.toml.*orphan' .orphan-output && ! grep -q leftover .orphan-output ||
+        { cat .orphan-output; return 1; }
+}
+check "a tile missing from the demo fails skali's test, named, before a database is needed" \
+    names_only_the_missing_tile
+for scope in "hello --rust" "--rust --no-variants"; do
+    refuses "just test $scope does not ask for a complete demo" "just db-up" \
+        skali_test_without_database $scope
+done
+rm -r skali/tiles/orphan skali/tiles/leftover
+
 # The tiles of a build are listed also without a panel config
 mv panel-club.json panel-club.away
 listed_without_a_config() {

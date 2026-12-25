@@ -2,7 +2,7 @@
 # Builds a variant, brings up the local database, migrates it and serves:
 # the program, and next to it the frontend dev server with hot reload.
 #
-#   dev.sh [variant]     (default: the repo's only variant)
+#   dev.sh [variant]     (default: the repo's only variant, else demo)
 #
 # Without a variant the panel config is panel-skali.json.
 source "$(dirname "$0")/lib.sh"
@@ -12,8 +12,11 @@ panel_flags=()
 if [[ -z "$variant" ]]; then
     panel_flags=(--default-panel)
     all="$(variants)"
-    if [[ "$(wc -l <<< "$all")" -eq 1 && -n "$all" ]]; then
+    [[ -n "$all" ]] || die "no variants: there is no .toml file in $REPO_DIR/variants"
+    if [[ "$(wc -l <<< "$all")" -eq 1 ]]; then
         variant="$all"
+    elif grep -qx demo <<< "$all"; then
+        variant=demo
     else
         die "usage: just dev <variant>   (variants: $(tr '\n' ' ' <<< "$all"))"
     fi

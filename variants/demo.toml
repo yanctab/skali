@@ -1,2 +1,2 @@
-# Tiles built into the demo variant. Generic tiles come from tiles/.
+# The demo has every tile in tiles/; `just test` checks that it does (ADR 0025).
 tiles = ["hello", "games", "context"]
