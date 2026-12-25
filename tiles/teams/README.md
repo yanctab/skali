@@ -5,7 +5,8 @@ A club's teams, who coaches them and when they practise, read from its Svenskala
 So far the module has a page with the teams, their coaches and weekly practices; on the Teams tab
 of `teams-admin` the list of every team, where an admin removes what is no team and adds, renames and deletes
 the teams the website does not have, and coaches and practices of any team; on its Svenskalag
-tab the settings of that source and **Sync now**; and the command that does the same
+tab the settings of that source and **Sync now**; a team that leaves the list is delisted until
+an admin decides; and the command that does the same
 sync: it imports the teams on the club's team list with the coaches and weekly practices on each
 team's page. An LLM lists the teams over [MCP](#mcp).
 
@@ -21,7 +22,7 @@ team's page. An LLM lists the teams over [MCP](#mcp).
 | Action | Allows | Rule | Tile |
 |---|---|---|---|
 | `teams.read` | see the teams with their coaches and practices, on the page and over MCP | public | `teams` |
-| `teams.configure` | see every team, remove and restore one; add, change and delete a manual one, and coaches and practices added by hand; read and save the settings of the source, and sync | logged in | `teams-admin` |
+| `teams.configure` | see every team, remove and restore one, keep a delisted one; add, change and delete a manual one, and coaches and practices added by hand; read and save the settings of the source, and sync | logged in | `teams-admin` |
 
 ## Data
 
@@ -31,21 +32,23 @@ Schema `teams`:
 |---|---|
 | `source` | at most one row: `kind` (`svenskalag`), `address`, `coach_headings`, `other_headings`, `pause_ms`, `updated_at` |
 | `team` | `id`, `name`, `origin` (`svenskalag` or `manual`), `source_ref` (the path of the team's page; empty for a manual team; unique), `group_heading`, `status` (`active`, `delisted` or `removed`), `position` (the place in the team list; 0 for a manual team) |
-| `run` | the last 20 syncs: `id`, `started`, `ended`, `started_by` (the user's id only), `status` (`running`, `done`, `done_with_errors`, `failed` or `interrupted`), `added`, `updated`, `errors`; and for progress `fetched` (team pages gone through), `queue_left` and `current_page` |
+| `run` | the last 20 syncs: `id`, `started`, `ended`, `started_by` (the user's id only), `status` (`running`, `done`, `done_with_errors`, `failed` or `interrupted`), `added`, `updated`, `delisted`, `returned`, `errors`; and for progress `fetched` (team pages gone through), `queue_left` and `current_page` |
 | `coach` | `team_id`, `name`, `role` (the heading they stand under), `origin` (`svenskalag` or `manual`), `position` |
 | `practice` | `team_id`, `weekday` (1 is Monday, 7 is Sunday), `starts_at`, `ends_at`, `venue` and `note` (empty when there is none), `origin` (`svenskalag` or `manual`), `position` |
-| `run_team` | `run_id`, `team_id` and `kind`: the teams a run added or updated (`added`, `updated`), found without coaches (`without_coaches`), or removed the coaches or practices of (`lost_coaches`, `lost_practices`) |
+| `run_team` | `run_id`, `team_id` and `kind`: the teams a run added or updated (`added`, `updated`), delisted or found back on the list (`delisted`, `returned`), found without coaches (`without_coaches`), or removed the coaches or practices of (`lost_coaches`, `lost_practices`) |
 | `unread_line` | the lines of a team's page that a run could not read: `run_id`, `team_id`, `position`, `line` |
 
 `team` also has `last_read`, when the team's page was last read.
 
-A team is known by the path of its page: its `id` stays when its name changes.
+A team is known by the path of its page: its `id` stays when its name changes. A changed path is
+one team delisted and another added.
 
 Saving the source puts `teams.source.updated` in skali's audit log, without details. A sync, started
 with **Sync now** or with the command, puts `teams.sync.started` there before it sets out, with the
 run's id, whatever comes of it. It holds no name; how the run ended is on its record. A dry run
 puts nothing there. Removing a team puts `teams.team.removed` there, and restoring it
-`teams.team.restored`, with the team's id and nothing else; adding, changing and deleting a manual
+`teams.team.restored`, keeping a delisted one `teams.team.kept`, with the team's id and nothing
+else; adding, changing and deleting a manual
 team put `teams.team.added`, `teams.team.changed` and `teams.team.deleted` there the same way. A
 coach added, changed or deleted by hand puts `teams.coach.added`, `teams.coach.changed` or
 `teams.coach.deleted` there, and a practice `teams.practice.*`, with the entry's id and the team's
@@ -75,18 +78,20 @@ Under `/api/modules/teams`. Refusals are `{"reason": "..."}`.
 | `PUT /admin/teams/{id}` | `teams.configure` | the same body, a `group` left out being empty; `204`; `400`, `404` or `409` with a reason |
 | `DELETE /admin/teams/{id}` | `teams.configure` | `204`, and a crawled team is `removed`, a manual one deleted for good; `404` with a reason |
 | `POST /admin/teams/{id}/restore` | `teams.configure` | `204`, and the team is `active`; `404` or `409` with a reason |
+| `POST /admin/teams/{id}/keep` | `teams.configure` | `204`, and a delisted team is a manual one; `404` or `409` with a reason |
 | `POST /admin/teams/{id}/coaches` | `teams.configure` | takes `name` and the optional `role`; `201 {"id": ...}`; `400` with a reason; `404` for no team; `409` for a removed one |
 | `POST /admin/teams/{id}/practices` | `teams.configure` | takes `weekday` such as `monday`, `starts_at` and `ends_at` such as `17:00`, and the optional `venue` and `note`; the same answers |
 | `PUT /admin/teams/{id}/coaches/{coach}`, `.../practices/{practice}` | `teams.configure` | the same bodies; `204`; `400`, `404` or `409` with a reason |
 | `DELETE /admin/teams/{id}/coaches/{coach}`, `.../practices/{practice}` | `teams.configure` | `204`, and the manual entry is gone; `404` or `409` with a reason |
-| `GET /admin/source` | `teams.configure` | `200 {"source": ..., "defaults": ...}`; `source` is null until one is saved, `defaults` is what the form starts from |
-| `PUT /admin/source` | `teams.configure` | `200` with the source as saved; `400` with a reason |
+| `GET /admin/source` | `teams.configure` | `200 {"source": ..., "defaults": ..., "crawled_teams": <n>}`; `source` is null until one is saved, `defaults` is what the form starts from, `crawled_teams` counts the active crawled teams |
+| `PUT /admin/source` | `teams.configure` | takes the source and the optional `confirmed`; `200` with the source as saved; `400` with a reason; `409` with `address_elsewhere` and `crawled_teams` for an address on [another website](#a-changed-address) that is not confirmed |
 | `POST /admin/sync` | `teams.configure` | `202 {"run": <id>}` at once, and the sync goes on; `409` while a sync is running; `400` when no source is saved |
 | `GET /admin/runs` | `teams.configure` | `200 {"now": ..., "runs": ...}`, the last 20 syncs, the latest first, and the server's time |
 
 A run has `id`, `started`, `ended`, `started_by`, `started_by_name` (`a deleted account` for one),
-`status`, `added`, `updated`, `errors` (the pages that failed, each with its team, or why the run
-failed), `teams` (the names now of the teams under `added`, `updated`, `without_coaches`,
+`status`, `added`, `updated`, `delisted`, `returned`, `errors` (the pages that failed, each with its team, or why the run
+failed), `teams` (the names now of the teams under `added`, `updated`, `delisted`, `returned`,
+`without_coaches`,
 `lost_coaches` and `lost_practices`), `unread` (`team_id`, `team` and its `lines`, each with the `line` and `practice`: whether it starts
 with a weekday) and, while it is running, `progress` (`read` and
 `left` team pages, and `current_page`).
@@ -104,6 +109,8 @@ with a weekday) and, while it is running, `progress` (`read` and
 | `team_crawled` | the team is read from the source, and its name and group are corrected there |
 | `team_unknown` | there is no team with that id |
 | `team_not_removed` | only a removed team can be restored |
+| `team_not_delisted` | only a delisted team can be kept |
+| `address_elsewhere` | the address is on another website than the saved one, and there are crawled teams |
 | `weekday_unknown` | the weekday is none |
 | `start_invalid`, `end_invalid` | not a time of day, as hours and minutes |
 | `end_not_after_start` | the end is not after the start |
@@ -118,6 +125,27 @@ A team that the website does not have is added by hand, with a name and an optio
 around them are removed, and several between words become one. It is shown like any other team, and
 everyone with access to the `teams` tile sees it, also over MCP. No sync changes or removes it, also
 one with the same name as a team on the list. Deleting it cannot be undone.
+
+## Delisted teams
+
+A sync marks an active crawled team that is no longer on the team list as **delisted**. Members and
+MCP do not see it; it keeps its coaches and practices, and they can still be added to, changed and
+deleted. The admin decides:
+
+- **Remove**: it becomes a removed team. No sync brings it back.
+- **Keep as manual team**: the team and its coaches and practices become manual, it is shown again,
+  and its tie to the page is cut. A team with the same path is then imported as a new one. This
+  cannot be taken back.
+
+A delisted team that is on the list again is active with the same `id` and its manual entries.
+Manual and removed teams are never delisted. A restored team is active: if it is still not on the
+list, the next sync delists it again.
+
+## A changed address
+
+The list of another website would delist the teams. So while active crawled teams are stored,
+saving an address on another website is refused until it is confirmed. The same host with and
+without `www.`, over `http` or `https`, and another path on it, are the same website.
 
 ## Order of the teams
 
@@ -137,6 +165,8 @@ and practices do not count), and then a line for each of these:
 
 | Line | Means |
 |---|---|
+| `delisted: <team> <path>` | it is no longer on the list |
+| `back on the list: <team> <path>` | it was delisted and is active again |
 | `failed: <team> <path>: <why>` | the team's page could not be read; nothing of the team's coaches and practices changed |
 | `had coaches, now none: <team> <path>` | its coaches were removed; the club may use a new heading |
 | `had practices, now none: <team> <path>` | its practices were removed |
@@ -144,12 +174,13 @@ and practices do not count), and then a line for each of these:
 | `unread: <team> <path>: <line>` | a line in a list of coaches that is neither a name nor contact details, or a line that starts with a weekday and cannot be read as a practice |
 
 `--dry-run` prints what would change, and stores no team, coach, practice or run: a `would add:` or
-`would update:` line for each team that would change; for every coach and practice on the pages a
+`would update:` line for each team that would change; a `would delist: <team> <path>` or
+`would bring back: <team> <path>` line in place of the two lines above; for every coach and practice on the pages a
 `coach: <team> <path>: <name> (<role>)` or
 `practice: <team> <path>: <weekday> <start>-<end>, <hall> (<note>)` line; the lines above; and the
 numbers.
 
-`--json` prints the result: `added`, `updated`; `teams`, each with `change` (`added` or
+`--json` prints the result: `added`, `updated`; `delisted` and `returned` (`name`, `path`); `teams`, each with `change` (`added` or
 `updated`), `name`, `group` and `path`; `pages`, each page that was read with `name`, `path`,
 `coaches` (`name`, `role`), `practices` (`weekday` such as `monday`, `starts_at`, `ends_at`,
 `venue`, `note`) and `unread`; `failed` (`name`, `path`, `why`); `without_coaches`,
@@ -162,12 +193,14 @@ where only some team pages fail does not.
   of its page. A team linked twice is stored once. A second sync updates a new name or group.
 - A team is a link in the list of teams of a panel. Links of the site's menu, to profiles, to forms
   and to other websites are not imported.
-- A team that is no longer on the list is left as it is, its coaches and practices too.
+- A team that is no longer on the list is [delisted](#delisted-teams), and one that is back is
+  active again. A dry run only names them.
 - A team that an admin has removed stays `removed`: its page is not fetched, and it is counted
   neither as added nor as updated. It keeps the name, group, coaches and practices it had. One that
   is removed while a sync is going keeps its coaches and practices; that sync may still write its
   new name and group.
-- If the list cannot be fetched, or has no teams, the sync fails and changes nothing.
+- If the list cannot be fetched, or has no teams, the sync fails, changes nothing and delists
+  nothing.
 - Then each team's page is read, and its crawled coaches and practices become those on the page. A
   page that cannot be read changes nothing for that team; the run ends as `done_with_errors`.
 - One sync at a time, a dry run included: a second is refused with "a sync is already running". A
@@ -237,7 +270,7 @@ In `frontend/` (ADR 0014).
 | Route | Tile | Page |
 |---|---|---|
 | `/teams` | `teams` | the active teams under their group headings, in the [order of the teams](#order-of-the-teams), each with its coaches and weekly practices, or "No coach listed" and "No practice times listed". Teams under no heading stand under "Other teams" when there are groups too |
-| `/teams/admin` | `teams-admin` | the Teams tab, the first: every team under its group with coaches and practices, **Remove** for a crawled one and, for a manual one, marked "Added by hand", **Edit** and **Delete**; both ways of taking a team away ask first. **Add team** opens the form for a new one. Each team has **Add coach** and **Add practice**; a coach or practice added by hand is marked, and has **Edit** and **Delete**, which asks first. Below them the removed teams, each with **Restore**. The Svenskalag tab: **Sync now** with the progress of a running sync, the result of the latest one with the unread lines under their team, each with **Add practice** (a line that starts with a weekday) or **Add coach**, which opens that form of the team beside the line, and the earlier runs; below them the form for the settings. A sync started with the command shows too |
+| `/teams/admin` | `teams-admin` | the Teams tab, the first: the delisted teams, each with **Keep as manual team** and **Remove**, both of which ask first; then every team under its group with coaches and practices, **Remove** for a crawled one and, for a manual one, marked "Added by hand", **Edit** and **Delete**; both ways of taking a team away ask first. **Add team** opens the form for a new one. Each team has **Add coach** and **Add practice**; a coach or practice added by hand is marked, and has **Edit** and **Delete**, which asks first. Below them the removed teams, each with **Restore**. The Svenskalag tab: **Sync now** with the progress of a running sync, the result of the latest one with the delisted and returned teams and the unread lines under their team, each with **Add practice** (a line that starts with a weekday) or **Add coach**, which opens that form of the team beside the line, and the earlier runs; below them the form for the settings, which asks before the address moves to another website. A sync started with the command shows too |
 
 ## MCP
 
