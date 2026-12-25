@@ -4253,41 +4253,16 @@ mod tests {
         );
     }
 
-    #[derive(Clone, Default)]
-    struct LogCapture(Arc<std::sync::Mutex<Vec<u8>>>);
-
-    impl std::io::Write for LogCapture {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogCapture {
-        type Writer = LogCapture;
-        fn make_writer(&'a self) -> Self::Writer {
-            self.clone()
-        }
-    }
-
     #[tokio::test]
     async fn a_log_capture_during_invitation_and_redemption_holds_no_link_secret() {
         let db = crate::testdb::TestDb::new().await;
         let state = state_with_admin(&db, "correct horse").await;
         let cookie = ann_cookie(&state).await;
-        let capture = LogCapture::default();
-        let subscriber = tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::TRACE)
-            .with_writer(capture.clone())
-            .finish();
-        let _guard = tracing::subscriber::set_default(subscriber);
+        let logs = crate::recording::record_logs();
         let (_, invited) = invite(&state, &cookie, "dee@club.example").await;
         let secret = secret_of(&invited);
         redeem(&state, &secret, "dees own passphrase").await;
-        let logged = String::from_utf8(capture.0.lock().unwrap().clone()).unwrap();
+        let logged = logs.text();
         assert!(!logged.contains(&secret), "{logged}");
     }
 

@@ -24,7 +24,5 @@ url = "2"
 
 [dev-dependencies]
 skali-testing = { path = "../../../backend/crates/testing" }
-# What is logged, for the test that reads the lines
-tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
 # The site of the crawl tests, on 127.0.0.1
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "test-util"] }

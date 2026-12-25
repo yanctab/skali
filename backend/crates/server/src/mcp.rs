@@ -380,9 +380,8 @@ pub(crate) async fn call(
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
     use std::net::SocketAddr;
-    use std::sync::{Arc, Mutex, OnceLock};
+    use std::sync::Arc;
 
     use axum::body::Body;
     use axum::extract::ConnectInfo;
@@ -396,6 +395,7 @@ mod tests {
     use crate::auth::{access::Grant, audit, sessions, store};
     use crate::http::router;
     use crate::mcp_settings::{self, McpSettingsChange};
+    use crate::recording::{record_logs, Logs};
     use crate::testdb::TestDb;
 
     fn tool(name: &str, permission: &str) -> Tool {
@@ -868,47 +868,13 @@ mod tests {
         );
     }
 
-    /// What is logged while it lives, as JSON lines.
-    #[derive(Clone, Default)]
-    struct Logs(Arc<Mutex<Vec<u8>>>);
-
-    impl Write for Logs {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    impl Logs {
-        fn capture(&self) -> tracing::subscriber::DefaultGuard {
-            // With one subscriber only, a test on another thread that
-            // reaches a log line first turns it off for every thread
-            static SECOND: OnceLock<tracing::Dispatch> = OnceLock::new();
-            SECOND.get_or_init(|| {
-                let subscriber = tracing_subscriber::fmt().with_writer(std::io::sink);
-                tracing::Dispatch::new(subscriber.finish())
-            });
-            let logs = self.clone();
-            let subscriber = tracing_subscriber::fmt()
-                .json()
-                .with_writer(move || logs.clone())
-                .finish();
-            tracing::subscriber::set_default(subscriber)
-        }
-
-        /// The fields of every line about an MCP call.
-        fn calls(&self) -> Vec<Value> {
-            String::from_utf8(self.0.lock().unwrap().clone())
-                .unwrap()
-                .lines()
-                .map(|line| serde_json::from_str::<Value>(line).unwrap()["fields"].clone())
-                .filter(|fields| fields["entry"] == "mcp")
-                .collect()
-        }
+    /// The fields of every logged line about an MCP call.
+    fn calls(logs: &Logs) -> Vec<Value> {
+        logs.text()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap()["fields"].clone())
+            .filter(|fields| fields["entry"] == "mcp")
+            .collect()
     }
 
     async fn audit_entries(state: &AppState) -> usize {
@@ -925,8 +891,7 @@ mod tests {
     async fn every_call_writes_one_log_line_and_nothing_to_the_audit_log() {
         let (_db, state) = app_with_mcp(true).await;
         let audited = audit_entries(&state).await;
-        let logs = Logs::default();
-        let guard = logs.capture();
+        let logs = record_logs();
         let arguments = json!({ "text": "a".repeat(500) });
         let named = json!({ "name": "search_notes", "arguments": arguments,
             "_meta": { "io.modelcontextprotocol/clientInfo":
@@ -935,11 +900,10 @@ mod tests {
         let headers = [("user-agent", "other-client/2")];
         let unknown = json!({ "name": "add_note", "arguments": {} });
         post(&state, &headers, request("tools/call", unknown)).await;
-        drop(guard);
         let result = json!({ "args": arguments, "anonymous": true }).to_string();
         let short = format!("{}…", &arguments.to_string()[..200]);
         assert_eq!(
-            (logs.calls(), audit_entries(&state).await),
+            (calls(&logs), audit_entries(&state).await),
             (
                 vec![
                     json!({ "message": "MCP call", "entry": "mcp", "tool": "search_notes",

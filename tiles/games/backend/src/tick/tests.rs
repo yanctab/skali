@@ -2,11 +2,10 @@
 
 use chrono::{DateTime, Utc};
 use skali_module_api::sqlx;
-use skali_testing::{run, TestApp};
+use skali_testing::{record_logs, run, TestApp};
 
 use super::*;
 use crate::sync::{By, Trigger};
-use crate::sync_routes_tests::Logged;
 use crate::{api, repo};
 
 const ADMIN: &str = "admin@club.example";
@@ -250,13 +249,7 @@ fn the_declared_tick_fetches_and_records_a_calendar_that_does_not_answer() {
 
 #[test]
 fn a_season_that_cannot_be_synced_is_logged_and_left_and_the_others_are_synced() {
-    let logged = Logged::default();
-    let writer = logged.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(move || writer.clone())
-        .with_ansi(false)
-        .finish();
-    let _default = tracing::subscriber::set_default(subscriber);
+    let logs = record_logs();
     // On one thread, so that the lines are caught
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -315,7 +308,7 @@ fn a_season_that_cannot_be_synced_is_logged_and_left_and_the_others_are_synced()
             )
         );
     });
-    let lines = String::from_utf8(logged.0.lock().unwrap().clone()).unwrap();
+    let lines = logs.text();
     for (season, why) in [
         ("VT-99", "the season has no source"),
         ("HT-98", "a sync is already running"),

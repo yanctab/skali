@@ -2,14 +2,11 @@
 
 mod common;
 
-use std::io;
-use std::sync::{Arc, Mutex};
-
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use common::{next_weekend, TWO};
 use skali_module_api::serde_json::json;
-use skali_testing::{run, TestApp};
+use skali_testing::{record_logs, run, TestApp};
 
 const BACKGROUND: &str = "/admin/weekend-post/background";
 const RENDER: &str = "/weekend-post/render";
@@ -95,47 +92,28 @@ fn without_a_background_there_is_no_picture_and_the_reason_is_given() {
     });
 }
 
-/// Every log line of the thread.
-#[derive(Clone, Default)]
-struct Log(Arc<Mutex<Vec<u8>>>);
-
-impl io::Write for Log {
-    fn write(&mut self, line: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(line);
-        Ok(line.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
 #[test]
 fn a_background_that_cannot_be_decoded_gives_the_text_and_logs_why() {
-    let log = Log::default();
-    let writer = log.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(move || writer.clone())
-        .finish();
     // On one thread, so that the lines are caught
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
-    let answer = runtime.block_on(async {
+    let (answer, logged) = runtime.block_on(async {
         let app = TestApp::new(tile_games::module()).await;
         let (_, ids) = next_weekend(&app, &TWO).await;
         let admin = app.admin().await;
         // The header says PNG of 320 by 240, and the pixels are cut off
         app.post_file(&admin, BACKGROUND, PNG[..40].to_vec()).await;
-        let _default = tracing::subscriber::set_default(subscriber);
-        app.send(&admin, "POST", RENDER, json!({ "rows": ids }))
-            .await
+        let logs = record_logs();
+        let answer = app
+            .send(&admin, "POST", RENDER, json!({ "rows": ids }))
+            .await;
+        (answer, logs.text())
     });
 
     let body = &answer.body;
     let text = body["text"].as_str().unwrap_or_default();
-    let logged = String::from_utf8_lossy(&log.0.lock().unwrap()).into_owned();
     assert_eq!(
         (
             answer.status,
