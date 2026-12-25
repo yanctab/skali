@@ -222,3 +222,154 @@ fn a_list_that_answers_an_error_or_has_no_teams_fails_and_changes_nothing() {
         );
     });
 }
+
+#[test]
+fn the_list_may_be_at_any_path_and_nothing_else_is_asked_for() {
+    run(async {
+        let mut asked = Vec::new();
+        for path in ["/our-teams", "/club/sections/all", "/page?id=7"] {
+            let (site, app) = club("").await;
+            site.serve(path, 200, LIST);
+            set_address(&app, &format!("{}{path}", site.address)).await;
+            sync(&app).await.unwrap();
+            asked.push((stored(&app).await.len(), site.requested()));
+        }
+        let expected = |path: &str| (4, vec!["/robots.txt".to_string(), path.to_string()]);
+        assert_eq!(
+            asked,
+            [
+                expected("/our-teams"),
+                expected("/club/sections/all"),
+                expected("/page?id=7")
+            ]
+        );
+    });
+}
+
+/// Makes `/our-teams` lead to the list through this many redirects.
+fn redirected(site: &Site, times: usize) {
+    let mut from = "/our-teams".to_string();
+    for step in 1..=times {
+        let to = format!("/moved/{step}");
+        site.serve(&from, 301, &to);
+        from = to;
+    }
+    site.serve(&from, 200, LIST);
+}
+
+#[test]
+fn five_redirects_are_followed_and_a_sixth_fails() {
+    run(async {
+        let mut answers = Vec::new();
+        for times in [5, 6] {
+            let (site, app) = club("").await;
+            redirected(&site, times);
+            answers.push((sync(&app).await, site.requested().len()));
+        }
+        assert_eq!(
+            answers,
+            [
+                (Ok("4 added, 0 updated".to_string()), 7),
+                (Err("too many redirects".to_string()), 7),
+            ]
+        );
+    });
+}
+
+#[test]
+fn a_redirect_to_another_website_is_refused() {
+    run(async {
+        let (site, app) = club("").await;
+        let other = Site::start().await;
+        let elsewhere = other.address.replace("127.0.0.1", "localhost");
+        site.serve("/our-teams", 302, &format!("{elsewhere}/our-teams"));
+        let failed = sync(&app).await.unwrap_err();
+        assert_eq!(
+            (failed.as_str(), other.requested()),
+            ("the list is redirected to another website", vec![])
+        );
+    });
+}
+
+#[test]
+fn the_robots_txt_of_where_the_list_leads_is_read_and_followed() {
+    run(async {
+        let (site, app) = club("").await;
+        // The same host, served from another origin
+        let other = Site::start().await;
+        other.serve("/robots.txt", 200, "User-agent: *\nDisallow: /teams\n");
+        site.serve("/our-teams", 301, &format!("{}/teams", other.address));
+        let failed = sync(&app).await.unwrap_err();
+        assert_eq!(
+            (failed.as_str(), other.requested()),
+            (
+                "robots.txt does not allow the list",
+                vec!["/robots.txt".to_string()]
+            )
+        );
+    });
+}
+
+#[test]
+fn a_robots_txt_redirected_to_one_on_the_same_website_is_read_there() {
+    run(async {
+        let (site, app) = club(LIST).await;
+        let other = Site::start().await;
+        other.serve("/robots.txt", 200, "");
+        other.serve("/our-teams", 200, LIST);
+        site.serve("/robots.txt", 301, &format!("{}/robots.txt", other.address));
+        site.serve("/our-teams", 301, &format!("{}/our-teams", other.address));
+        sync(&app).await.unwrap();
+        // Its rules are read once, though the list leads there too
+        assert_eq!(other.requested(), ["/robots.txt", "/our-teams"]);
+    });
+}
+
+#[test]
+fn nothing_but_robots_txt_is_asked_for_when_it_cannot_be_read() {
+    run(async {
+        let mut answers = Vec::new();
+        for (status, body) in [(500, ""), (404, ""), (301, "/elsewhere.txt")] {
+            let (site, app) = club(LIST).await;
+            site.serve("/robots.txt", status, body);
+            let failed = sync(&app).await.unwrap_err();
+            let told = failed.starts_with("could not read robots.txt, nothing is fetched: ");
+            answers.push((told, site.requested()));
+        }
+        assert_eq!(answers, vec![(true, vec!["/robots.txt".to_string()]); 3]);
+    });
+}
+
+#[test]
+fn a_disallowed_list_is_not_fetched() {
+    run(async {
+        let (site, app) = club(LIST).await;
+        site.serve("/robots.txt", 200, "User-agent: *\nDisallow: /our-\n");
+        let failed = sync(&app).await.unwrap_err();
+        assert_eq!(
+            (failed.as_str(), site.requested()),
+            (
+                "robots.txt does not allow the list",
+                vec!["/robots.txt".to_string()]
+            )
+        );
+    });
+}
+
+#[test]
+fn the_pause_of_the_source_is_kept_between_requests() {
+    run(async {
+        let (site, app) = club(LIST).await;
+        let admin = app.admin().await;
+        let source = json!({
+            "address": format!("{}/our-teams", site.address),
+            "coach_headings": ["Coaches"],
+            "other_headings": [],
+            "pause_ms": 300
+        });
+        app.send(&admin, "PUT", "/admin/source", source).await;
+        let start = std::time::Instant::now();
+        sync(&app).await.unwrap();
+        assert!(start.elapsed().as_millis() >= 300);
+    });
+}
