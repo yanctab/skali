@@ -5,8 +5,8 @@
 - Changes: ADR 0004 (runtime, edge, deploy, backups, monitoring, droplet size). What ADR 0004 says
   about hosting, region, images in GHCR, CI as just recipes and sops + age stays.
 - Revised by: ADR 0026 (the first local cluster; no `worker`; migration in an init container, not a
-  Job; image tags follow the content), ADR 0027 (secrets are decrypted on the developer's machine;
-  releases and a version file; going back past a migration needs a restore)
+  Job; image tags follow the content), ADR 0027 (releases and a version file; going back past a
+  migration needs a restore)
 
 ## Context
 
@@ -70,7 +70,7 @@
 monitoring, a registry and S3 storage come later.)
 
 (ADR 0027: `just argocd-up` adds Argo CD. Test images are built locally and loaded into the cluster,
-without a local registry, and the local S3 server runs outside the cluster.)
+without a local registry.)
 
 ### 2. The tool set
 
@@ -86,9 +86,8 @@ without a local registry, and the local S3 server runs outside the cluster.)
 | Monitoring | **Grafana** with Prometheus-compatible metrics and alerts by mail; **Loki** for logs added later (logging itself: ADR 0009); one shared stack per cluster | uptime checks only |
 | Images | GHCR, tagged by commit (unchanged; revised by ADR 0026 §6: the tag follows the content) | |
 
-(Revised by ADR 0027 §6: Argo CD does not decrypt secrets and needs no sops plugin; they are
-decrypted on the developer's machine. §2 and §3 there: a release has a version number, and a
-deployment names its images by digest.)
+(Revised by ADR 0027 §2 and §3: a release has a version number, and a deployment names its images by
+digest.)
 
 Exact plugin and chart choices (which sops plugin, which metrics database) are checked when
 building; the categories above are the commitment.
@@ -144,9 +143,6 @@ No SSH access is needed to deploy. `just` keeps the human/agent interface: `just
 - Cluster state is in git (Argo CD); rebuild = `just cluster-bootstrap` + Argo CD sync + restore.
 - `just db-restore <deployment> local` and a quarterly restore test stay; alert when the latest backup
   is older than 36 hours.
-
-(ADR 0027 §7 says how backups are made. Its proposal P6 says which of the above waits for the public
-server.)
 
 ### 6. Monitoring
 

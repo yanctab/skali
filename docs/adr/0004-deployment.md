@@ -13,9 +13,8 @@
 > **Revised by ADR 0026:** images are built with cache mounts, not cargo-chef, and their tags follow
 > their content, not the commit.
 >
-> **Revised by ADR 0027:** images are published by releases, not on every push; secrets are put into
-> the cluster from the developer's machine; there is a test environment and a rehearsal of
-> production.
+> **Revised by ADR 0027:** images are published by releases, not on every push; there is a test
+> environment and a rehearsal of production.
 >
 > **After ADR 0010** the public site is outside skali. What this ADR says about the existing
 > existing public site and its news-feed proxy therefore concerns that site's own hosting,
@@ -125,8 +124,6 @@ Related recipes: `just server-bootstrap`, `just status`, `just logs`, `just roll
   never in an image or in the repo in plain text.
 - The age key is stored in a password manager and on the NAS, not only on one laptop.
 - Non-secret settings: `deploy/<env>/config.env` in plain text.
-
-(Revised by ADR 0027 §6: the decrypted secrets go into the cluster, not to a server's disk.)
 
 ### Backups: three layers (replaced by ADR 0008)
 
