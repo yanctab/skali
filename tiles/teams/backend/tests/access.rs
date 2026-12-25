@@ -1,6 +1,6 @@
 //! Who reaches the `teams` tile, and what granting it gives.
 
-use skali_testing::{run, TestApp};
+use skali_testing::{json, run, TestApp};
 
 const PLAYER: &str = "player@club.example";
 
@@ -44,5 +44,23 @@ fn the_teams_tile_gives_nothing_of_the_settings() {
             ),
             (403, 401)
         );
+    });
+}
+
+#[test]
+fn a_user_without_the_permission_is_refused_the_teams_of_the_settings_page() {
+    run(async {
+        let app = TestApp::new(tile_teams::module()).await;
+        let member = app.user(PLAYER).await;
+        app.grant_to_user("teams", PLAYER).await;
+        let mut answers = Vec::new();
+        for (method, path) in [
+            ("GET", "/admin/teams"),
+            ("DELETE", "/admin/teams/1"),
+            ("POST", "/admin/teams/1/restore"),
+        ] {
+            answers.push(app.send(&member, method, path, json!({})).await.status);
+        }
+        assert_eq!(answers, [403, 403, 403]);
     });
 }
