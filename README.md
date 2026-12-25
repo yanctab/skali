@@ -352,6 +352,14 @@ command without sudo; it lists what it will change before it asks for your passw
 to run again, also after the authority was made anew. Restart open browsers afterwards, and run it
 again for a browser or Firefox profile that is new since.
 
+Claude Code on this machine needs it too, to connect to the address that the MCP page shows: it
+trusts what the machine trusts, and nothing has to be set in it. Without the step the connection
+fails with `UNABLE_TO_VERIFY_LEAF_SIGNATURE`.
+
+```
+claude mcp add --transport http skali https://skali-demo.localhost/mcp
+```
+
 To undo it:
 
 ```
@@ -406,9 +414,8 @@ kubectl -n skali-demo create job --from=cronjob/tick tick-now     run the CronJo
 
 The cluster keeps the last failed job and the last three that completed.
 
-Updating skali does not stop a tick that is still running on the old version, so it can use the
-database while the new one migrates it. Nothing guards against this yet
-([ADR 0026](docs/adr/0026-first-local-cluster.md) §7).
+Updating skali does not stop a tick that is still running on the old version: the update waits for
+it, see [The local cluster](#the-local-cluster).
 
 ## The panel config
 
