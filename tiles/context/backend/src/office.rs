@@ -156,25 +156,55 @@ fn open_docx(bytes: &[u8]) -> Result<Opened, Refusal> {
 }
 
 /// An ODT file, with the header rows of its tables as rows like the others:
-/// pandoc leaves out a header row altogether.
+/// pandoc leaves out a header row altogether. And with nothing underlined:
+/// pandoc reads an underline of ODT as italics, which the tree cannot tell
+/// from real ones.
 fn open_odt(bytes: &[u8]) -> Result<Opened, Refusal> {
     let mut archive = archive(bytes)?;
     let content = part(&mut archive, "content.xml")?.ok_or(Refusal::Unreadable)?;
     let styled = styled_title(&xml(&content)?);
     let property = property(&mut archive, "meta.xml")?;
-    let rows = content
+    let mut changed = Vec::new();
+    let rows = not_underlined(&content)
         .replace("<table:table-header-rows>", "")
         .replace("</table:table-header-rows>", "");
-    let bytes = if rows == content {
+    if rows != content {
+        changed.push(("content.xml", rows));
+    }
+    if let Some(styles) = part(&mut archive, "styles.xml")? {
+        let plain = not_underlined(&styles);
+        if plain != styles {
+            changed.push(("styles.xml", plain));
+        }
+    }
+    let bytes = if changed.is_empty() {
         bytes.to_vec()
     } else {
-        rewritten(&mut archive, "content.xml", &rows).map_err(|_| Refusal::Unreadable)?
+        rewritten(&mut archive, &changed).map_err(|_| Refusal::Unreadable)?
     };
     Ok(Opened {
         bytes,
         styled,
         property,
     })
+}
+
+/// The XML of a part of an ODT file, with every underline in it turned off.
+fn not_underlined(xml: &str) -> String {
+    const UNDERLINE: &str = "style:text-underline-style=\"";
+    let mut parts = xml.split(UNDERLINE);
+    let mut plain = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        plain.push_str(UNDERLINE);
+        match part.split_once('"') {
+            Some((_, after)) => {
+                plain.push_str("none\"");
+                plain.push_str(after);
+            }
+            None => plain.push_str(part),
+        }
+    }
+    plain
 }
 
 /// The first paragraph of an ODT file in the style "Title", or in a style of
@@ -201,24 +231,28 @@ fn styled_title(content: &roxmltree::Document) -> String {
         .map(|node| {
             node.descendants()
                 .filter(|node| node.is_text())
+                // A footnote's number and text are not the title's
+                .filter(|node| !node.ancestors().any(|a| a.tag_name().name() == "note"))
                 .filter_map(|node| node.text())
                 .collect()
         })
         .unwrap_or_default()
 }
 
-/// The archive with `text` as the part `name`.
-fn rewritten(archive: &mut Archive, name: &str, text: &str) -> zip::result::ZipResult<Vec<u8>> {
+/// The archive with the parts in `changed`, each a name and its new text.
+fn rewritten(archive: &mut Archive, changed: &[(&str, String)]) -> zip::result::ZipResult<Vec<u8>> {
     let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
     for index in 0..archive.len() {
         let file = archive.by_index_raw(index)?;
-        if file.name() != name {
+        if changed.iter().all(|(name, _)| file.name() != *name) {
             writer.raw_copy_file(file)?;
         }
     }
     let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
-    writer.start_file(name, stored)?;
-    writer.write_all(text.as_bytes())?;
+    for (name, text) in changed {
+        writer.start_file(*name, stored)?;
+        writer.write_all(text.as_bytes())?;
+    }
     Ok(writer.finish()?.into_inner())
 }
 
@@ -228,6 +262,8 @@ fn words(node: &Value) -> String {
         Some("Str") => node["c"].as_str().unwrap_or_default().to_string(),
         Some("Space" | "SoftBreak" | "LineBreak") => " ".to_string(),
         Some("Code" | "Math") => node["c"][1].as_str().unwrap_or_default().to_string(),
+        // What a footnote says is no part of what refers to it
+        Some("Note") => String::new(),
         _ => match node {
             Value::Array(nodes) => nodes.iter().map(words).collect(),
             Value::Object(fields) => fields.values().map(words).collect(),
@@ -238,26 +274,123 @@ fn words(node: &Value) -> String {
 
 /// Makes the tree one that Markdown can say all of: the title is not said
 /// again, what stands beside the title (such as a subtitle) is kept as text,
-/// and every table is one of plain rows.
+/// every table is one of plain rows, footnotes stand where they are referred
+/// to, and underlined text is plain.
 fn tidy(tree: &mut Value, title: Option<&str>) {
+    drop_underlines(tree);
     let meta = tree["meta"].take();
     tree["meta"] = json!({});
     let Some(blocks) = tree["blocks"].as_array_mut() else {
         return;
     };
+    // The title is not in the text, so its footnotes are written as text
+    let mut beside = Vec::new();
+    title_notes(&meta["title"], &mut beside);
     if blocks
         .first()
         .is_some_and(|first| first["t"] == "Para" && title == Some(words(first).trim()))
     {
-        blocks.remove(0);
+        title_notes(&blocks.remove(0), &mut beside);
     }
-    let beside: Vec<Value> = ["subtitle", "author", "date", "abstract"]
-        .iter()
-        .filter_map(|key| meta.get(key))
-        .map(|value| json!({ "t": "Para", "c": joined(value) }))
-        .collect();
+    beside.extend(
+        ["subtitle", "author", "date", "abstract"]
+            .iter()
+            .filter_map(|key| meta.get(key))
+            .map(|value| json!({ "t": "Para", "c": joined(value) })),
+    );
     blocks.splice(0..0, beside);
     blocks.iter_mut().for_each(plain_tables);
+    place_notes(blocks, &mut 0);
+}
+
+/// The footnotes in a part of the tree, each as a paragraph.
+fn title_notes(node: &Value, notes: &mut Vec<Value>) {
+    match node {
+        _ if node["t"] == "Note" => notes.push(json!({ "t": "Para", "c": joined(&node["c"]) })),
+        Value::Array(nodes) => nodes.iter().for_each(|node| title_notes(node, notes)),
+        Value::Object(fields) => fields.values().for_each(|node| title_notes(node, notes)),
+        _ => {}
+    }
+}
+
+/// Writes each footnote right after the block that refers to it, so that it
+/// is in the same section: pandoc would write them all at the end of the
+/// text. In a list the note stays in its item, and of a table it follows the
+/// table. `count` is how many notes came before.
+fn place_notes(blocks: &mut Vec<Value>, count: &mut usize) {
+    let mut placed = Vec::new();
+    for mut block in blocks.drain(..) {
+        let mut notes = Vec::new();
+        match block["t"].as_str() {
+            Some("BulletList") => place_in_items(&mut block["c"], count),
+            Some("OrderedList") => place_in_items(&mut block["c"][1], count),
+            Some("BlockQuote") => place_in(&mut block["c"], count),
+            Some("Div") => place_in(&mut block["c"][1], count),
+            _ => mark_notes(&mut block, count, &mut notes),
+        }
+        placed.push(block);
+        placed.append(&mut notes);
+    }
+    *blocks = placed;
+}
+
+fn place_in(blocks: &mut Value, count: &mut usize) {
+    if let Value::Array(blocks) = blocks {
+        place_notes(blocks, count);
+    }
+}
+
+fn place_in_items(items: &mut Value, count: &mut usize) {
+    if let Value::Array(items) = items {
+        items.iter_mut().for_each(|item| place_in(item, count));
+    }
+}
+
+/// Puts a mark in place of each footnote in a part of the tree, and adds what
+/// the footnote says, under the same mark, to `notes`.
+fn mark_notes(node: &mut Value, count: &mut usize, notes: &mut Vec<Value>) {
+    if node["t"] == "Note" {
+        *count += 1;
+        // Raw, or pandoc would put backslashes before the brackets
+        let raw = |text: String| json!({ "t": "RawInline", "c": ["markdown", text] });
+        let mut line = vec![raw(format!("[^{count}]:")), json!({ "t": "Space" })];
+        line.extend(joined(&node["c"]));
+        notes.push(json!({ "t": "Para", "c": line }));
+        *node = raw(format!("[^{count}]"));
+        return;
+    }
+    match node {
+        Value::Array(nodes) => nodes
+            .iter_mut()
+            .for_each(|node| mark_notes(node, count, notes)),
+        Value::Object(fields) => fields
+            .values_mut()
+            .for_each(|node| mark_notes(node, count, notes)),
+        _ => {}
+    }
+}
+
+/// Leaves of underlined text the text only: Markdown has no underline, and
+/// pandoc would write it as italics.
+fn drop_underlines(node: &mut Value) {
+    match node {
+        Value::Array(nodes) => {
+            let mut kept = Vec::with_capacity(nodes.len());
+            for mut node in nodes.drain(..) {
+                drop_underlines(&mut node);
+                match (
+                    node["t"] == "Underline",
+                    node.get_mut("c").and_then(Value::as_array_mut),
+                ) {
+                    (true, Some(within)) => kept.append(within),
+                    _ => kept.push(node),
+                }
+            }
+            *nodes = kept;
+        }
+        Value::Object(fields) => fields.values_mut().for_each(drop_underlines),
+        _ => {}
+    }
 }
 
 /// The text of every paragraph in a part of the tree, as one line.

@@ -97,7 +97,7 @@ their LLM**; the preview says so.
 
 | Type | Text | Suggested title |
 |---|---|---|
-| `.docx`, `.odt` | read by [pandoc](#the-converter): headings move one level down, lists, tables and links are kept, images and raw HTML are left out, and of a `mailto:` or `tel:` link only the text is kept. A table is written with one line a cell and its first row as the head; a cell that spans others leaves them empty | the paragraph in the style "Title", else the title among the file's properties, else the file's name without extension; a title that begins the text is not repeated in it |
+| `.docx`, `.odt` | read by [pandoc](#the-converter): headings move one level down, lists, tables and links are kept, images and raw HTML are left out, underlined text is plain text, [footnotes and endnotes](#footnotes) stay with what refers to them, and of a `mailto:` or `tel:` link only the text is kept. A table is written with one line a cell and its first row as the head; a cell that spans others leaves them empty | the paragraph in the style "Title", else the title among the file's properties, else the file's name without extension; a title that begins the text is not repeated in it |
 | `.pdf` | read by [pdftotext](#the-converter), as plain text: headings and tables are mostly lost, and the preview says so. What Markdown would read as a mark is written with a backslash before it, page breaks and [page headers and footers](#headers) are left out, and links are not treated as in the other types | the document's own title, else the file's name without extension |
 | `.md` | as written, but headings move one level down (`#` is free for the title), of a `mailto:` or `tel:` link only the text is kept, and images and raw HTML are removed | its first `#` heading, else the file's name without extension |
 | `.txt` | left untouched | the file's name without extension |
@@ -155,6 +155,15 @@ OCR.
 **The preview** has a title (required), a section (required; it starts as "Documents", or blank if
 the crawler has a section of that name, and the sections of the documents are suggested), a source
 address (optional, `http` or `https`) and the text.
+
+<a id="footnotes"></a>**Footnotes and endnotes** of a Word or ODT file are marked `[^1]`, numbered
+in the order they are referred to. What a note says follows as one line, `[^1]: ...`, right after
+the paragraph, heading or table that refers to it, so that it is found under the same heading; a
+note in a list stays in its item. A note of the title is written as text at the start.
+
+**Headings made with bold text** in a Word or ODT file, without a heading style, stay bold text and
+belong to the section above: the file does not say that they are headings. Use heading styles in
+the file, or write `## ` before such a line in the preview.
 
 **Editing.** **Open** on a document shows it in the same form, with its title, section, address
 and text. **Save changes** is checked as adding is. The id stays, the search follows at once, and
