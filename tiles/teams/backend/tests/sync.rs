@@ -532,7 +532,7 @@ fn the_last_20_runs_are_kept() {
 }
 
 #[test]
-fn a_sync_that_stores_is_audited_with_its_numbers_only() {
+fn a_sync_is_audited_as_it_starts_also_one_that_fails_but_no_dry_run() {
     run(async {
         let (site, app) = club(LIST).await;
         app.command(ADMIN, &["sync", "--dry-run"]).await.unwrap();
@@ -542,17 +542,17 @@ fn a_sync_that_stores_is_audited_with_its_numbers_only() {
         let audited: Vec<(String, Value)> = sqlx::query_as(
             "SELECT u.email || ' ' || a.action, a.details FROM skali.audit_log a
              JOIN skali.users u ON u.id = a.actor_user_id
-             WHERE a.action LIKE 'teams.sync.%'",
+             WHERE a.action LIKE 'teams.sync.%' ORDER BY a.id",
         )
         .fetch_all(app.db())
         .await
         .unwrap();
+        // The latest run first
+        let runs = history(app.db()).await.unwrap();
+        let started = "admin@club.example teams.sync.started".to_string();
         assert_eq!(
             audited,
-            [(
-                "admin@club.example teams.sync.run".to_string(),
-                json!({ "added": 4, "updated": 0 })
-            )]
+            [&runs[1], &runs[0]].map(|run| (started.clone(), json!({ "run": run.id })))
         );
     });
 }
@@ -639,9 +639,9 @@ fn a_page_that_fails_leaves_the_team_s_coaches_and_is_named() {
         let said = sync(&app).await.unwrap();
         let latest = history(app.db()).await.unwrap().remove(0);
         let failed = [
-            "/a: the site answered 500",
-            "/b: the page is redirected",
-            "/c: robots.txt does not allow the page",
+            "A (/a): the site answered 500",
+            "B (/b): the page is redirected",
+            "C (/c): robots.txt does not allow the page",
         ];
         assert_eq!(
             (

@@ -132,7 +132,7 @@ impl Going {
                 let errors: Vec<String> = changes
                     .failed
                     .iter()
-                    .map(|page| format!("{}: {}", page.path, page.why))
+                    .map(|page| format!("{} ({}): {}", page.name, page.path, page.why))
                     .collect();
                 let status = match errors.is_empty() {
                     true => "done",

@@ -73,7 +73,7 @@ describe("a sync that has ended", () => {
         status: "done_with_errors",
         added: 1,
         updated: 1,
-        errors: ["/teams/gentlemen: the site has no page at the address"],
+        errors: ["Gentlemen (/teams/gentlemen): the site has no page at the address"],
         teams: {
           added: ["Juniors"],
           updated: ["Ladies division 3"],
@@ -97,7 +97,7 @@ describe("a sync that has ended", () => {
           "Had practices, now none",
           "Boys 13",
           "1 page failed",
-          "/teams/gentlemen: the site has no page at the address",
+          "Gentlemen \\(/teams/gentlemen\\): the site has no page at the address",
           "1 team added",
           "Juniors",
           "1 team updated",

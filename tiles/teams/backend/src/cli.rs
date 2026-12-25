@@ -1,7 +1,7 @@
 //! The commands of the `teams` module: `skali teams ...`.
 
 use skali_module_api::clap::{Arg, ArgAction, ArgMatches, Command};
-use skali_module_api::serde_json::{self, json};
+use skali_module_api::serde_json;
 use skali_module_api::{CommandResult, Ctx};
 
 use crate::changes::{Changes, Kind, Page};
@@ -29,13 +29,11 @@ pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
     let started = sync::start(ctx.db(), by, dry_run)
         .await
         .map_err(sync::NotStarted::said)?;
+    started
+        .audit(&ctx)
+        .await
+        .map_err(|_| "could not write to the audit log, so nothing was synced")?;
     let changes = started.go(ctx.db()).await?;
-    if !dry_run {
-        let numbers = json!({ "added": changes.added, "updated": changes.updated });
-        ctx.audit("teams.sync.run", None, numbers)
-            .await
-            .map_err(|_| "the teams are stored, but not in the audit log")?;
-    }
     if matches.get_flag("json") {
         return serde_json::to_string(&changes).map_err(|error| error.to_string());
     }

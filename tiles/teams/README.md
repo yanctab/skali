@@ -39,10 +39,10 @@ Schema `teams`:
 
 A team is known by the path of its page: its `id` stays when its name changes.
 
-Saving the source puts `teams.source.updated` in skali's audit log, without details. A sync started
-with **Sync now** puts `teams.sync.started` there before it sets out, with the run's id, whatever
-comes of it. A sync started with the command puts `teams.sync.run` there once it has stored, with
-the numbers added and updated. Neither holds a name; how a run ended is on its record.
+Saving the source puts `teams.source.updated` in skali's audit log, without details. A sync, started
+with **Sync now** or with the command, puts `teams.sync.started` there before it sets out, with the
+run's id, whatever comes of it. It holds no name; how the run ended is on its record. A dry run
+puts nothing there.
 
 **Personal data.** A coach's name is personal data that is not tied to an account: deleting an
 account (ADR 0016) does not remove it. It goes when the team page no longer has it, or by hand.
@@ -64,9 +64,9 @@ Under `/api/modules/teams`. Refusals are `{"reason": "..."}`.
 | `GET /admin/runs` | `teams.configure` | `200 {"now": ..., "runs": ...}`, the last 20 syncs, the latest first, and the server's time |
 
 A run has `id`, `started`, `ended`, `started_by`, `started_by_name` (`a deleted account` for one),
-`status`, `added`, `updated`, `errors` (the pages that failed, or why the run failed), `teams` (the
-names now of the teams under `added`, `updated`, `without_coaches`, `lost_coaches` and
-`lost_practices`), `unread` (`team` and its `lines`) and, while it is running, `progress` (`read` and
+`status`, `added`, `updated`, `errors` (the pages that failed, each with its team, or why the run
+failed), `teams` (the names now of the teams under `added`, `updated`, `without_coaches`,
+`lost_coaches` and `lost_practices`), `unread` (`team` and its `lines`) and, while it is running, `progress` (`read` and
 `left` team pages, and `current_page`).
 
 | Reason | Means |

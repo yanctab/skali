@@ -219,7 +219,7 @@ fn a_run_says_what_it_changed_and_what_it_could_not_read() {
                     "lost_coaches": ["A2"],
                     "lost_practices": ["A2"]
                 },
-                ["/b: the site has no page at the address"],
+                ["B (/b): the site has no page at the address"],
                 [
                     { "team": "A2", "lines": ["Onsdag 17-18.30"] },
                     { "team": "C", "lines": ["we meet outside"] }

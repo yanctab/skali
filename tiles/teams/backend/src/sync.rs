@@ -1,8 +1,9 @@
 //! The sync: reads the team list and the teams' pages and stores what they
 //! say, one sync at a time.
 
+use skali_module_api::serde_json::json;
 use skali_module_api::sqlx::PgPool;
-use skali_module_api::UserId;
+use skali_module_api::{AuditError, Ctx, UserId};
 use url::Url;
 
 use crate::changes::{self, Changes, Failed};
@@ -76,6 +77,21 @@ impl Started {
             Held::DryRun(_) => None,
             Held::Run(going) => Some(going.id()),
         }
+    }
+
+    /// Puts the start in the audit log, a dry run's not. For before `go`: a
+    /// sync that cannot be audited does not set out.
+    pub async fn audit(&self, ctx: &Ctx) -> Result<(), AuditError> {
+        let Some(id) = self.run_id() else {
+            return Ok(());
+        };
+        let target = id.to_string();
+        ctx.audit(
+            "teams.sync.started",
+            Some(("run", &target)),
+            json!({ "run": id }),
+        )
+        .await
     }
 
     /// Reads the team list and stores its teams, or for a dry run only tells
