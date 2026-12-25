@@ -96,6 +96,10 @@ cluster-trust:
 cluster-run variant *args:
     @"{{ skali_dir }}/scripts/cluster-run.sh" "$@"
 
+# make the branch test the latest main, built here, and wait for Argo CD to deploy it (skali only)
+try:
+    @"{{ skali_dir }}/scripts/try.sh"
+
 # show what a deployment in the local cluster runs and whether it is healthy
 status variant:
     @"{{ skali_dir }}/scripts/cluster-status.sh" {{ variant }}

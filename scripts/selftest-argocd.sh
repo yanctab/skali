@@ -1,0 +1,224 @@
+#!/usr/bin/env bash
+# Tests `just try`, `just argocd-up` and what `just cluster-up` leaves to Argo CD,
+# with a copy of skali as a repo of its own and a local remote. docker, k3d,
+# kubectl, helm and curl are stand-ins (system boundaries), so no cluster is
+# needed; git is real. Part of `just selftest`.
+set -euo pipefail
+
+skali="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(cd "$(mktemp -d)" && pwd -P)"
+trap 'rm -rf "$tmp"' EXIT
+unset SKALI_DIR REPO_DIR INVOCATION_DIR
+export GIT_AUTHOR_NAME=Ann GIT_AUTHOR_EMAIL=ann@club.example
+export GIT_COMMITTER_NAME=Ann GIT_COMMITTER_EMAIL=ann@club.example GIT_CONFIG_GLOBAL=/dev/null
+failed=0
+
+check() { # check <name> <command...>
+    local name="$1"
+    shift
+    if "$@" > "$tmp/output" 2>&1; then
+        echo "ok   selftest: $name"
+    else
+        echo "FAIL selftest: $name"
+        sed 's/^/     /' "$tmp/output"
+        failed=$((failed + 1))
+    fi
+}
+
+repo="$tmp/repo" origin="$tmp/origin.git" state="$tmp/state" data="$tmp/data"
+folder="$data/skali/test"
+mkdir -p "$repo/variants" "$repo/deploy" "$state" "$tmp/bin" "$data"
+cp -r "$skali/skali.just" "$skali/justfile" "$skali/scripts" "$repo/"
+cp -r "$skali/deploy/chart" "$skali/deploy/cluster" "$skali/deploy/images" "$repo/deploy/"
+cp -r "$skali/examples" "$repo/"
+cp "$skali/.gitignore" "$repo/"
+printf 'tiles = []\n' > "$repo/variants/demo.toml"
+printf 'tiles = []\n' > "$repo/variants/club.toml"
+git init -q -b main "$repo"
+git -C "$repo" add -A
+git -C "$repo" commit -qm "a club's skali"
+git clone -q --bare "$repo" "$origin"
+git -C "$repo" remote add origin "$origin"
+# the working copy is on a branch of its own, with work that is not committed
+git -C "$repo" checkout -qb feat/own-work
+echo unfinished > "$repo/unfinished"
+
+# A new commit on the remote's main, made in a clone of its own
+newer_main() {
+    git clone -q "$origin" "$tmp/other"
+    echo newer > "$tmp/other/newer"
+    git -C "$tmp/other" add newer
+    git -C "$tmp/other" commit -qm newer
+    git -C "$origin" fetch -q "$tmp/other" main:main
+    rm -rf "$tmp/other"
+}
+
+# every call is logged in $STATE/calls; a file $STATE/fail-<what> makes it fail
+cat > "$tmp/bin/docker" << 'STUB'
+#!/usr/bin/env bash
+echo "docker $*" >> "$STATE/calls"
+[[ "$1" == build ]] || exit 0
+[[ ! -e "$STATE/fail-build" ]] || exit 1
+while [[ $# -gt 0 ]]; do
+    [[ "$1" == --iidfile ]] && iid="$2"
+    [[ "$1" == --target ]] && target="$2"
+    last="$1"
+    shift
+done
+# the image's id follows what is built
+printf 'sha256:%s' "$({ echo "$target"; git -C "$last" rev-parse HEAD; } | sha256sum | cut -d ' ' -f 1)" > "$iid"
+STUB
+cat > "$tmp/bin/k3d" << 'STUB'
+#!/usr/bin/env bash
+echo "k3d $*" >> "$STATE/calls"
+case "$1 $2" in
+    "cluster list") echo '[{"name":"skali","serversRunning":1}]' ;;
+    "image import")
+        [[ ! -e "$STATE/fail-import" ]] || exit 1
+        git -C "$ORIGIN" rev-parse -q --verify refs/heads/test > "$STATE/test-at-import" || true
+        ;;
+esac
+STUB
+cat > "$tmp/bin/helm" << 'STUB'
+#!/usr/bin/env bash
+echo "helm $*" >> "$STATE/calls"
+case "$*" in
+    template*) echo '    - host: "skali-demo.localhost"' ;;
+    *argo-cd*) touch "$STATE/argocd" ;;
+esac
+STUB
+cat > "$tmp/bin/kubectl" << 'STUB'
+#!/usr/bin/env bash
+echo "kubectl $*" >> "$STATE/calls"
+all="$*" words=() file=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --kubeconfig | -n | -o | -l) shift ;;
+        -f) file="$2" && shift ;;
+        -*) ;;
+        *) words+=("$1") ;;
+    esac
+    shift
+done
+case "${words[0]}" in
+    apply)
+        manifest="$(if [[ "$file" == - ]]; then cat; else cat "$file"; fi)"
+        if grep -q '^kind: Application$' <<< "$manifest"; then
+            echo "applied Application" >> "$STATE/calls"
+            printf '%s\n' "$manifest" > "$STATE/application.yaml"
+            git -C "$ORIGIN" rev-parse -q --verify refs/heads/test > "$STATE/test-at-apply" || true
+        fi
+        ;;
+    get)
+        case "${words[1]}" in
+            crd) [[ ! -e "$STATE/argocd" ]] || echo "customresourcedefinition/${words[2]}" ;;
+            application*)
+                [[ -e "$STATE/application.yaml" && "${words[2]}" == skali-demo ]] || exit 0
+                if [[ "$all" != *"-o json"* ]]; then
+                    echo application.argoproj.io/skali-demo
+                    exit 0
+                fi
+                revision="$(git -C "$ORIGIN" rev-parse refs/heads/test)"
+                # Argo CD takes a moment to see a new commit
+                if [[ -e "$STATE/stale" ]]; then
+                    revision=0000 && rm "$STATE/stale"
+                fi
+                echo "answered $revision" >> "$STATE/calls"
+                printf '{"status":{"sync":{"status":"Synced","revision":"%s"}}}\n' "$revision"
+                ;;
+            secret) printf 'the-password' | base64 ;;
+        esac
+        ;;
+esac
+STUB
+cat > "$tmp/bin/curl" << 'STUB'
+#!/usr/bin/env bash
+case "$*" in
+    */api/healthz*) echo '{"status":"ok"}' ;;
+    *) echo '<div id="root"></div>' ;;
+esac
+STUB
+chmod +x "$tmp/bin/"*
+
+# fresh [argocd]: a cluster without anything, or one where Argo CD owns the demo
+fresh() {
+    rm -rf "$state" && mkdir -p "$state"
+    if [[ "${1:-}" == argocd ]]; then
+        touch "$state/argocd"
+        printf 'kind: Application\n' > "$state/application.yaml"
+    fi
+}
+# cluster_just <recipe args...>: just, in the repo, among the stand-ins
+cluster_just() {
+    (cd "$repo" && env STATE="$state" ORIGIN="$origin" XDG_DATA_HOME="$data" PATH="$tmp/bin:$PATH" \
+        just "$@") > "$tmp/said" 2>&1
+}
+said() { cat "$tmp/said"; }
+test_tip() { git -C "$origin" rev-parse -q --verify refs/heads/test || echo none; }
+# what the working copy has and is on
+working_copy() {
+    git -C "$repo" status --porcelain --branch
+    git -C "$repo" rev-parse HEAD
+}
+
+try_needs_argocd() {
+    fresh
+    ! cluster_just try && grep -q "run 'just argocd-up'" "$tmp/said" && [[ "$(test_tip)" == none ]] ||
+        { said; return 1; }
+}
+check "just try without Argo CD names just argocd-up and pushes nothing" try_needs_argocd
+
+makes_test_main_with_the_images() {
+    local main before
+    fresh argocd
+    main="$(git -C "$origin" rev-parse main)"
+    before="$(working_copy)"
+    cluster_just try || { said; return 1; }
+    [[ "$(git -C "$origin" rev-parse 'test^')" == "$main" && "$(git -C "$origin" rev-parse main)" == "$main" ]] ||
+        { echo "test is not main and one commit"; return 1; }
+    [[ "$(git -C "$origin" diff --name-only main test)" == examples/demo/test-images.yaml ]] ||
+        { git -C "$origin" diff --stat main test; return 1; }
+    [[ "$(git -C "$origin" show test:examples/demo/test-images.yaml |
+        grep -cE '^  (program: "skali-demo|site: "skali-demo-site):[0-9a-f]{12}"$')" == 2 ]] ||
+        { git -C "$origin" show test:examples/demo/test-images.yaml; return 1; }
+    [[ "$(working_copy)" == "$before" ]] || { echo "the working copy changed"; return 1; }
+}
+check "just try makes test the latest main and one commit that names the images, and leaves the working copy" \
+    makes_test_main_with_the_images
+
+# the images were loaded when test did not yet exist
+loads_before_it_pushes() {
+    [[ -e "$state/test-at-import" && ! -s "$state/test-at-import" ]] || { echo "test was pushed first"; return 1; }
+}
+check "just try loads the images before it pushes test" loads_before_it_pushes
+
+follows_main_from_the_same_folder() {
+    fresh argocd
+    newer_main
+    touch "$state/stale"
+    cluster_just try || { said; return 1; }
+    [[ "$(git -C "$origin" rev-parse 'test^')" == "$(git -C "$origin" rev-parse main)" ]] ||
+        { echo "test does not follow main"; return 1; }
+    grep -q -- "--iidfile .* $folder\$" "$state/calls" || { echo "not built in $folder"; cat "$state/calls"; return 1; }
+    [[ "$(sed -n 's/^answered //p' "$state/calls" | tail -n 1)" == "$(test_tip)" ]] ||
+        { echo "ended before Argo CD had the commit"; grep answered "$state/calls"; return 1; }
+    grep -q 'https://skali-demo.localhost' "$tmp/said" || { said; return 1; }
+}
+check "just try builds in the same folder again and ends when Argo CD has deployed exactly that commit" \
+    follows_main_from_the_same_folder
+
+leaves_test_when_it_fails() { # leaves_test_when_it_fails <what>
+    local tip
+    fresh argocd
+    tip="$(test_tip)"
+    newer_main
+    touch "$state/fail-$1"
+    ! cluster_just try && [[ "$(test_tip)" == "$tip" ]] || { said; return 1; }
+}
+check "just try leaves test as it was when the build fails" leaves_test_when_it_fails build
+check "just try leaves test as it was when the images cannot be loaded" leaves_test_when_it_fails import
+
+if ((failed)); then
+    echo "$failed selftest check(s) failed."
+    exit 1
+fi
