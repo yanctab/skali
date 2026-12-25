@@ -6,6 +6,7 @@
 - Revised by: ADR 0017 (the admin sets logo and colours, so branding no longer waits for a `brand`
   tile, which is deferred; the panel's name and layout are in the variant's panel config)
 - Revised by: ADR 0025 (example variants beside the demo; where a tile starts and when it moves)
+- Revised by: ADR 0026 (there is no `skali worker`; image tags follow the content, not the commit)
 - Date: 2026-12-19 (revised: separate repos, skali as submodule)
 
 ## Context

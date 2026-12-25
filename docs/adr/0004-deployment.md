@@ -10,6 +10,9 @@
 > recipes, sops + age, environments (local/staging/prod), the server baseline for SSH and
 > firewall. Replaced sections are marked in their headings.
 >
+> **Revised by ADR 0026:** images are built with cache mounts, not cargo-chef, and their tags follow
+> their content, not the commit.
+>
 > **After ADR 0010** the public site is outside skali. What this ADR says about the existing
 > existing public site and its news-feed proxy therefore concerns that site's own hosting,
 > not skali.
@@ -89,6 +92,8 @@ cert-manager takes over certificates. Nothing in the application changes.
 - The server never builds; it pulls a specific tag. Rollback = deploy the previous tag.
 - Rust builds use cargo-chef layer caching; the backend image contains only the binary
   (distroless or debian-slim).
+  (Revised by ADR 0026 §5 and §6: cache mounts instead of cargo-chef, and tags that follow the
+  content instead of the commit.)
 - **CI is not tied to GitHub:** the pipeline steps are `just` recipes (`just ci`, `just image`,
   `just push`), and the GitHub workflow only calls them. The same recipes can run in Forgejo
   Actions on the NAS, or on a laptop, with a different registry setting.

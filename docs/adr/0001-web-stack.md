@@ -3,6 +3,7 @@
 - Status: Accepted
 - Revised by: ADR 0010 (one frontend, skali's own; the public site is outside skali)
 - Revised by: ADR 0013 (the client's types are hand-written for now)
+- Revised by: ADR 0026 (there is no `skali worker`; ADR 0018)
 - Revised: 2026-12-22 (tile metadata and icons: the icon is optional)
 - Date: 2026-12-19
 

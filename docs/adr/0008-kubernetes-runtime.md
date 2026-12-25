@@ -4,6 +4,8 @@
 - Date: 2026-12-19
 - Changes: ADR 0004 (runtime, edge, deploy, backups, monitoring, droplet size). What ADR 0004 says
   about hosting, region, images in GHCR, CI as just recipes and sops + age stays.
+- Revised by: ADR 0026 (the first local cluster; no `worker`; migration in an init container, not a
+  Job; image tags follow the content)
 
 ## Context
 
@@ -63,6 +65,9 @@
    server reachable from the internet); Let's Encrypt certificates, Spaces for files and
    backups. The droplet is created then, not before.
 
+(ADR 0026 §3: the first local cluster holds only part of this, installed with Helm; Argo CD,
+monitoring, a registry and S3 storage come later.)
+
 ### 2. The tool set
 
 | Need | Tool | Replaces (ADR 0004) |
@@ -75,7 +80,7 @@
 | Files | S3-compatible object storage: DigitalOcean Spaces in prod, a local S3 server in dev (ADR 0005 `files()`) | local disk |
 | Secrets | sops + age stays; Argo CD decrypts with the age key (a sops plugin such as KSOPS) | decrypt and copy over SSH |
 | Monitoring | **Grafana** with Prometheus-compatible metrics and alerts by mail; **Loki** for logs added later (logging itself: ADR 0009); one shared stack per cluster | uptime checks only |
-| Images | GHCR, tagged by commit (unchanged) | |
+| Images | GHCR, tagged by commit (unchanged; revised by ADR 0026 §6: the tag follows the content) | |
 
 Exact plugin and chart choices (which sops plugin, which metrics database) are checked when
 building; the categories above are the commitment.
@@ -86,6 +91,8 @@ building; the categories above are the commitment.
   `worker` (Deployments), a `migrate` Job that runs before a new version starts, a CloudNativePG
   cluster, an Ingress for its domains, network policies so only `api` and `worker` reach the
   database.
+  (Revised by ADR 0026: there is no `worker`, `skali tick` runs as a CronJob (§1); `migrate` runs in
+  an init container of `api`, not in a Job (§2); network policies come later (§3).)
 - Shared per cluster: Traefik, cert-manager, Argo CD, CloudNativePG operator, monitoring.
 - Third-party apps (for example Nextcloud) are added as Argo CD apps from their upstream Helm
   charts, in their own namespace.
@@ -100,7 +107,9 @@ building; the categories above are the commitment.
 3. Argo CD sees the change, stops the old `api` and `worker`, runs `migrate`, then starts the new
    version. This means **a short downtime (seconds) at each update**, accepted (decided
    2026-12-20). The old and the new version never run against the database at the same time, so
-   migrations need not be compatible with the previous version.
+   migrations need not be compatible with the previous version. (Revised by ADR 0026: no `worker`,
+   and `migrate` is an init container of the new `api` pod (§2). A tick that is still running is
+   taken up in §7.)
 4. Rollback:
    - a version without a migration, or with one the old version can live with: revert that
      commit (or one click in Argo CD);
