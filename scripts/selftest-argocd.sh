@@ -25,7 +25,7 @@ check() { # check <name> <command...>
     fi
 }
 
-repo="$tmp/repo" origin="$tmp/origin.git" state="$tmp/state" data="$tmp/data"
+repo="$tmp/repo" origin="$tmp/club/skali.git" state="$tmp/state" data="$tmp/data"
 folder="$data/skali/test"
 mkdir -p "$repo/variants" "$repo/deploy" "$state" "$tmp/bin" "$data"
 cp -r "$skali/skali.just" "$skali/justfile" "$skali/scripts" "$repo/"
@@ -38,7 +38,12 @@ git init -q -b main "$repo"
 git -C "$repo" add -A
 git -C "$repo" commit -qm "a club's skali"
 git clone -q --bare "$repo" "$origin"
-git -C "$repo" remote add origin "$origin"
+# the remote is reached over ssh, as a developer's is; this stand-in for ssh
+# runs what git asks for in the folder that holds it
+printf '#!/usr/bin/env bash\ncd "%s" && eval "${!#}"\n' "$tmp" > "$tmp/bin/ssh"
+chmod +x "$tmp/bin/ssh"
+export GIT_SSH_COMMAND="$tmp/bin/ssh" GIT_SSH_VARIANT=simple
+git -C "$repo" remote add origin git@code.example:club/skali.git
 # the working copy is on a branch of its own, with work that is not committed
 git -C "$repo" checkout -qb feat/own-work
 echo unfinished > "$repo/unfinished"
@@ -46,7 +51,7 @@ echo unfinished > "$repo/unfinished"
 # A new commit on the remote's main, made in a clone of its own
 newer_main() {
     git clone -q "$origin" "$tmp/other"
-    echo newer > "$tmp/other/newer"
+    date +%s%N > "$tmp/other/newer"
     git -C "$tmp/other" add newer
     git -C "$tmp/other" commit -qm newer
     git -C "$origin" fetch -q "$tmp/other" main:main
@@ -246,6 +251,51 @@ works_without_argocd() {
     installed_with_helm skali-demo || { said; return 1; }
 }
 check "cluster-up without Argo CD installs the demo as before" works_without_argocd
+
+# the line number of the first call that matches
+call() { grep -n -m 1 -- "$1" "$state/calls" | cut -d : -f 1; }
+
+takes_over() {
+    fresh
+    newer_main
+    cluster_just argocd-up || { said; return 1; }
+    ! grep -qE '^helm .*(uninstall|delete) ' "$state/calls" || { echo "helm uninstall"; return 1; }
+    ! installed_with_helm skali-demo || { echo "Helm installed the demo"; return 1; }
+    # test is there, with the images loaded, before Argo CD is told to follow it
+    [[ -s "$state/test-at-apply" && "$(cat "$state/test-at-apply")" == "$(test_tip)" &&
+        "$(git -C "$origin" rev-parse 'test^')" == "$(git -C "$origin" rev-parse main)" ]] ||
+        { echo "Argo CD was given an older test"; cat "$state/calls"; return 1; }
+    # over https, which needs no key
+    grep -q 'repoURL: "https://code.example/club/skali.git"' "$state/application.yaml" || { cat "$state/application.yaml"; return 1; }
+    # Helm's records go only when Argo CD has deployed
+    local removed deployed
+    removed="$(call 'delete secret -l owner=helm,name=skali-demo')"
+    deployed="$(call '^answered')"
+    [[ -n "$removed" && -n "$deployed" && "$deployed" -lt "$removed" ]] ||
+        { echo "Helm's records"; cat "$state/calls"; return 1; }
+    grep -q 'https://argocd.localhost' "$tmp/said" && ! grep -q the-password "$tmp/said" || { said; return 1; }
+    [[ "$(cat "$data/skali/argocd-password")" == the-password &&
+        "$(stat -c %a "$data/skali/argocd-password")" == 600 ]] || { echo "the password file"; return 1; }
+}
+check "argocd-up hands the demo to Argo CD without helm uninstall, after test is ready" takes_over
+
+runs_again() {
+    local tip
+    tip="$(test_tip)"
+    : > "$state/calls"
+    cluster_just argocd-up || { said; return 1; }
+    [[ "$(test_tip)" == "$tip" ]] && ! grep -q '^docker build' "$state/calls" ||
+        { echo "it rebuilt test"; return 1; }
+}
+check "argocd-up run again keeps the test environment as it is" runs_again
+
+keeps_helms_records_when_it_fails() {
+    fresh
+    touch "$state/fail-build"
+    ! cluster_just argocd-up || { said; return 1; }
+    ! grep -qE 'delete secret|^applied Application' "$state/calls" || { cat "$state/calls"; return 1; }
+}
+check "argocd-up leaves the demo to Helm when test cannot be built" keeps_helms_records_when_it_fails
 
 if ((failed)); then
     echo "$failed selftest check(s) failed."

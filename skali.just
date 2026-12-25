@@ -96,6 +96,10 @@ cluster-trust:
 cluster-run variant *args:
     @"{{ skali_dir }}/scripts/cluster-run.sh" "$@"
 
+# install Argo CD in the local cluster and hand it the demo, as the test environment (skali only)
+argocd-up:
+    @"{{ skali_dir }}/scripts/argocd.sh"
+
 # make the branch test the latest main, built here, and wait for Argo CD to deploy it (skali only)
 try:
     @"{{ skali_dir }}/scripts/try.sh"

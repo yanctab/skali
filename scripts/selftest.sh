@@ -820,6 +820,10 @@ refuses "cluster-run without a cluster says so and names just cluster-up" \
     env RUN="$run" XDG_DATA_HOME="$run/nothing" PATH="$run/bin:$PATH" just cluster-run demo tick
 # cluster-run: end
 
+# A variant repo has the recipes, but no test environment
+refuses "argocd-up is refused in a variant repo" "only skali itself has a test environment" just argocd-up
+refuses "try is refused in a variant repo" "only skali itself has a test environment" just try
+
 # clean and clean-worktrees, in temporary repos of their own
 skali/scripts/selftest-clean.sh || failed=$((failed + 1))
 # status, logs and a failed cluster-up, among stand-ins for the cluster's tools

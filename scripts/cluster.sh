@@ -78,7 +78,7 @@ down() {
     local names=""
     [[ -f "$installed_list" ]] && names="$(tr '\n' ' ' < "$installed_list")"
     k3d cluster delete "$SKALI_CLUSTER"
-    rm -f "$KUBECONFIG" "$installed_list"
+    rm -f "$KUBECONFIG" "$installed_list" "$SKALI_CLUSTER_DIR/argocd-password"
     echo "removed the local cluster; all its data is deleted"
     echo "deployments that were in it: ${names:-none}"
     echo "the certificate authority is kept in $SKALI_AUTHORITY_DIR"
