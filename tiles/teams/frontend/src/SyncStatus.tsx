@@ -10,7 +10,20 @@ import {
   SectionTitle,
   Summary,
 } from "@skali/kit";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { entryRefusal, writeEntry, type EntryValues, type Kind, type Wrong } from "./entries";
+import { EntryForm } from "./EntryForm";
+import type { AdminTeam } from "./TeamsTab";
+
+/** A line of a team's page that was not read. */
+interface UnreadText {
+  line: string;
+  /** It starts with a weekday, so it is a practice if it is anything. */
+  practice: boolean;
+}
+
+/** Adds by hand what a line says to its team. */
+type Add = (team: AdminTeam, kind: Kind, values: EntryValues) => Promise<Wrong | null>;
 
 /** One run, as `GET /admin/runs` has it. */
 interface Run {
@@ -35,7 +48,7 @@ interface Run {
     lost_practices: string[];
   };
   /** The lines that were not read, by team. */
-  unread: { team: string; lines: string[] }[];
+  unread: { team_id: number; team: string; lines: UnreadText[] }[];
   /** Of a run that is going only. */
   progress?: { read: number; left: number; current_page: string | null };
 }
@@ -100,27 +113,170 @@ function Failures({ errors }: { errors: string[] }) {
   return <Folded summary={`${counted(errors.length, "page")} failed`} lines={errors} />;
 }
 
+interface UnreadLineProps {
+  line: UnreadText;
+  /** Its team; undefined when it is gone, and null until the teams are read. */
+  team: AdminTeam | undefined | null;
+  /** Whether its form is open. */
+  open: boolean;
+  /** What was added from it, if anything. */
+  added: string | null;
+  /** Why an add did not work, when the form cannot set it right. */
+  problem?: string | null;
+  /** The roles the coaches have now. */
+  roles?: string[];
+  onOpen: () => void;
+  onCancel: () => void;
+  onSave: (values: EntryValues) => Promise<Wrong | null>;
+}
+
+/**
+ * A line that was not read, with the form of its team beside it when asked
+ * for. The form takes nothing from the line.
+ */
+export function UnreadLine({
+  line: { line, practice },
+  team,
+  open,
+  added,
+  problem,
+  roles,
+  onOpen,
+  onCancel,
+  onSave,
+}: UnreadLineProps) {
+  const kind: Kind = practice ? "practice" : "coach";
+  const button = useRef<HTMLDivElement>(null);
+  const wasOpen = useRef(open);
+  // The focus goes back to where the form was opened
+  useEffect(() => {
+    if (wasOpen.current && !open) button.current?.querySelector("button")?.focus();
+    wasOpen.current = open;
+  }, [open]);
+  const writes = team && team.status !== "removed";
+
+  return (
+    <li className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <p className="min-w-0 border-l-4 border-border pl-3 text-sm break-words">{line}</p>
+        {writes && !open && (
+          <div ref={button}>
+            <Button variant="quiet" size="sm" onClick={onOpen}>
+              Add {kind}
+              <span className="sr-only">
+                {" "}
+                from the line {line} to {team.name}
+              </span>
+            </Button>
+          </div>
+        )}
+      </div>
+      {/* There from the start, so that a screen reader hears it fill */}
+      <p role="status" className={added ? "flex flex-wrap items-center gap-2 text-sm" : "sr-only"}>
+        {added && (
+          <>
+            <Badge>Added by hand</Badge> {added}
+          </>
+        )}
+      </p>
+      {problem && <Message>{problem}</Message>}
+      {team === undefined && (
+        <p className="text-sm text-muted">
+          This team is no longer there, so nothing can be added to it.
+        </p>
+      )}
+      {team?.status === "removed" && (
+        <p className="text-sm text-muted">
+          This team is removed. Restore it on the Teams tab to add to it.
+        </p>
+      )}
+      {writes && open && (
+        <div className="border-t border-border pt-3">
+          <EntryForm
+            kind={kind}
+            level="h3"
+            heading={`Add ${kind} to ${team.name}`}
+            roles={roles}
+            submitLabel={`Add ${kind}`}
+            onSave={onSave}
+            onCancel={onCancel}
+          />
+        </div>
+      )}
+    </li>
+  );
+}
+
 /** The lines of the teams' pages that the sync could not read, each team's under its name. */
-function Unread({ unread }: { unread: Run["unread"] }) {
+function Unread({ unread, teams, onAdd }: UnreadProps & { unread: Run["unread"] }) {
+  // A line is known by its team and its place among the team's lines
+  const [open, setOpen] = useState<string | null>(null);
+  const [added, setAdded] = useState<Record<string, string>>({});
+  const [problems, setProblems] = useState<Record<string, string>>({});
   if (unread.length === 0) return null;
+  const roles = [
+    ...new Set((teams ?? []).flatMap((team) => team.coaches.map((coach) => coach.role))),
+  ].filter(Boolean);
+
+  async function save(key: string, team: AdminTeam, kind: Kind, values: EntryValues) {
+    setProblems((before) => ({ ...before, [key]: "" }));
+    const wrong = (await onAdd?.(team, kind, values)) ?? null;
+    if (wrong?.field) return wrong;
+    setOpen(null);
+    if (wrong) setProblems((before) => ({ ...before, [key]: wrong.words }));
+    else {
+      const what = "name" in values ? values.name.trim() : "The practice";
+      setAdded((before) => ({ ...before, [key]: `${what} is added to ${team.name}.` }));
+    }
+    return null;
+  }
+
   return (
     <div className="flex flex-col gap-2">
       <SectionTitle as="h3">Lines not read</SectionTitle>
       <p className="text-sm text-muted">
-        These lines of the teams' pages gave no coach and no practice.
+        These lines of the teams' pages gave no coach and no practice. You can add what they say by
+        hand.
       </p>
-      <ul className="flex flex-col gap-3">
-        {unread.map(({ team, lines }, index) => (
-          <li key={index} className="flex flex-col gap-1">
-            <p className="font-semibold break-words">{team}</p>
-            <div className="border-l-4 border-border pl-3">
-              <Lines lines={lines} />
-            </div>
-          </li>
-        ))}
+      <ul className="flex flex-col gap-4">
+        {unread.map(({ team_id, team: name, lines }) => {
+          const team = teams && teams.find((one) => one.id === team_id);
+          return (
+            <li key={team_id} className="flex flex-col gap-1">
+              <p className="font-semibold break-words">{name}</p>
+              <ul className="flex flex-col gap-2">
+                {lines.map((line, index) => {
+                  const key = `${team_id}-${index}`;
+                  return (
+                    <UnreadLine
+                      key={key}
+                      line={line}
+                      team={team}
+                      roles={roles}
+                      open={open === key}
+                      added={added[key] ?? null}
+                      problem={problems[key]}
+                      onOpen={() => setOpen(key)}
+                      onCancel={() => setOpen(null)}
+                      onSave={(values) =>
+                        save(key, team!, line.practice ? "practice" : "coach", values)
+                      }
+                    />
+                  );
+                })}
+              </ul>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
+}
+
+interface UnreadProps {
+  /** Every team; null or left out until they are read. */
+  teams?: AdminTeam[] | null;
+  onAdd?: Add;
 }
 
 /** Teams that had something from their page before, and now none of it. */
@@ -138,7 +294,7 @@ function Lost({ what, teams }: { what: string; teams: string[] }) {
 }
 
 /** What a sync that stored changed and found, what needs a look first. */
-function Result({ run }: { run: Run }) {
+function Result({ run, teams, onAdd }: UnreadProps & { run: Run }) {
   const { added, updated, without_coaches, lost_coaches, lost_practices } = run.teams;
   return (
     <div className="flex flex-col gap-6">
@@ -149,7 +305,7 @@ function Result({ run }: { run: Run }) {
           { label: "Pages failed", value: run.errors.length },
         ]}
       />
-      <Unread unread={run.unread} />
+      <Unread unread={run.unread} teams={teams ?? null} onAdd={onAdd} />
       <Lost what="coaches" teams={lost_coaches} />
       <Lost what="practices" teams={lost_practices} />
       <div className="flex flex-col gap-2">
@@ -166,7 +322,7 @@ function Result({ run }: { run: Run }) {
 }
 
 /** The latest run: how far it has come, or how it ended. It stays until the next one. */
-export function Latest({ run, now }: { run: Run; now: string }) {
+export function Latest({ run, now, teams, onAdd }: UnreadProps & { run: Run; now: string }) {
   const { word, tone } = statuses[run.status];
   return (
     <div className="flex flex-col gap-3">
@@ -196,7 +352,10 @@ export function Latest({ run, now }: { run: Run; now: string }) {
           </p>
         </>
       )}
-      {(run.status === "done" || run.status === "done_with_errors") && <Result run={run} />}
+      {(run.status === "done" || run.status === "done_with_errors") && (
+        // What was added from one sync's lines says nothing of the next one's
+        <Result key={run.id} run={run} teams={teams} onAdd={onAdd} />
+      )}
       {run.status === "failed" && (
         <p className="break-words">
           <span>{run.errors.at(-1)}</span>
@@ -301,12 +460,14 @@ interface SyncStatusProps {
   client: Client;
   moduleId: string;
   hasSource: boolean;
-  /** A sync that has ended is read, which may have changed the teams. */
-  onSynced: () => void;
+  /** Every team; null until they are read. */
+  teams: AdminTeam[] | null;
+  /** Reads them again, after a sync or an add has changed them. */
+  reload: () => Promise<void>;
 }
 
 /** Sync now, the latest run and the runs before it, all as the server has them. */
-export function SyncStatus({ client, moduleId, hasSource, onSynced }: SyncStatusProps) {
+export function SyncStatus({ client, moduleId, hasSource, teams, reload }: SyncStatusProps) {
   const [read, setRead] = useState<Runs | null>(null);
   const [unread, setUnread] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -358,8 +519,20 @@ export function SyncStatus({ client, moduleId, hasSource, onSynced }: SyncStatus
   // Also one that started and ended between two reads of the runs
   const ended = latest && latest.status !== "running" ? latest.id : null;
   useEffect(() => {
-    if (ended !== null) onSynced();
-  }, [ended, onSynced]);
+    if (ended !== null) reload();
+  }, [ended, reload]);
+
+  const add: Add = async (team, kind, values) => {
+    let wrong: Wrong | null = null;
+    try {
+      await writeEntry(client, moduleId, team.id, kind, null, values);
+    } catch (error) {
+      wrong = entryRefusal(error, team.name);
+      if (wrong.field) return wrong;
+    }
+    await reload();
+    return wrong;
+  };
 
   return (
     <Panel>
@@ -378,7 +551,7 @@ export function SyncStatus({ client, moduleId, hasSource, onSynced }: SyncStatus
       )}
       {read && latest && (
         <>
-          <Latest run={latest} now={read.now} />
+          <Latest run={latest} now={read.now} teams={teams} onAdd={add} />
           <History runs={read.runs} />
         </>
       )}

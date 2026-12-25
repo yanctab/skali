@@ -151,10 +151,7 @@ fn an_admin_is_told_which_entries_are_manual_and_their_ids() {
             .collect();
         assert_eq!(
             json!(entries),
-            json!([
-                ["Anna Example", false, false],
-                ["Kim Sample", true, true]
-            ])
+            json!([["Anna Example", false, false], ["Kim Sample", true, true]])
         );
     });
 }

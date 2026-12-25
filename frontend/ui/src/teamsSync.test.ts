@@ -21,7 +21,11 @@ const run = {
     lost_coaches: [] as string[],
     lost_practices: [] as string[],
   },
-  unread: [] as { team: string; lines: string[] }[],
+  unread: [] as {
+    team_id: number;
+    team: string;
+    lines: { line: string; practice: boolean }[];
+  }[],
 };
 
 /** What a reader sees, without the tags. */
@@ -82,8 +86,8 @@ describe("a sync that has ended", () => {
           lost_practices: ["Boys 13"],
         },
         unread: [
-          { team: "Girls 9", lines: ["Onsdag 17-18.30"] },
-          { team: "Ladies", lines: ["we meet outside"] },
+          { team_id: 1, team: "Girls 9", lines: [{ line: "Onsdag 17-18.30", practice: true }] },
+          { team_id: 2, team: "Ladies", lines: [{ line: "we meet outside", practice: false }] },
         ],
       }),
     );
