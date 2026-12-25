@@ -69,6 +69,11 @@ export function TeamsTab({ client, moduleId, refresh }: TeamsTabProps) {
       () => client.writeModule(moduleId, "DELETE", `/admin/teams/${team.id}`),
       `${team.name} is removed. It is under Removed teams, further down.`,
     );
+  const restore = (team: AdminTeam) =>
+    change(
+      () => client.writeModule(moduleId, "POST", `/admin/teams/${team.id}/restore`),
+      `${team.name} is restored.`,
+    );
 
   return (
     <div className="flex flex-col gap-4">
@@ -78,7 +83,7 @@ export function TeamsTab({ client, moduleId, refresh }: TeamsTabProps) {
       <p ref={notice} role="status" tabIndex={-1} className={said ? "" : "sr-only"}>
         {said}
       </p>
-      {teams && <Roster teams={teams} waiting={waiting} onRemove={setAsked} onRestore={() => {}} />}
+      {teams && <Roster teams={teams} waiting={waiting} onRemove={setAsked} onRestore={restore} />}
       {asked && (
         <ConfirmDialog
           confirmLabel="Remove team"

@@ -43,6 +43,14 @@ pub async fn remove_team(ctx: Ctx, Path(id): Path<i64>) -> Response {
     }
 }
 
+/// `POST /admin/teams/{id}/restore`: takes a removal back.
+pub async fn restore_team(ctx: Ctx, Path(id): Path<i64>) -> Response {
+    match repo::restore(ctx.db(), id).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
 /// `GET /admin/source`: the source, `null` when none is saved, and what the
 /// form starts from then.
 pub async fn get_source(ctx: Ctx) -> Response {

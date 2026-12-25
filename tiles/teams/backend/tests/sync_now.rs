@@ -392,3 +392,32 @@ fn a_team_removed_while_a_sync_is_going_is_still_removed_with_what_it_had() {
         );
     });
 }
+
+#[test]
+fn a_restored_team_is_active_with_what_it_had_and_the_next_sync_updates_it() {
+    run(async {
+        let site = club().await;
+        let (app, admin) = app_reading(&site, 0).await;
+        synced(&app, &admin).await;
+        let before = remove(&app, &admin, "B").await;
+        site.serve("/b", 200, &team_page(&["Coaches", "Cia Example"]));
+        synced(&app, &admin).await;
+        let path = format!("/admin/teams/{}/restore", before["id"]);
+        let restored = app.send(&admin, "POST", &path, json!({})).await.status;
+        let then = admin_team(&app, &admin, "B").await;
+        synced(&app, &admin).await;
+        let after = admin_team(&app, &admin, "B").await;
+        assert_eq!(
+            json!([
+                restored,
+                [then["id"], then["status"], coaches(&then)],
+                [after["id"], coaches(&after)]
+            ]),
+            json!([
+                204,
+                [before["id"], "active", ["Bo Example"]],
+                [before["id"], ["Cia Example"]]
+            ])
+        );
+    });
+}

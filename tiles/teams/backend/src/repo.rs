@@ -125,6 +125,15 @@ pub async fn remove(db: &PgPool, id: i64) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
+/// Makes a removed team active again, with what it has.
+pub async fn restore(db: &PgPool, id: i64) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE teams.team SET status = 'active' WHERE id = $1 AND status = 'removed'")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// The source, if one is saved.
 pub async fn load(db: &PgPool) -> Result<Option<Source>, sqlx::Error> {
     let Some(row) = sqlx::query("SELECT * FROM teams.source")
