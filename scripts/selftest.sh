@@ -62,7 +62,7 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$skali/target}"
 recipes="$(just --summary)"
 has_fixed_recipes() {
     local r
-    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed run tick tiles panel-init clean clean-worktrees cluster-up cluster-down; do
+    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed run tick tiles panel-init clean clean-worktrees cluster-up cluster-down cluster-trust; do
         tr ' ' '\n' <<< "$recipes" | grep -qx "$r" || { echo "missing recipe: $r"; return 1; }
     done
 }
@@ -654,6 +654,31 @@ misnamed_migration_stops_the_build() {
 refuses "a misnamed migration file fails the build and the message names it" "Bad-Name.sql" misnamed_migration_stops_the_build
 rm skali/tiles/hello/backend/migrations/Bad-Name.sql
 touch skali/tiles/hello/backend/src/lib.rs
+
+# cluster-trust: begin
+# The authority, the home folder and sudo are all stand-ins (system
+# boundaries), so nothing of this machine's trust is read or changed.
+trust="$repo/.trust"
+rm -rf "$trust"
+mkdir -p "$trust/bin" "$trust/home"
+cat > "$trust/bin/sudo" <<'STUB'
+#!/usr/bin/env bash
+# only records what was asked for: nothing is run
+echo "$*" >> "$TRUST/sudo-calls"
+STUB
+chmod +x "$trust/bin/sudo"
+cluster_trust() { # cluster_trust [PATH]: just cluster-trust among the stand-ins
+    env TRUST="$trust" HOME="$trust/home" XDG_DATA_HOME="$trust/data" XDG_CONFIG_HOME="$trust/home/.config" \
+        PATH="${1:-$trust/bin:$PATH}" just cluster-trust
+}
+
+refuses "cluster-trust without an authority says to run cluster-up first" "run 'just cluster-up' first" cluster_trust
+nothing_changed() {
+    [[ ! -e "$trust/sudo-calls" && -z "$(ls -A "$trust/home")" ]] ||
+        { echo "something was changed"; ls -A "$trust/home"; cat "$trust/sudo-calls"; return 1; }
+}
+check "cluster-trust without an authority changes nothing" nothing_changed
+# cluster-trust: end
 
 # clean and clean-worktrees, in temporary repos of their own
 skali/scripts/selftest-clean.sh || failed=$((failed + 1))

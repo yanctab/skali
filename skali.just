@@ -87,6 +87,10 @@ cluster-up variant="":
 cluster-down:
     @"{{ skali_dir }}/scripts/cluster.sh" down
 
+# make this machine and your browsers trust the local cluster's certificate authority (asks for sudo)
+cluster-trust:
+    @"{{ skali_dir }}/scripts/cluster-trust.sh"
+
 # what skali's CI runs: lint, then test
 ci-gate: lint test
 
