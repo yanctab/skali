@@ -63,6 +63,13 @@ newer_main() {
 cat > "$tmp/bin/docker" << 'STUB'
 #!/usr/bin/env bash
 echo "docker $*" >> "$STATE/calls"
+# `docker run <image> describe --json`; docker also writes warnings to stderr
+if [[ "$1" == run ]]; then
+    echo "WARNING: the requested image's platform may not match" >&2
+    echo '{"migrations":[{"version":1,"checksum":"aaa"}],
+        "modules":[{"id":"games","migrations":[{"version":1,"checksum":"bbb"}]}]}'
+    exit 0
+fi
 [[ "$1" == build ]] || exit 0
 [[ ! -e "$STATE/fail-build" ]] || exit 1
 while [[ $# -gt 0 ]]; do
@@ -110,6 +117,7 @@ all="$*" words=() file=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --kubeconfig | -n | -o | -l) shift ;;
+        --) break ;;
         -f) file="$2" && shift ;;
         -*) ;;
         *) words+=("$1") ;;
@@ -117,6 +125,19 @@ while [[ $# -gt 0 ]]; do
     shift
 done
 case "${words[0]}" in
+    # psql in the database's pod; $STATE/history is what the database has
+    exec)
+        echo "Defaulted container \"postgres\" out of: postgres" >&2
+        if [[ "$all" == *to_regclass* ]]; then
+            echo skali.migration_history
+        else
+            cat "$STATE/history"
+        fi
+        ;;
+    delete)
+        # Argo CD makes a deleted database again, empty
+        [[ "${words[1]}" != cluster.postgresql.cnpg.io ]] || { rm -f "$STATE/history" && touch "$STATE/history"; }
+        ;;
     rollout) [[ ! -e "$STATE/fail-rollout" || "${words[2]}" != deployment/api ]] || exit 1 ;;
     apply)
         manifest="$(if [[ "$file" == - ]]; then cat; else cat "$file"; fi)"
@@ -145,6 +166,9 @@ case "${words[0]}" in
                 ;;
             secret) printf 'the-password' | base64 ;;
             namespace) echo namespace/skali-demo ;;
+            cluster.postgresql.cnpg.io)
+                if [[ -e "$STATE/history" ]]; then echo database-1; fi
+                ;;
             *) [[ "$all" != *"-o json"* ]] || echo '{"items":[]}' ;;
         esac
         ;;
@@ -417,6 +441,58 @@ forces_only_test() {
         { echo "another ref changed"; return 1; }
 }
 check "test is the only branch that just try can force push" forces_only_test
+
+# database <module version checksum>...: what the test database has applied
+database() { printf '%s\n' "$@" > "$state/history"; }
+
+# does_not_fit <message> [<number>...]: just try stops before the push
+does_not_fit() {
+    local message="$1" tip
+    shift
+    tip="$(test_tip)"
+    newer_main
+    ! cluster_just try "$@" || { said; return 1; }
+    [[ "$(test_tip)" == "$tip" ]] || { echo "test was pushed"; return 1; }
+    grep -q -- "$message" "$tmp/said" && grep -q -- '--recreate-database' "$tmp/said" || { said; return 1; }
+    ! grep -q '^kubectl .* delete ' "$state/calls" || { echo "something was deleted"; return 1; }
+}
+has_one_more() {
+    fresh argocd
+    database 'skali 1 aaa' 'games 1 bbb' 'games 2 ccc'
+    does_not_fit 'games: migration 2, which the new content lacks' 487
+}
+check "just try stops at a migration that the content lacks, also with a pull request" has_one_more
+
+has_a_changed_one() {
+    fresh argocd
+    database 'skali 1 old' 'games 1 bbb'
+    does_not_fit 'skali: migration 1, whose content has changed'
+}
+check "just try without a number stops at a migration whose content has changed" has_a_changed_one
+
+keeps_a_gone_module() {
+    fresh argocd
+    database 'skali 1 aaa' 'games 1 bbb' 'gone 1 ccc'
+    cluster_just try || { said; return 1; }
+    ! grep -q '^kubectl .* delete ' "$state/calls" || { echo "something was deleted"; return 1; }
+}
+check "a module that the content does not have is no reason to stop" keeps_a_gone_module
+
+recreates_the_database() {
+    fresh argocd
+    database 'skali 1 old'
+    newer_main
+    cluster_just try --recreate-database 487 || { said; return 1; }
+    [[ "$(git -C "$origin" log -1 --format=%s test)" == *"with #487" ]] || { echo "test was not pushed"; return 1; }
+    local deleted
+    deleted="$(grep -E '^kubectl .* delete ' "$state/calls" | sed 's/.* delete /delete /; s/ --.*//')"
+    [[ "$deleted" == $'delete cluster.postgresql.cnpg.io database\ndelete pod -l app.kubernetes.io/name=api' ]] &&
+        ! grep -E '^kubectl .* delete ' "$state/calls" | grep -qv -- ' -n skali-demo ' ||
+        { grep ' delete ' "$state/calls"; return 1; }
+    # test first: Argo CD makes the database again as test has it
+    [[ "$(call '^answered')" -lt "$(call ' delete cluster')" ]] || { cat "$state/calls"; return 1; }
+}
+check "just try --recreate-database deletes the test environment's database and nothing else" recreates_the_database
 
 if ((failed)); then
     echo "$failed selftest check(s) failed."
