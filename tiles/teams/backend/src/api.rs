@@ -73,6 +73,19 @@ pub async fn sync_now(ctx: Ctx) -> Response {
         Err(NotStarted::Refused(_)) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
     let id = started.run_id();
+    // Before the sync sets out: one that cannot be audited does not
+    let target = id.map(|id| id.to_string());
+    if ctx
+        .audit(
+            "teams.sync.started",
+            target.as_deref().map(|id| ("run", id)),
+            json!({ "run": id }),
+        )
+        .await
+        .is_err()
+    {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
     // A task of its own, which outlives the request. How it ends is on the
     // run's record
     tokio::spawn(async move {

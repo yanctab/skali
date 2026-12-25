@@ -252,3 +252,39 @@ fn a_run_names_who_started_it_also_when_that_account_is_deleted() {
         );
     });
 }
+
+#[test]
+fn starting_a_sync_is_audited_before_it_sets_out_without_names() {
+    run(async {
+        let (_site, app, admin) = stuck_at_b().await;
+        let id = latest(&app, &admin).await["id"].clone();
+        let audited: Vec<(String, Value)> = sqlx::query_as(
+            "SELECT action, details FROM skali.audit_log WHERE action LIKE 'teams.sync.%'",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        assert_eq!(
+            audited,
+            [("teams.sync.started".to_string(), json!({ "run": id }))]
+        );
+    });
+}
+
+#[test]
+fn a_user_without_the_permission_is_refused_the_sync_and_the_runs() {
+    run(async {
+        let site = club().await;
+        let (app, _admin) = app_reading(&site, 0).await;
+        let member = app.user("member@club.example").await;
+        app.grant_to_user("teams", "member@club.example").await;
+        assert_eq!(
+            (
+                sync_now(&app, &member).await.0,
+                app.get(&member, "/admin/runs").await.status,
+                site.requested().len(),
+            ),
+            (403, 403, 0)
+        );
+    });
+}
