@@ -1,5 +1,6 @@
 //! `GET /teams`, called through skali's real router, on stored teams.
 
+use skali_module_api::serde_json::Value;
 use skali_module_api::sqlx;
 use skali_testing::{json, run, TestApp};
 
@@ -63,6 +64,107 @@ fn the_active_teams_are_given_in_list_order_with_coaches_and_practices() {
                 { "name": "Seniors", "group": "Seniors", "coaches": [], "practices": [] },
                 { "name": "Walking group", "group": "", "coaches": [], "practices": [] }
             ] })
+        );
+    });
+}
+
+#[test]
+fn an_admin_gets_every_team_with_its_id_status_coaches_and_practices() {
+    run(async {
+        let app = TestApp::new(tile_teams::module()).await;
+        sqlx::raw_sql(STORED).execute(app.db()).await.unwrap();
+        let admin = app.admin().await;
+        let answer = app.get(&admin, "/admin/teams").await;
+        let teams = answer.body["teams"].as_array().expect("teams");
+        let listed: Vec<_> = teams
+            .iter()
+            .map(|team| {
+                json!([
+                    team["id"].is_i64(),
+                    team["name"],
+                    team["group"],
+                    team["status"],
+                    team["coaches"].as_array().map(Vec::len),
+                    team["practices"].as_array().map(Vec::len)
+                ])
+            })
+            .collect();
+        assert_eq!(
+            json!(listed),
+            json!([
+                [true, "Youth Red", "Youth", "active", 2, 3],
+                [true, "Seniors", "Seniors", "active", 0, 0],
+                [true, "Walking group", "", "active", 0, 0],
+                [true, "Gone", "Youth", "delisted", 0, 0],
+                [true, "Camp", "Youth", "removed", 0, 0]
+            ])
+        );
+    });
+}
+
+#[test]
+fn a_restore_of_what_is_not_removed_and_a_change_of_no_team_are_refused() {
+    run(async {
+        let app = TestApp::new(tile_teams::module()).await;
+        sqlx::raw_sql(STORED).execute(app.db()).await.unwrap();
+        let admin = app.admin().await;
+        let id: i64 = sqlx::query_scalar("SELECT id FROM teams.team WHERE name = 'Seniors'")
+            .fetch_one(app.db())
+            .await
+            .unwrap();
+        let mut answers = Vec::new();
+        for (method, path) in [
+            ("POST", format!("/admin/teams/{id}/restore")),
+            ("POST", "/admin/teams/999999/restore".to_string()),
+            ("DELETE", "/admin/teams/999999".to_string()),
+        ] {
+            let answer = app.send(&admin, method, &path, json!({})).await;
+            answers.push((answer.status, answer.body));
+        }
+        let unknown = (404, json!({ "reason": "team_unknown" }));
+        assert_eq!(
+            answers,
+            [
+                (409, json!({ "reason": "team_not_removed" })),
+                unknown.clone(),
+                unknown
+            ]
+        );
+    });
+}
+
+#[test]
+fn a_removal_and_a_restore_are_audited_with_the_teams_id_and_no_names() {
+    run(async {
+        let app = TestApp::new(tile_teams::module()).await;
+        sqlx::raw_sql(STORED).execute(app.db()).await.unwrap();
+        let admin = app.admin().await;
+        let id: i64 = sqlx::query_scalar("SELECT id FROM teams.team WHERE name = 'Youth Red'")
+            .fetch_one(app.db())
+            .await
+            .unwrap();
+        let path = format!("/admin/teams/{id}");
+        app.send(&admin, "DELETE", &path, json!({})).await;
+        app.send(&admin, "POST", &format!("{path}/restore"), json!({}))
+            .await;
+        let audited: Vec<(String, String, String, Value)> = sqlx::query_as(
+            "SELECT action, target_kind, target_id, details FROM skali.audit_log
+             WHERE action LIKE 'teams.team.%' ORDER BY id",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        let entry = |action: &str| {
+            (
+                action.to_string(),
+                "team".to_string(),
+                id.to_string(),
+                json!({}),
+            )
+        };
+        assert_eq!(
+            audited,
+            [entry("teams.team.removed"), entry("teams.team.restored")]
         );
     });
 }

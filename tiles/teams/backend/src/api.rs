@@ -2,6 +2,7 @@
 
 use chrono::Utc;
 use skali_module_api::axum::extract::rejection::JsonRejection;
+use skali_module_api::axum::extract::Path;
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
@@ -9,6 +10,7 @@ use skali_module_api::serde_json::json;
 use skali_module_api::sqlx;
 use skali_module_api::Ctx;
 
+use crate::repo::Restore;
 use crate::source::Source;
 use crate::sync::NotStarted;
 use crate::{repo, run, source, sync};
@@ -22,6 +24,43 @@ pub async fn read_teams(ctx: &Ctx) -> Result<Vec<repo::Team>, sqlx::Error> {
 pub async fn teams(ctx: Ctx) -> Response {
     match read_teams(&ctx).await {
         Ok(teams) => Json(json!({ "teams": teams })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `GET /admin/teams`: every team, removed ones too.
+pub async fn admin_teams(ctx: Ctx) -> Response {
+    match repo::all(ctx.db()).await {
+        Ok(teams) => Json(json!({ "teams": teams })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `DELETE /admin/teams/{id}`: removes an entry that is no team.
+pub async fn remove_team(ctx: Ctx, Path(id): Path<i64>) -> Response {
+    match repo::remove(ctx.db(), id).await {
+        Ok(true) => audited(&ctx, "teams.team.removed", id).await,
+        Ok(false) => refused(StatusCode::NOT_FOUND, "team_unknown"),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `POST /admin/teams/{id}/restore`: takes a removal back.
+pub async fn restore_team(ctx: Ctx, Path(id): Path<i64>) -> Response {
+    match repo::restore(ctx.db(), id).await {
+        Ok(Restore::Done) => audited(&ctx, "teams.team.restored", id).await,
+        Ok(Restore::NotRemoved) => refused(StatusCode::CONFLICT, "team_not_removed"),
+        Ok(Restore::Unknown) => refused(StatusCode::NOT_FOUND, "team_unknown"),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// Puts what was done to a team in the audit log, its `id` alone: nobody is
+/// named. `204` when that is done.
+async fn audited(ctx: &Ctx, action: &str, id: i64) -> Response {
+    let target = id.to_string();
+    match ctx.audit(action, Some(("team", &target)), json!({})).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }

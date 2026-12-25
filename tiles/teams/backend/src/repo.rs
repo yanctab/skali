@@ -15,6 +15,8 @@ use crate::source::Source;
 pub struct Stored {
     pub name: String,
     pub group: String,
+    /// An admin removed it: a sync leaves it out.
+    pub removed: bool,
 }
 
 /// A team as everyone with access to it sees it: nothing says where an entry
@@ -30,19 +32,37 @@ pub struct Team {
     pub practices: Vec<Practice>,
 }
 
+/// A team as an admin sees it: with its `id`, and whether it is shown.
+#[derive(Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct AdminTeam {
+    pub id: i64,
+    /// `active`, `delisted` or `removed`.
+    pub status: String,
+    #[serde(flatten)]
+    pub team: Team,
+}
+
 /// The active teams, in the order of the team list.
 pub async fn active(db: &PgPool) -> Result<Vec<Team>, sqlx::Error> {
+    let teams = all(db).await?.into_iter();
+    Ok(teams
+        .filter(|team| team.status == "active")
+        .map(|team| team.team)
+        .collect())
+}
+
+/// Every team, in the order of the team list.
+pub async fn all(db: &PgPool) -> Result<Vec<AdminTeam>, sqlx::Error> {
     // One snapshot, so that a sync that stores meanwhile is not half seen
     let mut transaction = db.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *transaction)
         .await?;
-    let teams = sqlx::query(
-        "SELECT id, name, group_heading FROM teams.team
-         WHERE status = 'active' ORDER BY position, id",
-    )
-    .fetch_all(&mut *transaction)
-    .await?;
+    let teams =
+        sqlx::query("SELECT id, name, group_heading, status FROM teams.team ORDER BY position, id")
+            .fetch_all(&mut *transaction)
+            .await?;
     let mut coaches: HashMap<i64, Vec<Coach>> = HashMap::new();
     for row in sqlx::query("SELECT team_id, name, role FROM teams.coach ORDER BY position, id")
         .fetch_all(&mut *transaction)
@@ -82,14 +102,55 @@ pub async fn active(db: &PgPool) -> Result<Vec<Team>, sqlx::Error> {
         .into_iter()
         .map(|row| {
             let id: i64 = row.try_get("id")?;
-            Ok(Team {
-                name: row.try_get("name")?,
-                group: row.try_get("group_heading")?,
-                coaches: coaches.remove(&id).unwrap_or_default(),
-                practices: practices.remove(&id).unwrap_or_default(),
+            Ok(AdminTeam {
+                id,
+                status: row.try_get("status")?,
+                team: Team {
+                    name: row.try_get("name")?,
+                    group: row.try_get("group_heading")?,
+                    coaches: coaches.remove(&id).unwrap_or_default(),
+                    practices: practices.remove(&id).unwrap_or_default(),
+                },
             })
         })
         .collect()
+}
+
+/// Removes a team: it keeps what it has, and is shown to nobody but admins.
+/// False when there is no such team.
+pub async fn remove(db: &PgPool, id: i64) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query("UPDATE teams.team SET status = 'removed' WHERE id = $1")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// How a restore went.
+pub enum Restore {
+    Done,
+    NotRemoved,
+    Unknown,
+}
+
+/// Makes a removed team active again, with what it has.
+pub async fn restore(db: &PgPool, id: i64) -> Result<Restore, sqlx::Error> {
+    let done =
+        sqlx::query("UPDATE teams.team SET status = 'active' WHERE id = $1 AND status = 'removed'")
+            .bind(id)
+            .execute(db)
+            .await?;
+    if done.rows_affected() > 0 {
+        return Ok(Restore::Done);
+    }
+    let there: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM teams.team WHERE id = $1)")
+        .bind(id)
+        .fetch_one(db)
+        .await?;
+    Ok(match there {
+        true => Restore::NotRemoved,
+        false => Restore::Unknown,
+    })
 }
 
 /// The source, if one is saved.
@@ -131,7 +192,7 @@ pub async fn save(db: &PgPool, source: &Source) -> Result<(), sqlx::Error> {
 /// Each team read from the source, by the path of its page.
 pub async fn crawled(db: &PgPool) -> Result<HashMap<String, Stored>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT source_ref, name, group_heading FROM teams.team
+        "SELECT source_ref, name, group_heading, status FROM teams.team
          WHERE origin = 'svenskalag'",
     )
     .fetch_all(db)
@@ -141,6 +202,7 @@ pub async fn crawled(db: &PgPool) -> Result<HashMap<String, Stored>, sqlx::Error
             let stored = Stored {
                 name: row.try_get("name")?,
                 group: row.try_get("group_heading")?,
+                removed: row.try_get::<String, _>("status")? == "removed",
             };
             Ok((row.try_get("source_ref")?, stored))
         })
@@ -176,7 +238,7 @@ pub async fn practised(db: &PgPool) -> Result<HashSet<String>, sqlx::Error> {
 /// Stores the teams of the list, in its order, with what was read of each
 /// one's page and what the run changes. A team that is there keeps its `id`; one that is not on the list
 /// is left as it is, and so are the coaches and practices of one whose page
-/// was not read.
+/// was not read, and of one that was removed, also while the sync was going.
 pub async fn store(
     db: &PgPool,
     run: i64,
@@ -187,13 +249,13 @@ pub async fn store(
     let mut transaction = db.begin().await?;
     let mut ids = HashMap::new();
     for ((position, team), page) in (0_i32..).zip(teams).zip(pages) {
-        let id: i64 = sqlx::query_scalar(
+        let row = sqlx::query(
             "INSERT INTO teams.team (name, origin, source_ref, group_heading, position)
              VALUES ($1, 'svenskalag', $2, $3, $4)
              ON CONFLICT (source_ref) DO UPDATE SET
                  (name, group_heading, position) =
                  (EXCLUDED.name, EXCLUDED.group_heading, EXCLUDED.position)
-             RETURNING id",
+             RETURNING id, status",
         )
         .bind(&team.name)
         .bind(&team.path)
@@ -201,6 +263,12 @@ pub async fn store(
         .bind(position)
         .fetch_one(&mut *transaction)
         .await?;
+        // Looked at now, with the row locked: it may have been removed since
+        // the sync read which teams are
+        if row.try_get::<String, _>("status")? == "removed" {
+            continue;
+        }
+        let id: i64 = row.try_get("id")?;
         ids.insert(team.path.as_str(), id);
         if let Some(read) = page {
             store_coaches(&mut transaction, id, &read.coaches).await?;
@@ -209,9 +277,11 @@ pub async fn store(
         }
     }
     for (kind, path) in changes.by_kind() {
+        // Nothing is said of a team that was removed meanwhile
+        let Some(id) = ids.get(path) else { continue };
         sqlx::query("INSERT INTO teams.run_team (run_id, team_id, kind) VALUES ($1, $2, $3)")
             .bind(run)
-            .bind(ids.get(path))
+            .bind(id)
             .bind(kind)
             .execute(&mut *transaction)
             .await?;

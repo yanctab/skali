@@ -47,36 +47,44 @@ export function TeamsPage({ client, moduleId }: TilePageProps) {
   );
 }
 
-/** The teams under their group headings, both in the order they are given in. */
-export function TeamList({ teams }: { teams: Team[] }) {
-  if (teams.length === 0) return <p>There are no teams yet.</p>;
-
-  const groups = new Map<string, Team[]>();
+/**
+ * The teams by their group, both in the order they are given in, each group
+ * with the heading it stands under, which may be none.
+ */
+export function byGroup<T extends { group: string }>(teams: T[]) {
+  const groups = new Map<string, T[]>();
   for (const team of teams) {
     const group = groups.get(team.group);
     if (group) group.push(team);
     else groups.set(team.group, [team]);
   }
+  return [...groups].map(([group, inGroup]) => ({
+    group,
+    // Beside named groups, the rest would read as part of the one above
+    heading: group || (groups.size > 1 ? "Other teams" : ""),
+    teams: inGroup,
+  }));
+}
+
+/** The teams under their group headings, both in the order they are given in. */
+export function TeamList({ teams }: { teams: Team[] }) {
+  if (teams.length === 0) return <p>There are no teams yet.</p>;
 
   return (
     <div className="flex flex-col gap-10">
-      {[...groups].map(([group, inGroup]) => {
-        // Beside named groups, the rest would read as part of the one above
-        const heading = group || (groups.size > 1 ? "Other teams" : "");
-        return (
-          <section key={group} className="flex flex-col gap-4">
-            {heading && <SectionTitle as="h2">{heading}</SectionTitle>}
-            <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {inGroup.map((team, index) => (
-                // A grid item is as wide as its longest word unless told otherwise
-                <li key={index} className="min-w-0">
-                  <TeamPanel team={team} level={heading ? "h3" : "h2"} />
-                </li>
-              ))}
-            </ul>
-          </section>
-        );
-      })}
+      {byGroup(teams).map(({ group, heading, teams: inGroup }) => (
+        <section key={group} className="flex flex-col gap-4">
+          {heading && <SectionTitle as="h2">{heading}</SectionTitle>}
+          <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {inGroup.map((team, index) => (
+              // A grid item is as wide as its longest word unless told otherwise
+              <li key={index} className="min-w-0">
+                <TeamPanel team={team} level={heading ? "h3" : "h2"} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
     </div>
   );
 }

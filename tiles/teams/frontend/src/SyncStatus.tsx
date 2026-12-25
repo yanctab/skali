@@ -301,10 +301,12 @@ interface SyncStatusProps {
   client: Client;
   moduleId: string;
   hasSource: boolean;
+  /** A sync that has ended is read, which may have changed the teams. */
+  onSynced: () => void;
 }
 
 /** Sync now, the latest run and the runs before it, all as the server has them. */
-export function SyncStatus({ client, moduleId, hasSource }: SyncStatusProps) {
+export function SyncStatus({ client, moduleId, hasSource, onSynced }: SyncStatusProps) {
   const [read, setRead] = useState<Runs | null>(null);
   const [unread, setUnread] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -353,6 +355,11 @@ export function SyncStatus({ client, moduleId, hasSource }: SyncStatusProps) {
   }
 
   const latest = read?.runs[0];
+  // Also one that started and ended between two reads of the runs
+  const ended = latest && latest.status !== "running" ? latest.id : null;
+  useEffect(() => {
+    if (ended !== null) onSynced();
+  }, [ended, onSynced]);
 
   return (
     <Panel>
