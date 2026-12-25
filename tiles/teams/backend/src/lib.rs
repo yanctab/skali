@@ -7,6 +7,7 @@ mod changes;
 mod cli;
 mod coaches;
 mod contacts;
+mod entries;
 mod fetching;
 mod html;
 mod list;
@@ -54,6 +55,32 @@ pub fn module() -> Module {
             Route::put("/admin/teams/{id}", "configure", api::change_team),
             Route::delete("/admin/teams/{id}", "configure", api::remove_team),
             Route::post("/admin/teams/{id}/restore", "configure", api::restore_team),
+            Route::post("/admin/teams/{id}/coaches", "configure", entries::add_coach),
+            Route::put(
+                "/admin/teams/{id}/coaches/{coach}",
+                "configure",
+                entries::change_coach,
+            ),
+            Route::delete(
+                "/admin/teams/{id}/coaches/{coach}",
+                "configure",
+                entries::delete_coach,
+            ),
+            Route::post(
+                "/admin/teams/{id}/practices",
+                "configure",
+                entries::add_practice,
+            ),
+            Route::put(
+                "/admin/teams/{id}/practices/{practice}",
+                "configure",
+                entries::change_practice,
+            ),
+            Route::delete(
+                "/admin/teams/{id}/practices/{practice}",
+                "configure",
+                entries::delete_practice,
+            ),
             Route::get("/admin/source", "configure", api::get_source),
             Route::put("/admin/source", "configure", api::put_source),
             Route::post("/admin/sync", "configure", api::sync_now),

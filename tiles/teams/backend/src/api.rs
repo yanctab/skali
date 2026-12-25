@@ -86,7 +86,6 @@ fn checked(team: Result<Json<ManualTeam>, JsonRejection>) -> Result<ManualTeam, 
     let Ok(Json(team)) = team else {
         return Err("team_invalid");
     };
-    let tidied = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
     let team = ManualTeam {
         name: tidied(&team.name),
         group: tidied(&team.group),
@@ -95,6 +94,11 @@ fn checked(team: Result<Json<ManualTeam>, JsonRejection>) -> Result<ManualTeam, 
         true => Err("name_empty"),
         false => Ok(team),
     }
+}
+
+/// Without spaces around it and with one between words.
+pub fn tidied(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// `DELETE /admin/teams/{id}`: removes a crawled entry that is no team, or
@@ -205,6 +209,6 @@ pub async fn runs(ctx: Ctx) -> Response {
     }
 }
 
-fn refused(status: StatusCode, reason: &'static str) -> Response {
+pub fn refused(status: StatusCode, reason: &'static str) -> Response {
     (status, Json(json!({ "reason": reason }))).into_response()
 }
