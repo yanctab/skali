@@ -1,0 +1,19 @@
+# What is left out of the build context, at any depth, since skali can be in
+# skali/. BuildKit reads this file next to the Dockerfile, so a variant repo
+# needs none of its own.
+
+# version control, and worktrees of coding-agent sessions
+**/.git
+**/.claude/worktrees
+
+# build output
+**/target
+**/.skali
+**/node_modules
+**/dist
+**/pnpm-workspace.yaml
+
+# local secrets, and the boundary check's word list, which names customers
+**/.boundary-words
+**/.env
+**/*.dec.env
