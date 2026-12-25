@@ -100,6 +100,10 @@ cluster-run variant *args:
 status variant:
     @"{{ skali_dir }}/scripts/cluster-status.sh" {{ variant }}
 
+# print the logs of api, also its migration's, of a deployment in the local cluster
+logs variant:
+    @"{{ skali_dir }}/scripts/cluster-logs.sh" {{ variant }}
+
 # what skali's CI runs: lint, then test
 ci-gate: lint test
 

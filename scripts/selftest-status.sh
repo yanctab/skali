@@ -172,4 +172,34 @@ an_image_that_is_not_there_is_shown() {
 }
 check "just status shows why a part does not start, with its events" an_image_that_is_not_there_is_shown
 
+running='{"name":"api","ready":true,"restartCount":0,"state":{"running":{}}}'
+logs_of_api_and_its_migration() {
+    healthy
+    items "$(pod api-1 api "$migrated" "$running")" > "$state/pods.json"
+    echo '{"message":"migrated"}' > "$state/log-api-1-migrate"
+    echo '{"message":"listening"}' > "$state/log-api-1-api"
+    cluster_just logs demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    says 'api-1.*migrate' '"migrated"' 'api-1.*api' '"listening"'
+}
+check "just logs prints the logs of api and of its migration" logs_of_api_and_its_migration
+
+logs_of_a_failed_migration() {
+    a_failed_migration
+    echo "error: the earlier attempt" > "$state/log-api-1-migrate-previous"
+    cluster_just logs demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    says 'the earlier attempt' 'api has not started: PodInitializing'
+}
+check "just logs prints the migration's log when it keeps failing" logs_of_a_failed_migration
+
+logs_of_an_api_that_does_not_start() {
+    healthy
+    items "$(pod api-1 api "$migrated" \
+        '{"name":"api","ready":false,"restartCount":4,"state":{"waiting":{"reason":"CrashLoopBackOff"}}}')" \
+        > "$state/pods.json"
+    echo "error: SKALI_PUBLIC_URL is not a URL" > "$state/log-api-1-api-previous"
+    cluster_just logs demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    says 'SKALI_PUBLIC_URL is not a URL'
+}
+check "just logs prints why an api that keeps restarting does not start" logs_of_an_api_that_does_not_start
+
 [[ $failed -eq 0 ]] || exit 1
