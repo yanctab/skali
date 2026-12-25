@@ -764,6 +764,8 @@ STUB
 cat > "$run/bin/skali" <<'STUB'
 #!/usr/bin/env bash
 printf '[%s]\n' "$@"
+echo "log format: ${SKALI_LOG_FORMAT:-unset}" >&2
+exit "${SKALI_EXIT:-0}"
 STUB
 chmod +x "$run/bin/kubectl" "$run/bin/skali"
 cluster_run() { # cluster_run <variant> <args...>: just cluster-run among the stand-ins
@@ -777,6 +779,15 @@ runs_in_the_api_container() {
 }
 check "cluster-run runs skali in the api container of the variant, with the cluster's own kubeconfig" \
     runs_in_the_api_container
+passes_the_command_through() {
+    local status=0
+    SKALI_EXIT=3 cluster_run demo games sync "Spring 2026" > "$run/out" 2> "$run/err" || status=$?
+    [[ $status -eq 3 && "$(cat "$run/out")" == $'[games]\n[sync]\n[Spring 2026]' ]] &&
+        grep -qx "log format: pretty" "$run/err" ||
+        { echo "status $status"; cat "$run/out" "$run/err"; return 1; }
+}
+check "cluster-run keeps arguments whole, stdout and the exit code the command's, and errors readable" \
+    passes_the_command_through
 # cluster-run: end
 
 # clean and clean-worktrees, in temporary repos of their own

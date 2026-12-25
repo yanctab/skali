@@ -10,4 +10,5 @@ shift
 
 # the local cluster's kubeconfig only, never the user's current one
 kube=(kubectl --kubeconfig "$SKALI_CLUSTER_DIR/kubeconfig" -n "skali-$variant")
-exec "${kube[@]}" exec deploy/api -c api -- skali "$@"
+# the container logs JSON; for someone at a terminal the errors are plain text
+exec "${kube[@]}" exec deploy/api -c api -- env SKALI_LOG_FORMAT=pretty skali "$@"
