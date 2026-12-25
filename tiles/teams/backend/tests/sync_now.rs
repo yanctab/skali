@@ -310,3 +310,54 @@ fn a_teams_unread_lines_stay_together_when_earlier_runs_have_them_too() {
         );
     });
 }
+
+/// Each team as the Teams tab has it.
+async fn admin_teams(app: &TestApp, caller: &Caller) -> Vec<Value> {
+    let answer = app.get(caller, "/admin/teams").await;
+    answer.body["teams"].as_array().expect("teams").clone()
+}
+
+/// The team of that name, as the Teams tab has it.
+async fn admin_team(app: &TestApp, caller: &Caller, name: &str) -> Value {
+    let teams = admin_teams(app, caller).await;
+    let team = teams.into_iter().find(|team| team["name"] == name);
+    team.unwrap_or_else(|| panic!("no team {name}"))
+}
+
+/// Removes the team of that name.
+async fn remove(app: &TestApp, caller: &Caller, name: &str) -> Value {
+    let team = admin_team(app, caller, name).await;
+    let path = format!("/admin/teams/{}", team["id"]);
+    let answer = app.send(caller, "DELETE", &path, json!({})).await;
+    assert_eq!(answer.status, 204);
+    team
+}
+
+/// How often the site was asked for `path`.
+fn times_asked(site: &Site, path: &str) -> usize {
+    site.requested()
+        .iter()
+        .filter(|asked| *asked == path)
+        .count()
+}
+
+#[test]
+fn a_sync_leaves_a_removed_team_removed_and_does_not_fetch_its_page() {
+    run(async {
+        let site = club().await;
+        let (app, admin) = app_reading(&site, 0).await;
+        synced(&app, &admin).await;
+        remove(&app, &admin, "B").await;
+        let ran = synced(&app, &admin).await;
+        assert_eq!(
+            json!([
+                admin_team(&app, &admin, "B").await["status"],
+                times_asked(&site, "/b"),
+                ran["added"],
+                ran["teams"]["added"],
+                admin_teams(&app, &admin).await.len()
+            ]),
+            json!(["removed", 1, 0, [], 2])
+        );
+    });
+}

@@ -15,6 +15,8 @@ use crate::source::Source;
 pub struct Stored {
     pub name: String,
     pub group: String,
+    /// An admin removed it: a sync leaves it out.
+    pub removed: bool,
 }
 
 /// A team as everyone with access to it sees it: nothing says where an entry
@@ -162,7 +164,7 @@ pub async fn save(db: &PgPool, source: &Source) -> Result<(), sqlx::Error> {
 /// Each team read from the source, by the path of its page.
 pub async fn crawled(db: &PgPool) -> Result<HashMap<String, Stored>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT source_ref, name, group_heading FROM teams.team
+        "SELECT source_ref, name, group_heading, status FROM teams.team
          WHERE origin = 'svenskalag'",
     )
     .fetch_all(db)
@@ -172,6 +174,7 @@ pub async fn crawled(db: &PgPool) -> Result<HashMap<String, Stored>, sqlx::Error
             let stored = Stored {
                 name: row.try_get("name")?,
                 group: row.try_get("group_heading")?,
+                removed: row.try_get::<String, _>("status")? == "removed",
             };
             Ok((row.try_get("source_ref")?, stored))
         })

@@ -130,6 +130,11 @@ async fn read(
     let stored = repo::crawled(db)
         .await
         .map_err(|_| "could not read the teams")?;
+    // What an admin removed is left out: its page is not fetched
+    let listed: Vec<_> = listed
+        .into_iter()
+        .filter(|team| !stored.get(&team.path).is_some_and(|team| team.removed))
+        .collect();
     let mut changes = changes::between(&listed, &stored);
     let coached = repo::coached(db)
         .await
