@@ -16,6 +16,7 @@ mod repo;
 mod run;
 mod source;
 mod sync;
+mod tools;
 mod website;
 
 pub use run::{history, Run};
@@ -52,6 +53,7 @@ pub fn module() -> Module {
             Route::put("/admin/source", "configure", api::put_source),
         ])
         .commands([Command::new(cli::sync_command(), "configure", cli::sync)])
+        .tools([tools::list_teams()])
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }
 

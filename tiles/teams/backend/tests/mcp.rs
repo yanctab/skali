@@ -1,0 +1,79 @@
+//! The module's MCP tool, through `/mcp`.
+
+use skali_module_api::serde_json::{self, Value};
+use skali_module_api::sqlx;
+use skali_testing::{json, run, TestApp};
+
+/// Teams in every state, as syncs and admins leave them.
+const STORED: &str = "
+    INSERT INTO teams.team (name, origin, source_ref, group_heading, status, position)
+    VALUES ('Östra flickor', 'svenskalag', '/ostra', 'Youth', 'active', 0),
+           ('Äldre herrar', 'manual', NULL, '', 'active', 1),
+           ('Gone', 'svenskalag', '/gone', 'Youth', 'delisted', 2),
+           ('Camp', 'svenskalag', '/camp', 'Youth', 'removed', 3);
+
+    INSERT INTO teams.coach (team_id, name, role, origin, position)
+    SELECT id, c.name, c.role, c.origin, c.position FROM teams.team,
+        (VALUES ('Åsa Exempel', 'Tränare', 'svenskalag', 0),
+                ('Kim Sample', 'Ledare', 'manual', 1))
+        AS c (name, role, origin, position)
+    WHERE team.name = 'Östra flickor';
+
+    INSERT INTO teams.coach (team_id, name, role, origin, position)
+    SELECT id, 'Örjan Exempel', 'Ledare', 'manual', 0 FROM teams.team
+    WHERE name = 'Äldre herrar';
+
+    INSERT INTO teams.practice
+        (team_id, weekday, starts_at, ends_at, venue, note, origin, position)
+    SELECT id, 1, '18:00', '19:30', 'North hall', 'every other week', 'svenskalag', 0
+    FROM teams.team WHERE name = 'Östra flickor'";
+
+/// The app with the teams of [`STORED`], MCP open to anonymous callers and
+/// `teams` granted to the public.
+async fn with_teams() -> TestApp {
+    let app = TestApp::new(tile_teams::module()).await;
+    app.admin().await;
+    sqlx::raw_sql(STORED).execute(app.db()).await.unwrap();
+    app.mcp_settings(true, true).await;
+    app.grant_to_public("teams").await;
+    app
+}
+
+/// What a call of `list_teams` gives.
+async fn list_teams(app: &TestApp, arguments: Value) -> Value {
+    let params = json!({ "name": "list_teams", "arguments": arguments });
+    let answer = app.mcp("tools/call", params).await;
+    let text = answer.body["result"]["content"][0]["text"].as_str();
+    text.and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or_else(|| panic!("no teams: {}", answer.body))
+}
+
+#[test]
+fn list_teams_gives_the_active_teams_with_coaches_and_practices_and_nothing_else() {
+    run(async {
+        let app = with_teams().await;
+        assert_eq!(
+            list_teams(&app, json!({})).await,
+            json!([
+                {
+                    "name": "Östra flickor",
+                    "group": "Youth",
+                    "coaches": [
+                        { "name": "Åsa Exempel", "role": "Tränare" },
+                        { "name": "Kim Sample", "role": "Ledare" }
+                    ],
+                    "practices": [{
+                        "weekday": "monday", "starts_at": "18:00", "ends_at": "19:30",
+                        "venue": "North hall", "note": "every other week"
+                    }]
+                },
+                {
+                    "name": "Äldre herrar",
+                    "group": "",
+                    "coaches": [{ "name": "Örjan Exempel", "role": "Ledare" }],
+                    "practices": []
+                }
+            ])
+        );
+    });
+}
