@@ -2,7 +2,8 @@
 # The test environment: the demo's deployment, which Argo CD keeps as the branch
 # `test` has it (ADR 0027).
 #
-#   try.sh   make `test` the latest main with images built here, and wait for it
+#   try.sh [<number>...]   make `test` the latest main, with those pull requests
+#                          merged on top and images built here, and wait for it
 #
 # argocd.sh sources this file for the same steps.
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -14,6 +15,8 @@ name=skali-demo
 # build's cache is reused and the working copy is left alone
 test_folder="$SKALI_CLUSTER_DIR/test"
 test_images=examples/demo/test-images.yaml
+# the numbers of the pull requests to put on top of main
+pulls=()
 
 require_skali() {
     [[ "$REPO_DIR" == "$SKALI_DIR" ]] ||
@@ -33,12 +36,22 @@ checkout_main() {
     git -C "$test_folder" clean --quiet -fdx
 }
 
+# Merges the pull requests, in the order given, into what test_folder has
+merge_pulls() {
+    local number
+    for number in "${pulls[@]}"; do
+        git -C "$test_folder" fetch --quiet origin "refs/pull/$number/head"
+        git -C "$test_folder" merge --quiet --no-ff -m "Merge pull request #$number into test" FETCH_HEAD
+    done
+}
+
 # Makes `test` the latest main and one commit that names the images built from
 # it here; sets `commit`. `test` is pushed last, when all else has worked.
 publish_test() {
     local main program site
     checkout_main
     main="$(git -C "$test_folder" rev-parse --short HEAD)"
+    merge_pulls
     address="$(SKALI_DIR="$test_folder" values_address "$name" "$test_folder/examples/$variant/values.yaml")" || exit 1
     build_and_load "$test_folder" "$test_folder" "$variant"
     cat > "$test_folder/$test_images" << YAML
@@ -98,6 +111,6 @@ try() {
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-    (($# == 0)) || die "usage: just try"
+    pulls=("$@")
     try
 fi

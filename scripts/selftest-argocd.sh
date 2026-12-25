@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests `just try`, `just argocd-up` and what `just cluster-up` leaves to Argo CD,
-# with a copy of skali as a repo of its own and a local remote. docker, k3d,
+# with a copy of skali as a repo of its own and a local remote. docker, gh, k3d,
 # kubectl, helm and curl are stand-ins (system boundaries), so no cluster is
 # needed; git is real. Part of `just selftest`.
 set -euo pipefail
@@ -27,7 +27,8 @@ check() { # check <name> <command...>
 
 repo="$tmp/repo" origin="$tmp/club/skali.git" state="$tmp/state" data="$tmp/data"
 folder="$data/skali/test"
-mkdir -p "$repo/variants" "$repo/deploy" "$state" "$tmp/bin" "$data"
+pulls="$tmp/pulls"
+mkdir -p "$repo/variants" "$repo/deploy" "$state" "$pulls" "$tmp/bin" "$data"
 cp -r "$skali/skali.just" "$skali/justfile" "$skali/scripts" "$repo/"
 cp -r "$skali/deploy/chart" "$skali/deploy/cluster" "$skali/deploy/images" "$repo/deploy/"
 cp -r "$skali/examples" "$repo/"
@@ -72,6 +73,14 @@ while [[ $# -gt 0 ]]; do
 done
 # the image's id follows what is built
 printf 'sha256:%s' "$({ echo "$target"; git -C "$last" rev-parse HEAD; } | sha256sum | cut -d ' ' -f 1)" > "$iid"
+STUB
+# answers `gh pr view <number>` from $PULLS/<number>.json
+cat > "$tmp/bin/gh" << 'STUB'
+#!/usr/bin/env bash
+echo "gh $*" >> "$STATE/calls"
+cat "$PULLS/$3.json" 2> /dev/null && exit 0
+echo "GraphQL: Could not resolve to a PullRequest with the number of $3. (repository.pullRequest)" >&2
+exit 1
 STUB
 cat > "$tmp/bin/k3d" << 'STUB'
 #!/usr/bin/env bash
@@ -155,7 +164,7 @@ fresh() {
 }
 # cluster_just <recipe args...>: just, in the repo, among the stand-ins
 cluster_just() {
-    (cd "$repo" && env STATE="$state" ORIGIN="$origin" XDG_DATA_HOME="$data" PATH="$tmp/bin:$PATH" \
+    (cd "$repo" && env STATE="$state" ORIGIN="$origin" PULLS="$pulls" XDG_DATA_HOME="$data" PATH="$tmp/bin:$PATH" \
         just "$@") > "$tmp/said" 2>&1
 }
 said() { cat "$tmp/said"; }
@@ -296,6 +305,33 @@ keeps_helms_records_when_it_fails() {
     ! grep -qE 'delete secret|^applied Application' "$state/calls" || { cat "$state/calls"; return 1; }
 }
 check "argocd-up leaves the demo to Helm when test cannot be built" keeps_helms_records_when_it_fails
+
+# pull <number> <file> <text> [state] [fork]: a pull request on the remote that
+# writes that file, on top of the main of now
+pull() {
+    git clone -q "$origin" "$tmp/other"
+    echo "$3" > "$tmp/other/$2"
+    git -C "$tmp/other" add "$2"
+    git -C "$tmp/other" commit -qm "pull request $1"
+    git -C "$origin" fetch -q "$tmp/other" "HEAD:refs/pull/$1/head"
+    rm -rf "$tmp/other"
+    printf '{"state":"%s","isCrossRepository":%s}\n' "${4:-OPEN}" "${5:-false}" > "$pulls/$1.json"
+}
+pull 487 first one
+pull 490 second two
+
+tries_pull_requests() {
+    fresh argocd
+    newer_main
+    cluster_just try 487 490 || { said; return 1; }
+    local ref
+    for ref in main refs/pull/487/head refs/pull/490/head; do
+        git -C "$origin" merge-base --is-ancestor "$ref" test || { echo "test lacks $ref"; return 1; }
+    done
+    [[ "$(git -C "$origin" show test:first),$(git -C "$origin" show test:second)" == one,two ]] &&
+        grep -q 'https://skali-demo.localhost' "$tmp/said" || { said; return 1; }
+}
+check "just try 487 490 makes test the latest main plus both pull requests" tries_pull_requests
 
 if ((failed)); then
     echo "$failed selftest check(s) failed."
