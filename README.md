@@ -54,10 +54,10 @@ An early skeleton. What works today:
   `skali context search` search it, and an LLM searches, lists and reads it over MCP; an admin
   also uploads Word, ODT, PDF, Markdown and text files to it on the Documents tab
   ([spec](tiles/context/README.md));
-- the `teams` module, as far as its settings and the team list: an admin saves the address of the
-  club's team list and the headings of its team pages on the page at `/teams/admin`, and
-  `skali teams sync` imports the teams on the list with the coaches on their pages. No page shows
-  them yet
+- the `teams` module, as far as its settings, the team list and a page of the teams: an admin
+  saves the address of the club's team list and the headings of its team pages on the page at
+  `/teams/admin`, `skali teams sync` imports the teams on the list with their coaches and weekly
+  practices, and the page at `/teams` shows them
   ([spec](tiles/teams/README.md));
 - a first frontend: the panel as cards under section headings in the browser, with its name,
   welcome section, sections and order from the panel config, and an edit view for admins,

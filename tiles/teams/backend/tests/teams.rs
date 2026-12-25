@@ -1,0 +1,68 @@
+//! `GET /teams`, called through skali's real router, on stored teams.
+
+use skali_module_api::sqlx;
+use skali_testing::{json, run, TestApp};
+
+/// Teams in every state, as syncs and admins leave them. No route stores a
+/// delisted, removed or manual entry yet.
+const STORED: &str = "
+    INSERT INTO teams.team (name, origin, source_ref, group_heading, status, position)
+    VALUES ('Seniors', 'svenskalag', '/seniors', 'Seniors', 'active', 1),
+           ('Youth Red', 'svenskalag', '/youth-red', 'Youth', 'active', 0),
+           ('Walking group', 'manual', NULL, '', 'active', 2),
+           ('Gone', 'svenskalag', '/gone', 'Youth', 'delisted', 3),
+           ('Camp', 'svenskalag', '/camp', 'Youth', 'removed', 4);
+
+    INSERT INTO teams.coach (team_id, name, role, origin, position)
+    SELECT id, c.name, c.role, c.origin, c.position FROM teams.team,
+        (VALUES ('Kim Sample', 'Ledare', 'manual', 1),
+                ('Anna Example', 'Tränare', 'svenskalag', 0))
+        AS c (name, role, origin, position)
+    WHERE team.name = 'Youth Red';
+
+    INSERT INTO teams.practice
+        (team_id, weekday, starts_at, ends_at, venue, note, origin, position)
+    SELECT id, p.weekday, p.starts_at::time, p.ends_at::time, p.venue, p.note, p.origin,
+           p.position
+    FROM teams.team,
+        (VALUES (7, '10:00', '11:00', '', '', 'svenskalag', 0),
+                (1, '18:00', '19:30', 'North hall', 'every other week', 'manual', 1),
+                (1, '08:00', '09:00', 'South hall', '', 'svenskalag', 2))
+        AS p (weekday, starts_at, ends_at, venue, note, origin, position)
+    WHERE team.name = 'Youth Red'";
+
+#[test]
+fn the_active_teams_are_given_in_list_order_with_coaches_and_practices() {
+    run(async {
+        let app = TestApp::new(tile_teams::module()).await;
+        sqlx::raw_sql(STORED).execute(app.db()).await.unwrap();
+        let admin = app.admin().await;
+        let answer = app.get(&admin, "/teams").await;
+        let practice = |weekday: &str, starts: &str, ends: &str, venue: &str, note: &str| {
+            json!({
+                "weekday": weekday, "starts_at": starts, "ends_at": ends,
+                "venue": venue, "note": note
+            })
+        };
+        assert_eq!(
+            answer.body,
+            json!({ "teams": [
+                {
+                    "name": "Youth Red",
+                    "group": "Youth",
+                    "coaches": [
+                        { "name": "Anna Example", "role": "Tränare" },
+                        { "name": "Kim Sample", "role": "Ledare" }
+                    ],
+                    "practices": [
+                        practice("monday", "08:00", "09:00", "South hall", ""),
+                        practice("monday", "18:00", "19:30", "North hall", "every other week"),
+                        practice("sunday", "10:00", "11:00", "", "")
+                    ]
+                },
+                { "name": "Seniors", "group": "Seniors", "coaches": [], "practices": [] },
+                { "name": "Walking group", "group": "", "coaches": [], "practices": [] }
+            ] })
+        );
+    });
+}

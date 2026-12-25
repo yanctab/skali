@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, PgConnection, PgPool, Row};
 
 use crate::coaches::{Coach, Reading};
@@ -13,6 +14,81 @@ use crate::source::Source;
 pub struct Stored {
     pub name: String,
     pub group: String,
+}
+
+/// A team as everyone with access to it sees it: nothing says where an entry
+/// comes from.
+#[derive(Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Team {
+    pub name: String,
+    /// The heading it is listed under; empty when there is none.
+    pub group: String,
+    pub coaches: Vec<Coach>,
+    /// From Monday to Sunday.
+    pub practices: Vec<Practice>,
+}
+
+/// The active teams, in the order of the team list.
+pub async fn active(db: &PgPool) -> Result<Vec<Team>, sqlx::Error> {
+    // One snapshot, so that a sync that stores meanwhile is not half seen
+    let mut transaction = db.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *transaction)
+        .await?;
+    let teams = sqlx::query(
+        "SELECT id, name, group_heading FROM teams.team
+         WHERE status = 'active' ORDER BY position, id",
+    )
+    .fetch_all(&mut *transaction)
+    .await?;
+    let mut coaches: HashMap<i64, Vec<Coach>> = HashMap::new();
+    for row in sqlx::query("SELECT team_id, name, role FROM teams.coach ORDER BY position, id")
+        .fetch_all(&mut *transaction)
+        .await?
+    {
+        coaches
+            .entry(row.try_get("team_id")?)
+            .or_default()
+            .push(Coach {
+                name: row.try_get("name")?,
+                role: row.try_get("role")?,
+            });
+    }
+    let mut practices: HashMap<i64, Vec<Practice>> = HashMap::new();
+    for row in sqlx::query(
+        "SELECT team_id, weekday, to_char(starts_at, 'HH24:MI') AS starts_at,
+                to_char(ends_at, 'HH24:MI') AS ends_at, venue, note
+         FROM teams.practice p ORDER BY weekday, p.starts_at, position, id",
+    )
+    .fetch_all(&mut *transaction)
+    .await?
+    {
+        practices
+            .entry(row.try_get("team_id")?)
+            .or_default()
+            .push(Practice {
+                weekday: u8::try_from(row.try_get::<i16, _>("weekday")?)
+                    .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+                starts_at: row.try_get("starts_at")?,
+                ends_at: row.try_get("ends_at")?,
+                venue: row.try_get("venue")?,
+                note: row.try_get("note")?,
+            });
+    }
+    transaction.commit().await?;
+    teams
+        .into_iter()
+        .map(|row| {
+            let id: i64 = row.try_get("id")?;
+            Ok(Team {
+                name: row.try_get("name")?,
+                group: row.try_get("group_heading")?,
+                coaches: coaches.remove(&id).unwrap_or_default(),
+                practices: practices.remove(&id).unwrap_or_default(),
+            })
+        })
+        .collect()
 }
 
 /// The source, if one is saved.

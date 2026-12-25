@@ -5,10 +5,24 @@ use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
 use skali_module_api::serde_json::json;
+use skali_module_api::sqlx;
 use skali_module_api::Ctx;
 
 use crate::source::Source;
 use crate::{repo, source};
+
+/// The teams that are shown to those who have the `teams` tile.
+pub async fn read_teams(ctx: &Ctx) -> Result<Vec<repo::Team>, sqlx::Error> {
+    repo::active(ctx.db()).await
+}
+
+/// `GET /teams`.
+pub async fn teams(ctx: Ctx) -> Response {
+    match read_teams(&ctx).await {
+        Ok(teams) => Json(json!({ "teams": teams })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
 
 /// `GET /admin/source`: the source, `null` when none is saved, and what the
 /// form starts from then.

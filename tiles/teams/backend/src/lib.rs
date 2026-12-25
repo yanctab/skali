@@ -24,6 +24,14 @@ pub fn module() -> Module {
     Module::new("teams")
         .version(env!("CARGO_PKG_VERSION"))
         .tile(
+            Tile::new("teams")
+                .title("Teams")
+                .description("Every team, who coaches it and when it practises")
+                .icon("users")
+                .available_with("teams.read")
+                .route("/teams"),
+        )
+        .tile(
             Tile::new("teams-admin")
                 .title("Teams settings")
                 .description("Set up where the teams come from")
@@ -32,8 +40,14 @@ pub fn module() -> Module {
                 .route("/teams/admin")
                 .visibility(Visibility::Hidden),
         )
-        .permissions([Permission::new("configure", Rule::LoggedIn).tile("teams-admin")])
+        // It is the grant of the tile that decides. `read` is public by rule, so
+        // that `teams` can be granted to the public.
+        .permissions([
+            Permission::new("read", Rule::Public).tile("teams"),
+            Permission::new("configure", Rule::LoggedIn).tile("teams-admin"),
+        ])
         .routes([
+            Route::get("/teams", "read", api::teams),
             Route::get("/admin/source", "configure", api::get_source),
             Route::put("/admin/source", "configure", api::put_source),
         ])
