@@ -21,6 +21,8 @@
   permission)
 - Revised by: ADR 0020 (§10: `mcp` is not a built-in tile; §11: a module declares MCP tools only,
   for now)
+- Revised by: ADR 0028 (§1: which shared crates a module may depend on; §10: the fetch of a page
+  and the `robots.txt` reader are shared code in skali)
 - Date: 2026-12-19
 
 ## Context
@@ -47,6 +49,8 @@ Test cases used to check the contract:
 
 - A module crate depends only on `skali-module-api` (and opt-in shared crates), never on server
   internals or on another project's code.
+  (Revised by ADR 0028: the shared crates are the ones a decision record names; today
+  `skali-crawling`.)
 - It exposes `pub fn module() -> Module`, a declarative descriptor built with a builder. Every
   part is optional except the id:
 
@@ -220,6 +224,9 @@ skali stays small: structure, not domain features.
 a general crawling library, iCal parsing or cross-module events. They live in the tile that
 needs them (the `svenskalag` tile has its own crawling code). If the same helper turns up in
 several tiles, it can be promoted into shared skali code later through its own ADR.
+
+(Revised by ADR 0028: the fetch of a page and the `robots.txt` reader are shared, in
+`skali-crawling`. Each module still has its own crawl.)
 
 ### 11. MCP
 
