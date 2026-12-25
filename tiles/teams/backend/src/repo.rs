@@ -39,11 +39,13 @@ pub struct AdminTeam {
     pub id: i64,
     /// `active`, `delisted` or `removed`.
     pub status: String,
+    /// Added by hand, not read from the source.
+    pub manual: bool,
     #[serde(flatten)]
     pub team: Team,
 }
 
-/// The active teams, in the order of the team list.
+/// The active teams, in the order of [`all`].
 pub async fn active(db: &PgPool) -> Result<Vec<Team>, sqlx::Error> {
     let teams = all(db).await?.into_iter();
     Ok(teams
@@ -52,17 +54,29 @@ pub async fn active(db: &PgPool) -> Result<Vec<Team>, sqlx::Error> {
         .collect())
 }
 
-/// Every team, in the order of the team list.
+/// Every team, the crawled ones in the order of the team list. A manual team
+/// follows the last listed team of its group; then come the manual teams of a
+/// group of their own, and last every team under no heading.
 pub async fn all(db: &PgPool) -> Result<Vec<AdminTeam>, sqlx::Error> {
     // One snapshot, so that a sync that stores meanwhile is not half seen
     let mut transaction = db.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *transaction)
         .await?;
-    let teams =
-        sqlx::query("SELECT id, name, group_heading, status FROM teams.team ORDER BY position, id")
-            .fetch_all(&mut *transaction)
-            .await?;
+    let teams = sqlx::query(
+        "SELECT t.id, t.name, group_heading, t.status, t.origin = 'manual' AS manual
+         FROM teams.team t
+         LEFT JOIN (
+             SELECT group_heading, max(position) AS last FROM teams.team
+             WHERE origin = 'svenskalag' AND status = 'active'
+             GROUP BY group_heading
+         ) listed USING (group_heading)
+         ORDER BY group_heading = '',
+             CASE t.origin WHEN 'manual' THEN listed.last ELSE t.position END,
+             t.origin = 'manual', group_heading, t.position, t.name, t.id",
+    )
+    .fetch_all(&mut *transaction)
+    .await?;
     let mut coaches: HashMap<i64, Vec<Coach>> = HashMap::new();
     for row in sqlx::query("SELECT team_id, name, role FROM teams.coach ORDER BY position, id")
         .fetch_all(&mut *transaction)
@@ -105,6 +119,7 @@ pub async fn all(db: &PgPool) -> Result<Vec<AdminTeam>, sqlx::Error> {
             Ok(AdminTeam {
                 id,
                 status: row.try_get("status")?,
+                manual: row.try_get("manual")?,
                 team: Team {
                     name: row.try_get("name")?,
                     group: row.try_get("group_heading")?,
@@ -116,14 +131,79 @@ pub async fn all(db: &PgPool) -> Result<Vec<AdminTeam>, sqlx::Error> {
         .collect()
 }
 
-/// Removes a team: it keeps what it has, and is shown to nobody but admins.
-/// False when there is no such team.
-pub async fn remove(db: &PgPool, id: i64) -> Result<bool, sqlx::Error> {
-    let done = sqlx::query("UPDATE teams.team SET status = 'removed' WHERE id = $1")
+/// Adds a manual team and gives its `id`.
+pub async fn add(db: &PgPool, name: &str, group: &str) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "INSERT INTO teams.team (name, origin, group_heading)
+         VALUES ($1, 'manual', $2) RETURNING id",
+    )
+    .bind(name)
+    .bind(group)
+    .fetch_one(db)
+    .await
+}
+
+/// How a change of a team went.
+pub enum Change {
+    Done,
+    /// It is read from the source, and is corrected there.
+    Crawled,
+    Unknown,
+}
+
+/// Gives a manual team this name and group.
+pub async fn change(db: &PgPool, id: i64, name: &str, group: &str) -> Result<Change, sqlx::Error> {
+    let done = sqlx::query(
+        "UPDATE teams.team SET name = $2, group_heading = $3
+         WHERE id = $1 AND origin = 'manual'",
+    )
+    .bind(id)
+    .bind(name)
+    .bind(group)
+    .execute(db)
+    .await?;
+    if done.rows_affected() > 0 {
+        return Ok(Change::Done);
+    }
+    Ok(match exists(db, id).await? {
+        true => Change::Crawled,
+        false => Change::Unknown,
+    })
+}
+
+async fn exists(db: &PgPool, id: i64) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM teams.team WHERE id = $1)")
+        .bind(id)
+        .fetch_one(db)
+        .await
+}
+
+/// What taking a team away did.
+pub enum Removal {
+    /// A crawled team: it keeps what it has, and is shown to nobody but admins.
+    Removed,
+    /// A manual team: it is gone for good.
+    Deleted,
+    Unknown,
+}
+
+/// Takes away a team. No sync brings a manual one back, so it is deleted.
+pub async fn remove(db: &PgPool, id: i64) -> Result<Removal, sqlx::Error> {
+    let deleted = sqlx::query("DELETE FROM teams.team WHERE id = $1 AND origin = 'manual'")
         .bind(id)
         .execute(db)
         .await?;
-    Ok(done.rows_affected() > 0)
+    if deleted.rows_affected() > 0 {
+        return Ok(Removal::Deleted);
+    }
+    let removed = sqlx::query("UPDATE teams.team SET status = 'removed' WHERE id = $1")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(match removed.rows_affected() {
+        0 => Removal::Unknown,
+        _ => Removal::Removed,
+    })
 }
 
 /// How a restore went.
@@ -143,11 +223,7 @@ pub async fn restore(db: &PgPool, id: i64) -> Result<Restore, sqlx::Error> {
     if done.rows_affected() > 0 {
         return Ok(Restore::Done);
     }
-    let there: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM teams.team WHERE id = $1)")
-        .bind(id)
-        .fetch_one(db)
-        .await?;
-    Ok(match there {
+    Ok(match exists(db, id).await? {
         true => Restore::NotRemoved,
         false => Restore::Unknown,
     })

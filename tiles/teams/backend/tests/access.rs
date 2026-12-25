@@ -56,11 +56,13 @@ fn a_user_without_the_permission_is_refused_the_teams_of_the_settings_page() {
         let mut answers = Vec::new();
         for (method, path) in [
             ("GET", "/admin/teams"),
+            ("POST", "/admin/teams"),
+            ("PUT", "/admin/teams/1"),
             ("DELETE", "/admin/teams/1"),
             ("POST", "/admin/teams/1/restore"),
         ] {
             answers.push(app.send(&member, method, path, json!({})).await.status);
         }
-        assert_eq!(answers, [403, 403, 403]);
+        assert_eq!(answers, [403, 403, 403, 403, 403]);
     });
 }

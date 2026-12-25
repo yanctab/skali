@@ -3,13 +3,20 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AdminPage } from "../../../tiles/teams/frontend/src/AdminPage";
-import { refusal, Roster, type AdminTeam } from "../../../tiles/teams/frontend/src/TeamsTab";
+import { TeamList } from "../../../tiles/teams/frontend/src/TeamsPage";
+import {
+  Question,
+  refusal,
+  Roster,
+  type AdminTeam,
+} from "../../../tiles/teams/frontend/src/TeamsTab";
 
 const team = (id: number, name: string, over: Partial<AdminTeam> = {}): AdminTeam => ({
   id,
   name,
   group: "Youth",
   status: "active",
+  manual: false,
   coaches: [],
   practices: [],
   ...over,
@@ -32,6 +39,8 @@ const teams = [
   team(3, "Seniors", { group: "Adults" }),
 ];
 
+const manual = team(4, "Walking group", { group: "", manual: true });
+
 /** What a reader sees, without the tags. */
 const text = (markup: string) => markup.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
 
@@ -49,17 +58,67 @@ describe("the Teams tab", () => {
   });
 
   it("lists the teams under their groups, with the removed ones apart", () => {
-    const shown = text(renderToStaticMarkup(h(Roster, { teams, onRemove() {}, onRestore() {} })));
+    const shown = text(roster({ teams }));
     expect(shown).toMatch(
       /Youth Youth Red Kim Sample Ledare Monday 17:00–18:00 North Hall, outdoors in May Remove Youth Red Adults Seniors No coach listed No practice times listed Remove Seniors Removed teams .*Summer camp .*Restore Summer camp/,
     );
   });
 });
 
-describe("a removal or restore that is refused", () => {
+const roster = (over: Partial<Parameters<typeof Roster>[0]> = {}) =>
+  renderToStaticMarkup(
+    h(Roster, {
+      teams: [...teams, manual],
+      editing: null,
+      onEdit() {},
+      onSave: async () => null,
+      onRemove() {},
+      onRestore() {},
+      ...over,
+    }),
+  );
+
+describe("a team added by hand", () => {
+  it("is marked, and is the only one that is edited and deleted", () => {
+    expect(text(roster())).toMatch(
+      /Walking group Added by hand No coach listed No practice times listed Edit Walking group Delete Walking group/,
+    );
+    expect([...roster().matchAll(/Added by hand|>Edit</g)]).toHaveLength(2);
+  });
+
+  it("has no mark for members", () => {
+    const shown = text(renderToStaticMarkup(h(TeamList, { teams: [manual] })));
+    expect(shown).not.toContain("by hand");
+  });
+
+  it("is deleted only after a question with the button for what cannot be undone", () => {
+    const asked = (about: AdminTeam) =>
+      renderToStaticMarkup(h(Question, { team: about, onConfirm() {}, onCancel() {} }));
+    expect(text(asked(manual))).toContain("cannot be undone. Cancel Delete team");
+    expect(asked(manual)).toContain("bg-danger");
+    expect(asked(teams[0])).not.toContain("bg-danger");
+  });
+
+  it("can be added when there are no teams yet", () => {
+    expect(text(roster({ teams: [] }))).toContain("Add team");
+  });
+
+  it.each([
+    ["added", "add" as const],
+    ["changed", manual.id],
+  ])("is %s in a form that says who sees it", (_, editing) => {
+    expect(text(roster({ editing }))).toMatch(
+      /Name Group .*Everyone with access to the Teams tile sees .*also over MCP/,
+    );
+  });
+});
+
+describe("a change of a team that is refused", () => {
   it.each([
     [404, "team_unknown", "no longer there"],
     [409, "team_not_removed", "is not removed"],
+    [409, "team_crawled", "Change it there"],
+    [400, "name_empty", "needs a name"],
   ])("says why in words: %i %s", (status, reason, words) => {
     expect(refusal(new ApiError(status, reason), "Youth Red")).toContain(words);
   });

@@ -6,11 +6,12 @@ use skali_module_api::axum::extract::Path;
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
+use skali_module_api::serde::Deserialize;
 use skali_module_api::serde_json::json;
 use skali_module_api::sqlx;
-use skali_module_api::Ctx;
+use skali_module_api::{AuditError, Ctx};
 
-use crate::repo::Restore;
+use crate::repo::{Change, Removal, Restore};
 use crate::source::Source;
 use crate::sync::NotStarted;
 use crate::{repo, run, source, sync};
@@ -36,11 +37,73 @@ pub async fn admin_teams(ctx: Ctx) -> Response {
     }
 }
 
-/// `DELETE /admin/teams/{id}`: removes an entry that is no team.
+/// What an admin writes of a team that the website does not have.
+#[derive(Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct ManualTeam {
+    name: String,
+    /// Empty, or left out, for a team under no heading.
+    #[serde(default)]
+    group: String,
+}
+
+/// `POST /admin/teams`: adds a team by hand.
+pub async fn add_team(ctx: Ctx, team: Result<Json<ManualTeam>, JsonRejection>) -> Response {
+    let team = match checked(team) {
+        Ok(team) => team,
+        Err(reason) => return refused(StatusCode::BAD_REQUEST, reason),
+    };
+    match repo::add(ctx.db(), &team.name, &team.group).await {
+        Ok(id) => match audit(&ctx, "teams.team.added", id).await {
+            Ok(()) => (StatusCode::CREATED, Json(json!({ "id": id }))).into_response(),
+            Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        },
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `PUT /admin/teams/{id}`: changes the name and group of a manual team.
+pub async fn change_team(
+    ctx: Ctx,
+    Path(id): Path<i64>,
+    team: Result<Json<ManualTeam>, JsonRejection>,
+) -> Response {
+    let team = match checked(team) {
+        Ok(team) => team,
+        Err(reason) => return refused(StatusCode::BAD_REQUEST, reason),
+    };
+    match repo::change(ctx.db(), id, &team.name, &team.group).await {
+        Ok(Change::Done) => audited(&ctx, "teams.team.changed", id).await,
+        Ok(Change::Crawled) => refused(StatusCode::CONFLICT, "team_crawled"),
+        Ok(Change::Unknown) => refused(StatusCode::NOT_FOUND, "team_unknown"),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// The team as it is stored: without spaces around its texts and with one
+/// between words, as a heading of the website is read. Or why it is refused.
+fn checked(team: Result<Json<ManualTeam>, JsonRejection>) -> Result<ManualTeam, &'static str> {
+    let Ok(Json(team)) = team else {
+        return Err("team_invalid");
+    };
+    let tidied = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let team = ManualTeam {
+        name: tidied(&team.name),
+        group: tidied(&team.group),
+    };
+    match team.name.is_empty() {
+        true => Err("name_empty"),
+        false => Ok(team),
+    }
+}
+
+/// `DELETE /admin/teams/{id}`: removes a crawled entry that is no team, or
+/// deletes a manual team.
 pub async fn remove_team(ctx: Ctx, Path(id): Path<i64>) -> Response {
     match repo::remove(ctx.db(), id).await {
-        Ok(true) => audited(&ctx, "teams.team.removed", id).await,
-        Ok(false) => refused(StatusCode::NOT_FOUND, "team_unknown"),
+        Ok(Removal::Removed) => audited(&ctx, "teams.team.removed", id).await,
+        Ok(Removal::Deleted) => audited(&ctx, "teams.team.deleted", id).await,
+        Ok(Removal::Unknown) => refused(StatusCode::NOT_FOUND, "team_unknown"),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
@@ -56,10 +119,15 @@ pub async fn restore_team(ctx: Ctx, Path(id): Path<i64>) -> Response {
 }
 
 /// Puts what was done to a team in the audit log, its `id` alone: nobody is
-/// named. `204` when that is done.
-async fn audited(ctx: &Ctx, action: &str, id: i64) -> Response {
+/// named.
+async fn audit(ctx: &Ctx, action: &str, id: i64) -> Result<(), AuditError> {
     let target = id.to_string();
-    match ctx.audit(action, Some(("team", &target)), json!({})).await {
+    ctx.audit(action, Some(("team", &target)), json!({})).await
+}
+
+/// `204` when what was done to a team is in the audit log.
+async fn audited(ctx: &Ctx, action: &str, id: i64) -> Response {
+    match audit(ctx, action, id).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }

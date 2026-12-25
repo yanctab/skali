@@ -421,3 +421,28 @@ fn a_restored_team_is_active_with_what_it_had_and_the_next_sync_updates_it() {
         );
     });
 }
+
+#[test]
+fn a_sync_leaves_manual_teams_as_they_are_also_one_named_as_a_listed_team() {
+    run(async {
+        let site = club().await;
+        let (app, admin) = app_reading(&site, 0).await;
+        synced(&app, &admin).await;
+        let added = app
+            .send(&admin, "POST", "/admin/teams", json!({ "name": "B" }))
+            .await;
+        let manual = |teams: Vec<Value>| {
+            teams
+                .into_iter()
+                .find(|team| team["id"] == added.body["id"])
+        };
+        let before = manual(admin_teams(&app, &admin).await).expect("the manual team");
+        let ran = synced(&app, &admin).await;
+        let teams = admin_teams(&app, &admin).await;
+        assert_eq!(
+            json!([ran["added"], ran["updated"], teams.len()]),
+            json!([0, 0, 3])
+        );
+        assert_eq!(manual(teams), Some(before));
+    });
+}
