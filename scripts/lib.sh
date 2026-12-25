@@ -127,6 +127,14 @@ SKALI_CLUSTER=skali
 SKALI_CLUSTER_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/skali"
 SKALI_AUTHORITY_DIR="$SKALI_CLUSTER_DIR/authority"
 
+# Prints "running", "stopped", or nothing when there is no cluster
+cluster_state() {
+    local list
+    list="$(k3d cluster list -o json)" || die "k3d could not list the clusters: is Docker running?"
+    jq -r --arg name "$SKALI_CLUSTER" \
+        '.[] | select(.name == $name) | if .serversRunning > 0 then "running" else "stopped" end' <<< "$list"
+}
+
 # The values file of a variant's deployment; it need not exist. A project keeps
 # them in deploy/ of its own repo; skali's, where deploy/ holds the chart, are
 # in examples/.

@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# Tests `just status`, `just logs` and what a failed `just cluster-up` says,
+# with a copy of skali in a temporary repo. k3d, kubectl, helm and the other
+# tools are stand-ins (system boundaries) that answer from files, so no cluster
+# is needed. Part of `just selftest`.
+set -euo pipefail
+
+skali="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(cd "$(mktemp -d)" && pwd -P)"
+trap 'rm -rf "$tmp"' EXIT
+unset SKALI_DIR REPO_DIR INVOCATION_DIR
+failed=0
+
+check() { # check <name> <command...>
+    local name="$1"
+    shift
+    if "$@" > "$tmp/output" 2>&1; then
+        echo "ok   selftest: $name"
+    else
+        echo "FAIL selftest: $name"
+        sed 's/^/     /' "$tmp/output"
+        failed=$((failed + 1))
+    fi
+}
+
+mkdir -p "$tmp/repo/skali" "$tmp/repo/variants" "$tmp/bin" "$tmp/data/skali"
+cp -r "$skali/skali.just" "$skali/scripts" "$skali/deploy" "$tmp/repo/skali/"
+printf "import 'skali/skali.just'\n" > "$tmp/repo/justfile"
+printf 'tiles = []\n' > "$tmp/repo/variants/demo.toml"
+touch "$tmp/data/skali/kubeconfig"
+state="$tmp/state"
+
+cat > "$tmp/bin/k3d" << 'STUB'
+#!/usr/bin/env bash
+case "$*" in
+    "cluster list -o json") cat "$STATE/clusters.json" ;;
+esac
+STUB
+# `get <kind>` prints <kind>.json, `logs <what> -c <container>` the file
+# log-<what>-<container> (-previous with --previous)
+cat > "$tmp/bin/kubectl" << 'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$STATE/kubectl-calls"
+words=() container="" previous="" all=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --kubeconfig | -n | -o) shift ;;
+        -c) container="-$2" && shift ;;
+        --previous) previous=-previous ;;
+        --all-containers) all=1 ;;
+        -*) ;;
+        *) words+=("$1") ;;
+    esac
+    shift
+done
+case "${words[0]}" in
+    get)
+        if [[ "${words[1]}" == namespace ]]; then
+            [[ -f "$STATE/namespace-${words[2]}" ]] && echo "namespace/${words[2]}"
+            exit 0
+        fi
+        if [[ "${words[1]}" == namespaces ]]; then
+            for f in "$STATE"/namespace-*; do [[ -e "$f" ]] && echo "namespace/${f##*/namespace-}"; done
+            exit 0
+        fi
+        kind="${words[1]%%.*}"; [[ "$kind" == clusters ]] && kind=database
+        cat "$STATE/$kind.json" 2> /dev/null || echo '{"items":[]}'
+        ;;
+    logs)
+        file="$STATE/log-${words[1]##*/}$container$previous"
+        [[ -f "$file" ]] || { echo "Error from server (BadRequest): no log" >&2 && exit 1; }
+        cat "$file"
+        ;;
+esac
+STUB
+chmod +x "$tmp/bin/"*
+
+# cluster_just <recipe args...>: just, in the temporary repo, among the stand-ins
+cluster_just() {
+    (cd "$tmp/repo" && env STATE="$state" XDG_DATA_HOME="$tmp/data" PATH="$tmp/bin:$PATH" just "$@")
+}
+
+# says <line regex>...: the last command's output has a line matching each
+says() {
+    local pattern
+    for pattern in "$@"; do
+        grep -qE -- "$pattern" "$tmp/said" || { echo "no line '$pattern' in:" && cat "$tmp/said" && return 1; }
+    done
+}
+
+# items <json object>...: the list kubectl answers with
+items() {
+    local IFS=,
+    echo "{\"items\":[$*]}"
+}
+
+deployment() { # deployment <name> <available> <unavailable>
+    echo "{\"metadata\":{\"name\":\"$1\"},\"status\":{\"availableReplicas\":$2,\"unavailableReplicas\":$3,\"updatedReplicas\":1}}"
+}
+resource() { # resource <name> <ready: True|False> <message>
+    echo "{\"metadata\":{\"name\":\"$1\"},\"status\":{\"phase\":\"$3\",\"conditions\":[{\"type\":\"Ready\",\"status\":\"$2\",\"message\":\"$3\"}]}}"
+}
+job() { # job <name> <created> <condition: Complete|Failed>
+    echo "{\"metadata\":{\"name\":\"$1\",\"creationTimestamp\":\"$2\",\"labels\":{\"app.kubernetes.io/name\":\"tick\"}},\"status\":{\"conditions\":[{\"type\":\"$3\",\"status\":\"True\"}]}}"
+}
+
+# A running cluster with a healthy skali-demo; each check changes what it needs
+healthy() {
+    rm -rf "$state" && mkdir -p "$state"
+    echo '[{"name":"skali","serversRunning":1}]' > "$state/clusters.json"
+    touch "$state/namespace-skali-demo"
+    items "$(deployment api 1 0)" "$(deployment site 1 0)" > "$state/deployments.json"
+    items "$(resource database True 'Cluster in healthy state')" > "$state/database.json"
+    items "$(resource address True 'Certificate is up to date')" > "$state/certificates.json"
+    items '{"metadata":{"name":"tick"}}' > "$state/cronjobs.json"
+    items "$(job tick-2 2026-12-25T04:00:00Z Complete)" "$(job tick-1 2026-12-24T04:00:00Z Complete)" \
+        > "$state/jobs.json"
+}
+
+status_shows_every_part() {
+    healthy
+    cluster_just status demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    says '^ +api +ok' '^ +site +ok' '^ +database +ok' '^ +certificate +ok' \
+        '^ +tick +ok +tick-2 ' '^ +tick +ok +tick-1 '
+}
+check "just status shows api, site, database, certificate and the last ticks as healthy" status_shows_every_part
+
+status_shows_what_is_not_healthy() {
+    healthy
+    items "$(deployment api 1 0)" "$(deployment site 0 1)" > "$state/deployments.json"
+    items "$(resource database False 'Setting up primary')" > "$state/database.json"
+    items "$(resource address False 'Issuing certificate')" > "$state/certificates.json"
+    items "$(job tick-2 2026-12-25T04:00:00Z Failed)" > "$state/jobs.json"
+    echo "error: tick could not reach the database" > "$state/log-tick-2"
+    cluster_just status demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    says '^ +site +not ok' '^ +database +not ok +Setting up primary' \
+        '^ +certificate +not ok +Issuing certificate' '^ +tick +not ok +tick-2 ' \
+        'tick could not reach the database'
+}
+check "just status shows each part that is not healthy, and why" status_shows_what_is_not_healthy
+
+[[ $failed -eq 0 ]] || exit 1

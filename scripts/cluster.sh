@@ -24,14 +24,6 @@ require() { # require <tool>...
     done
 }
 
-# Prints "running", "stopped", or nothing when there is no cluster
-cluster_state() {
-    local list
-    list="$(k3d cluster list -o json)" || die "k3d could not list the clusters: is Docker running?"
-    jq -r --arg name "$SKALI_CLUSTER" \
-        '.[] | select(.name == $name) | if .serversRunning > 0 then "running" else "stopped" end' <<< "$list"
-}
-
 # True when something on this machine answers on port 443
 port_in_use() {
     (exec 3<> /dev/tcp/127.0.0.1/443) 2> /dev/null

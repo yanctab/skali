@@ -96,6 +96,10 @@ cluster-trust:
 cluster-run variant *args:
     @"{{ skali_dir }}/scripts/cluster-run.sh" "$@"
 
+# show what a deployment in the local cluster runs and whether it is healthy
+status variant:
+    @"{{ skali_dir }}/scripts/cluster-status.sh" {{ variant }}
+
 # what skali's CI runs: lint, then test
 ci-gate: lint test
 
