@@ -126,8 +126,9 @@ function PracticeRow({ practice }: { practice: Practice }) {
       }
       title={weekday.charAt(0).toUpperCase() + weekday.slice(1)}
     >
-      {venue && <p>{venue}</p>}
-      {note && <p>{note}</p>}
+      {/* The hall as ordinary text, so that a long note does not read as more of it */}
+      {venue && <p className="text-text">{venue}</p>}
+      {note && <p className="mt-1">{note}</p>}
     </Row>
   );
 }
