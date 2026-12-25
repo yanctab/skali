@@ -4,9 +4,9 @@
 #[allow(dead_code)]
 mod site;
 
+use site::Site;
 use skali_module_api::serde_json::{self, Value};
 use skali_module_api::sqlx;
-use site::Site;
 use skali_testing::{json, run, TestApp};
 
 /// Teams in every state, as syncs and admins leave them.
@@ -191,11 +191,7 @@ fn no_phone_number_or_email_address_of_a_team_page_is_in_an_answer() {
     run(async {
         let site = Site::start().await;
         site.serve("/robots.txt", 200, "");
-        site.serve(
-            "/our-teams",
-            200,
-            include_str!("fixtures/team-list.html"),
-        );
+        site.serve("/our-teams", 200, include_str!("fixtures/team-list.html"));
         site.serve("/youth-red", 200, include_str!("fixtures/team-page.html"));
         let app = TestApp::new(tile_teams::module()).await;
         let admin = app.admin().await;
@@ -211,7 +207,12 @@ fn no_phone_number_or_email_address_of_a_team_page_is_in_an_answer() {
         app.grant_to_public("teams").await;
         let answer = list_teams(&app, json!({})).await.to_string();
         // The page was read: its coaches and practices are there
-        for read in ["Anna Example", "Bertil Example", "Example Hall", "Sample Hall"] {
+        for read in [
+            "Anna Example",
+            "Bertil Example",
+            "Example Hall",
+            "Sample Hall",
+        ] {
             assert!(answer.contains(read), "{read} is not in {answer}");
         }
         for secret in ["070", "123 45", "765 43", "222 33", "@", "(at)"] {
