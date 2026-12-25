@@ -1,14 +1,11 @@
 # ADR 0027: Argo CD and releases
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 - Changes: ADR 0008 (§1b: images locally; §2: image tags; §4: how a new version
   starts and going back), ADR 0026 (§7: the tick guard and what
   production means), ADR 0004 (images, environments). See "Edits made in other documents"
   at the end.
-
-The points under [Proposals](#proposals) are not settled. Setting the status to Accepted approves
-them as they then read.
 
 ## Context
 
@@ -77,14 +74,9 @@ This is the guard that ADR 0026 §7 asks for.
 - This corrects ADR 0008 §4, which allows a plain revert after a migration that the old version
   can live with. A plain revert is enough only when no migration lies between.
 
-## Proposals
+### 6. Argo CD follows the version file with an ApplicationSet
 
-Each can be approved or changed on its own. Facts were checked on 2026-12-25; "to be shown" names
-the issue that has to try it.
-
-### P1. Argo CD follows the version file with an ApplicationSet
-
-**Proposal.** In Argo CD, one **Application** is one deployment: where in git to read, and where to
+In Argo CD, one **Application** is one deployment: where in git to read, and where to
 install. An **ApplicationSet** writes Applications from a template. Its "git file generator" reads
 fields from a YAML or JSON file in a repo, and looks for changes every 3 minutes by default. It
 reads the version file, and never deletes a deployment:
@@ -98,21 +90,21 @@ reads the version file, and never deletes a deployment:
 
 **Why.** The version file stays a short file of plain facts.
 
-**Not proposed.** An Application that holds another Application. It is another common way, but the
+**Not chosen.** An Application that holds another Application. It is another common way, but the
 file that a version pull request changes would then be a piece of Argo CD's own configuration.
 
 **To be shown** (#531): the documentation does not say outright that the revision to read (the tag)
 and the chart's values can be filled in from the file's fields.
 
-### P2. Production's other values come from the release tag
+### 7. Production's other values come from the release tag
 
-**Proposal.** The values that are not in the version file, such as the address, are read from the release tag, like the chart.
+The values that are not in the version file, such as the address, are read from the release tag, like the chart.
 
 **Why.** Chart and values always fit. The chart refuses values it does not know, so a new value on
 `main` would otherwise reach an older chart and stop production's updates. Nothing changes in
 production without a merged version pull request.
 
-**Not proposed.** A values file on `main`, followed at once. A setting could then be changed
+**Not chosen.** A values file on `main`, followed at once. A setting could then be changed
 without a release.
 
 **What it costs.** A change to a setting of production needs a release. Going back to an older
