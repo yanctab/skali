@@ -1,6 +1,6 @@
 import type { Client } from "@skali/client";
-import { Button, Message, Panel, SectionTitle } from "@skali/kit";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Button, ConfirmDialog, Message, Panel, SectionTitle } from "@skali/kit";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { byGroup, type Team } from "./TeamsPage";
 
 /** A team as `GET /admin/teams` has it. */
@@ -20,6 +20,18 @@ interface TeamsTabProps {
 export function TeamsTab({ client, moduleId, refresh }: TeamsTabProps) {
   const [teams, setTeams] = useState<AdminTeam[] | null>(null);
   const [failed, setFailed] = useState(false);
+  // The team the open question is about
+  const [asked, setAsked] = useState<AdminTeam | null>(null);
+  // What the last removal or restore did, and why one did not
+  const [said, setSaid] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  const notice = useRef<HTMLParagraphElement>(null);
+
+  // The row whose button was pressed has moved, and the focus with it
+  useEffect(() => {
+    if (said) notice.current?.focus();
+  }, [said]);
 
   const load = useCallback(
     () =>
@@ -35,22 +47,69 @@ export function TeamsTab({ client, moduleId, refresh }: TeamsTabProps) {
 
   useEffect(() => void load(), [load, refresh]);
 
+  /** Does it, reads the teams as they are then, and says how it went. */
+  async function change(write: () => Promise<void>, done: string) {
+    setSaid(null);
+    setMessage(null);
+    setWaiting(true);
+    let refused: string | null = null;
+    try {
+      await write();
+    } catch {
+      refused = "That did not work. Reload the page and try again.";
+    }
+    await load();
+    setWaiting(false);
+    if (refused) setMessage(refused);
+    else setSaid(done);
+  }
+
+  const remove = (team: AdminTeam) =>
+    change(
+      () => client.writeModule(moduleId, "DELETE", `/admin/teams/${team.id}`),
+      `${team.name} is removed. It is under Removed teams, further down.`,
+    );
+
   return (
     <div className="flex flex-col gap-4">
       {failed && <Message>The teams could not be loaded. Reload the page to try again.</Message>}
-      {teams && <Roster teams={teams} onRemove={() => {}} onRestore={() => {}} />}
+      {message && <Message>{message}</Message>}
+      {/* There from the start, so that a screen reader hears it fill */}
+      <p ref={notice} role="status" tabIndex={-1} className={said ? "" : "sr-only"}>
+        {said}
+      </p>
+      {teams && <Roster teams={teams} waiting={waiting} onRemove={setAsked} onRestore={() => {}} />}
+      {asked && (
+        <ConfirmDialog
+          confirmLabel="Remove team"
+          onConfirm={() => {
+            setAsked(null);
+            remove(asked);
+          }}
+          onCancel={() => setAsked(null)}
+        >
+          Remove {asked.name}? Members and LLMs no longer see it, and a sync leaves it out. You can
+          restore it under Removed teams.
+        </ConfirmDialog>
+      )}
     </div>
   );
 }
 
 interface RosterProps {
   teams: AdminTeam[];
+  /** A removal or restore is under way, and the buttons take no press. */
+  waiting?: boolean;
   onRemove: (team: AdminTeam) => void;
   onRestore: (team: AdminTeam) => void;
 }
 
 /** The teams under their groups, and below them, apart, the removed ones. */
-export function Roster({ teams, onRemove, onRestore }: RosterProps) {
+export function Roster({ teams, waiting = false, onRemove, onRestore }: RosterProps) {
+  // Not `disabled`, which would drop the focus
+  const press = (act: (team: AdminTeam) => void, team: AdminTeam) => () => {
+    if (!waiting) act(team);
+  };
   if (teams.length === 0) {
     return (
       <p>
@@ -74,7 +133,7 @@ export function Roster({ teams, onRemove, onRestore }: RosterProps) {
           {heading && <SectionTitle as="h2">{heading}</SectionTitle>}
           <TeamRows teams={inGroup}>
             {(team) => (
-              <Button variant="quiet" onClick={() => onRemove(team)}>
+              <Button variant="quiet" aria-disabled={waiting} onClick={press(onRemove, team)}>
                 Remove<span className="sr-only"> {team.name}</span>
               </Button>
             )}
@@ -89,7 +148,12 @@ export function Roster({ teams, onRemove, onRestore }: RosterProps) {
           </p>
           <TeamRows teams={removed} withGroup>
             {(team) => (
-              <Button variant="secondary" size="sm" onClick={() => onRestore(team)}>
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-disabled={waiting}
+                onClick={press(onRestore, team)}
+              >
                 Restore<span className="sr-only"> {team.name}</span>
               </Button>
             )}

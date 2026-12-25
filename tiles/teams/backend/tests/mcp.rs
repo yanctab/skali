@@ -220,3 +220,30 @@ fn no_phone_number_or_email_address_of_a_team_page_is_in_an_answer() {
         }
     });
 }
+
+#[test]
+fn a_team_an_admin_removes_is_gone_from_get_teams_and_list_teams() {
+    run(async {
+        let app = with_teams().await;
+        let admin = app.user("other@club.example").await;
+        app.grant_to_user("teams-admin", "other@club.example").await;
+        let id: i64 = sqlx::query_scalar("SELECT id FROM teams.team WHERE name = 'Östra flickor'")
+            .fetch_one(app.db())
+            .await
+            .unwrap();
+        let path = format!("/admin/teams/{id}");
+        let removed = app.send(&admin, "DELETE", &path, json!({})).await;
+        let seen = app.get(&app.anonymous(), "/teams").await.body;
+        let seen: Vec<&Value> = seen["teams"]
+            .as_array()
+            .expect("teams")
+            .iter()
+            .map(|team| &team["name"])
+            .collect();
+        let left = json!("Äldre herrar");
+        assert_eq!(
+            (removed.status, seen, names(&app, json!({})).await),
+            (204, vec![&left], vec![left.clone()])
+        );
+    });
+}

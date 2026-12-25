@@ -2,6 +2,7 @@
 
 use chrono::Utc;
 use skali_module_api::axum::extract::rejection::JsonRejection;
+use skali_module_api::axum::extract::Path;
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
@@ -30,6 +31,14 @@ pub async fn teams(ctx: Ctx) -> Response {
 pub async fn admin_teams(ctx: Ctx) -> Response {
     match repo::all(ctx.db()).await {
         Ok(teams) => Json(json!({ "teams": teams })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `DELETE /admin/teams/{id}`: removes an entry that is no team.
+pub async fn remove_team(ctx: Ctx, Path(id): Path<i64>) -> Response {
+    match repo::remove(ctx.db(), id).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }

@@ -114,6 +114,15 @@ pub async fn all(db: &PgPool) -> Result<Vec<AdminTeam>, sqlx::Error> {
         .collect()
 }
 
+/// Removes a team: it keeps what it has, and is shown to nobody but admins.
+pub async fn remove(db: &PgPool, id: i64) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE teams.team SET status = 'removed' WHERE id = $1")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// The source, if one is saved.
 pub async fn load(db: &PgPool) -> Result<Option<Source>, sqlx::Error> {
     let Some(row) = sqlx::query("SELECT * FROM teams.source")
