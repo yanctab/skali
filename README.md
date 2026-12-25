@@ -560,6 +560,7 @@ frontend/kit                @skali/kit, the UI parts that pages share
 frontend/ui                 the panel app
 frontend/lint               ESLint and Prettier, and their configuration
 frontend/smoke              the browser smoke test (Playwright)
+backend/crates/crawling     shared crawling code a tile may choose to use
 backend/crates/server       the skali program as a library
 ```
 

@@ -41,13 +41,18 @@ calls=""
 # skali's crates and the tiles are dependencies of this program to Cargo, but
 # their backtraces should keep file and line
 own="skali-server skali-module-api"
+shared=""
 for id in $tiles; do
     dir="$(find_tile "$id")"
     [[ -f "$dir/backend/Cargo.toml" ]] || die "tile '$id' has no backend crate: $dir/backend/Cargo.toml"
     deps+="tile-$id = { path = \"$dir/backend\" }"$'\n'
     calls+="            tile_$id::module(),"$'\n'
     own+=" tile-$id"
+    # A shared crate is in the build only when a tile has it (ADR 0028), and
+    # Cargo warns about a profile for a crate that is not
+    grep -q '^skali-crawling *=' "$dir/backend/Cargo.toml" && shared="skali-crawling"
 done
+own+=" $shared"
 
 profiles='[profile.dev.package."*"]'$'\n''debug = false'$'\n'
 for crate in $own; do

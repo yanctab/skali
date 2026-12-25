@@ -2464,6 +2464,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54b968a05db2b6e4775083dace666558c5ebb5fce602385006c48dfe8d68454e"
 
 [[package]]
+name = "skali-crawling"
+version = "0.1.0"
+dependencies = [
+ "percent-encoding",
+ "reqwest",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "skali-module-api"
 version = "0.1.0"
 dependencies = [
@@ -2928,12 +2938,11 @@ name = "tile-context"
 version = "0.1.0"
 dependencies = [
  "chrono",
- "percent-encoding",
  "pulldown-cmark",
- "reqwest",
  "roxmltree",
  "scraper",
  "sha2",
+ "skali-crawling",
  "skali-module-api",
  "skali-testing",
  "tokio",

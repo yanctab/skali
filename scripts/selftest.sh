@@ -147,6 +147,20 @@ variant_build_keeps_less_debug_info() {
 }
 check "the variant build keeps line tables for its own crates and no debug info for dependencies" \
     variant_build_keeps_less_debug_info
+# A shared crate is one of skali's crates, in a build whose tiles have it. The
+# listing program is only written here, not compiled.
+shared_crates_keep_line_tables() {
+    local app
+    printf 'tiles = ["context"]\n' > variants/crawl.toml
+    app="$(skali/scripts/variant-app.sh crawl --listing)" || return 1
+    rm variants/crawl.toml
+    grep -A 1 -x '\[profile\.dev\.package\.skali-crawling\]' "$app/Cargo.toml" |
+        grep -qx 'debug = "line-tables-only"' || { echo "none for skali-crawling"; cat "$app/Cargo.toml"; return 1; }
+    ! grep -q 'skali-crawling' .skali/app/club/Cargo.toml ||
+        { echo "named in a build without it"; return 1; }
+}
+check "a build with a shared crate keeps its line tables, one without it does not name it" \
+    shared_crates_keep_line_tables
 
 new_tile_page_is_built() {
     just build club --quiet > /dev/null || return 1
