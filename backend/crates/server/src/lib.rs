@@ -1416,6 +1416,10 @@ fn serve(
         if let Some(link) = link {
             tracing::warn!(link = %link, "first admin setup link");
         }
+        // Listened for before the port opens, so that no request is served
+        // by a process that the terminate signal would still kill
+        let mut terminate =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
         let listener = tokio::net::TcpListener::bind(addr).await?;
         tracing::info!(%addr, environment = ?config.environment, tiles = modules.iter().map(|m| m.tiles.len()).sum::<usize>(), "serving");
         let state = http::AppState {
@@ -1428,8 +1432,11 @@ fn serve(
             listener,
             http::router(state).into_make_service_with_connect_info::<SocketAddr>(),
         )
-            .with_graceful_shutdown(async {
-                let _ = tokio::signal::ctrl_c().await;
+            .with_graceful_shutdown(async move {
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => {}
+                    _ = terminate.recv() => {}
+                }
             })
             .await?;
         Ok(())
@@ -1551,6 +1558,89 @@ mod tests {
         });
         assert!(link.is_none());
         assert!(bob.is_none());
+    }
+
+    #[test]
+    fn serve_finishes_the_request_in_progress_and_exits_zero_on_sigterm() {
+        use std::io::{Read, Write};
+        use std::net::{TcpListener, TcpStream};
+        use std::sync::mpsc;
+        use std::time::{Duration, Instant};
+
+        // A SIGTERM nobody listens for kills the whole test run. tokio's
+        // handler stays for the process once it is installed, so without
+        // one in `serve` this test fails below instead.
+        block_on(async {
+            use tokio::signal::unix::{signal, SignalKind};
+            drop(signal(SignalKind::terminate()).unwrap());
+        });
+
+        let db = migrated_db();
+        let url = db.url();
+        let addr = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let (exited, exit) = mpsc::channel();
+        std::thread::spawn(move || {
+            exited.send(exit_of(&[
+                "skali",
+                "serve",
+                "--addr",
+                &addr.to_string(),
+                "--database-url",
+                &url,
+                "--public-url",
+                "https://club.example",
+            ]))
+        });
+
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let wait = || {
+            assert!(Instant::now() < deadline, "serve took too long");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let mut stream = loop {
+            match TcpStream::connect(addr) {
+                Ok(stream) => break stream,
+                Err(_) => wait(),
+            }
+        };
+        stream
+            .set_read_timeout(Some(Duration::from_secs(20)))
+            .unwrap();
+
+        // A request is in progress once the server asks for its body
+        let body = r#"{"email": "ann@club.example", "password": "not the password"}"#;
+        write!(
+            stream,
+            "POST /api/auth/login HTTP/1.1\r\nhost: club.example\r\n\
+             origin: https://club.example\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\
+             expect: 100-continue\r\n\r\n",
+            body.len()
+        )
+        .unwrap();
+        let mut reply = [0; 25];
+        stream.read_exact(&mut reply).unwrap();
+        assert_eq!(&reply, b"HTTP/1.1 100 Continue\r\n\r\n");
+
+        let kill = std::process::Command::new("kill")
+            .args(["-TERM", &std::process::id().to_string()])
+            .status()
+            .unwrap();
+        assert!(kill.success());
+        while TcpStream::connect(addr).is_ok() {
+            wait();
+        }
+
+        stream.write_all(body.as_bytes()).unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        assert!(response.starts_with("HTTP/1.1 401"), "{response}");
+        assert_eq!(
+            exit.recv_timeout(Duration::from_secs(20)).unwrap(),
+            format!("{:?}", ExitCode::SUCCESS)
+        );
     }
 
     #[test]
