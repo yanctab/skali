@@ -103,7 +103,7 @@ YAML
     git -C "$test_folder" commit --quiet -m "test: $what" -m "$program"$'\n'"$site"
     commit="$(git -C "$test_folder" rev-parse HEAD)"
     # test is rebuilt every time, and the only branch that is ever forced
-    git -C "$test_folder" push --quiet --force origin HEAD:refs/heads/test
+    git -C "$test_folder" push --quiet --no-follow-tags origin +HEAD:refs/heads/test
 }
 
 # argocd_application: the test environment's Application, as JSON

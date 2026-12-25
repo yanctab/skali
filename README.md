@@ -125,7 +125,8 @@ just package demo     build the images of the demo variant (needs only Docker), 
 just cluster-up       create or update the local Kubernetes cluster, see below
 just cluster-down     remove the local cluster and all its data
 just argocd-up        Argo CD takes over the demo as the test environment, see below
-just try              put the latest main into the test environment
+just try [<number>...]
+                      put the latest main, and pull requests, into the test environment
 just status demo      what runs in the local cluster and whether it is healthy
 just logs demo        the logs of api and its migration in the local cluster
 just cluster-run demo tick
@@ -383,6 +384,7 @@ done
 ```
 just argocd-up   install Argo CD and hand it the demo, as the test environment
 just try         make the test environment the latest main, built on this machine
+just try 487 490 the same, with these pull requests on top
 ```
 
 Argo CD keeps what runs in the cluster equal to what a branch of this repo says
@@ -402,6 +404,21 @@ deployment it installs as before.
 loads them into the cluster and pushes `test`: `main` and one commit that names the images. It ends
 when Argo CD has deployed that commit and the address answers. It works in a clone of its own,
 `~/.local/share/skali/test`, so your working copy and branch are not touched.
+
+**Trying pull requests.** `just try 487` merges the pull request into the latest `main` and puts
+that into the test environment; several numbers are merged in the order given and tried together.
+The commit on `test` names them, so Argo CD's page shows what is being tried. `just try` without a
+number goes back to plain `main`. It asks GitHub about each pull request with `gh`, and refuses,
+leaving `test` as it was:
+
+- a pull request that is closed, already merged or does not exist;
+- one that comes from a fork, before any of its content is fetched: what is tried is built and run
+  on your machine;
+- one that conflicts with `main` or with those before it; the message names it and the files.
+
+When the rollout fails or takes too long, `just try` names the part that failed. `just status demo`,
+`just logs demo` and Argo CD's page show more; `test` then holds what was tried, so `just try` again,
+for example without the numbers.
 
 `test` is disposable: it is rebuilt and force-pushed every time, so never commit to it, and never
 merge it into `main`. The database is the one the deployment had before. Should it hold a migration

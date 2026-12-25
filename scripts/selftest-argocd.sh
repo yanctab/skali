@@ -401,6 +401,21 @@ explains_a_failed_rollout() {
 }
 check "a failed rollout names the part and points to status, logs and Argo CD's page" explains_a_failed_rollout
 
+# no --force, which forces whatever is pushed: only the one refspec that names test
+forces_only_test() {
+    local pushes others
+    pushes="$(grep -hE '^[^#]*git( -C "[^"]*")? push( |$)' "$repo/scripts/try.sh" "$repo/scripts/argocd.sh" | sed 's/^ *//')"
+    [[ "$pushes" == 'git -C "$test_folder" push --quiet --no-follow-tags origin +HEAD:refs/heads/test' ]] ||
+        { echo "$pushes"; return 1; }
+    fresh argocd
+    newer_main
+    others="$(git -C "$origin" for-each-ref | grep -v 'refs/heads/test$')"
+    cluster_just try 487 || { said; return 1; }
+    [[ "$(git -C "$origin" for-each-ref | grep -v 'refs/heads/test$')" == "$others" ]] ||
+        { echo "another ref changed"; return 1; }
+}
+check "test is the only branch that just try can force push" forces_only_test
+
 if ((failed)); then
     echo "$failed selftest check(s) failed."
     exit 1
