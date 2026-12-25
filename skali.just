@@ -79,7 +79,7 @@ db-up:
 db-down:
     @"{{ skali_dir }}/scripts/db.sh" down
 
-# create or update the local Kubernetes cluster and check its address; without a variant: the repo's only one, else demo
+# create or update the local Kubernetes cluster and check its address; without a variant: the repo's only one, else demo; a deployment that Argo CD owns is left alone
 cluster-up variant="":
     @"{{ skali_dir }}/scripts/cluster.sh" up {{ variant }}
 

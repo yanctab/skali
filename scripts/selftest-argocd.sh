@@ -218,6 +218,35 @@ leaves_test_when_it_fails() { # leaves_test_when_it_fails <what>
 check "just try leaves test as it was when the build fails" leaves_test_when_it_fails build
 check "just try leaves test as it was when the images cannot be loaded" leaves_test_when_it_fails import
 
+# whether the last run installed or updated that release with Helm
+installed_with_helm() { grep -q "^helm .*upgrade --install $1 " "$state/calls"; }
+
+leaves_argocds_deployment() {
+    fresh argocd
+    cluster_just cluster-up || { said; return 1; }
+    ! installed_with_helm skali-demo && ! grep -q '^docker build' "$state/calls" ||
+        { echo "it was built or installed"; cat "$state/calls"; return 1; }
+    installed_with_helm cloudnative-pg || { echo "the shared tools were left out"; return 1; }
+    grep -q "Argo CD owns skali-demo.*'just try'" "$tmp/said" || { said; return 1; }
+}
+check "cluster-up leaves a deployment that Argo CD owns alone and names just try" leaves_argocds_deployment
+
+installs_other_deployments() {
+    fresh argocd
+    mkdir -p "$repo/examples/club"
+    printf 'address: skali-club.localhost\n' > "$repo/examples/club/values.yaml"
+    cluster_just cluster-up club || { said; return 1; }
+    installed_with_helm skali-club || { said; return 1; }
+}
+check "cluster-up installs any other deployment with Helm, also next to Argo CD" installs_other_deployments
+
+works_without_argocd() {
+    fresh
+    cluster_just cluster-up || { said; return 1; }
+    installed_with_helm skali-demo || { said; return 1; }
+}
+check "cluster-up without Argo CD installs the demo as before" works_without_argocd
+
 if ((failed)); then
     echo "$failed selftest check(s) failed."
     exit 1

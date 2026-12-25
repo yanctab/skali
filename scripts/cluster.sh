@@ -2,6 +2,7 @@
 # The local Kubernetes cluster (ADR 0026): k3d on this machine.
 #
 #   cluster.sh up [variant]   create or start it, install a variant, check its address
+#                             (one that Argo CD owns is left to it)
 #   cluster.sh down           remove it and all its data
 source "$(dirname "$0")/lib.sh"
 source "$(dirname "$0")/cluster-lib.sh"
@@ -31,6 +32,16 @@ up() {
     install_cert_manager
     install_cloudnative_pg
 
+    local url="https://$address"
+    # Argo CD is then the one that installs it: two would undo each other
+    if argocd_owns "$name"; then
+        check_address "$name" "$url"
+        echo "Argo CD owns $name, so cluster-up leaves it as it is: 'just try' brings the latest main there."
+        trust_hint "$url"
+        echo "skali is at $url"
+        return
+    fi
+
     local program site
     build_and_load "$REPO_DIR" "$SKALI_DIR" "$variant"
 
@@ -53,7 +64,6 @@ up() {
     fi
     [[ -z "$error" ]] || echo "$error" >&2
 
-    local url="https://$address"
     check_address "$name" "$url"
     trust_hint "$url"
     echo "skali is at $url"
