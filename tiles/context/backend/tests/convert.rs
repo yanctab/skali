@@ -1,7 +1,8 @@
 //! Word and ODT files, converted by pandoc, and PDF files, by pdftotext.
 //!
 //! `fixtures/example-club-rules.docx` and `.odt` were written from Markdown by pandoc and
-//! saved again by LibreOffice; `example-club-kit.*` by LibreOffice from HTML.
+//! saved again by LibreOffice, and `example-club-notes.*` likewise;
+//! `example-club-kit.*` by LibreOffice from HTML.
 //! Older versions of pandoc write other Markdown, so the tests read what it
 //! says and not how it is written.
 
@@ -20,7 +21,7 @@ async fn convert(app: &TestApp, name: &str, bytes: impl Into<Vec<u8>>) -> Answer
 }
 
 /// What the Markdown says, one line for each heading, paragraph, list item,
-/// table row, link, image and piece of HTML.
+/// table row, footnote, link, image and piece of HTML.
 fn outline(markdown: &str) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     let mut text = String::new();
@@ -35,10 +36,19 @@ fn outline(markdown: &str) -> Vec<String> {
         lines.append(links);
         text.clear();
     };
-    for event in Parser::new_ext(markdown, Options::ENABLE_TABLES) {
+    let mut in_note = false;
+    let options = Options::ENABLE_TABLES | Options::ENABLE_FOOTNOTES;
+    for event in Parser::new_ext(markdown, options) {
         match event {
+            Event::Start(Tag::FootnoteDefinition(label)) => {
+                flush(&kind, &mut text, &mut links);
+                kind = format!("note{label}");
+                in_note = true;
+            }
+            Event::End(TagEnd::FootnoteDefinition) => in_note = false,
+            Event::FootnoteReference(label) => text.push_str(&format!("[{label}]")),
             Event::Start(Tag::Heading { level, .. }) => kind = level.to_string(),
-            Event::Start(Tag::Paragraph) if depth == 0 => kind = "p".to_string(),
+            Event::Start(Tag::Paragraph) if depth == 0 && !in_note => kind = "p".to_string(),
             Event::Start(Tag::List(_)) => {
                 flush(&kind, &mut text, &mut links);
                 depth += 1;
@@ -138,6 +148,54 @@ fn a_table_with_paragraphs_lists_and_merged_cells_keeps_its_rows() {
                         &"row All pay | |".to_string(),
                     ],
                     true
+                ),
+                "{name}"
+            );
+        }
+    });
+}
+
+/// A title, a heading, a paragraph, a list item and a table cell, each with a
+/// footnote: a note is written where its reference is, not after the last
+/// heading. The title takes none of its note's words.
+#[test]
+fn a_footnote_is_written_right_after_what_refers_to_it() {
+    run(async {
+        let files: [(&str, &[u8]); 2] = [
+            (
+                "notes.docx",
+                include_bytes!("fixtures/example-club-notes.docx"),
+            ),
+            (
+                "notes.odt",
+                include_bytes!("fixtures/example-club-notes.odt"),
+            ),
+        ];
+        for (name, file) in files {
+            let (title, outline) = read(name, file).await;
+            assert_eq!(
+                (title.as_str(), outline),
+                (
+                    "Example Club guide",
+                    [
+                        "p For members.",
+                        "h3 Fees[1]",
+                        "note1 Set yearly.",
+                        "p The fee is due.[2] Pay it in time and early.",
+                        "note2 In March. Or in April.",
+                        "p Read the rules.",
+                        "link https://club.example/rules",
+                        "li1 Juniors[3]",
+                        "note3 Under 18.",
+                        "li1 Seniors",
+                        "row Member | Fee[4] |",
+                        "row Junior | 100 |",
+                        "note4 Per year.",
+                        "h3 Keys",
+                        "p Ask the board.",
+                    ]
+                    .map(String::from)
+                    .to_vec()
                 ),
                 "{name}"
             );

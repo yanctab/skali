@@ -201,6 +201,8 @@ fn styled_title(content: &roxmltree::Document) -> String {
         .map(|node| {
             node.descendants()
                 .filter(|node| node.is_text())
+                // A footnote's number and text are not the title's
+                .filter(|node| !node.ancestors().any(|a| a.tag_name().name() == "note"))
                 .filter_map(|node| node.text())
                 .collect()
         })
@@ -228,6 +230,8 @@ fn words(node: &Value) -> String {
         Some("Str") => node["c"].as_str().unwrap_or_default().to_string(),
         Some("Space" | "SoftBreak" | "LineBreak") => " ".to_string(),
         Some("Code" | "Math") => node["c"][1].as_str().unwrap_or_default().to_string(),
+        // What a footnote says is no part of what refers to it
+        Some("Note") => String::new(),
         _ => match node {
             Value::Array(nodes) => nodes.iter().map(words).collect(),
             Value::Object(fields) => fields.values().map(words).collect(),
@@ -238,26 +242,99 @@ fn words(node: &Value) -> String {
 
 /// Makes the tree one that Markdown can say all of: the title is not said
 /// again, what stands beside the title (such as a subtitle) is kept as text,
-/// and every table is one of plain rows.
+/// every table is one of plain rows, and footnotes stand where they are
+/// referred to.
 fn tidy(tree: &mut Value, title: Option<&str>) {
     let meta = tree["meta"].take();
     tree["meta"] = json!({});
     let Some(blocks) = tree["blocks"].as_array_mut() else {
         return;
     };
+    // The title is not in the text, so its footnotes are written as text
+    let mut beside = Vec::new();
+    title_notes(&meta["title"], &mut beside);
     if blocks
         .first()
         .is_some_and(|first| first["t"] == "Para" && title == Some(words(first).trim()))
     {
-        blocks.remove(0);
+        title_notes(&blocks.remove(0), &mut beside);
     }
-    let beside: Vec<Value> = ["subtitle", "author", "date", "abstract"]
-        .iter()
-        .filter_map(|key| meta.get(key))
-        .map(|value| json!({ "t": "Para", "c": joined(value) }))
-        .collect();
+    beside.extend(
+        ["subtitle", "author", "date", "abstract"]
+            .iter()
+            .filter_map(|key| meta.get(key))
+            .map(|value| json!({ "t": "Para", "c": joined(value) })),
+    );
     blocks.splice(0..0, beside);
     blocks.iter_mut().for_each(plain_tables);
+    place_notes(blocks, &mut 0);
+}
+
+/// The footnotes in a part of the tree, each as a paragraph.
+fn title_notes(node: &Value, notes: &mut Vec<Value>) {
+    match node {
+        _ if node["t"] == "Note" => notes.push(json!({ "t": "Para", "c": joined(&node["c"]) })),
+        Value::Array(nodes) => nodes.iter().for_each(|node| title_notes(node, notes)),
+        Value::Object(fields) => fields.values().for_each(|node| title_notes(node, notes)),
+        _ => {}
+    }
+}
+
+/// Writes each footnote right after the block that refers to it, so that it
+/// is in the same section: pandoc would write them all at the end of the
+/// text. In a list the note stays in its item, and of a table it follows the
+/// table. `count` is how many notes came before.
+fn place_notes(blocks: &mut Vec<Value>, count: &mut usize) {
+    let mut placed = Vec::new();
+    for mut block in blocks.drain(..) {
+        let mut notes = Vec::new();
+        match block["t"].as_str() {
+            Some("BulletList") => place_in_items(&mut block["c"], count),
+            Some("OrderedList") => place_in_items(&mut block["c"][1], count),
+            Some("BlockQuote") => place_in(&mut block["c"], count),
+            Some("Div") => place_in(&mut block["c"][1], count),
+            _ => mark_notes(&mut block, count, &mut notes),
+        }
+        placed.push(block);
+        placed.append(&mut notes);
+    }
+    *blocks = placed;
+}
+
+fn place_in(blocks: &mut Value, count: &mut usize) {
+    if let Value::Array(blocks) = blocks {
+        place_notes(blocks, count);
+    }
+}
+
+fn place_in_items(items: &mut Value, count: &mut usize) {
+    if let Value::Array(items) = items {
+        items.iter_mut().for_each(|item| place_in(item, count));
+    }
+}
+
+/// Puts a mark in place of each footnote in a part of the tree, and adds what
+/// the footnote says, under the same mark, to `notes`.
+fn mark_notes(node: &mut Value, count: &mut usize, notes: &mut Vec<Value>) {
+    if node["t"] == "Note" {
+        *count += 1;
+        // Raw, or pandoc would put backslashes before the brackets
+        let raw = |text: String| json!({ "t": "RawInline", "c": ["markdown", text] });
+        let mut line = vec![raw(format!("[^{count}]:")), json!({ "t": "Space" })];
+        line.extend(joined(&node["c"]));
+        notes.push(json!({ "t": "Para", "c": line }));
+        *node = raw(format!("[^{count}]"));
+        return;
+    }
+    match node {
+        Value::Array(nodes) => nodes
+            .iter_mut()
+            .for_each(|node| mark_notes(node, count, notes)),
+        Value::Object(fields) => fields
+            .values_mut()
+            .for_each(|node| mark_notes(node, count, notes)),
+        _ => {}
+    }
 }
 
 /// The text of every paragraph in a part of the tree, as one line.
