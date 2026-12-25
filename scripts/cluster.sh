@@ -77,6 +77,7 @@ CONF
 # install_failed <what>: ends an install that did not work, after its reason has
 # been shown, saying where to look. $variant is the one being installed.
 install_failed() {
+    [[ -z "${hint:-}" ]] || echo "$hint" >&2
     die "$1: see above; 'just status $variant' and 'just logs $variant' show more"
 }
 
@@ -162,12 +163,24 @@ up() {
     file="$(values_file "$variant")"
     [[ -f "$file" ]] && values=(-f "$file")
     grep -qxF "$name" "$installed_list" 2> /dev/null || echo "$name" >> "$installed_list"
-    # long enough for a new database: the migration is retried until it is up
-    helm_cluster upgrade --install "$name" "$SKALI_DIR/deploy/chart" \
+    # 10 minutes are long enough for a new database: the migration is retried
+    # until it is up. One wait of `skali migrate` for a running tick, 5 minutes
+    # at most, fits in them too; a second one does not, once stopping and
+    # starting are counted.
+    local error hint=""
+    # stderr is kept apart, to see why helm gave up
+    if ! { error="$(helm_cluster upgrade --install "$name" "$SKALI_DIR/deploy/chart" \
         --namespace "$name" --create-namespace "${values[@]}" \
         --set-string "address=$address" --set-string "images.program=$program" \
-        --set-string "images.site=$site" --wait --timeout 10m ||
+        --set-string "images.site=$site" --wait --timeout 10m 2>&1 1>&3)"; } 3>&1; then
+        echo "$error" >&2
+        if grep -qE 'deadline exceeded|timed out' <<< "$error"; then
+            hint="Helm's time ran out: a running tick can be the cause, since skali migrate waits for it;"
+            hint+=" the update goes on by itself when the tick ends"
+        fi
         deployment_failed "$name did not install"
+    fi
+    [[ -z "$error" ]] || echo "$error" >&2
 
     local url="https://$address" page health
     page="$(answers "$url/")" || deployment_failed "$name is installed, but $url does not answer"

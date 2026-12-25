@@ -344,9 +344,10 @@ mod tests {
         let db = migrated(&[]).await;
         let running = start_tick(db.url());
         let url = db.url();
-        let migrating = tokio::spawn(async move {
-            crate::database::migrate_command(Some(&url), &[newer()]).await
-        });
+        let migrating =
+            tokio::spawn(
+                async move { crate::database::migrate_command(Some(&url), &[newer()]).await },
+            );
         until_one_waits(&db).await;
         let waited = !migrating.is_finished();
         let untouched = pending(&db).await;
@@ -360,9 +361,10 @@ mod tests {
         let db = migrated(&[]).await;
         let running = start_tick(db.url());
         let url = db.url();
-        let migrating = tokio::spawn(async move {
-            crate::database::migrate_command(Some(&url), &[newer()]).await
-        });
+        let migrating =
+            tokio::spawn(
+                async move { crate::database::migrate_command(Some(&url), &[newer()]).await },
+            );
         until_one_waits(&db).await;
         let late = late_tick(db.url());
         running.finish();
