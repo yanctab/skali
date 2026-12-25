@@ -65,7 +65,7 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$skali/target}"
 recipes="$(just --summary)"
 has_fixed_recipes() {
     local r
-    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed run tick tiles panel-init clean clean-worktrees cluster-up cluster-down cluster-trust cluster-run status logs argocd-up try; do
+    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed run tick tiles panel-init clean clean-worktrees cluster-up cluster-down cluster-trust cluster-run status logs argocd-up try deploy; do
         tr ' ' '\n' <<< "$recipes" | grep -qx "$r" || { echo "missing recipe: $r"; return 1; }
     done
 }
@@ -904,6 +904,7 @@ refuses "cluster-run without a cluster says so and names just cluster-up" \
 refuses "argocd-up is refused in a variant repo" "only skali itself has a test environment" just argocd-up
 refuses "try is refused in a variant repo" "only skali itself has a test environment" just try
 refuses "release in a variant repo says that it has none" "only skali itself has releases" just release
+refuses "deploy in a variant repo says that it has no releases" "only skali itself has releases" just deploy v0.1.0
 
 # clean and clean-worktrees, in temporary repos of their own
 skali/scripts/selftest-clean.sh || failed=$((failed + 1))

@@ -13,9 +13,7 @@
 #   release.sh start <program image> <site image>
 #                  start both and see that they answer
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
-
-# the one file that says which release production runs
-version_file=deploy/production/version.yaml
+source "$(dirname "${BASH_SOURCE[0]}")/version-lib.sh"
 
 # The paths, one a line, that hold only documentation or tests, and the version
 # file, which only says which release runs. Every other path counts as something
@@ -79,15 +77,12 @@ decide() {
 }
 
 variant=demo
-# the file of a release that names both images by digest
-digests=images.yaml
 
 # The highest published release, or nothing
 last_release() {
-    local releases
-    releases="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
-        --limit 100 --json tagName)" || die "GitHub could not be asked about the releases"
-    jq -r '.[].tagName' <<< "$releases" | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1
+    local all
+    all="$(releases)" || exit 1
+    tail -n 1 <<< "$all"
 }
 
 # unfinished_release <last>: the tag of a run that stopped after it made it
@@ -263,123 +258,39 @@ YAML
     echo "released $version"
 )
 
-# the branch of the version pull request, which only the release job writes
-version_branch=release/production
-
-# The release a version file names, from stdin
-named_release() {
-    sed -n 's/^release: *//p'
-}
-
-# is_newer <version> <than>
-is_newer() {
-    [[ "$1" != "$2" && "$(printf '%s\n' "$1" "$2" | sort -V | tail -n 1)" == "$1" ]]
-}
-
-# migrations_of <program image>: its migrations, one a line: module, version,
-# checksum and description
-migrations_of() {
-    local described
-    described="$(docker run --rm "$1" describe --json)" || die "$1 could not list its migrations"
-    jq -r '({id: "skali", migrations}, .modules[]) | .id as $module | .migrations[]
-        | [$module, .version, .checksum, .description] | @tsv' <<< "$described"
-}
-
-# version_text <newest> <production or nothing> <folder with the version file>:
-# the text of the version pull request
-version_text() {
-    local newest="$1" production="$2" work="$3" added image
-    if [[ -z "$production" ]]; then
-        echo "This is the first version of production: $newest."
-    else
-        image="$(git -C "$REPO_DIR" show "origin/main:$version_file" | sed -n 's/^ *program: *"\(.*\)"$/\1/p')"
-        migrations_of "$image" > "$work/old-migrations" || return 1
-        migrations_of "$(sed -n 's/^ *program: *"\(.*\)"$/\1/p' "$work/version.yaml")" \
-            > "$work/new-migrations" || return 1
-        added="$(awk -F '\t' '
-            NR == FNR { old[$1 FS $2] = $3; next }
-            !(($1 FS $2) in old) { print "- " $1 ": migration " $2 ", " $4; next }
-            old[$1 FS $2] != $3 { print "- " $1 ": migration " $2 ", " $4 " (its content has changed)" }
-        ' "$work/old-migrations" "$work/new-migrations")"
-        if [[ -n "$added" ]]; then
-            echo "**Warning: this version has database migrations.** Going back past them means restoring"
-            echo "the database (ADR 0027)."
-            echo
-            echo "$added"
-            echo
-        fi
-        echo "Changes since $production, which production runs now:"
-        echo
-        git -C "$REPO_DIR" log --first-parent --format='- %s' "$production..$newest" -- . ":(exclude)$version_file" ||
-            return 1
-    fi
-    echo
-    echo "**Merging this is what deploys $newest.**"
-}
-
-# version_commit <title> <folder with the version file>: main with that file,
-# without touching the checkout; prints the commit
-version_commit() {
-    local blob tree
-    export GIT_INDEX_FILE="$2/index"
-    export GIT_AUTHOR_NAME='github-actions[bot]' GIT_COMMITTER_NAME='github-actions[bot]'
-    export GIT_AUTHOR_EMAIL='41898282+github-actions[bot]@users.noreply.github.com'
-    export GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
-    # a failed step must not leave a tree that lacks main's files
-    git -C "$REPO_DIR" read-tree origin/main || return 1
-    blob="$(git -C "$REPO_DIR" hash-object -w "$2/version.yaml")" || return 1
-    git -C "$REPO_DIR" update-index --add --cacheinfo "100644,$blob,$version_file" || return 1
-    tree="$(git -C "$REPO_DIR" write-tree)" || return 1
-    git -C "$REPO_DIR" commit-tree "$tree" -p origin/main -m "$1"
-}
-
 # Opens the one pull request that moves production to the newest release, or
 # brings it up to date; merging it is what deploys
 version_pull_request() (
     newest="$(last_release)"
     [[ -n "$newest" ]] || return 0
     git -C "$REPO_DIR" fetch --quiet --tags origin main
-    production="$(git -C "$REPO_DIR" show "origin/main:$version_file" 2> /dev/null | named_release)" || true
+    production="$(production_release)"
     # never back: a person may have moved production on, or an older run be late
     [[ -z "$production" ]] || is_newer "$newest" "$production" || return 0
 
-    title="chore(release): production to $newest"
-    pulls="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$version_branch" --state all --limit 100 \
-        --json number,state,title,body)" || die "GitHub could not be asked about the version pull request"
+    title="$(version_title "$newest")"
+    pulls="$(version_pulls)" || exit 1
     # one that was merged or closed for this release was not missing
     ! jq -e --arg title "$title" 'any(.[]; .state != "OPEN" and .title == $title)' <<< "$pulls" > /dev/null ||
         return 0
-    open="$(jq -c 'first(.[] | select(.state == "OPEN")) // empty' <<< "$pulls")"
+    open="$(open_pull "$pulls")"
     [[ -z "$open" ]] || ! is_newer "$(jq -r '.title | split(" ") | last' <<< "$open")" "$newest" || return 0
+    # a version chosen by hand (deploy.sh) stays until there is a newer release
+    ! jq -e --arg kept "$(replaced_after "$newest")" '.body | contains($kept)' <<< "${open:-null}" > /dev/null 2>&1 ||
+        return 0
 
     work="$(mktemp -d)"
     trap 'rm -rf "$work"' EXIT
-    gh release download "$newest" --repo "$GITHUB_REPOSITORY" --pattern "$digests" --dir "$work" ||
-        die "the digests of $newest could not be fetched"
-    {
-        echo "# What production runs. Written by the release job; merging it is what deploys."
-        echo "release: $newest"
-        cat "$work/$digests"
-    } > "$work/version.yaml"
+    write_version_file "$newest" "$work"
     version_text "$newest" "$production" "$work" > "$work/text.md" || die "the text could not be written"
-    if [[ -n "$open" && "$(jq -r .title <<< "$open")" == "$title" &&
-        "$(jq -r .body <<< "$open")" == "$(cat "$work/text.md")" ]]; then
-        return 0
-    fi
+    ! says "$open" "$title" "$work" || return 0
 
-    commit="$(version_commit "$title" "$work")" || die "the version file could not be committed"
-    git -C "$REPO_DIR" push --quiet --force origin "$commit:refs/heads/$version_branch" ||
-        die "the branch $version_branch could not be pushed"
-    if [[ -n "$open" ]]; then
-        gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$(jq -r .number <<< "$open")" \
-            -f "title=$title" -F "body=@$work/text.md" > /dev/null || die "the version pull request was not updated"
-    else
-        gh pr create --repo "$GITHUB_REPOSITORY" --head "$version_branch" --base main \
-            --title "$title" --body-file "$work/text.md" > /dev/null ||
-            die "the version pull request was not opened. If GitHub says that Actions may not create pull
+    export GIT_AUTHOR_NAME='github-actions[bot]' GIT_COMMITTER_NAME='github-actions[bot]'
+    export GIT_AUTHOR_EMAIL='41898282+github-actions[bot]@users.noreply.github.com'
+    export GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+    propose "$title" "$work" "$open" ". If GitHub says that Actions may not create pull
 requests: switch on 'Allow GitHub Actions to create and approve pull requests' in the organization's and
-in the repo's Actions settings. Then run this job again ('Re-run failed jobs')."
-    fi
+in the repo's Actions settings. Then run this job again ('Re-run failed jobs')." > /dev/null || exit 1
     echo "the version pull request moves production to $newest"
 )
 

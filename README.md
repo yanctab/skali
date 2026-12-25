@@ -131,6 +131,7 @@ just argocd-up        Argo CD runs the test environment and the rehearsal, see b
 just try [--recreate-database] [<number>...]
                       put the latest main, and pull requests, into the test environment
 just release          release what has changed on main; CI runs it, see below
+just deploy v0.3.0    open the version pull request that moves production to that release
 just status demo      what runs in the local cluster and whether it is healthy
 just logs demo        the logs of api and its migration in the local cluster
 just cluster-run demo tick
@@ -492,12 +493,12 @@ database and users. It shares nothing with the test environment.
 
 **It is updated by merging a pull request.** As its last step the release job opens one, from the
 branch `release/production`, that changes one file, `deploy/production/version.yaml`: the release by
-its tag, and both images by digest. There is only one, always for the newest release. Its text lists
+its tag, and both images by digest. There is only one; the release job makes it for the newest release. Its text lists
 what is new since the version production runs, and says at the top when there are database
 migrations, since going back past them means restoring the database. **Merging it is what deploys**,
 and gives no new release. GitHub asks you to approve its CI run, because a workflow opened it. A pull
-request that you close is not opened again for the same release. To go to another release, change the
-file in a pull request of your own.
+request that you close is not opened again for the same release. To go to another release, use
+[`just deploy`](#another-release).
 
 **Argo CD** looks at the file on `main` every few minutes and runs what it names, with the chart and
 the other values (`deploy/production/values.yaml`) of that release's tag. So a change to a setting of
@@ -512,6 +513,26 @@ cannot be read, and never the database.
 The release job may open pull requests only when "Allow GitHub Actions to create and approve pull
 requests" is on, both in the organization's and in the repo's Actions settings; else its last step
 fails and says so.
+
+### Another release
+
+`just deploy v0.3.0` opens the same pull request for any release, older or newer, or changes the one
+that is open. It changes only the version file, with the digests from that release's `images.yaml`,
+and **merging it is what deploys**. It works with your own login: `gh` must be logged in and you must
+be allowed to push to the repo's remote. To compare the migrations it runs both program images with
+Docker. It asks for no other token. Only skali has it.
+
+For an older release the pull request says that it goes back, and lists the changes that disappear.
+It opens nothing, and says why, when:
+
+- the release is older and a migration lies between it and what production runs: it names them. skali
+  refuses a database with migrations it does not know, so going back past them takes a restored
+  database, which comes with [the backups](https://github.com/yanctab/skali/issues/541);
+- there is no such release; it lists the latest ones;
+- production already runs it.
+
+**Merge a version that you chose by hand before the next release.** The next release updates the
+pull request as usual, so it then proposes the newest release again.
 
 ## Running the tick
 

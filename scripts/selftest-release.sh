@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests `just release`, in a scratch repo with a local remote. docker, gh and
+# Tests `just release` and `just deploy`, in a scratch repo with a local remote. docker, gh and
 # curl are stand-ins (system boundaries); git is real. Part of `just selftest`.
 set -euo pipefail
 
@@ -152,7 +152,7 @@ source_repo="$tmp/source" origin="$tmp/origin.git" runner="$tmp/runner"
 state="$tmp/state"
 mkdir -p "$source_repo/scripts" "$source_repo/variants" "$tmp/bin"
 cp "$skali/skali.just" "$skali/justfile" "$skali/.gitignore" "$source_repo/"
-cp "$skali/scripts/lib.sh" "$skali/scripts/release.sh" "$source_repo/scripts/"
+cp "$skali/scripts/"{lib,release,deploy,version-lib}.sh "$source_repo/scripts/"
 printf 'tiles = []\n' > "$source_repo/variants/demo.toml"
 cat > "$source_repo/scripts/package.sh" << 'STUB'
 #!/usr/bin/env bash
@@ -182,6 +182,7 @@ field() {
     done
 }
 case "$1 $2" in
+    "repo view") echo Club/skali ;;
     "pr list")
         if compgen -G "$pulls/*.json" > /dev/null; then jq -s . "$pulls"/*.json; else echo '[]'; fi
         ;;
@@ -192,7 +193,9 @@ case "$1 $2" in
         number="$(($(ls "$pulls" | wc -l) + 1))"
         jq -n --argjson number "$number" --arg title "$(field --title "$@")" \
             --rawfile body "$(field --body-file "$@")" \
-            '{number: $number, state: "OPEN", title: $title, body: $body}' > "$pulls/$number.json"
+            '{number: $number, state: "OPEN", title: $title, body: $body,
+              url: "https://github.com/Club/skali/pull/\($number)"}' > "$pulls/$number.json"
+        jq -r .url "$pulls/$number.json"
         ;;
     "api -X")
         number="${4##*/}" title="" body=""
@@ -596,6 +599,156 @@ opens_only_the_missing_one() {
     [[ -z "$(steps)" && "$(pull_count)" == 1 ]] || { echo "steps: $(steps); pulls: $(pull_count)"; return 1; }
 }
 check "running a stopped run again opens the pull request if only that was missing" opens_only_the_missing_one
+
+# `just deploy <version>`, run by a person in a clone of their own
+person="$tmp/person"
+
+# deploy <version>
+deploy() {
+    rm -rf "$person"
+    git clone -q "$origin" "$person" || return 1
+    env -u GH_TOKEN -u GITHUB_REPOSITORY STATE="$state" PATH="$tmp/bin:$PATH" \
+        just --justfile "$person/justfile" --working-directory "$person" deploy "$1"
+}
+
+# Two releases, both merged: production runs v0.1.1
+two_releases() {
+    fresh
+    release && merge_version || return 1
+    merge "fix: a fault"
+    release && merge_version
+}
+
+goes_back() {
+    two_releases || return 1
+    deploy v0.1.0 || return 1
+    [[ "$(pull_count)" == 3 && "$(pull 3 .title)" == "chore(release): production to v0.1.0" ]] ||
+        { pull_count; cat "$state/calls"; return 1; }
+    [[ "$(git -C "$origin" rev-parse "$branch^")" == "$(git -C "$origin" rev-parse main)" &&
+        "$(git -C "$origin" diff --name-only main "$branch")" == "$version_file" ]] ||
+        { git -C "$origin" diff --stat main "$branch"; return 1; }
+    on_branch | grep -qx 'release: v0.1.0' || { on_branch; return 1; }
+}
+check "just deploy opens the version pull request for an older release without a migration between" goes_back
+
+digests_of_the_release() {
+    [[ "$(on_branch | sed -n '/^images:/,$p')" == "$(cat "$state/releases/v0.1.0/images.yaml")" ]] ||
+        { on_branch; return 1; }
+}
+check "the digests are those of the file attached to the release" digests_of_the_release
+
+updates_the_open_one() {
+    two_releases || return 1
+    merge "fix: another fault"
+    release || return 1
+    deploy v0.1.0 || return 1
+    [[ "$(pull_count)" == 3 && "$(pull 3 .title)" == *v0.1.0 && "$(pull 3 .state)" == OPEN ]] &&
+        on_branch | grep -qx 'release: v0.1.0' || { pull_count; pull 3 .title; on_branch; return 1; }
+}
+check "just deploy updates the open version pull request" updates_the_open_one
+
+# the branch and the pull requests are as `before` found them
+before() { git -C "$origin" for-each-ref refs/heads; cat "$state"/pulls/*.json; }
+
+# refused <version> <text...>: `just deploy` fails, says it all and opens nothing
+refused() {
+    local version="$1" was text
+    shift
+    was="$(before)"
+    ! deploy "$version" > "$tmp/run" 2>&1 || { echo "succeeded"; cat "$tmp/run"; return 1; }
+    for text in "$@"; do
+        grep -qF -- "$text" "$tmp/run" || { echo "not said: $text"; cat "$tmp/run"; return 1; }
+    done
+    [[ "$(before)" == "$was" ]] || { echo "something was changed"; return 1; }
+}
+
+says_what_disappears() {
+    two_releases && deploy v0.1.0 || return 1
+    local body
+    body="$(pull 3 .body)"
+    [[ "$body" == *"goes back"* && "$body" == *disappear*"- fix: a fault"* && "$body" != *"the start"* &&
+        "$body" != *"production to"* ]] || { echo "$body"; return 1; }
+}
+check "for an older version the pull request says that it goes back, and what disappears" says_what_disappears
+
+goes_forward() {
+    fresh
+    release && merge_version || return 1
+    merge "fix: skipped"
+    release || return 1
+    merge "feat: newest"
+    release || return 1
+    deploy v0.1.1 || return 1
+    local body
+    body="$(pull 2 .body)"
+    [[ "$(pull 2 .title)" == *v0.1.1 && "$body" == *"since v0.1.0"*"- fix: skipped"* && "$body" != *"feat: newest"* &&
+        "$body" != *"goes back"* ]] || { echo "$body"; return 1; }
+}
+check "for a newer version it lists the changes up to that version" goes_forward
+
+# production runs v0.2.0, which added a migration that v0.1.0 lacks
+needs_a_restore() {
+    fresh
+    release && merge_version || return 1
+    merge "feat: scores"
+    cat > "$state/migrations-v0.2.0" << 'JSON'
+{"migrations":[{"version":1,"description":"accounts","checksum":"aaa"}],
+ "modules":[{"id":"games","migrations":[{"version":2,"description":"add scores","checksum":"bbb"}]}]}
+JSON
+    release && merge_version || return 1
+    refused v0.1.0 "games: migration 2, add scores" "restore" || return 1
+    ! grep -q 'skali: migration 1' "$tmp/run" || { cat "$tmp/run"; return 1; }
+}
+check "with a migration between, just deploy does not go back: it names it and says that a restore is needed" needs_a_restore
+
+unknown_version() {
+    two_releases || return 1
+    refused v9.9.9 "there is no release v9.9.9" "v0.1.1 v0.1.0"
+}
+check "an unknown version is refused, and the latest ones are listed" unknown_version
+
+runs_already() {
+    two_releases || return 1
+    refused v0.1.1 "production already runs v0.1.1"
+}
+check "the version that production already runs is refused" runs_already
+
+own_login() {
+    two_releases || return 1
+    : > "$state/calls"
+    deploy v0.1.0 || return 1
+    ! grep -q '^docker login' "$state/calls" || { cat "$state/calls"; return 1; }
+    [[ "$(git -C "$origin" log -1 --format='%an %cn' "$branch")" == "Ann Ann" ]] ||
+        { git -C "$origin" log -1 --format='%an %cn' "$branch"; return 1; }
+}
+check "just deploy works as the one who runs it, without a token or a login of its own" own_login
+
+# production runs v0.1.0, the newest is v0.1.2, and a person has chosen v0.1.1
+chosen_by_hand() {
+    fresh
+    release && merge_version || return 1
+    merge "fix: a fault"
+    release || return 1
+    merge "fix: another fault"
+    release || return 1
+    deploy v0.1.1
+}
+kept_without_a_new_release() {
+    chosen_by_hand || return 1
+    merge "docs: describe it" README.md
+    release || return 1
+    [[ "$(pull 2 .title)" == *v0.1.1 ]] && on_branch | grep -qx 'release: v0.1.1' || { pull 2 .title; return 1; }
+}
+check "the release job leaves a version chosen by hand while there is no new release" kept_without_a_new_release
+
+next_release_updates_it() {
+    chosen_by_hand || return 1
+    merge "fix: a third fault"
+    release || return 1
+    [[ "$(pull_count)" == 2 && "$(pull 2 .title)" == *v0.1.3 ]] && on_branch | grep -qx 'release: v0.1.3' ||
+        { pull_count; pull 2 .title; return 1; }
+}
+check "the next release updates the pull request as usual" next_release_updates_it
 
 if ((failed)); then
     echo "$failed selftest check(s) failed."
