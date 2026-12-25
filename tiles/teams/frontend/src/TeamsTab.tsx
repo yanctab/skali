@@ -62,6 +62,9 @@ export function refusal(error: unknown, name: string): string {
   if (reason === "team_not_removed") {
     return `${name} is not removed, so there is nothing to restore.`;
   }
+  if (reason === "team_not_delisted") {
+    return `${name} is not delisted, so there is nothing to decide about it.`;
+  }
   if (reason === "team_crawled") {
     return `${name} comes from Svenskalag. Change it there, and the next sync brings it here.`;
   }
@@ -85,6 +88,7 @@ interface TeamsTabProps {
 export function TeamsTab({ client, moduleId, teams, failed, reload }: TeamsTabProps) {
   // The team, or its coach or practice, that the open question is about
   const [asked, setAsked] = useState<AdminTeam | null>(null);
+  const [askedKeep, setAskedKeep] = useState<AdminTeam | null>(null);
   const [askedEntry, setAskedEntry] = useState<AskedEntry | null>(null);
   // What the last change did, and why one did not
   const [said, setSaid] = useState<string | null>(null);
@@ -167,6 +171,12 @@ export function TeamsTab({ client, moduleId, teams, failed, reload }: TeamsTabPr
       // Its forms, if one is open, go with it
       () => setEditing((open) => (open === team.id || isEntryOf(open, team.id) ? null : open)),
     );
+  const keep = (team: AdminTeam) =>
+    change(
+      () => client.writeModule(moduleId, "POST", `/admin/teams/${team.id}/keep`),
+      ofTeam(team.name),
+      `${team.name} is kept as a team added by hand. It is with the other teams below.`,
+    );
   const restore = (team: AdminTeam) =>
     change(
       () => client.writeModule(moduleId, "POST", `/admin/teams/${team.id}/restore`),
@@ -233,6 +243,7 @@ export function TeamsTab({ client, moduleId, teams, failed, reload }: TeamsTabPr
           onSaveEntry={saveEntry}
           onDeleteEntry={setAskedEntry}
           onRemove={setAsked}
+          onKeep={setAskedKeep}
           onRestore={restore}
         />
       )}
@@ -244,6 +255,16 @@ export function TeamsTab({ client, moduleId, teams, failed, reload }: TeamsTabPr
             takeAway(asked);
           }}
           onCancel={() => setAsked(null)}
+        />
+      )}
+      {askedKeep && (
+        <KeepQuestion
+          team={askedKeep}
+          onConfirm={() => {
+            setAskedKeep(null);
+            keep(askedKeep);
+          }}
+          onCancel={() => setAskedKeep(null)}
         />
       )}
       {askedEntry && (
@@ -295,6 +316,15 @@ interface QuestionProps {
   onCancel: () => void;
 }
 
+/** What is asked before a delisted team is kept: it cannot be taken back. */
+export function KeepQuestion({ team, onConfirm, onCancel }: QuestionProps) {
+  return (
+    <ConfirmDialog confirmLabel="Keep as manual team" onConfirm={onConfirm} onCancel={onCancel}>
+      {`Keep ${team.name} as a manual team? Members and LLMs see it again, with its coaches and practices, and no sync changes it. If it returns to the team list, it is added as a team of its own.`}
+    </ConfirmDialog>
+  );
+}
+
 /** What is asked before a team is deleted, or removed. */
 export function Question({ team, onConfirm, onCancel }: QuestionProps) {
   return (
@@ -306,7 +336,9 @@ export function Question({ team, onConfirm, onCancel }: QuestionProps) {
     >
       {team.manual
         ? `Delete ${team.name} for good? This cannot be undone.`
-        : `Remove ${team.name}? Members and LLMs no longer see it, and a sync leaves it out. You can restore it under Removed teams.`}
+        : team.status === "delisted"
+          ? `Remove ${team.name}? Members and LLMs do not see it, also if it comes back to the team list. You can restore it under Removed teams.`
+          : `Remove ${team.name}? Members and LLMs no longer see it, and a sync leaves it out. You can restore it under Removed teams.`}
     </ConfirmDialog>
   );
 }
@@ -327,10 +359,14 @@ interface RosterProps {
   ) => Promise<Wrong | null>;
   onDeleteEntry: (asked: AskedEntry) => void;
   onRemove: (team: AdminTeam) => void;
+  onKeep: (team: AdminTeam) => void;
   onRestore: (team: AdminTeam) => void;
 }
 
-/** The teams under their groups, and below them, apart, the removed ones. */
+/**
+ * The delisted teams, which wait for a decision, then the teams under their
+ * groups, and below them, apart, the removed ones.
+ */
 export function Roster({
   teams,
   editing,
@@ -340,15 +376,17 @@ export function Roster({
   onSaveEntry,
   onDeleteEntry,
   onRemove,
+  onKeep,
   onRestore,
 }: RosterProps) {
   // Not `disabled`, which would drop the focus
   const press = (act: (team: AdminTeam) => void, team: AdminTeam) => () => {
     if (!waiting) act(team);
   };
-  const listed = teams.filter((team) => team.status !== "removed");
+  const listed = teams.filter((team) => team.status === "active");
+  const delisted = teams.filter((team) => team.status === "delisted");
   const removed = teams.filter((team) => team.status === "removed");
-  const groups = [...new Set(listed.map((team) => team.group).filter(Boolean))];
+  const groups = [...new Set([...listed, ...delisted].map((team) => team.group).filter(Boolean))];
 
   const form = (team: AdminTeam | null, level: "h2" | "h3" = "h2") => (
     <TeamForm
@@ -399,6 +437,8 @@ export function Roster({
             Remove what is not a team, such as a camp. What you add by hand is marked; the rest
             comes from Svenskalag and is corrected there.
           </p>
+        ) : delisted.length > 0 ? (
+          <p>No team is active, so members see none.</p>
         ) : (
           <p>Every team is removed, so members see none.</p>
         )}
@@ -409,6 +449,44 @@ export function Roster({
         )}
       </div>
       {editing === "add" && <Panel>{form(null)}</Panel>}
+      {delisted.length > 0 && (
+        <Panel>
+          <SectionTitle as="h2">Delisted teams</SectionTitle>
+          <p className="max-w-prose text-sm text-muted">
+            These are no longer on the team list, so members and LLMs do not see them. Remove one,
+            or keep it as a team of your own. One that comes back to the list is shown again by
+            itself.
+          </p>
+          <TeamRows
+            teams={delisted}
+            withGroup
+            choicesUnderName
+            below={(team) => entryForm(team, "h3")}
+            entries={{ onEdit, onDelete: onDeleteEntry }}
+          >
+            {(team) => (
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  aria-disabled={waiting}
+                  onClick={press(onKeep, team)}
+                >
+                  Keep as manual team<span className="sr-only"> {team.name}</span>
+                </Button>
+                <Button
+                  variant="quiet"
+                  size="sm"
+                  aria-disabled={waiting}
+                  onClick={press(onRemove, team)}
+                >
+                  Remove<span className="sr-only"> {team.name}</span>
+                </Button>
+              </>
+            )}
+          </TeamRows>
+        </Panel>
+      )}
       {byGroup(listed).map(({ group, heading, teams: inGroup }) => (
         <Panel key={group}>
           {heading && <SectionTitle as="h2">{heading}</SectionTitle>}
@@ -489,6 +567,11 @@ interface TeamRowsProps {
   instead?: (team: AdminTeam) => ReactNode;
   /** What stands under a team in its row, if anything. */
   below?: (team: AdminTeam) => ReactNode;
+  /**
+   * What is done with a team stands under its name, not at the end of the row:
+   * for choices too long for that.
+   */
+  choicesUnderName?: boolean;
   /** Left out where coaches and practices are only read. */
   entries?: Entries;
   /** What is done with a team. */
@@ -496,7 +579,15 @@ interface TeamRowsProps {
 }
 
 /** A team a row, with its coaches and practices; on a narrow screen they stack. */
-function TeamRows({ teams, withGroup = false, instead, below, entries, children }: TeamRowsProps) {
+function TeamRows({
+  teams,
+  withGroup = false,
+  instead,
+  below,
+  choicesUnderName = false,
+  entries,
+  children,
+}: TeamRowsProps) {
   return (
     <ul className="flex flex-col divide-y divide-border">
       {teams.map((team) => {
@@ -504,11 +595,20 @@ function TeamRows({ teams, withGroup = false, instead, below, entries, children 
         return (
           <li key={team.id} className="py-4 first:pt-0 last:pb-0">
             {instead?.(team) ?? (
-              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-6 gap-y-3 break-words md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.5fr)_9rem]">
-                <div>
+              <div
+                className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-6 gap-y-3 break-words ${
+                  choicesUnderName
+                    ? "md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.5fr)]"
+                    : "md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.5fr)_9rem]"
+                }`}
+              >
+                <div className={choicesUnderName ? "col-span-2 md:col-span-1" : undefined}>
                   <p className="font-semibold">{team.name}</p>
                   {withGroup && team.group && <p className="text-sm text-muted">{team.group}</p>}
                   {team.manual && <Badge>Added by hand</Badge>}
+                  {choicesUnderName && (
+                    <div className="mt-2 flex flex-wrap gap-1">{children(team)}</div>
+                  )}
                 </div>
                 <EntryList
                   team={team}
@@ -543,9 +643,11 @@ function TeamRows({ teams, withGroup = false, instead, below, entries, children 
                 </EntryList>
                 {/* Level with the team's name, on a narrow screen too: under the practices it
                     would read as theirs. Raised to stand on the name's line */}
-                <div className="col-start-2 row-start-1 -mt-1 flex gap-1 justify-self-end md:col-start-4">
-                  {children(team)}
-                </div>
+                {!choicesUnderName && (
+                  <div className="col-start-2 row-start-1 -mt-1 flex gap-1 justify-self-end md:col-start-4">
+                    {children(team)}
+                  </div>
+                )}
               </div>
             )}
             {under && <div className="mt-4 border-t border-border pt-4">{under}</div>}

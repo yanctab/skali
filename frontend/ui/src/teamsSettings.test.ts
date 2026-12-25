@@ -13,7 +13,7 @@ const defaults = {
 
 it("starts from the default headings and pause, with an empty address", () => {
   const form = renderToStaticMarkup(
-    h(SourceForm, { source: defaults, save: async () => defaults }),
+    h(SourceForm, { source: defaults, save: async () => defaults, crawledTeams: async () => 0 }),
   );
   const inputs = [...form.matchAll(/<input[^>]* value="([^"]*)"/g)].map((input) => input[1]);
   const areas = [...form.matchAll(/<textarea[^>]*>([^<]*)</g)].map((area) => area[1]);
@@ -25,7 +25,7 @@ it("starts from the default headings and pause, with an empty address", () => {
 
 it("asks for the pause in seconds", () => {
   const form = renderToStaticMarkup(
-    h(SourceForm, { source: defaults, save: async () => defaults }),
+    h(SourceForm, { source: defaults, save: async () => defaults, crawledTeams: async () => 0 }),
   );
   expect(form).toContain("Pause between requests, in seconds");
 });

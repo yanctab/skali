@@ -51,6 +51,7 @@ const roster = (over: Partial<Parameters<typeof Roster>[0]> = {}) =>
       onSaveEntry: async () => null,
       onDeleteEntry() {},
       onRemove() {},
+      onKeep() {},
       onRestore() {},
       ...over,
     }),
