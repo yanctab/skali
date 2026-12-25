@@ -2,6 +2,7 @@ import type { TilePageProps } from "@skali/kit";
 import { useState } from "react";
 import { Background } from "./Background";
 import { LookSection } from "./LookSection";
+import { SaveSample } from "./SaveSample";
 import { Templates } from "./Templates";
 import { Venues } from "./Venues";
 
@@ -15,6 +16,9 @@ export function WeekendPostTab(props: Pick<TilePageProps, "client" | "moduleId">
         <Background {...props} onUploaded={() => setBackground((uploads) => uploads + 1)} />
       </div>
       <LookSection {...props} background={background} />
+      <div className="max-w-2xl">
+        <SaveSample {...props} />
+      </div>
       <div className="max-w-2xl">
         <Templates {...props} />
       </div>

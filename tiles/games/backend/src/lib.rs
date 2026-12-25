@@ -82,6 +82,7 @@ pub fn module() -> Module {
             Route::get("/weekend-post/weekend", "post", post::weekend),
             Route::get("/weekend-post", "post", post::routes::read_post),
             Route::post("/weekend-post/render", "post", post::routes::render),
+            Route::get("/weekend-post/sample", "post", post::api::sample),
             Route::get(
                 "/admin/weekend-post/settings",
                 "configure",
@@ -106,6 +107,11 @@ pub fn module() -> Module {
                 "/admin/weekend-post/preview",
                 "configure",
                 post::routes::preview,
+            ),
+            Route::post(
+                "/admin/weekend-post/sample",
+                "configure",
+                post::routes::save_sample,
             ),
             Route::get(
                 "/admin/weekend-post/venues",

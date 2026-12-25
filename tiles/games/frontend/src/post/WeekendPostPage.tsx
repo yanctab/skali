@@ -4,6 +4,7 @@ import { dayName } from "../schedule";
 import { Picture } from "./Picture";
 import { PostRows, type Post } from "./PostRows";
 import { PostText, writeText } from "./PostText";
+import { Sample } from "./Sample";
 
 interface Weekend {
   saturday: string;
@@ -116,6 +117,7 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
         {changed && (
           <p role="status">The games have changed, so the list was read again. Check the ticks.</p>
         )}
+        {!post && <Sample moduleId={moduleId} />}
         {post && <PostRows post={post} unticked={unticked} onTick={tick} />}
         {unwritten && (
           <Message>The text could not be written. Press Generate to try again.</Message>

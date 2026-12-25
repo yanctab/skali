@@ -135,6 +135,7 @@ pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Resp
     let Ok(picture) = draw(&ctx, days, look, templates).await else {
         return failed();
     };
+    let picture = Drawn::from(picture);
     Json(json!({
         "text": text,
         "png_base64": picture.png_base64,
@@ -151,24 +152,29 @@ struct Drawn {
     picture_refused: Option<&'static str>,
 }
 
-/// The days drawn on the stored background.
+impl From<Result<Vec<u8>, &'static str>> for Drawn {
+    fn from(drawn: Result<Vec<u8>, &'static str>) -> Self {
+        Drawn {
+            picture_refused: drawn.as_ref().err().copied(),
+            png_base64: drawn.ok().map(|png| STANDARD.encode(png)),
+        }
+    }
+}
+
+/// The days drawn on the stored background, as a PNG, or why there is none.
 async fn draw(
     ctx: &Ctx,
     days: Vec<Day>,
     look: Look,
     templates: Templates,
-) -> Result<Drawn, sqlx::Error> {
-    let none = |picture_refused| Drawn {
-        png_base64: None,
-        picture_refused: Some(picture_refused),
-    };
+) -> Result<Result<Vec<u8>, &'static str>, sqlx::Error> {
     // A picture that could not be drawn: the cause is logged
     let not_drawn = |cause: &str| {
         tracing::warn!(cause, "the weekend post picture could not be drawn");
-        none("render_failed")
+        Err("render_failed")
     };
     let Some(background) = image::background(ctx.db()).await? else {
-        return Ok(none("no_background"));
+        return Ok(Err("no_background"));
     };
     // Drawing takes a while, so it is kept off the server's own threads
     let drawn = tokio::task::spawn_blocking(move || {
@@ -183,11 +189,8 @@ async fn draw(
         )
     });
     Ok(match drawn.await {
-        Ok(Ok(png)) => Drawn {
-            png_base64: Some(STANDARD.encode(png)),
-            picture_refused: None,
-        },
-        Ok(Err(why)) if why == TOO_MANY => none("too_many_games_for_area"),
+        Ok(Ok(png)) => Ok(png),
+        Ok(Err(why)) if why == TOO_MANY => Err("too_many_games_for_area"),
         Ok(Err(why)) => not_drawn(&why),
         Err(why) => not_drawn(&why.to_string()),
     })
@@ -210,9 +213,40 @@ pub async fn preview(ctx: Ctx, body: Result<Json<Fields>, JsonRejection>) -> Res
         return failed();
     };
     match draw(&ctx, sample::days(), look, templates).await {
-        Ok(drawn) => Json(drawn).into_response(),
+        Ok(drawn) => Json(Drawn::from(drawn)).into_response(),
         Err(_) => failed(),
     }
+}
+
+/// `POST /admin/weekend-post/sample`: the saved look drawn with the made-up
+/// games of the preview, and stored as the sample.
+pub async fn save_sample(ctx: Ctx) -> Response {
+    let Ok(Ok(look)) = saved::load(ctx.db())
+        .await
+        .map(|fields| fields.look(LookInput::default()))
+    else {
+        return failed();
+    };
+    let Ok(settings) = settings::load(ctx.db()).await else {
+        return failed();
+    };
+    let Ok(templates) = settings.templates() else {
+        return failed();
+    };
+    let png = match draw(&ctx, sample::days(), look, templates).await {
+        Ok(Ok(png)) => png,
+        // The sample there was stays
+        Ok(Err(reason)) => return refused(StatusCode::CONFLICT, reason),
+        Err(_) => return failed(),
+    };
+    if image::set_sample(ctx.db(), &png).await.is_err() {
+        return failed();
+    }
+    let action = "games.weekend_post.sample_saved";
+    if ctx.audit(action, None, json!({})).await.is_err() {
+        return failed();
+    }
+    StatusCode::NO_CONTENT.into_response()
 }
 
 /// `GET /admin/weekend-post/settings`.
