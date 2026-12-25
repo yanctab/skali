@@ -83,6 +83,19 @@ pub async fn coached(db: &PgPool) -> Result<HashSet<String>, sqlx::Error> {
     Ok(paths.into_iter().collect())
 }
 
+/// The paths of the teams that have practices from their page.
+pub async fn practised(db: &PgPool) -> Result<HashSet<String>, sqlx::Error> {
+    let paths: Vec<String> = sqlx::query_scalar(
+        "SELECT t.source_ref FROM teams.team t
+         WHERE t.source_ref IS NOT NULL AND EXISTS (
+             SELECT 1 FROM teams.practice p
+             WHERE p.team_id = t.id AND p.origin = 'svenskalag')",
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(paths.into_iter().collect())
+}
+
 /// Stores the teams of the list, in its order, with what was read of each
 /// one's page. A team that is there keeps its `id`; one that is not on the list
 /// is left as it is, and so are the coaches and practices of one whose page

@@ -232,7 +232,8 @@ fn json_prints_the_result_as_json() {
                     "unread": []
                 }],
                 "without_coaches": [],
-                "lost_coaches": []
+                "lost_coaches": [],
+                "lost_practices": []
             })
         );
     });
@@ -911,6 +912,23 @@ fn a_sync_adds_changes_and_removes_practices_as_the_page_does() {
                 tuesday,
                 vec![]
             )
+        );
+    });
+}
+
+#[test]
+fn the_result_names_teams_that_had_practices_and_now_have_none() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/a", "A"), ("/b", "B")])).await;
+        let coach = ["Coaches", "Anna Example", ""];
+        let practising = team_page(&[&coach[..], &["Måndag 17.00-18.30"]].concat());
+        site.serve("/a", 200, &practising);
+        site.serve("/b", 200, &team_page(&coach));
+        sync(&app).await.unwrap();
+        site.serve("/a", 200, &team_page(&coach));
+        assert_eq!(
+            sync(&app).await.unwrap(),
+            "0 added, 0 updated\nhad practices, now none: A /a"
         );
     });
 }

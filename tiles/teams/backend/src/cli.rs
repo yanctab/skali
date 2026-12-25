@@ -58,6 +58,10 @@ fn notes(changes: &Changes) -> Vec<String> {
         .lost_coaches
         .iter()
         .map(|team| format!("had coaches, now none: {} {}", team.name, team.path));
+    let lost_practices = changes
+        .lost_practices
+        .iter()
+        .map(|team| format!("had practices, now none: {} {}", team.name, team.path));
     let without = changes
         .without_coaches
         .iter()
@@ -67,7 +71,12 @@ fn notes(changes: &Changes) -> Vec<String> {
             .iter()
             .map(|line| format!("unread: {} {}: {line}", page.name, page.path))
     });
-    failed.chain(lost).chain(without).chain(unread).collect()
+    failed
+        .chain(lost)
+        .chain(lost_practices)
+        .chain(without)
+        .chain(unread)
+        .collect()
 }
 
 /// What a dry run prints: each team that would change, and the numbers.
