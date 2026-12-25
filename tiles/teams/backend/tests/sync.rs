@@ -4,6 +4,7 @@
 mod site;
 
 use site::Site;
+use skali_module_api::serde_json::{self, Value};
 use skali_module_api::sqlx;
 use skali_testing::{json, run, TestApp};
 
@@ -145,5 +146,79 @@ fn a_new_name_or_group_updates_the_team_which_keeps_its_id() {
             (before[1].0, "B".to_string(), "Juniors".to_string(), "/b".to_string()),
         ];
         assert_eq!((said.as_str(), with_ids(&app).await), ("0 added, 2 updated", expected));
+    });
+}
+
+async fn dry_run(app: &TestApp) -> String {
+    app.command(ADMIN, &["sync", "--dry-run"]).await.unwrap()
+}
+
+#[test]
+fn a_dry_run_says_what_would_change_and_stores_nothing() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/youth-red", "Youth Red")])).await;
+        let first = dry_run(&app).await;
+        let nothing = stored(&app).await;
+        sync(&app).await.unwrap();
+        site.serve(
+            "/our-teams",
+            200,
+            &list_of(&[("/youth-red", "Youth Green"), ("/b", "B")]),
+        );
+        let then = dry_run(&app).await;
+        assert_eq!(
+            (first.as_str(), nothing, then.as_str(), stored(&app).await),
+            (
+                "would add: Youth Red (Youth) /youth-red\n1 would be added, 0 updated",
+                vec![],
+                "would update: Youth Green (Youth) /youth-red\nwould add: B (Youth) /b\n\
+                 1 would be added, 1 updated",
+                vec![team("Youth Red", "Youth", "/youth-red")]
+            )
+        );
+    });
+}
+
+#[test]
+fn json_prints_the_result_as_json() {
+    run(async {
+        let (_site, app) = club(&list_of(&[("/youth-red", "Youth Red")])).await;
+        let printed = app.command(ADMIN, &["sync", "--json"]).await.unwrap();
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(
+            printed,
+            json!({
+                "added": 1,
+                "updated": 0,
+                "teams": [
+                    { "change": "added", "name": "Youth Red", "group": "Youth", "path": "/youth-red" }
+                ]
+            })
+        );
+    });
+}
+
+#[test]
+fn a_list_that_answers_an_error_or_has_no_teams_fails_and_changes_nothing() {
+    run(async {
+        let (site, app) = club(LIST).await;
+        sync(&app).await.unwrap();
+        let before = with_ids(&app).await;
+        let mut failures = Vec::new();
+        for (status, body) in [(500, ""), (404, ""), (200, "<p>We have moved things.</p>")] {
+            site.serve("/our-teams", status, body);
+            failures.push(sync(&app).await.unwrap_err());
+        }
+        assert_eq!(
+            (failures, with_ids(&app).await),
+            (
+                vec![
+                    "the site answered 500".to_string(),
+                    "the site has no page at the address".to_string(),
+                    "there are no teams on the list".to_string(),
+                ],
+                before
+            )
+        );
     });
 }

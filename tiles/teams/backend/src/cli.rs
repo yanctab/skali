@@ -1,19 +1,54 @@
 //! The commands of the `teams` module: `skali teams ...`.
 
-use skali_module_api::clap::{ArgMatches, Command};
-use skali_module_api::{CommandResult, Ctx};
+use skali_module_api::clap::{Arg, ArgAction, ArgMatches, Command};
+use skali_module_api::{serde_json, CommandResult, Ctx};
 
+use crate::changes::{Changes, Kind};
 use crate::sync;
 
 /// `skali teams sync`.
 pub fn sync_command() -> Command {
-    Command::new("sync").about("Import the teams on the club's team list")
+    Command::new("sync")
+        .about("Import the teams on the club's team list")
+        .arg(flag("dry-run", "Only print what would change"))
+        .arg(flag("json", "Print the result as JSON"))
 }
 
-pub async fn sync(ctx: Ctx, _matches: ArgMatches) -> CommandResult {
-    let changes = sync::sync(ctx.db()).await?;
-    Ok(format!(
-        "{} added, {} updated",
+fn flag(name: &'static str, help: &'static str) -> Arg {
+    Arg::new(name)
+        .long(name)
+        .action(ArgAction::SetTrue)
+        .help(help)
+}
+
+pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
+    let dry_run = matches.get_flag("dry-run");
+    let changes = sync::sync(ctx.db(), dry_run).await?;
+    if matches.get_flag("json") {
+        return serde_json::to_string(&changes).map_err(|error| error.to_string());
+    }
+    Ok(match dry_run {
+        true => planned(&changes),
+        false => format!("{} added, {} updated", changes.added, changes.updated),
+    })
+}
+
+/// What a dry run prints: each team that would change, and the numbers.
+fn planned(changes: &Changes) -> String {
+    let teams = changes.teams.iter().map(|team| {
+        let what = match team.change {
+            Kind::Added => "add",
+            Kind::Updated => "update",
+        };
+        let group = match team.group.as_str() {
+            "" => String::new(),
+            group => format!(" ({group})"),
+        };
+        format!("would {what}: {}{group} {}", team.name, team.path)
+    });
+    let numbers = format!(
+        "{} would be added, {} updated",
         changes.added, changes.updated
-    ))
+    );
+    teams.chain([numbers]).collect::<Vec<_>>().join("\n")
 }

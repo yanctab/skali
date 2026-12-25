@@ -7,8 +7,9 @@ use url::Url;
 use crate::changes::{self, Changes};
 use crate::{list, repo};
 
-/// Reads the team list and stores its teams.
-pub async fn sync(db: &PgPool) -> Result<Changes, String> {
+/// Reads the team list and stores its teams; a dry run only tells what that
+/// would change.
+pub async fn sync(db: &PgPool, dry_run: bool) -> Result<Changes, String> {
     let source = repo::load(db)
         .await
         .map_err(|_| "could not read the source")?
@@ -21,12 +22,18 @@ pub async fn sync(db: &PgPool) -> Result<Changes, String> {
         Answer::Moved(_) => return Err("the list is elsewhere".to_string()),
     };
     let listed = list::teams(&html, &address);
+    // A changed page layout must not look like a club without teams
+    if listed.is_empty() {
+        return Err("there are no teams on the list".to_string());
+    }
     let stored = repo::crawled(db)
         .await
         .map_err(|_| "could not read the teams")?;
     let changes = changes::between(&listed, &stored);
-    repo::store(db, &listed)
-        .await
-        .map_err(|_| "could not store the teams")?;
+    if !dry_run {
+        repo::store(db, &listed)
+            .await
+            .map_err(|_| "could not store the teams")?;
+    }
     Ok(changes)
 }
