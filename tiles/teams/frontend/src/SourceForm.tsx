@@ -24,13 +24,13 @@ export function refusal(error: unknown): string {
   return refusals[reason ?? ""] ?? "Could not save the settings. Check the values and try again.";
 }
 
-/** The source as the fields show it: the headings one a line. */
+/** The source as the fields show it: the headings one a line, the pause in seconds. */
 function fields(source: Source) {
   return {
     address: source.address,
     coachHeadings: source.coach_headings.join("\n"),
     otherHeadings: source.other_headings.join("\n"),
-    pause: String(source.pause_ms),
+    pause: String(source.pause_ms / 1000),
   };
 }
 
@@ -117,8 +117,8 @@ export function SourceForm({ source, save }: SourceFormProps) {
 
       <Panel>
         <SectionTitle>Pace</SectionTitle>
-        <FormField label="Pause between requests, in milliseconds">
-          <TextInput type="number" required min={0} step={1} {...input("pause")} />
+        <FormField label="Pause between requests, in seconds">
+          <TextInput type="number" required min={0} step="any" {...input("pause")} />
         </FormField>
       </Panel>
 

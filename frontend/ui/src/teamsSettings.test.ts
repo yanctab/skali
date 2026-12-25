@@ -18,9 +18,16 @@ it("starts from the default headings and pause, with an empty address", () => {
   const inputs = [...form.matchAll(/<input[^>]* value="([^"]*)"/g)].map((input) => input[1]);
   const areas = [...form.matchAll(/<textarea[^>]*>([^<]*)</g)].map((area) => area[1]);
   expect([inputs, areas]).toEqual([
-    ["", "1500"],
+    ["", "1.5"],
     ["Tränare\nCoacher", "Kontaktperson\nInformation"],
   ]);
+});
+
+it("asks for the pause in seconds", () => {
+  const form = renderToStaticMarkup(
+    h(SourceForm, { source: defaults, save: async () => defaults }),
+  );
+  expect(form).toContain("Pause between requests, in seconds");
 });
 
 it("says each reason for a refusal in words of its own", () => {
