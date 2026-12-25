@@ -1,0 +1,24 @@
+# One Postgres, run by CloudNativePG, whose operator is installed apart from
+# this chart. It writes the secret `database-app`, with the password it made up
+# and the URL skali connects with. The user `skali` owns the database and is no
+# superuser.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: database
+spec:
+  instances: 1
+  # the major version of SKALI_POSTGRES_MAJOR in scripts/lib.sh
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.12-202612210809-standard-trixie
+  storage:
+    size: {{ .Values.database.size | quote }}
+  resources:
+    {{- toYaml .Values.resources.database | nindent 4 }}
+  bootstrap:
+    initdb:
+      database: skali
+      owner: skali
+      # set outright: CloudNativePG's default locale, C, breaks Swedish search
+      encoding: UTF8
+      localeCollate: en_US.utf8
+      localeCType: en_US.utf8
