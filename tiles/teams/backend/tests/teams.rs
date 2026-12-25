@@ -299,7 +299,11 @@ fn a_blank_name_is_refused_and_nothing_is_added_or_changed() {
         assert_eq!(
             (json!(answers), shown(&app, &admin).await),
             (
-                json!([[400, "name_empty"], [400, "name_empty"], [400, "team_invalid"]]),
+                json!([
+                    [400, "name_empty"],
+                    [400, "name_empty"],
+                    [400, "team_invalid"]
+                ]),
                 before
             )
         );
