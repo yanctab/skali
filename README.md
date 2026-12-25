@@ -58,8 +58,8 @@ An early skeleton. What works today:
   saves the address of the club's team list and the headings of its team pages on the page at
   `/teams/admin`, **Sync now** there or `skali teams sync` imports the teams on the list with their
   coaches and weekly practices, that page shows the progress, the result and the earlier syncs, the
-  page at `/teams` shows the teams, an admin adds those the website does not have, and an LLM
-  lists them over MCP
+  page at `/teams` shows the teams, an admin adds the teams, coaches and practices the website does
+  not have, and an LLM lists them over MCP
   ([spec](tiles/teams/README.md));
 - a first frontend: the panel as cards under section headings in the browser, with its name,
   welcome section, sections and order from the panel config, and an edit view for admins,
