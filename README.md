@@ -121,6 +121,7 @@ just seed demo       load example users with known passwords into the local data
 just package demo     build the images of the demo variant (needs only Docker), see below
 just cluster-up       create or update the local Kubernetes cluster, see below
 just cluster-down     remove the local cluster and all its data
+just cluster-trust    make this machine and your browsers trust its authority (asks for sudo)
 just describe demo    show what the build contains
 just tiles demo       list its tiles and whether the panel config has them
 just fmt              format the code, the frontend with Prettier
@@ -230,8 +231,36 @@ their own, in `~/.local/share/skali/` (or under `XDG_DATA_HOME`), and never your
 
 The certificate comes from a certificate authority of your own, made on the first run in
 `~/.local/share/skali/authority/`. It can sign for `localhost` names only, its key is readable by
-you only, and `just cluster-down` keeps it. Your machine does not trust it yet, so a browser warns;
-`just cluster-trust`, which will fix that, is not there yet.
+you only, and `just cluster-down` keeps it. Your machine does not trust it by itself, so a browser
+warns until you have run `just cluster-trust`.
+
+### Trusting the authority
+
+`just cluster-trust` is a step you choose to take, once; nothing else in skali asks for it. It adds
+the authority's certificate, never its key, to:
+
+- the machine's trusted certificates, for `curl` and other programs, as
+  `/usr/local/share/ca-certificates/skali-local-authority.crt`. This part, and only this, runs with
+  sudo (Ubuntu and Debian).
+- your browsers' own stores: `~/.pki/nssdb` (Chrome and Chromium), a Chromium snap's, and each
+  Firefox profile's, also a snap's or a flatpak's. It uses `certutil`, which `just setup` installs.
+
+What is trusted is your own authority, which can sign for `localhost` names only: it cannot vouch
+for any other site. It stays trusted after `just cluster-down` and `just cluster-up`. Run the
+command without sudo; it lists what it will change before it asks for your password, and it is safe
+to run again, also after the authority was made anew. Restart open browsers afterwards, and run it
+again for a browser or Firefox profile that is new since.
+
+To undo it:
+
+```
+sudo rm /usr/local/share/ca-certificates/skali-local-authority.crt
+sudo update-ca-certificates --fresh
+for db in ~/.pki/nssdb ~/snap/chromium/current/.pki/nssdb \
+    {~/.mozilla,~/.config/mozilla,~/snap/firefox/common/.mozilla,~/.var/app/org.mozilla.firefox/.mozilla}/firefox/*/; do
+    [ -f "${db%/}/cert9.db" ] && certutil -D -d "sql:${db%/}" -n 'skali local authority'
+done
+```
 
 A deployment's values are those of `deploy/chart/values.yaml`; an unknown one is refused. A variant
 repo sets its own in `deploy/<variant>/values.yaml` (skali's demo is in `examples/demo/`).
