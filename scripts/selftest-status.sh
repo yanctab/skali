@@ -27,6 +27,8 @@ mkdir -p "$tmp/repo/skali" "$tmp/repo/variants" "$tmp/bin" "$tmp/data/skali"
 cp -r "$skali/skali.just" "$skali/scripts" "$skali/deploy" "$tmp/repo/skali/"
 printf "import 'skali/skali.just'\n" > "$tmp/repo/justfile"
 printf 'tiles = []\n' > "$tmp/repo/variants/demo.toml"
+mkdir -p "$tmp/repo/deploy/demo"
+printf 'address: skali-demo.localhost\n' > "$tmp/repo/deploy/demo/values.yaml"
 touch "$tmp/data/skali/kubeconfig"
 state="$tmp/state"
 
@@ -212,12 +214,16 @@ logs_of_an_api_that_does_not_start() {
 check "just logs prints why an api that keeps restarting does not start" logs_of_an_api_that_does_not_start
 
 # The other tools of `just cluster-up`; helm fails for the release named in
-# helm-fails, and package.sh, which builds the images, is a stand-in too
+# helm-fails, and package.sh, which builds the images, is a stand-in too. The
+# chart is rendered by the real helm, which needs no cluster for it.
+REAL_HELM="$(command -v helm)"
+export REAL_HELM
 for tool in docker openssl curl; do
     printf '#!/usr/bin/env bash\n' > "$tmp/bin/$tool"
 done
 cat > "$tmp/bin/helm" << 'STUB'
 #!/usr/bin/env bash
+[[ "$1" != template ]] || exec "$REAL_HELM" "$@"
 if [[ -f "$STATE/helm-fails" && " $* " == *" --install $(cat "$STATE/helm-fails") "* ]]; then
     echo "Error: context deadline exceeded" >&2
     exit 1
@@ -260,6 +266,23 @@ a_failed_shared_tool_says_where_to_look() {
 }
 check "a failed install of cert-manager shows its events and points to status and logs" \
     a_failed_shared_tool_says_where_to_look
+
+# What skali answers with, for the stand-in curl: the panel's start page, and
+# that it is well
+cat > "$tmp/bin/curl" << 'STUB'
+#!/usr/bin/env bash
+case "$*" in
+    */api/healthz*) echo '{"status":"ok"}' ;;
+    *) echo '<div id="root"></div>' ;;
+esac
+STUB
+a_values_file_sets_the_address() {
+    healthy
+    printf 'address: panel.localhost\n' > "$tmp/repo/deploy/demo/values.yaml"
+    cluster_just cluster-up demo > "$tmp/said" 2>&1 || { cat "$tmp/said"; return 1; }
+    says '^skali is at https://panel\.localhost$'
+}
+check "cluster-up ends with the address of the values file, checked" a_values_file_sets_the_address
 
 # refuses <message> <recipe args...>: the recipe ends non-zero and says why,
 # having asked the local cluster's kubeconfig or nothing

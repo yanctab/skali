@@ -212,8 +212,9 @@ deletes everything in it.
 `just cluster-up [variant]` runs skali in a Kubernetes cluster on your own machine
 ([ADR 0026](docs/adr/0026-first-local-cluster.md)). It creates the cluster (k3d), installs
 cert-manager and CloudNativePG, builds the variant's images, loads them into the cluster, installs
-the Helm chart in `deploy/chart` and ends by printing an HTTPS address that it has checked,
-`https://skali-<variant>.localhost`. Without a variant it takes the repo's only one, else `demo`.
+the Helm chart in `deploy/chart` and ends by printing an HTTPS address that it has checked, the one
+[its values file](#the-values-file) sets, such as `https://skali-demo.localhost`. Without a variant
+it takes the repo's only one, else `demo`.
 Run it again after a change to [update the deployment](#updating-and-what-is-kept).
 
 What runs there, all on that one address:
@@ -247,6 +248,39 @@ The certificate comes from a certificate authority of your own, made on the firs
 `~/.local/share/skali/authority/`. It can sign for `localhost` names only, its key is readable by
 you only, and `just cluster-down` keeps it. Your machine does not trust it by itself, so a browser
 warns until you have run `just cluster-trust`.
+
+### The values file
+
+A variant is deployed with a values file of its own: `deploy/<variant>/values.yaml` in a variant
+repo, `examples/<variant>/values.yaml` in skali. It is all a variant repo adds: the recipes, the
+image build and the chart are skali's, and it writes no Kubernetes manifests. The smallest one that
+works is one line, here `deploy/club/values.yaml` of a club's variant `club`:
+
+```yaml
+address: skali-club.localhost
+```
+
+The address is a host name under `.localhost`, one per deployment, since the local certificate
+authority signs for no other. The variant is installed as `skali-<variant>`, with a database of its
+own, next to whatever else runs in the cluster. Everything else has a default; set only what differs:
+
+```yaml
+address: skali-club.localhost
+database:
+  size: 5Gi # the storage of the database
+tick:
+  schedule: "30 4 * * *" # cron's five fields
+  timeZone: Europe/Helsinki
+resources:
+  api:
+    limits:
+      memory: 2Gi
+```
+
+`deploy/chart/values.yaml` holds the defaults and `deploy/chart/values.schema.json` describes each
+value. A value the chart does not know, such as a misspelled one, is refused with its name before
+anything is built. `just cluster-up` passes the images itself. A variant's `just test` needs neither
+the file nor helm.
 
 ### Updating, and what is kept
 
@@ -328,10 +362,6 @@ for db in ~/.pki/nssdb ~/snap/chromium/current/.pki/nssdb \
     [ -f "${db%/}/cert9.db" ] && certutil -D -d "sql:${db%/}" -n 'skali local authority'
 done
 ```
-
-A deployment's values are those of `deploy/chart/values.yaml`; an unknown one is refused. A variant
-repo sets its own in `deploy/<variant>/values.yaml` (skali's demo is in `examples/demo/`).
-`just cluster-up` sets the address and the images itself.
 
 ## Running the tick
 

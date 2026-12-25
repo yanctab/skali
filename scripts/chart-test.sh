@@ -129,3 +129,11 @@ has "$tick" 'name: wait-for-database' "the tick does not wait for the database"
 grep -qF 'pg_isready' <<< "$tick" || die "chart: the tick does not ask whether the database is up"
 has "$tick" 'timeout' "the tick waits for the database for ever"
 echo "ok   chart: waits for the database, for a limited time, before the tick"
+
+# the schema is where a deployment looks up what it can set
+undescribed="$(jq -r '[paths(objects) as $path
+    | select($path | length > 1 and .[-2] == "properties")
+    | select(getpath($path) | has("description") or has("$ref") | not)
+    | $path | map(select(. != "properties")) | join(".")] | join(", ")' "$chart/values.schema.json")"
+[[ -z "$undescribed" ]] || die "chart: values without a description in the schema: $undescribed"
+echo "ok   chart: describes every value"
