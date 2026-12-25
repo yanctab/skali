@@ -36,10 +36,63 @@ part() {
     fi
 }
 
-available='(.status.availableReplicas // 0) > 0 and (.status.unavailableReplicas // 0) == 0'
-replicas='"\(.status.availableReplicas // 0) available, \(.status.unavailableReplicas // 0) not"'
 ready='any(.status.conditions[]?; .type == "Ready" and .status == "True")'
 message='[.status.conditions[]? | select(.type == "Ready") | .message][0] // .status.phase // "not ready yet"'
+
+# The pod of an app that says why it is not healthy: the newest that is not
+# ready, else the newest
+troubled_pod() { # troubled_pod <app>
+    jq -c --arg app "$1" '[.items[] | select(.metadata.labels["app.kubernetes.io/name"] == $app)]
+        | sort_by(.metadata.creationTimestamp)
+        | (map(select(any(.status.containerStatuses[]?; .ready) | not)) | last) // last // empty' <<< "$pods"
+}
+
+# The container of a pod that holds it back, as "<name> <restarts> <why>"
+troubled_container() {
+    jq -r 'def failed: (.state.terminated.exitCode // .lastState.terminated.exitCode // 0) != 0;
+        [(.status.initContainerStatuses[]?, .status.containerStatuses[]?)
+            | select((.ready | not) and (failed or .state.waiting.reason != "PodInitializing"))]
+        | first // empty
+        | [.name, .restartCount,
+           (if .name == "migrate" and failed then "the migration fails"
+            else (.state.waiting // .state.terminated // .lastState.terminated // {})
+                | [.reason, .message] | map(select(. != null)) | join(": ")
+                | if . == "" then "not ready" else . end end)] | @tsv' <<< "$1"
+}
+
+# events_of <object name>: the last events about it and what it made
+events_of() {
+    items events | jq -r --arg name "$1" '[.items[] | select(.involvedObject.name | startswith($name))]
+        | sort_by(.lastTimestamp // .eventTime) | .[-5:][] | "\(.reason): \(.message)"'
+}
+
+# app <name>: one line for `api` or `site`, and why it is not healthy
+app() {
+    local object pod container="" restarts="" why="" name log=""
+    object="$(jq -c --arg name "$1" 'first(.items[] | select(.metadata.name == $name))' <<< "$deployments")"
+    if [[ -z "$object" ]]; then
+        line "$1" missing
+        return
+    fi
+    if jq -e '(.status.availableReplicas // 0) > 0 and (.status.unavailableReplicas // 0) == 0' \
+        <<< "$object" > /dev/null; then
+        line "$1" ok
+        return
+    fi
+    pod="$(troubled_pod "$1")"
+    if [[ -n "$pod" ]]; then
+        name="$(jq -r .metadata.name <<< "$pod")"
+        IFS=$'\t' read -r container restarts why <<< "$(troubled_container "$pod")" || true
+    fi
+    line "$1" "not ok" "${why:-not ready}"
+    # what the program wrote, else what the cluster says about it
+    [[ -z "$container" ]] || log="$(container_log "$name" "$container" "$restarts" --tail=10)"
+    if [[ -n "$log" ]]; then
+        detail <<< "$log"
+    else
+        events_of "${name:-$1}" | detail
+    fi
+}
 
 # the last three runs of the CronJob `tick`, the newest first
 ticks() {
@@ -68,9 +121,11 @@ deployments="$(items deployments)"
 database="$(items clusters.postgresql.cnpg.io)"
 certificates="$(items certificates.cert-manager.io)"
 
+pods="$(items pods)"
+
 echo "$namespace"
-part api "$available" "$replicas" "$deployments" api
-part site "$available" "$replicas" "$deployments" site
+app api
+app site
 part database "$ready" "$message" "$database" database
 part certificate "$ready" "$message" "$certificates" address
 ticks

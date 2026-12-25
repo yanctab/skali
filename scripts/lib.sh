@@ -135,6 +135,17 @@ cluster_state() {
         '.[] | select(.name == $name) | if .serversRunning > 0 then "running" else "stopped" end' <<< "$list"
 }
 
+# container_log <pod> <container> <restarts> [kubectl logs flags]: what the
+# container wrote; the previous run's when it keeps restarting. Nothing when it
+# has not started. Needs the array `kube`, a kubectl with cluster and namespace.
+container_log() {
+    local pod="$1" container="$2" restarts="$3"
+    shift 3
+    [[ "${restarts:-0}" -gt 0 ]] &&
+        "${kube[@]}" logs "$pod" -c "$container" --previous "$@" 2> /dev/null && return
+    "${kube[@]}" logs "$pod" -c "$container" "$@" 2> /dev/null || true
+}
+
 # The values file of a variant's deployment; it need not exist. A project keeps
 # them in deploy/ of its own repo; skali's, where deploy/ holds the chart, are
 # in examples/.

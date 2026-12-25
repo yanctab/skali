@@ -139,4 +139,37 @@ status_shows_what_is_not_healthy() {
 }
 check "just status shows each part that is not healthy, and why" status_shows_what_is_not_healthy
 
+# pod <name> <app> <init container statuses> <container statuses>
+pod() {
+    echo "{\"metadata\":{\"name\":\"$1\",\"labels\":{\"app.kubernetes.io/name\":\"$2\"}},\"status\":{\"initContainerStatuses\":[$3],\"containerStatuses\":[$4]}}"
+}
+migrated='{"name":"migrate","ready":true,"restartCount":0,"state":{"terminated":{"exitCode":0,"reason":"Completed"}}}'
+migration_fails='{"name":"migrate","ready":false,"restartCount":3,"state":{"waiting":{"reason":"CrashLoopBackOff"}},"lastState":{"terminated":{"exitCode":1,"reason":"Error"}}}'
+not_started='{"name":"api","ready":false,"restartCount":0,"state":{"waiting":{"reason":"PodInitializing"}}}'
+
+a_failed_migration() {
+    healthy
+    items "$(deployment api 0 1)" "$(deployment site 1 0)" > "$state/deployments.json"
+    items "$(pod api-1 api "$migration_fails" "$not_started")" > "$state/pods.json"
+    echo "error: migration 3 of hello failed: column exists" > "$state/log-api-1-migrate"
+}
+status_shows_a_failed_migration() {
+    a_failed_migration
+    cluster_just status demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    says '^ +api +not ok +the migration fails' 'column exists'
+}
+check "just status shows a failed migration as why api is down" status_shows_a_failed_migration
+
+an_image_that_is_not_there_is_shown() {
+    healthy
+    items "$(deployment api 1 0)" "$(deployment site 0 1)" > "$state/deployments.json"
+    items "$(pod site-1 site '' '{"name":"site","ready":false,"restartCount":0,"state":{"waiting":{"reason":"ErrImageNeverPull","message":"no such image"}}}')" \
+        > "$state/pods.json"
+    items '{"involvedObject":{"name":"site-1"},"reason":"Failed","message":"Error: ErrImageNeverPull"}' \
+        > "$state/events.json"
+    cluster_just status demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    says '^ +site +not ok +ErrImageNeverPull: no such image' 'Failed: Error: ErrImageNeverPull'
+}
+check "just status shows why a part does not start, with its events" an_image_that_is_not_there_is_shown
+
 [[ $failed -eq 0 ]] || exit 1
