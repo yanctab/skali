@@ -1,6 +1,7 @@
 //! The record of syncs, and the lock of the one that may be going.
 
 use chrono::{DateTime, Utc};
+use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, postgres::PgRow, Connection, PgConnection, PgPool, Row};
 use skali_module_api::UserId;
 
@@ -13,7 +14,8 @@ const KEPT: i64 = 20;
 const LOCK: &str = "hashtextextended('teams.sync', 0)";
 
 /// One run, as recorded.
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
 pub struct Run {
     pub id: i64,
     pub started: DateTime<Utc>,

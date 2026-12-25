@@ -1,5 +1,6 @@
 //! The routes of the `teams` module, served under `/api/modules/teams`.
 
+use chrono::Utc;
 use skali_module_api::axum::extract::rejection::JsonRejection;
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
@@ -9,7 +10,7 @@ use skali_module_api::sqlx;
 use skali_module_api::Ctx;
 
 use crate::source::Source;
-use crate::{repo, source};
+use crate::{repo, run, source, sync};
 
 /// The teams that are shown to those who have the `teams` tile.
 pub async fn read_teams(ctx: &Ctx) -> Result<Vec<repo::Team>, sqlx::Error> {
@@ -55,6 +56,30 @@ pub async fn put_source(ctx: Ctx, source: Result<Json<Source>, JsonRejection>) -
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
     Json(source).into_response()
+}
+
+/// `POST /admin/sync`: starts a sync and answers at once.
+pub async fn sync_now(ctx: Ctx) -> Response {
+    let by = ctx.actor().user().map(|user| user.id);
+    let Ok(started) = sync::start(ctx.db(), by, false).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let id = started.run_id();
+    // A task of its own, which outlives the request. How it ends is on the
+    // run's record
+    tokio::spawn(async move {
+        let _ = started.go(ctx.db()).await;
+    });
+    (StatusCode::ACCEPTED, Json(json!({ "run": id }))).into_response()
+}
+
+/// `GET /admin/runs`: the runs that are kept, the latest first, and the time
+/// by the server's clock, which a run's elapsed time is counted to.
+pub async fn runs(ctx: Ctx) -> Response {
+    match run::history(ctx.db()).await {
+        Ok(runs) => Json(json!({ "now": Utc::now(), "runs": runs })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 fn refused(status: StatusCode, reason: &'static str) -> Response {

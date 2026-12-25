@@ -70,13 +70,18 @@ pub async fn start(db: &PgPool, by: Option<UserId>, dry_run: bool) -> Result<Sta
 }
 
 impl Started {
+    /// The id of the run; a dry run has none.
+    pub fn run_id(&self) -> Option<i64> {
+        match &self.held {
+            Held::DryRun(_) => None,
+            Held::Run(going) => Some(going.id()),
+        }
+    }
+
     /// Reads the team list and stores its teams, or for a dry run only tells
     /// what that would change.
     pub async fn go(self, db: &PgPool) -> Result<Changes, String> {
-        let run = match &self.held {
-            Held::DryRun(_) => None,
-            Held::Run(going) => Some(going.id()),
-        };
+        let run = self.run_id();
         let result = read(db, &self.source, &self.address, run).await;
         match self.held {
             Held::DryRun(lock) => lock
