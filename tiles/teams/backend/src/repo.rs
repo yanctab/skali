@@ -2,6 +2,7 @@
 
 use skali_module_api::sqlx::{self, PgPool, Row};
 
+use crate::list::Listed;
 use crate::source::Source;
 
 /// The source, if one is saved.
@@ -38,4 +39,22 @@ pub async fn save(db: &PgPool, source: &Source) -> Result<(), sqlx::Error> {
     .execute(db)
     .await?;
     Ok(())
+}
+
+/// Stores the teams of the list, in its order.
+pub async fn store(db: &PgPool, teams: &[Listed]) -> Result<(), sqlx::Error> {
+    let mut transaction = db.begin().await?;
+    for (position, team) in (0_i32..).zip(teams) {
+        sqlx::query(
+            "INSERT INTO teams.team (name, origin, source_ref, group_heading, position)
+             VALUES ($1, 'svenskalag', $2, $3, $4)",
+        )
+        .bind(&team.name)
+        .bind(&team.path)
+        .bind(&team.group)
+        .bind(position)
+        .execute(&mut *transaction)
+        .await?;
+    }
+    transaction.commit().await
 }
