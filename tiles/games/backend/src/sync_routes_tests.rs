@@ -1,13 +1,12 @@
 //! Sync now through skali's real router, the calendar coming from the test
 //! server.
 
-use std::io;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use skali_module_api::serde_json::Value;
 use skali_module_api::sqlx;
-use skali_testing::{json, run, Answer, Caller, TestApp};
+use skali_testing::{json, record_logs, run, Answer, Caller, TestApp};
 
 use crate::fetch::tests::{answer, calendar_answer, Server};
 use crate::sync::{self, By, SyncError, Trigger};
@@ -427,32 +426,9 @@ fn a_manual_sync_is_in_the_audit_log_with_the_user_who_pressed() {
     });
 }
 
-/// Every log line of the thread, at the most talkative level.
-#[derive(Clone, Default)]
-pub(crate) struct Logged(pub(crate) Arc<Mutex<Vec<u8>>>);
-
-impl io::Write for Logged {
-    fn write(&mut self, line: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(line);
-        Ok(line.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
 #[test]
 fn no_answer_log_line_run_or_audit_entry_holds_the_address_or_a_redirect_target() {
-    let logged = Logged::default();
-    let writer = logged.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::TRACE)
-        .with_writer(move || writer.clone())
-        .finish();
-    // reqwest and rustls log through `log`
-    tracing_log::LogTracer::init().expect("no other logger in this test binary");
-    let _default = tracing::subscriber::set_default(subscriber);
+    let logs = record_logs();
     // On one thread, so that the lines of every task are caught
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -495,7 +471,7 @@ fn no_answer_log_line_run_or_audit_entry_holds_the_address_or_a_redirect_target(
         assert_eq!(server.requests().len(), 6, "each sync asked the server");
         said.join("\n")
     });
-    let lines = String::from_utf8(logged.0.lock().unwrap().clone()).unwrap();
+    let lines = logs.text();
     assert!(
         lines.contains("starting new connection"),
         "the libraries' lines are caught"

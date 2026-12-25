@@ -31,6 +31,8 @@ mod mcp_settings;
 mod migrate;
 mod panel_config;
 #[cfg(any(test, feature = "testing"))]
+mod recording;
+#[cfg(any(test, feature = "testing"))]
 mod testdb;
 #[cfg(feature = "testing")]
 pub mod testing;

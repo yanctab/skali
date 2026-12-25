@@ -2938,7 +2938,6 @@ dependencies = [
  "skali-testing",
  "tokio",
  "tracing",
- "tracing-subscriber",
  "url",
  "zip",
 ]
@@ -2959,8 +2958,6 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tracing",
- "tracing-log",
- "tracing-subscriber",
  "ttf-parser",
 ]
 

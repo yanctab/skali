@@ -6,11 +6,10 @@
 //! says and not how it is written.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
-use skali_testing::{json, run, Answer, TestApp};
+use skali_testing::{json, record_logs, run, Answer, TestApp};
 use tile_context::Converting;
 
 /// Uploads a file to be converted, as an admin.
@@ -357,42 +356,21 @@ fn no_file_is_left_behind_by_a_conversion_also_a_failed_one() {
     });
 }
 
-/// Every line logged by this thread while it is held, in any library.
-#[derive(Clone, Default)]
-struct Log(Arc<Mutex<Vec<u8>>>);
-
-impl std::io::Write for Log {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
 #[test]
 fn nothing_of_a_converted_file_is_logged() {
-    let log = Log::default();
-    let writer = log.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::TRACE)
-        .with_writer(move || writer.clone())
-        .finish();
     // On one thread, so that the lines are caught
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
-    runtime.block_on(async {
+    let logged = runtime.block_on(async {
         let app = TestApp::new(tile_context::module()).await;
-        let _default = tracing::subscriber::set_default(subscriber);
+        let logs = record_logs();
         assert_eq!(convert(&app, "rules.docx", SMALL).await.status, 200);
         let odt: &[u8] = include_bytes!("fixtures/example-club-rules.odt");
         assert_eq!(convert(&app, "odt.docx", odt).await.status, 400);
+        logs.text()
     });
-    let logged = String::from_utf8_lossy(&log.0.lock().unwrap()).into_owned();
     for word in ["Juniors", "half year", "Example Club"] {
         assert!(!logged.contains(word), "{word} is logged");
     }

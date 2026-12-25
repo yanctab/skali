@@ -1,7 +1,5 @@
 //! The record of crawl runs, run like the program runs it, against a local site.
 
-#[path = "support/crawled.rs"]
-mod crawled;
 #[path = "support/site.rs"]
 #[allow(dead_code)]
 mod site;
@@ -9,11 +7,29 @@ mod site;
 use std::future::Future;
 use std::time::Duration;
 
-use crawled::{app_crawling, daily_and_weekly, daily_and_weekly_library, page, ADMIN};
 use site::{Site, SILENT};
 use skali_module_api::serde_json::{self, Value};
 use skali_module_api::sqlx;
-use skali_testing::{json, run, TestApp};
+use skali_testing::{json, record_logs, run, TestApp};
+
+const ADMIN: &str = "admin@club.example";
+
+/// The module with a source at `site`, without a pause between requests.
+async fn app_crawling(site: &Site) -> TestApp {
+    let app = TestApp::new(tile_context::module()).await;
+    let admin = app.admin().await;
+    let mut source: Value = app.get(&admin, "/admin/source/defaults").await.body;
+    source["start_url"] = json!(site.address);
+    source["pause_ms"] = json!(0);
+    let saved = app.send(&admin, "PUT", "/admin/source", source).await;
+    assert_eq!(saved.status, 200);
+    app
+}
+
+/// A page whose content element holds `text`.
+fn page(text: &str) -> String {
+    format!("<div id=\"contentContainer\">{text}</div>")
+}
 
 /// What `skali context status --json` says.
 async fn status(app: &TestApp) -> Value {
@@ -237,6 +253,32 @@ fn status_shows_the_last_run_and_how_each_section_stands() {
     });
 }
 
+/// Gives the source a section fetched each day and one fetched each week.
+async fn daily_and_weekly(app: &TestApp) {
+    let admin = app.admin().await;
+    let mut source = app.get(&admin, "/admin/source").await.body["source"].clone();
+    source["sections"] = json!([
+        {"name": "Contacts", "description": "", "patterns": ["/kontakt"], "interval": "1d"},
+        {"name": "Fixed", "description": "", "patterns": ["/sida/*"], "interval": "7d"},
+    ]);
+    let saved = app.send(&admin, "PUT", "/admin/source", source).await;
+    assert_eq!(saved.status, 200);
+}
+
+/// A crawled library of one page of each section.
+async fn daily_and_weekly_library() -> (Site, TestApp) {
+    let site = Site::start().await;
+    site.serve("/robots.txt", 200, "");
+    site.serve("/kontakt", 200, &page("<p>Contact</p>"));
+    site.serve("/sida/1", 200, &page("<p>Fixed</p>"));
+    let app = app_crawling(&site).await;
+    daily_and_weekly(&app).await;
+    app.command(ADMIN, &["crawl", "--page", "/kontakt", "--page", "/sida/1"])
+        .await
+        .unwrap();
+    (site, app)
+}
+
 /// Makes it `ago` since every page was fetched.
 async fn fetched_ago(app: &TestApp, ago: &str) {
     sqlx::query("UPDATE context.page SET fetched = now() - $1::interval")
@@ -348,6 +390,24 @@ async fn runs(app: &TestApp) -> Vec<Value> {
     let admin = app.admin().await;
     let runs = app.get(&admin, "/admin/runs").await.body["runs"].clone();
     runs.as_array().expect("a list of runs").clone()
+}
+
+#[test]
+fn a_tick_with_nothing_due_logs_one_line_saying_so() {
+    // On one thread, so that the lines are caught
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let logged = runtime.block_on(async {
+        let (_site, app) = daily_and_weekly_library().await;
+        let logs = record_logs();
+        app.tick().await.unwrap();
+        logs.text()
+    });
+    let lines: Vec<&str> = logged.lines().collect();
+    let said = lines.iter().filter(|line| line.contains("nothing was due"));
+    assert_eq!(said.count(), 1, "{logged}");
 }
 
 #[test]

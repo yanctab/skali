@@ -24,8 +24,19 @@
 //! }
 //! ```
 //!
+//! A test that reads log lines calls [`record_logs`], and never sets a
+//! subscriber of its own (`tracing::subscriber::set_default`): tracing would
+//! then let tests running beside it decide which lines it gets to see.
+//!
+//! ```ignore
+//! // On a current-thread runtime, so that the lines are caught
+//! let logs = record_logs();
+//! app.tick().await.unwrap();
+//! assert!(logs.text().contains("nothing was due"));
+//! ```
+//!
 //! The database is the Postgres at `SKALI_DATABASE_URL`; `just test` sets
 //! it. Each [`TestApp`] has a database of its own, dropped with it.
 
 pub use serde_json::json;
-pub use skali_server::testing::{run, Answer, Caller, TestApp};
+pub use skali_server::testing::{record_logs, run, Answer, Caller, Logs, TestApp};
