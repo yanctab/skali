@@ -123,8 +123,9 @@ where only some team pages fail does not.
   and to other websites are not imported.
 - A team that is no longer on the list is left as it is, its coaches and practices too.
 - A team that an admin has removed stays `removed`: its page is not fetched, and it is counted
-  neither as added nor as updated. It keeps the name, group, coaches and practices it had, also when
-  it is removed while a sync is going.
+  neither as added nor as updated. It keeps the name, group, coaches and practices it had. One that
+  is removed while a sync is going keeps its coaches and practices; that sync may still write its
+  new name and group.
 - If the list cannot be fetched, or has no teams, the sync fails and changes nothing.
 - Then each team's page is read, and its crawled coaches and practices become those on the page. A
   page that cannot be read changes nothing for that team; the run ends as `done_with_errors`.
