@@ -1,0 +1,9 @@
+# Signs certificates with the machine's local authority, which `just cluster-up`
+# puts in the secret. Part of the cluster, not of the skali chart.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: skali-local
+spec:
+  ca:
+    secretName: skali-local-authority

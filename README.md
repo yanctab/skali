@@ -78,7 +78,8 @@ take their colours from a theme of five roles (hero, primary, accent, secondary 
 `just lint` refuses hard-coded ones
 ([ADR 0019](docs/adr/0019-colour-roles-and-form-language.md)).
 
-Not there yet: the first real tile, context, login over MCP, and deployment. The order is in
+Not there yet: the first real tile, context, login over MCP, and deployment beyond the first steps
+of [the local cluster](#the-local-cluster). The order is in
 [ADR 0010](docs/adr/0010-single-frontend-built-in-tiles.md), section 5.
 
 ## Getting started
@@ -118,6 +119,8 @@ just tick demo        run what is due in every module once, on the local databas
 just seed demo       load example users with known passwords into the local database
                       (development only; refused in production)
 just package demo     build the images of the demo variant (needs only Docker), see below
+just cluster-up       create or update the local Kubernetes cluster, see below
+just cluster-down     remove the local cluster and all its data
 just describe demo    show what the build contains
 just tiles demo       list its tiles and whether the panel config has them
 just fmt              format the code, the frontend with Prettier
@@ -195,6 +198,33 @@ one-time setup link (the only link ever logged).
 curl http://127.0.0.1:8080/api/healthz
 curl http://127.0.0.1:8080/api/panel
 ```
+
+## The local cluster
+
+**Nothing important belongs in this cluster.** There are no backups, and `just cluster-down`
+deletes everything in it.
+
+`just cluster-up [variant]` runs skali in a Kubernetes cluster on your own machine
+([ADR 0026](docs/adr/0026-first-local-cluster.md)). It creates the cluster (k3d), installs
+cert-manager, builds the variant's images, loads them into the cluster, installs the Helm chart in
+`deploy/chart` and ends by printing an HTTPS address that it has checked,
+`https://skali-<variant>.localhost`. Without a variant it takes the repo's only one, else `demo`.
+Run it again after a change to update the deployment. So far only the frontend runs there: the page
+loads and says that the panel could not be loaded, since there is no API yet.
+
+It needs Docker, a free port 443, and k3d, kubectl and helm, which `just setup` installs in
+`~/.local/bin`. There is one cluster per machine, shared by all variants and repos. Only the HTTPS
+port and the cluster's own API are published, both on 127.0.0.1. The recipes use a kubeconfig of
+their own, in `~/.local/share/skali/` (or under `XDG_DATA_HOME`), and never your current one.
+
+The certificate comes from a certificate authority of your own, made on the first run in
+`~/.local/share/skali/authority/`. It can sign for `localhost` names only, its key is readable by
+you only, and `just cluster-down` keeps it. Your machine does not trust it yet, so a browser warns;
+`just cluster-trust`, which will fix that, is not there yet.
+
+A deployment's values are those of `deploy/chart/values.yaml`; an unknown one is refused. A variant
+repo sets its own in `deploy/<variant>/values.yaml` (skali's demo is in `examples/demo/`).
+`just cluster-up` sets the address and the images itself.
 
 ## Running the tick
 
