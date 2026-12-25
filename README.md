@@ -49,7 +49,7 @@ An early skeleton. What works today:
   ([spec](tiles/games/README.md));
 - the `context` module, as far as crawling, search and MCP: an admin sets up the organization's
   website on the page at `/context/admin`, `skali context crawl` fetches it, one run at a time,
-  `skali tick` runs the scheduled crawl of what is due (nothing in the cluster runs the tick yet),
+  `skali tick` runs the scheduled crawl of what is due,
   `skali context status` shows how the library stands, the page at `/context/search` and
   `skali context search` search it, and an LLM searches, lists and reads it over MCP; an admin
   also uploads Word, ODT, PDF, Markdown and text files to it on the Documents tab
@@ -218,13 +218,14 @@ What runs there, all on that one address:
 
 - `site`, the frontend's web server;
 - `api`, `skali serve`, which answers `/api` and `/mcp`, in production mode with JSON logs;
+- `tick`, a CronJob that runs `skali tick` once a day, see [Running the tick](#running-the-tick);
 - one Postgres 17 with the locale `en_US.utf8`. CloudNativePG makes up its password and keeps it in
   the cluster; skali's user owns its database and is no superuser.
 
 An update stops the old `api` before an init container runs `skali migrate`, and the new one starts
 after that. If the migration fails, `skali serve` does not start: the pod's status shows
 `Init:Error` or `Init:CrashLoopBackOff`, and the container `migrate` logs why. There is no admin
-until [you make one](#the-first-admin-and-other-commands), and nothing runs the tick by itself.
+until [you make one](#the-first-admin-and-other-commands).
 
 It needs Docker, a free port 443, and k3d, kubectl and helm, which `just setup` installs in
 `~/.local/bin`. There is one cluster per machine, shared by all variants and repos. Only the HTTPS
@@ -295,16 +296,44 @@ repo sets its own in `deploy/<variant>/values.yaml` (skali's demo is in `example
 ## Running the tick
 
 Work that is planned for a day, such as the games module's syncs and the context module's crawl of
-what is due, is done by `skali tick` and by nothing else: no worker runs in between. Something
-outside skali has to run it, **once a day**;
-there is no cron job, timer or Helm chart for it yet (in the local cluster you run it by hand,
-with `just cluster-run <variant> tick`). It needs `SKALI_DATABASE_URL` and a migrated database,
-takes no `--as`, prints nothing on stdout and logs to stderr.
+what is due, is done by `skali tick` and by nothing else: no worker runs in between. In a deployment
+the chart runs it **every day at 05:00, `Europe/Stockholm`**, as the CronJob `tick`, with the same
+image and database settings as `api`. A deployment sets another time or timezone in its values:
+
+```yaml
+tick:
+  schedule: "0 5 * * *" # cron's five fields
+  timeZone: Europe/Stockholm
+```
+
+Two scheduled ticks never overlap. A tick missed while the machine slept or the cluster was stopped
+runs when it is back, once, however many days were missed. Before it runs, it waits for the
+database, five minutes at most. A tick run by hand
+(`just cluster-run <variant> tick`) is not one of them: it runs also while a scheduled one does.
+
+Without a cluster you run it yourself, with `just tick <variant>`. It needs `SKALI_DATABASE_URL` and
+a migrated database, takes no `--as`, prints nothing on stdout and logs to stderr.
 
 It exits with zero when every module's tick did its work, also when some of that work failed and
 the module recorded it, such as a calendar that did not answer: look on the module's own pages for
 that. It exits non-zero when it cannot start, or when a module's tick returned an error or
 panicked; the other modules' ticks have run all the same.
+
+A tick that exits non-zero is a failed job in the cluster and is not retried; what was due is taken
+by the next day's tick. To see it in the local cluster:
+
+```
+export KUBECONFIG=~/.local/share/skali/kubeconfig
+kubectl -n skali-demo get jobs                                    STATUS says Failed
+kubectl -n skali-demo logs job/<name>                             why
+kubectl -n skali-demo create job --from=cronjob/tick tick-now     run the CronJob's tick at once
+```
+
+The cluster keeps the last failed job and the last three that completed.
+
+Updating skali does not stop a tick that is still running on the old version, so it can use the
+database while the new one migrates it. Nothing guards against this yet
+([ADR 0026](docs/adr/0026-first-local-cluster.md) §7).
 
 ## The panel config
 

@@ -95,8 +95,8 @@ stays `failed`. A `done` date is left as it is, whether it is given again or not
 ## Scheduled syncs
 
 `skali tick` (`just tick <variant>`) syncs what is planned, as the system, whether the tiles are on
-or off. It does nothing on its own: something outside skali has to run it, **once a day**, and
-nothing in this repo does that yet.
+or off. A deployment runs it **once a day**, at 05:00, `Europe/Stockholm`, unless its values say
+otherwise (see [Running the tick](../../README.md#running-the-tick)).
 
 A date is due when it is today or past, today being the date in the timezone of the season's
 source, and it is `planned` or `failed`. A season with due dates is synced once, however many there

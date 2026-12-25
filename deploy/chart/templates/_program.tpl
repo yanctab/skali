@@ -1,4 +1,13 @@
 {{/*
+The Postgres of the database (database.yaml), which also has the tools to ask it
+whether it is up. The major version is that of SKALI_POSTGRES_MAJOR in
+scripts/lib.sh.
+*/}}
+{{- define "skali.postgresImage" -}}
+ghcr.io/cloudnative-pg/postgresql:17.12-202612210809-standard-trixie
+{{- end }}
+
+{{/*
 What runs skali in a pod: the image, the database and the settings. Every
 container that runs `skali` includes it, so that they all have the same.
 */}}

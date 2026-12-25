@@ -1,0 +1,54 @@
+# `skali tick` once a day: what is due in every module (ADR 0018, ADR 0026)
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: tick
+spec:
+  schedule: {{ .Values.tick.schedule | quote }}
+  timeZone: {{ .Values.tick.timeZone | quote }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: tick
+            app.kubernetes.io/instance: {{ .Release.Name }}
+        spec:
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          restartPolicy: Never
+          # A tick missed while the cluster was stopped starts as soon as it is
+          # back, often before the database is. It is not retried, so it waits,
+          # five minutes at most: with no database it is then a failed job.
+          initContainers:
+            - name: wait-for-database
+              image: {{ include "skali.postgresImage" . }}
+              command:
+                - timeout
+                - "300"
+                - sh
+                - -c
+                - until pg_isready -q -d "$SKALI_DATABASE_URL"; do sleep 2; done
+              env:
+                - name: SKALI_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: uri
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                {{- toYaml .Values.resources.api | nindent 16 }}
+          containers:
+            - name: tick
+              args: ["tick"]
+              {{- include "skali.program" . | nindent 14 }}
+              resources:
+                {{- toYaml .Values.resources.api | nindent 16 }}

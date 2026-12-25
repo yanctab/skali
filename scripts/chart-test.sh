@@ -84,3 +84,48 @@ echo "ok   chart: has no hooks, random values or look-ups"
 refuses database.sise
 refuses resources.api.limits.memroy
 echo "ok   chart: refuses an unknown value of api and the database"
+
+tick="$(rendered tick.yaml)" || exit 1
+has "$tick" 'kind: CronJob' "the tick is no CronJob"
+has "$tick" 'args: ["tick"]' "the CronJob does not run skali tick"
+has "$tick" 'schedule: "0 5 * * *"' "the tick is not run daily at 05:00"
+has "$tick" 'timeZone: "Europe/Stockholm"' "the tick's timezone is not Europe/Stockholm"
+other="$(rendered tick.yaml --set-string 'tick.schedule=30 2 * * *' \
+    --set-string tick.timeZone=Europe/Helsinki)" || exit 1
+has "$other" 'schedule: "30 2 * * *"' "a deployment cannot set the tick's time"
+has "$other" 'timeZone: "Europe/Helsinki"' "a deployment cannot set the tick's timezone"
+echo "ok   chart: runs skali tick daily, at a time a deployment can set"
+
+# program <yaml> <args line>: the image and settings of the container with these args
+program() {
+    sed -E 's/^ *(- )?//' <<< "$1" | awk -v args="$2" '
+        $0 == args { found = 1; next }
+        found && /^image:/ { printing = 1 }
+        printing { print }
+        printing && /^drop:/ { exit }'
+}
+served="$(program "$api" 'args: ["serve"]')"
+[[ -n "$served" && "$(program "$tick" 'args: ["tick"]')" == "$served" ]] ||
+    die "chart: the tick does not have the same image and settings as api"
+echo "ok   chart: runs the tick with the image and database settings of api"
+refuses tick.shedule
+
+has "$tick" 'concurrencyPolicy: Forbid' "two ticks can overlap"
+echo "ok   chart: never overlaps two ticks"
+
+# a tick that cannot do its work ends non-zero: one attempt, then a failed job
+has "$tick" 'backoffLimit: 0' "a failed tick is retried"
+has "$tick" 'restartPolicy: Never' "a failed tick is restarted in its pod"
+echo "ok   chart: shows a failed tick as a failed job, not retried"
+
+# with a deadline, a tick missed for longer than it would be skipped, not run late
+! grep -qE '^ *(startingDeadlineSeconds|suspend):' <<< "$tick" ||
+    die "chart: a tick missed while the cluster was stopped is not run when it is back"
+echo "ok   chart: runs a missed tick when the cluster is back"
+
+# right after a stopped cluster starts, the missed tick comes before the database is up
+has "$tick" 'initContainers:' "the tick does not wait for the database"
+has "$tick" 'name: wait-for-database' "the tick does not wait for the database"
+grep -qF 'pg_isready' <<< "$tick" || die "chart: the tick does not ask whether the database is up"
+has "$tick" 'timeout' "the tick waits for the database for ever"
+echo "ok   chart: waits for the database, for a limited time, before the tick"

@@ -8,8 +8,7 @@ metadata:
   name: database
 spec:
   instances: 1
-  # the major version of SKALI_POSTGRES_MAJOR in scripts/lib.sh
-  imageName: ghcr.io/cloudnative-pg/postgresql:17.12-202612210809-standard-trixie
+  imageName: {{ include "skali.postgresImage" . }}
   storage:
     size: {{ .Values.database.size | quote }}
   resources:
