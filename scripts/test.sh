@@ -3,7 +3,8 @@
 # the repo is built and asked to describe itself, which must list exactly its
 # tiles, and its page registry must hold exactly their pages. In the skali
 # repo the variant checks begin with the demo, which must list every tile, and
-# the browser smoke test (smoke.sh) ends a full run.
+# a full run ends with the chart test (chart-test.sh) and the browser smoke
+# test (smoke.sh).
 #
 #   test.sh [target] [--rust | --frontend] [--no-variants]
 #
@@ -110,8 +111,9 @@ for variant in $(variants); do
     "$SKALI_DIR/scripts/contract-pages.sh" "$variant"
 done
 
-# The browser smoke test, only in skali and only on a full run
+# The chart and the browser smoke test, only in skali and only on a full run
 if [[ "$REPO_DIR" == "$SKALI_DIR" ]] && $run_rust && $run_frontend; then
+    "$SKALI_DIR/scripts/chart-test.sh"
     "$SKALI_DIR/scripts/smoke.sh"
 fi
 

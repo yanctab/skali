@@ -1,0 +1,3 @@
+# The demo's deployment. A repo of its own has this file as
+# deploy/<variant>/values.yaml; `just cluster-up` passes the images.
+address: skali-demo.localhost

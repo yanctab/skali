@@ -516,6 +516,13 @@ ci_uses_same_version() {
 }
 check "CI runs the same Postgres major version" ci_uses_same_version
 
+ci_installs_the_pinned_helm() {
+    local version
+    version="$(bash -c 'source skali/scripts/lib.sh; echo "$SKALI_HELM_VERSION"')"
+    grep -q "^ *version: $version\$" skali/.github/workflows/ci.yml
+}
+check "CI installs the pinned version of helm" ci_installs_the_pinned_helm
+
 ci_passes_url_and_runs_only_just_ci_gate() {
     local workflow=skali/.github/workflows/ci.yml
     # The toolchain and the system packages the tests need, then the recipe
@@ -529,7 +536,9 @@ check "CI passes SKALI_DATABASE_URL and, after installing the toolchain, pandoc 
 ci_takes_rust_from_the_toolchain_file() {
     local workflow=skali/.github/workflows/ci.yml
     grep -q 'run: rustup toolchain install' "$workflow" &&
-        ! grep -qE 'rust-toolchain@|toolchain:|RUSTUP_TOOLCHAIN|[0-9]+\.[0-9]+\.[0-9]+' "$workflow"
+        ! grep -qE 'rust-toolchain@|toolchain:|RUSTUP_TOOLCHAIN' "$workflow" &&
+        # any full version but helm's, which is written vX.Y.Z
+        ! grep -qE '(^|[^v.0-9])[0-9]+\.[0-9]+\.[0-9]+' "$workflow"
 }
 check "CI takes the Rust version from rust-toolchain.toml only" ci_takes_rust_from_the_toolchain_file
 

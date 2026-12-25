@@ -1,0 +1,34 @@
+# The deployment's one address, on Traefik (part of k3s), and its certificate:
+# for that host name only, never a wildcard
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: address
+spec:
+  secretName: address-tls
+  dnsNames:
+    - {{ .Values.address | quote }}
+  issuerRef:
+    kind: ClusterIssuer
+    name: {{ .Values.certificateIssuer | quote }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: address
+spec:
+  tls:
+    - hosts:
+        - {{ .Values.address | quote }}
+      secretName: address-tls
+  rules:
+    - host: {{ .Values.address | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: site
+                port:
+                  name: http

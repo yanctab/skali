@@ -1,0 +1,5 @@
+apiVersion: v2
+name: skali
+description: One skali deployment
+type: application
+version: 0.1.0
