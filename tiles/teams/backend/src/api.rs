@@ -26,6 +26,14 @@ pub async fn teams(ctx: Ctx) -> Response {
     }
 }
 
+/// `GET /admin/teams`: every team, removed ones too.
+pub async fn admin_teams(ctx: Ctx) -> Response {
+    match repo::all(ctx.db()).await {
+        Ok(teams) => Json(json!({ "teams": teams })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
 /// `GET /admin/source`: the source, `null` when none is saved, and what the
 /// form starts from then.
 pub async fn get_source(ctx: Ctx) -> Response {

@@ -2,6 +2,7 @@ import { Message, PageLayout, Tabs, type TilePageProps } from "@skali/kit";
 import { useCallback, useEffect, useState } from "react";
 import { SourceForm, type Source } from "./SourceForm";
 import { SyncStatus } from "./SyncStatus";
+import { TeamsTab } from "./TeamsTab";
 
 interface Answer {
   /** Null until the first save. */
@@ -12,6 +13,9 @@ interface Answer {
 export function AdminPage({ client, moduleId }: TilePageProps) {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [failed, setFailed] = useState(false);
+  // Counted up when a sync has ended, which may have changed the teams
+  const [syncs, setSyncs] = useState(0);
+  const synced = useCallback(() => setSyncs((count) => count + 1), []);
 
   const read = useCallback(
     () => client.readModule<Answer>(moduleId, "/admin/source"),
@@ -39,6 +43,11 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
           label="Teams settings"
           tabs={[
             {
+              id: "teams",
+              label: "Teams",
+              content: <TeamsTab client={client} moduleId={moduleId} refresh={syncs} />,
+            },
+            {
               id: "svenskalag",
               label: "Svenskalag",
               content: answer && (
@@ -47,6 +56,7 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
                     client={client}
                     moduleId={moduleId}
                     hasSource={answer.source !== null}
+                    onSynced={synced}
                   />
                   <SourceForm source={answer.source ?? answer.defaults} save={save} />
                 </div>

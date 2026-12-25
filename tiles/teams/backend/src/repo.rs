@@ -30,19 +30,37 @@ pub struct Team {
     pub practices: Vec<Practice>,
 }
 
+/// A team as an admin sees it: with its `id`, and whether it is shown.
+#[derive(Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct AdminTeam {
+    pub id: i64,
+    /// `active`, `delisted` or `removed`.
+    pub status: String,
+    #[serde(flatten)]
+    pub team: Team,
+}
+
 /// The active teams, in the order of the team list.
 pub async fn active(db: &PgPool) -> Result<Vec<Team>, sqlx::Error> {
+    let teams = all(db).await?.into_iter();
+    Ok(teams
+        .filter(|team| team.status == "active")
+        .map(|team| team.team)
+        .collect())
+}
+
+/// Every team, in the order of the team list.
+pub async fn all(db: &PgPool) -> Result<Vec<AdminTeam>, sqlx::Error> {
     // One snapshot, so that a sync that stores meanwhile is not half seen
     let mut transaction = db.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *transaction)
         .await?;
-    let teams = sqlx::query(
-        "SELECT id, name, group_heading FROM teams.team
-         WHERE status = 'active' ORDER BY position, id",
-    )
-    .fetch_all(&mut *transaction)
-    .await?;
+    let teams =
+        sqlx::query("SELECT id, name, group_heading, status FROM teams.team ORDER BY position, id")
+            .fetch_all(&mut *transaction)
+            .await?;
     let mut coaches: HashMap<i64, Vec<Coach>> = HashMap::new();
     for row in sqlx::query("SELECT team_id, name, role FROM teams.coach ORDER BY position, id")
         .fetch_all(&mut *transaction)
@@ -82,11 +100,15 @@ pub async fn active(db: &PgPool) -> Result<Vec<Team>, sqlx::Error> {
         .into_iter()
         .map(|row| {
             let id: i64 = row.try_get("id")?;
-            Ok(Team {
-                name: row.try_get("name")?,
-                group: row.try_get("group_heading")?,
-                coaches: coaches.remove(&id).unwrap_or_default(),
-                practices: practices.remove(&id).unwrap_or_default(),
+            Ok(AdminTeam {
+                id,
+                status: row.try_get("status")?,
+                team: Team {
+                    name: row.try_get("name")?,
+                    group: row.try_get("group_heading")?,
+                    coaches: coaches.remove(&id).unwrap_or_default(),
+                    practices: practices.remove(&id).unwrap_or_default(),
+                },
             })
         })
         .collect()

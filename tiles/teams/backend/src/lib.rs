@@ -49,6 +49,7 @@ pub fn module() -> Module {
         ])
         .routes([
             Route::get("/teams", "read", api::teams),
+            Route::get("/admin/teams", "configure", api::admin_teams),
             Route::get("/admin/source", "configure", api::get_source),
             Route::put("/admin/source", "configure", api::put_source),
             Route::post("/admin/sync", "configure", api::sync_now),

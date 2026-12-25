@@ -66,3 +66,37 @@ fn the_active_teams_are_given_in_list_order_with_coaches_and_practices() {
         );
     });
 }
+
+#[test]
+fn an_admin_gets_every_team_with_its_id_status_coaches_and_practices() {
+    run(async {
+        let app = TestApp::new(tile_teams::module()).await;
+        sqlx::raw_sql(STORED).execute(app.db()).await.unwrap();
+        let admin = app.admin().await;
+        let answer = app.get(&admin, "/admin/teams").await;
+        let teams = answer.body["teams"].as_array().expect("teams");
+        let listed: Vec<_> = teams
+            .iter()
+            .map(|team| {
+                json!([
+                    team["id"].is_i64(),
+                    team["name"],
+                    team["group"],
+                    team["status"],
+                    team["coaches"].as_array().map(Vec::len),
+                    team["practices"].as_array().map(Vec::len)
+                ])
+            })
+            .collect();
+        assert_eq!(
+            json!(listed),
+            json!([
+                [true, "Youth Red", "Youth", "active", 2, 3],
+                [true, "Seniors", "Seniors", "active", 0, 0],
+                [true, "Walking group", "", "active", 0, 0],
+                [true, "Gone", "Youth", "delisted", 0, 0],
+                [true, "Camp", "Youth", "removed", 0, 0]
+            ])
+        );
+    });
+}
