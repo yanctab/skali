@@ -5,14 +5,23 @@ use scraper::{ElementRef, Html, Node, Selector};
 /// The texts of the introduction, at the top of the main column.
 const BLOCK: &str = "div.colMid div.section-content.published div.template-text";
 
+/// The news, which names players: never read.
+const NEWS: &str = "start-news";
+
 /// The lines of the introduction, block by block. A blank line is empty.
 pub fn introduction(html: &str) -> Vec<Vec<String>> {
     let page = Html::parse_document(html);
     let blocks = Selector::parse(BLOCK).expect("a selector");
     let paragraphs = Selector::parse("p").expect("a selector");
     page.select(&blocks)
+        .filter(|block| !in_news(*block))
         .map(|block| block.select(&paragraphs).flat_map(lines).collect())
         .collect()
+}
+
+fn in_news(block: ElementRef) -> bool {
+    let mut around = block.ancestors().filter_map(ElementRef::wrap);
+    around.any(|element| element.value().classes().any(|class| class == NEWS))
 }
 
 /// A paragraph is a line, or several when it has line breaks.
@@ -69,5 +78,18 @@ mod tests {
     fn a_page_without_an_introduction_has_no_lines() {
         let html = "<div class=\"colMid\"><h1>Youth Red</h1></div><p>Coaches</p>";
         assert!(introduction(html).is_empty());
+    }
+
+    #[test]
+    fn nothing_in_the_news_is_read() {
+        let news = "<div class=\"section-content published\">\
+             <div class=\"template-text\"><p>Ledare: Bertil Example</p></div></div>";
+        let html = format!(
+            "<div class=\"colMid\"><div class=\"section-content published\">\
+             <div class=\"template-text\"><p>Welcome</p></div></div>\
+             <div class=\"start-news\"><a class=\"HeadLink\">Match</a>\
+             <div class=\"template-text\"><p>Ledare: Anna Example</p></div>{news}</div></div>"
+        );
+        assert_eq!(introduction(&html), [vec!["Welcome"]]);
     }
 }
