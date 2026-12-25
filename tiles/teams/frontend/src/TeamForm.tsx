@@ -10,6 +10,8 @@ export interface TeamValues {
 
 interface TeamFormProps {
   heading: string;
+  /** `h3` where the form stands under a group's heading. */
+  level?: "h2" | "h3";
   /** What the fields start with. */
   values: TeamValues;
   /** The groups the teams stand under now, offered while one is written. */
@@ -23,6 +25,7 @@ interface TeamFormProps {
 /** A manual team's name and group, to add it or to change them. */
 export function TeamForm({
   heading,
+  level = "h2",
   values,
   groups,
   submitLabel,
@@ -51,7 +54,7 @@ export function TeamForm({
 
   return (
     <form onSubmit={submit} className="flex max-w-md flex-col gap-4">
-      <SectionTitle as="h2">{heading}</SectionTitle>
+      <SectionTitle as={level}>{heading}</SectionTitle>
       <FormField label="Name" error={error}>
         <TextInput
           ref={nameInput}

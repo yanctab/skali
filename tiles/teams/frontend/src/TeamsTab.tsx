@@ -201,7 +201,7 @@ export function Question({ team, onConfirm, onCancel }: QuestionProps) {
       onCancel={onCancel}
     >
       {team.manual
-        ? `Delete ${team.name}? It is deleted for good. This cannot be undone.`
+        ? `Delete ${team.name} for good? This cannot be undone.`
         : `Remove ${team.name}? Members and LLMs no longer see it, and a sync leaves it out. You can restore it under Removed teams.`}
     </ConfirmDialog>
   );
@@ -237,8 +237,9 @@ export function Roster({
   const removed = teams.filter((team) => team.status === "removed");
   const groups = [...new Set(listed.map((team) => team.group).filter(Boolean))];
 
-  const form = (team: AdminTeam | null) => (
+  const form = (team: AdminTeam | null, level: "h2" | "h3" = "h2") => (
     <TeamForm
+      level={level}
       heading={team ? `Edit ${team.name}` : "Add team"}
       values={{ name: team?.name ?? "", group: team?.group ?? "" }}
       groups={groups}
@@ -274,7 +275,10 @@ export function Roster({
       {byGroup(listed).map(({ group, heading, teams: inGroup }) => (
         <Panel key={group}>
           {heading && <SectionTitle as="h2">{heading}</SectionTitle>}
-          <TeamRows teams={inGroup} instead={(team) => (editing === team.id ? form(team) : null)}>
+          <TeamRows
+            teams={inGroup}
+            instead={(team) => (editing === team.id ? form(team, heading ? "h3" : "h2") : null)}
+          >
             {(team) => (
               <>
                 {team.manual && (
