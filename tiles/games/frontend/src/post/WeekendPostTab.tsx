@@ -15,7 +15,9 @@ export function WeekendPostTab(props: Pick<TilePageProps, "client" | "moduleId">
       <div className="max-w-2xl">
         <Background {...props} onUploaded={() => setBackground((uploads) => uploads + 1)} />
       </div>
-      <LookSection {...props} background={background} />
+      <div className="max-w-2xl">
+        <LookSection {...props} background={background} />
+      </div>
       <div className="max-w-2xl">
         <SaveSample {...props} />
       </div>

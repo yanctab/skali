@@ -152,9 +152,7 @@ export function LookFields({ look, refused, onChange }: LookFieldsProps) {
       </div>
       {byHand && (
         <Group title="List area">
-          <p className="text-muted sm:col-span-2">
-            Where the games are written, in percent of the picture.
-          </p>
+          <p className="text-muted">Where the games are written, in percent of the picture.</p>
           {number("area_left", "Left", 0, 100)}
           {number("area_top", "Top", 0, 100)}
           {number("area_width", "Width", 0, 100)}
@@ -178,11 +176,9 @@ export function LookFields({ look, refused, onChange }: LookFieldsProps) {
         )}
       </Group>
       <Group title="Team chips">
-        <div className="sm:col-span-2">
-          <FormField label="Teams starting with … get colour 1" hint="Comma-separated, like F, D.">
-            <TextInput {...bind("team_prefixes")} />
-          </FormField>
-        </div>
+        <FormField label="Teams starting with … get colour 1" hint="Comma-separated, like F, D.">
+          <TextInput {...bind("team_prefixes")} />
+        </FormField>
         {colour("colour1", "Colour 1")}
         {colour("colour2", "Colour 2", "Every other team.")}
       </Group>
@@ -198,7 +194,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-3">
       <SectionTitle as="h3">{title}</SectionTitle>
-      <div className="grid items-start gap-3 sm:grid-cols-2">{children}</div>
+      <div className="flex flex-col gap-3">{children}</div>
     </section>
   );
 }
