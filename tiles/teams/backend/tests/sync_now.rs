@@ -149,3 +149,26 @@ fn sync_now_answers_while_the_sync_is_still_going_and_it_goes_on_to_its_end() {
         );
     });
 }
+
+#[test]
+fn sync_now_is_refused_while_a_sync_is_running() {
+    run(async {
+        let (_site, app, admin) = stuck_at_b().await;
+        assert_eq!(
+            sync_now(&app, &admin).await,
+            (409, json!({ "reason": "sync_running" }))
+        );
+    });
+}
+
+#[test]
+fn sync_now_is_refused_when_no_source_is_saved() {
+    run(async {
+        let app = TestApp::new(tile_teams::module()).await;
+        let admin = app.admin().await;
+        assert_eq!(
+            sync_now(&app, &admin).await,
+            (400, json!({ "reason": "no_source" }))
+        );
+    });
+}

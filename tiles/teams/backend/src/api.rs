@@ -10,6 +10,7 @@ use skali_module_api::sqlx;
 use skali_module_api::Ctx;
 
 use crate::source::Source;
+use crate::sync::NotStarted;
 use crate::{repo, run, source, sync};
 
 /// The teams that are shown to those who have the `teams` tile.
@@ -60,9 +61,16 @@ pub async fn put_source(ctx: Ctx, source: Result<Json<Source>, JsonRejection>) -
 
 /// `POST /admin/sync`: starts a sync and answers at once.
 pub async fn sync_now(ctx: Ctx) -> Response {
+    match repo::load(ctx.db()).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return refused(StatusCode::BAD_REQUEST, "no_source"),
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
     let by = ctx.actor().user().map(|user| user.id);
-    let Ok(started) = sync::start(ctx.db(), by, false).await else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    let started = match sync::start(ctx.db(), by, false).await {
+        Ok(started) => started,
+        Err(NotStarted::AlreadyRunning) => return refused(StatusCode::CONFLICT, "sync_running"),
+        Err(NotStarted::Refused(_)) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
     let id = started.run_id();
     // A task of its own, which outlives the request. How it ends is on the
