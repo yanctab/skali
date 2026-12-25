@@ -93,8 +93,9 @@ reads the version file, and never deletes a deployment:
 **Not chosen.** An Application that holds another Application. It is another common way, but the
 file that a version pull request changes would then be a piece of Argo CD's own configuration.
 
-**To be shown** (#531): the documentation does not say outright that the revision to read (the tag)
-and the chart's values can be filled in from the file's fields.
+**Shown** (#531), since the documentation does not say it outright: the revision to read (the tag)
+and the chart's values are filled in from the file's fields. An Application stays, and keeps running,
+when the file is not there.
 
 ### 7. Production's other values come from the release tag
 

@@ -51,8 +51,8 @@ jobs:
           version: v4.3.3
       - run: just ci-gate
 
-  # Releases what has changed on main (ADR 0027), after `check` has passed for a
-  # push to it
+  # Releases what has changed on main and opens the version pull request
+  # (ADR 0027), after `check` has passed for a push to it
   release:
     needs: check
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -61,6 +61,7 @@ jobs:
       contents: write
       packages: write
       checks: read
+      pull-requests: write
     # one release at a time. GitHub drops an older run that waits, and each run
     # releases the newest commit whose CI has passed
     concurrency:

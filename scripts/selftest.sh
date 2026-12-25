@@ -625,11 +625,12 @@ only_the_release_job_may_write() {
     job="$(ci_job release)"
     [[ "$(sed -n '/^permissions:$/,/^[a-z]*:$/p' "$workflow" | grep '^ ')" == '  contents: read' ]] ||
         { echo "the workflow's own permissions are not to read only"; return 1; }
-    [[ "$(grep -c ': write$' "$workflow")" == 2 ]] && grep -qx '      contents: write' <<< "$job" &&
+    [[ "$(grep -c ': write$' "$workflow")" == 3 ]] && grep -qx '      contents: write' <<< "$job" &&
+        grep -qx '      pull-requests: write' <<< "$job" &&
         grep -qx '      packages: write' <<< "$job" && grep -qx '      checks: read' <<< "$job" ||
         { echo "$job"; return 1; }
 }
-check "only the release job may write packages and releases, and it says so itself" only_the_release_job_may_write
+check "only the release job may write packages, releases and pull requests, and it says so itself" only_the_release_job_may_write
 
 ci_takes_rust_from_the_toolchain_file() {
     local workflow=skali/.github/workflows/ci.yml

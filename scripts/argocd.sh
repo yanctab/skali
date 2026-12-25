@@ -3,11 +3,14 @@
 # is from then on the test environment (ADR 0027). The deployment that
 # `just cluster-up` made is taken over as it is: Argo CD applies the same objects
 # in place, and only Helm's records of them are removed. Never `helm uninstall`,
-# which would delete the database. Safe to run again.
+# which would delete the database. It also sets up the rehearsal of production,
+# which follows the version file on main. Safe to run again.
 source "$(dirname "$0")/try.sh"
 
 manifests="$SKALI_DIR/deploy/cluster/argocd"
 password_file="$SKALI_CLUSTER_DIR/argocd-password"
+rehearsal=skali-demo-production
+version_file=deploy/production/version.yaml
 
 # The remote's address over https: Argo CD reads the public repo without a key
 public_url() {
@@ -51,13 +54,31 @@ save_password() {
     (umask 077 && base64 -d <<< "$password" > "$password_file")
 }
 
+# set_up_rehearsal <address>: hands Argo CD the project and the ApplicationSet
+# that follows the version file, and says what it runs
+set_up_rehearsal() {
+    local release
+    kube create namespace "$rehearsal" --dry-run=client -o yaml | kube apply -f -
+    apply_manifest production.yaml
+    grep -qxF "$rehearsal" "$installed_list" 2> /dev/null || echo "$rehearsal" >> "$installed_list"
+    git -C "$REPO_DIR" fetch --quiet origin main
+    # no file on main yet is no error: Argo CD waits for it
+    release="$(git -C "$REPO_DIR" show "FETCH_HEAD:$version_file" 2> /dev/null | sed -n 's/^release: *//p')" || true
+    if [[ -z "$release" ]]; then
+        echo "the rehearsal waits: main has no $version_file yet; the first version pull request adds it"
+        return
+    fi
+    echo "the rehearsal is $release, at https://$1; Argo CD's page shows its health"
+}
+
 up() {
     require_skali
     require_values_file "$variant" > /dev/null
     require docker k3d kubectl helm openssl curl jq git
-    local repo_url address commit
+    local repo_url address rehearsal_address commit
     repo_url="$(public_url)" || exit 1
     address="$(values_address "$name" "$(values_file "$variant")")" || exit 1
+    rehearsal_address="$(values_address "$rehearsal" "$SKALI_DIR/deploy/production/values.yaml")" || exit 1
 
     mkdir -p "$SKALI_CLUSTER_DIR"
     chmod 700 "$SKALI_CLUSTER_DIR"
@@ -86,6 +107,7 @@ up() {
     # Argo CD has the objects now; Helm's records of them would only mislead
     kube -n "$name" delete secret -l "owner=helm,name=$name" --ignore-not-found
 
+    set_up_rehearsal "$rehearsal_address"
     save_password
     trust_hint "https://$address"
     echo "the test environment is at https://$address"

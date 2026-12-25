@@ -28,6 +28,16 @@ refuses adress
 refuses resources.site.limits.memroy
 echo "ok   chart: refuses an unknown value"
 
+# the rehearsal of production: its values are read from the release's tag, its
+# images from the version file
+rehearsal="$(helm template skali-demo-production "$chart" -f "$SKALI_DIR/deploy/production/values.yaml" \
+    --set images.site=ghcr.io/club/skali-demo-site@sha256:0000000000000000000000000000000000000000000000000000000000000000 \
+    --set images.program=ghcr.io/club/skali-demo@sha256:0000000000000000000000000000000000000000000000000000000000000000)" ||
+    die "chart: does not render with the values of production"
+grep -qF 'host: "skali-demo-production.localhost"' <<< "$rehearsal" ||
+    die "chart: production does not have its own address"
+echo "ok   chart: renders with the values of the rehearsal too"
+
 # rendered <template> [helm flags]: one template of the chart, as it installs
 rendered() {
     local template="$1"
@@ -171,3 +181,33 @@ has "$application" 'prune: true' "what git no longer has is not removed"
 has "$application" 'selfHeal: true' "a change made by hand is not put back"
 ! grep -q 'finalizers' <<< "$application" || die "argocd: deleting the Application would delete the deployment"
 echo "ok   argocd: the test Application follows test, under the release's name"
+
+# The rehearsal (production.yaml): its own project, and an ApplicationSet that
+# follows the version file on main
+[[ -f "$argocd/production.yaml" ]] || die "argocd: no project and ApplicationSet for production"
+# document <kind>: that part of production.yaml
+document() {
+    awk -v kind="kind: $1" 'BEGIN { RS = "\n---\n" } index("\n" $0 "\n", "\n" kind "\n")' "$argocd/production.yaml"
+}
+project="$(document AppProject)"
+allowed_kinds="$(sed -nE 's/^ *- \{ group: "?([a-z0-9.-]*)"?, kind: ([A-Za-z]+) \}$/\1\/\2/p' <<< "$project" | sort -u)"
+[[ "$(awk '/^apiVersion:/ { group = index($2, "/") ? substr($2, 1, index($2, "/") - 1) : "" }
+    /^kind:/ { print group "/" $2 }' <<< "$rehearsal" | sort -u)" == "$allowed_kinds" ]] ||
+    die "argocd: the production project allows other kinds than the chart has"
+has "$project" 'namespace: skali-demo-production' "the project does not name the rehearsal's namespace"
+[[ "$(grep -c 'namespace: ' <<< "$project")" == 2 ]] || die "argocd: the production project allows more than one namespace"
+has "$project" '"@REPO_URL@"' "the production project does not allow this repo"
+[[ "$(grep -c 'REPO_URL@"$' <<< "$project")" == 1 ]] || die "argocd: the production project has no single repo"
+! grep -qE 'clusterResourceWhitelist|"\*"|'"'\*'" <<< "$project" || die "argocd: the production project allows too much"
+echo "ok   argocd: the production project allows this repo, its namespace and the chart's kinds only"
+
+follower="$(document ApplicationSet)"
+has "$follower" 'path: deploy/production/version.yaml' "production does not follow the version file"
+has "$follower" 'revision: main' "the version file is not read from main"
+has "$follower" 'targetRevision: "{{.release}}"' "the chart is not that of the release's tag"
+has "$follower" 'value: "{{.images.program}}"' "the program is not the image the file names"
+has "$follower" 'value: "{{.images.site}}"' "the site is not the image the file names"
+has "$follower" 'applicationsSync: create-update' "Argo CD may delete production's Application"
+has "$follower" 'preserveResourcesOnDeletion: true' "what runs may go when the Application does"
+! grep -q 'finalizers' <<< "$follower" || die "argocd: deleting the Application would delete production"
+echo "ok   argocd: production follows the version file, and is never removed"
