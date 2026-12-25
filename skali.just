@@ -106,9 +106,9 @@ panel-init variant:
 docs:
     cargo doc --workspace --no-deps
 
-# build images without releasing (comes with the deployment step)
-package:
-    @echo "package: not available yet; images come with the deployment step (ADR 0008)" >&2; exit 1
+# build the images of a variant: the program and the site
+package variant="":
+    @"{{ skali_dir }}/scripts/package.sh" {{ variant }}
 
 # tag and trigger the release pipeline (comes with the deployment step)
 release:

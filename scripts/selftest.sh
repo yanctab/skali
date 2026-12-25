@@ -262,6 +262,10 @@ rm variants/broken.toml
 
 refuses "an unknown variant is refused" "no such variant" just build nosuch
 
+# Both end before docker is used
+refuses "package without a variant says so and lists the variants" "usage: just package <variant>.*variants: club" just package
+refuses "package refuses an unknown variant and lists the variants" "no such variant: nosuch.*variants: club" just package nosuch
+
 # The database recipes, against a stand-in for docker (a system boundary)
 fake="$repo/.fake-docker"
 rm -rf "$fake"

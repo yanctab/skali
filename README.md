@@ -117,6 +117,7 @@ just run demo mcp list
 just tick demo        run what is due in every module once, on the local database
 just seed demo       load example users with known passwords into the local database
                       (development only; refused in production)
+just package demo     build the images of the demo variant (needs only Docker), see below
 just describe demo    show what the build contains
 just tiles demo       list its tiles and whether the panel config has them
 just fmt              format the code, the frontend with Prettier
@@ -136,6 +137,24 @@ just clean            remove this checkout's build output, target/
 just clean-worktrees  list the git worktrees and remove those whose work is merged
                       (--dry-run only lists, see below)
 ```
+
+`just package <variant>` builds two images with Docker: the program,
+`skali-<variant>`, and the frontend's web server, `skali-<variant>-site`.
+Both run as a non-root user, and the program needs no volume. skali's own
+release build runs inside the image build, so the host needs no Rust or
+Node. The first build is slow; later ones reuse Docker's caches. A tag
+follows the content of its image, so an unchanged image keeps its tag. The
+full names are the only thing on stdout, for scripts:
+
+```
+program=skali-demo:<tag>
+site=skali-demo-site:<tag>
+```
+
+The build context is the repo being built, without `.git`, build output,
+`node_modules` and the local secrets (`.env`, `*.dec.env`,
+`.boundary-words`). The panel config is therefore found only in the repo's
+root, not in another folder where `just` is invoked.
 
 `just clean-worktrees` prints branch, state and size for each worktree. A
 branch or commit on `origin/main`, or with a merged pull request, is removed
