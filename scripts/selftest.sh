@@ -63,7 +63,7 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$skali/target}"
 recipes="$(just --summary)"
 has_fixed_recipes() {
     local r
-    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed run tick tiles panel-init clean clean-worktrees cluster-up cluster-down cluster-trust cluster-run status logs; do
+    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed run tick tiles panel-init clean clean-worktrees cluster-up cluster-down cluster-trust cluster-run status logs argocd-up try; do
         tr ' ' '\n' <<< "$recipes" | grep -qx "$r" || { echo "missing recipe: $r"; return 1; }
     done
 }
@@ -820,10 +820,16 @@ refuses "cluster-run without a cluster says so and names just cluster-up" \
     env RUN="$run" XDG_DATA_HOME="$run/nothing" PATH="$run/bin:$PATH" just cluster-run demo tick
 # cluster-run: end
 
+# A variant repo has the recipes, but no test environment
+refuses "argocd-up is refused in a variant repo" "only skali itself has a test environment" just argocd-up
+refuses "try is refused in a variant repo" "only skali itself has a test environment" just try
+
 # clean and clean-worktrees, in temporary repos of their own
 skali/scripts/selftest-clean.sh || failed=$((failed + 1))
 # status, logs and a failed cluster-up, among stand-ins for the cluster's tools
 skali/scripts/selftest-status.sh || failed=$((failed + 1))
+# just try and just argocd-up, against a local remote, without a cluster
+skali/scripts/selftest-argocd.sh || failed=$((failed + 1))
 
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) failed."

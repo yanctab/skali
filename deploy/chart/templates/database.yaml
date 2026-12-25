@@ -6,6 +6,10 @@ apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
   name: database
+  annotations:
+    # under Argo CD the database and its storage stay, also when git no longer
+    # has them or the Application is deleted
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   instances: 1
   imageName: {{ include "skali.postgresImage" . }}

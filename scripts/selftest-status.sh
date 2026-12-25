@@ -65,6 +65,8 @@ case "${words[0]}" in
             for f in "$STATE"/namespace-*; do [[ -e "$f" ]] && echo "namespace/${f##*/namespace-}"; done
             exit 0
         fi
+        # no Argo CD in this cluster: nothing is found
+        [[ "${words[1]}" != crd ]] || exit 0
         kind="${words[1]%%.*}"; [[ "$kind" == clusters ]] && kind=database
         cat "$STATE/$kind.json" 2> /dev/null || echo '{"items":[]}'
         ;;

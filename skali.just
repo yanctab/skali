@@ -79,7 +79,7 @@ db-up:
 db-down:
     @"{{ skali_dir }}/scripts/db.sh" down
 
-# create or update the local Kubernetes cluster and check its address; without a variant: the repo's only one, else demo
+# create or update the local Kubernetes cluster and check its address; without a variant: the repo's only one, else demo; a deployment that Argo CD owns is left alone
 cluster-up variant="":
     @"{{ skali_dir }}/scripts/cluster.sh" up {{ variant }}
 
@@ -95,6 +95,14 @@ cluster-trust:
 [positional-arguments]
 cluster-run variant *args:
     @"{{ skali_dir }}/scripts/cluster-run.sh" "$@"
+
+# install Argo CD in the local cluster and hand it the demo, as the test environment (skali only)
+argocd-up:
+    @"{{ skali_dir }}/scripts/argocd.sh"
+
+# make the branch test the latest main, built here, and wait for Argo CD to deploy it (skali only)
+try:
+    @"{{ skali_dir }}/scripts/try.sh"
 
 # show what a deployment in the local cluster runs and whether it is healthy
 status variant:

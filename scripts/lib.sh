@@ -119,6 +119,8 @@ SKALI_HELM_VERSION=v4.3.3
 SKALI_K3S_VERSION=v1.36.8-k3s1
 SKALI_CERT_MANAGER_VERSION=v1.22.0
 SKALI_CNPG_CHART_VERSION=0.30.0
+# Argo CD, as its Helm chart numbers it (chart 10.20.14 has Argo CD v3.6.7)
+SKALI_ARGOCD_CHART_VERSION=10.20.14
 
 # The local cluster: one per machine, shared by all variants and repos. What
 # belongs to it is in the user's own data folder, outside every repo: its

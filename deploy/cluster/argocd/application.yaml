@@ -1,0 +1,29 @@
+# The test environment: the demo's deployment as the branch `test` has it, with
+# the images that `just try` put there. Its name is that of the Helm release it
+# takes over. It has no finalizer, so deleting it leaves what runs.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: skali-demo
+  namespace: argocd
+spec:
+  project: skali-test
+  source:
+    repoURL: "@REPO_URL@"
+    targetRevision: test
+    path: deploy/chart
+    helm:
+      releaseName: skali-demo
+      valueFiles:
+        - ../../examples/demo/values.yaml
+        # only on `test`
+        - ../../examples/demo/test-images.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: skali-demo
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5

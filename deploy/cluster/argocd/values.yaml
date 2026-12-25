@@ -1,0 +1,22 @@
+# Argo CD itself, installed by `just argocd-up` with its Helm chart. Its page is
+# at https://argocd.localhost, behind Traefik, with a certificate of the local
+# authority. Only the built-in user `admin` can log in.
+global:
+  domain: argocd.localhost
+configs:
+  params:
+    # Traefik ends HTTPS
+    server.insecure: true
+server:
+  certificate:
+    enabled: true
+    issuer:
+      kind: ClusterIssuer
+      name: skali-local
+  ingress:
+    enabled: true
+    tls: true
+dex:
+  enabled: false
+notifications:
+  enabled: false

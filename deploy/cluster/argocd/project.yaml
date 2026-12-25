@@ -1,0 +1,20 @@
+# What the test environment may consist of: this repo, its namespace and the
+# kinds of objects the chart has. `just argocd-up` fills in @REPO_URL@.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: skali-test
+  namespace: argocd
+spec:
+  sourceRepos:
+    - "@REPO_URL@"
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: skali-demo
+  namespaceResourceWhitelist:
+    - { group: "", kind: Service }
+    - { group: apps, kind: Deployment }
+    - { group: batch, kind: CronJob }
+    - { group: cert-manager.io, kind: Certificate }
+    - { group: networking.k8s.io, kind: Ingress }
+    - { group: postgresql.cnpg.io, kind: Cluster }
