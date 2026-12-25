@@ -61,8 +61,6 @@ fn tidy(values: &mut Vec<String>) {
 
 impl Source {
     /// How skali names itself when it reads the site. It is no setting.
-    // Nothing is fetched yet: the sync is the first to use it
-    #[cfg_attr(not(test), expect(dead_code))]
     pub fn user_agent(&self) -> String {
         format!(
             "skali-crawler/{} (+{})",

@@ -1,8 +1,17 @@
 //! The queries of the `teams` module. Its tables are in the schema `teams`.
 
+use std::collections::HashMap;
+
 use skali_module_api::sqlx::{self, PgPool, Row};
 
+use crate::list::Listed;
 use crate::source::Source;
+
+/// What is stored of a team that the list is compared with.
+pub struct Stored {
+    pub name: String,
+    pub group: String,
+}
 
 /// The source, if one is saved.
 pub async fn load(db: &PgPool) -> Result<Option<Source>, sqlx::Error> {
@@ -38,4 +47,45 @@ pub async fn save(db: &PgPool, source: &Source) -> Result<(), sqlx::Error> {
     .execute(db)
     .await?;
     Ok(())
+}
+
+/// Each team read from the source, by the path of its page.
+pub async fn crawled(db: &PgPool) -> Result<HashMap<String, Stored>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT source_ref, name, group_heading FROM teams.team
+         WHERE origin = 'svenskalag'",
+    )
+    .fetch_all(db)
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            let stored = Stored {
+                name: row.try_get("name")?,
+                group: row.try_get("group_heading")?,
+            };
+            Ok((row.try_get("source_ref")?, stored))
+        })
+        .collect()
+}
+
+/// Stores the teams of the list, in its order. A team that is there keeps its
+/// `id`; one that is not on the list is left as it is.
+pub async fn store(db: &PgPool, teams: &[Listed]) -> Result<(), sqlx::Error> {
+    let mut transaction = db.begin().await?;
+    for (position, team) in (0_i32..).zip(teams) {
+        sqlx::query(
+            "INSERT INTO teams.team (name, origin, source_ref, group_heading, position)
+             VALUES ($1, 'svenskalag', $2, $3, $4)
+             ON CONFLICT (source_ref) DO UPDATE SET
+                 (name, group_heading, position) =
+                 (EXCLUDED.name, EXCLUDED.group_heading, EXCLUDED.position)",
+        )
+        .bind(&team.name)
+        .bind(&team.path)
+        .bind(&team.group)
+        .bind(position)
+        .execute(&mut *transaction)
+        .await?;
+    }
+    transaction.commit().await
 }

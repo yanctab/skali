@@ -1,0 +1,133 @@
+//! The record of syncs, and the lock of the one that may be going.
+
+use chrono::{DateTime, Utc};
+use skali_module_api::sqlx::{self, postgres::PgRow, Connection, PgConnection, PgPool, Row};
+use skali_module_api::UserId;
+
+/// How many runs are kept.
+const KEPT: i64 = 20;
+
+/// The key of the advisory lock that a sync holds while it is going.
+const LOCK: &str = "hashtextextended('teams.sync', 0)";
+
+/// One run, as recorded.
+#[derive(Debug)]
+pub struct Run {
+    pub id: i64,
+    pub started: DateTime<Utc>,
+    pub ended: Option<DateTime<Utc>>,
+    pub started_by: Option<UserId>,
+    pub status: String,
+    pub added: i64,
+    pub updated: i64,
+    pub errors: Vec<String>,
+}
+
+/// The lock of the one sync that may be going: a connection of its own,
+/// outside the pool. It is closed when dropped, which gives the lock up
+/// whatever happens to the sync.
+pub struct Lock(PgConnection);
+
+/// The lock, or none while another sync holds it.
+pub async fn lock(db: &PgPool) -> Result<Option<Lock>, sqlx::Error> {
+    let mut lock = db.acquire().await?.detach();
+    let locked: bool = sqlx::query_scalar(&format!("SELECT pg_try_advisory_lock({LOCK})"))
+        .fetch_one(&mut lock)
+        .await?;
+    Ok(locked.then(|| Lock(lock)))
+}
+
+impl Lock {
+    pub async fn release(self) -> Result<(), sqlx::Error> {
+        // Closing gives the lock up too, but only once the database notices
+        self.0.close().await
+    }
+}
+
+/// A run that is going.
+pub struct Going {
+    id: i64,
+    lock: Lock,
+}
+
+/// Records that a run starts, and forgets the runs before the last ones.
+pub async fn record(db: &PgPool, lock: Lock, by: Option<UserId>) -> Result<Going, sqlx::Error> {
+    // With the lock held, no other run can be going
+    sqlx::query("UPDATE teams.run SET status = 'interrupted' WHERE status = 'running'")
+        .execute(db)
+        .await?;
+    let id = sqlx::query_scalar("INSERT INTO teams.run (started_by) VALUES ($1) RETURNING id")
+        .bind(by)
+        .fetch_one(db)
+        .await?;
+    sqlx::query(
+        "DELETE FROM teams.run
+         WHERE id NOT IN (SELECT id FROM teams.run ORDER BY id DESC LIMIT $1)",
+    )
+    .bind(KEPT)
+    .execute(db)
+    .await?;
+    Ok(Going { id, lock })
+}
+
+impl Going {
+    /// Records how the run ended: the numbers added and updated, or why it
+    /// failed.
+    pub async fn finish(
+        self,
+        db: &PgPool,
+        result: Result<(usize, usize), &str>,
+    ) -> Result<(), sqlx::Error> {
+        let (status, (added, updated), errors) = match result {
+            Ok(counts) => ("done", counts, vec![]),
+            Err(why) => ("failed", (0, 0), vec![why.to_string()]),
+        };
+        sqlx::query(
+            "UPDATE teams.run SET ended = now(), status = $2, added = $3, updated = $4,
+                 errors = $5
+             WHERE id = $1",
+        )
+        .bind(self.id)
+        .bind(status)
+        .bind(i64::try_from(added).unwrap_or(i64::MAX))
+        .bind(i64::try_from(updated).unwrap_or(i64::MAX))
+        .bind(errors)
+        .execute(db)
+        .await?;
+        self.lock.release().await
+    }
+}
+
+fn run(row: PgRow) -> Result<Run, sqlx::Error> {
+    Ok(Run {
+        id: row.try_get("id")?,
+        started: row.try_get("started")?,
+        ended: row.try_get("ended")?,
+        started_by: row.try_get("started_by")?,
+        status: row.try_get("status")?,
+        added: row.try_get("added")?,
+        updated: row.try_get("updated")?,
+        errors: row.try_get("errors")?,
+    })
+}
+
+/// The runs that are kept, the latest first. A run that is recorded as going
+/// while nobody holds the lock was cut off, and is marked interrupted.
+pub async fn history(db: &PgPool) -> Result<Vec<Run>, sqlx::Error> {
+    // The lock is looked up, not taken: taking it would refuse a sync that
+    // starts meanwhile
+    sqlx::query(&format!(
+        "UPDATE teams.run SET status = 'interrupted'
+         WHERE status = 'running' AND NOT EXISTS (
+             SELECT 1 FROM pg_locks
+             WHERE locktype = 'advisory' AND objsubid = 1
+                 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                 AND (classid::bigint << 32) | objid::bigint = {LOCK})"
+    ))
+    .execute(db)
+    .await?;
+    let rows = sqlx::query("SELECT * FROM teams.run ORDER BY id DESC")
+        .fetch_all(db)
+        .await?;
+    rows.into_iter().map(run).collect()
+}

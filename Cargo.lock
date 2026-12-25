@@ -2982,8 +2982,12 @@ dependencies = [
 name = "tile-teams"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "scraper",
+ "skali-crawling",
  "skali-module-api",
  "skali-testing",
+ "tokio",
  "url",
 ]
 

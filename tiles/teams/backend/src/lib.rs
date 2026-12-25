@@ -1,10 +1,19 @@
 //! The `teams` module. See the tile spec in `../../README.md`.
 
-use skali_module_api::{Module, Permission, Route, Rule, Tile, Visibility};
+use skali_module_api::{Command, Module, Permission, Route, Rule, Tile, Visibility};
 
 mod api;
+mod changes;
+mod cli;
+mod fetching;
+mod list;
 mod repo;
+mod run;
 mod source;
+mod sync;
+mod website;
+
+pub use run::{history, Run};
 
 pub fn module() -> Module {
     Module::new("teams")
@@ -23,6 +32,7 @@ pub fn module() -> Module {
             Route::get("/admin/source", "configure", api::get_source),
             Route::put("/admin/source", "configure", api::put_source),
         ])
+        .commands([Command::new(cli::sync_command(), "configure", cli::sync)])
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }
 

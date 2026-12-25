@@ -5,8 +5,14 @@ edition = "2021"
 publish = false
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["serde"] }
 skali-module-api = { path = "../../../backend/crates/module-api" }
+skali-crawling = { path = "../../../backend/crates/crawling" }
+scraper = "0.23"
+tokio = { version = "1", features = ["time"] }
 url = "2"
 
 [dev-dependencies]
 skali-testing = { path = "../../../backend/crates/testing" }
+# The site of the sync tests, on 127.0.0.1
+tokio = { version = "1", features = ["io-util", "macros", "net", "time"] }
