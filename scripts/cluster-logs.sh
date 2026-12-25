@@ -7,9 +7,7 @@ source "$(dirname "$0")/lib.sh"
 deployment="${1:-}"
 [[ -n "$deployment" ]] || die "usage: just logs <variant>"
 
-# the local cluster's kubeconfig only, never the user's current one
-export KUBECACHEDIR="$SKALI_CLUSTER_DIR/cache"
-kube=(kubectl --kubeconfig "$SKALI_CLUSTER_DIR/kubeconfig" -n "skali-$deployment")
+in_local_deployment "$deployment"
 
 pods="$("${kube[@]}" get pods -o json --request-timeout=10s |
     jq -c '.items | map(select(.metadata.labels["app.kubernetes.io/name"] == "api"))')"

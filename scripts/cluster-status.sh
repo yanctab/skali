@@ -8,9 +8,7 @@ deployment="${1:-}"
 [[ -n "$deployment" ]] || die "usage: just status <variant>"
 namespace="skali-$deployment"
 
-# the local cluster's kubeconfig only, never the user's current one
-export KUBECACHEDIR="$SKALI_CLUSTER_DIR/cache"
-kube=(kubectl --kubeconfig "$SKALI_CLUSTER_DIR/kubeconfig" -n "$namespace")
+in_local_deployment "$deployment"
 
 # items <kind>: the namespace's objects of one kind, as JSON
 items() { "${kube[@]}" get "$1" -o json --request-timeout=10s; }

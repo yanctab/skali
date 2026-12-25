@@ -243,4 +243,36 @@ a_failed_shared_tool_says_where_to_look() {
 check "a failed install of cert-manager shows its events and points to status and logs" \
     a_failed_shared_tool_says_where_to_look
 
+# refuses <message> <recipe args...>: the recipe ends non-zero and says why,
+# having asked the local cluster's kubeconfig or nothing
+refuses() {
+    local message="$1"
+    shift
+    ! cluster_just "$@" > "$tmp/said" 2>&1 || { echo "$* succeeded" && cat "$tmp/said" && return 1; }
+    says "$message" || return 1
+    ! grep -v -- "^--kubeconfig $tmp/data/skali/kubeconfig " "$state/kubectl-calls" 2> /dev/null ||
+        { echo "kubectl was asked without the local cluster's kubeconfig" && return 1; }
+}
+
+a_missing_cluster() {
+    healthy
+    echo '[]' > "$state/clusters.json"
+    refuses "there is no local cluster: run 'just cluster-up demo'" "$1" demo
+}
+a_stopped_cluster() {
+    healthy
+    echo '[{"name":"skali","serversRunning":0}]' > "$state/clusters.json"
+    refuses "the local cluster is stopped: run 'just cluster-up demo'" "$1" demo
+}
+a_variant_that_is_not_installed() {
+    healthy
+    rm "$state/namespace-skali-demo"
+    refuses "there is no deployment demo in the local cluster: run 'just cluster-up demo'" "$1" demo
+}
+for recipe in status logs; do
+    check "just $recipe says that there is no cluster" a_missing_cluster "$recipe"
+    check "just $recipe says that the cluster is stopped" a_stopped_cluster "$recipe"
+    check "just $recipe says that the variant is not installed" a_variant_that_is_not_installed "$recipe"
+done
+
 [[ $failed -eq 0 ]] || exit 1

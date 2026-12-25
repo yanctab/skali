@@ -17,13 +17,6 @@ helm_cluster() { helm --kubeconfig "$KUBECONFIG" "$@"; }
 # cluster is stopped
 installed_list="$SKALI_CLUSTER_DIR/deployments"
 
-require() { # require <tool>...
-    local tool
-    for tool in "$@"; do
-        command -v "$tool" > /dev/null 2>&1 || die "$tool is not installed: run 'just setup'"
-    done
-}
-
 # True when something on this machine answers on port 443
 port_in_use() {
     (exec 3<> /dev/tcp/127.0.0.1/443) 2> /dev/null
