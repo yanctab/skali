@@ -1,6 +1,6 @@
 # ADR 0026: The first local cluster
 
-- Status: Proposed (one question is open, see §7)
+- Status: Accepted
 - Date: 2026-12-25
 - Changes: ADR 0008 (§1b: what the first local cluster holds; §2: image tags; §3: no `worker`, no
   `migrate` Job, network policies later; §4: how a new version starts), ADR 0004 (cargo-chef, tags),
@@ -85,24 +85,31 @@ cluster.
 - This revises tag-by-commit in ADR 0008 §2 and ADR 0004, and the example `skali-club:<commit>` in
   ADR 0003.
 
-### 7. A tick that is still running during an update: **open**
+### 7. A tick that is still running during an update: accepted as a risk
 
 Replacing the `api` pod does not stop a tick job that is already running on the old version. It
 could then use the database while the new version migrates, although two versions are never meant to
 use it at once (§2). A tick can take minutes (syncs, later crawls).
 
-**The developer chooses one of these:**
+This risk is accepted and written down here; nothing guards against it in the first local cluster.
+The order of §2 holds for `api` only. skali is not in production: the cluster holds no data that
+cannot be set up again, a tick runs once a day, and the risk only bites when an update falls inside
+a running tick. The worst case is a failed sync or a database that is wiped and set up again.
 
-| Option | Carries over to Argo CD | Cost |
-|---|---|---|
-| A. Accept it and write down the risk | yes | the order of §2 holds for `api` only |
-| B. A database lock in the program: a tick holds it shared, `skali migrate` waits for it. `migrate` already holds an advisory lock that serializes migration runs | yes | a change in the server crate; an update waits until the tick ends, so it no longer takes only seconds |
-| C. An init step in the `api` pod that waits for or deletes running tick jobs | yes | needs rights in the cluster's API, and an image that can call it |
-| D. `just cluster-up` waits for or stops a running tick before it installs | **no**: Argo CD never runs `cluster-up` | a script only; has to be solved again in the second step |
+**Must be settled before skali holds real data**, with a guard that carries over to Argo CD (a new
+decision record):
 
-**A tick that starts during a migration:** today it refuses a database with pending migrations and
-ends non-zero, so it shows as a failed job and is not retried; what was due is taken by the next
-tick. The choice above settles whether that stays.
+- A database lock in the program (a tick holds it shared, `skali migrate` waits for it; `migrate`
+  already holds an advisory lock that serializes migration runs) is the likely choice. Not now: it
+  is a change in the server crate, and an update would wait until the tick ends.
+- An init step in the `api` pod that waits for or deletes running tick jobs. Not now: it needs
+  rights in the cluster's API and an image that can call it.
+- Rejected: `just cluster-up` waiting for or stopping a running tick. Argo CD never runs
+  `cluster-up`, so it would have to be solved again in the second step.
+
+**A tick that starts during a migration:** it refuses a database with pending migrations and ends
+non-zero, so it shows as a failed job and is not retried; what was due is taken by the next tick.
+This stays.
 
 ## Consequences
 
@@ -114,6 +121,8 @@ tick. The choice above settles whether that stays.
   network policies.
 - Negative: a tag does not say which commit an image was built from.
 - Negative: cache mounts stay on the machine that builds, so a fresh CI runner builds everything.
+- Negative: a tick still running during an update can use the database while it migrates (§7); this
+  has to be settled before skali holds real data.
 
 ## Edits made in other documents (2026-12-25)
 
