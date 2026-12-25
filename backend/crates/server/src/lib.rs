@@ -473,6 +473,7 @@ where
     };
 
     let program = Cli::command().subcommands(modules.iter().filter_map(commands::subcommand));
+    let program = hide_env_values(program);
     let matches = match program.try_get_matches_from(args) {
         Ok(matches) => matches,
         Err(error) => return print_usage(error),
@@ -486,6 +487,28 @@ where
         Ok(cli) => execute(cli, build, modules, panel),
         Err(error) => print_usage(error),
     }
+}
+
+/// The variables whose value `--help` may show. Every other one is hidden,
+/// so a new setting is not shown until it is listed here.
+const SHOWN_IN_HELP: [&str; 4] = [
+    "SKALI_ADDR",
+    "SKALI_CLIENT_IP_HEADER",
+    "SKALI_ENVIRONMENT",
+    "SKALI_PUBLIC_URL",
+];
+
+/// `command` and its subcommands, those of the modules included, with no
+/// value in `--help` but those of [`SHOWN_IN_HELP`].
+fn hide_env_values(command: clap::Command) -> clap::Command {
+    command
+        .mut_args(|arg| {
+            let shown = arg
+                .get_env()
+                .is_some_and(|variable| SHOWN_IN_HELP.iter().any(|name| variable == *name));
+            arg.hide_env_values(!shown)
+        })
+        .mut_subcommands(hide_env_values)
 }
 
 /// Prints what clap has to say: `--help`, `--version` or a usage error.
@@ -2596,6 +2619,79 @@ mod tests {
                 ["tile.disabled", "tile.enabled"].map(String::from).to_vec()
             )
         );
+    }
+
+    #[test]
+    fn help_shows_the_value_of_no_variable_that_could_be_secret() {
+        use skali_module_api::{clap::Arg, Command, Permission, Rule, Tile};
+        // A module's own argument stands for one added later
+        let add = clap::Command::new("add").arg(Arg::new("key").long("key").env("SKALI_TEST_KEY"));
+        let modules = || {
+            vec![Module::new("notes")
+                .tile(Tile::new("notes").available_with("notes.read"))
+                .permissions([Permission::new("read", Rule::LoggedIn)])
+                .commands([Command::new(
+                    clap::Command::new("pages").subcommand(add.clone()),
+                    "read",
+                    |_, _| async { Ok(String::new()) },
+                )])]
+        };
+        fn print_help(command: &clap::Command, line: &[String], modules: &dyn Fn() -> Vec<Module>) {
+            let build = Build {
+                variant: "test",
+                panel: br#"{"name": "Example Club"}"#,
+                panel_file: "/repo/panel-test.json",
+            };
+            println!("=== {}", line.join(" "));
+            let _ = run_from([line, &["--help".to_string()]].concat(), build, modules());
+            for sub in command.get_subcommands() {
+                let line = [line, &[sub.get_name().to_string()]].concat();
+                print_help(sub, &line, modules);
+            }
+        }
+        // clap reads a variable when the command line is defined, so this test
+        // runs itself again, in a process that has the variables set
+        if std::env::var_os("SKALI_TEST_PRINT_HELP").is_some() {
+            let program =
+                Cli::command().subcommands(modules().iter().filter_map(commands::subcommand));
+            print_help(&program, &["skali".to_string()], &modules);
+            return;
+        }
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "help_shows_the_value_of_no_variable_that_could_be_secret",
+                "--nocapture",
+            ])
+            .env("SKALI_TEST_PRINT_HELP", "1")
+            .env(
+                "SKALI_DATABASE_URL",
+                "postgres://skali:made-up-password@db.example/skali",
+            )
+            .env("SKALI_BOOTSTRAP_ADMIN_EMAIL", "first.admin@club.example")
+            .env("SKALI_TEST_KEY", "made-up-key")
+            .output()
+            .unwrap();
+        let help = String::from_utf8(output.stdout).unwrap();
+        let shown: Vec<&str> = [
+            "made-up-password",
+            "first.admin@club.example",
+            "made-up-key",
+        ]
+        .into_iter()
+        .filter(|value| help.contains(value))
+        .collect();
+        let unnamed: Vec<&str> = [
+            "skali migrate",
+            "skali admin users invite",
+            "skali notes pages add",
+        ]
+        .into_iter()
+        .filter(|path| {
+            let section = help.split("=== ").find(|s| s.lines().next() == Some(path));
+            !section.is_some_and(|s| s.contains("SKALI_DATABASE_URL"))
+        })
+        .collect();
+        assert_eq!((shown, unnamed), (vec![], vec![]));
     }
 
     #[test]
