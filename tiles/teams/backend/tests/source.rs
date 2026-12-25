@@ -30,3 +30,24 @@ fn an_admin_saves_every_setting_and_a_second_save_replaces_the_first() {
         assert_eq!((first, second), (edited(), changed));
     });
 }
+
+#[test]
+fn before_the_first_save_the_defaults_are_there_with_an_empty_address() {
+    run(async {
+        let app = TestApp::new(tile_teams::module()).await;
+        let admin = app.admin().await;
+        let answer = app.get(&admin, SOURCE).await;
+        assert_eq!(
+            answer.body,
+            json!({
+                "source": null,
+                "defaults": {
+                    "address": "",
+                    "coach_headings": ["Tränare", "Assisterande tränare", "Coacher", "Ledare"],
+                    "other_headings": ["Kontaktperson", "Administratör", "Information"],
+                    "pause_ms": 1500
+                }
+            })
+        );
+    });
+}

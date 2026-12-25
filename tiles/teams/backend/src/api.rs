@@ -7,13 +7,16 @@ use skali_module_api::axum::Json;
 use skali_module_api::serde_json::json;
 use skali_module_api::Ctx;
 
-use crate::repo;
 use crate::source::Source;
+use crate::{repo, source};
 
-/// `GET /admin/source`: the source, `null` when none is saved.
+/// `GET /admin/source`: the source, `null` when none is saved, and what the
+/// form starts from then.
 pub async fn get_source(ctx: Ctx) -> Response {
     match repo::load(ctx.db()).await {
-        Ok(source) => Json(json!({ "source": source })).into_response(),
+        Ok(saved) => {
+            Json(json!({ "source": saved, "defaults": source::defaults() })).into_response()
+        }
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
