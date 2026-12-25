@@ -92,12 +92,13 @@ could then use the database while the new version migrates, although two version
 use it at once (§2). A tick can take minutes (syncs, later crawls).
 
 This risk is accepted and written down here; nothing guards against it in the first local cluster.
-The order of §2 holds for `api` only. skali is not in production: the cluster holds no data that
-cannot be set up again, a tick runs once a day, and the risk only bites when an update falls inside
-a running tick. The worst case is a failed sync or a database that is wiped and set up again.
+The order of §2 holds for `api` only. skali is not in production until it runs under Argo CD: the
+cluster holds no data that cannot be set up again, a tick runs once a day, and the risk only bites
+when an update falls inside a running tick. The worst case is a failed sync or a database that is
+wiped and set up again.
 
-**Must be settled before skali holds real data**, with a guard that carries over to Argo CD (a new
-decision record):
+**Must be settled before skali runs under Argo CD**, which is when skali is in production, with a
+guard that works there (a new decision record):
 
 - A database lock in the program (a tick holds it shared, `skali migrate` waits for it; `migrate`
   already holds an advisory lock that serializes migration runs) is the likely choice. Not now: it
@@ -122,7 +123,7 @@ This stays.
 - Negative: a tag does not say which commit an image was built from.
 - Negative: cache mounts stay on the machine that builds, so a fresh CI runner builds everything.
 - Negative: a tick still running during an update can use the database while it migrates (§7); this
-  has to be settled before skali holds real data.
+  has to be settled before skali runs under Argo CD.
 
 ## Edits made in other documents (2026-12-25)
 
