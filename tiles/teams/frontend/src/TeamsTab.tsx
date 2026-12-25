@@ -595,19 +595,13 @@ function TeamRows({
         return (
           <li key={team.id} className="py-4 first:pt-0 last:pb-0">
             {instead?.(team) ?? (
-              <div
-                className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-6 gap-y-3 break-words ${
-                  choicesUnderName
-                    ? "md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.5fr)]"
-                    : "md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.5fr)_9rem]"
-                }`}
-              >
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-6 gap-y-3 break-words md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.5fr)_9rem]">
                 <div className={choicesUnderName ? "col-span-2 md:col-span-1" : undefined}>
                   <p className="font-semibold">{team.name}</p>
                   {withGroup && team.group && <p className="text-sm text-muted">{team.group}</p>}
                   {team.manual && <Badge>Added by hand</Badge>}
                   {choicesUnderName && (
-                    <div className="mt-2 flex flex-wrap gap-1">{children(team)}</div>
+                    <div className="mt-2 flex flex-wrap gap-y-1">{children(team)}</div>
                   )}
                 </div>
                 <EntryList
