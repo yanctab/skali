@@ -127,6 +127,60 @@ SKALI_CLUSTER=skali
 SKALI_CLUSTER_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/skali"
 SKALI_AUTHORITY_DIR="$SKALI_CLUSTER_DIR/authority"
 
+require() { # require <tool>...
+    local tool
+    for tool in "$@"; do
+        command -v "$tool" > /dev/null 2>&1 || die "$tool is not installed: run 'just setup'"
+    done
+}
+
+# Prints "running", "stopped", or nothing when there is no cluster
+cluster_state() {
+    local list
+    list="$(k3d cluster list -o json)" || die "k3d could not list the clusters: is Docker running?"
+    jq -r --arg name "$SKALI_CLUSTER" \
+        '.[] | select(.name == $name) | if .serversRunning > 0 then "running" else "stopped" end' <<< "$list"
+}
+
+# in_local_deployment <deployment>: sets the array `kube`, a kubectl for the
+# namespace skali-<deployment> of the local cluster, and dies when the cluster
+# or the deployment is not there. A deployment is named after its variant, or is
+# another one such as demo-production.
+in_local_deployment() {
+    local deployment="$1" up="just cluster-up" state found others
+    [[ -f "$REPO_DIR/variants/$deployment.toml" ]] && up+=" $deployment"
+    require k3d kubectl jq
+    state="$(cluster_state)" || exit 1
+    [[ -n "$state" ]] || die "there is no local cluster: run '$up'"
+    [[ "$state" == running ]] || die "the local cluster is stopped: run '$up'"
+    # the local cluster's kubeconfig only, never the user's current one
+    export KUBECACHEDIR="$SKALI_CLUSTER_DIR/cache"
+    kube=(kubectl --kubeconfig "$SKALI_CLUSTER_DIR/kubeconfig" -n "skali-$deployment")
+    found="$("${kube[@]}" get namespace "skali-$deployment" --ignore-not-found -o name --request-timeout=10s)" ||
+        die "the local cluster does not answer: run '$up'"
+    [[ -z "$found" ]] || return 0
+    others="$("${kube[@]}" get namespaces -o name | sed -n 's|^namespace/skali-||p' | tr '\n' ' ')"
+    [[ -f "$REPO_DIR/variants/$deployment.toml" ]] && die "there is no deployment $deployment in the local cluster: run '$up'"
+    others="${others% }"
+    die "there is no deployment $deployment in the local cluster (there: ${others:-none})"
+}
+
+# container_log <pod> <container> <restarts> [kubectl logs flags]: what the
+# container wrote; the previous run's when it keeps restarting. Nothing when it
+# has not started. Needs the array `kube`, a kubectl with cluster and namespace.
+container_log() {
+    local pod="$1" container="$2" restarts="$3" earlier
+    shift 3
+    # kubectl also succeeds when it only says that the earlier log is removed
+    if [[ "${restarts:-0}" -gt 0 ]] &&
+        earlier="$("${kube[@]}" logs "$pod" -c "$container" --previous "$@" 2> /dev/null)" &&
+        [[ "$earlier" != "unable to retrieve container logs"* ]]; then
+        printf '%s\n' "$earlier"
+        return
+    fi
+    "${kube[@]}" logs "$pod" -c "$container" "$@" 2> /dev/null || true
+}
+
 # The values file of a variant's deployment; it need not exist. A project keeps
 # them in deploy/ of its own repo; skali's, where deploy/ holds the chart, are
 # in examples/.

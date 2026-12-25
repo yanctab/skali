@@ -1,0 +1,305 @@
+#!/usr/bin/env bash
+# Tests `just status`, `just logs` and what a failed `just cluster-up` says,
+# with a copy of skali in a temporary repo. k3d, kubectl, helm and the other
+# tools are stand-ins (system boundaries) that answer from files, so no cluster
+# is needed. Part of `just selftest`.
+set -euo pipefail
+
+skali="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(cd "$(mktemp -d)" && pwd -P)"
+trap 'rm -rf "$tmp"' EXIT
+unset SKALI_DIR REPO_DIR INVOCATION_DIR
+failed=0
+
+check() { # check <name> <command...>
+    local name="$1"
+    shift
+    if "$@" > "$tmp/output" 2>&1; then
+        echo "ok   selftest: $name"
+    else
+        echo "FAIL selftest: $name"
+        sed 's/^/     /' "$tmp/output"
+        failed=$((failed + 1))
+    fi
+}
+
+mkdir -p "$tmp/repo/skali" "$tmp/repo/variants" "$tmp/bin" "$tmp/data/skali"
+cp -r "$skali/skali.just" "$skali/scripts" "$skali/deploy" "$tmp/repo/skali/"
+printf "import 'skali/skali.just'\n" > "$tmp/repo/justfile"
+printf 'tiles = []\n' > "$tmp/repo/variants/demo.toml"
+touch "$tmp/data/skali/kubeconfig"
+state="$tmp/state"
+
+cat > "$tmp/bin/k3d" << 'STUB'
+#!/usr/bin/env bash
+case "$*" in
+    "cluster list -o json") cat "$STATE/clusters.json" ;;
+esac
+STUB
+# `get <kind>` prints <kind>.json, `logs <what> -c <container>` the file
+# log-<what>-<container> (-previous with --previous)
+cat > "$tmp/bin/kubectl" << 'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$STATE/kubectl-calls"
+words=() container="" previous="" all=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --kubeconfig | -n | -o) shift ;;
+        -c) container="-$2" && shift ;;
+        --previous) previous=-previous ;;
+        --all-containers) all=1 ;;
+        -*) ;;
+        *) words+=("$1") ;;
+    esac
+    shift
+done
+case "${words[0]}" in
+    get)
+        if [[ "${words[1]}" == namespace ]]; then
+            [[ -f "$STATE/namespace-${words[2]}" ]] && echo "namespace/${words[2]}"
+            exit 0
+        fi
+        if [[ "${words[1]}" == namespaces ]]; then
+            for f in "$STATE"/namespace-*; do [[ -e "$f" ]] && echo "namespace/${f##*/namespace-}"; done
+            exit 0
+        fi
+        kind="${words[1]%%.*}"; [[ "$kind" == clusters ]] && kind=database
+        cat "$STATE/$kind.json" 2> /dev/null || echo '{"items":[]}'
+        ;;
+    logs)
+        file="$STATE/log-${words[1]##*/}$container$previous"
+        [[ -f "$file" ]] || { echo "Error from server (BadRequest): no log" >&2 && exit 1; }
+        cat "$file"
+        ;;
+esac
+STUB
+chmod +x "$tmp/bin/"*
+
+# cluster_just <recipe args...>: just, in the temporary repo, among the stand-ins
+cluster_just() {
+    (cd "$tmp/repo" && env STATE="$state" XDG_DATA_HOME="$tmp/data" PATH="$tmp/bin:$PATH" just "$@")
+}
+
+# says <line regex>...: the last command's output has a line matching each
+says() {
+    local pattern
+    for pattern in "$@"; do
+        grep -qE -- "$pattern" "$tmp/said" || { echo "no line '$pattern' in:" && cat "$tmp/said" && return 1; }
+    done
+}
+
+# items <json object>...: the list kubectl answers with
+items() {
+    local IFS=,
+    echo "{\"items\":[$*]}"
+}
+
+deployment() { # deployment <name> <available> <unavailable>
+    echo "{\"metadata\":{\"name\":\"$1\"},\"status\":{\"availableReplicas\":$2,\"unavailableReplicas\":$3,\"updatedReplicas\":1}}"
+}
+resource() { # resource <name> <ready: True|False> <message>
+    echo "{\"metadata\":{\"name\":\"$1\"},\"status\":{\"phase\":\"$3\",\"conditions\":[{\"type\":\"Ready\",\"status\":\"$2\",\"message\":\"$3\"}]}}"
+}
+job() { # job <name> <created> <condition: Complete|Failed>
+    echo "{\"metadata\":{\"name\":\"$1\",\"creationTimestamp\":\"$2\",\"labels\":{\"app.kubernetes.io/name\":\"tick\"}},\"status\":{\"conditions\":[{\"type\":\"$3\",\"status\":\"True\"}]}}"
+}
+
+# A running cluster with a healthy skali-demo; each check changes what it needs
+healthy() {
+    rm -rf "$state" && mkdir -p "$state"
+    echo '[{"name":"skali","serversRunning":1}]' > "$state/clusters.json"
+    touch "$state/namespace-skali-demo"
+    items "$(deployment api 1 0)" "$(deployment site 1 0)" > "$state/deployments.json"
+    items "$(resource database True 'Cluster in healthy state')" > "$state/database.json"
+    items "$(resource address True 'Certificate is up to date')" > "$state/certificates.json"
+    items '{"metadata":{"name":"tick"}}' > "$state/cronjobs.json"
+    items "$(job tick-2 2026-12-25T04:00:00Z Complete)" "$(job tick-1 2026-12-24T04:00:00Z Complete)" \
+        > "$state/jobs.json"
+}
+
+status_shows_every_part() {
+    healthy
+    cluster_just status demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    says '^ +api +ok' '^ +site +ok' '^ +database +ok' '^ +certificate +ok' \
+        '^ +tick +ok +tick-2 ' '^ +tick +ok +tick-1 '
+}
+check "just status shows api, site, database, certificate and the last ticks as healthy" status_shows_every_part
+
+status_shows_what_is_not_healthy() {
+    healthy
+    items "$(deployment api 1 0)" "$(deployment site 0 1)" > "$state/deployments.json"
+    items "$(resource database False 'Setting up primary')" > "$state/database.json"
+    items "$(resource address False 'Issuing certificate')" > "$state/certificates.json"
+    items "$(job tick-2 2026-12-25T04:00:00Z Failed)" > "$state/jobs.json"
+    echo "error: tick could not reach the database" > "$state/log-tick-2"
+    cluster_just status demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    says '^ +site +not ok' '^ +database +not ok +Setting up primary' \
+        '^ +certificate +not ok +Issuing certificate' '^ +tick +not ok +tick-2 ' \
+        'tick could not reach the database'
+}
+check "just status shows each part that is not healthy, and why" status_shows_what_is_not_healthy
+
+# pod <name> <app> <init container statuses> <container statuses>
+pod() {
+    echo "{\"metadata\":{\"name\":\"$1\",\"labels\":{\"app.kubernetes.io/name\":\"$2\"}},\"status\":{\"initContainerStatuses\":[$3],\"containerStatuses\":[$4]}}"
+}
+migrated='{"name":"migrate","ready":true,"restartCount":0,"state":{"terminated":{"exitCode":0,"reason":"Completed"}}}'
+migration_fails='{"name":"migrate","ready":false,"restartCount":3,"state":{"waiting":{"reason":"CrashLoopBackOff"}},"lastState":{"terminated":{"exitCode":1,"reason":"Error"}}}'
+not_started='{"name":"api","ready":false,"restartCount":0,"state":{"waiting":{"reason":"PodInitializing"}}}'
+
+a_failed_migration() {
+    healthy
+    items "$(deployment api 0 1)" "$(deployment site 1 0)" > "$state/deployments.json"
+    items "$(pod api-1 api "$migration_fails" "$not_started")" > "$state/pods.json"
+    echo "error: migration 3 of hello failed: column exists" > "$state/log-api-1-migrate"
+}
+status_shows_a_failed_migration() {
+    a_failed_migration
+    cluster_just status demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    says '^ +api +not ok +the migration fails' 'column exists'
+}
+check "just status shows a failed migration as why api is down" status_shows_a_failed_migration
+
+an_image_that_is_not_there_is_shown() {
+    healthy
+    items "$(deployment api 1 0)" "$(deployment site 0 1)" > "$state/deployments.json"
+    items "$(pod site-1 site '' '{"name":"site","ready":false,"restartCount":0,"state":{"waiting":{"reason":"ErrImageNeverPull","message":"no such image"}}}')" \
+        > "$state/pods.json"
+    items '{"involvedObject":{"name":"site-1"},"reason":"Failed","message":"Error: ErrImageNeverPull"}' \
+        > "$state/events.json"
+    cluster_just status demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    says '^ +site +not ok +ErrImageNeverPull: no such image' 'Failed: Error: ErrImageNeverPull'
+}
+check "just status shows why a part does not start, with its events" an_image_that_is_not_there_is_shown
+
+running='{"name":"api","ready":true,"restartCount":0,"state":{"running":{}}}'
+logs_of_api_and_its_migration() {
+    healthy
+    items "$(pod api-1 api "$migrated" "$running")" > "$state/pods.json"
+    echo '{"message":"migrated"}' > "$state/log-api-1-migrate"
+    echo '{"message":"listening"}' > "$state/log-api-1-api"
+    cluster_just logs demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    says 'api-1.*migrate' '"migrated"' 'api-1.*api' '"listening"'
+}
+check "just logs prints the logs of api and of its migration" logs_of_api_and_its_migration
+
+logs_of_a_failed_migration() {
+    a_failed_migration
+    echo "error: the earlier attempt" > "$state/log-api-1-migrate-previous"
+    cluster_just logs demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    says 'the earlier attempt' 'api has not started: PodInitializing'
+}
+check "just logs prints the migration's log when it keeps failing" logs_of_a_failed_migration
+
+# kubectl says this, and succeeds, when the earlier run's log is removed
+logs_when_the_earlier_run_is_gone() {
+    a_failed_migration
+    echo "unable to retrieve container logs for containerd://abc" > "$state/log-api-1-migrate-previous"
+    cluster_just logs demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    says 'column exists'
+}
+check "just logs prints the last run's log when the one before is gone" logs_when_the_earlier_run_is_gone
+
+logs_of_an_api_that_does_not_start() {
+    healthy
+    items "$(pod api-1 api "$migrated" \
+        '{"name":"api","ready":false,"restartCount":4,"state":{"waiting":{"reason":"CrashLoopBackOff"}}}')" \
+        > "$state/pods.json"
+    echo "error: SKALI_PUBLIC_URL is not a URL" > "$state/log-api-1-api-previous"
+    cluster_just logs demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    says 'SKALI_PUBLIC_URL is not a URL'
+}
+check "just logs prints why an api that keeps restarting does not start" logs_of_an_api_that_does_not_start
+
+# The other tools of `just cluster-up`; helm fails for the release named in
+# helm-fails, and package.sh, which builds the images, is a stand-in too
+for tool in docker openssl curl; do
+    printf '#!/usr/bin/env bash\n' > "$tmp/bin/$tool"
+done
+cat > "$tmp/bin/helm" << 'STUB'
+#!/usr/bin/env bash
+if [[ -f "$STATE/helm-fails" && " $* " == *" --install $(cat "$STATE/helm-fails") "* ]]; then
+    echo "Error: context deadline exceeded" >&2
+    exit 1
+fi
+STUB
+chmod +x "$tmp/bin/"*
+printf '#!/usr/bin/env bash\necho program=skali-demo:test\necho site=skali-demo-site:test\n' \
+    > "$tmp/repo/skali/scripts/package.sh"
+mkdir -p "$tmp/data/skali/authority"
+touch "$tmp/data/skali/authority/ca.crt" "$tmp/data/skali/authority/ca.key"
+
+# fails_to_install <release>: `just cluster-up demo` when this release does not install
+fails_to_install() {
+    echo "$1" > "$state/helm-fails"
+    ! cluster_just cluster-up demo > "$tmp/said" 2>&1 || { echo "cluster-up succeeded" && return 1; }
+}
+a_failed_install_says_where_to_look() {
+    a_failed_migration
+    fails_to_install skali-demo || return 1
+    says 'skali-demo did not install, not healthy: api' 'column exists' 'just status demo.*just logs demo'
+}
+check "a failed install names the failing part, shows its log and points to status and logs" \
+    a_failed_install_says_where_to_look
+
+a_failed_shared_tool_says_where_to_look() {
+    healthy
+    items '{"involvedObject":{"name":"cert-manager-1"},"reason":"Failed","message":"no such image"}' \
+        > "$state/events.json"
+    fails_to_install cert-manager || return 1
+    says 'cert-manager did not install' 'no such image' 'just status demo.*just logs demo'
+}
+check "a failed install of cert-manager shows its events and points to status and logs" \
+    a_failed_shared_tool_says_where_to_look
+
+# refuses <message> <recipe args...>: the recipe ends non-zero and says why,
+# having asked the local cluster's kubeconfig or nothing
+refuses() {
+    local message="$1"
+    shift
+    ! cluster_just "$@" > "$tmp/said" 2>&1 || { echo "$* succeeded" && cat "$tmp/said" && return 1; }
+    says "$message" || return 1
+    ! grep -v -- "^--kubeconfig $tmp/data/skali/kubeconfig " "$state/kubectl-calls" 2> /dev/null ||
+        { echo "kubectl was asked without the local cluster's kubeconfig" && return 1; }
+}
+
+a_missing_cluster() {
+    healthy
+    echo '[]' > "$state/clusters.json"
+    refuses "there is no local cluster: run 'just cluster-up demo'" "$1" demo
+}
+a_stopped_cluster() {
+    healthy
+    echo '[{"name":"skali","serversRunning":0}]' > "$state/clusters.json"
+    refuses "the local cluster is stopped: run 'just cluster-up demo'" "$1" demo
+}
+a_variant_that_is_not_installed() {
+    healthy
+    rm "$state/namespace-skali-demo"
+    refuses "there is no deployment demo in the local cluster: run 'just cluster-up demo'" "$1" demo
+}
+for recipe in status logs; do
+    check "just $recipe says that there is no cluster" a_missing_cluster "$recipe"
+    check "just $recipe says that the cluster is stopped" a_stopped_cluster "$recipe"
+    check "just $recipe says that the variant is not installed" a_variant_that_is_not_installed "$recipe"
+done
+
+# a deployment that is no variant
+a_deployment_that_is_no_variant() {
+    healthy
+    touch "$state/namespace-skali-demo-production"
+    items "$(pod api-1 api "$migrated" "$running")" > "$state/pods.json"
+    echo '{"message":"listening"}' > "$state/log-api-1-api"
+    cluster_just "$1" demo-production > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    says "$2" && grep -q -- ' -n skali-demo-production ' "$state/kubectl-calls"
+}
+check "just status takes a deployment that is no variant" a_deployment_that_is_no_variant status '^skali-demo-production'
+check "just logs takes a deployment that is no variant" a_deployment_that_is_no_variant logs listening
+no_such_deployment() {
+    healthy
+    refuses "there is no deployment demo-production in the local cluster \(there: demo" "$1" demo-production
+}
+check "just status says that there is no such deployment" no_such_deployment status
+check "just logs says that there is no such deployment" no_such_deployment logs
+
+[[ $failed -eq 0 ]] || exit 1

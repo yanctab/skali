@@ -17,21 +17,6 @@ helm_cluster() { helm --kubeconfig "$KUBECONFIG" "$@"; }
 # cluster is stopped
 installed_list="$SKALI_CLUSTER_DIR/deployments"
 
-require() { # require <tool>...
-    local tool
-    for tool in "$@"; do
-        command -v "$tool" > /dev/null 2>&1 || die "$tool is not installed: run 'just setup'"
-    done
-}
-
-# Prints "running", "stopped", or nothing when there is no cluster
-cluster_state() {
-    local list
-    list="$(k3d cluster list -o json)" || die "k3d could not list the clusters: is Docker running?"
-    jq -r --arg name "$SKALI_CLUSTER" \
-        '.[] | select(.name == $name) | if .serversRunning > 0 then "running" else "stopped" end' <<< "$list"
-}
-
 # True when something on this machine answers on port 443
 port_in_use() {
     (exec 3<> /dev/tcp/127.0.0.1/443) 2> /dev/null
@@ -89,12 +74,38 @@ CONF
     echo "made a local certificate authority in $SKALI_AUTHORITY_DIR"
 }
 
+# install_failed <what>: ends an install that did not work, after its reason has
+# been shown, saying where to look. $variant is the one being installed.
+install_failed() {
+    die "$1: see above; 'just status $variant' and 'just logs $variant' show more"
+}
+
+# tool_failed <name> <namespace>: a shared tool did not install
+tool_failed() {
+    kube -n "$2" get pods >&2 || true
+    echo "last events in $2:" >&2
+    kube -n "$2" get events -o json |
+        jq -r '.items | sort_by(.lastTimestamp // .eventTime) | .[-10:][]
+            | "  \(.involvedObject.name): \(.reason): \(.message)"' >&2 || true
+    install_failed "$1 did not install"
+}
+
+# deployment_failed <what>: shows the overview of the variant's deployment, with
+# the log or the events of what is not healthy, and names those parts
+deployment_failed() {
+    local overview failing
+    overview="$("$SKALI_DIR/scripts/cluster-status.sh" "$variant" 2>&1)" || true
+    printf '%s\n' "$overview" >&2
+    failing="$(sed -n 's/^not healthy: //p' <<< "$overview")"
+    install_failed "$1${failing:+, not healthy: $failing}"
+}
+
 # cert-manager, apart from the skali chart, and the issuer that uses the authority
 install_cert_manager() {
     helm_cluster upgrade --install cert-manager oci://quay.io/jetstack/charts/cert-manager \
         --version "$SKALI_CERT_MANAGER_VERSION" --namespace cert-manager --create-namespace \
         --set crds.enabled=true --wait --timeout 5m ||
-        die "cert-manager did not install: see 'kubectl --kubeconfig $KUBECONFIG -n cert-manager get pods'"
+        tool_failed cert-manager cert-manager
     kube -n cert-manager create secret tls skali-local-authority \
         --cert "$SKALI_AUTHORITY_DIR/ca.crt" --key "$SKALI_AUTHORITY_DIR/ca.key" \
         --dry-run=client -o yaml | kube apply -f -
@@ -106,7 +117,7 @@ install_cloudnative_pg() {
     helm_cluster upgrade --install cloudnative-pg oci://ghcr.io/cloudnative-pg/charts/cloudnative-pg \
         --version "$SKALI_CNPG_CHART_VERSION" --namespace cnpg-system --create-namespace \
         --wait --timeout 5m ||
-        die "CloudNativePG did not install: see 'kubectl --kubeconfig $KUBECONFIG -n cnpg-system get pods'"
+        tool_failed CloudNativePG cnpg-system
 }
 
 # answers <url>: prints what it answers with, checked against the authority
@@ -156,14 +167,15 @@ up() {
         --namespace "$name" --create-namespace "${values[@]}" \
         --set-string "address=$address" --set-string "images.program=$program" \
         --set-string "images.site=$site" --wait --timeout 10m ||
-        die "$name did not install: see 'kubectl --kubeconfig $KUBECONFIG -n $name get pods,certificates'"
+        deployment_failed "$name did not install"
 
     local url="https://$address" page health
-    page="$(answers "$url/")" || die "$name is installed, but $url does not answer"
-    grep -q 'id="root"' <<< "$page" || die "$url answers, but not with the panel's start page"
-    health="$(answers "$url/api/healthz")" || die "$name is installed, but $url/api/healthz does not answer"
+    page="$(answers "$url/")" || deployment_failed "$name is installed, but $url does not answer"
+    grep -q 'id="root"' <<< "$page" || deployment_failed "$url answers, but not with the panel's start page"
+    health="$(answers "$url/api/healthz")" ||
+        deployment_failed "$name is installed, but $url/api/healthz does not answer"
     jq -e '.status == "ok"' <<< "$health" > /dev/null 2>&1 ||
-        die "$url/api/healthz answers, but not that skali is well"
+        deployment_failed "$url/api/healthz answers, but not that skali is well"
 
     if ! curl -sS -o /dev/null --max-time 10 "$url/" 2> /dev/null; then
         echo "This machine does not trust the local certificate authority yet, so a browser warns about"

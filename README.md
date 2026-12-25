@@ -121,6 +121,8 @@ just seed demo       load example users with known passwords into the local data
 just package demo     build the images of the demo variant (needs only Docker), see below
 just cluster-up       create or update the local Kubernetes cluster, see below
 just cluster-down     remove the local cluster and all its data
+just status demo      what runs in the local cluster and whether it is healthy
+just logs demo        the logs of api and its migration in the local cluster
 just cluster-run demo tick
                       run a skali command in the local cluster, see below
 just cluster-trust    make this machine and your browsers trust its authority (asks for sudo)
@@ -224,7 +226,8 @@ What runs there, all on that one address:
 
 An update stops the old `api` before an init container runs `skali migrate`, and the new one starts
 after that. If the migration fails, `skali serve` does not start: the pod's status shows
-`Init:Error` or `Init:CrashLoopBackOff`, and the container `migrate` logs why. There is no admin
+`Init:Error` or `Init:CrashLoopBackOff`, and the container `migrate` logs why; `just status` shows it
+as the reason that `api` is down. There is no admin
 until [you make one](#the-first-admin-and-other-commands).
 
 It needs Docker, a free port 443, and k3d, kubectl and helm, which `just setup` installs in
@@ -236,6 +239,21 @@ The certificate comes from a certificate authority of your own, made on the firs
 `~/.local/share/skali/authority/`. It can sign for `localhost` names only, its key is readable by
 you only, and `just cluster-down` keeps it. Your machine does not trust it by itself, so a browser
 warns until you have run `just cluster-trust`.
+
+### Seeing what runs, and why something does not
+
+```
+just status demo   api, site, the database, the certificate and the last ticks, each with its health
+just logs demo     the log of api: its migration, then skali serve
+```
+
+`just status` shows under each part that is not healthy its last log lines, or what the cluster says
+about it, and ends with the names of those parts. `just logs` shows the run that ended when a
+container keeps restarting. Both only ever act on the local skali cluster, and take the name of a
+variant or of another deployment in it, such as `demo-production` (namespace `skali-demo-production`).
+
+When an install fails, `just cluster-up` ends non-zero, names the part that failed and shows its log
+or its events. Look further with `just status <variant>` and `just logs <variant>`.
 
 ### The first admin and other commands
 
@@ -320,7 +338,8 @@ that. It exits non-zero when it cannot start, or when a module's tick returned a
 panicked; the other modules' ticks have run all the same.
 
 A tick that exits non-zero is a failed job in the cluster and is not retried; what was due is taken
-by the next day's tick. To see it in the local cluster:
+by the next day's tick. `just status` shows the last ticks and the log of one that failed.
+To do more with them in the local cluster:
 
 ```
 export KUBECONFIG=~/.local/share/skali/kubeconfig
