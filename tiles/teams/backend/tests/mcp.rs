@@ -163,3 +163,20 @@ fn the_tool_is_annotated_as_read_only() {
         );
     });
 }
+
+#[test]
+fn the_description_says_what_practices_are_and_that_cancelled_ones_do_not_show() {
+    run(async {
+        let app = with_teams().await;
+        let description = tools(&app).await[0]["description"].clone();
+        let description = description.as_str().expect("a description");
+        let said = [
+            "practices are the regular weekly times",
+            "a cancelled practice does not show",
+        ];
+        assert!(
+            said.iter().all(|words| description.contains(words)),
+            "{description}"
+        );
+    });
+}

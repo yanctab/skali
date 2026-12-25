@@ -9,7 +9,9 @@ use crate::api;
 pub fn list_teams() -> Tool {
     Tool::new(
         "list_teams",
-        "List the organization's teams with their coaches and practices.",
+        "List the organization's teams, of each its name, group, coaches and practices. The \
+         practices are the regular weekly times, not single dates: a cancelled practice does \
+         not show.",
         json!({
             "type": "object",
             "properties": {
