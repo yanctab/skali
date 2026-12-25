@@ -9,7 +9,7 @@ use skali_module_api::axum::Json;
 use skali_module_api::serde::Deserialize;
 use skali_module_api::serde_json::json;
 use skali_module_api::sqlx;
-use skali_module_api::Ctx;
+use skali_module_api::{AuditError, Ctx};
 
 use crate::repo::{Change, Removal, Restore};
 use crate::source::Source;
@@ -54,7 +54,10 @@ pub async fn add_team(ctx: Ctx, team: Result<Json<ManualTeam>, JsonRejection>) -
         Err(reason) => return refused(StatusCode::BAD_REQUEST, reason),
     };
     match repo::add(ctx.db(), &team.name, &team.group).await {
-        Ok(id) => (StatusCode::CREATED, Json(json!({ "id": id }))).into_response(),
+        Ok(id) => match audit(&ctx, "teams.team.added", id).await {
+            Ok(()) => (StatusCode::CREATED, Json(json!({ "id": id }))).into_response(),
+            Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        },
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
@@ -70,7 +73,7 @@ pub async fn change_team(
         Err(reason) => return refused(StatusCode::BAD_REQUEST, reason),
     };
     match repo::change(ctx.db(), id, &team.name, &team.group).await {
-        Ok(Change::Done) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Change::Done) => audited(&ctx, "teams.team.changed", id).await,
         Ok(Change::Crawled) => refused(StatusCode::CONFLICT, "team_crawled"),
         Ok(Change::Unknown) => refused(StatusCode::NOT_FOUND, "team_unknown"),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
@@ -116,10 +119,15 @@ pub async fn restore_team(ctx: Ctx, Path(id): Path<i64>) -> Response {
 }
 
 /// Puts what was done to a team in the audit log, its `id` alone: nobody is
-/// named. `204` when that is done.
-async fn audited(ctx: &Ctx, action: &str, id: i64) -> Response {
+/// named.
+async fn audit(ctx: &Ctx, action: &str, id: i64) -> Result<(), AuditError> {
     let target = id.to_string();
-    match ctx.audit(action, Some(("team", &target)), json!({})).await {
+    ctx.audit(action, Some(("team", &target)), json!({})).await
+}
+
+/// `204` when what was done to a team is in the audit log.
+async fn audited(ctx: &Ctx, action: &str, id: i64) -> Response {
+    match audit(ctx, action, id).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }

@@ -32,6 +32,17 @@ const STORED: &str = "
         AS p (weekday, starts_at, ends_at, venue, note, origin, position)
     WHERE team.name = 'Youth Red'";
 
+/// The entries of the audit log about teams, the oldest first.
+async fn audited(app: &TestApp) -> Vec<(String, String, String, Value)> {
+    sqlx::query_as(
+        "SELECT action, target_kind, target_id, details FROM skali.audit_log
+         WHERE action LIKE 'teams.team.%' ORDER BY id",
+    )
+    .fetch_all(app.db())
+    .await
+    .unwrap()
+}
+
 #[test]
 fn the_active_teams_are_given_in_list_order_with_coaches_and_practices() {
     run(async {
@@ -147,13 +158,6 @@ fn a_removal_and_a_restore_are_audited_with_the_teams_id_and_no_names() {
         app.send(&admin, "DELETE", &path, json!({})).await;
         app.send(&admin, "POST", &format!("{path}/restore"), json!({}))
             .await;
-        let audited: Vec<(String, String, String, Value)> = sqlx::query_as(
-            "SELECT action, target_kind, target_id, details FROM skali.audit_log
-             WHERE action LIKE 'teams.team.%' ORDER BY id",
-        )
-        .fetch_all(app.db())
-        .await
-        .unwrap();
         let entry = |action: &str| {
             (
                 action.to_string(),
@@ -163,7 +167,7 @@ fn a_removal_and_a_restore_are_audited_with_the_teams_id_and_no_names() {
             )
         };
         assert_eq!(
-            audited,
+            audited(&app).await,
             [entry("teams.team.removed"), entry("teams.team.restored")]
         );
     });
@@ -298,6 +302,37 @@ fn a_blank_name_is_refused_and_nothing_is_added_or_changed() {
                 json!([[400, "name_empty"], [400, "name_empty"], [400, "team_invalid"]]),
                 before
             )
+        );
+    });
+}
+
+#[test]
+fn an_add_a_change_and_a_delete_are_audited_with_the_teams_id_and_no_names() {
+    run(async {
+        let app = TestApp::new(tile_teams::module()).await;
+        let admin = app.admin().await;
+        let team = json!({ "name": "Choir", "group": "Youth" });
+        let added = app.send(&admin, "POST", "/admin/teams", team).await;
+        let id = added.body["id"].as_i64().expect("an id");
+        let path = format!("/admin/teams/{id}");
+        app.send(&admin, "PUT", &path, json!({ "name": "Singers" }))
+            .await;
+        app.send(&admin, "DELETE", &path, json!({})).await;
+        let entry = |action: &str| {
+            (
+                action.to_string(),
+                "team".to_string(),
+                id.to_string(),
+                json!({}),
+            )
+        };
+        assert_eq!(
+            audited(&app).await,
+            [
+                entry("teams.team.added"),
+                entry("teams.team.changed"),
+                entry("teams.team.deleted")
+            ]
         );
     });
 }
