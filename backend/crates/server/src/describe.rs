@@ -5,6 +5,7 @@ use serde::Serialize;
 use skali_module_api::{Method, Migration, Module, Rule, ScopeType, Tile, Visibility};
 
 use crate::http::{platform_route_list, RouteRule};
+use crate::migrate::{checksum, platform_migrations};
 use crate::{Build, PanelLayout, TileEntry};
 
 #[derive(Debug, Serialize)]
@@ -15,6 +16,8 @@ pub struct Description<'a> {
     /// The panel's layout as built in, and the config file it came from.
     pub panel: PanelLayout,
     pub panel_file: &'static str,
+    /// The platform's own migrations; a module's are listed with the module.
+    pub migrations: Vec<MigrationView>,
     pub modules: Vec<ModuleView<'a>>,
     /// The platform's own routes; a module's are listed with the module.
     pub routes: Vec<PlatformRouteView>,
@@ -39,13 +42,21 @@ pub struct ModuleView<'a> {
     pub tiles: &'a [Tile],
     pub permissions: Vec<PermissionView<'a>>,
     pub scope_types: &'a [ScopeType],
-    pub migrations: &'a [Migration],
+    pub migrations: Vec<MigrationView>,
     pub routes: Vec<RouteView>,
     pub commands: Vec<CommandView>,
     pub tools: Vec<ToolView<'a>>,
     /// Whether `skali tick` calls the module.
     pub tick: bool,
     pub roles: Vec<&'a str>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct MigrationView {
+    pub version: u32,
+    pub description: String,
+    /// What `skali migrate` records, and compares with when it runs again.
+    pub checksum: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -92,6 +103,7 @@ pub fn describe(build: Build, modules: &[Module], panel: PanelLayout) -> Descrip
         variant: build.variant,
         panel,
         panel_file: build.panel_file,
+        migrations: migration_views(&platform_migrations()),
         modules: modules.iter().map(view).collect(),
         routes: platform_route_list()
             .into_iter()
@@ -102,6 +114,17 @@ pub fn describe(build: Build, modules: &[Module], panel: PanelLayout) -> Descrip
             })
             .collect(),
     }
+}
+
+fn migration_views(migrations: &[Migration]) -> Vec<MigrationView> {
+    migrations
+        .iter()
+        .map(|migration| MigrationView {
+            version: migration.version,
+            description: migration.description.clone(),
+            checksum: checksum(&migration.sql),
+        })
+        .collect()
 }
 
 fn view(module: &Module) -> ModuleView<'_> {
@@ -123,7 +146,7 @@ fn view(module: &Module) -> ModuleView<'_> {
             })
             .collect(),
         scope_types: &module.scope_types,
-        migrations: &module.migrations,
+        migrations: migration_views(&module.migrations),
         routes: module
             .routes
             .iter()
@@ -226,7 +249,7 @@ pub fn as_text(description: &Description) -> String {
         for role in &module.roles {
             out.push_str(&format!("  role        {role}\n"));
         }
-        for migration in module.migrations {
+        for migration in &module.migrations {
             out.push_str(&format!(
                 "  migration   {} {}\n",
                 migration.version, migration.description
@@ -341,6 +364,27 @@ mod tests {
             "create tables"
         );
         assert!(!json.to_string().contains("secret_sql"));
+    }
+
+    #[test]
+    fn the_json_lists_the_platforms_and_each_modules_migrations_with_a_checksum() {
+        let modules = modules();
+        let json = serde_json::to_value(describe(build("demo"), &modules, layout())).unwrap();
+        assert_eq!(
+            json["modules"][0]["migrations"][0]["checksum"]
+                .as_str()
+                .map(str::len),
+            Some(64)
+        );
+        assert_eq!(json["migrations"][0]["version"], 1);
+        assert_eq!(
+            json["migrations"][0]["description"],
+            "create the migration history"
+        );
+        assert_eq!(
+            json["migrations"][0]["checksum"].as_str().map(str::len),
+            Some(64)
+        );
     }
 
     #[test]

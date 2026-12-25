@@ -102,7 +102,7 @@ argocd-up:
 
 # make the branch test the latest main and the pull requests given, built here, and wait for Argo CD (skali only)
 [positional-arguments]
-try *numbers:
+try *args:
     @"{{ skali_dir }}/scripts/try.sh" "$@"
 
 # show what a deployment in the local cluster runs and whether it is healthy
