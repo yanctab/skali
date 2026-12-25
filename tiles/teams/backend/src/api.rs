@@ -11,7 +11,7 @@ use skali_module_api::serde_json::json;
 use skali_module_api::sqlx;
 use skali_module_api::Ctx;
 
-use crate::repo::Restore;
+use crate::repo::{Change, Restore};
 use crate::source::Source;
 use crate::sync::NotStarted;
 use crate::{repo, run, source, sync};
@@ -51,6 +51,16 @@ pub struct ManualTeam {
 pub async fn add_team(ctx: Ctx, Json(team): Json<ManualTeam>) -> Response {
     match repo::add(ctx.db(), &tidied(&team.name), &tidied(&team.group)).await {
         Ok(id) => (StatusCode::CREATED, Json(json!({ "id": id }))).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `PUT /admin/teams/{id}`: changes the name and group of a manual team.
+pub async fn change_team(ctx: Ctx, Path(id): Path<i64>, Json(team): Json<ManualTeam>) -> Response {
+    match repo::change(ctx.db(), id, &tidied(&team.name), &tidied(&team.group)).await {
+        Ok(Change::Done) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Change::Crawled) => refused(StatusCode::CONFLICT, "team_crawled"),
+        Ok(Change::Unknown) => refused(StatusCode::NOT_FOUND, "team_unknown"),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }

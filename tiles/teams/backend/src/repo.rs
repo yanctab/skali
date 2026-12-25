@@ -140,6 +140,41 @@ pub async fn add(db: &PgPool, name: &str, group: &str) -> Result<i64, sqlx::Erro
     .await
 }
 
+/// How a change of a team went.
+pub enum Change {
+    Done,
+    /// It is read from the source, and is corrected there.
+    Crawled,
+    Unknown,
+}
+
+/// Gives a manual team this name and group.
+pub async fn change(db: &PgPool, id: i64, name: &str, group: &str) -> Result<Change, sqlx::Error> {
+    let done = sqlx::query(
+        "UPDATE teams.team SET name = $2, group_heading = $3
+         WHERE id = $1 AND origin = 'manual'",
+    )
+    .bind(id)
+    .bind(name)
+    .bind(group)
+    .execute(db)
+    .await?;
+    if done.rows_affected() > 0 {
+        return Ok(Change::Done);
+    }
+    Ok(match exists(db, id).await? {
+        true => Change::Crawled,
+        false => Change::Unknown,
+    })
+}
+
+async fn exists(db: &PgPool, id: i64) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM teams.team WHERE id = $1)")
+        .bind(id)
+        .fetch_one(db)
+        .await
+}
+
 /// Removes a team: it keeps what it has, and is shown to nobody but admins.
 /// False when there is no such team.
 pub async fn remove(db: &PgPool, id: i64) -> Result<bool, sqlx::Error> {
@@ -167,11 +202,7 @@ pub async fn restore(db: &PgPool, id: i64) -> Result<Restore, sqlx::Error> {
     if done.rows_affected() > 0 {
         return Ok(Restore::Done);
     }
-    let there: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM teams.team WHERE id = $1)")
-        .bind(id)
-        .fetch_one(db)
-        .await?;
-    Ok(match there {
+    Ok(match exists(db, id).await? {
         true => Restore::NotRemoved,
         false => Restore::Unknown,
     })

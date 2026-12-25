@@ -2,7 +2,7 @@
 
 use skali_module_api::serde_json::Value;
 use skali_module_api::sqlx;
-use skali_testing::{json, run, TestApp};
+use skali_testing::{json, run, Caller, TestApp};
 
 /// Teams in every state, as syncs and admins leave them. No route stores a
 /// delisted, removed or manual entry yet.
@@ -201,6 +201,56 @@ fn an_added_team_is_in_the_teams_under_its_group_and_one_without_a_group_comes_l
                     ["Masters", "Veterans"],
                     ["Choir", ""],
                     ["Walking group", ""]
+                ]
+            ])
+        );
+    });
+}
+
+/// The names of `GET /teams`, each with its group.
+async fn shown(app: &TestApp, caller: &Caller) -> Vec<Value> {
+    app.get(caller, "/teams").await.body["teams"]
+        .as_array()
+        .expect("teams")
+        .iter()
+        .map(|team| json!([team["name"], team["group"]]))
+        .collect()
+}
+
+/// The `id` of the stored team with this name.
+async fn id_of(app: &TestApp, name: &str) -> i64 {
+    sqlx::query_scalar("SELECT id FROM teams.team WHERE name = $1")
+        .bind(name)
+        .fetch_one(app.db())
+        .await
+        .unwrap()
+}
+
+#[test]
+fn the_name_and_group_of_a_manual_team_are_changed_and_those_of_a_crawled_one_are_not() {
+    run(async {
+        let app = TestApp::new(tile_teams::module()).await;
+        sqlx::raw_sql(STORED).execute(app.db()).await.unwrap();
+        let admin = app.admin().await;
+        let mut answers = Vec::new();
+        for id in [
+            id_of(&app, "Walking group").await,
+            id_of(&app, "Seniors").await,
+            999999,
+        ] {
+            let change = json!({ "name": "Walkers", "group": "Youth" });
+            let path = format!("/admin/teams/{id}");
+            let answer = app.send(&admin, "PUT", &path, change).await;
+            answers.push(json!([answer.status, answer.body["reason"]]));
+        }
+        assert_eq!(
+            json!([answers, shown(&app, &admin).await]),
+            json!([
+                [[204, null], [409, "team_crawled"], [404, "team_unknown"]],
+                [
+                    ["Youth Red", "Youth"],
+                    ["Walkers", "Youth"],
+                    ["Seniors", "Seniors"]
                 ]
             ])
         );
