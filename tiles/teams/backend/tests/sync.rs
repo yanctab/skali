@@ -229,6 +229,7 @@ fn json_prints_the_result_as_json() {
                     "name": "Youth Red",
                     "path": "/youth-red",
                     "coaches": [{ "name": "Anna Example", "role": "Coaches" }],
+                    "practices": [],
                     "unread": []
                 }],
                 "without_coaches": [],
@@ -929,6 +930,43 @@ fn the_result_names_teams_that_had_practices_and_now_have_none() {
         assert_eq!(
             sync(&app).await.unwrap(),
             "0 added, 0 updated\nhad practices, now none: A /a"
+        );
+    });
+}
+
+#[test]
+fn a_dry_run_prints_the_practices_and_stores_nothing() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/a", "A")])).await;
+        let page = [
+            "Måndag 17.00-18.30",
+            "Torsdagar Example Hall 18:00-19:00 (outdoors in May)",
+        ];
+        site.serve("/a", 200, &team_page(&page));
+        let printed = dry_run(&app).await;
+        let json = app.command(ADMIN, &["sync", "--dry-run", "--json"]).await;
+        let json: Value = serde_json::from_str(&json.unwrap()).unwrap();
+        assert_eq!(
+            (
+                printed.as_str(),
+                json["pages"][0]["practices"][1].clone(),
+                practices(&app).await,
+            ),
+            (
+                "would add: A (Youth) /a\n\
+                 practice: A /a: Monday 17:00-18:30\n\
+                 practice: A /a: Thursday 18:00-19:00, Example Hall (outdoors in May)\n\
+                 without coaches: A /a\n\
+                 1 would be added, 0 updated",
+                json!({
+                    "weekday": "thursday",
+                    "starts_at": "18:00",
+                    "ends_at": "19:00",
+                    "venue": "Example Hall",
+                    "note": "outdoors in May"
+                }),
+                vec![],
+            )
         );
     });
 }

@@ -1,5 +1,7 @@
 //! A weekly practice from a line of a team's introduction. Pure.
 
+use skali_module_api::serde::{Serialize, Serializer};
+
 /// What a line says about practising.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Line {
@@ -9,9 +11,11 @@ pub enum Line {
     Neither,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
 pub struct Practice {
     /// 1 is Monday, 7 is Sunday.
+    #[serde(serialize_with = "english")]
     pub weekday: u8,
     pub starts_at: String,
     pub ends_at: String,
@@ -19,6 +23,27 @@ pub struct Practice {
     pub venue: String,
     /// What stands in parentheses.
     pub note: String,
+}
+
+/// The weekdays in English, as output names them.
+const DAYS: [&str; 7] = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+];
+
+/// The English name of the weekday with this number.
+pub fn day_name(weekday: u8) -> &'static str {
+    let index = usize::from(weekday).wrapping_sub(1);
+    DAYS.get(index).copied().unwrap_or_default()
+}
+
+fn english<S: Serializer>(weekday: &u8, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(&day_name(*weekday).to_lowercase())
 }
 
 pub fn read(line: &str) -> Line {

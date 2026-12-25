@@ -6,6 +6,7 @@ use skali_module_api::serde::Serialize;
 
 use crate::coaches::{Coach, Reading};
 use crate::list::Listed;
+use crate::practices::Practice;
 use crate::repo::Stored;
 
 /// What a sync changes, or would change.
@@ -34,6 +35,7 @@ pub struct Page {
     pub name: String,
     pub path: String,
     pub coaches: Vec<Coach>,
+    pub practices: Vec<Practice>,
     /// The lines that could not be read.
     pub unread: Vec<String>,
 }
@@ -130,6 +132,7 @@ impl Changes {
             name: team.name.clone(),
             path: team.path.clone(),
             coaches: read.coaches.clone(),
+            practices: read.practices.clone(),
             unread: read.unread.clone(),
         });
     }
