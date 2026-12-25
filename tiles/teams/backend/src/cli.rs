@@ -49,11 +49,25 @@ pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
 }
 
 /// What there is to tell about the teams' pages.
-fn notes(changes: &Changes) -> impl Iterator<Item = String> + '_ {
-    changes
+fn notes(changes: &Changes) -> Vec<String> {
+    let failed = changes
         .failed
         .iter()
-        .map(|page| format!("failed: {} {}: {}", page.name, page.path, page.why))
+        .map(|page| format!("failed: {} {}: {}", page.name, page.path, page.why));
+    let lost = changes
+        .lost_coaches
+        .iter()
+        .map(|team| format!("had coaches, now none: {} {}", team.name, team.path));
+    let without = changes
+        .without_coaches
+        .iter()
+        .map(|team| format!("without coaches: {} {}", team.name, team.path));
+    let unread = changes.pages.iter().flat_map(|page| {
+        page.unread
+            .iter()
+            .map(|line| format!("unread: {} {}: {line}", page.name, page.path))
+    });
+    failed.chain(lost).chain(without).chain(unread).collect()
 }
 
 /// What a dry run prints: each team that would change, and the numbers.

@@ -1,9 +1,10 @@
 //! What a sync does to the stored teams. Pure.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use skali_module_api::serde::Serialize;
 
+use crate::coaches::{Coach, Reading};
 use crate::list::Listed;
 use crate::repo::Stored;
 
@@ -17,6 +18,29 @@ pub struct Changes {
     pub teams: Vec<Change>,
     /// The teams whose page could not be read: nothing of theirs is changed.
     pub failed: Vec<Failed>,
+    /// What each team's page that was read says.
+    pub pages: Vec<Page>,
+    /// The teams whose page has no coaches.
+    pub without_coaches: Vec<Named>,
+    /// Those of them that had coaches from their page before.
+    pub lost_coaches: Vec<Named>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Page {
+    pub name: String,
+    pub path: String,
+    pub coaches: Vec<Coach>,
+    /// The lines that could not be read.
+    pub unread: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Named {
+    pub name: String,
+    pub path: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -70,5 +94,31 @@ pub fn between(listed: &[Listed], stored: &HashMap<String, Stored>) -> Changes {
         updated: count(Kind::Updated),
         teams,
         failed: Vec::new(),
+        pages: Vec::new(),
+        without_coaches: Vec::new(),
+        lost_coaches: Vec::new(),
+    }
+}
+
+impl Changes {
+    /// Adds what the page of a team says; `coached` are the paths of the teams
+    /// that had coaches from their page.
+    pub fn read(&mut self, team: &Listed, read: &Reading, coached: &HashSet<String>) {
+        if read.coaches.is_empty() {
+            let named = Named {
+                name: team.name.clone(),
+                path: team.path.clone(),
+            };
+            if coached.contains(&team.path) {
+                self.lost_coaches.push(named.clone());
+            }
+            self.without_coaches.push(named);
+        }
+        self.pages.push(Page {
+            name: team.name.clone(),
+            path: team.path.clone(),
+            coaches: read.coaches.clone(),
+            unread: read.unread.clone(),
+        });
     }
 }

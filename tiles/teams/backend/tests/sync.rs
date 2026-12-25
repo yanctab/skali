@@ -216,7 +216,15 @@ fn json_prints_the_result_as_json() {
                 "teams": [
                     { "change": "added", "name": "Youth Red", "group": "Youth", "path": "/youth-red" }
                 ],
-                "failed": []
+                "failed": [],
+                "pages": [{
+                    "name": "Youth Red",
+                    "path": "/youth-red",
+                    "coaches": [{ "name": "Anna Example", "role": "Coaches" }],
+                    "unread": []
+                }],
+                "without_coaches": [],
+                "lost_coaches": []
             })
         );
     });
@@ -632,6 +640,32 @@ fn a_page_that_fails_leaves_the_team_s_coaches_and_is_named() {
                 "done_with_errors",
                 failed.map(str::to_string).to_vec(),
                 false,
+            )
+        );
+    });
+}
+
+#[test]
+fn the_result_names_teams_without_coaches_unread_lines_and_lost_coaches() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/a", "A"), ("/b", "B")])).await;
+        let page = ["Coaches", "Anna Example", "we meet outside"];
+        site.serve("/a", 200, &team_page(&page));
+        site.serve("/b", 200, &team_page(&["Welcome"]));
+        let first = sync(&app).await.unwrap();
+        site.serve("/a", 200, &team_page(&["Welcome"]));
+        let second = sync(&app).await.unwrap();
+        assert_eq!(
+            (first.as_str(), second.as_str(), coaches(&app).await),
+            (
+                "2 added, 0 updated\n\
+                 without coaches: B /b\n\
+                 unread: A /a: we meet outside",
+                "0 added, 0 updated\n\
+                 had coaches, now none: A /a\n\
+                 without coaches: A /a\n\
+                 without coaches: B /b",
+                vec![]
             )
         );
     });

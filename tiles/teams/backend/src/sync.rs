@@ -107,17 +107,20 @@ async fn read(
         .await
         .map_err(|_| "could not read the teams")?;
     let mut changes = changes::between(&listed, &stored);
+    let coached = repo::coached(db)
+        .await
+        .map_err(|_| "could not read the coaches")?;
     let mut pages = Vec::new();
-    let mut failed = Vec::new();
     for team in &listed {
         match site.team_page(&team.path).await {
             Ok(html) => {
                 let blocks = page::introduction(&html);
                 let read = coaches::read(&blocks, &source.coach_headings, &source.other_headings);
+                changes.read(team, &read, &coached);
                 pages.push(Some(read));
             }
             Err(why) => {
-                failed.push(Failed {
+                changes.failed.push(Failed {
                     name: team.name.clone(),
                     path: team.path.clone(),
                     why,
@@ -131,6 +134,5 @@ async fn read(
             .await
             .map_err(|_| "could not store the teams")?;
     }
-    changes.failed = failed;
     Ok(changes)
 }

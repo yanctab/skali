@@ -1,6 +1,6 @@
 //! The queries of the `teams` module. Its tables are in the schema `teams`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use skali_module_api::sqlx::{self, PgConnection, PgPool, Row};
 
@@ -67,6 +67,19 @@ pub async fn crawled(db: &PgPool) -> Result<HashMap<String, Stored>, sqlx::Error
             Ok((row.try_get("source_ref")?, stored))
         })
         .collect()
+}
+
+/// The paths of the teams that have coaches from their page.
+pub async fn coached(db: &PgPool) -> Result<HashSet<String>, sqlx::Error> {
+    let paths: Vec<String> = sqlx::query_scalar(
+        "SELECT t.source_ref FROM teams.team t
+         WHERE t.source_ref IS NOT NULL AND EXISTS (
+             SELECT 1 FROM teams.coach c
+             WHERE c.team_id = t.id AND c.origin = 'svenskalag')",
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(paths.into_iter().collect())
 }
 
 /// Stores the teams of the list, in its order, with what was read of each

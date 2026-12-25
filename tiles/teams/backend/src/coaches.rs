@@ -1,7 +1,10 @@
 //! The coaches in the introduction of a team's page. Pure.
 
+use skali_module_api::serde::Serialize;
+
 /// A coach, with the heading they stand under.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
 pub struct Coach {
     pub name: String,
     pub role: String,
