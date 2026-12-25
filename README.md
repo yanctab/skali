@@ -214,7 +214,7 @@ deletes everything in it.
 cert-manager and CloudNativePG, builds the variant's images, loads them into the cluster, installs
 the Helm chart in `deploy/chart` and ends by printing an HTTPS address that it has checked,
 `https://skali-<variant>.localhost`. Without a variant it takes the repo's only one, else `demo`.
-Run it again after a change to update the deployment.
+Run it again after a change to [update the deployment](#updating-and-what-is-kept).
 
 What runs there, all on that one address:
 
@@ -239,6 +239,20 @@ The certificate comes from a certificate authority of your own, made on the firs
 `~/.local/share/skali/authority/`. It can sign for `localhost` names only, its key is readable by
 you only, and `just cluster-down` keeps it. Your machine does not trust it by itself, so a browser
 warns until you have run `just cluster-trust`.
+
+### Updating, and what is kept
+
+**`just cluster-up` keeps the data, `just cluster-down` deletes it.**
+
+Run `just cluster-up` again after a change to the code. Only what the change altered is replaced,
+and without a change nothing is. Users, groups, grants, settings and content stay, and whoever is
+logged in stays logged in. When there is nothing to migrate, skali does not answer for a few seconds
+between the old version and the new one. The same command starts a cluster that is stopped, for
+example after a restart of the machine, with its data. Starting a stopped cluster takes longer than
+an update, now and then a few minutes.
+
+A crawl that was started from the admin page is cut off when an update replaces `api`, and shows as
+interrupted; start it again when the update is done.
 
 ### Seeing what runs, and why something does not
 
