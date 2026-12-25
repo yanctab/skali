@@ -329,3 +329,69 @@ fn remove_and_keep_are_audited_without_names_and_keep_needs_a_delisted_team() {
         );
     });
 }
+
+#[test]
+fn an_address_on_another_website_is_saved_only_when_confirmed() {
+    run(async {
+        let (site, app, admin) = club().await;
+        let other = source("https://other.example/our-teams");
+        let refused = app
+            .send(&admin, "PUT", "/admin/source", other.clone())
+            .await;
+        let read = app.get(&admin, "/admin/source").await.body;
+        let mut confirmed = other;
+        confirmed["confirmed"] = json!(true);
+        let saved = app.send(&admin, "PUT", "/admin/source", confirmed).await;
+        let audited: i64 = skali_module_api::sqlx::query_scalar(
+            "SELECT count(*) FROM skali.audit_log WHERE action = 'teams.source.updated'",
+        )
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+        assert_eq!(
+            (refused.status, refused.body),
+            (
+                409,
+                json!({ "reason": "address_elsewhere", "crawled_teams": 2 })
+            )
+        );
+        assert_eq!(
+            json!([
+                read["source"]["address"],
+                read["crawled_teams"],
+                saved.status,
+                saved.body["address"],
+                audited
+            ]),
+            json!([
+                format!("{}/our-teams", site.address),
+                2,
+                200,
+                "https://other.example/our-teams",
+                2
+            ])
+        );
+    });
+}
+
+#[test]
+fn the_same_website_or_no_crawled_team_needs_no_confirmation() {
+    run(async {
+        let app = TestApp::new(tile_teams::module()).await;
+        let admin = app.admin().await;
+        let save = |address: &str| app.send(&admin, "PUT", "/admin/source", source(address));
+        let mut answers = vec![save("https://club.example/our-teams").await.status];
+        // No crawled team yet
+        answers.push(save("https://old.example/our-teams").await.status);
+        skali_module_api::sqlx::query(
+            "INSERT INTO teams.team (name, origin, source_ref) VALUES ('A', 'svenskalag', '/a')",
+        )
+        .execute(app.db())
+        .await
+        .unwrap();
+        answers.push(save("https://www.old.example/our-teams").await.status);
+        answers.push(save("http://old.example/teams").await.status);
+        answers.push(save("https://club.example/our-teams").await.status);
+        assert_eq!(answers, [200, 200, 200, 200, 409]);
+    });
+}

@@ -332,6 +332,16 @@ pub async fn load(db: &PgPool) -> Result<Option<Source>, sqlx::Error> {
     }))
 }
 
+/// How many active teams are read from the source: those a sync of another
+/// website would delist.
+pub async fn crawled_count(db: &PgPool) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM teams.team WHERE origin = 'svenskalag' AND status = 'active'",
+    )
+    .fetch_one(db)
+    .await
+}
+
 /// Saves the source, or replaces the one there was.
 pub async fn save(db: &PgPool, source: &Source) -> Result<(), sqlx::Error> {
     sqlx::query(

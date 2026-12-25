@@ -42,6 +42,7 @@ fn before_the_first_save_the_defaults_are_there_with_an_empty_address() {
             answer.body,
             json!({
                 "source": null,
+                "crawled_teams": 0,
                 "defaults": {
                     "address": "",
                     "coach_headings": ["Tränare", "Assisterande tränare", "Coacher", "Ledare"],
