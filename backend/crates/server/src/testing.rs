@@ -17,8 +17,8 @@ use crate::config::{Config, Environment};
 use crate::http::{router, system_context, AppState};
 use crate::mail::Outbox;
 use crate::mcp_settings::{self, McpSettingsChange};
-use crate::settings;
 pub use crate::recording::{record_logs, Logs};
+use crate::settings;
 use crate::testdb::TestDb;
 use crate::PanelLayout;
 
