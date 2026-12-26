@@ -343,3 +343,42 @@ fn list_weekend_home_games_gives_next_weekends_home_games_by_day() {
         );
     });
 }
+
+/// 16 and 17 August 2098, a Saturday and a Sunday.
+fn august() -> (NaiveDate, NaiveDate) {
+    let day = |day: &str| day.parse().unwrap();
+    (day("2098-08-16"), day("2098-08-17"))
+}
+
+#[test]
+fn list_weekend_home_games_takes_the_weekend_of_a_date() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+        let (saturday, sunday) = august();
+        let events = [event("a", saturday, "10", "P12", "North IF")];
+        with_home_games(&app, &admin, &[saturday], &events).await;
+
+        let mut weekends = Vec::new();
+        // The Saturday, the Sunday and the Monday before
+        for date in [saturday, sunday, saturday - Days::new(5)] {
+            let answer = home_games(&app, json!({ "weekend": date })).await;
+            weekends.push((answer["saturday"].clone(), told(&answer).len()));
+        }
+
+        assert_eq!(weekends, vec![(json!(saturday), 1); 3]);
+    });
+}
+
+#[test]
+fn list_weekend_home_games_refuses_a_weekend_that_is_not_a_date() {
+    run(async {
+        let app = with_games().await;
+        let mut answers = Vec::new();
+        for weekend in ["next", "2098-02-30", "+262142-12-31"] {
+            let arguments = json!({ "weekend": weekend });
+            answers.push(call(&app, "list_weekend_home_games", arguments).await);
+        }
+        assert_eq!(answers, ["weekend is a date, as 2027-02-06"; 3]);
+    });
+}

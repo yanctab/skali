@@ -1,6 +1,6 @@
 //! The module's MCP tools: how an LLM reads the game schedule (ADR 0020).
 
-use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, FixedOffset, NaiveDate};
 use chrono_tz::Tz;
 use skali_module_api::serde::{de::DeserializeOwned, Deserialize, Serialize};
 use skali_module_api::serde_json::{self, json, Value};
@@ -9,7 +9,7 @@ use skali_module_api::{Ctx, Tool, ToolResult};
 use crate::api::{self, Asked, ListedSeason, ReadError};
 use crate::games::{self, Filter, Listed};
 use crate::post::rows::{self, by_day, is_home, Input};
-use crate::post::{self, settings, weekend};
+use crate::post::{self, settings};
 use crate::source::{Kind, Status};
 
 /// The permission the tools take.
@@ -192,7 +192,16 @@ pub fn list_weekend_home_games() -> Tool {
     Tool::new(
         "list_weekend_home_games",
         "List next weekend's home games, grouped by day.",
-        json!({ "type": "object", "properties": {} }),
+        json!({
+            "type": "object",
+            "properties": {
+                "weekend": {
+                    "type": "string",
+                    "description": "Any date in the weekend, as 2027-02-06; a weekday gives \
+                                    the coming one. Without it, next weekend"
+                }
+            }
+        }),
         PERMISSION,
         home_games,
     )
@@ -228,11 +237,27 @@ struct HomeGame {
     all_day: bool,
 }
 
-async fn home_games(ctx: Ctx, _arguments: Value) -> ToolResult {
+#[derive(Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+struct ListWeekendHomeGames {
+    weekend: Option<String>,
+}
+
+/// The date `weekend` names, of a year the database can compare with.
+fn weekend_date(written: &str) -> Result<NaiveDate, String> {
+    written
+        .parse::<NaiveDate>()
+        .ok()
+        .filter(|date| (1..=9999).contains(&date.year()))
+        .ok_or_else(|| "weekend is a date, as 2027-02-06".to_string())
+}
+
+async fn home_games(ctx: Ctx, arguments: Value) -> ToolResult {
+    let ListWeekendHomeGames { weekend } = parsed(arguments)?;
+    let date = weekend.as_deref().map(weekend_date).transpose()?;
     let unread = |_| "the games could not be read".to_string();
     let venues = settings::load(ctx.db()).await.map_err(unread)?.home_venues;
-    let zone = post::zone(&ctx).await.map_err(unread)?;
-    let (saturday, sunday) = weekend::next(Utc::now(), zone);
+    let (saturday, sunday) = post::weekend_of(&ctx, date).await.map_err(unread)?;
     let filter = Filter {
         from: Some(saturday),
         to: Some(sunday),
