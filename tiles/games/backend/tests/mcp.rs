@@ -399,3 +399,46 @@ fn list_weekend_home_games_gives_an_internal_game_once_with_both_teams() {
         assert_eq!(told(&answer), [(json!(saturday), games)]);
     });
 }
+
+#[test]
+fn list_weekend_home_games_marks_the_cancelled_and_the_all_day_games() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+        let (saturday, _) = august();
+        let cancelled = |event: String| event.replace("END:VEVENT", "STATUS:CANCELLED\nEND:VEVENT");
+        let cup = format!(
+            "BEGIN:VEVENT\nUID:cup\nSUMMARY:Example Cup // P10 Example Club\n\
+             DTSTART;VALUE=DATE:{}\nLOCATION:Sport Hall\nEND:VEVENT\n",
+            saturday.format("%Y%m%d")
+        );
+        // An internal game of which one entry alone is cancelled is not one
+        let events = [
+            cup,
+            event("a", saturday, "10", "F11", "Example Club 2"),
+            cancelled(event("b", saturday, "10", "P12", "Example Club 2")),
+        ];
+        with_home_games(&app, &admin, &[saturday], &events).await;
+
+        let answer = home_games(&app, json!({ "weekend": saturday })).await;
+
+        let mut marked: Vec<String> = answer["days"][0]["games"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|game| {
+                let (teams, status) = (&game["teams"], &game["status"]);
+                format!("{teams} {status} {}", game["all_day"])
+            })
+            .collect();
+        marked.sort();
+        assert_eq!(
+            marked,
+            [
+                r#"["F11"] "scheduled" false"#,
+                r#"["P10"] "scheduled" true"#,
+                r#"["P12"] "cancelled" false"#,
+            ]
+        );
+    });
+}
