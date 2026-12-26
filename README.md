@@ -51,7 +51,8 @@ An early skeleton. What works today:
   the sync tile fetch every event of one on the page at `/calendar/sync` or with
   `skali calendar sync` (with a dry run), and `skali tick` syncs daily; those who are given the
   club calendar see the events in a list with filters on the page at `/calendar`, and an LLM lists
-  them over MCP; those who are given the game schedule see the matches and cups on the page at
+  them over MCP; those who are given the edit tile add, edit and delete events of their own, on the
+  calendar's pages or with `skali calendar event`; those who are given the game schedule see the matches and cups on the page at
   `/calendar/games`, and an LLM lists the games and their seasons over MCP; it is built beside
   `games`, which it is to replace
   ([spec](tiles/calendar/README.md));
