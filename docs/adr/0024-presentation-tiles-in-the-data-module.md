@@ -25,7 +25,8 @@
 ### 1. A presentation tile is a tile of the module that owns the data
 
 A tile that only presents a module's data in another form, and has no data of its own beyond its
-settings, may be a tile of that module. The weekend post is a tile of `games`, with its own panel
+settings, may be a tile of that module. The weekend post is a tile of `calendar`, which holds the games (it began in `games`, PRD #604),
+with its own panel
 entry, its own permission and so its own grant (ADR 0012 §5).
 
 ### 2. Its configuration may be a tab of the module's admin tile
@@ -41,8 +42,8 @@ modules still waits for the decision record that ADR 0012 §7 asks for.
 ## Example
 
 Example Club's office is granted the weekend post and not the game schedule. It opens the tile and
-reads next weekend's days there. An admin will set how the post looks under Games settings, on the
-tab "Weekend post", beside the seasons.
+reads next weekend's days there. An admin sets how the post looks under Calendar settings, on the
+tab "Weekend post", beside the sources.
 
 ## Consequences
 
@@ -50,9 +51,9 @@ tab "Weekend post", beside the seasons.
 - Positive: an admin finds everything about the games in one place.
 - Positive: the tile's grant is still its own, so who may make the post is decided apart from who
   may read the schedule.
-- Negative: a variant cannot build the games without the weekend post; it can only leave the tile
+- Negative: a variant cannot build the calendar without the weekend post; it can only leave the tile
   off or without grants.
-- Negative: should the weekend post get data of its own, moving it out of `games` means moving
+- Negative: should the weekend post get data of its own, moving it out of `calendar` means moving
   its settings.
 
 ## Edits made in other documents (2026-12-24)

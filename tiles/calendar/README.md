@@ -3,7 +3,8 @@
 The club's calendar: every event of its Svenskalag feed. An admin keeps a list of calendar
 sources, `skali tick` syncs them daily, and those who are given the sync tile fetch a source with a
 button and see its log. Those who are given the club calendar read the events, on its page and over
-MCP.
+MCP. Those who are given the weekend post see the days of next weekend and make the post of its home
+games.
 
 The module is built beside [`games`](../games/README.md), which it is to replace (PRD #604); both
 may sync the same feed.
@@ -14,7 +15,11 @@ may sync the same feed.
 |---|---|---|---|---|
 | `calendar` | Club calendar | `calendar-days` | granted by an admin, e.g. to all logged-in users | locked |
 | `calendar-sync` | Sync calendar | `refresh-cw` | granted by an admin, e.g. to the office group | locked |
+| `weekend-post` | Weekend post | `image` | granted by an admin, e.g. to those who make the post; it may be granted to the public (its rule is public). It needs no grant of `calendar` | locked |
 | `calendar-admin` | Calendar settings | `calendar-cog` | admins; it is meant to stay without grants | not at all (hidden) |
+
+The weekend post is a tile of this module because it only presents the events (ADR 0024). Its
+settings are on the "Weekend post" tab of `calendar-admin`, under `calendar.configure`.
 
 ## Actions and permissions
 
@@ -23,7 +28,8 @@ may sync the same feed.
 | `calendar.read` | read the events, seasons and team names | public | `calendar` |
 | `calendar.sync` | list the sources and sync them | logged in | `calendar-sync` |
 | `calendar.runs.read` | read a source's settings without the calendar address, and its run log | logged in | `calendar-sync` |
-| `calendar.configure` | list, add, change and delete sources | logged in | `calendar-admin` |
+| `calendar.configure` | list, add, change and delete sources, and set the weekend post | logged in | `calendar-admin` |
+| `calendar.post` | read next weekend and its home games as rows of the post, and have the post text written from them | public | `weekend-post` |
 
 `calendar-admin` is meant to stay without grants, which is what keeps other users out of
 `calendar.configure`.
@@ -48,6 +54,8 @@ Schema `calendar`:
 |---|---|
 | `source` | `id`, `name` (unique), `kind` (`svenskalag`), `settings` (`jsonb`: `url`, `team_suffix`, `cup_words`, `practice_words`, `timezone`), `sync_daily` (true unless set), `created_at`, `updated_at` |
 | `event` | `id` (stays while the source's uid does), `origin` (`svenskalag` or `manual`), `source_id` (empty for `manual`; deleted with the source), `source_ref` (the uid; empty for `manual`; unique per source), `kind` (`match`, `cup`, `practice` or `event`), `status` (`scheduled` or `cancelled`), `team` (empty for a club event), `title`, `home`, `away`, `series`, `starts_at`, `ends_at`, `all_day`, `gathers_at`, `venue`, `description`, `created_by` (the user's id, of a `manual` event only, ADR 0016), `synced_at` (empty for `manual`), `created_at`, `updated_at` |
+| `post_image` | `kind` (`background` or `sample`), `bytes`, `content_type`, `size`, `updated_at`; one row per kind |
+| `post_settings` | the settings of the weekend post, at most one row (`id` is 1): `home_venues` (names), `post_template`, `line_template`, `day_template` (each empty until saved, which means the default), `look` (`jsonb`, see [The look](#the-look); empty until saved), `updated_at` |
 | `run` | `id`, `source_id` (deleted with the source), `trigger` (`manual` for the button, `cli` for the command, or `schedule` for the tick), `actor_user_id` (the user's id only, ADR 0016; empty for the tick), `started_at`, `finished_at`, `result` (`ok`, `failed` or `stopped`), `added`, `updated`, `cancelled`, `deleted`, `error` |
 
 Nothing adds `manual` events yet; the sync is already kept away from them.
@@ -57,6 +65,12 @@ Adding, changing and deleting a source put `calendar.source.created`, `calendar.
 `calendar.source.synced` there, whatever its result. Each has the source's id as target and its
 kind as the only detail. A dry run, a sync that is refused before it becomes a run and a sync by
 the tick leave no entry.
+
+Saving the weekend post's settings puts `calendar.weekend_post.settings_updated` in the audit log,
+with the number of stored home venues (`home_venues`) as its only detail. Saving its look puts
+`calendar.weekend_post.look_updated` there and saving its sample
+`calendar.weekend_post.sample_saved`, both with no details. Uploading a background puts
+`calendar.weekend_post.background_set` there, with its `content_type` and `size` as details.
 
 ## Sources
 
@@ -216,6 +230,105 @@ description is not given: it is free text of many people.
 A parameter that cannot be read is `400` with `date_invalid`, `season_invalid`, `kind_invalid`,
 `origin_invalid`, `club_invalid`, `limit_invalid` or `offset_invalid`.
 
+### The weekend post's routes
+
+| Route | Permission | Answers |
+|---|---|---|
+| `GET /weekend-post/weekend` | `calendar.post` | `200 {"saturday", "sunday"}`, the days of next weekend: from Monday to Friday the coming one, on Saturday and Sunday the current one, by [the club's timezone](#the-clubs-timezone) |
+| `GET /weekend-post` | `calendar.post` | `200 {"saturday", "sunday", "days", "left_out", "venues_set"}`, see [Rows of the post](#rows-of-the-post) |
+| `POST /weekend-post/render` with `{"rows": ["123", "130+131"]}` | `calendar.post` | `200 {"text", "png_base64", "picture_refused"}`: the post text of those rows of next weekend, see [Post text](#post-text), and the picture of them, see [Post picture](#post-picture), which may be missing while the text is not; `409 {"reason": "rows_changed"}` when an id is not among its rows, as after a sync; `400 {"reason": "rows_invalid"}` when not of this shape |
+| `GET /admin/weekend-post/settings` | `calendar.configure` | `200 {"home_venues": [...], "post_template", "line_template", "day_template"}`; until saved, the venues are empty and the templates the defaults |
+| `PUT /admin/weekend-post/settings` with any of those fields | `calendar.configure` | `200` with the settings as stored; a field that is left out stays as it was. Spaces around a venue's name are removed, and blank names and repeats (ignoring case and extra spaces) are dropped. `400 {"reason": "post_placeholder_unknown"}`, `"line_placeholder_unknown"` or `"day_placeholder_unknown"` for a template with a placeholder it does not have, and nothing is saved; `400 {"reason": "settings_invalid"}` when not of this shape |
+| `GET /admin/weekend-post/look` | `calendar.configure` | `200` with the fields of [the look](#the-look); until saved, the defaults |
+| `PUT /admin/weekend-post/look` with those fields | `calendar.configure` | `200` with the look as stored. The whole look is replaced: a field that is left out gets its default. `400 {"reason"}` for a value that is refused, see [the look](#the-look), and nothing is saved; `400 {"reason": "look_invalid"}` when not of this shape |
+| `POST /admin/weekend-post/preview` with those fields and `games` | `calendar.configure` | `200 {"png_base64", "picture_refused"}`: a PNG in base64 of that look, saved or not, with `games` made-up games (a whole number from 1 to 12, `5` when left out; `400 {"reason": "games_out_of_range"}` for another number) on the stored background, and `picture_refused` as for [the post picture](#post-picture). It stores nothing. Refuses a look as `PUT` does |
+| `POST /admin/weekend-post/sample` | `calendar.configure` | `204`: draws the saved look with 5 made-up games on the stored background and keeps the PNG as the sample, in the place of the one there was. `409 {"reason": "no_background"}`, `"too_many_games_for_area"` or `"render_failed"` when there is no picture, and the sample stays as it was |
+| `GET /weekend-post/sample` | `calendar.post` | the sample, a PNG, with `Cache-Control: no-cache` and `X-Content-Type-Options: nosniff`; `404 {"reason": "not_found"}` before any sample is saved |
+| `GET /admin/weekend-post/venues` | `calendar.configure` | `200 {"venues": [{"venue", "count"}]}`: the venues of the stored matches and cups from today (the club's date) to 56 days ahead, of every status, the most used first. A game without a venue is not counted |
+| `POST /admin/weekend-post/background` with the picture as the body | `calendar.configure` | `204`; the picture takes the place of the background there was. PNG, JPEG or WebP, told by its first bytes: `415 {"reason": "unsupported_image"}` for anything else, SVG too; `413 {"reason": "image_too_large"}` over 5 MB |
+| `GET /admin/weekend-post/background` | `calendar.configure` | the stored picture, with `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`; `404` before any upload |
+
+### Rows of the post
+
+`GET /weekend-post` answers the home games of next weekend: the stored events of kind `match` or `cup`, of every
+origin, on its Saturday and Sunday (the club's dates) whose venue contains one of the home venues, made into rows as by
+[post render](#post-render). `days` is `[{"date", "rows"}]`, only days with a row, and a row is
+`{"id", "starts_at", "venue", "opponent", "chips", "series"}`: `id` is the game's number, or
+`<id>+<id>` for an internal game, `chips` are our team or teams (none for a match of the feed without a team), and `opponent` and `series` can
+be `null`. `left_out` is `{"cancelled", "all_day"}`, the home games that are not among the rows.
+`venues_set` is `false` while no home venue is saved; no game is then a home game.
+
+### Post text
+
+The text is made from three templates, saved on the Weekend post tab. A `{name}` in one is replaced
+by:
+
+| Template | Placeholders | Default |
+|---|---|---|
+| post | `{days}`: each day's heading and game lines, a blank line between days | `🏀 Helgens hemmamatcher! 🏀`, `{days}`, `Kom och heja! 📣`, a blank line between |
+| game line | `{time}`, `{home}`, `{away}`, `{team}`, `{opponent}`, `{venue}`, `{series}`; `{home}` is our team and `{away}` whom it meets, as drawn | `{time} {home} – {away}` |
+| day heading, also used in the picture | `{weekday}`, `{Weekday}`, `{day}`, `{month}`, `{monthnum}` | `{Weekday} {day} {month}` |
+
+The names of weekdays and months are Swedish on the page and the route.
+
+### Post picture
+
+`png_base64` is a PNG of the rows, drawn on the stored background and of its size, in base64. The
+day headings are made with the stored day heading template, and the look is [the saved one](#the-look).
+
+The text of the post comes back even when the picture cannot be drawn: `png_base64` is then
+`null` and `picture_refused` says why, and with a picture `picture_refused` is `null`. The cause of
+`render_failed` is logged.
+
+| `picture_refused` | why | the page says |
+| --- | --- | --- |
+| `no_background` | no background is stored | No background uploaded yet |
+| `too_many_games_for_area` | the list does not fit even at the smallest font size | Too many games for the area: untick some or make the area bigger |
+| `render_failed` | the stored background cannot be decoded, or drawing failed otherwise | The picture could not be drawn |
+
+### The look
+
+One look, set on the Weekend post tab, is used for the picture on the page and, for the options
+left out, by [post render](#post-render). What the fields mean, their ranges and their defaults
+are those of the options there.
+
+| Field | Is the option | Refused with `reason` |
+| --- | --- | --- |
+| `area_left`, `area_top`, `area_width`, `area_height` | `--area` | `area_out_of_bounds` |
+| `font` | `--font` | `font_unknown` |
+| `colour1`, `colour2` | `--colour1`, `--colour2` | `invalid_colour_colour1`, `invalid_colour_colour2` |
+| `text_colour` | `--text-colour` | `invalid_colour_text` |
+| `team_prefixes` | `--prefixes` | |
+| `panel_colour`, `panel_opacity` | `--panel-colour`, `--panel-opacity` | `invalid_colour_panel`, `panel_opacity_out_of_range` |
+| `opponent_weight`, `date_weight` | `--opponent-weight`, `--date-weight` | `opponent_weight_unknown`, `date_weight_unknown` |
+| `row_spacing`, `heading_size` | `--row-spacing`, `--heading-size` | `row_spacing_out_of_range`, `heading_size_out_of_range` |
+
+| `auto_adjust` (`true` or `false`) | `--auto-adjust` | |
+
+A number may be written as a number or as text, and reads back as it was written.
+
+`auto_adjust` is the switch **Adjust to the number of games**. It is on in a look that was never
+saved, and when a `PUT` leaves it out; a look saved before the switch existed has it off. When it
+is on, the picture is in [the standard layout](#the-standard-layout): the stored area, row
+spacing, heading size and weights are kept, and checked as usual, but not used.
+
+#### The standard layout
+
+With the switch on, an admin uploads a background made for the layout and sets only the font, the
+colours, the team prefixes and, if wanted, the panel behind the list.
+
+The background is **square**, with the **right side free from 44 % across**, where the list goes.
+The left side and the top-left corner are free for the club's own headline and logo. A background
+that is not square is drawn on all the same, with the areas stretched; the tab warns about it.
+
+| Rows | Area (left, top, width, height) |
+|---|---|
+| 1–4 | `54,20,42,64` |
+| 5–12 and more | `44,10,52,80` |
+
+Row spacing and heading size are those of [Auto-adjust](#auto-adjust), and the opponents and the
+date (day number and month) are in regular weight, the weekday in bold.
+
 ## Commands
 
 | Command | Permission | Does |
@@ -224,9 +337,99 @@ A parameter that cannot be read is `400` with `date_invalid`, `season_invalid`, 
 | `skali calendar source add <name> --url <address> [--team-suffix] [--cup-word]… [--practice-word]… [--timezone] [--sync-daily true\|false]` | `calendar.configure` | adds a source |
 | `skali calendar source edit <name>` with any of those options and `[--name <new>]` | `calendar.configure` | changes what is given; the rest stays |
 | `skali calendar source remove <name> [--yes]` | `calendar.configure` | with `--yes` deletes the source; without it says what would go |
+| `skali calendar post render --out <path> [options]` | `calendar.configure` | draws the home games of a weekend on the background and prints the post text, see [post render](#post-render) |
 | `skali calendar sync <name> [--file <feed>] [--dry-run] [--confirm] [--json]` | `calendar.sync` | syncs the source from its address, or from a saved file; `--dry-run` writes nothing and prints what would change |
 
 `source list`, `source add`, `source edit` and `source remove` take `--json`.
+
+### post render
+
+Draws the weekend post. It reads the stored games of the weekend and stores nothing.
+
+```
+just run demo calendar post render --as ann@club.example \
+  --out post.png \
+  --venues "Sport Hall" --weekend 2027-02-06 \
+  --prefixes F,D --area 50,15,45,75 --font Oswald --panel-opacity 60
+```
+
+The PNG, of the background's width and height, goes to `--out`, and the post text to stdout. A
+relative path is taken from the folder the command is run in.
+
+A look option that is left out is as [the saved look](#the-look) has it; the values in the last
+column are those of a look that was never saved, with auto-adjust off. A look that was never
+saved has it on, so the areas and weights are then those of
+[the standard layout](#the-standard-layout).
+
+| Option | Is | Without it |
+|---|---|---|
+| `--background <path>` | the picture to draw on, PNG, JPEG or WebP, told by its first bytes; SVG is refused | the stored background; refused when there is none |
+| `--out <path>` | required: where the PNG is written | |
+| `--venues <names>` | the home venues, comma-separated. A game is a home game when its venue contains one of them, ignoring case and extra spaces | those saved on the Weekend post tab; with none saved, no game is a home game |
+| `--weekend <date>` | any date of the weekend: a weekday gives the coming one, a Saturday or Sunday its own | the next weekend, as for the tile `weekend-post` |
+| `--games <path>` | the games of this JSON file, `{"games": [...]}` with the fields of [an event](#reading-events), instead of the stored ones; only those starting that weekend are drawn | the stored matches and cups |
+| `--font <name>` | `Inter`, `Montserrat`, `Oswald`, `Roboto Condensed`, `Bebas Neue` or `Titillium Web` | `Inter` |
+| `--colour1 <#rrggbb>`, `--colour2 <#rrggbb>` | the chips of the teams with a prefix, and of the others; the text on a chip is dark or white, whichever contrasts better | `#d9dee5`, `#4a5564` |
+| `--prefixes <list>` | comma-separated: a team whose name starts with one, ignoring case, gets colour 1 | every team gets colour 2 |
+| `--text-colour <#rrggbb>` | the headings, times and opponents | `#ffffff` |
+| `--opponent-weight regular\|semibold\|bold` | how heavy the opponents' names are; Bebas Neue has no SemiBold and draws `semibold` in bold | `semibold` |
+| `--heading-size <percent>` | the size of the day headings, in percent of the usual one (1.25 times the text of a row), a whole number from 80 to 200. The heading's line grows with it, so the rows keep their distance to it. A large heading can make the text smaller, or the list be refused as too long | `100` |
+| `--date-weight regular\|semibold\|bold` | how heavy the heading's text other than the weekday is: the day number, the month and any text of the day template. `{weekday}` and `{Weekday}` stay bold, so `regular` gives "**Lördag** 6 feb"; a template without a weekday is all in this weight. Bebas Neue has no SemiBold and draws `semibold` in bold. The post text does not change | `bold` |
+| `--panel-colour <#rrggbb>` | the colour of a panel behind the list | `#000000` |
+| `--panel-opacity <0-100>` | how opaque the panel is, in percent. Above 0 it is a rounded rectangle under the text. It has the list area's width and follows the list, not the area: it starts at the area's top (with `--auto-adjust` the list and its panel are centred instead) and ends a padding below the last row. The list keeps that padding inside it | `0`, no panel |
+| `--row-spacing <percent>` | the height of a game's row, in percent of the usual one, a whole number from 90 to 300 (below 90 the chips of neighbouring rows would touch): `150` gives rows half again as tall. The day headings and the gaps between days stay. With a large spacing on a small area the text gets smaller, or the list is refused as too long | `100` |
+| `--area <left,top,width,height>` | where the list goes, in percent of the picture | `50,0,50,100`, the right half |
+| `--auto-adjust` | picks row spacing, heading size and area by the number of rows, and centres the list, see [Auto-adjust](#auto-adjust) | as the saved look; on in a look that was never saved |
+| `--area-many <left,top,width,height>` | the area of a weekend of 5 rows or more with `--auto-adjust`, written and checked like `--area`. Without auto-adjust it is not used | the area of `--area`; without that either, `44,10,52,80` |
+| `--post-template <text>` | the post template, see [Post text](#post-text) | the stored one |
+| `--line-template <text>` | the game line template | the stored one |
+| `--day-template <text>` | the day heading template | the stored one |
+| `--language sv\|en` | the language of the weekday and month names | `sv` |
+
+#### Auto-adjust
+
+The number of home games differs from weekend to weekend. With `--auto-adjust` the number of rows
+(an internal game is one row) is rounded up to 2, 4, 6, 8, 10 or 12, which gives:
+
+| Rows | Row spacing | Heading size | Area |
+|---|---|---|---|
+| 2 | 190 | 150 | few |
+| 4 | 170 | 145 | few |
+| 6 | 140 | 130 | many |
+| 8 | 130 | 130 | many |
+| 10 | 95 | 110 | many |
+| 12 | 90 | 105 | many |
+
+- More than 12 rows are set as 12: the text gets smaller, or the list is refused as too long.
+- The saved areas, row spacing, heading size and weights are not used. A `--row-spacing`,
+  `--heading-size`, `--opponent-weight` or `--date-weight` that is given wins.
+- Without `--area` and `--area-many` the areas are those of
+  [the standard layout](#the-standard-layout): `54,20,42,64` for few rows, `44,10,52,80` for
+  many. For another background, give your own: with `--area` and no `--area-many` every weekend
+  is in `--area`; with only `--area-many`, few rows are in the standard area.
+- Without the weight flags the opponents and the date are in regular weight.
+- The list, with its panel if it has one, is in the middle of the area from top to bottom, not at
+  its top.
+- A saved look with the switch on is auto-adjusted without the flag too; no flag turns it off.
+
+```
+just run demo calendar post render --as ann@club.example \
+  --out post.png --auto-adjust
+```
+
+#### What is drawn
+
+- Cancelled and all-day games are left out.
+- The two entries of an internal game are one row with two chips. They are two home games of
+  different teams with the same start and venue; `home` and `away` are not compared, as the two
+  entries can name the teams differently. This assumes that a home venue has one game at a time.
+- The opponent is the side of `home` and `away` named in fewer of the weekend's games, since our
+  own club is in all of them; `away` when both are named as often.
+- The text is as large as fits the area. A list that does not fit at the smallest size is refused:
+  "too many games for the area: untick some or make the area bigger".
+- A weekend without home games, an unknown placeholder, a bad colour, area (of either kind), font, panel opacity,
+  opponent weight, row spacing, heading size or date weight is refused, with a non-zero exit, and
+  nothing is written.
 
 ## Jobs
 
@@ -237,8 +440,13 @@ The tick: see [Scheduled syncs](#scheduled-syncs).
 | Route | Tile | Shows |
 |---|---|---|
 | `/calendar` | `calendar` | the club calendar, see [The calendar page](#the-calendar-page) |
-| `/calendar/admin` | `calendar-admin` | the Sources tab: the sources, with add, change and delete |
+| `/calendar/admin` | `calendar-admin` | the Sources tab: the sources, with add, change and delete; and the Weekend post tab, see [The Weekend post tab](#the-weekend-post-tab) |
+| `/calendar/weekend-post` | `weekend-post` | the Saturday and Sunday of next weekend. Before **Generate**, the sample picture saved by an admin, or "No sample yet". **Generate** lists its home games by day, each with a checkbox, all ticked, and says how many were left out. Below them is the post text of the ticked games, in a box to edit, with **Copy**; it is written anew when a tick changes, and edits are not saved. Below it is the [picture](#post-picture) of the ticked games with **Download PNG**, drawn anew when a tick changes; without a background the page says that an admin needs to upload one, and when the list does not fit the area or the picture cannot be drawn the page says so in its place. The text and **Copy** are there in every case. When a listed game is no longer among the weekend's, the list is read again and the page says so. Says so when there is no home game at our venues, and when no home venue is set yet. Calls `/weekend-post...` only |
 | `/calendar/sync` | `calendar-sync` | each source with "Sync now", whether it syncs daily and its last runs |
+
+## The Weekend post tab
+
+It uploads the background, refusing in words a file that is no PNG, WebP or JPEG or is over 5 MB, and shows the stored one. Below it is the look: the switch **Adjust to the number of games**, then the list area as four numbers, the font, the colours, the team prefixes, the weights, the heading size, the row spacing and the panel behind the list. With the switch on, the list area, the weights, the heading size and the row spacing are hidden and a hint says what background [the standard layout](#the-standard-layout) needs. Above the look is a preview with 1 to 12 made-up games, as chosen, that outlines the list area (with the switch on, both standard areas), warns when the switch is on and the background is not square, and is drawn anew shortly after a change, saved or not; **Save look** stores it, and a refused value is said at its field. **Save as sample** draws the saved look with 5 made-up games and keeps it as the sample of the `weekend-post` page, saying why when there is no picture. Then come the three templates of the post text, with their placeholders, and why one is refused; then the home venues, one a line, and below them the venues of the games of the next 8 weeks with their counts.
 
 ## The calendar page
 
@@ -253,13 +461,20 @@ The filters are not saved yet.
 
 ## MCP
 
-Two read-only tools, both taking `calendar.read`. An anonymous caller has them only when `calendar`
+Three read-only tools, all taking `calendar.read`. An anonymous caller has them only when `calendar`
 is granted to the public.
 
 | Tool | Arguments | Gives |
 |---|---|---|
 | `list_events` | all optional: `team` and `kind` (arrays), `from`, `to`, `season`, `origin`, `club` (a boolean) and `limit` (50 without it, from 1 to 200) | the events, the earliest first, as [the API](#reading-events) gives them, with `id` and `origin` |
 | `list_calendar_teams` | none | the team names, sorted |
+| `list_weekend_home_games` | optional: `weekend` (a date as `2027-02-06`: the weekend of that date, a weekday giving the coming one; without it next weekend, the one of the [weekend post](#rows-of-the-post); anything else is refused) | the home games of the weekend: `saturday`, `sunday` and `days`, only those with a game, Saturday first, each with `date` and `games`, the earliest first, each with `starts_at`, `ends_at`, `venue`, `teams`, `opponent`, `series`, `status` and `all_day`; `ends_at`, `opponent` and `series` may be `null`, and times are ISO 8601 in the club's timezone. When no home venues are saved it is an error that points to the Weekend post tab, not an empty list |
 
 The filters work as those of `GET /events`. Without `season` and `from` the list starts today, so
 that an LLM asking for what is on is not given last year's.
+
+`list_weekend_home_games` finds home games as the weekend post does: the venue contains a saved
+home venue, ignoring case and extra spaces, and the two entries of an internal game are one game
+with two `teams` and no `opponent`, unless one entry alone is cancelled. Unlike the post, it has the
+cancelled and all-day events too; an all-day entry, such as a cup two of our teams play in, is one
+entry per team.
