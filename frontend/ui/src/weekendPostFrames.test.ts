@@ -30,7 +30,7 @@ it("frames the background, the picture, the preview and the sample alike", () =>
     h(SampleView, { moduleId: "calendar", missing: false, onMissing: () => {} }),
   ];
 
-  expect(
-    pictures.map((picture) => renderToStaticMarkup(picture).includes(`${frame}<img`)),
-  ).toEqual([true, true, true, true]);
+  expect(pictures.map((picture) => renderToStaticMarkup(picture).includes(`${frame}<img`))).toEqual(
+    [true, true, true, true],
+  );
 });
