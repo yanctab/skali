@@ -86,6 +86,9 @@ impl Smtp {
             (Some(_), None) => return Err(partly("SKALI_SMTP_FROM is missing")),
             (None, None) => return Err(partly("SKALI_SMTP_HOST and SKALI_SMTP_FROM are missing")),
         };
+        if !skali_module_api::well_formed_address(&from) {
+            return Err("SKALI_SMTP_FROM is not one bare address, as name@domain".to_string());
+        }
         let port = match set("PORT") {
             Some(port) => port
                 .parse()
@@ -246,6 +249,14 @@ mod tests {
         assert_eq!(
             read(&[("PORT", "25")]),
             refused("SKALI_SMTP_HOST and SKALI_SMTP_FROM are missing")
+        );
+    }
+
+    #[test]
+    fn a_sender_address_that_is_not_well_formed_is_refused_by_name() {
+        assert_eq!(
+            read(&[HOST, ("FROM", "Example Club <panel@club.example>")]),
+            Err("SKALI_SMTP_FROM is not one bare address, as name@domain".to_string())
         );
     }
 
