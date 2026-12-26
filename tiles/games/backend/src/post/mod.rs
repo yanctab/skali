@@ -9,14 +9,14 @@ mod look;
 mod names;
 mod render;
 pub(crate) mod routes;
-mod rows;
+pub(crate) mod rows;
 mod sample;
 mod saved;
-mod settings;
+pub(crate) mod settings;
 mod template;
 mod weekend;
 
-use chrono::{NaiveDate, Utc};
+use chrono::{NaiveDate, NaiveTime, Utc};
 use chrono_tz::Tz;
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
@@ -39,6 +39,18 @@ fn zone_of(seasons: &[Season], today: NaiveDate) -> Tz {
 /// The timezone the weekend is told in.
 async fn zone(ctx: &Ctx) -> Result<Tz, sqlx::Error> {
     Ok(zone_of(&games_api::seasons(ctx).await?, games_api::today()))
+}
+
+/// The weekend of `date`, or without one next weekend.
+pub(crate) async fn weekend_of(
+    ctx: &Ctx,
+    date: Option<NaiveDate>,
+) -> Result<(NaiveDate, NaiveDate), sqlx::Error> {
+    Ok(match date {
+        // The weekend of the week of that date, whatever the timezone
+        Some(date) => weekend::next(date.and_time(NaiveTime::MIN).and_utc(), Tz::UTC),
+        None => weekend::next(Utc::now(), zone(ctx).await?),
+    })
 }
 
 /// `GET /weekend-post/weekend`: the two days of next weekend.

@@ -500,14 +500,19 @@ In `frontend/` (ADR 0014).
 
 ## MCP
 
-Two read-only tools, both taking `games.read`. An anonymous caller has them only when `games` is
-granted to the public. Neither gives an id. (The name `list_teams` is left for a future teams
-module.)
+Three read-only tools, all taking `games.read`. An anonymous caller has them only when `games` is
+granted to the public. None gives an id.
 
 | Tool | Arguments | Gives |
 |---|---|---|
 | `list_games` | all optional: `team` (ignores case), `from` and `to` (days as `2027-08-31`), `status` (`scheduled` or `cancelled`), `season` (a season's name), `limit` (50 without it, from 1 to 200; a value outside that is refused) | the games, the earliest first, each with `season` (its name), `team`, `kind`, `title`, `home`, `away`, `series`, `venue`, `starts_at`, `ends_at`, `all_day`, `gathers_at` and `status`; times are ISO 8601 in the timezone of the season's source |
 | `list_seasons` | none | the seasons, the latest first, each with `name`, `starts_on`, `ends_on` and `teams`: the names of the teams with games in it, each once, sorted |
+| `list_weekend_home_games` | optional: `weekend` (a date as `2027-02-06`: the weekend of that date, a weekday giving the coming one; without it next weekend, the one of the [weekend post](#rows-of-the-post); anything else is refused) | the home games of the weekend: `saturday`, `sunday` and `days`, only those with a game, Saturday first, each with `date` and `games`, the earliest first, each with `starts_at`, `ends_at`, `venue`, `teams`, `opponent`, `series`, `status` and `all_day`; `ends_at`, `opponent` and `series` may be `null`, and times are as in `list_games`. When no home venues are saved it is an error that points to the Weekend post tab, not an empty list |
+
+`list_weekend_home_games` finds home games as the weekend post does: the venue contains a saved
+home venue, ignoring case and extra spaces, and the two entries of an internal game are one game
+with two `teams` and no `opponent`, unless one entry alone is cancelled. Unlike the post, it has the
+cancelled and all-day games too.
 
 `list_games` without `season` and `from` starts today (in Sweden); with `season` and no `from`, at
 the season's first day. Cancelled games are included unless `status` asks otherwise. `limit` cuts

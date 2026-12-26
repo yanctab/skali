@@ -2,8 +2,7 @@
 
 use std::path::PathBuf;
 
-use chrono::{NaiveDate, NaiveTime, Utc};
-use chrono_tz::Tz;
+use chrono::NaiveDate;
 use skali_module_api::clap::{value_parser, Arg, ArgAction, ArgMatches, Command};
 use skali_module_api::serde::Deserialize;
 use skali_module_api::{serde_json, CommandResult, Ctx};
@@ -14,7 +13,6 @@ use super::names::Language;
 use super::render::render_png;
 use super::rows::{rows, Input};
 use super::template::Templates;
-use super::weekend;
 use super::{saved, settings};
 use crate::api;
 use crate::games::{Filter, Listed};
@@ -149,16 +147,10 @@ async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
             )?,
     };
 
-    let (saturday, sunday) = match matches.get_one::<NaiveDate>("weekend") {
-        // The weekend of the week of that date, whatever the timezone
-        Some(date) => weekend::next(date.and_time(NaiveTime::MIN).and_utc(), Tz::UTC),
-        None => {
-            let zone = super::zone(ctx)
-                .await
-                .map_err(|_| "could not read the seasons")?;
-            weekend::next(Utc::now(), zone)
-        }
-    };
+    let date = matches.get_one::<NaiveDate>("weekend").copied();
+    let (saturday, sunday) = super::weekend_of(ctx, date)
+        .await
+        .map_err(|_| "could not read the seasons")?;
     let games = match matches.get_one::<PathBuf>("games") {
         Some(file) => filed(file, saturday, sunday)?,
         None => stored(ctx, saturday, sunday).await?,

@@ -1,16 +1,18 @@
 //! The module's MCP tools: how an LLM reads the game schedule (ADR 0020).
 
-use chrono::{DateTime, NaiveDate};
+use chrono::{DateTime, Datelike, FixedOffset, NaiveDate};
 use chrono_tz::Tz;
 use skali_module_api::serde::{de::DeserializeOwned, Deserialize, Serialize};
 use skali_module_api::serde_json::{self, json, Value};
 use skali_module_api::{Ctx, Tool, ToolResult};
 
 use crate::api::{self, Asked, ListedSeason, ReadError};
-use crate::games::{self, Listed};
+use crate::games::{self, Filter, Listed};
+use crate::post::rows::{self, by_day, is_home, Input};
+use crate::post::{self, settings};
 use crate::source::{Kind, Status};
 
-/// The permission both tools take.
+/// The permission the tools take.
 const PERMISSION: &str = "read";
 
 /// How many games `list_games` gives without a `limit`, and at most.
@@ -184,6 +186,127 @@ async fn seasons(ctx: Ctx, _arguments: Value) -> ToolResult {
         });
     }
     given(&listed)
+}
+
+pub fn list_weekend_home_games() -> Tool {
+    Tool::new(
+        "list_weekend_home_games",
+        "List the home games of one weekend, grouped by day; next weekend without weekend. A \
+         home game is one played at the club's home venues. Cancelled games are included, with \
+         status cancelled, and all-day entries, such as cups, are marked all_day. teams are the \
+         club's own teams, two for a game between them. For away games and other days, use \
+         list_games.",
+        json!({
+            "type": "object",
+            "properties": {
+                "weekend": {
+                    "type": "string",
+                    "description": "Any date in the weekend, as 2027-02-06; a weekday gives \
+                                    the coming one. Without it, next weekend"
+                }
+            }
+        }),
+        PERMISSION,
+        home_games,
+    )
+    .read_only()
+}
+
+/// The home games of a weekend as the tool gives them.
+#[derive(Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+struct HomeWeekend {
+    saturday: NaiveDate,
+    sunday: NaiveDate,
+    days: Vec<HomeDay>,
+}
+
+#[derive(Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+struct HomeDay {
+    date: NaiveDate,
+    games: Vec<HomeGame>,
+}
+
+#[derive(Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+struct HomeGame {
+    starts_at: DateTime<FixedOffset>,
+    ends_at: Option<DateTime<FixedOffset>>,
+    venue: String,
+    teams: Vec<String>,
+    opponent: Option<String>,
+    series: Option<String>,
+    status: Status,
+    all_day: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+struct ListWeekendHomeGames {
+    weekend: Option<String>,
+}
+
+/// The date `weekend` names, of a year the database can compare with.
+fn weekend_date(written: &str) -> Result<NaiveDate, String> {
+    written
+        .parse::<NaiveDate>()
+        .ok()
+        .filter(|date| (1..=9999).contains(&date.year()))
+        .ok_or_else(|| "weekend is a date, as 2027-02-06".to_string())
+}
+
+async fn home_games(ctx: Ctx, arguments: Value) -> ToolResult {
+    let ListWeekendHomeGames { weekend } = parsed(arguments)?;
+    let date = weekend.as_deref().map(weekend_date).transpose()?;
+    let unread = |_| "the games could not be read".to_string();
+    let venues = settings::load(ctx.db()).await.map_err(unread)?.home_venues;
+    if venues.is_empty() {
+        return Err(
+            "no home venues are saved, so home games cannot be told apart; an admin sets \
+             the home venues on the Weekend post tab of the games settings"
+                .to_string(),
+        );
+    }
+    let (saturday, sunday) = post::weekend_of(&ctx, date).await.map_err(unread)?;
+    let filter = Filter {
+        from: Some(saturday),
+        to: Some(sunday),
+        ..Filter::default()
+    };
+    let games = api::games(&ctx, &filter).await.map_err(unread)?;
+    let home = games
+        .into_iter()
+        .map(|stored| Input::from(Listed::from(stored)))
+        .filter(|game| is_home(&game.venue, &venues))
+        .collect();
+    let days = by_day(home)
+        .into_iter()
+        .map(|day| HomeDay {
+            date: day.date,
+            games: day.games.into_iter().map(home_game).collect(),
+        })
+        .collect();
+    given(&HomeWeekend {
+        saturday,
+        sunday,
+        days,
+    })
+}
+
+fn home_game(game: rows::HomeGame) -> HomeGame {
+    let teams = game.teams();
+    let entry = game.entry;
+    HomeGame {
+        starts_at: entry.starts_at,
+        ends_at: entry.ends_at,
+        venue: entry.venue,
+        teams,
+        opponent: game.opponent,
+        series: entry.series,
+        status: entry.status,
+        all_day: entry.all_day,
+    }
 }
 
 fn parsed<T: DeserializeOwned>(arguments: Value) -> Result<T, String> {

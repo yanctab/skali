@@ -13,6 +13,7 @@ fn game(id: i64, team: &str, sides: (&str, &str), time: &str, venue: &str) -> In
         away: Some(sides.1.to_string()),
         series: None,
         starts_at: at(time),
+        ends_at: None,
         all_day: false,
         venue: venue.to_string(),
     }
