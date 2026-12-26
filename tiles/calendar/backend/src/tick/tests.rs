@@ -1,7 +1,7 @@
 //! The tick on a test database, fed with made-up text, with "now" given.
 
 use skali_module_api::serde_json::{json, Value};
-use skali_module_api::{sqlx, Mail};
+use skali_module_api::{sqlx, Mail, MailError};
 use skali_testing::{run, TestApp};
 
 use super::*;
@@ -79,6 +79,13 @@ async fn mailing() -> TestApp {
     app
 }
 
+async fn add_recipient(app: &TestApp, address: &str) {
+    let admin = app.admin().await;
+    let recipient = json!({ "address": address });
+    let path = "/admin/weekend-post/mail/recipients";
+    app.send(&admin, "POST", path, recipient).await;
+}
+
 /// Home games on the weekends of 16–17 and 23–24 August 2098, each against a
 /// team of its own.
 fn home_games() -> Vec<u8> {
@@ -97,6 +104,12 @@ fn home_games() -> Vec<u8> {
     })
     .collect();
     format!("BEGIN:VCALENDAR\n{events}END:VCALENDAR\n").into_bytes()
+}
+
+/// The daily sync, without the mail.
+async fn sync_games(app: &TestApp) {
+    // A Saturday, on which no weekend post is mailed
+    tick_at(app, "2098-08-02T03:00:00Z").await;
 }
 
 /// A tick at `now`, after which the mails sent so far are answered.
@@ -333,6 +346,49 @@ fn a_send_that_fails_is_recorded_with_the_reason_and_tried_again() {
                     "reason": "an address of the mail is not well formed"
                 }]),
                 1,
+                json!([{ "saturday": "2098-08-16", "result": "sent", "reason": null }])
+            )
+        );
+    });
+}
+
+#[test]
+fn a_send_that_partly_fails_is_tried_again_for_those_that_failed() {
+    run(async {
+        let app = mailing().await;
+        add_recipient(&app, "bo@club.example").await;
+        let ctx = app.system_context().await;
+        let now = "2098-08-10T03:00:00Z".parse().unwrap();
+        // The calendar has no games before a sync
+        sync_games(&app).await;
+        // Bo's address fails, the others get the mail
+        mail::scheduled(&ctx, now, |mail| async move {
+            let results = mail.to.into_iter().map(|address| {
+                let failed = address.starts_with("bo@");
+                let sent = if failed {
+                    Err(MailError::InvalidAddress)
+                } else {
+                    Ok(())
+                };
+                (address, sent)
+            });
+            Ok(results.collect())
+        })
+        .await
+        .unwrap();
+        let first = sendings(&app).await;
+        add_recipient(&app, "cid@club.example").await;
+        let again = tick_at(&app, "2098-08-11T03:00:00Z").await;
+        let to: Vec<_> = again.into_iter().map(|mail| mail.to).collect();
+        assert_eq!(
+            (first, to, sendings(&app).await),
+            (
+                json!([{
+                    "saturday": "2098-08-16",
+                    "result": "partly_failed",
+                    "reason": "an address of the mail is not well formed"
+                }]),
+                vec![vec!["bo@club.example".to_string()]],
                 json!([{ "saturday": "2098-08-16", "result": "sent", "reason": null }])
             )
         );

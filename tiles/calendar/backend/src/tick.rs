@@ -68,7 +68,7 @@ where
         }
     }
     // After the syncs, so that the post has what they brought
-    mail::scheduled(ctx, now).await?;
+    mail::scheduled(ctx, now, |mail| async move { ctx.mail().send(mail).await }).await?;
     if unsynced.is_empty() {
         Ok(())
     } else {

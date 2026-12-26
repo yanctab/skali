@@ -35,36 +35,60 @@ pub async fn last(db: &PgPool) -> Result<Vec<Sending>, sqlx::Error> {
         .collect())
 }
 
-/// Records that the weekend is being mailed; false when it is not to be. A
-/// failed sending is claimed again. Another tick that claims it waits until
-/// this one commits or gives up.
-pub async fn claim(db: &mut PgConnection, saturday: NaiveDate) -> Result<bool, sqlx::Error> {
-    let claimed = sqlx::query(
+/// Who a claimed weekend has been mailed to before, by recipient id.
+#[derive(Default)]
+pub struct Before {
+    pub reached: Vec<i64>,
+    pub unreached: Vec<i64>,
+}
+
+/// How a sending went.
+pub struct Outcome {
+    pub result: &'static str,
+    /// Why it failed, when it did.
+    pub reason: Option<String>,
+    /// Everyone the weekend has been mailed to, also by earlier attempts.
+    pub reached: Vec<i64>,
+    /// Those this attempt could not send to.
+    pub unreached: Vec<i64>,
+}
+
+/// Records that the weekend is being mailed; `None` when it is not to be. A
+/// sending that failed, for all or some, is claimed again. Another tick that
+/// claims it waits until this one commits or gives up.
+pub async fn claim(
+    db: &mut PgConnection,
+    saturday: NaiveDate,
+) -> Result<Option<Before>, sqlx::Error> {
+    let claimed: Option<(Vec<i64>, Vec<i64>)> = sqlx::query_as(
         "INSERT INTO calendar.post_sending AS old (saturday) VALUES ($1)
          ON CONFLICT (saturday) WHERE scheduled DO UPDATE
              SET result = NULL, reason = NULL, at = now()
-             WHERE old.result = 'failed'",
+             WHERE old.result IN ('failed', 'partly_failed')
+         RETURNING reached, unreached",
     )
     .bind(saturday)
-    .execute(db)
+    .fetch_optional(db)
     .await?;
-    Ok(claimed.rows_affected() > 0)
+    Ok(claimed.map(|(reached, unreached)| Before { reached, unreached }))
 }
 
-/// Records how the weekend's sending went, and why when it failed.
+/// Records how the weekend's sending went.
 pub async fn finish<'e>(
     db: impl PgExecutor<'e>,
     saturday: NaiveDate,
-    result: &str,
-    reason: Option<String>,
+    outcome: Outcome,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE calendar.post_sending SET result = $2, reason = $3, at = now()
+        "UPDATE calendar.post_sending
+         SET result = $2, reason = $3, reached = $4, unreached = $5, at = now()
          WHERE scheduled AND saturday = $1",
     )
     .bind(saturday)
-    .bind(result)
-    .bind(reason)
+    .bind(outcome.result)
+    .bind(outcome.reason)
+    .bind(outcome.reached)
+    .bind(outcome.unreached)
     .execute(db)
     .await?;
     Ok(())
