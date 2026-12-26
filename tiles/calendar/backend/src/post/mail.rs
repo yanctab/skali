@@ -76,15 +76,32 @@ async fn compose(
         return Some(None);
     }
     let made = routes::make(ctx, &weekend.settings, weekend.listed.days).await?;
-    let attachments = made.picture.ok().map(|bytes| Attachment {
-        name: format!("hemmamatcher-{saturday}.png"),
-        content_type: "image/png".to_string(),
-        bytes,
-    });
+    let (lead, attachment) = match made.picture {
+        Ok(bytes) => (
+            LEAD.to_string(),
+            Some(Attachment {
+                name: format!("hemmamatcher-{saturday}.png"),
+                content_type: "image/png".to_string(),
+                bytes,
+            }),
+        ),
+        Err(refused) => (format!("{LEAD}\n\n{}", no_picture(refused)), None),
+    };
     Some(Some(Mail {
         to: Vec::new(),
         subject: template::subject(subject, saturday, sunday),
-        text: format!("{LEAD}\n\n{}", made.text),
-        attachments: attachments.into_iter().collect(),
+        text: format!("{lead}\n\n{}", made.text),
+        attachments: attachment.into_iter().collect(),
     }))
+}
+
+/// The line that says why the mail has no picture, from the reason the
+/// drawing gave.
+fn no_picture(refused: &str) -> String {
+    let why = match refused {
+        "no_background" => "det finns ingen bakgrundsbild",
+        "too_many_games_for_area" => "matcherna får inte plats i bildens textyta",
+        _ => "bilden gick inte att rita",
+    };
+    format!("Bilden kunde inte göras: {why}.")
 }

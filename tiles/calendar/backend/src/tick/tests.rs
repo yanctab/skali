@@ -287,3 +287,20 @@ fn with_no_recipients_nothing_is_sent_and_that_is_recorded() {
         );
     });
 }
+
+#[test]
+fn without_a_picture_the_mail_has_the_text_and_says_why() {
+    run(async {
+        let app = mailing().await;
+        let sent = tick_at(&app, "2098-08-10T03:00:00Z").await;
+        let start = "Här är veckans inlägg om hemmamatcherna.\n\n\
+                     Bilden kunde inte göras: det finns ingen bakgrundsbild.\n\n\
+                     🏀 Helgens hemmamatcher! 🏀\n";
+        assert_eq!(
+            (sent[0].text.starts_with(start), &sent[0].attachments),
+            (true, &vec![]),
+            "{}",
+            sent[0].text
+        );
+    });
+}
