@@ -191,7 +191,11 @@ async fn seasons(ctx: Ctx, _arguments: Value) -> ToolResult {
 pub fn list_weekend_home_games() -> Tool {
     Tool::new(
         "list_weekend_home_games",
-        "List next weekend's home games, grouped by day.",
+        "List the home games of one weekend, grouped by day; next weekend without weekend. A \
+         home game is one played at the club's home venues. Cancelled games are included, with \
+         status cancelled, and all-day entries, such as cups, are marked all_day. teams are the \
+         club's own teams, two for a game between them. For away games and other days, use \
+         list_games.",
         json!({
             "type": "object",
             "properties": {

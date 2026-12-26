@@ -454,3 +454,28 @@ fn list_weekend_home_games_says_when_no_home_venues_are_saved() {
         );
     });
 }
+
+#[test]
+fn list_weekend_home_games_tells_the_llm_what_it_gives() {
+    run(async {
+        let app = with_games().await;
+        let answer = app.mcp("tools/list", json!({})).await;
+        let tools = answer.body["result"]["tools"].as_array().unwrap();
+        let tool = tools
+            .iter()
+            .find(|tool| tool["name"] == "list_weekend_home_games")
+            .unwrap();
+        let description = tool["description"].as_str().unwrap();
+        let untold: Vec<&str> = [
+            "played at the club's home venues",
+            "status cancelled",
+            "all_day",
+            "teams are the club's own",
+            "list_games",
+        ]
+        .into_iter()
+        .filter(|told| !description.contains(told))
+        .collect();
+        assert_eq!(untold, Vec::<&str>::new(), "{description}");
+    });
+}
