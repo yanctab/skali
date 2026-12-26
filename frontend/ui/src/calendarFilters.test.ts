@@ -1,0 +1,48 @@
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it } from "vitest";
+import { FilterControls } from "../../../tiles/calendar/frontend/src/FilterControls";
+import { eventsPath, noFilter, startDay } from "../../../tiles/calendar/frontend/src/query";
+
+const seasons = [
+  { name: "HT-98", starts_on: "2098-07-01", ends_on: "2098-12-31" },
+  { name: "VT-98", starts_on: "2098-01-01", ends_on: "2098-06-30" },
+];
+const first = { earlier: false, offset: 0 };
+const page = "limit=50&offset=0";
+
+it("offers the teams, season, kinds, origins and club events", () => {
+  const html = renderToStaticMarkup(
+    h(FilterControls, { filter: noFilter, teams: ["F11", "P12"], seasons, onChange() {} }),
+  );
+  const offered = [
+    ...["F11", "P12", "All seasons", "HT-98", "VT-98"],
+    ...["Match", "Cup", "Practice", "Event", "Svenskalag", "Skali", "Show club events"],
+  ];
+  expect(offered.filter((text) => !html.includes(`${text}<`))).toEqual([]);
+});
+
+it("asks for what the filters say", () => {
+  const filter = {
+    teams: ["P12", "F11"],
+    season: "HT-98",
+    kinds: ["match" as const, "cup" as const],
+    origins: ["manual" as const],
+    club: false,
+  };
+  expect(eventsPath("", "2098-09-01", first, filter)).toBe(
+    `/events?from=2098-09-01&${page}&team=P12&team=F11&season=HT-98&kind=match&kind=cup&origin=manual&club=false`,
+  );
+});
+
+it("asks for every origin when both or neither is ticked", () => {
+  const asked = (origins: ("svenskalag" | "manual")[]) =>
+    eventsPath("", "2098-09-01", first, { ...noFilter, origins });
+  const all = `/events?from=2098-09-01&${page}`;
+  expect([asked([]), asked(["svenskalag", "manual"])]).toEqual([all, all]);
+});
+
+it("starts a season that is over at its first day, and another one today", () => {
+  const starts = ["VT-98", "HT-98", ""].map((season) => startDay(season, seasons, "2098-09-01"));
+  expect(starts).toEqual(["2098-01-01", "2098-09-01", "2098-09-01"]);
+});

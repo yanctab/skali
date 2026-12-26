@@ -3,10 +3,10 @@
 
 use std::future::Future;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use chrono_tz::Tz;
 use skali_module_api::axum::extract::rejection::JsonRejection;
-use skali_module_api::axum::extract::Path;
+use skali_module_api::axum::extract::{Path, Query};
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
@@ -14,9 +14,10 @@ use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
-use crate::source::{Invalid, Source, SourceRecord};
+use crate::events::{Filter, Page};
+use crate::source::{Invalid, Kind, Source, SourceRecord};
 use crate::sync::{self, By, Counts, Outcome, Preview, Run, SyncError, Trigger};
-use crate::{fetch, repo, zone};
+use crate::{events, fetch, repo, season, zone};
 
 /// A source as it is written: its name, whether it syncs daily, and its kind
 /// with the settings.
@@ -60,6 +61,182 @@ pub enum RemoveError {
     Database,
     /// The source is deleted, but the audit log could not be written.
     NotAudited,
+}
+
+/// What a reader asks of the events, as it is written. An empty text is as
+/// if it were not there.
+#[derive(Debug, Default)]
+pub struct Asked {
+    pub teams: Vec<String>,
+    pub kinds: Vec<String>,
+    /// A season, such as `HT-26`.
+    pub season: Option<String>,
+    /// A day as `2027-08-31`.
+    pub from: Option<String>,
+    pub to: Option<String>,
+    /// `svenskalag` or `manual`.
+    pub origin: Option<String>,
+    /// Whether club events are listed: they are unless this says not.
+    pub club: Option<String>,
+    /// Only events that ended before this day.
+    pub before: Option<String>,
+    /// The size of a page, from 1 to [`MOST`]; everything without it.
+    pub limit: Option<String>,
+    pub offset: Option<String>,
+}
+
+/// The most events a page can hold.
+pub const MOST: i64 = 200;
+
+impl From<Vec<(String, String)>> for Asked {
+    /// The parameters of a query; `team` and `kind` can be given again and
+    /// again. Others than these are passed over.
+    fn from(parameters: Vec<(String, String)>) -> Self {
+        let mut asked = Asked::default();
+        for (name, value) in parameters {
+            if value.is_empty() {
+                continue;
+            }
+            match name.as_str() {
+                "team" => asked.teams.push(value),
+                "kind" => asked.kinds.push(value),
+                "season" => asked.season = Some(value),
+                "from" => asked.from = Some(value),
+                "to" => asked.to = Some(value),
+                "origin" => asked.origin = Some(value),
+                "club" => asked.club = Some(value),
+                "before" => asked.before = Some(value),
+                "limit" => asked.limit = Some(value),
+                "offset" => asked.offset = Some(value),
+                _ => {}
+            }
+        }
+        asked
+    }
+}
+
+/// Why a reader got no events.
+#[derive(Debug)]
+pub enum ReadError {
+    DateInvalid,
+    SeasonInvalid,
+    KindInvalid,
+    OriginInvalid,
+    ClubInvalid,
+    LimitInvalid,
+    OffsetInvalid,
+    Database,
+}
+
+fn filter(asked: Asked) -> Result<Filter, ReadError> {
+    let day = |value: Option<String>| {
+        value
+            .map(|value| {
+                value
+                    .parse::<NaiveDate>()
+                    .ok()
+                    // Years the database can compare with
+                    .filter(|day| (1..=9999).contains(&day.year()))
+                    .ok_or(ReadError::DateInvalid)
+            })
+            .transpose()
+    };
+    let (mut from, mut to) = (day(asked.from)?, day(asked.to)?);
+    if let Some(name) = asked.season {
+        let (first, last) = season::dates(&name).ok_or(ReadError::SeasonInvalid)?;
+        from = from.max(Some(first));
+        to = Some(to.map_or(last, |to| to.min(last)));
+    }
+    let kinds = asked.kinds.iter().map(|kind| match kind.as_str() {
+        "match" => Ok(Kind::Match),
+        "cup" => Ok(Kind::Cup),
+        "practice" => Ok(Kind::Practice),
+        "event" => Ok(Kind::Event),
+        _ => Err(ReadError::KindInvalid),
+    });
+    let origin = match asked.origin.as_deref() {
+        None => None,
+        Some("svenskalag") => Some("svenskalag"),
+        Some("manual") => Some("manual"),
+        Some(_) => return Err(ReadError::OriginInvalid),
+    };
+    let club = match asked.club.as_deref() {
+        None | Some("true") => true,
+        Some("false") => false,
+        Some(_) => return Err(ReadError::ClubInvalid),
+    };
+    let limit = asked
+        .limit
+        .map(|limit| {
+            let limit = limit.parse().ok();
+            limit
+                .filter(|limit| (1..=MOST).contains(limit))
+                .ok_or(ReadError::LimitInvalid)
+        })
+        .transpose()?;
+    let offset = match asked.offset {
+        Some(offset) => offset
+            .parse()
+            .ok()
+            .filter(|offset| *offset >= 0)
+            .ok_or(ReadError::OffsetInvalid)?,
+        None => 0,
+    };
+    Ok(Filter {
+        before: day(asked.before)?,
+        limit,
+        offset,
+        teams: asked.teams,
+        club,
+        kinds: kinds.collect::<Result<_, _>>()?,
+        origin,
+        from,
+        to,
+    })
+}
+
+/// The events a reader asked for, the earliest first.
+pub async fn events(ctx: &Ctx, asked: Asked) -> Result<Page, ReadError> {
+    events::list(ctx.db(), &filter(asked)?)
+        .await
+        .map_err(|_| ReadError::Database)
+}
+
+/// `GET /events`.
+pub async fn read_events(ctx: Ctx, Query(parameters): Query<Vec<(String, String)>>) -> Response {
+    let refused = |reason| refused(StatusCode::BAD_REQUEST, reason);
+    match events(&ctx, parameters.into()).await {
+        Ok(page) => Json(json!({ "events": page.events, "more": page.more })).into_response(),
+        Err(ReadError::DateInvalid) => refused("date_invalid"),
+        Err(ReadError::SeasonInvalid) => refused("season_invalid"),
+        Err(ReadError::KindInvalid) => refused("kind_invalid"),
+        Err(ReadError::OriginInvalid) => refused("origin_invalid"),
+        Err(ReadError::ClubInvalid) => refused("club_invalid"),
+        Err(ReadError::LimitInvalid) => refused("limit_invalid"),
+        Err(ReadError::OffsetInvalid) => refused("offset_invalid"),
+        Err(ReadError::Database) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// The seasons that have events, the newest first.
+pub async fn seasons(ctx: &Ctx) -> Result<Vec<season::Season>, sqlx::Error> {
+    Ok(season::of(events::days(ctx.db()).await?))
+}
+
+/// `GET /seasons`.
+pub async fn read_seasons(ctx: Ctx) -> Response {
+    match seasons(&ctx).await {
+        Ok(seasons) => Json(json!({ "seasons": seasons })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `GET /teams`.
+pub async fn read_teams(ctx: Ctx) -> Response {
+    match events::teams(ctx.db()).await {
+        Ok(teams) => Json(json!({ "teams": teams })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 /// Every source, by name.

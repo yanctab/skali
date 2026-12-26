@@ -1,0 +1,172 @@
+//! The stored events, as a reader of the calendar gets them.
+
+use chrono::{DateTime, NaiveDate, Utc};
+use chrono_tz::Tz;
+use skali_module_api::serde::Serialize;
+use skali_module_api::sqlx::{self, postgres::PgRow, PgExecutor, Row};
+
+use crate::source::{Kind, Status};
+use crate::zone;
+
+/// An event as the read API and the MCP tools answer it: nothing of its
+/// source, and not the description, which is free text of many people.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Listed {
+    pub id: i64,
+    /// `svenskalag` or `manual`.
+    pub origin: String,
+    pub kind: Kind,
+    pub status: Status,
+    /// Empty for a club event.
+    pub team: String,
+    pub home: Option<String>,
+    pub away: Option<String>,
+    pub series: Option<String>,
+    pub title: String,
+    /// Times are told in the club's timezone.
+    pub starts_at: DateTime<Tz>,
+    /// For an all-day event, the midnight after its last day.
+    pub ends_at: DateTime<Tz>,
+    pub all_day: bool,
+    pub gathers_at: DateTime<Tz>,
+    pub venue: String,
+}
+
+/// Which events to list: those that match everything that is given.
+#[derive(Debug)]
+pub struct Filter {
+    /// Team names, ignoring case; every team when empty.
+    pub teams: Vec<String>,
+    /// Whether club events, those without a team, are listed.
+    pub club: bool,
+    /// Every kind when empty.
+    pub kinds: Vec<Kind>,
+    /// `svenskalag` or `manual`.
+    pub origin: Option<&'static str>,
+    /// The first and last day of the period, both included, in the club's
+    /// timezone. An event is on every day from its start to its end, and is
+    /// listed when one of them is in the period.
+    pub from: Option<NaiveDate>,
+    pub to: Option<NaiveDate>,
+    /// Only events that ended before this day. A page of them is taken from
+    /// the latest back.
+    pub before: Option<NaiveDate>,
+    /// How many to give at most; all of them when none.
+    pub limit: Option<i64>,
+    /// How many to pass over before the first one given.
+    pub offset: i64,
+}
+
+/// One page of events.
+#[derive(Debug)]
+pub struct Page {
+    /// The earliest first.
+    pub events: Vec<Listed>,
+    /// Whether the filter has more of them beyond this page.
+    pub more: bool,
+}
+
+/// The stored events that the filter asks for.
+pub async fn list(db: impl PgExecutor<'_>, filter: &Filter) -> Result<Page, sqlx::Error> {
+    let given = |values: Vec<String>| (!values.is_empty()).then_some(values);
+    let kinds = filter.kinds.iter().map(|kind| kind.as_str().to_string());
+    let order = match filter.before {
+        Some(_) => "DESC",
+        None => "ASC",
+    };
+    let query = format!(
+        "SELECT * FROM calendar.event
+         WHERE ($1::text[] IS NULL OR team = ''
+                OR lower(team) IN (SELECT lower(asked) FROM unnest($1) AS asked))
+           AND ($2 OR team <> '')
+           AND ($3::text[] IS NULL OR kind = ANY($3))
+           AND ($4::text IS NULL OR origin = $4)
+           -- The last day: an end at midnight belongs to the day before
+           AND ($5::date IS NULL OR (greatest(starts_at, ends_at - interval '1 microsecond')
+                   AT TIME ZONE $7)::date >= $5)
+           AND ($6::date IS NULL OR (starts_at AT TIME ZONE $7)::date <= $6)
+           AND ($8::date IS NULL OR (greatest(starts_at, ends_at - interval '1 microsecond')
+                   AT TIME ZONE $7)::date < $8)
+         ORDER BY starts_at {order}, team {order}, id {order}
+         LIMIT $9 OFFSET $10"
+    );
+    let rows = sqlx::query(&query)
+        .bind(given(filter.teams.clone()))
+        .bind(filter.club)
+        .bind(given(kinds.collect()))
+        .bind(filter.origin)
+        .bind(filter.from)
+        .bind(filter.to)
+        .bind(zone::club().name())
+        .bind(filter.before)
+        // One more than asked for tells whether there is more
+        .bind(filter.limit.map(|limit| limit + 1))
+        .bind(filter.offset)
+        .fetch_all(db)
+        .await?;
+    let mut events = rows
+        .into_iter()
+        .map(listed)
+        .collect::<Result<Vec<_>, _>>()?;
+    let limit = filter.limit.map_or(events.len(), |limit| limit as usize);
+    let more = events.len() > limit;
+    events.truncate(limit);
+    if filter.before.is_some() {
+        events.reverse();
+    }
+    Ok(Page { events, more })
+}
+
+/// The team, first day and last day of every stored event, in the club's
+/// timezone.
+pub async fn days(
+    db: impl PgExecutor<'_>,
+) -> Result<Vec<(String, NaiveDate, NaiveDate)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT team, (starts_at AT TIME ZONE $1)::date,
+             (greatest(starts_at, ends_at - interval '1 microsecond') AT TIME ZONE $1)::date
+         FROM calendar.event",
+    )
+    .bind(zone::club().name())
+    .fetch_all(db)
+    .await
+}
+
+/// The names of the teams that have events, each once, sorted.
+pub async fn teams(db: impl PgExecutor<'_>) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT DISTINCT team FROM calendar.event WHERE team <> '' ORDER BY team")
+        .fetch_all(db)
+        .await
+}
+
+fn listed(row: PgRow) -> Result<Listed, sqlx::Error> {
+    let time = |column| {
+        row.try_get::<DateTime<Utc>, _>(column)
+            .map(|time| time.with_timezone(&zone::club()))
+    };
+    Ok(Listed {
+        id: row.try_get("id")?,
+        origin: row.try_get("origin")?,
+        kind: match row.try_get::<&str, _>("kind")? {
+            "match" => Kind::Match,
+            "cup" => Kind::Cup,
+            "practice" => Kind::Practice,
+            _ => Kind::Event,
+        },
+        status: match row.try_get::<&str, _>("status")? {
+            "cancelled" => Status::Cancelled,
+            _ => Status::Scheduled,
+        },
+        team: row.try_get("team")?,
+        home: row.try_get("home")?,
+        away: row.try_get("away")?,
+        series: row.try_get("series")?,
+        title: row.try_get("title")?,
+        starts_at: time("starts_at")?,
+        ends_at: time("ends_at")?,
+        all_day: row.try_get("all_day")?,
+        gathers_at: time("gathers_at")?,
+        venue: row.try_get("venue")?,
+    })
+}

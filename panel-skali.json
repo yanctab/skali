@@ -5,6 +5,7 @@
     { "id": "games" },
     { "id": "games-sync" },
     { "id": "weekend-post" },
+    { "id": "calendar" },
     { "id": "calendar-sync" },
     { "id": "teams" },
     { "id": "hello-admin", "visibility": "hidden" },
