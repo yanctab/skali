@@ -6,7 +6,7 @@
     "description": "Games and everything else the club uses, in one place.",
     "shown": true
   },
-  "tiles": [{ "id": "games" }, { "id": "games-sync" }, { "id": "weekend-post" }, { "id": "calendar-sync" }, { "id": "teams" }],
+  "tiles": [{ "id": "games" }, { "id": "games-sync" }, { "id": "weekend-post" }, { "id": "calendar" }, { "id": "calendar-sync" }, { "id": "teams" }],
   "sections": [
     {
       "title": "Settings",

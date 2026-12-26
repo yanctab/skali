@@ -16,7 +16,7 @@ use skali_module_api::{sqlx, Ctx};
 
 use crate::source::{Invalid, Source, SourceRecord};
 use crate::sync::{self, By, Counts, Outcome, Preview, Run, SyncError, Trigger};
-use crate::{fetch, repo, zone};
+use crate::{events, fetch, repo, zone};
 
 /// A source as it is written: its name, whether it syncs daily, and its kind
 /// with the settings.
@@ -60,6 +60,14 @@ pub enum RemoveError {
     Database,
     /// The source is deleted, but the audit log could not be written.
     NotAudited,
+}
+
+/// `GET /events`.
+pub async fn read_events(ctx: Ctx) -> Response {
+    match events::list(ctx.db()).await {
+        Ok(events) => Json(json!({ "events": events })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 /// Every source, by name.
