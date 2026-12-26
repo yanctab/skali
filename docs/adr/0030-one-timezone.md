@@ -5,6 +5,8 @@
 - Added: 2026-12-26, decided by the developer after PR #656: what happens when the settings row
   cannot be read or holds an unknown zone, the `from` of the first change, and that the calendar's
   sources have no timezone of their own
+- Changed: 2026-12-26, §2 and the consequences: the contract gives a timezone type of skali's own,
+  not one of a library
 - Changes: ADR 0012 (§2: the contract also holds the timezone), ADR 0017 (§4: the timezone is a
   platform setting beside the look), ADR 0018 (§2: the tick's schedule stays a deployment value).
   See "Edits made in other documents" at the end.
@@ -38,8 +40,18 @@
 
 ### 2. A module reads it through the contract
 
-- The contract gets `Ctx::timezone(&self) -> chrono_tz::Tz`, in routes, commands, tools and the
-  tick.
+- The contract gets `Ctx::timezone(&self) -> skali_module_api::Timezone`, in routes, commands,
+  tools and the tick.
+- `Timezone` is **skali's own type**: a checked tz database name that only the server makes. It has
+  `name() -> &str` and `Display`, and nothing more, as small as ADR 0012 asks. No type from
+  `chrono` or `chrono-tz` is in the public signatures of `skali-module-api` for the timezone.
+- So the library behind the check can be replaced without touching a tile. `chrono` and
+  `chrono-tz` are reported unmaintained (RUSTSEC-2026-0543 and RUSTSEC-2026-0555; no security
+  hole), with `jiff` as the suggested replacement. Moving away from `chrono` itself is a later job
+  (issue #668).
+- A tile that needs local times parses the name with a library of its own choice. The calendar
+  needs the name (SQL binds it to Postgres's `AT TIME ZONE`), "today" and local times, and keeps
+  `chrono-tz` inside the tile.
 - **There is no cache.** The server reads the one settings row whenever it builds a `Ctx`. That is
   one small query, and a second replica never sees a stale zone. The theme is not cached either.
 - If reading the settings row fails while a `Ctx` is built, **the call fails**. There is no silent
@@ -63,7 +75,11 @@
   times by it.
 - Positive: a tile needs no timezone setting of its own.
 - Positive: a change applies to every replica at once, with no cache to clear.
-- Negative: the contract grows, and depends on `chrono-tz`.
+- Positive: the contract does not depend on a timezone library, so one can be replaced without
+  touching a tile.
+- Negative: the contract grows, by a type and a method.
+- Negative: a tile that needs local times brings a timezone library itself and parses the name,
+  and its tz database may differ in version from the server's.
 - Negative: building a `Ctx` costs one more query.
 - Negative: the timezone is set in two places, the admin setting and `tick.timeZone`. Until
   `/skali:check` compares them, nothing says when they differ.
