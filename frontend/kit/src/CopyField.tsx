@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Button } from "./Button";
+import { fieldClass } from "./control";
 
 interface CopyFieldProps {
   label: string;
@@ -30,16 +31,16 @@ export function CopyField({ label, value, note }: CopyFieldProps) {
   }
 
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1.5">
       <div className="flex items-end gap-2">
-        <label className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="font-semibold">{label}</span>
+        <label className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <span className="font-[650]">{label}</span>
           <input
             ref={input}
             readOnly
             value={value}
             onFocus={(e) => e.target.select()}
-            className="w-full rounded-xl border border-border bg-surface px-3 py-2"
+            className={`w-full ${fieldClass}`}
           />
         </label>
         <Button onClick={() => void copy()}>

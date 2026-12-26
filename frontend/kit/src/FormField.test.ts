@@ -25,6 +25,6 @@ describe("FormField", () => {
     const box = h(TextArea, { defaultValue: "Such a line" });
     const markup = renderToStaticMarkup(h(FormField, { label: "Remove", children: box }));
     const named = /<textarea[^>]* aria-labelledby="([^"]+)"/.exec(markup)?.[1];
-    expect(markup).toContain(`<span id="${named}" class="font-semibold">Remove</span>`);
+    expect(markup).toContain(`<span id="${named}" class="font-[650]">Remove</span>`);
   });
 });

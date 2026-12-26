@@ -47,4 +47,11 @@ describe("form controls", () => {
       }
     }
   });
+
+  it("puts a box or a switch on a row a finger high, its words beside its middle", () => {
+    for (const control of [h(Checkbox, { label: "Tile" }), h(Switch, { label: "Switched on" })]) {
+      const row = /^<label class="([^"]*)"/.exec(renderToStaticMarkup(control))![1];
+      expect(row).toBe("flex min-h-11 items-center gap-2.5 font-medium");
+    }
+  });
 });
