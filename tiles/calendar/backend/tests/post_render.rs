@@ -1,4 +1,4 @@
-//! `skali games post render`, run like the program runs it.
+//! `skali calendar post render`, run like the program runs it.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};

@@ -2971,21 +2971,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tile-games"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "chrono-tz",
- "rcgen",
- "reqwest",
- "skali-module-api",
- "skali-testing",
- "tokio",
- "tokio-rustls",
- "tracing",
-]
-
-[[package]]
 name = "tile-hello"
 version = "0.1.0"
 dependencies = [

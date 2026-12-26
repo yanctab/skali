@@ -159,22 +159,6 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1
 
-  tiles/games/frontend:
-    dependencies:
-      '@skali/client':
-        specifier: workspace:*
-        version: link:../../../frontend/client
-      '@skali/kit':
-        specifier: workspace:*
-        version: link:../../../frontend/kit
-    devDependencies:
-      '@types/react':
-        specifier: ^19.3.4
-        version: 19.3.4
-      react:
-        specifier: ^19.3.1
-        version: 19.3.1
-
   tiles/hello/frontend:
     dependencies:
       '@skali/client':

@@ -25,9 +25,9 @@
 ### 1. A presentation tile is a tile of the module that owns the data
 
 A tile that only presents a module's data in another form, and has no data of its own beyond its
-settings, may be a tile of that module. The weekend post is a tile of `calendar`, which holds the games (it began in `games`, PRD #604),
-with its own panel
-entry, its own permission and so its own grant (ADR 0012 §5).
+settings, may be a tile of that module. The weekend post is a tile of `calendar`, which holds the
+games (it began in a module for the games alone, PRD #604), with its own panel entry, its own
+permission and so its own grant (ADR 0012 §5).
 
 ### 2. Its configuration may be a tab of the module's admin tile
 
@@ -59,4 +59,5 @@ tab "Weekend post", beside the sources.
 ## Edits made in other documents (2026-12-24)
 
 - ADR 0012: header line.
-- `tiles/games/README.md`: the tile, the permission, the route and the page.
+- The games module's README: the tile, the permission, the route and the page. They are in
+  `tiles/calendar/README.md` since PRD #604.
