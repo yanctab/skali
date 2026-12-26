@@ -174,7 +174,7 @@ pub fn by_day(mut home: Vec<Input>) -> Vec<HomeDay> {
     let mut named: HashMap<String, usize> = HashMap::new();
     for game in &home {
         let sides = [&game.home, &game.away].into_iter().flatten();
-        let clubs: HashSet<String> = sides.map(|side| club(side)).collect();
+        let clubs: HashSet<String> = sides.map(|side| club(side, &game.team)).collect();
         for club in clubs {
             *named.entry(club).or_default() += 1;
         }
@@ -225,11 +225,31 @@ fn twins(a: &Input, b: &Input) -> bool {
         && normalized(&a.venue) == normalized(&b.venue)
 }
 
-/// The club of a side: its first word, so that `North IF P12` and
-/// `North IF Seniors` are one club. A word of up to three letters is the kind
-/// of club, as in `IK North`, so the next word is part of the name too.
-fn club(side: &str) -> String {
+/// The side without our team at its end, as whole words: `ABC P12` without
+/// `P12` is `abc`. A side that is only the team, or an empty team, is kept.
+fn without_team(side: &str, team: &str) -> String {
     let side = normalized(side);
+    let team = normalized(team);
+    match side
+        .strip_suffix(&team)
+        .and_then(|rest| rest.strip_suffix(' '))
+    {
+        Some(rest) if !team.is_empty() => rest.to_string(),
+        _ => side,
+    }
+}
+
+/// Whether the side ends with our team, as whole words.
+fn ends_with_team(side: &str, team: &str) -> bool {
+    !normalized(team).is_empty() && without_team(side, team) != normalized(side)
+}
+
+/// The club of a side, without our team at its end: its first word, so that
+/// `North IF P12` and `North IF Seniors` are one club. A word of up to three
+/// letters is the kind of club, as in `IK North`, so the next word is part of
+/// the name too.
+fn club(side: &str, team: &str) -> String {
+    let side = without_team(side, team);
     let mut words = side.split(' ');
     match (words.next(), words.next()) {
         (Some(first), Some(second)) if first.chars().count() <= 3 => format!("{first} {second}"),
@@ -237,11 +257,20 @@ fn club(side: &str) -> String {
     }
 }
 
-/// The side that is not our club: the one whose club is in fewer games. At our
-/// own venue we are the home side, so the away side when both are in as many.
+/// The side that is not our club. When only one side ends with our team, it
+/// is ours. Otherwise the one whose club is in fewer games; at our own venue
+/// we are the home side, so the away side when both are in as many.
 fn opponent(game: &Input, named: &HashMap<String, usize>) -> Option<String> {
-    let count = |side: &str| named.get(&club(side)).copied().unwrap_or_default();
+    let team = &game.team;
+    let count = |side: &str| named.get(&club(side, team)).copied().unwrap_or_default();
     match (&game.home, &game.away) {
+        (Some(home), Some(away)) if ends_with_team(home, team) != ends_with_team(away, team) => {
+            if ends_with_team(home, team) {
+                Some(away.clone())
+            } else {
+                Some(home.clone())
+            }
+        }
         (Some(home), Some(away)) if count(home) < count(away) => Some(home.clone()),
         (_, away) => away.clone(),
     }

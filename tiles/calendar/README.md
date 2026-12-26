@@ -518,10 +518,12 @@ just run demo calendar post render --as ann@club.example \
 - The two entries of an internal game are one row with two chips. They are two home games of
   different teams with the same start and venue; `home` and `away` are not compared, as the two
   entries can name the teams differently. This assumes that a home venue has one game at a time.
-- The opponent is the side of `home` and `away` whose club is in fewer of the weekend's games,
-  since our own club is in all of them; `away` when both are in as many, since we are the home
-  side at our own venue. A side's club is its first word, or its first two when the first has at
-  most three letters (`IK North`), so that our teams count as one club under different names.
+- The opponent is the side of `home` and `away` that does not end with the entry's team, when
+  only one of them does (`ABC P12` against `Guest FK` for our P12). Otherwise it is the side whose
+  club is in fewer of the weekend's games, since our own club is in all of them; `away` when both
+  are in as many, since we are the home side at our own venue. A side's club is its first word, or
+  its first two when the first has at most three letters (`IK North`), once the entry's team is
+  taken off its end, so that our teams count as one club under different names.
 - The text is as large as fits the area. A list that does not fit at the smallest size is refused:
   "too many games for the area: untick some or make the area bigger".
 - A weekend without home games, an unknown placeholder, a bad colour, area (of either kind), font, panel opacity,
