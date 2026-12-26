@@ -2,12 +2,9 @@ import { describe, expect, it } from "vitest";
 import { theme } from "./theme";
 import { presets, themeVars } from "./themeVars";
 
-// `initial` lets the styles fall back to the fill they have without an image
 const noImage = {
   "--theme-background-image": "none",
   "--theme-overlay": "transparent",
-  "--theme-tile-fill": "initial",
-  "--theme-tile-fill-hover": "initial",
 };
 const plain = { background: "plain" as const, background_image: null };
 
@@ -39,7 +36,7 @@ describe("theme variables", () => {
     });
   });
 
-  it("puts an image background under a hero-tinted overlay, with see-through tiles", () => {
+  it("puts an image background under a hero-tinted overlay, with no fill of its own for the tiles", () => {
     const stored = {
       hero: "#17402f",
       accent: null,
@@ -53,10 +50,9 @@ describe("theme variables", () => {
     expect(themeVars(stored, theme.colors)).toMatchObject({
       "--theme-background-image": 'url("/api/images/background?v=1")',
       "--theme-overlay": "color-mix(in srgb, #17402f 70%, transparent)",
-      "--theme-tile-fill": "color-mix(in srgb, #17402f 60%, transparent)",
-      "--theme-tile-fill-hover":
-        "color-mix(in srgb, color-mix(in srgb, #17402f, #ffffff 12%) 75%, transparent)",
     });
+    // The glass has its own fill over an image, `--theme-glass-under`
+    expect(Object.keys(themeVars(stored, theme.colors)).join()).not.toContain("tile-fill");
   });
 
   it("shows no image with a plain background, though one is uploaded", () => {

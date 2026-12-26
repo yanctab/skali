@@ -73,7 +73,7 @@ function GridCard({ card, selected, onSelect, buttonRef }: GridCardProps) {
           onSelect();
         }}
         // The focus ring of a selected card goes around the ring of the selection
-        className="block h-full w-full cursor-pointer rounded-2xl text-left aria-expanded:focus-visible:outline-offset-8"
+        className="block h-full w-full cursor-pointer rounded-tile text-left aria-expanded:focus-visible:outline-offset-8"
       >
         {drawn}
       </button>
@@ -82,7 +82,7 @@ function GridCard({ card, selected, onSelect, buttonRef }: GridCardProps) {
   return card.target === null ? (
     drawn
   ) : (
-    <Link to={card.target} className="block h-full rounded-2xl no-underline">
+    <Link to={card.target} className="block h-full rounded-tile no-underline">
       {drawn}
     </Link>
   );

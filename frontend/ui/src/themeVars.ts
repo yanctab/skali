@@ -203,19 +203,14 @@ function onDarkShades(roles: Record<string, string>, hero: string, onHero: strin
 }
 
 /**
- * What keeps the panel readable over a photo: the photo lies under a veil of
- * the hero colour, and the tiles are filled with it. With a plain background,
- * `initial` leaves the styles with the fills they have of their own.
+ * The photo behind the dark surface lies under a veil of the hero colour, which
+ * keeps the panel readable over it.
  */
-function backdrop(stored: Theme | null, hero: string, onHero: string) {
+function backdrop(stored: Theme | null, hero: string) {
   const image = backgroundImage(stored);
   return {
     "--theme-background-image": image ? `url("${image}")` : "none",
     "--theme-overlay": image ? mix(hero, 70) : "transparent",
-    "--theme-tile-fill": image ? mix(hero, 60) : "initial",
-    "--theme-tile-fill-hover": image
-      ? mix(`color-mix(in srgb, ${hero}, ${onHero} 12%)`, 75)
-      : "initial",
   };
 }
 
@@ -306,7 +301,7 @@ export function themeVars(stored: Theme | null, defaults: ThemeDefaults): Record
     ...shades("secondary", secondary, onSecondary, page),
     ...shades("accent", accent, onAccent, page),
     ...onDarkShades({ primary, secondary, accent, danger: defaults.danger }, hero, onHero),
-    ...backdrop(stored, hero, onHero),
+    ...backdrop(stored, hero),
     ...glass(hero, onHero, secondary, defaults.text, Boolean(backgroundImage(stored))),
   };
 }

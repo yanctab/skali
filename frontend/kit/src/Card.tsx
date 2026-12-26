@@ -20,9 +20,17 @@ interface CardProps {
 }
 
 // In a link or a button the card answers to the pointer. The link's hover, not
-// the card's own: a lifted card would slip from under the pointer at its edge
+// the card's own: a lifted card would slip from under the pointer at its edge.
+// Pressed, it is not lifted, and so settles back
 const interactive =
-  "transition-[translate,background-color] duration-(--motion-duration) ease-(--motion-ease) motion-safe:link-hover:-translate-y-(--motion-lift) link-hover:bg-[var(--theme-tile-fill-hover,color-mix(in_oklab,var(--theme-on-hero)_13%,transparent))]";
+  "transition-[translate,box-shadow,border-color,background-color,color] duration-(--motion-duration) ease-(--motion-ease)";
+// What can be opened is glass with depth; it lifts and its shadow grows
+const raised = [
+  "glass shadow-tile [--motion-lift:3px]",
+  "link-hover:glass-hover link-hover:border-glass-line-hover link-hover:shadow-tile-hover",
+  "motion-safe:link-hover:-translate-y-(--motion-lift)",
+  "motion-safe:in-[a:active,button:active]:link-hover:translate-none",
+].join(" ");
 
 /**
  * One see-through card of a grid on a dark surface. To make it lead somewhere,
@@ -39,31 +47,31 @@ export function Card({
   switchedOff = false,
   selected = false,
 }: CardProps) {
-  // Faded by the text's colour, not by opacity: it has to stay readable, also
-  // on the lighter fill of a card under the pointer
+  // What cannot be opened lies flat: depth says what can be used. It is faded
+  // by the text's colour, not by opacity, so that it stays readable. Over an
+  // image the hero lies under it, as under the glass
   const faded = disabled || switchedOff;
-  // Over an image background the theme fills every card, faded ones too
   const look = switchedOff
-    ? "border-dashed border-on-hero/40 bg-[var(--theme-tile-fill,transparent)]"
+    ? "border-dashed border-on-hero/40 bg-(--theme-glass-under)"
     : disabled
-      ? "border-on-hero/14 bg-[var(--theme-tile-fill,transparent)]"
-      : "border-on-hero/18 bg-[var(--theme-tile-fill,color-mix(in_oklab,var(--theme-on-hero)_7%,transparent))]";
-  const colour = faded ? "text-on-hero/66 link-hover:text-on-hero/85" : "text-on-hero";
+      ? "border-on-hero/16 bg-(--theme-glass-under)"
+      : `border-glass-line ${raised}`;
+  const colour = faded ? "text-on-hero/70 link-hover:text-on-hero/85" : "text-on-hero";
   const mark = faded ? "" : "text-accent";
   // Spans only, so that a card may be put in a button
   return (
     <span
-      className={`flex h-full flex-col rounded-2xl border p-5 ${look} ${colour} ${interactive} ${
+      className={`flex h-full flex-col rounded-tile border p-5 ${look} ${colour} ${interactive} ${
         selected ? "outline-3 outline-offset-2 outline-accent" : ""
       }`}
     >
-      <span className="flex items-center gap-2">
+      <span className="flex items-center gap-2.5">
         {icon && (
           <span aria-hidden className={`shrink-0 ${mark}`}>
             {icon}
           </span>
         )}
-        <span className="min-w-0 flex-1 text-[1.0625rem] leading-snug font-semibold break-words">
+        <span className="min-w-0 flex-1 text-tile-title font-[650] break-words">
           {title}
         </span>
         {sign && (
@@ -74,16 +82,16 @@ export function Card({
       </span>
       {description && (
         <span
-          className={`mt-1.5 text-[0.9375rem] leading-snug break-words ${faded ? "" : "text-on-hero/77"}`}
+          className={`mt-1.5 text-detail break-words ${faded ? "" : "text-on-hero/80"}`}
         >
           {description}
         </span>
       )}
-      {status && <span className="mt-auto pt-2.5 text-sm font-semibold">{status}</span>}
-      {badge && (
-        // At the foot, so that the badges of a row line up
-        <span className={`flex break-words ${status ? "pt-2" : "mt-auto pt-3"}`}>
-          <Badge on="dark">{badge}</Badge>
+      {(status || badge) && (
+        // At the foot, so that the marks of a row line up
+        <span className="mt-auto flex flex-wrap items-center gap-2 pt-3 text-sm font-[650] break-words">
+          {status && <span>{status}</span>}
+          {badge && <Badge on="dark">{badge}</Badge>}
         </span>
       )}
     </span>
