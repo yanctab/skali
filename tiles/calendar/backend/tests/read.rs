@@ -226,3 +226,93 @@ fn the_list_is_read_in_pages_forward_from_a_day_and_back_from_it() {
         );
     });
 }
+
+#[test]
+fn games_are_only_matches_and_cups_whatever_kind_asks_for() {
+    run(async {
+        let (app, admin) = with_events().await;
+        let mut given = Vec::new();
+        for query in ["", "kind=practice", "kind=event", "kind=cup&kind=practice"] {
+            let answer = app.get(&admin, &format!("/games?{query}")).await;
+            let games = answer.body["games"].as_array();
+            let titles: Vec<&str> = games
+                .unwrap_or_else(|| panic!("{query}: {} {}", answer.status, answer.body))
+                .iter()
+                .map(|game| game["title"].as_str().unwrap())
+                .collect();
+            given.push(titles.join(", "));
+        }
+        assert_eq!(given, ["Match: A - B, Winter cup", "", "", "Winter cup"]);
+    });
+}
+
+#[test]
+fn every_game_carries_its_id_and_origin() {
+    run(async {
+        let (app, admin) = with_events().await;
+        let answer = app.get(&admin, "/games").await;
+        let games = answer.body["games"].as_array().expect("games");
+        let carried: Vec<(bool, &Value)> = games
+            .iter()
+            .map(|game| (game["id"].is_i64(), &game["origin"]))
+            .collect();
+        assert_eq!(
+            format!("{carried:?}"),
+            r#"[(true, String("svenskalag")), (true, String("svenskalag"))]"#
+        );
+    });
+}
+
+#[test]
+fn the_game_schedule_has_the_seasons_and_teams_of_its_games() {
+    run(async {
+        let (app, _) = with_events().await;
+        let member = app.user(MEMBER).await;
+        app.grant_to_user("games", MEMBER).await;
+        let season = |name: &str, first: &str, last: &str, teams: &[&str]| json!({ "name": name, "starts_on": first, "ends_on": last, "teams": teams });
+        assert_eq!(
+            (
+                app.get(&member, "/games/seasons").await.body,
+                app.get(&member, "/games/teams").await.body,
+            ),
+            (
+                json!({ "seasons": [
+                    season("VT-99", "2099-01-01", "2099-06-30", &["P12"]),
+                    season("HT-98", "2098-07-01", "2098-12-31", &["F11", "P12"]),
+                ] }),
+                json!({ "teams": ["F11", "P12"] })
+            )
+        );
+    });
+}
+
+#[test]
+fn a_grant_of_the_game_schedule_or_the_club_calendar_opens_only_its_own_routes() {
+    run(async {
+        let (app, _) = app().await;
+        let mut opened = Vec::new();
+        for (email, tile) in [("gus@club.example", "games"), (MEMBER, "calendar")] {
+            let user = app.user(email).await;
+            app.grant_to_user(tile, email).await;
+            let mut statuses = Vec::new();
+            for path in [
+                "/games",
+                "/games/seasons",
+                "/games/teams",
+                "/events",
+                "/seasons",
+                "/teams",
+            ] {
+                statuses.push(app.get(&user, path).await.status);
+            }
+            opened.push(statuses);
+        }
+        assert_eq!(
+            opened,
+            [
+                [200, 200, 200, 403, 403, 403],
+                [403, 403, 403, 200, 200, 200]
+            ]
+        );
+    });
+}

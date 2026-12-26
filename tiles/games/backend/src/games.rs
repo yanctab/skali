@@ -1,6 +1,6 @@
 //! The stored games.
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, postgres::PgRow, PgExecutor, Row};
@@ -17,108 +17,23 @@ pub struct Stored {
     pub game: Game,
 }
 
-/// A game as the read API answers it. Other tiles rely on these fields, so
-/// nothing of the source or the sync is among them.
-#[derive(Debug, Serialize)]
-#[serde(crate = "skali_module_api::serde")]
-pub struct Listed {
-    pub id: i64,
-    pub season_id: i64,
-    pub kind: Kind,
-    pub status: Status,
-    pub team: String,
-    pub home: Option<String>,
-    pub away: Option<String>,
-    pub series: Option<String>,
-    pub title: String,
-    pub starts_at: DateTime<Tz>,
-    /// For an all-day game, the midnight after its last day.
-    pub ends_at: DateTime<Tz>,
-    pub all_day: bool,
-    pub gathers_at: DateTime<Tz>,
-    pub venue: String,
-}
-
-impl From<Stored> for Listed {
-    fn from(
-        Stored {
-            id,
-            season_id,
-            game,
-        }: Stored,
-    ) -> Listed {
-        Listed {
-            id,
-            season_id,
-            kind: game.kind,
-            status: game.status,
-            team: game.team,
-            home: game.home,
-            away: game.away,
-            series: game.series,
-            title: game.title,
-            starts_at: game.starts_at,
-            ends_at: game.ends_at,
-            all_day: game.all_day,
-            gathers_at: game.gathers_at,
-            venue: game.venue,
-        }
-    }
-}
-
-/// Which games to list: those that match everything that is given.
-#[derive(Debug, Default)]
-pub struct Filter {
-    /// The id of a season.
-    pub season: Option<i64>,
-    /// The name of a team, ignoring case.
-    pub team: Option<String>,
-    /// The first and last day of the period, both included, in the timezone
-    /// of each game's season. A game is on every day from its start to its
-    /// end, and is listed when one of them is in the period.
-    pub from: Option<NaiveDate>,
-    pub to: Option<NaiveDate>,
-    pub status: Option<Status>,
-}
-
-/// The stored games, the earliest first, their times in the timezone of
-/// their season's source.
+/// The stored games, those of one season or of all, the earliest first, their
+/// times in the timezone of their season's source.
 pub async fn list_games(
     db: impl PgExecutor<'_>,
-    filter: &Filter,
+    season: Option<i64>,
 ) -> Result<Vec<Stored>, sqlx::Error> {
     let rows = sqlx::query(
-        "WITH listed AS (
-             SELECT g.*, coalesce(s.source_settings->>'timezone', $6) AS timezone
-             FROM games.game g JOIN games.season s ON s.id = g.season_id
-         )
-         SELECT * FROM listed
-         WHERE ($1::bigint IS NULL OR season_id = $1)
-           AND ($2::text IS NULL OR lower(team) = lower($2))
-           -- The last day: an end at midnight belongs to the day before
-           AND ($3::date IS NULL OR (greatest(starts_at, ends_at - interval '1 microsecond')
-                   AT TIME ZONE timezone)::date >= $3)
-           AND ($4::date IS NULL OR (starts_at AT TIME ZONE timezone)::date <= $4)
-           AND ($5::text IS NULL OR status = $5)
-         ORDER BY starts_at, team, id",
+        "SELECT g.*, coalesce(s.source_settings->>'timezone', $2) AS timezone
+         FROM games.game g JOIN games.season s ON s.id = g.season_id
+         WHERE $1::bigint IS NULL OR g.season_id = $1
+         ORDER BY g.starts_at, g.team, g.id",
     )
-    .bind(filter.season)
-    .bind(&filter.team)
-    .bind(filter.from)
-    .bind(filter.to)
-    .bind(filter.status.map(Status::as_str))
+    .bind(season)
     .bind(default_timezone())
     .fetch_all(db)
     .await?;
     rows.into_iter().map(stored).collect()
-}
-
-/// The teams with games in the season, each once, sorted.
-pub async fn teams(db: impl PgExecutor<'_>, season: i64) -> Result<Vec<String>, sqlx::Error> {
-    sqlx::query_scalar("SELECT DISTINCT team FROM games.game WHERE season_id = $1 ORDER BY team")
-        .bind(season)
-        .fetch_all(db)
-        .await
 }
 
 fn stored(row: PgRow) -> Result<Stored, sqlx::Error> {

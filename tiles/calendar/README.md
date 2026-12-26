@@ -3,7 +3,7 @@
 The club's calendar: every event of its Svenskalag feed. An admin keeps a list of calendar
 sources, `skali tick` syncs them daily, and those who are given the sync tile fetch a source with a
 button and see its log. Those who are given the club calendar read the events, on its page and over
-MCP. Those who are given the weekend post see the days of next weekend and make the post of its home
+MCP. Those who are given the game schedule read the matches and cups, on a page and over MCP. Those who are given the weekend post see the days of next weekend and make the post of its home
 games.
 
 The module is built beside [`games`](../games/README.md), which it is to replace (PRD #604); both
@@ -14,6 +14,7 @@ may sync the same feed.
 | Id | Title | Icon | Who gets it | On the panel when locked |
 |---|---|---|---|---|
 | `calendar` | Club calendar | `calendar-days` | granted by an admin, e.g. to all logged-in users | locked |
+| `games` | Game schedule | `calendar-days` | granted by an admin, e.g. to all logged-in users; it may be granted to the public (its rule is public). It needs no grant of `calendar`, and opens none of its routes | locked |
 | `calendar-sync` | Sync calendar | `refresh-cw` | granted by an admin, e.g. to the office group | locked |
 | `weekend-post` | Weekend post | `image` | granted by an admin, e.g. to those who make the post; it may be granted to the public (its rule is public). It needs no grant of `calendar` | locked |
 | `calendar-admin` | Calendar settings | `calendar-cog` | admins; it is meant to stay without grants | not at all (hidden) |
@@ -26,6 +27,7 @@ settings are on the "Weekend post" tab of `calendar-admin`, under `calendar.conf
 | Action | Allows | Rule | Tile |
 |---|---|---|---|
 | `calendar.read` | read the events, seasons and team names | public | `calendar` |
+| `calendar.games.read` | read the matches and cups, and their seasons and team names | public | `games` |
 | `calendar.sync` | list the sources and sync them | logged in | `calendar-sync` |
 | `calendar.runs.read` | read a source's settings without the calendar address, and its run log | logged in | `calendar-sync` |
 | `calendar.configure` | list, add, change and delete sources, and set the weekend post | logged in | `calendar-admin` |
@@ -229,6 +231,16 @@ description is not given: it is free text of many people.
 
 A parameter that cannot be read is `400` with `date_invalid`, `season_invalid`, `kind_invalid`,
 `origin_invalid`, `club_invalid`, `limit_invalid` or `offset_invalid`.
+
+### Reading games
+
+The game schedule's routes are its own, so that its grant opens nothing else.
+
+| Route | Permission | Answers |
+|---|---|---|
+| `GET /games` | `calendar.games.read` | `200 {"games": [...], "more"}`: the events of kind `match` and `cup`, as [`GET /events`](#reading-events) gives them. It takes the same parameters and refuses the same; `kind` only narrows the two, so that another kind lists nothing |
+| `GET /games/seasons` | `calendar.games.read` | as `GET /seasons`, counting matches and cups only |
+| `GET /games/teams` | `calendar.games.read` | as `GET /teams`, the teams with a match or a cup |
 
 ### The weekend post's routes
 
@@ -440,6 +452,7 @@ The tick: see [Scheduled syncs](#scheduled-syncs).
 | Route | Tile | Shows |
 |---|---|---|
 | `/calendar` | `calendar` | the club calendar, see [The calendar page](#the-calendar-page) |
+| `/calendar/games` | `games` | the game schedule: [the calendar page](#the-calendar-page), in its list, with the matches and cups only. Calls `/games...` only |
 | `/calendar/admin` | `calendar-admin` | the Sources tab: the sources, with add, change and delete; and the Weekend post tab, see [The Weekend post tab](#the-weekend-post-tab) |
 | `/calendar/weekend-post` | `weekend-post` | the Saturday and Sunday of next weekend. Before **Generate**, the sample picture saved by an admin, or "No sample yet". **Generate** lists its home games by day, each with a checkbox, all ticked, and says how many were left out. Below them is the post text of the ticked games, in a box to edit, with **Copy**; it is written anew when a tick changes, and edits are not saved. Below it is the [picture](#post-picture) of the ticked games with **Download PNG**, drawn anew when a tick changes; without a background the page says that an admin needs to upload one, and when the list does not fit the area or the picture cannot be drawn the page says so in its place. The text and **Copy** are there in every case. When a listed game is no longer among the weekend's, the list is read again and the page says so. Says so when there is no home game at our venues, and when no home venue is set yet. Calls `/weekend-post...` only |
 | `/calendar/sync` | `calendar-sync` | each source with "Sync now", whether it syncs daily and its last runs |
@@ -459,18 +472,25 @@ Under "Filters" are the teams, the season, the kinds, where an event was added a
 events show. Nothing ticked shows everything. A season that is over is listed from its first day.
 The filters are not saved yet.
 
+The game schedule is the same page. It says "games" where the club calendar says "events", and its
+"Kinds" are Match and Cup.
+
 ## MCP
 
-Three read-only tools, all taking `calendar.read`. An anonymous caller has them only when `calendar`
-is granted to the public.
+Five read-only tools. `list_games`, `list_seasons` and `list_weekend_home_games` take
+`calendar.games.read`, the others `calendar.read`, so opening the club calendar to the public does
+not open the weekend's home games. An anonymous caller has them only when `games`, or `calendar`, is granted to the
+public.
 
 | Tool | Arguments | Gives |
 |---|---|---|
 | `list_events` | all optional: `team` and `kind` (arrays), `from`, `to`, `season`, `origin`, `club` (a boolean) and `limit` (50 without it, from 1 to 200) | the events, the earliest first, as [the API](#reading-events) gives them, with `id` and `origin` |
 | `list_calendar_teams` | none | the team names, sorted |
+| `list_games` | all optional: `team` (an array), `from`, `to`, `season`, `status` (`scheduled` or `cancelled`) and `limit` (50 without it, from 1 to 200) | the matches and cups, the earliest first, as [the API](#reading-events) gives them, with `id`, `origin` and `season`, the name of the season the game starts in |
+| `list_seasons` | none | the seasons that have games, the newest first, each with `name`, `starts_on`, `ends_on` and `teams`, those with games in it |
 | `list_weekend_home_games` | optional: `weekend` (a date as `2027-02-06`: the weekend of that date, a weekday giving the coming one; without it next weekend, the one of the [weekend post](#rows-of-the-post); anything else is refused) | the home games of the weekend: `saturday`, `sunday` and `days`, only those with a game, Saturday first, each with `date` and `games`, the earliest first, each with `starts_at`, `ends_at`, `venue`, `teams`, `opponent`, `series`, `status` and `all_day`; `ends_at`, `opponent` and `series` may be `null`, and times are ISO 8601 in the club's timezone. When no home venues are saved it is an error that points to the Weekend post tab, not an empty list |
 
-The filters work as those of `GET /events`. Without `season` and `from` the list starts today, so
+The filters of `list_events` and `list_games` work as those of `GET /events`. Without `season` and `from` the list starts today, so
 that an LLM asking for what is on is not given last year's.
 
 `list_weekend_home_games` finds home games as the weekend post does: the venue contains a saved

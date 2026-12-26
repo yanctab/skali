@@ -9,7 +9,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, Connection, PgConnection, PgExecutor, PgPool};
 
-use crate::games::{list_games, Filter, Stored};
+use crate::games::{list_games, Stored};
 use crate::repo;
 use crate::season::Season;
 use crate::source::{Game, Games, Source, Status};
@@ -363,11 +363,7 @@ async fn compare(
     season: &Season,
     feed: &Games,
 ) -> Result<Changes, sqlx::Error> {
-    let filter = Filter {
-        season: Some(season.id),
-        ..Filter::default()
-    };
-    Ok(changes(list_games(db, &filter).await?, feed))
+    Ok(changes(list_games(db, Some(season.id)).await?, feed))
 }
 
 /// Why a sync left the games as they were.

@@ -15,7 +15,7 @@ use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
 use crate::events::{Filter, Page};
-use crate::source::{Invalid, Kind, Source, SourceRecord};
+use crate::source::{Invalid, Kind, Source, SourceRecord, Status};
 use crate::sync::{self, By, Counts, Outcome, Preview, Run, SyncError, Trigger};
 use crate::{events, fetch, repo, season, zone};
 
@@ -76,6 +76,8 @@ pub struct Asked {
     pub to: Option<String>,
     /// `svenskalag` or `manual`.
     pub origin: Option<String>,
+    /// Only the tool `list_games` asks by status: no route takes it.
+    pub status: Option<Status>,
     /// Whether club events are listed: they are unless this says not.
     pub club: Option<String>,
     /// Only events that ended before this day.
@@ -182,14 +184,16 @@ fn filter(asked: Asked) -> Result<Filter, ReadError> {
             .ok_or(ReadError::OffsetInvalid)?,
         None => 0,
     };
+    let kinds = kinds.collect::<Result<Vec<_>, _>>()?;
     Ok(Filter {
         before: day(asked.before)?,
         limit,
         offset,
         teams: asked.teams,
         club,
-        kinds: kinds.collect::<Result<_, _>>()?,
+        kinds: (!kinds.is_empty()).then_some(kinds),
         origin,
+        status: asked.status,
         from,
         to,
     })
@@ -202,11 +206,36 @@ pub async fn events(ctx: &Ctx, asked: Asked) -> Result<Page, ReadError> {
         .map_err(|_| ReadError::Database)
 }
 
+/// The kinds that are games: those of the game schedule.
+const GAMES: [Kind; 2] = [Kind::Match, Kind::Cup];
+
+/// The matches and cups a reader asked for, the earliest first. The kinds
+/// that are asked for narrow these two, and never add to them.
+pub async fn games(ctx: &Ctx, asked: Asked) -> Result<Page, ReadError> {
+    let mut filter = filter(asked)?;
+    let mut kinds = filter.kinds.unwrap_or_else(|| GAMES.to_vec());
+    kinds.retain(|kind| GAMES.contains(kind));
+    filter.kinds = Some(kinds);
+    events::list(ctx.db(), &filter)
+        .await
+        .map_err(|_| ReadError::Database)
+}
+
 /// `GET /events`.
 pub async fn read_events(ctx: Ctx, Query(parameters): Query<Vec<(String, String)>>) -> Response {
+    answered("events", events(&ctx, parameters.into()).await)
+}
+
+/// `GET /games`.
+pub async fn read_games(ctx: Ctx, Query(parameters): Query<Vec<(String, String)>>) -> Response {
+    answered("games", games(&ctx, parameters.into()).await)
+}
+
+/// A page of events under `name`, or why there is none.
+fn answered(name: &str, read: Result<Page, ReadError>) -> Response {
     let refused = |reason| refused(StatusCode::BAD_REQUEST, reason);
-    match events(&ctx, parameters.into()).await {
-        Ok(page) => Json(json!({ "events": page.events, "more": page.more })).into_response(),
+    match read {
+        Ok(page) => Json(json!({ name: page.events, "more": page.more })).into_response(),
         Err(ReadError::DateInvalid) => refused("date_invalid"),
         Err(ReadError::SeasonInvalid) => refused("season_invalid"),
         Err(ReadError::KindInvalid) => refused("kind_invalid"),
@@ -220,21 +249,39 @@ pub async fn read_events(ctx: Ctx, Query(parameters): Query<Vec<(String, String)
 
 /// The seasons that have events, the newest first.
 pub async fn seasons(ctx: &Ctx) -> Result<Vec<season::Season>, sqlx::Error> {
-    Ok(season::of(events::days(ctx.db()).await?))
+    Ok(season::of(events::days(ctx.db(), None).await?))
+}
+
+/// The seasons that have games, the newest first, each with the teams that
+/// have them.
+pub async fn game_seasons(ctx: &Ctx) -> Result<Vec<season::Season>, sqlx::Error> {
+    Ok(season::of(events::days(ctx.db(), Some(&GAMES)).await?))
 }
 
 /// `GET /seasons`.
 pub async fn read_seasons(ctx: Ctx) -> Response {
-    match seasons(&ctx).await {
-        Ok(seasons) => Json(json!({ "seasons": seasons })).into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    }
+    listed("seasons", seasons(&ctx).await)
+}
+
+/// `GET /games/seasons`.
+pub async fn read_game_seasons(ctx: Ctx) -> Response {
+    listed("seasons", game_seasons(&ctx).await)
 }
 
 /// `GET /teams`.
 pub async fn read_teams(ctx: Ctx) -> Response {
-    match events::teams(ctx.db()).await {
-        Ok(teams) => Json(json!({ "teams": teams })).into_response(),
+    listed("teams", events::teams(ctx.db(), None).await)
+}
+
+/// `GET /games/teams`.
+pub async fn read_game_teams(ctx: Ctx) -> Response {
+    listed("teams", events::teams(ctx.db(), Some(&GAMES)).await)
+}
+
+/// What was read, under `name`.
+fn listed(name: &str, read: Result<impl Serialize, sqlx::Error>) -> Response {
+    match read {
+        Ok(found) => Json(json!({ name: found })).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }

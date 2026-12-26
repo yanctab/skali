@@ -40,10 +40,12 @@ pub struct Filter {
     pub teams: Vec<String>,
     /// Whether club events, those without a team, are listed.
     pub club: bool,
-    /// Every kind when empty.
-    pub kinds: Vec<Kind>,
+    /// Every kind when none; none of them when the list is empty.
+    pub kinds: Option<Vec<Kind>>,
     /// `svenskalag` or `manual`.
     pub origin: Option<&'static str>,
+    /// Scheduled and cancelled alike when none.
+    pub status: Option<Status>,
     /// The first and last day of the period, both included, in the club's
     /// timezone. An event is on every day from its start to its end, and is
     /// listed when one of them is in the period.
@@ -70,7 +72,7 @@ pub struct Page {
 /// The stored events that the filter asks for.
 pub async fn list(db: impl PgExecutor<'_>, filter: &Filter) -> Result<Page, sqlx::Error> {
     let given = |values: Vec<String>| (!values.is_empty()).then_some(values);
-    let kinds = filter.kinds.iter().map(|kind| kind.as_str().to_string());
+    let kinds = filter.kinds.as_deref().map(names);
     let order = match filter.before {
         Some(_) => "DESC",
         None => "ASC",
@@ -88,13 +90,14 @@ pub async fn list(db: impl PgExecutor<'_>, filter: &Filter) -> Result<Page, sqlx
            AND ($6::date IS NULL OR (starts_at AT TIME ZONE $7)::date <= $6)
            AND ($8::date IS NULL OR (greatest(starts_at, ends_at - interval '1 microsecond')
                    AT TIME ZONE $7)::date < $8)
+           AND ($11::text IS NULL OR status = $11)
          ORDER BY starts_at {order}, team {order}, id {order}
          LIMIT $9 OFFSET $10"
     );
     let rows = sqlx::query(&query)
         .bind(given(filter.teams.clone()))
         .bind(filter.club)
-        .bind(given(kinds.collect()))
+        .bind(kinds)
         .bind(filter.origin)
         .bind(filter.from)
         .bind(filter.to)
@@ -103,6 +106,7 @@ pub async fn list(db: impl PgExecutor<'_>, filter: &Filter) -> Result<Page, sqlx
         // One more than asked for tells whether there is more
         .bind(filter.limit.map(|limit| limit + 1))
         .bind(filter.offset)
+        .bind(filter.status.map(Status::as_str))
         .fetch_all(db)
         .await?;
     let mut events = rows
@@ -118,26 +122,42 @@ pub async fn list(db: impl PgExecutor<'_>, filter: &Filter) -> Result<Page, sqlx
     Ok(Page { events, more })
 }
 
-/// The team, first day and last day of every stored event, in the club's
-/// timezone.
+fn names(kinds: &[Kind]) -> Vec<String> {
+    kinds.iter().map(|kind| kind.as_str().to_string()).collect()
+}
+
+/// The team, first day and last day of every stored event of these kinds, or
+/// of every kind when none, in the club's timezone.
 pub async fn days(
     db: impl PgExecutor<'_>,
+    kinds: Option<&[Kind]>,
 ) -> Result<Vec<(String, NaiveDate, NaiveDate)>, sqlx::Error> {
     sqlx::query_as(
         "SELECT team, (starts_at AT TIME ZONE $1)::date,
              (greatest(starts_at, ends_at - interval '1 microsecond') AT TIME ZONE $1)::date
-         FROM calendar.event",
+         FROM calendar.event
+         WHERE $2::text[] IS NULL OR kind = ANY($2)",
     )
     .bind(zone::club().name())
+    .bind(kinds.map(names))
     .fetch_all(db)
     .await
 }
 
-/// The names of the teams that have events, each once, sorted.
-pub async fn teams(db: impl PgExecutor<'_>) -> Result<Vec<String>, sqlx::Error> {
-    sqlx::query_scalar("SELECT DISTINCT team FROM calendar.event WHERE team <> '' ORDER BY team")
-        .fetch_all(db)
-        .await
+/// The names of the teams that have events of these kinds, or of any kind when
+/// none, each once, sorted.
+pub async fn teams(
+    db: impl PgExecutor<'_>,
+    kinds: Option<&[Kind]>,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT DISTINCT team FROM calendar.event
+         WHERE team <> '' AND ($1::text[] IS NULL OR kind = ANY($1))
+         ORDER BY team",
+    )
+    .bind(kinds.map(names))
+    .fetch_all(db)
+    .await
 }
 
 fn listed(row: PgRow) -> Result<Listed, sqlx::Error> {

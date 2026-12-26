@@ -70,7 +70,7 @@ async fn run_of(
 
 /// The id, source id, day and status of each stored game, the earliest first.
 async fn stored(db: &PgPool) -> Vec<(i64, String, String, &'static str)> {
-    let games = list_games(db, &Filter::default()).await.unwrap();
+    let games = list_games(db, None).await.unwrap();
     games
         .into_iter()
         .map(|Stored { id, game, .. }| {
@@ -354,52 +354,6 @@ fn a_second_sync_of_a_season_is_refused_while_one_runs_and_another_season_is_not
         assert_eq!(
             (first.result, later.result, runs),
             (Outcome::Ok, Outcome::Ok, 3)
-        );
-    });
-}
-
-#[test]
-fn games_are_listed_by_season_team_day_and_status() {
-    run(async {
-        let app = TestApp::new(crate::module()).await;
-        let season = season(app.db(), Half::Autumn).await;
-        let feed = calendar(&[
-            game("a", "0910", ""),
-            game("b", "0911", "STATUS:CANCELLED"),
-            game("c", "0912", ""),
-        ]);
-        synced(app.db(), &season, feed, on(9, 1)).await;
-        let listed = |filter: Filter| {
-            let db = app.db();
-            async move {
-                let games = list_games(db, &filter).await.unwrap();
-                let refs = games.into_iter().map(|stored| stored.game.source_ref);
-                refs.collect::<String>()
-            }
-        };
-        let day = |day| NaiveDate::from_ymd_opt(2098, 9, day);
-        assert_eq!(
-            (
-                listed(Filter {
-                    season: Some(season.id),
-                    team: Some("F11".into()),
-                    from: day(11),
-                    to: day(12),
-                    status: Some(Status::Scheduled),
-                })
-                .await,
-                listed(Filter {
-                    team: Some("P12".into()),
-                    ..Filter::default()
-                })
-                .await,
-                listed(Filter {
-                    season: Some(season.id + 1),
-                    ..Filter::default()
-                })
-                .await,
-            ),
-            ("c".into(), String::new(), String::new())
         );
     });
 }

@@ -6,15 +6,19 @@ use skali_module_api::serde_json::{self, json, Value};
 use skali_module_api::{Ctx, Tool, ToolResult};
 
 use crate::api::{self, Asked, ReadError, MOST};
+use crate::events::Listed;
 use crate::post::rows::{self, by_day, is_home, Input};
 use crate::post::{self, settings};
 use crate::source::Status;
-use crate::{events, zone};
+use crate::{events, season, zone};
 
-/// The permission the tools take.
+/// The permission of the tools of the club calendar.
 const PERMISSION: &str = "read";
 
-/// How many events `list_events` gives without a `limit`.
+/// The permission of the tools of the game schedule.
+const GAMES_PERMISSION: &str = "games.read";
+
+/// How many events `list_events` and `list_games` give without a `limit`.
 const DEFAULT_EVENTS: i64 = 50;
 
 pub fn list_events() -> Tool {
@@ -79,26 +83,44 @@ struct ListEvents {
 
 async fn list(ctx: Ctx, arguments: Value) -> ToolResult {
     let arguments: ListEvents = parsed(arguments)?;
+    let asked = Asked {
+        teams: arguments.team,
+        kinds: arguments.kind,
+        origin: arguments.origin.filter(|origin| !origin.is_empty()),
+        club: arguments.club.map(|club| club.to_string()),
+        ..listing(
+            arguments.season,
+            arguments.from,
+            arguments.to,
+            arguments.limit,
+        )
+    };
+    let page = api::events(&ctx, asked).await.map_err(refusal)?;
+    given_back(&page.events)
+}
+
+/// What both lists ask for alike: the period, which starts today unless a
+/// season or a first day says otherwise, and the size.
+fn listing(
+    season: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
+    limit: Option<i64>,
+) -> Asked {
     let given = |value: Option<String>| value.filter(|value| !value.is_empty());
-    let season = given(arguments.season);
-    let from = given(arguments.from).or_else(|| {
+    let season = given(season);
+    let from = given(from).or_else(|| {
         season
             .is_none()
             .then(|| zone::today(Utc::now()).to_string())
     });
-    let asked = Asked {
-        teams: arguments.team,
-        kinds: arguments.kind,
+    Asked {
         season,
         from,
-        to: given(arguments.to),
-        origin: given(arguments.origin),
-        club: arguments.club.map(|club| club.to_string()),
-        limit: Some(arguments.limit.unwrap_or(DEFAULT_EVENTS).to_string()),
+        to: given(to),
+        limit: Some(limit.unwrap_or(DEFAULT_EVENTS).to_string()),
         ..Asked::default()
-    };
-    let page = api::events(&ctx, asked).await.map_err(refusal)?;
-    given_back(&page.events)
+    }
 }
 
 fn refusal(error: ReadError) -> String {
@@ -128,10 +150,120 @@ pub fn list_calendar_teams() -> Tool {
 }
 
 async fn teams(ctx: Ctx, _arguments: Value) -> ToolResult {
-    let teams = events::teams(ctx.db())
+    let teams = events::teams(ctx.db(), None)
         .await
         .map_err(|_| "the teams could not be read".to_string())?;
     given_back(&teams)
+}
+
+pub fn list_games() -> Tool {
+    Tool::new(
+        "list_games",
+        "List the games of the organization's calendar, matches and cups, the earliest first, \
+         each with its id and its origin (svenskalag when imported, manual when added by hand). \
+         Without season and from, the list starts today; with season and no from, at the \
+         season's first day. Cancelled games are included, with status cancelled, unless status \
+         asks otherwise. The team names are those list_seasons gives.",
+        json!({
+            "type": "object",
+            "properties": {
+                "team": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "Teams, named as list_seasons gives them; case is ignored"
+                },
+                "from": { "type": "string", "description": "The first day, as 2027-08-31" },
+                "to": { "type": "string", "description": "The last day, as 2027-08-31" },
+                "status": { "type": "string", "enum": ["scheduled", "cancelled"] },
+                "season": {
+                    "type": "string",
+                    "description": "A half year: VT-27 is January to June 2027, HT-27 is July \
+                                    to December"
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": MOST,
+                    "description": "The most games to give; 50 without it"
+                }
+            }
+        }),
+        GAMES_PERMISSION,
+        games,
+    )
+    .read_only()
+}
+
+#[derive(Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+struct ListGames {
+    #[serde(default)]
+    team: Vec<String>,
+    from: Option<String>,
+    to: Option<String>,
+    season: Option<String>,
+    status: Option<String>,
+    limit: Option<i64>,
+}
+
+/// A game as the tool gives it: the read API's fields, and the name of the
+/// season it starts in.
+#[derive(Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+struct Game {
+    season: Option<String>,
+    #[serde(flatten)]
+    game: Listed,
+}
+
+async fn games(ctx: Ctx, arguments: Value) -> ToolResult {
+    let arguments: ListGames = parsed(arguments)?;
+    let status = match arguments.status.as_deref() {
+        None | Some("") => None,
+        Some("scheduled") => Some(Status::Scheduled),
+        Some("cancelled") => Some(Status::Cancelled),
+        Some(_) => return Err("status is scheduled or cancelled".to_string()),
+    };
+    let asked = Asked {
+        teams: arguments.team,
+        status,
+        ..listing(
+            arguments.season,
+            arguments.from,
+            arguments.to,
+            arguments.limit,
+        )
+    };
+    let page = api::games(&ctx, asked).await.map_err(refusal)?;
+    let games: Vec<Game> = page
+        .events
+        .into_iter()
+        .map(|game| Game {
+            season: season::name(game.starts_at.date_naive()),
+            game,
+        })
+        .collect();
+    given_back(&games)
+}
+
+pub fn list_seasons() -> Tool {
+    Tool::new(
+        "list_seasons",
+        "List the seasons that have games in the organization's calendar, the latest first: \
+         half years, of each its name, first and last day, and the teams that have games in it. \
+         These are the names list_games takes as season and team.",
+        json!({ "type": "object", "properties": {} }),
+        GAMES_PERMISSION,
+        seasons,
+    )
+    .read_only()
+}
+
+async fn seasons(ctx: Ctx, _arguments: Value) -> ToolResult {
+    let seasons = api::game_seasons(&ctx)
+        .await
+        .map_err(|_| "the seasons could not be read".to_string())?;
+    given_back(&seasons)
 }
 
 pub fn list_weekend_home_games() -> Tool {
@@ -152,7 +284,7 @@ pub fn list_weekend_home_games() -> Tool {
                 }
             }
         }),
-        PERMISSION,
+        GAMES_PERMISSION,
         home_games,
     )
     .read_only()

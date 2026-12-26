@@ -4,6 +4,8 @@ import { byDay, clock, day, dayName, kindNames, lastDay, type CalendarEvent } fr
 interface EventListProps {
   /** The earliest first. */
   events: CalendarEvent[];
+  /** What they are called; events without it. */
+  noun?: string;
   /** Whether there are events after these. */
   more: boolean;
   /** Whether there may be events before these. */
@@ -13,7 +15,14 @@ interface EventListProps {
 }
 
 /** The list view: the events day by day, each row led by its time. */
-export function EventList({ events, more, earlier, onEarlier, onMore }: EventListProps) {
+export function EventList({
+  events,
+  noun = "events",
+  more,
+  earlier,
+  onEarlier,
+  onMore,
+}: EventListProps) {
   return (
     <div className="flex flex-col gap-6">
       {earlier && (
@@ -38,7 +47,7 @@ export function EventList({ events, more, earlier, onEarlier, onMore }: EventLis
       {more && (
         <div>
           <Button variant="secondary" onClick={onMore}>
-            Show later events
+            Show later {noun}
           </Button>
         </div>
       )}

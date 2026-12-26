@@ -10,11 +10,19 @@ interface FilterControlsProps {
   /** The names there are to pick from. */
   teams: string[];
   seasons: Season[];
+  /** The kinds there are to pick from; every kind without it. */
+  kinds?: Kind[];
   onChange: (filter: Filter) => void;
 }
 
 /** The controls that say what the calendar lists. A change takes effect at once. */
-export function FilterControls({ filter, teams, seasons, onChange }: FilterControlsProps) {
+export function FilterControls({
+  filter,
+  teams,
+  seasons,
+  kinds = Object.keys(kindNames) as Kind[],
+  onChange,
+}: FilterControlsProps) {
   const change = (part: Partial<Filter>) => onChange({ ...filter, ...part });
   return (
     <div className="flex flex-col gap-5">
@@ -44,7 +52,7 @@ export function FilterControls({ filter, teams, seasons, onChange }: FilterContr
       </div>
       <Choices
         legend="Kinds"
-        options={Object.entries(kindNames) as [Kind, string][]}
+        options={kinds.map((kind) => [kind, kindNames[kind]])}
         picked={filter.kinds}
         onPick={(kinds) => change({ kinds })}
       />

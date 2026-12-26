@@ -15,19 +15,10 @@ mod sync;
 #[cfg(test)]
 mod sync_routes_tests;
 mod tick;
-mod tools;
 
 pub fn module() -> Module {
     Module::new("games")
         .version(env!("CARGO_PKG_VERSION"))
-        .tile(
-            Tile::new("games")
-                .title("Game schedule")
-                .description("The upcoming games of every team")
-                .icon("calendar-days")
-                .available_with("games.read")
-                .route("/games"),
-        )
         .tile(
             Tile::new("games-admin")
                 .title("Games settings")
@@ -45,18 +36,15 @@ pub fn module() -> Module {
                 .available_with("games.sync")
                 .route("/games/sync"),
         )
-        // It is the grant of the tile that decides. `read` is public by
-        // rule, so that `games` can be granted to the public; the others take a logged-in user, and the grant of
-        // `games-admin` is left to admins.
+        // It is the grant of the tile that decides. Each takes a logged-in user
+        // by rule, so that neither tile can be granted to the public, and the
+        // grant of `games-admin` is left to admins.
         .permissions([
-            Permission::new("read", Rule::Public).tile("games"),
             Permission::new("sync", Rule::LoggedIn).tile("games-sync"),
             Permission::new("runs.read", Rule::LoggedIn).tile("games-sync"),
             Permission::new("configure", Rule::LoggedIn).tile("games-admin"),
         ])
         .routes([
-            Route::get("/games", "read", api::read),
-            Route::get("/seasons", "read", api::read_season_list),
             Route::get("/sync/seasons", "sync", api::sync_list),
             Route::get("/sync/seasons/{id}", "runs.read", api::sync_status),
             Route::post("/sync/seasons/{id}", "sync", api::sync_now),
@@ -70,10 +58,8 @@ pub fn module() -> Module {
         .commands([
             Command::new(cli::seasons_command(), "configure", cli::seasons),
             Command::new(cli::sync_command(), "sync", cli::sync),
-            Command::new(cli::games_command(), "read", cli::games),
             Command::new(cli::runs_command(), "runs.read", cli::runs),
         ])
-        .tools([tools::list_games(), tools::list_seasons()])
         .tick(tick::run)
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }

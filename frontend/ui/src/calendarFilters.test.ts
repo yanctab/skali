@@ -30,14 +30,14 @@ it("asks for what the filters say", () => {
     origins: ["manual" as const],
     club: false,
   };
-  expect(eventsPath("", "2098-09-01", first, filter)).toBe(
+  expect(eventsPath("/events", "2098-09-01", first, filter)).toBe(
     `/events?from=2098-09-01&${page}&team=P12&team=F11&season=HT-98&kind=match&kind=cup&origin=manual&club=false`,
   );
 });
 
 it("asks for every origin when both or neither is ticked", () => {
   const asked = (origins: ("svenskalag" | "manual")[]) =>
-    eventsPath("", "2098-09-01", first, { ...noFilter, origins });
+    eventsPath("/events", "2098-09-01", first, { ...noFilter, origins });
   const all = `/events?from=2098-09-01&${page}`;
   expect([asked([]), asked(["svenskalag", "manual"])]).toEqual([all, all]);
 });
