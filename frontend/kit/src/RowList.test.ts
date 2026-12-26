@@ -21,4 +21,11 @@ describe("the rows of a list", () => {
       typeof kit.RowList,
     ]).toEqual([true, false, "function"]);
   });
+
+  it("mute the lead of what is off, which else is in the primary ink", () => {
+    const row = { lead: "10:00", title: "Home - Away" };
+    const inked = (struck: boolean) =>
+      classes(kit.Row({ ...row, struck })).includes("text-primary-ink");
+    expect([inked(false), inked(true)]).toEqual([true, false]);
+  });
 });

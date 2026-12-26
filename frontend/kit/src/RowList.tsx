@@ -6,7 +6,10 @@ export function RowList({ children }: { children: ReactNode }) {
 }
 
 interface RowProps {
-  /** What the rows are read by, such as a time. It has a column of its own. */
+  /**
+   * What the rows are read by, such as a time. It has a column of its own, set
+   * in the display face; a second, smaller line (`text-sm`) is set as text.
+   */
   lead: ReactNode;
   title: string;
   /** Badges and the like, under the title. */
@@ -20,13 +23,20 @@ interface RowProps {
 /** One row of a `RowList`. */
 export function Row({ lead, title, marks, children, struck = false }: RowProps) {
   const off = struck ? "line-through text-muted" : "";
+  const ink = struck ? off : "text-primary-ink";
   return (
-    <li className="flex gap-4 py-4 first:pt-0 last:pb-0">
-      <div className={`flex w-16 shrink-0 flex-col tabular-nums ${off}`}>{lead}</div>
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <p className={`font-semibold leading-snug break-words ${off}`}>{title}</p>
-        {marks && <div className="flex flex-wrap items-center gap-2">{marks}</div>}
-        {children && <div className="text-sm break-words text-muted">{children}</div>}
+    <li className="flex gap-3.5 py-3.5 first:pt-0 last:pb-0">
+      <div
+        className={`flex w-19 shrink-0 flex-col font-display text-row-lead font-extrabold tabular-nums [&_.text-sm]:font-body [&_.text-sm]:font-normal ${ink}`}
+      >
+        {lead}
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+          <p className={`font-[650] break-words ${off}`}>{title}</p>
+          {marks && <div className="flex flex-wrap items-center gap-2">{marks}</div>}
+        </div>
+        {children && <div className="text-detail break-words text-muted">{children}</div>}
       </div>
     </li>
   );
