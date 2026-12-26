@@ -21,7 +21,7 @@ pub fn post_command() -> Command {
     let path = |name| option(name).value_parser(value_parser!(PathBuf));
     let render = Command::new("render")
         .about("Draw the home games of a weekend on a background and print the post text")
-        .after_help("What the look options leave out is as saved on the Weekend post tab.")
+        .after_help("What the look options leave out is as saved on the Post picture tab of the calendar settings.")
         .arg(
             path("background")
                 .help("The picture to draw on: PNG, JPEG or WebP. Default: the stored background"),
