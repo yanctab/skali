@@ -262,3 +262,28 @@ fn a_weekend_with_no_home_games_is_recorded_and_not_mailed() {
         );
     });
 }
+
+/// Removes the one address on the mail's list.
+async fn remove_recipient(app: &TestApp) {
+    let admin = app.admin().await;
+    let mail = app.get(&admin, "/admin/weekend-post/mail").await.body;
+    let id = &mail["recipients"][0]["id"];
+    let path = format!("/admin/weekend-post/mail/recipients/{id}");
+    app.send(&admin, "DELETE", &path, json!({})).await;
+}
+
+#[test]
+fn with_no_recipients_nothing_is_sent_and_that_is_recorded() {
+    run(async {
+        let app = mailing().await;
+        remove_recipient(&app).await;
+        let sent = tick_at(&app, "2098-08-10T03:00:00Z").await;
+        assert_eq!(
+            (sent, sendings(&app).await),
+            (
+                vec![],
+                json!([{ "saturday": "2098-08-16", "result": "no_recipients", "reason": null }])
+            )
+        );
+    });
+}

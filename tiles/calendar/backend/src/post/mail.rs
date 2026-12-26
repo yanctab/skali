@@ -46,6 +46,12 @@ pub async fn scheduled(ctx: &Ctx, now: DateTime<Utc>) -> Result<(), String> {
         .into_iter()
         .map(|recipient| recipient.address)
         .collect();
+    if mail.to.is_empty() {
+        mail_sendings::finish(&mut *claim, saturday, "no_recipients")
+            .await
+            .map_err(failed)?;
+        return claim.commit().await.map_err(failed);
+    }
     claim.commit().await.map_err(failed)?;
     if let Err(error) = ctx.mail().send(mail).await {
         tracing::warn!(%error, "the weekend post was not mailed");
