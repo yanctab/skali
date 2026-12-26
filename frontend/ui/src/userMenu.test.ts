@@ -41,6 +41,7 @@ describe("the menu at the top right", () => {
       "Groups",
       "Theme",
       "MCP",
+      "General",
       "Account",
       "Log out",
     ]);

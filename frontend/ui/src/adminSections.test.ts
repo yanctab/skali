@@ -6,13 +6,20 @@ describe("admin sections", () => {
     expect(adminMenu(viewer)).toEqual([]);
   });
 
-  it("offers an admin Users, Groups, Theme and MCP, in that order", () => {
+  it("offers an admin Users, Groups, Theme, MCP and General, in that order", () => {
     expect(adminMenu("admin").map(({ label }) => label)).toEqual([
       "Users",
       "Groups",
       "Theme",
       "MCP",
+      "General",
     ]);
+  });
+
+  it("opens General at /admin/general to admins only", () => {
+    expect(adminRoutes().find(({ path }) => path === "/admin/general")).toMatchObject({
+      adminOnly: true,
+    });
   });
 
   it("still routes the panel, which has no menu entry", () => {
