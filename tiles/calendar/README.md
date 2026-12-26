@@ -1,7 +1,7 @@
 # Tile: calendar
 
 The club's calendar: every event of its Svenskalag feed, and the events added in skali. An admin keeps a list of calendar
-sources, `skali tick` syncs them daily, and those who are given the sync tile fetch a source with a
+sources, `skali tick` syncs them daily and mails the weekend post once a week, and those who are given the sync tile fetch a source with a
 button and see its log. Those who are given the club calendar read the events, on its page and over
 MCP. Those who are given the team calendar read the events of the teams they pick, with the club
 events. Those who are given the game schedule read the matches and cups, on a page and over MCP. Those who are given the weekend post see the days of next weekend and make the post of its home
@@ -71,6 +71,7 @@ Schema `calendar`:
 | `post_settings` | the settings of the weekend post, at most one row (`id` is 1): `home_venues` (names), `post_template`, `line_template`, `day_template` (each empty until saved, which means the default), `look` (`jsonb`, see [The look](#the-look); empty until saved), `updated_at` |
 | `post_mail_settings` | the weekly mail of the weekend post, at most one row (`id` is 1): `enabled`, `weekday` (1 is Monday, 7 is Sunday), `subject_template`, `updated_at`. Until saved: off, Sunday and `Hemmamatcher helgen {datum}` |
 | `post_mail_recipient` | `id`, `address` (unique ignoring case), `created_at`; at most 50. Plain addresses, not skali users: deleting an account does not touch the list |
+| `post_sending` | `saturday` (of a weekend the post has been mailed for, one row each), `at` |
 | `run` | `id`, `source_id` (deleted with the source), `trigger` (`manual` for the button, `cli` for the command, or `schedule` for the tick), `actor_user_id` (the user's id only, ADR 0016; empty for the tick), `started_at`, `finished_at`, `result` (`ok`, `failed` or `stopped`), `added`, `updated`, `cancelled`, `deleted`, `error` |
 
 `manual` events are written only as in [Manual events](#manual-events), and no sync touches them.
@@ -527,7 +528,28 @@ just run demo calendar post render --as ann@club.example \
 
 ## Jobs
 
-The tick: see [Scheduled syncs](#scheduled-syncs).
+The tick: see [Scheduled syncs](#scheduled-syncs), and after them [the weekly mail](#the-weekly-mail).
+
+### The weekly mail
+
+While the weekly mail is on, the tick mails the post of the first weekend that starts after the
+sending day: the chosen weekday, by the dates of [the club's timezone](#the-clubs-timezone). It is
+sent by the first tick on or after that day, so from a Sunday the weekend is that of six and seven
+days later, and a tick on the Monday or Tuesday after still sends that weekend's post. Once the
+weekend has started it is not sent. Each weekend is sent once, also when two ticks run at the same
+time.
+
+Each [recipient](#data) gets a mail of its own:
+
+| Part | Holds |
+|---|---|
+| Subject | the subject template, with `{datum}` as the two days, such as `3–4 januari` (`31 maj–1 juni` across two months) |
+| Text | `Här är veckans inlägg om hemmamatcherna.`, a blank line, and the [post text](#post-text) of every home game of the weekend |
+| Attachment | the [picture](#post-picture) of the same games as `hemmamatcher-<the Saturday>.png`; none when there is no picture |
+
+The post is made of the events stored at the time, with the saved templates, look and background.
+A mail that could not be sent is logged and not tried again. The exit code is non-zero when the
+post could not be made or the database fails, and the next tick tries again.
 
 ## Pages
 
@@ -547,8 +569,8 @@ The tick: see [Scheduled syncs](#scheduled-syncs).
 **Post text** has the three templates of the post text, with their placeholders, and why one is refused; then the home venues, one a line, and below them the venues of the games of the next 8 weeks with their counts.
 
 **Post by mail** sets up the weekly mail: whether the post is mailed every week, on which day and
-with what subject, and the recipients, added one at a time and removed by row. Nothing is sent
-yet.
+with what subject, and the recipients, added one at a time and removed by row. See
+[the weekly mail](#the-weekly-mail) for what is sent.
 
 ## The calendar page
 
