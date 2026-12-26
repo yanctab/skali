@@ -2,15 +2,17 @@
 
 The club's calendar: every event of its Svenskalag feed. An admin keeps a list of calendar
 sources, `skali tick` syncs them daily, and those who are given the sync tile fetch a source with a
-button and see its log.
+button and see its log. Those who are given the club calendar read the events, on its page and over
+MCP.
 
 The module is built beside [`games`](../games/README.md), which it is to replace (PRD #604); both
-may sync the same feed. This first part stores the events and has no page that shows them yet.
+may sync the same feed.
 
 ## Tiles
 
 | Id | Title | Icon | Who gets it | On the panel when locked |
 |---|---|---|---|---|
+| `calendar` | Club calendar | `calendar-days` | granted by an admin, e.g. to all logged-in users | locked |
 | `calendar-sync` | Sync calendar | `refresh-cw` | granted by an admin, e.g. to the office group | locked |
 | `calendar-admin` | Calendar settings | `calendar-cog` | admins; it is meant to stay without grants | not at all (hidden) |
 
@@ -18,6 +20,7 @@ may sync the same feed. This first part stores the events and has no page that s
 
 | Action | Allows | Rule | Tile |
 |---|---|---|---|
+| `calendar.read` | read the events, seasons and team names | public | `calendar` |
 | `calendar.sync` | list the sources and sync them | logged in | `calendar-sync` |
 | `calendar.runs.read` | read a source's settings without the calendar address, and its run log | logged in | `calendar-sync` |
 | `calendar.configure` | list, add, change and delete sources | logged in | `calendar-admin` |
@@ -31,6 +34,11 @@ The timezone is global to skali, not this module's. A later PRD makes it an admi
 the server and read through the module contract. Until then one function gives it,
 `Europe/Stockholm`. "Today", the sync window and the times of the run log use it. A source's own
 `timezone` setting is only for reading the feed's local times.
+
+## Seasons
+
+A season is a half year, computed and never stored: `VT-26` is 1 January to 30 June 2026, and
+`HT-26` is 1 July to 31 December. Only the two-digit names of 2000 to 2099 exist.
 
 ## Data
 
@@ -180,6 +188,34 @@ A source is written as `{"name", "sync_daily", "kind": "svenskalag", "url", "tea
 A run is `{"id", "trigger", "started_at", "finished_at", "result", "added", "updated",
 "cancelled", "deleted", "error"}`, its times in the club's timezone.
 
+### Reading events
+
+| Route | Permission | Answers |
+|---|---|---|
+| `GET /events` | `calendar.read` | `200 {"events": [...], "more"}`, the earliest first |
+| `GET /seasons` | `calendar.read` | `200 {"seasons": [{"name", "starts_on", "ends_on", "teams"}]}`: every half year that has an event, the newest first, with the team names in it, sorted. An event that lasts into a second half year counts in both |
+| `GET /teams` | `calendar.read` | `200 {"teams": [...]}`: the distinct team names on stored events, sorted |
+
+An event is `{"id", "origin", "kind", "status", "team", "home", "away", "series", "title",
+"starts_at", "ends_at", "all_day", "gathers_at", "venue"}`, its times in the club's timezone. The
+description is not given: it is free text of many people.
+
+`GET /events` takes these parameters, and gives the events that match all of them:
+
+| Parameter | Lists |
+|---|---|
+| `team`, any number of times | those teams' events, ignoring case, and the club events |
+| `club=false` | no club events; `true` unless said |
+| `kind`, any number of times | `match`, `cup`, `practice` or `event` |
+| `origin` | `svenskalag` or `manual` |
+| `from`, `to` | the events on a day from the one to the other, both included, as `2027-08-31`. An event is on every day from its start to its end |
+| `season` | the same for the days of a season, such as `HT-26`, within `from` and `to` |
+| `before` | the events that ended before that day; a page of them is taken from the latest back, and still listed the earliest first |
+| `limit`, `offset` | a page: at most `limit` events (1 to 200; all without it) after passing over `offset`. `more` says whether there are more beyond it, in the direction of the paging |
+
+A parameter that cannot be read is `400` with `date_invalid`, `season_invalid`, `kind_invalid`,
+`origin_invalid`, `club_invalid`, `limit_invalid` or `offset_invalid`.
+
 ## Commands
 
 | Command | Permission | Does |
@@ -200,9 +236,30 @@ The tick: see [Scheduled syncs](#scheduled-syncs).
 
 | Route | Tile | Shows |
 |---|---|---|
+| `/calendar` | `calendar` | the club calendar, see [The calendar page](#the-calendar-page) |
 | `/calendar/admin` | `calendar-admin` | the Sources tab: the sources, with add, change and delete |
 | `/calendar/sync` | `calendar-sync` | each source with "Sync now", whether it syncs daily and its last runs |
 
+## The calendar page
+
+The events in a list, grouped by day, each row led by its time and marked with its team, its kind
+and, for a `manual` event, "Added in skali". A cancelled event is struck through and marked. The
+list starts today and reads 50 events at a time: "Show later events" reads on, and "Earlier" reads
+back.
+
+Under "Filters" are the teams, the season, the kinds, where an event was added and whether club
+events show. Nothing ticked shows everything. A season that is over is listed from its first day.
+The filters are not saved yet.
+
 ## MCP
 
-No tools yet.
+Two read-only tools, both taking `calendar.read`. An anonymous caller has them only when `calendar`
+is granted to the public.
+
+| Tool | Arguments | Gives |
+|---|---|---|
+| `list_events` | all optional: `team` and `kind` (arrays), `from`, `to`, `season`, `origin`, `club` (a boolean) and `limit` (50 without it, from 1 to 200) | the events, the earliest first, as [the API](#reading-events) gives them, with `id` and `origin` |
+| `list_calendar_teams` | none | the team names, sorted |
+
+The filters work as those of `GET /events`. Without `season` and `from` the list starts today, so
+that an LLM asking for what is on is not given last year's.

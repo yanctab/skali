@@ -47,11 +47,12 @@ An early skeleton. What works today:
   the seasons on their planned dates; `skali games games`
   and `runs` print the games and the run log, and an LLM lists the games and seasons over MCP
   ([spec](tiles/games/README.md));
-- the `calendar` module, as far as its sources and their sync: an admin keeps the Svenskalag
+- the `calendar` module, as far as its sources, their sync and a list of the events: an admin keeps the Svenskalag
   calendars on the page at `/calendar/admin` or with `skali calendar source`, those who are given
   the sync tile fetch every event of one on the page at `/calendar/sync` or with
-  `skali calendar sync` (with a dry run), and `skali tick` syncs daily; it is built beside
-  `games`, which it is to replace, and has no page that shows the events yet
+  `skali calendar sync` (with a dry run), and `skali tick` syncs daily; those who are given the
+  club calendar see the events in a list with filters on the page at `/calendar`, and an LLM lists
+  them over MCP; it is built beside `games`, which it is to replace
   ([spec](tiles/calendar/README.md));
 - the `context` module, as far as crawling, search and MCP: an admin sets up the organization's
   website on the page at `/context/admin`, `skali context crawl` fetches it, one run at a time,
