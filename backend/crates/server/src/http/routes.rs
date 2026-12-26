@@ -16,7 +16,8 @@ use std::sync::Arc;
 
 use axum::extract::ConnectInfo;
 use skali_module_api::{
-    Actor, Audit, AuditError, Authorize, Ctx, Directory, DisplayNames, Refused, Scope, UserId,
+    Actor, Audit, AuditError, Authorize, Ctx, Directory, DisplayNames, Refused, Scope, Timezone,
+    UserId,
 };
 
 use super::{ApiError, AppState};
@@ -24,6 +25,7 @@ use crate::auth::access::ScopeRef;
 use crate::auth::audit;
 use crate::auth::extractor::{authorize, authorize_action};
 use crate::auth::{store, Principal};
+use crate::settings;
 
 /// Who may call a route.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -197,7 +199,10 @@ pub(crate) async fn context(
         ip,
     };
     checks.action(permission, None).await?;
-    Ok(checks.into_ctx())
+    let zone = settings::timezone(&checks.state.pool)
+        .await
+        .map_err(|_| ApiError::internal())?;
+    Ok(checks.into_ctx(Timezone::new(zone)))
 }
 
 /// The context of an MCP tool call: that of [`context`], with a sender that
@@ -225,7 +230,7 @@ pub(crate) fn system_context(state: AppState, module: String) -> Ctx {
         module,
         ip: None,
     }
-    .into_ctx()
+    .into_ctx(Timezone::new(settings::DEFAULT_TIMEZONE.to_string()))
 }
 
 /// Lets a request through only when its principal may do the action the
@@ -271,7 +276,7 @@ enum Acting {
 }
 
 impl Checks {
-    fn into_ctx(self) -> Ctx {
+    fn into_ctx(self, timezone: Timezone) -> Ctx {
         let checks = Arc::new(self);
         Ctx::new(
             match &checks.acting {
@@ -283,6 +288,7 @@ impl Checks {
             checks.clone(),
             checks.clone(),
             checks.state.mailer.clone(),
+            timezone,
         )
     }
 

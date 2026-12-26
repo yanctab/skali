@@ -25,6 +25,15 @@ impl ApiError {
         }
     }
 
+    /// 500: skali could not do its part.
+    pub fn internal() -> Self {
+        ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            reason: "internal",
+            weakness: None,
+        }
+    }
+
     /// 400: the one-time link no longer works: expired, used or unknown.
     pub fn link_refused(reason: &'static str) -> Self {
         ApiError {
