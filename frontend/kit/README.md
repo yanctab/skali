@@ -170,6 +170,27 @@ beside it.
 | `TilePages`     | A type: a tile's frontend lists its pages, each under the route its backend declares.       |
 | `TilePageProps` | A type: a page takes what the shell gives it (`moduleId`, `tileId`, `params` and `client`). |
 
+## What lint refuses
+
+A page lays kit parts out; its look is theirs. `just lint` refuses these in
+`frontend/ui` and `tiles/*/frontend`, in a class or in a style
+([ADR 0019](../../docs/adr/0019-colour-roles-and-form-language.md)):
+
+| Refused                 | Such as                                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------------------- |
+| A radius                | `rounded`, `rounded-*`, `borderRadius`                                                      |
+| A shadow                | `shadow-*`, `inset-shadow-*`, `drop-shadow-*`, `boxShadow`                                  |
+| A font family           | `font-sans`, `font-mono`, `font-display`, `font-[…]`, `fontFamily`                          |
+| A type size             | `text-xs` to `text-9xl`, `text-[13px]`, `leading-*`, `tracking-*`                           |
+| An arbitrary space/size | `p-[…]`, `gap-[…]`, `w-[…]`, `min-h-[…]`, `inset-[…]` and the like                          |
+| Effects and motion      | `backdrop-*`, `blur-*`, `bg-linear-*`, `transition`, `duration-*`, `animate-*`, hover moves |
+
+Layout stays yours: `flex`, `grid` (arbitrary tracks too), `gap-*`, `p-*` and
+`m-*` on the spacing scale, `w-full`, `max-w-md`, breakpoints, `sr-only`, text
+alignment and wrapping, font weights and the theme's colours. A look you miss
+is added to the kit, with its entry here. The files that define the theme and
+test files are not checked.
+
 ## Colours
 
 The theme's role colours, and what is derived from them, are the only colours
@@ -267,9 +288,9 @@ glass and no shadow. Depth says what can be used.
 
 ## Motion
 
-The kit's parts answer the pointer by themselves. For something of your own
-that can be clicked, use the same tokens, from
-[`src/motion.css`](src/motion.css):
+The kit's parts answer the pointer by themselves, and only the kit moves: a
+page writes no transition of its own (see "What lint refuses"). A part that can
+be clicked uses the same tokens, from [`src/motion.css`](src/motion.css):
 
 | Token               | Use when                                                                                     |
 | ------------------- | -------------------------------------------------------------------------------------------- |
@@ -277,7 +298,8 @@ that can be clicked, use the same tokens, from
 | `--motion-ease`     | Any transition: `ease-(--motion-ease)`.                                                      |
 | `--motion-lift`     | Something that can be clicked lifts under the pointer: `hover:-translate-y-(--motion-lift)`. |
 
-Put movement under `motion-safe:`; a change of colour happens either way.
+In the kit, put movement under `motion-safe:`; a change of colour happens
+either way.
 
 Use `hover:` for an element's own hover, and `link-hover:` for the hover of the
 link or button around it. Both answer only a pointer that can hover, and not a
