@@ -2934,6 +2934,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "tile-calendar"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "rcgen",
+ "reqwest",
+ "skali-module-api",
+ "skali-testing",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+]
+
+[[package]]
 name = "tile-context"
 version = "0.1.0"
 dependencies = [

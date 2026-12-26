@@ -1,0 +1,346 @@
+//! The queries of the `calendar` module. Its tables are in the schema
+//! `calendar`.
+
+use chrono::{DateTime, Utc};
+use chrono_tz::Tz;
+use skali_module_api::serde::Serialize;
+use skali_module_api::serde_json;
+use skali_module_api::sqlx::{
+    self, postgres::PgRow, types::Json, PgConnection, PgExecutor, PgPool, Row,
+};
+
+use crate::source::{Event, Kind, Source, SourceRecord, Status};
+use crate::sync::{By, Counts, Outcome, Run};
+
+const SOURCE_COLUMNS: &str = "id, name, kind, settings, sync_daily,
+    (SELECT count(*) FROM calendar.event e WHERE e.source_id = source.id) AS events";
+
+fn source_record(row: PgRow) -> Result<SourceRecord, sqlx::Error> {
+    let Json(mut source): Json<serde_json::Value> = row.try_get("settings")?;
+    source["kind"] = row.try_get::<String, _>("kind")?.into();
+    Ok(SourceRecord {
+        id: row.try_get("id")?,
+        name: row.try_get("name")?,
+        sync_daily: row.try_get("sync_daily")?,
+        // Not serde's own message, which repeats the value it could not read
+        source: serde_json::from_value(source)
+            .map_err(|_| sqlx::Error::Decode("unreadable source settings".into()))?,
+        events: row.try_get("events")?,
+    })
+}
+
+/// The settings of a source without its kind, which has a column of its own.
+fn settings(source: &Source) -> Result<Json<serde_json::Value>, sqlx::Error> {
+    let mut settings =
+        serde_json::to_value(source).map_err(|error| sqlx::Error::Encode(error.into()))?;
+    if let Some(settings) = settings.as_object_mut() {
+        settings.remove("kind");
+    }
+    Ok(Json(settings))
+}
+
+/// Every source, by name.
+pub async fn sources(db: &PgPool) -> Result<Vec<SourceRecord>, sqlx::Error> {
+    let query = format!("SELECT {SOURCE_COLUMNS} FROM calendar.source ORDER BY name, id");
+    let rows = sqlx::query(&query).fetch_all(db).await?;
+    rows.into_iter().map(source_record).collect()
+}
+
+pub async fn insert_source(
+    db: &PgPool,
+    name: &str,
+    source: &Source,
+    sync_daily: bool,
+) -> Result<SourceRecord, sqlx::Error> {
+    let query = format!(
+        "INSERT INTO calendar.source (name, kind, settings, sync_daily) VALUES ($1, $2, $3, $4)
+         RETURNING {SOURCE_COLUMNS}"
+    );
+    let row = sqlx::query(&query)
+        .bind(name)
+        .bind(source.kind())
+        .bind(settings(source)?)
+        .bind(sync_daily)
+        .fetch_one(db)
+        .await?;
+    source_record(row)
+}
+
+/// Replaces what is stored of a source; none when there is none with that id.
+pub async fn update_source(
+    db: &PgPool,
+    id: i64,
+    name: &str,
+    source: &Source,
+    sync_daily: bool,
+) -> Result<Option<SourceRecord>, sqlx::Error> {
+    let query = format!(
+        "UPDATE calendar.source
+         SET name = $2, kind = $3, settings = $4, sync_daily = $5, updated_at = now()
+         WHERE id = $1
+         RETURNING {SOURCE_COLUMNS}"
+    );
+    let row = sqlx::query(&query)
+        .bind(id)
+        .bind(name)
+        .bind(source.kind())
+        .bind(settings(source)?)
+        .bind(sync_daily)
+        .fetch_optional(db)
+        .await?;
+    row.map(source_record).transpose()
+}
+
+/// Deletes a source, with its events and runs, and gives it as it was. None
+/// when there is no source with that id.
+///
+/// The caller holds the source's sync lock, so that no sync adds an event
+/// between the count and the deletion.
+pub async fn delete_source(
+    db: &mut PgConnection,
+    id: i64,
+) -> Result<Option<SourceRecord>, sqlx::Error> {
+    let query = format!("SELECT {SOURCE_COLUMNS} FROM calendar.source WHERE id = $1");
+    let row = sqlx::query(&query)
+        .bind(id)
+        .fetch_optional(&mut *db)
+        .await?;
+    let Some(record) = row.map(source_record).transpose()? else {
+        return Ok(None);
+    };
+    sqlx::query("DELETE FROM calendar.source WHERE id = $1")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(Some(record))
+}
+
+/// Whether there is a source with that id.
+pub async fn source_exists(db: &mut PgConnection, id: i64) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM calendar.source WHERE id = $1)")
+        .bind(id)
+        .fetch_one(db)
+        .await
+}
+
+/// An imported event as it is stored: what the source said, under an id of
+/// our own.
+#[derive(Debug, Clone, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Stored {
+    pub id: i64,
+    #[serde(flatten)]
+    pub event: Event,
+}
+
+/// The imported events of a source, the earliest first, their times told in
+/// `timezone`. Manual events are of no source, and never among them.
+pub async fn imported_events(
+    db: impl PgExecutor<'_>,
+    source_id: i64,
+    timezone: Tz,
+) -> Result<Vec<Stored>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT * FROM calendar.event WHERE source_id = $1 AND origin = 'svenskalag'
+         ORDER BY starts_at, id",
+    )
+    .bind(source_id)
+    .fetch_all(db)
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            let time = |column| {
+                row.try_get::<DateTime<Utc>, _>(column)
+                    .map(|time| time.with_timezone(&timezone))
+            };
+            let event = Event {
+                source_ref: row.try_get("source_ref")?,
+                kind: match row.try_get::<&str, _>("kind")? {
+                    "match" => Kind::Match,
+                    "cup" => Kind::Cup,
+                    "practice" => Kind::Practice,
+                    _ => Kind::Event,
+                },
+                status: match row.try_get::<&str, _>("status")? {
+                    "cancelled" => Status::Cancelled,
+                    _ => Status::Scheduled,
+                },
+                team: row.try_get("team")?,
+                title: row.try_get("title")?,
+                home: row.try_get("home")?,
+                away: row.try_get("away")?,
+                series: row.try_get("series")?,
+                starts_at: time("starts_at")?,
+                ends_at: time("ends_at")?,
+                all_day: row.try_get("all_day")?,
+                gathers_at: time("gathers_at")?,
+                venue: row.try_get("venue")?,
+                description: row.try_get("description")?,
+            };
+            Ok(Stored {
+                id: row.try_get("id")?,
+                event,
+            })
+        })
+        .collect()
+}
+
+/// Stores an event the source did not have.
+pub async fn insert_event(
+    db: &mut PgConnection,
+    source_id: i64,
+    origin: &str,
+    event: &Event,
+    now: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    let query = sqlx::query(
+        "INSERT INTO calendar.event (kind, status, team, title, home, away, series, starts_at,
+             ends_at, all_day, gathers_at, venue, description, source_ref, synced_at, origin,
+             source_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+    );
+    write_event(query, event, now)
+        .bind(origin)
+        .bind(source_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Replaces what is stored of the event with that id.
+pub async fn update_event(
+    db: &mut PgConnection,
+    id: i64,
+    event: &Event,
+    now: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    let query = sqlx::query(
+        "UPDATE calendar.event SET kind = $1, status = $2, team = $3, title = $4, home = $5,
+             away = $6, series = $7, starts_at = $8, ends_at = $9, all_day = $10,
+             gathers_at = $11, venue = $12, description = $13, source_ref = $14,
+             synced_at = $15, updated_at = now()
+         WHERE id = $16",
+    );
+    write_event(query, event, now).bind(id).execute(db).await?;
+    Ok(())
+}
+
+/// Says that the events with these ids are as the feed has them.
+pub async fn touch_events(
+    db: &mut PgConnection,
+    ids: &[i64],
+    now: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE calendar.event SET synced_at = $2 WHERE id = ANY($1)")
+        .bind(ids)
+        .bind(now)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+type Query<'q> = sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments>;
+
+/// The values of an event, as `$1` to `$15`.
+fn write_event<'q>(query: Query<'q>, event: &'q Event, now: DateTime<Utc>) -> Query<'q> {
+    query
+        .bind(event.kind.as_str())
+        .bind(event.status.as_str())
+        .bind(&event.team)
+        .bind(&event.title)
+        .bind(&event.home)
+        .bind(&event.away)
+        .bind(&event.series)
+        .bind(event.starts_at.to_utc())
+        .bind(event.ends_at.to_utc())
+        .bind(event.all_day)
+        .bind(event.gathers_at.to_utc())
+        .bind(&event.venue)
+        .bind(&event.description)
+        .bind(&event.source_ref)
+        .bind(now)
+}
+
+pub async fn delete_events(db: &mut PgConnection, ids: &[i64]) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM calendar.event WHERE id = ANY($1)")
+        .bind(ids)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Writes a run to the log and returns it as stored.
+pub async fn insert_run(
+    db: impl PgExecutor<'_>,
+    source_id: i64,
+    by: By,
+    (started_at, finished_at): (DateTime<Utc>, DateTime<Utc>),
+    (result, counts, error): (Outcome, Counts, Option<&str>),
+) -> Result<Run, sqlx::Error> {
+    let row = sqlx::query(
+        "INSERT INTO calendar.run (source_id, trigger, actor_user_id, started_at, finished_at,
+             result, added, updated, cancelled, deleted, error)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         RETURNING *",
+    )
+    .bind(source_id)
+    .bind(by.trigger.as_str())
+    .bind(by.actor)
+    .bind(started_at)
+    .bind(finished_at)
+    .bind(result.as_str())
+    .bind(counts.added)
+    .bind(counts.updated)
+    .bind(counts.cancelled)
+    .bind(counts.deleted)
+    .bind(error)
+    .fetch_one(db)
+    .await?;
+    run(row)
+}
+
+fn run(row: PgRow) -> Result<Run, sqlx::Error> {
+    Ok(Run {
+        id: row.try_get("id")?,
+        trigger: row.try_get("trigger")?,
+        actor_user_id: row.try_get("actor_user_id")?,
+        started_at: row.try_get("started_at")?,
+        finished_at: row.try_get("finished_at")?,
+        result: match row.try_get::<&str, _>("result")? {
+            "ok" => Outcome::Ok,
+            "stopped" => Outcome::Stopped,
+            _ => Outcome::Failed,
+        },
+        counts: Counts {
+            added: row.try_get("added")?,
+            updated: row.try_get("updated")?,
+            cancelled: row.try_get("cancelled")?,
+            deleted: row.try_get("deleted")?,
+        },
+        error: row.try_get("error")?,
+    })
+}
+
+/// Takes the lock on syncing a source until the transaction ends; false when
+/// another has it.
+pub async fn lock_sync(db: &mut PgConnection, source_id: i64) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended('calendar.sync', $1))")
+        .bind(source_id)
+        .fetch_one(db)
+        .await
+}
+
+/// The runs of a source, the latest first: all of them when `latest` is none.
+pub async fn runs(
+    db: &PgPool,
+    source_id: i64,
+    latest: Option<i64>,
+) -> Result<Vec<Run>, sqlx::Error> {
+    let query = "SELECT * FROM calendar.run WHERE source_id = $1 ORDER BY id DESC LIMIT $2";
+    let rows = sqlx::query(query)
+        .bind(source_id)
+        .bind(latest)
+        .fetch_all(db)
+        .await?;
+    rows.into_iter().map(run).collect()
+}

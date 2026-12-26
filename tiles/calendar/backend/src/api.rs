@@ -1,0 +1,418 @@
+//! The routes of the `calendar` module, served under `/api/modules/calendar`.
+//! The work is in functions that take a [`Ctx`] and return a result.
+
+use std::future::Future;
+
+use chrono::{DateTime, Utc};
+use chrono_tz::Tz;
+use skali_module_api::axum::extract::rejection::JsonRejection;
+use skali_module_api::axum::extract::Path;
+use skali_module_api::axum::http::StatusCode;
+use skali_module_api::axum::response::{IntoResponse, Response};
+use skali_module_api::axum::Json;
+use skali_module_api::serde::{Deserialize, Serialize};
+use skali_module_api::serde_json::json;
+use skali_module_api::{sqlx, Ctx};
+
+use crate::source::{Invalid, Source, SourceRecord};
+use crate::sync::{self, By, Counts, Outcome, Preview, Run, SyncError, Trigger};
+use crate::{fetch, repo, zone};
+
+/// A source as it is written: its name, whether it syncs daily, and its kind
+/// with the settings.
+#[derive(Debug, Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct SourceInput {
+    pub name: String,
+    #[serde(default = "daily")]
+    pub sync_daily: bool,
+    #[serde(flatten)]
+    pub source: Source,
+}
+
+fn daily() -> bool {
+    true
+}
+
+/// Why a source was not saved.
+#[derive(Debug)]
+pub enum SaveError {
+    /// The name is blank.
+    NameEmpty,
+    /// Another source has the name.
+    NameTaken,
+    /// The settings are not accepted.
+    Invalid(Invalid),
+    /// No source has that id.
+    SourceUnknown,
+    Database,
+    /// The source was saved, but the audit log could not be written.
+    NotAudited,
+}
+
+/// Why a source was not deleted.
+#[derive(Debug)]
+pub enum RemoveError {
+    /// No source has that id.
+    SourceUnknown,
+    /// A sync of the source is running.
+    SyncRunning,
+    Database,
+    /// The source is deleted, but the audit log could not be written.
+    NotAudited,
+}
+
+/// Every source, by name.
+pub async fn sources(ctx: &Ctx) -> Result<Vec<SourceRecord>, sqlx::Error> {
+    repo::sources(ctx.db()).await
+}
+
+/// The kind only goes into the audit log: the settings can carry a private
+/// key.
+async fn audit(ctx: &Ctx, action: &str, source: &SourceRecord) -> Result<(), ()> {
+    let id = source.id.to_string();
+    let details = json!({ "source": source.source.kind() });
+    ctx.audit(action, Some(("source", &id)), details)
+        .await
+        .map_err(|_| ())
+}
+
+/// The name, the settings and the daily sync as they are to be stored.
+fn checked(input: SourceInput) -> Result<(String, Source, bool), SaveError> {
+    let name = input.name.trim().to_string();
+    if name.is_empty() {
+        return Err(SaveError::NameEmpty);
+    }
+    let source = input.source.checked().map_err(SaveError::Invalid)?;
+    Ok((name, source, input.sync_daily))
+}
+
+/// The database's message is dropped: it can quote the settings.
+fn not_saved(error: sqlx::Error) -> SaveError {
+    match error.as_database_error() {
+        Some(error) if error.is_unique_violation() => SaveError::NameTaken,
+        _ => SaveError::Database,
+    }
+}
+
+pub async fn create_source(ctx: &Ctx, input: SourceInput) -> Result<SourceRecord, SaveError> {
+    let (name, source, sync_daily) = checked(input)?;
+    let created = repo::insert_source(ctx.db(), &name, &source, sync_daily)
+        .await
+        .map_err(not_saved)?;
+    audit(ctx, "calendar.source.created", &created)
+        .await
+        .map_err(|()| SaveError::NotAudited)?;
+    Ok(created)
+}
+
+/// Replaces the source with that id.
+pub async fn update_source(
+    ctx: &Ctx,
+    id: i64,
+    input: SourceInput,
+) -> Result<SourceRecord, SaveError> {
+    let (name, source, sync_daily) = checked(input)?;
+    let updated = repo::update_source(ctx.db(), id, &name, &source, sync_daily)
+        .await
+        .map_err(not_saved)?
+        .ok_or(SaveError::SourceUnknown)?;
+    audit(ctx, "calendar.source.updated", &updated)
+        .await
+        .map_err(|()| SaveError::NotAudited)?;
+    Ok(updated)
+}
+
+/// Deletes a source with its imported events and runs, for good.
+pub async fn remove_source(ctx: &Ctx, id: i64) -> Result<SourceRecord, RemoveError> {
+    let not_deleted = |_: sqlx::Error| RemoveError::Database;
+    let mut transaction = ctx.db().begin().await.map_err(not_deleted)?;
+    // A sync's lock, not waited for: a sync can fetch for a minute
+    if !repo::lock_sync(&mut transaction, id)
+        .await
+        .map_err(not_deleted)?
+    {
+        return Err(RemoveError::SyncRunning);
+    }
+    let removed = repo::delete_source(&mut transaction, id)
+        .await
+        .map_err(not_deleted)?
+        .ok_or(RemoveError::SourceUnknown)?;
+    transaction.commit().await.map_err(not_deleted)?;
+    audit(ctx, "calendar.source.deleted", &removed)
+        .await
+        .map_err(|()| RemoveError::NotAudited)?;
+    Ok(removed)
+}
+
+/// What a sync of a source would change now; nothing is written, not to the
+/// audit log either.
+pub async fn preview_sync(
+    ctx: &Ctx,
+    source: &SourceRecord,
+    feed: impl Future<Output = Result<Vec<u8>, String>>,
+    confirmed: bool,
+) -> Result<Preview, SyncError> {
+    sync::preview(ctx.db(), source, feed, confirmed, Utc::now()).await
+}
+
+/// Why a sync started by a user did not end as it should.
+#[derive(Debug)]
+pub enum SyncSourceError {
+    Sync(SyncError),
+    /// The run was logged, but the audit log could not be written.
+    NotAudited,
+}
+
+/// Syncs a source for the user of `ctx`, who goes into the run and the audit
+/// log by id.
+pub async fn sync_source(
+    ctx: &Ctx,
+    source: &SourceRecord,
+    trigger: Trigger,
+    feed: impl Future<Output = Result<Vec<u8>, String>>,
+    confirmed: bool,
+) -> Result<Run, SyncSourceError> {
+    let by = By {
+        trigger,
+        actor: ctx.actor().user().map(|user| user.id),
+        confirmed,
+    };
+    let run = sync::sync(ctx.db(), source, feed, by, Utc::now())
+        .await
+        .map_err(SyncSourceError::Sync)?;
+    audit(ctx, "calendar.source.synced", source)
+        .await
+        .map_err(|()| SyncSourceError::NotAudited)?;
+    Ok(run)
+}
+
+/// The calendar of a source, fetched when the sync reads it.
+pub fn fetched(source: &SourceRecord) -> impl Future<Output = Result<Vec<u8>, String>> {
+    let url = source.source.url().to_string();
+    async move { fetch::calendar(&url).await }
+}
+
+/// The settings of a source as the one who syncs sees them. The calendar
+/// address is not one of them: it can carry a private key.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct ShownSource {
+    pub kind: &'static str,
+    pub team_suffix: String,
+    pub cup_words: Vec<String>,
+    pub practice_words: Vec<String>,
+    pub timezone: String,
+}
+
+/// A run as the sync page lists it: not who started it.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct ListedRun {
+    pub id: i64,
+    pub trigger: String,
+    /// In the club's timezone.
+    pub started_at: DateTime<Tz>,
+    pub finished_at: DateTime<Tz>,
+    pub result: Outcome,
+    #[serde(flatten)]
+    pub counts: Counts,
+    pub error: Option<String>,
+}
+
+fn listed_run(run: Run) -> ListedRun {
+    ListedRun {
+        id: run.id,
+        trigger: run.trigger,
+        started_at: run.started_at.with_timezone(&zone::club()),
+        finished_at: run.finished_at.with_timezone(&zone::club()),
+        result: run.result,
+        counts: run.counts,
+        error: run.error,
+    }
+}
+
+/// A source as the sync page lists it.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct SyncableSource {
+    pub id: i64,
+    pub name: String,
+    pub sync_daily: bool,
+}
+
+impl From<&SourceRecord> for SyncableSource {
+    fn from(source: &SourceRecord) -> Self {
+        SyncableSource {
+            id: source.id,
+            name: source.name.clone(),
+            sync_daily: source.sync_daily,
+        }
+    }
+}
+
+/// How a source is doing: what it syncs from and how the last syncs ended.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct SourceStatus {
+    #[serde(flatten)]
+    pub listed: SyncableSource,
+    pub source: ShownSource,
+    /// The latest first.
+    pub runs: Vec<ListedRun>,
+}
+
+/// How many runs the sync page shows.
+const SHOWN_RUNS: i64 = 10;
+
+async fn source_by_id(ctx: &Ctx, id: i64) -> Result<Option<SourceRecord>, sqlx::Error> {
+    Ok(sources(ctx)
+        .await?
+        .into_iter()
+        .find(|source| source.id == id))
+}
+
+/// The status of the source with that id; none when there is no such source.
+pub async fn source_status(ctx: &Ctx, id: i64) -> Result<Option<SourceStatus>, sqlx::Error> {
+    let Some(record) = source_by_id(ctx, id).await? else {
+        return Ok(None);
+    };
+    let runs = repo::runs(ctx.db(), id, Some(SHOWN_RUNS)).await?;
+    let listed = SyncableSource::from(&record);
+    let kind = record.source.kind();
+    // Field by field, so that a new setting is not shown by itself
+    let Source::Svenskalag(settings) = record.source;
+    Ok(Some(SourceStatus {
+        listed,
+        source: ShownSource {
+            kind,
+            team_suffix: settings.team_suffix,
+            cup_words: settings.cup_words,
+            practice_words: settings.practice_words,
+            timezone: settings.timezone,
+        },
+        runs: runs.into_iter().map(listed_run).collect(),
+    }))
+}
+
+/// `GET /admin/sources`.
+pub async fn list(ctx: Ctx) -> Response {
+    match sources(&ctx).await {
+        Ok(sources) => Json(json!({ "sources": sources })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `POST /admin/sources`.
+pub async fn create(ctx: Ctx, body: Result<Json<SourceInput>, JsonRejection>) -> Response {
+    // Not axum's own refusal, which repeats the value it could not read
+    let Ok(Json(input)) = body else {
+        return refused(StatusCode::BAD_REQUEST, "source_invalid");
+    };
+    match create_source(&ctx, input).await {
+        Ok(source) => (StatusCode::CREATED, Json(source)).into_response(),
+        Err(error) => not_saved_answer(error),
+    }
+}
+
+/// `PUT /admin/sources/{id}`.
+pub async fn update(
+    ctx: Ctx,
+    Path(id): Path<i64>,
+    body: Result<Json<SourceInput>, JsonRejection>,
+) -> Response {
+    let Ok(Json(input)) = body else {
+        return refused(StatusCode::BAD_REQUEST, "source_invalid");
+    };
+    match update_source(&ctx, id, input).await {
+        Ok(source) => Json(source).into_response(),
+        Err(error) => not_saved_answer(error),
+    }
+}
+
+fn not_saved_answer(error: SaveError) -> Response {
+    match error {
+        SaveError::NameEmpty => refused(StatusCode::BAD_REQUEST, "name_empty"),
+        SaveError::NameTaken => refused(StatusCode::CONFLICT, "name_taken"),
+        SaveError::Invalid(Invalid::UrlNotHttps) => {
+            refused(StatusCode::BAD_REQUEST, "url_not_https")
+        }
+        SaveError::Invalid(Invalid::TimezoneUnknown) => {
+            refused(StatusCode::BAD_REQUEST, "timezone_unknown")
+        }
+        SaveError::SourceUnknown => refused(StatusCode::NOT_FOUND, "source_unknown"),
+        SaveError::Database | SaveError::NotAudited => {
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// `DELETE /admin/sources/{id}`.
+pub async fn delete(ctx: Ctx, Path(id): Path<i64>) -> Response {
+    match remove_source(&ctx, id).await {
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Err(RemoveError::SourceUnknown) => refused(StatusCode::NOT_FOUND, "source_unknown"),
+        Err(RemoveError::SyncRunning) => refused(StatusCode::CONFLICT, "sync_running"),
+        Err(RemoveError::Database | RemoveError::NotAudited) => {
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// `GET /sync/sources`: with whether the caller is an admin, for the page to
+/// link to the settings.
+pub async fn sync_list(ctx: Ctx) -> Response {
+    let is_admin = ctx.actor().user().is_some_and(|user| user.is_admin);
+    let Ok(sources) = sources(&ctx).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let sources: Vec<SyncableSource> = sources.iter().map(SyncableSource::from).collect();
+    Json(json!({ "sources": sources, "is_admin": is_admin })).into_response()
+}
+
+/// `GET /sync/sources/{id}`.
+pub async fn sync_status(ctx: Ctx, Path(id): Path<i64>) -> Response {
+    match source_status(&ctx, id).await {
+        Ok(Some(status)) => Json(status).into_response(),
+        Ok(None) => refused(StatusCode::NOT_FOUND, "source_unknown"),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// The body of Sync now.
+#[derive(Debug, Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct SyncNow {
+    /// The user has said that many events may be deleted.
+    pub confirm: bool,
+}
+
+/// `POST /sync/sources/{id}`: fetches the source's calendar and syncs it.
+pub async fn sync_now(ctx: Ctx, Path(id): Path<i64>, Json(asked): Json<SyncNow>) -> Response {
+    let source = match source_by_id(&ctx, id).await {
+        Ok(Some(source)) => source,
+        Ok(None) => return refused(StatusCode::NOT_FOUND, "source_unknown"),
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    // A task of its own: a closed page drops the request, and the sync must
+    // still come to its end, logged and audited
+    let done = tokio::spawn(async move {
+        let feed = fetched(&source);
+        sync_source(&ctx, &source, Trigger::Manual, feed, asked.confirm).await
+    });
+    match done.await {
+        // Also a run that failed or stopped: the body says how it ended
+        Ok(Ok(run)) => Json(listed_run(run)).into_response(),
+        Ok(Err(SyncSourceError::Sync(SyncError::AlreadyRunning))) => {
+            refused(StatusCode::CONFLICT, "sync_running")
+        }
+        Ok(Err(SyncSourceError::Sync(SyncError::SourceUnknown))) => {
+            refused(StatusCode::NOT_FOUND, "source_unknown")
+        }
+        _ => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+fn refused(status: StatusCode, reason: &'static str) -> Response {
+    (status, Json(json!({ "reason": reason }))).into_response()
+}

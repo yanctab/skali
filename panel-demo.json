@@ -6,13 +6,14 @@
     "description": "Everything the club uses, in one place.",
     "shown": true
   },
-  "tiles": [{ "id": "hello" }, { "id": "games" }, { "id": "games-sync" }, { "id": "weekend-post" }, { "id": "teams" }],
+  "tiles": [{ "id": "hello" }, { "id": "games" }, { "id": "games-sync" }, { "id": "weekend-post" }, { "id": "calendar-sync" }, { "id": "teams" }],
   "sections": [
     {
       "title": "Settings",
       "tiles": [
         { "id": "hello-admin", "visibility": "hidden" },
         { "id": "games-admin", "visibility": "hidden" },
+        { "id": "calendar-admin", "visibility": "hidden" },
         { "id": "teams-admin", "visibility": "hidden" },
         { "id": "context-admin", "visibility": "hidden" },
         { "id": "context-search", "visibility": "hidden" },
