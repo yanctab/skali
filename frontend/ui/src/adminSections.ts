@@ -4,6 +4,7 @@
 
 import type { IconName } from "lucide-react/dynamic";
 import type { ComponentType } from "react";
+import { GeneralPage } from "./GeneralPage";
 import { GroupsPage } from "./GroupsPage";
 import { McpPage } from "./McpPage";
 import { PanelPage } from "./PanelPage";
@@ -27,6 +28,7 @@ export const adminSections: AdminSection[] = [
   { id: "groups", label: "Groups", icon: "users", path: "/admin/groups", page: GroupsPage },
   { id: "theme", label: "Theme", icon: "palette", path: "/admin/theme", page: ThemePage },
   { id: "mcp", label: "MCP", icon: "plug", path: "/admin/mcp", page: McpPage },
+  { id: "general", label: "General", icon: "settings", path: "/admin/general", page: GeneralPage },
 ];
 
 /** Admin pages reached from a section's page, without a menu entry of their own. */

@@ -31,8 +31,8 @@ An early skeleton. What works today:
   writes one log line per tool call (not to the audit log), and returns a result above 30 000
   bytes in parts: the answer names the marker to pass as `next_part` in the next call;
 - one timezone for skali, `Europe/Stockholm` until an admin sets another with
-  `skali settings timezone <name> --as <admin>` or `PUT /api/admin/settings`
-  ([ADR 0030](docs/adr/0030-one-timezone.md)); there is no page for it yet. A tile reads it
+  `skali settings timezone <name> --as <admin>`, on the General page at `/admin/general` or with
+  `PUT /api/admin/settings` ([ADR 0030](docs/adr/0030-one-timezone.md)). A tile reads it
   with `ctx.timezone()`; the calendar does not use it yet;
 - build variants: `variants/<name>.toml` lists the tiles, and
   `just build <name>` builds a `skali` program with exactly those;
@@ -73,7 +73,7 @@ An early skeleton. What works today:
   switch it on or off and to choose who may use it: groups, single users, all logged-in users or
   the public
   ([ADR 0017](docs/adr/0017-panel-layout-in-build-theme-in-admin.md)); admin pages for users,
-  groups, the theme and MCP; login and logout, a page at `/setup`
+  groups, the theme, MCP and the timezone; login and logout, a page at `/setup`
   where an invitation, setup or reset
   link sets a password, an account page at `/account` with the password
   change, and a not found page (`frontend/client`, `frontend/kit`,
