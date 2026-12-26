@@ -28,6 +28,8 @@ interface CalendarViewsProps {
   /** The day whose day, week or month is shown. */
   date: string;
   onDate: (date: string) => void;
+  /** The calendar's timezone, which says what day today is. */
+  timezone?: string;
   /** What the view shows, the earliest first; null until it is read. */
   events: CalendarEvent[] | null;
   /** What they are called; events without it. */
@@ -85,6 +87,7 @@ export function focusPicked(picked: RefObject<boolean>) {
 
 function Body(props: CalendarViewsProps & { picked: RefObject<boolean> }) {
   const { view, onView, date, onDate, events, noun = "events", paging, changes, picked } = props;
+  const now = today(props.timezone);
   // Without paging there is nothing to read more of, such as in a week
   const list = (listed: CalendarEvent[], pages?: Paging) => (
     <EventList
@@ -106,20 +109,21 @@ function Body(props: CalendarViewsProps & { picked: RefObject<boolean> }) {
         view={view}
         date={date}
         onDate={onDate}
+        today={now}
         titleRef={view === "day" ? focusPicked(picked) : undefined}
       />
       {view === "month" ? (
         <MonthGrid
           month={date.slice(0, 7)}
           events={(events ?? []).map((event) => gridEvent(event, false))}
-          today={today()}
+          today={now}
           onPickDay={showDay}
         />
       ) : (
         <TimeGrid
           days={daysOf(view, date)}
           events={(events ?? []).map((event) => gridEvent(event, view === "day"))}
-          today={today()}
+          today={now}
           onPickTime={changes?.onAdd}
           onPickDay={showDay}
           // Empty while the week is read, so that the columns don't flash by
@@ -186,11 +190,12 @@ interface PeriodBarProps {
   view: PeriodView;
   date: string;
   onDate: (date: string) => void;
+  today: string;
   titleRef?: Ref<HTMLParagraphElement>;
 }
 
 /** Which period is shown, and the way to the ones around it. */
-function PeriodBar({ view, date, onDate, titleRef }: PeriodBarProps) {
+function PeriodBar({ view, date, onDate, today, titleRef }: PeriodBarProps) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
       <p ref={titleRef} tabIndex={-1} aria-live="polite" className="font-semibold">
@@ -200,7 +205,7 @@ function PeriodBar({ view, date, onDate, titleRef }: PeriodBarProps) {
         <Button variant="quiet" size="sm" onClick={() => onDate(step(view, date, -1))}>
           Previous
         </Button>
-        <Button variant="quiet" size="sm" onClick={() => onDate(today())}>
+        <Button variant="quiet" size="sm" onClick={() => onDate(today)}>
           Today
         </Button>
         <Button variant="quiet" size="sm" onClick={() => onDate(step(view, date, 1))}>

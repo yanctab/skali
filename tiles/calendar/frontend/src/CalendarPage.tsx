@@ -94,8 +94,8 @@ function readSeasons(
 }
 
 /**
- * What a page opens with: the lists there are to pick from, and what was saved
- * without what is no longer in them.
+ * What a page opens with: the calendar's timezone, the lists there are to pick
+ * from, and what was saved without what is no longer in them.
  */
 export async function openCalendar(
   client: TilePageProps["client"],
@@ -104,15 +104,21 @@ export async function openCalendar(
   saved: Pick<ReturnType<typeof savedCalendar>, "read">,
 ) {
   // Without one of them the rest of the page is still of use
-  const [shown, teams, seasons] = await Promise.all([
+  const [shown, teams, seasons, timezone] = await Promise.all([
     saved.read().catch(() => null),
     readTeams(client, moduleId, prefix).catch(() => null),
     readSeasons(client, moduleId, prefix).catch(() => null),
+    client.readModule<{ timezone: string }>(moduleId, `${prefix}/timezone`).then(
+      ({ timezone }) => timezone,
+      // The page then goes by the reader's day
+      () => undefined,
+    ),
   ]);
   return {
     shown: shown && { ...shown, filter: stillThere(shown.filter, teams, seasons) },
     teams,
     seasons,
+    timezone,
     failed: teams === null || seasons === null,
   };
 }
@@ -133,6 +139,8 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     () => savedCalendar(client, moduleId, tileId, preset.prefix),
     [client, moduleId, tileId, preset.prefix],
   );
+  // The calendar's, which says what day today is
+  const [timezone, setTimezone] = useState<string>();
   // Set when there is nothing, or not all, to filter by
   const [unlisted, setUnlisted] = useState(false);
   // Nothing of the events is read until it is known what was saved
@@ -186,6 +194,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
       setTeams(opened.teams);
       setSeasons(opened.seasons ?? []);
       setUnlisted(opened.failed);
+      setTimezone(opened.timezone);
       setRestored(true);
     });
     return () => {
@@ -202,7 +211,8 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
   }, [client, moduleId, preset.prefix, changed]);
 
   // As a text, so that the list is not read again when the seasons arrive
-  const start = startDay(filter.season, seasons, today());
+  const now = today(timezone);
+  const start = startDay(filter.season, seasons, now);
   const waiting = preset.needsTeam === true && filter.teams.length === 0;
 
   useEffect(() => {
@@ -218,14 +228,14 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
       ({ events, more }) => {
         if (asked !== list.current) return;
         // A season that is over starts at its first day: nothing is before
-        const earlier = start === today();
+        const earlier = start === now;
         setListed({ filter, start, before: [], ahead: events, earlier, more });
       },
       () => {
         if (asked === list.current) setFailed(true);
       },
     );
-  }, [read, filter, start, waiting, restored, changed]);
+  }, [read, filter, start, now, waiting, restored, changed]);
 
   const date = picked ?? start;
   const path =
@@ -432,6 +442,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
           date={date}
           onDate={setPicked}
           noun={preset.noun}
+          timezone={timezone}
           events={
             view === "list"
               ? listed && events

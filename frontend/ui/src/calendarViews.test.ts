@@ -1,11 +1,12 @@
 import type { TilePageProps } from "@skali/kit";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { pages } from "../../../tiles/calendar/frontend/src";
+import { openCalendar } from "../../../tiles/calendar/frontend/src/CalendarPage";
 import { CalendarViews, focusPicked } from "../../../tiles/calendar/frontend/src/CalendarViews";
 import { periodPath } from "../../../tiles/calendar/frontend/src/query";
-import type { CalendarEvent } from "../../../tiles/calendar/frontend/src/schedule";
+import { today, type CalendarEvent } from "../../../tiles/calendar/frontend/src/schedule";
 import { period, step, views, type View } from "../../../tiles/calendar/frontend/src/view";
 
 const practice: CalendarEvent = {
@@ -128,4 +129,51 @@ it("gives the focus to a day once after it was picked, and not otherwise", () =>
   ref(title);
   ref(title);
   expect(focused).toBe(1);
+});
+
+/** A Saturday evening in Stockholm, when it is already Sunday in Auckland. */
+const saturdayEvening = () => {
+  vi.stubEnv("TZ", "Europe/Stockholm");
+  vi.useFakeTimers({ now: new Date("2027-08-21T19:45:00Z"), toFake: ["Date"] });
+};
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+
+it("takes today from the calendar's zone, not from the reader's", () => {
+  saturdayEvening();
+  expect([today("Pacific/Auckland"), today("Europe/Stockholm"), today()]).toEqual([
+    "2027-08-22",
+    "2027-08-21",
+    "2027-08-21",
+  ]);
+});
+
+it("takes the reader's day for a zone that the browser does not know", () => {
+  saturdayEvening();
+  expect(today("Europe/Nowhere")).toBe("2027-08-21");
+});
+
+it("marks the day it is in the calendar's zone in the week and the month", () => {
+  saturdayEvening();
+  const shownIn = (view: View) => {
+    const props = { view, date: "2027-08-21", events: [], onView() {}, onDate() {} };
+    return renderToStaticMarkup(h(CalendarViews, { ...props, timezone: "Pacific/Auckland" }));
+  };
+  expect([
+    /(\d+)<span class="sr-only"> today</.exec(shownIn("week"))?.[1],
+    /aria-label="([^"]*), today/.exec(shownIn("month"))?.[1],
+  ]).toEqual(["22", "Sunday 22 August"]);
+});
+
+it("is told the calendar's zone when a page opens", async () => {
+  const client = {
+    readModule: async (_module: string, path: string) =>
+      path === "/games/timezone" ? { timezone: "Pacific/Auckland" } : { teams: [], seasons: [] },
+  } as unknown as TilePageProps["client"];
+  const saved = { read: async () => null };
+  expect((await openCalendar(client, "calendar", "/games", saved)).timezone).toBe(
+    "Pacific/Auckland",
+  );
 });

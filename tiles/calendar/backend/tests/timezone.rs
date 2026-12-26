@@ -166,3 +166,25 @@ fn a_source_has_no_timezone_of_its_own() {
         assert_eq!((added.body.get("timezone"), option.is_err()), (None, true));
     });
 }
+
+/// A reader who is no admin cannot read skali's settings, and the page needs
+/// the zone to know what day it is there.
+#[test]
+fn each_view_tells_the_zone_to_its_own_readers() {
+    run(async {
+        let (app, _) = app().await;
+        app.set_timezone("Pacific/Auckland").await;
+        let mut told = Vec::new();
+        for (email, tile, path) in [
+            ("cal@club.example", "calendar", "/timezone"),
+            ("tea@club.example", "team-calendar", "/team/timezone"),
+            ("gus@club.example", "games", "/games/timezone"),
+        ] {
+            let user = app.user(email).await;
+            app.grant_to_user(tile, email).await;
+            told.push(app.get(&user, path).await.body);
+        }
+        let auckland = json!({ "timezone": "Pacific/Auckland" });
+        assert_eq!(told, [auckland.clone(), auckland.clone(), auckland]);
+    });
+}
