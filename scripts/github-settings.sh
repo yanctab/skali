@@ -3,7 +3,9 @@
 # maintainer, with their own gh login as an admin; never in CI. It sources no other file, so that
 # what runs with that login is this file and the settings.
 #
-#   github-settings.sh [repo]    without a repo: skali
+#   github-settings.sh [repo] [--apply]    without a repo: skali
+#
+# Without --apply it only reads. With it, what differs is set, and the settings are compared again.
 set -euo pipefail
 
 die() {
@@ -12,7 +14,18 @@ die() {
 }
 
 settings="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/.github/settings.json"
-repo="${1:-skali}"
+repo="" apply=""
+for arg in "$@"; do
+    case "$arg" in
+        --apply) apply=1 ;;
+        -*) die "unknown flag '$arg' (the only one is --apply)" ;;
+        *)
+            [[ -z "$repo" ]] || die "one repo at a time"
+            repo="$arg"
+            ;;
+    esac
+done
+repo="${repo:-skali}"
 for tool in gh jq; do
     command -v "$tool" > /dev/null || die "$tool is not installed: run 'just setup'"
 done
@@ -46,8 +59,11 @@ declare -A path=(
 # in the order they can be set in
 groups=(repository actions selected_actions workflow fork_pr_approval immutable_releases)
 
-errors="$(mktemp)"
-trap 'rm -f "$errors"' EXIT
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+errors="$work/errors"
+# the writes that would make GitHub match, one JSON object each, filled while comparing
+plan="$work/plan"
 
 # get <path> [flag...]: GitHub's answer; on a refusal, fails with GitHub's message in $errors
 get() {
@@ -76,19 +92,52 @@ differences() {
           else empty end'
 }
 
+# planned <label> <method> <path> <body> <setting>...: a write that --apply makes
+planned() {
+    local label="$1" method="$2" at="$3" body="$4"
+    shift 4
+    jq -cn --arg label "$label" --arg method "$method" --arg path "$at" --argjson body "$body" \
+        '{$label, $method, $path, $body, settings: $ARGS.positional}' --args "$@" >> "$plan"
+}
+
 compare_settings() {
-    local group live
+    local group want live found method body changed
     for group in "${groups[@]}"; do
+        want="$(jq -c ".settings.$group" <<< "$wanted")"
         if ! live="$(get "${path[$group]}")"; then
-            echo "$group: cannot be read: $(cat "$errors")"
-            continue
+            # GitHub has no list of allowed actions to show while every action is allowed
+            if [[ "$group" == selected_actions ]] &&
+                live="$(get "${path[actions]}")" && [[ "$(jq -r .allowed_actions <<< "$live")" != selected ]]; then
+                live="$(jq -c 'map_values("not in force, as not only listed actions are allowed")' <<< "$want")"
+            else
+                echo "$group: cannot be read: $(cat "$errors")"
+                continue
+            fi
         fi
-        differences "$group." "$(jq -c ".settings.$group" <<< "$wanted")" "$live"
+        found="$(differences "$group." "$want" "$live")"
+        [[ -z "$found" ]] || echo "$found"
+        # only what was read is written, so that nothing is changed unseen
+        body="$(jq -cn --argjson want "$want" --argjson live "$live" \
+            '$want | with_entries(select(.key as $key | $live | has($key)))')"
+        mapfile -t changed < <(jq -rn --arg group "$group" --argjson body "$body" --argjson live "$live" '
+            def sorted: if type == "array" then sort else . end;
+            $body | to_entries[] | select((.value | sorted) != ($live[.key] | sorted))
+            | "\($group).\(.key): \(.value | tojson)"')
+        [[ ${#changed[@]} -gt 0 ]] || continue
+        method=PUT
+        case "$group" in
+            repository) method=PATCH ;;
+            immutable_releases)
+                [[ "$(jq .enabled <<< "$body")" == true ]] || method=DELETE
+                body=null
+                ;;
+        esac
+        planned "$group" "$method" "${path[$group]}" "$body" "${changed[@]}"
     done
 }
 
 compare_rulesets() {
-    local list name id live ruleset
+    local list name id live ruleset found
     if ! list="$(get "$api/rulesets?per_page=100" --paginate)"; then
         echo "rulesets: cannot be read: $(cat "$errors")"
         return
@@ -99,10 +148,14 @@ compare_rulesets() {
         id="$(jq -r --arg name "$name" '.[] | select(.name == $name and .source_type == "Repository") | .id' <<< "$list")"
         if [[ -z "$id" ]]; then
             echo "ruleset \"$name\": wanted, live it is missing"
+            planned "ruleset \"$name\"" POST "$api/rulesets" "$ruleset" "ruleset \"$name\": new"
         elif ! live="$(get "$api/rulesets/$id")"; then
             echo "ruleset \"$name\": cannot be read: $(cat "$errors")"
         else
-            differences "ruleset \"$name\": " "$(jq -c "$flatten" <<< "$ruleset")" "$(jq -c "$flatten" <<< "$live")"
+            found="$(differences "ruleset \"$name\": " "$(jq -c "$flatten" <<< "$ruleset")" "$(jq -c "$flatten" <<< "$live")")"
+            [[ -n "$found" ]] || continue
+            echo "$found"
+            planned "ruleset \"$name\"" PUT "$api/rulesets/$id" "$ruleset" "ruleset \"$name\": as the file has it"
         fi
     done < <(jq -c '.rulesets[]' <<< "$wanted")
     # the rest, the organization's included
@@ -111,9 +164,31 @@ compare_rulesets() {
         | "ruleset \"\(.name)\" (\(.target), \(.enforcement)): live, but not in the file"' <<< "$list"
 }
 
+# Makes the planned writes; fails when GitHub refuses one
+apply_plan() {
+    local write method at body label refused=0
+    while read -r -u 3 write; do
+        jq -r --arg full "$full" '.settings[] | "\($full): setting \(.)"' <<< "$write"
+        method="$(jq -r .method <<< "$write")"
+        at="$(jq -r .path <<< "$write")"
+        body="$(jq -c .body <<< "$write")"
+        label="$(jq -r .label <<< "$write")"
+        if [[ "$body" == null ]]; then
+            gh api --method "$method" "$at" > /dev/null 2> "$errors"
+        else
+            gh api --method "$method" "$at" --input - <<< "$body" > /dev/null 2> "$errors"
+        fi || {
+            echo "$full: $label: could not be set: $(cat "$errors")"
+            refused=1
+        }
+    done 3< "$plan"
+    return $refused
+}
+
 # compare: prints what differs or cannot be read, and succeeds when there is nothing
 compare() {
     local found
+    : > "$plan"
     found="$(compare_settings; compare_rulesets)"
     if [[ -z "$found" ]]; then
         echo "$full: GitHub has what the file says"
@@ -123,4 +198,13 @@ compare() {
     return 1
 }
 
-compare
+if [[ -z "$apply" ]]; then
+    compare
+    exit
+fi
+! compare || exit 0
+refused=0
+apply_plan || refused=1
+echo "$full: comparing again"
+compare || exit 1
+exit $refused

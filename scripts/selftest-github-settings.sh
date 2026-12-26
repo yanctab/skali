@@ -48,7 +48,19 @@ if [[ "$method" == GET ]]; then
     cat "$file.json" 2> /dev/null || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     exit 0
 fi
-echo "$method $path $(jq -c . <<< "$input")" >> "$GH_WRITES"
+body="$(jq -c . <<< "${input:-null}")"
+echo "$method $path $body" >> "$GH_WRITES"
+rm -f "$file.error"
+if [[ "$method" == POST ]]; then
+    id=$(($(jq 'map(.id) | max // 0' "$file.json") + 1))
+    jq --argjson id "$id" '. + {id: $id, source_type: "Repository"}' <<< "$body" > "${file}_$id.json"
+    jq --slurpfile new "${file}_$id.json" '. + $new' "$file.json" > "$file.new"
+elif [[ "$path" == */immutable-releases ]]; then
+    echo '{"enabled": true}' > "$file.new"
+else
+    jq --argjson body "$body" '. + $body' <(cat "$file.json" 2> /dev/null || echo '{}') > "$file.new"
+fi
+mv "$file.new" "$file.json"
 STUB
 chmod +x "$tmp/bin/gh"
 
@@ -115,6 +127,51 @@ a_ruleset_the_file_does_not_have_is_named() {
     names 'ruleset "ProtectMain" (branch, disabled): live, but not in the file'
 }
 check "a live ruleset that the file does not have is named" a_ruleset_the_file_does_not_have_is_named
+
+# The answers of today, when nothing has been set yet, recorded from GitHub
+apply() {
+    github_settings --apply > "$tmp/applied" 2>&1
+    local status=$?
+    cat "$tmp/applied" "$tmp/writes"
+    return $status
+}
+
+# written <method> <path> <jq filter>: one such write was made, with a body the filter accepts
+written() {
+    local bodies
+    bodies="$(grep -- "^$1 repos/yanctab/$2 " "$tmp/writes" | cut -d' ' -f3-)"
+    jq -es "length == 1 and (.[0] | $3)" <<< "$bodies" > /dev/null || { echo "not written as expected: $1 $2"; return 1; }
+}
+
+apply_sets_what_differs_and_compares_again() {
+    answers unprotected
+    apply || return 1
+    written PATCH skali '.allow_squash_merge and (.allow_merge_commit | not) and .delete_branch_on_merge' &&
+        written PUT skali/actions/permissions '.allowed_actions == "selected" and .sha_pinning_required' &&
+        written PUT skali/actions/permissions/selected-actions '(.patterns_allowed | length) == 6' &&
+        written PUT skali/actions/permissions/fork-pr-contributor-approval '.approval_policy == "all_external_contributors"' &&
+        written PUT skali/immutable-releases '. == null' &&
+        [[ "$(grep -c '^POST repos/yanctab/skali/rulesets ' "$tmp/writes")" == 2 ]] &&
+        grep -qxF 'yanctab/skali: GitHub has what the file says' "$tmp/applied"
+}
+check "--apply sets what differs, then compares again and finds nothing" apply_sets_what_differs_and_compares_again
+
+# it is in the same setting as the default access, so it is never changed unsaid
+apply_names_the_right_to_open_pull_requests() {
+    answers unprotected
+    apply || return 1
+    grep -qF 'setting workflow.can_approve_pull_request_reviews: true' "$tmp/applied"
+}
+check "--apply names it when it changes whether Actions may create pull requests" apply_names_the_right_to_open_pull_requests
+
+apply_changes_only_what_differs() {
+    answers equal
+    change skali_rulesets_2 '.enforcement = "disabled"'
+    change skali '.delete_branch_on_merge = false'
+    apply || return 1
+    [[ "$(cut -d' ' -f1,2 "$tmp/writes" | paste -sd,)" == "PATCH repos/yanctab/skali,PUT repos/yanctab/skali/rulesets/2" ]]
+}
+check "--apply writes only the groups and rulesets that differ" apply_changes_only_what_differs
 
 if [[ $failed -ne 0 ]]; then
     exit 1
