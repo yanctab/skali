@@ -101,12 +101,12 @@ its words.
 
 ## Messages and questions
 
-| Component                   | Use when                                                                                                                                        |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Component                   | Use when                                                                                                                                                |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Message`                   | Something went wrong. It is a box of its own with an icon, on either surface, and screen readers read it out at once. Say what happened and what to do. |
-| `Note`                      | On a dark surface, there is something to know and nothing has gone wrong. It lies flat: it is not a thing to use.                                |
-| `ConfirmDialog`             | A question has to be answered before anything else. Render it to open it; `confirmLabel` names the action ("Delete group"), and Escape cancels. |
-| `ConfirmDialog destructive` | Going ahead cannot be undone: the button is the danger one.                                                                                     |
+| `Note`                      | On a dark surface, there is something to know and nothing has gone wrong. It lies flat: it is not a thing to use.                                       |
+| `ConfirmDialog`             | A question has to be answered before anything else. Render it to open it; `confirmLabel` names the action ("Delete group"), and Escape cancels.         |
+| `ConfirmDialog destructive` | Going ahead cannot be undone: the button is the danger one.                                                                                             |
 
 ## Links and marks
 
@@ -126,14 +126,18 @@ as far as the hero asks, so that each is readable on its tint over the hero.
 | `IconChip tone="secondary"`         | A second kind of thing stands beside the first; keep one tone for one kind.                                                          |
 | `IconChip tone="accent"`            | A kind of thing should be noticed above the others.                                                                                  |
 
-A `Badge` is not a button. An `IconChip` and its icon say nothing to a screen
-reader, so put the words beside it.
+Under the pointer an `ArrowLink` is tinted and its arrow slides, and an
+`IconChip` in a link or button fills with the accent.
+
+A `Badge` stays on one line, so keep it to a word or two. It is not a button.
+An `IconChip` and its icon say nothing to a screen reader, so put the words
+beside it.
 
 ## Numbers
 
-| Component | Use when                                                                                                                                         |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Figures` | What happened or what there is comes down to a few counts that are read side by side, such as what a sync added and deleted. For light surfaces. |
+| Component | Use when                                                                                                                                                                                                                                |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Figures` | What happened or what there is comes down to a few counts that are read side by side, such as what a sync added and deleted. `on="light"` (default) or `on="dark"`, where each count stands on glass, such as in `PageLayout`'s `foot`. |
 
 ## Tile pages
 
