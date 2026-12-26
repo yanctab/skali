@@ -59,6 +59,14 @@ pub async fn put(ctx: Ctx, body: Result<Json<MailChange>, JsonRejection>) -> Res
     Json(settings).into_response()
 }
 
+/// Says that a recipient was added or removed, and which only by its number:
+/// the log holds no address (ADR 0016).
+async fn audit(ctx: &Ctx, action: &str, id: i64) -> Result<(), ()> {
+    ctx.audit(action, Some(("recipient", &id.to_string())), json!({}))
+        .await
+        .map_err(|_| ())
+}
+
 /// The address to add.
 #[derive(Deserialize)]
 #[serde(crate = "skali_module_api::serde")]
@@ -72,7 +80,13 @@ pub async fn add_recipient(ctx: Ctx, body: Result<Json<Added>, JsonRejection>) -
         return refused(StatusCode::BAD_REQUEST, "address_invalid");
     };
     match mail_recipients::add(ctx.db(), &added.address).await {
-        Ok(Ok(recipient)) => (StatusCode::CREATED, Json(recipient)).into_response(),
+        Ok(Ok(recipient)) => {
+            let action = "calendar.weekend_post.recipient_added";
+            if audit(&ctx, action, recipient.id).await.is_err() {
+                return failed();
+            }
+            (StatusCode::CREATED, Json(recipient)).into_response()
+        }
         Ok(Err(Refusal::Invalid)) => refused(StatusCode::BAD_REQUEST, "address_invalid"),
         Ok(Err(Refusal::Taken)) => refused(StatusCode::CONFLICT, "recipient_taken"),
         Ok(Err(Refusal::Full)) => refused(StatusCode::CONFLICT, "recipients_full"),
@@ -83,7 +97,13 @@ pub async fn add_recipient(ctx: Ctx, body: Result<Json<Added>, JsonRejection>) -
 /// `DELETE /admin/weekend-post/mail/recipients/{id}`.
 pub async fn remove_recipient(ctx: Ctx, Path(id): Path<i64>) -> Response {
     match mail_recipients::remove(ctx.db(), id).await {
-        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(true) => {
+            let action = "calendar.weekend_post.recipient_removed";
+            if audit(&ctx, action, id).await.is_err() {
+                return failed();
+            }
+            StatusCode::NO_CONTENT.into_response()
+        }
         Ok(false) => refused(StatusCode::NOT_FOUND, "not_found"),
         Err(_) => failed(),
     }
