@@ -91,14 +91,13 @@ function Body({ view, onView, date, onDate, events, noun = "events", paging }: C
           days={daysOf(view, date)}
           events={(events ?? []).map((event) => gridEvent(event, view === "day"))}
           today={today()}
+          // Empty while the week is read, so that the columns don't flash by
           fallback={
-            view === "week" && events ? (
-              events.length > 0 ? (
-                list(events)
-              ) : (
-                <p>There are no {noun} this week.</p>
-              )
-            ) : undefined
+            view !== "week" ? undefined : !events ? null : events.length > 0 ? (
+              list(events)
+            ) : (
+              <p>There are no {noun} this week.</p>
+            )
           }
         />
       )}

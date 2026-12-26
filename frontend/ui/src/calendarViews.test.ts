@@ -99,3 +99,9 @@ it("opens the club calendar in the week and the game schedule in the list", () =
     "List",
   ]);
 });
+
+it("keeps the seven columns away from a narrow week that is still being read", () => {
+  const props = { view: "week" as const, date: "2098-09-01", onView() {}, onDate() {} };
+  const html = renderToStaticMarkup(h(CalendarViews, { ...props, events: null }));
+  expect(html).toContain('<div class="hidden @2xl:block">');
+});
