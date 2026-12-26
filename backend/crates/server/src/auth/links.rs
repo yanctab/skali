@@ -1,7 +1,8 @@
 //! One-time links: a secret that is shown once and stored only as a hash.
 
 use chrono::{DateTime, Duration, Utc};
-use rand::RngCore;
+use rand::rngs::SysRng;
+use rand::TryRng;
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 
@@ -36,10 +37,12 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// A random secret of 32 bytes, in hex.
+/// A random secret of 32 bytes from the operating system, in hex.
 pub fn new_secret() -> String {
     let mut bytes = [0u8; 32];
-    rand::rngs::OsRng.fill_bytes(&mut bytes);
+    SysRng
+        .try_fill_bytes(&mut bytes)
+        .expect("the operating system gives random bytes");
     hex(&bytes)
 }
 
@@ -177,6 +180,21 @@ mod tests {
             .await
             .unwrap();
         (db, pool, user)
+    }
+
+    #[test]
+    fn a_secret_is_32_random_bytes_in_hex() {
+        let secrets: std::collections::HashSet<String> = (0..100).map(|_| new_secret()).collect();
+        assert_eq!(secrets.len(), 100, "a secret came twice");
+        for secret in &secrets {
+            assert_eq!(secret.len(), 64);
+            assert!(secret.bytes().all(|b| b.is_ascii_hexdigit()));
+        }
+        // No byte is left at zero: by chance, all 100 have one at the same
+        // place once in 10^239 runs
+        for at in 0..32 {
+            assert!(secrets.iter().any(|s| s[2 * at..2 * at + 2] != *"00"));
+        }
     }
 
     #[tokio::test]

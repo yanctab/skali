@@ -244,8 +244,11 @@ fn rewritten(archive: &mut Archive, changed: &[(&str, String)]) -> zip::result::
     let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
     for index in 0..archive.len() {
         let file = archive.by_index_raw(index)?;
-        if changed.iter().all(|(name, _)| file.name() != *name) {
-            writer.raw_copy_file(file)?;
+        // Under the name as it was read: its bytes need not be valid UTF-8,
+        // and a copy of those is a file that is refused
+        let own = file.name()?.into_owned();
+        if changed.iter().all(|(name, _)| own != *name) {
+            writer.raw_copy_file_rename(file, own)?;
         }
     }
     let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
