@@ -51,15 +51,61 @@ impl Mailer for Logging {
         Box::pin(async move {
             let recipients = mail.to.len();
             let sent = self.mailer.send(mail).await;
-            let failed = match &sent {
-                Ok(results) => results.iter().filter(|(_, result)| result.is_err()).count(),
-                Err(_) => recipients,
+            let errors: Vec<&MailError> = match &sent {
+                Ok(results) => results
+                    .iter()
+                    .filter_map(|(_, result)| result.as_ref().err())
+                    .collect(),
+                Err(error) => vec![error; recipients],
             };
-            tracing::info!(module = %self.module, recipients, failed, "mail sent");
+            let failed = errors.len();
+            if failed == 0 {
+                tracing::info!(module = %self.module, recipients, failed, "mail send done");
+            } else {
+                let mut reasons: Vec<String> = Vec::new();
+                for error in errors {
+                    let why = reason(error);
+                    if !reasons.contains(&why) {
+                        reasons.push(why);
+                    }
+                }
+                let reasons = reasons.join(", ");
+                tracing::warn!(module = %self.module, recipients, failed, %reasons, "mail send done");
+            }
             sent
         })
     }
 }
+
+/// Why a mail failed, short enough for the log and with nothing of the
+/// server's own text, which may hold an address.
+fn reason(error: &MailError) -> String {
+    let MailError::Failed(text) = error else {
+        return match error {
+            MailError::NotConfigured => "mail is not configured",
+            MailError::NotAvailableToTools => "not available to MCP tools",
+            _ => "not a valid mail",
+        }
+        .to_string();
+    };
+    let code = text
+        .strip_prefix(REFUSED)
+        .and_then(|rest| rest.strip_suffix(')'))
+        .filter(|code| code.len() == 3 && code.bytes().all(|b| b.is_ascii_digit()));
+    match code {
+        Some(code) => format!("refused ({code})"),
+        None if text.starts_with(TIMED_OUT) => "timed out".to_string(),
+        None if text.starts_with(CANNOT_CONNECT) => "cannot connect".to_string(),
+        None if text.starts_with(NOT_MADE) => "could not be made".to_string(),
+        None => "not sent".to_string(),
+    }
+}
+
+/// The beginnings of the texts of [`MailError::Failed`] that [`reason`] tells apart.
+const TIMED_OUT: &str = "the mail server did not answer in";
+const CANNOT_CONNECT: &str = "cannot connect to the mail server";
+const REFUSED: &str = "the mail server refused the mail (";
+const NOT_MADE: &str = "the mail could not be made";
 
 /// The sender of a deployment with these settings.
 pub(crate) fn sender(settings: Option<Smtp>) -> Arc<dyn Mailer> {
@@ -95,6 +141,18 @@ struct SmtpMailer {
 }
 
 impl SmtpMailer {
+    /// A Message-ID of skali's own, at the domain of the sender's address:
+    /// without one, some servers take a mail for spam.
+    fn message_id(&self) -> String {
+        let (_, domain) = self
+            .settings
+            .from
+            .rsplit_once('@')
+            .unwrap_or(("", "localhost"));
+        let random = &crate::auth::links::new_secret()[..32];
+        format!("<{random}@{domain}>")
+    }
+
     /// The mail as it is sent to one address.
     fn message(&self, mail: &Mail, to: &str) -> Result<Message, MailError> {
         let address = |text: &str| text.parse().map_err(|_| MailError::InvalidAddress);
@@ -103,6 +161,7 @@ impl SmtpMailer {
             address(&self.settings.from)?,
         );
         let builder = Message::builder()
+            .message_id(Some(self.message_id()))
             .from(sender.clone())
             .reply_to(sender)
             .to(Mailbox::new(None, address(to)?))
@@ -121,7 +180,7 @@ impl SmtpMailer {
             }
             builder.multipart(parts)
         }
-        .map_err(|error| MailError::Failed(format!("the mail could not be made: {error}")))
+        .map_err(|error| MailError::Failed(format!("{NOT_MADE}: {error}")))
     }
 
     /// Sends one mail, in at most [`MOST_PER_MAIL`].
@@ -129,7 +188,7 @@ impl SmtpMailer {
         let deadline = Instant::now() + MOST_PER_MAIL;
         let Ok(handed_over) = timeout_at(deadline, self.hand_over(message)).await else {
             return Err(Failure::Server(MailError::Failed(format!(
-                "the mail server did not answer in {} seconds",
+                "{TIMED_OUT} {} seconds",
                 MOST_PER_MAIL.as_secs()
             ))));
         };
@@ -144,7 +203,7 @@ impl SmtpMailer {
     async fn hand_over(&self, message: &Message) -> Result<AsyncSmtpConnection, Failure> {
         let mut connection = self.connect().await.map_err(|error| {
             Failure::Server(MailError::Failed(format!(
-                "cannot connect to the mail server: {}",
+                "{CANNOT_CONNECT}: {}",
                 without_addresses(&error)
             )))
         })?;
@@ -154,7 +213,7 @@ impl SmtpMailer {
         {
             Ok(_) => Ok(connection),
             Err(error) => Err(Failure::Address(MailError::Failed(match error.status() {
-                Some(code) => format!("the mail server refused the mail ({code})"),
+                Some(code) => format!("{REFUSED}{code})"),
                 None => format!("the mail was not sent: {error}"),
             }))),
         }
@@ -472,6 +531,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn each_mail_has_a_message_id_of_its_own_at_the_sender_s_domain() {
+        let server = FakeSmtp::accepting().await;
+        let _ = sender(Some(plain(server.port)))
+            .send(news(&["ann@club.example", "bo@club.example"]))
+            .await;
+        let ids: Vec<String> = server
+            .mails()
+            .iter()
+            .filter_map(|mail| {
+                mail.data
+                    .lines()
+                    .find_map(|line| line.strip_prefix("Message-ID: "))
+                    .map(str::to_string)
+            })
+            .collect();
+        let shaped = |id: &String| {
+            id.starts_with('<')
+                && id.ends_with("@club.example>")
+                && id.len() > "<@club.example>".len()
+        };
+        assert_eq!(
+            (ids.len(), ids.iter().all(shaped), ids.first() != ids.get(1)),
+            (2, true, true),
+            "{ids:?}"
+        );
+    }
+
+    #[tokio::test]
     async fn an_attachment_is_sent_with_its_name_and_content_type() {
         let server = FakeSmtp::accepting().await;
         let mail = Mail {
@@ -513,9 +600,8 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_send_logs_one_line_with_the_module_and_the_counts_and_no_address() {
-        let server = FakeSmtp::refusing("bo@club.example").await;
+    /// What a send to [`THREE`] through this server logs.
+    async fn logged_send(server: &FakeSmtp) -> String {
         let modules = vec![Module::new("notes")
             .tile(Tile::new("notes").available_with("notes.read"))
             .permissions([Permission::new("read", Rule::LoggedIn)])];
@@ -550,9 +636,58 @@ mod tests {
             let _ = ctx.mail().send(news(&THREE)).await;
         }
         let logged = String::from_utf8(logged.0.lock().unwrap().clone()).unwrap();
+        logged.trim_start().to_string()
+    }
+
+    #[tokio::test]
+    async fn a_send_that_reached_everyone_logs_one_info_line_with_the_counts_and_no_address() {
+        let server = FakeSmtp::accepting().await;
         assert_eq!(
-            logged.trim_start(),
-            "INFO skali_server::mail: mail sent module=notes recipients=3 failed=1\n"
+            logged_send(&server).await,
+            "INFO skali_server::mail: mail send done module=notes recipients=3 failed=0\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_send_with_a_refused_address_logs_a_warning_with_the_reason_and_no_address() {
+        let server = FakeSmtp::refusing("bo@club.example").await;
+        assert_eq!(
+            logged_send(&server).await,
+            "WARN skali_server::mail: mail send done module=notes recipients=3 failed=1 \
+             reasons=refused (550)\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_send_to_a_server_that_cannot_be_reached_logs_cannot_connect_and_no_server_text() {
+        let server = FakeSmtp::closing().await;
+        assert_eq!(
+            logged_send(&server).await,
+            "WARN skali_server::mail: mail send done module=notes recipients=3 failed=3 \
+             reasons=cannot connect\n"
+        );
+    }
+
+    #[test]
+    fn a_reason_for_the_log_is_short_and_holds_no_text_of_the_server() {
+        let failed = |text: &str| MailError::Failed(text.to_string());
+        let reasons = [
+            failed("the mail server did not answer in 30 seconds"),
+            failed("cannot connect to the mail server: 421 go away, ann@club.example"),
+            failed("the mail server refused the mail (552)"),
+            failed("the mail was not sent: broken pipe at ann@club.example"),
+            MailError::NotConfigured,
+        ]
+        .map(|error| reason(&error));
+        assert_eq!(
+            reasons,
+            [
+                "timed out",
+                "cannot connect",
+                "refused (552)",
+                "not sent",
+                "mail is not configured"
+            ]
         );
     }
 
