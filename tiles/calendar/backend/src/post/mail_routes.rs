@@ -10,7 +10,7 @@ use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::serde_json::json;
 use skali_module_api::Ctx;
 
-use super::mail;
+use super::mail::{self, Saw, ToAll};
 use super::mail_recipients::{self, Recipient, Refusal};
 use super::mail_sendings;
 use super::mail_settings::{self, MailChange, MailSettings};
@@ -56,6 +56,48 @@ pub async fn send_to_me(ctx: Ctx) -> Response {
     let send = |mail| async { ctx.mail().send(mail).await };
     match mail::send_now(&ctx, Utc::now(), Some(own), send).await {
         Ok(mail::SentNow { outcome, .. }) => {
+            Json(json!({ "result": outcome.result, "reason": outcome.reason })).into_response()
+        }
+        Err(_) => failed(),
+    }
+}
+
+/// `GET /admin/weekend-post/mail/send-to-all`: what sending to everyone would
+/// do now.
+pub async fn read_coming(ctx: Ctx) -> Response {
+    match mail::coming(&ctx, Utc::now()).await {
+        Ok(coming) => Json(coming).into_response(),
+        Err(_) => failed(),
+    }
+}
+
+/// `POST /admin/weekend-post/mail/send-to-all`: the coming weekend's post to
+/// the list, as that weekend's sending.
+pub async fn send_to_all(ctx: Ctx, body: Result<Json<Saw>, JsonRejection>) -> Response {
+    let Ok(Json(saw)) = body else {
+        return refused(StatusCode::BAD_REQUEST, "request_invalid");
+    };
+    let again = saw.sent_at.is_some();
+    let send = |mail| async { ctx.mail().send(mail).await };
+    match mail::send_to_all(&ctx, Utc::now(), saw, send).await {
+        Ok(ToAll::Refused(why)) => refused(StatusCode::CONFLICT, why),
+        Ok(ToAll::Nothing(why)) => Json(json!({ "result": why, "reason": null })).into_response(),
+        Ok(ToAll::Sent {
+            outcome,
+            recipients,
+            failed: missed,
+        }) => {
+            // Numbers only: the log holds no address (ADR 0016)
+            let details = json!({
+                "recipients": recipients,
+                "sent": recipients - missed,
+                "failed": missed,
+                "again": again,
+            });
+            let action = "calendar.weekend_post.sent_to_everyone";
+            if ctx.audit(action, None, details).await.is_err() {
+                return failed();
+            }
             Json(json!({ "result": outcome.result, "reason": outcome.reason })).into_response()
         }
         Err(_) => failed(),

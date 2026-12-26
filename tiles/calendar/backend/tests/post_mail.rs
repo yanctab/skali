@@ -4,7 +4,7 @@
 mod common;
 
 use common::{app, next_weekend, ADMIN, TWO};
-use skali_module_api::serde_json::Value;
+use skali_module_api::serde_json::{self, Value};
 use skali_module_api::sqlx;
 use skali_testing::{json, run, Caller, TestApp};
 
@@ -350,6 +350,14 @@ fn only_one_who_may_configure_sends_the_post_now() {
         for tile in ["calendar", "calendar-sync", "calendar-edit", "weekend-post"] {
             app.grant_to_user(tile, "bob@club.example").await;
         }
+        let mut to_everyone = Vec::new();
+        for method in ["GET", "POST"] {
+            for caller in [&visitor, &bob] {
+                let answer = app.send(caller, method, SEND_TO_ALL, json!({})).await;
+                to_everyone.push(answer.status);
+            }
+        }
+        assert_eq!(to_everyone, [401, 403, 401, 403]);
         let refused = (
             app.send(&visitor, "POST", SEND_TO_ME, json!({}))
                 .await
@@ -365,5 +373,53 @@ fn only_one_who_may_configure_sends_the_post_now() {
         let send = ["post", "send", "--to", "bob@club.example"];
         let granted = app.command("bob@club.example", &send).await;
         assert_eq!((refused, granted.is_ok()), ((401, 403, true, 0), true));
+    });
+}
+
+const SEND_TO_ALL: &str = "/admin/weekend-post/mail/send-to-all";
+
+#[test]
+fn send_to_everyone_says_the_weekend_and_how_many_then_mails_the_list_and_audits_numbers() {
+    run(async {
+        let (app, admin) = app().await;
+        let (saturday, _) = next_weekend(&app, &TWO).await;
+        add(&app, &admin, "ann@club.example").await;
+        add(&app, &admin, "bo@club.example").await;
+        let mut shown = app.get(&admin, SEND_TO_ALL).await.body;
+        let sunday = shown.as_object_mut().unwrap().remove("sunday");
+        let press = json!({ "saturday": saturday, "sent_at": null });
+        let answer = app.send(&admin, "POST", SEND_TO_ALL, press).await;
+        let entry: (String,) = sqlx::query_as(
+            "SELECT details::text FROM skali.audit_log
+             WHERE action = 'calendar.weekend_post.sent_to_everyone'",
+        )
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+        assert_eq!(
+            (
+                shown,
+                sunday.is_some(),
+                (answer.status, answer.body),
+                mailed(&app),
+                serde_json::from_str::<Value>(&entry.0).unwrap()
+            ),
+            (
+                json!({
+                    "saturday": saturday,
+                    "recipients": 2,
+                    "home_games": true,
+                    "sent_at": null,
+                    "under_way": false
+                }),
+                true,
+                (200, json!({ "result": "sent", "reason": null })),
+                vec![vec![
+                    "ann@club.example".to_string(),
+                    "bo@club.example".to_string()
+                ]],
+                json!({ "recipients": 2, "sent": 2, "failed": 0, "again": false })
+            )
+        );
     });
 }

@@ -505,3 +505,172 @@ fn a_tick_that_finds_a_sync_running_leaves_the_mail_to_a_later_one() {
         assert_eq!((during, listed, after), (0, json!([]), 1));
     });
 }
+
+/// A Monday: the coming weekend is that of 16–17 August, as for the tick.
+const MONDAY: &str = "2098-08-11T03:00:00Z";
+
+/// What the dialog of "Send now to everyone" shows now, confirmed.
+async fn saw(ctx: &Ctx) -> mail::Saw {
+    let coming = mail::coming(ctx, MONDAY.parse().unwrap()).await.unwrap();
+    mail::Saw {
+        saturday: coming.saturday,
+        sent_at: coming.sent_at,
+    }
+}
+
+/// A press of "Send to everyone" in a dialog that showed `saw`, and what it
+/// answered: the sending's result, or why nothing was sent.
+async fn press(ctx: &Ctx, saw: mail::Saw) -> &'static str {
+    let send = |mail| async { ctx.mail().send(mail).await };
+    let pressed = mail::send_to_all(ctx, MONDAY.parse().unwrap(), saw, send);
+    match pressed.await.unwrap() {
+        mail::ToAll::Sent { outcome, .. } => outcome.result,
+        mail::ToAll::Nothing(why) | mail::ToAll::Refused(why) => why,
+    }
+}
+
+#[test]
+fn send_to_everyone_is_the_weekends_sending_so_the_tick_does_not_send_it_again() {
+    run(async {
+        let app = mailing().await;
+        sync_games(&app).await;
+        let ctx = app.system_context().await;
+        let pressed = press(&ctx, saw(&ctx).await).await;
+        let mails = tick_at(&app, MONDAY).await.len();
+        assert_eq!(
+            (pressed, mails, sendings(&app).await),
+            (
+                "sent",
+                1,
+                json!([{ "saturday": "2098-08-16", "result": "sent", "reason": null }])
+            )
+        );
+    });
+}
+
+#[test]
+fn send_to_everyone_replaces_a_weekend_that_nobody_got() {
+    run(async {
+        let app = mailing().await;
+        sync_games(&app).await;
+        let ctx = app.system_context().await;
+        let mut replaced = Vec::new();
+        // As the tick leaves a weekend: the last is a sending with no result
+        for left in [
+            "UPDATE calendar.post_sending SET result = 'no_games'",
+            "UPDATE calendar.post_sending SET result = 'no_recipients'",
+            "UPDATE calendar.post_sending SET result = 'failed'",
+            "UPDATE calendar.post_sending SET result = NULL, at = now() - interval '61 minutes'",
+        ] {
+            for query in [
+                "DELETE FROM calendar.post_sending",
+                "INSERT INTO calendar.post_sending (saturday, result) VALUES ('2098-08-16', 'sent')",
+                left,
+            ] {
+                sqlx::query(query).execute(app.db()).await.unwrap();
+            }
+            replaced.push((press(&ctx, saw(&ctx).await).await, sendings(&app).await));
+        }
+        let sent = json!([{ "saturday": "2098-08-16", "result": "sent", "reason": null }]);
+        assert_eq!(replaced, vec![("sent", sent); 4]);
+    });
+}
+
+#[test]
+fn a_weekend_that_has_gone_out_is_sent_again_only_when_the_dialog_said_so() {
+    run(async {
+        let app = mailing().await;
+        sync_games(&app).await;
+        let ctx = app.system_context().await;
+        let before = saw(&ctx).await;
+        tick_at(&app, MONDAY).await;
+        let unaware = press(&ctx, before).await;
+        let told = saw(&ctx).await;
+        let when = told.sent_at.is_some();
+        let again = press(&ctx, told.clone()).await;
+        let twice = press(&ctx, told).await;
+        assert_eq!(
+            (unaware, when, again, twice, app.outbox().len()),
+            ("sent_since", true, "sent", "sent_since", 2)
+        );
+    });
+}
+
+#[test]
+fn a_press_while_the_weekend_is_being_mailed_sends_nothing() {
+    run(async {
+        let app = mailing().await;
+        sync_games(&app).await;
+        let ctx = app.system_context().await;
+        let shown = saw(&ctx).await;
+        let mut during = "";
+        // A second press while the first is still sending
+        let first = mail::send_to_all(&ctx, MONDAY.parse().unwrap(), shown.clone(), |mail| {
+            let (ctx, during) = (&ctx, &mut during);
+            async move {
+                *during = press(ctx, shown).await;
+                ctx.mail().send(mail).await
+            }
+        });
+        first.await.unwrap();
+        assert_eq!((during, app.outbox().len()), ("sending_under_way", 1));
+    });
+}
+
+#[test]
+fn a_press_and_a_tick_send_the_weekend_once_whichever_comes_first() {
+    run(async {
+        let ticking = mailing().await;
+        sync_games(&ticking).await;
+        let ctx = ticking.system_context().await;
+        let shown = saw(&ctx).await;
+        let mut during = "";
+        mail::scheduled(&ctx, MONDAY.parse().unwrap(), |mail| {
+            let (ctx, during) = (&ctx, &mut during);
+            async move {
+                *during = press(ctx, shown).await;
+                ctx.mail().send(mail).await
+            }
+        })
+        .await
+        .unwrap();
+
+        let pressed = mailing().await;
+        sync_games(&pressed).await;
+        let ctx = pressed.system_context().await;
+        let shown = saw(&ctx).await;
+        mail::send_to_all(&ctx, MONDAY.parse().unwrap(), shown, |mail| async {
+            tick_at(&pressed, MONDAY).await;
+            ctx.mail().send(mail).await
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(
+            (during, ticking.outbox().len(), pressed.outbox().len()),
+            ("sending_under_way", 1, 1)
+        );
+    });
+}
+
+#[test]
+fn a_press_with_nothing_to_send_leaves_the_weekend_to_the_tick() {
+    run(async {
+        let app = mailing().await;
+        let ctx = app.system_context().await;
+        // No sync yet, so no games
+        let without_games = press(&ctx, saw(&ctx).await).await;
+        sync_games(&app).await;
+        remove_recipient(&app).await;
+        let without_recipients = press(&ctx, saw(&ctx).await).await;
+        add_recipient(&app, "bo@club.example").await;
+        assert_eq!(
+            (
+                without_games,
+                without_recipients,
+                tick_at(&app, MONDAY).await.len()
+            ),
+            ("no_games", "no_recipients", 1)
+        );
+    });
+}

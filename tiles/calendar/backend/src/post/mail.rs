@@ -3,6 +3,7 @@
 use std::future::Future;
 
 use chrono::{DateTime, NaiveDate, Utc};
+use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::sqlx;
 use skali_module_api::{Attachment, Ctx, Mail, Sent};
 
@@ -183,6 +184,137 @@ where
         outcome: attempted(ids, Vec::new(), sent),
         addresses,
     }
+}
+
+/// What "Send now to everyone" would do now, for its dialog.
+#[derive(Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Coming {
+    pub saturday: NaiveDate,
+    pub sunday: NaiveDate,
+    /// How many are on the list.
+    pub recipients: usize,
+    pub home_games: bool,
+    /// When the post of this weekend went out, if it has.
+    pub sent_at: Option<DateTime<Utc>>,
+    pub under_way: bool,
+}
+
+/// The coming weekend and what has been done about its post.
+pub async fn coming(ctx: &Ctx, now: DateTime<Utc>) -> Result<Coming, String> {
+    let failed = |_: sqlx::Error| "could not read the sending: the database failed".to_string();
+    let (saturday, sunday) = weekend::next(now, zone::of(ctx));
+    let games = routes::home_weekend(ctx, saturday, sunday)
+        .await
+        .ok_or("could not read the games")?;
+    let recipients = mail_recipients::list(ctx.db()).await.map_err(failed)?;
+    let (sent_at, under_way) = mail_sendings::state(ctx.db(), saturday)
+        .await
+        .map_err(failed)?;
+    Ok(Coming {
+        saturday,
+        sunday,
+        recipients: recipients.len(),
+        home_games: !games.listed.days.is_empty(),
+        sent_at,
+        under_way,
+    })
+}
+
+/// What the dialog showed when it was confirmed.
+#[derive(Clone, Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Saw {
+    pub saturday: NaiveDate,
+    pub sent_at: Option<DateTime<Utc>>,
+}
+
+/// What a press of "Send to everyone" came to.
+pub enum ToAll {
+    /// What the dialog said no longer holds: why, and nothing was sent.
+    Refused(&'static str),
+    /// There was nothing to send, so nothing was sent or recorded: the tick
+    /// decides about the weekend as before.
+    Nothing(&'static str),
+    Sent {
+        outcome: Outcome,
+        /// How many it was sent to, and how many of those got nothing.
+        recipients: usize,
+        failed: usize,
+    },
+}
+
+/// Sends the post of the coming weekend to the whole list, as that weekend's
+/// sending: the tick does not send it again.
+pub async fn send_to_all<F>(
+    ctx: &Ctx,
+    now: DateTime<Utc>,
+    saw: Saw,
+    send: impl FnOnce(Mail) -> F,
+) -> Result<ToAll, String>
+where
+    F: Future<Output = Sent>,
+{
+    let failed =
+        |_: sqlx::Error| "could not mail the weekend post: the database failed".to_string();
+    let settings = mail_settings::load(ctx.db()).await.map_err(failed)?;
+    let (saturday, sunday) = weekend::next(now, zone::of(ctx));
+    if saw.saturday != saturday {
+        return Ok(ToAll::Refused("weekend_changed"));
+    }
+    let composed = compose(ctx, &settings.subject_template, saturday, sunday)
+        .await
+        .ok_or("could not make the weekend post")?;
+    let Some(mail) = composed else {
+        return Ok(ToAll::Nothing("no_games"));
+    };
+    let (ids, addresses): (Vec<i64>, Vec<String>) = mail_recipients::list(ctx.db())
+        .await
+        .map_err(failed)?
+        .into_iter()
+        .map(|recipient| (recipient.id, recipient.address))
+        .unzip();
+    if ids.is_empty() {
+        return Ok(ToAll::Nothing("no_recipients"));
+    }
+    let claimed = mail_sendings::claim_again(ctx.db(), saturday, saw.sent_at)
+        .await
+        .map_err(failed)?;
+    let Some(before) = claimed else {
+        let (_, under_way) = mail_sendings::state(ctx.db(), saturday)
+            .await
+            .map_err(failed)?;
+        return Ok(ToAll::Refused(if under_way {
+            "sending_under_way"
+        } else {
+            "sent_since"
+        }));
+    };
+    let sent = send_to(mail, &ids, addresses, send).await;
+    let failures = sent
+        .addresses
+        .iter()
+        .filter(|(_, why)| why.is_some())
+        .count();
+    let mut outcome = sent.outcome;
+    // Those who got it before still have it, so the tick tries only those
+    // this sending missed
+    if !before.reached.is_empty() {
+        outcome.reached.extend(before.reached);
+        outcome.reached.sort_unstable();
+        outcome.reached.dedup();
+        if outcome.result == "failed" {
+            outcome.result = "partly_failed";
+        }
+    }
+    mail_sendings::finish(ctx.db(), saturday, outcome.clone())
+        .await
+        .map_err(failed)?;
+    Ok(ToAll::Sent {
+        outcome,
+        recipients: ids.len(),
+        failed: failures,
+    })
 }
 
 /// The outcome when nothing was to be sent.
