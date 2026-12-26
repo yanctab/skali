@@ -49,8 +49,7 @@ fn the_sync_tile_gives_the_sync_routes_and_nothing_of_the_settings() {
                     "kind": "svenskalag",
                     "team_suffix": "",
                     "cup_words": [],
-                    "practice_words": ["träning"],
-                    "timezone": "Europe/Stockholm"
+                    "practice_words": ["träning"]
                 })
             )
         );

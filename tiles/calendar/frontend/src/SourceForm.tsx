@@ -12,7 +12,6 @@ export interface Source {
   team_suffix: string;
   cup_words: string[];
   practice_words: string[];
-  timezone: string;
 }
 
 /** Why the server refused a source, by its reason. */
@@ -20,7 +19,6 @@ const refusals: Record<string, string> = {
   name_empty: "The source needs a name.",
   name_taken: "Another source already has this name.",
   url_not_https: "The calendar address has to start with https:// or webcal://.",
-  timezone_unknown: "That timezone is not known. Write it like Europe/Stockholm.",
 };
 
 export function refusal(error: unknown): string {
@@ -37,7 +35,6 @@ export function fields(source: Source | null) {
     teamSuffix: source?.team_suffix ?? "",
     cupWords: source?.cup_words.join(", ") ?? "",
     practiceWords: source?.practice_words.join(", ") ?? "träning",
-    timezone: source?.timezone ?? "Europe/Stockholm",
   };
 }
 
@@ -53,7 +50,6 @@ export function values(fields: Fields): Source {
     team_suffix: fields.teamSuffix,
     cup_words: fields.cupWords.split(","),
     practice_words: fields.practiceWords.split(","),
-    timezone: fields.timezone,
   };
 }
 
@@ -120,9 +116,6 @@ export function SourceForm({ source, save, cancel }: SourceFormProps) {
         hint="A title with one of these is a practice. Separate them with commas."
       >
         <TextInput {...input("practiceWords")} />
-      </FormField>
-      <FormField label="Timezone" hint="Of the times in the calendar.">
-        <TextInput autoCapitalize="none" {...input("timezone")} />
       </FormField>
       <Checkbox
         label="Sync every day"

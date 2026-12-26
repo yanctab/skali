@@ -93,20 +93,20 @@ impl From<Written> for Input {
 }
 
 /// A space may stand for the `T`, as is easier to type in a command.
-fn time(written: &str) -> Result<DateTime<Tz>, Error> {
+fn time(written: &str, timezone: Tz) -> Result<DateTime<Tz>, Error> {
     NaiveDateTime::parse_from_str(&written.replacen(' ', "T", 1), TIME)
         .ok()
-        .and_then(|time| svenskalag::local(time, zone::club()))
+        .and_then(|time| svenskalag::local(time, timezone))
         .ok_or(Error::TimeInvalid)
 }
 
-fn event(input: Input) -> Result<Event, Error> {
+fn event(input: Input, timezone: Tz) -> Result<Event, Error> {
     let title = input.title.trim().to_string();
     if title.is_empty() {
         return Err(Error::TitleEmpty);
     }
-    let starts_at = time(&input.starts_at)?;
-    let ends_at = time(&input.ends_at)?;
+    let starts_at = time(&input.starts_at, timezone)?;
+    let ends_at = time(&input.ends_at, timezone)?;
     if ends_at < starts_at {
         return Err(Error::EndBeforeStart);
     }
@@ -118,7 +118,7 @@ fn event(input: Input) -> Result<Event, Error> {
             .filter(|value| game && !value.is_empty())
     };
     let gathers_at = match of_game(input.gathers_at) {
-        Some(written) => time(&written)?,
+        Some(written) => time(&written, timezone)?,
         None => starts_at,
     };
     Ok(Event {
@@ -148,7 +148,7 @@ async fn audit(ctx: &Ctx, action: &str, id: i64) -> Result<(), Error> {
 
 /// The event with that id, as it is written.
 pub async fn get_event(ctx: &Ctx, id: i64) -> Result<Written, Error> {
-    let (event, description) = events::by_id(ctx.db(), id)
+    let (event, description) = events::by_id(ctx, id)
         .await
         .map_err(|_| Error::Database)?
         .ok_or(Error::EventUnknown)?;
@@ -157,7 +157,7 @@ pub async fn get_event(ctx: &Ctx, id: i64) -> Result<Written, Error> {
 
 pub async fn add_event(ctx: &Ctx, input: Input) -> Result<Written, Error> {
     let by = ctx.actor().user().map(|user| user.id);
-    let id = repo::insert_manual_event(ctx.db(), &event(input)?, by)
+    let id = repo::insert_manual_event(ctx.db(), &event(input, zone::of(ctx))?, by)
         .await
         .map_err(|_| Error::Database)?;
     audit(ctx, "calendar.event.created", id).await?;
@@ -175,7 +175,7 @@ async fn manual_only(ctx: &Ctx, id: i64) -> Result<(), Error> {
 /// Replaces what is stored of the event with that id.
 pub async fn edit_event(ctx: &Ctx, id: i64, input: Input) -> Result<Written, Error> {
     manual_only(ctx, id).await?;
-    if !repo::update_manual_event(ctx.db(), id, &event(input)?)
+    if !repo::update_manual_event(ctx.db(), id, &event(input, zone::of(ctx))?)
         .await
         .map_err(|_| Error::Database)?
     {

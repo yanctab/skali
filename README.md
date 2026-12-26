@@ -33,7 +33,7 @@ An early skeleton. What works today:
 - one timezone for skali, `Europe/Stockholm` until an admin sets another with
   `skali settings timezone <name> --as <admin>`, on the General page at `/admin/general` or with
   `PUT /api/admin/settings` ([ADR 0030](docs/adr/0030-one-timezone.md)). A tile reads it
-  with `ctx.timezone()`; the calendar does not use it yet;
+  with `ctx.timezone()`, as the calendar does;
 - build variants: `variants/<name>.toml` lists the tiles, and
   `just build <name>` builds a `skali` program with exactly those;
 - the program: `skali describe [--json]`, `skali serve` and

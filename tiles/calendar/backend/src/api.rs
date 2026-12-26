@@ -203,7 +203,7 @@ fn filter(asked: Asked) -> Result<Filter, ReadError> {
 
 /// The events a reader asked for, the earliest first.
 pub async fn events(ctx: &Ctx, asked: Asked) -> Result<Page, ReadError> {
-    events::list(ctx.db(), &filter(asked)?)
+    events::list(ctx, &filter(asked)?)
         .await
         .map_err(|_| ReadError::Database)
 }
@@ -218,7 +218,7 @@ pub async fn games(ctx: &Ctx, asked: Asked) -> Result<Page, ReadError> {
     let mut kinds = filter.kinds.unwrap_or_else(|| GAMES.to_vec());
     kinds.retain(|kind| GAMES.contains(kind));
     filter.kinds = Some(kinds);
-    events::list(ctx.db(), &filter)
+    events::list(ctx, &filter)
         .await
         .map_err(|_| ReadError::Database)
 }
@@ -270,13 +270,13 @@ fn answered(name: &str, read: Result<Page, ReadError>) -> Response {
 
 /// The seasons that have events, the newest first.
 pub async fn seasons(ctx: &Ctx) -> Result<Vec<season::Season>, sqlx::Error> {
-    Ok(season::of(events::days(ctx.db(), None).await?))
+    Ok(season::of(events::days(ctx, None).await?))
 }
 
 /// The seasons that have games, the newest first, each with the teams that
 /// have them.
 pub async fn game_seasons(ctx: &Ctx) -> Result<Vec<season::Season>, sqlx::Error> {
-    Ok(season::of(events::days(ctx.db(), Some(&GAMES)).await?))
+    Ok(season::of(events::days(ctx, Some(&GAMES)).await?))
 }
 
 /// `GET /seasons`.
@@ -405,7 +405,7 @@ pub async fn preview_sync(
     feed: impl Future<Output = Result<Vec<u8>, String>>,
     confirmed: bool,
 ) -> Result<Preview, SyncError> {
-    sync::preview(ctx.db(), source, feed, confirmed, Utc::now()).await
+    sync::preview(ctx.db(), source, feed, confirmed, Utc::now(), zone::of(ctx)).await
 }
 
 /// Why a sync started by a user did not end as it should.
@@ -430,7 +430,7 @@ pub async fn sync_source(
         actor: ctx.actor().user().map(|user| user.id),
         confirmed,
     };
-    let run = sync::sync(ctx.db(), source, feed, by, Utc::now())
+    let run = sync::sync(ctx.db(), source, feed, by, Utc::now(), zone::of(ctx))
         .await
         .map_err(SyncSourceError::Sync)?;
     audit(ctx, "calendar.source.synced", source)
@@ -454,7 +454,6 @@ pub struct ShownSource {
     pub team_suffix: String,
     pub cup_words: Vec<String>,
     pub practice_words: Vec<String>,
-    pub timezone: String,
 }
 
 /// A run as the sync page lists it: not who started it.
@@ -472,12 +471,12 @@ pub struct ListedRun {
     pub error: Option<String>,
 }
 
-fn listed_run(run: Run) -> ListedRun {
+fn listed_run(run: Run, timezone: Tz) -> ListedRun {
     ListedRun {
         id: run.id,
         trigger: run.trigger,
-        started_at: run.started_at.with_timezone(&zone::club()),
-        finished_at: run.finished_at.with_timezone(&zone::club()),
+        started_at: run.started_at.with_timezone(&timezone),
+        finished_at: run.finished_at.with_timezone(&timezone),
         result: run.result,
         counts: run.counts,
         error: run.error,
@@ -541,9 +540,11 @@ pub async fn source_status(ctx: &Ctx, id: i64) -> Result<Option<SourceStatus>, s
             team_suffix: settings.team_suffix,
             cup_words: settings.cup_words,
             practice_words: settings.practice_words,
-            timezone: settings.timezone,
         },
-        runs: runs.into_iter().map(listed_run).collect(),
+        runs: runs
+            .into_iter()
+            .map(|run| listed_run(run, zone::of(ctx)))
+            .collect(),
     }))
 }
 
@@ -588,9 +589,6 @@ fn not_saved_answer(error: SaveError) -> Response {
         SaveError::NameTaken => refused(StatusCode::CONFLICT, "name_taken"),
         SaveError::Invalid(Invalid::UrlNotHttps) => {
             refused(StatusCode::BAD_REQUEST, "url_not_https")
-        }
-        SaveError::Invalid(Invalid::TimezoneUnknown) => {
-            refused(StatusCode::BAD_REQUEST, "timezone_unknown")
         }
         SaveError::SourceUnknown => refused(StatusCode::NOT_FOUND, "source_unknown"),
         SaveError::Database | SaveError::NotAudited => {
@@ -648,13 +646,14 @@ pub async fn sync_now(ctx: Ctx, Path(id): Path<i64>, Json(asked): Json<SyncNow>)
     };
     // A task of its own: a closed page drops the request, and the sync must
     // still come to its end, logged and audited
+    let timezone = zone::of(&ctx);
     let done = tokio::spawn(async move {
         let feed = fetched(&source);
         sync_source(&ctx, &source, Trigger::Manual, feed, asked.confirm).await
     });
     match done.await {
         // Also a run that failed or stopped: the body says how it ended
-        Ok(Ok(run)) => Json(listed_run(run)).into_response(),
+        Ok(Ok(run)) => Json(listed_run(run, timezone)).into_response(),
         Ok(Err(SyncSourceError::Sync(SyncError::AlreadyRunning))) => {
             refused(StatusCode::CONFLICT, "sync_running")
         }

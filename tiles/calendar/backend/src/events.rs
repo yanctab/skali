@@ -4,6 +4,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
 use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, postgres::PgRow, PgExecutor, Row};
+use skali_module_api::Ctx;
 
 use crate::source::{Kind, Status};
 use crate::zone;
@@ -70,7 +71,7 @@ pub struct Page {
 }
 
 /// The stored events that the filter asks for.
-pub async fn list(db: impl PgExecutor<'_>, filter: &Filter) -> Result<Page, sqlx::Error> {
+pub async fn list(ctx: &Ctx, filter: &Filter) -> Result<Page, sqlx::Error> {
     let given = |values: Vec<String>| (!values.is_empty()).then_some(values);
     let kinds = filter.kinds.as_deref().map(names);
     let order = match filter.before {
@@ -101,17 +102,18 @@ pub async fn list(db: impl PgExecutor<'_>, filter: &Filter) -> Result<Page, sqlx
         .bind(filter.origin)
         .bind(filter.from)
         .bind(filter.to)
-        .bind(zone::club().name())
+        .bind(ctx.timezone().name())
         .bind(filter.before)
         // One more than asked for tells whether there is more
         .bind(filter.limit.map(|limit| limit + 1))
         .bind(filter.offset)
         .bind(filter.status.map(Status::as_str))
-        .fetch_all(db)
+        .fetch_all(ctx.db())
         .await?;
+    let timezone = zone::of(ctx);
     let mut events = rows
         .into_iter()
-        .map(listed)
+        .map(|row| listed(row, timezone))
         .collect::<Result<Vec<_>, _>>()?;
     let limit = filter.limit.map_or(events.len(), |limit| limit as usize);
     let more = events.len() > limit;
@@ -127,17 +129,14 @@ fn names(kinds: &[Kind]) -> Vec<String> {
 }
 
 /// The event with that id, and its description.
-pub async fn by_id(
-    db: impl PgExecutor<'_>,
-    id: i64,
-) -> Result<Option<(Listed, String)>, sqlx::Error> {
+pub async fn by_id(ctx: &Ctx, id: i64) -> Result<Option<(Listed, String)>, sqlx::Error> {
     let row = sqlx::query("SELECT * FROM calendar.event WHERE id = $1")
         .bind(id)
-        .fetch_optional(db)
+        .fetch_optional(ctx.db())
         .await?;
     row.map(|row| {
         let description = row.try_get("description")?;
-        Ok((listed(row)?, description))
+        Ok((listed(row, zone::of(ctx))?, description))
     })
     .transpose()
 }
@@ -145,7 +144,7 @@ pub async fn by_id(
 /// The team, first day and last day of every stored event of these kinds, or
 /// of every kind when none, in the club's timezone.
 pub async fn days(
-    db: impl PgExecutor<'_>,
+    ctx: &Ctx,
     kinds: Option<&[Kind]>,
 ) -> Result<Vec<(String, NaiveDate, NaiveDate)>, sqlx::Error> {
     sqlx::query_as(
@@ -154,9 +153,9 @@ pub async fn days(
          FROM calendar.event
          WHERE $2::text[] IS NULL OR kind = ANY($2)",
     )
-    .bind(zone::club().name())
+    .bind(ctx.timezone().name())
     .bind(kinds.map(names))
-    .fetch_all(db)
+    .fetch_all(ctx.db())
     .await
 }
 
@@ -176,10 +175,10 @@ pub async fn teams(
     .await
 }
 
-fn listed(row: PgRow) -> Result<Listed, sqlx::Error> {
+fn listed(row: PgRow, timezone: Tz) -> Result<Listed, sqlx::Error> {
     let time = |column| {
         row.try_get::<DateTime<Utc>, _>(column)
-            .map(|time| time.with_timezone(&zone::club()))
+            .map(|time| time.with_timezone(&timezone))
     };
     Ok(Listed {
         id: row.try_get("id")?,

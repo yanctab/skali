@@ -6,12 +6,12 @@ use std::future::Future;
 use std::time::Instant;
 
 use chrono::{DateTime, Utc};
+use chrono_tz::Tz;
 use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, Connection, PgConnection, PgExecutor, PgPool};
 
 use crate::repo::{self, Stored};
 use crate::source::{Event, Feed, SourceRecord, Status};
-use crate::zone;
 
 /// Who or what started a sync.
 #[derive(Debug, Clone, Copy)]
@@ -208,6 +208,7 @@ pub async fn sync(
     feed: impl Future<Output = Result<Vec<u8>, String>>,
     by: By,
     now: DateTime<Utc>,
+    timezone: Tz,
 ) -> Result<Run, SyncError> {
     let clock = Instant::now();
     let not_written = |_: sqlx::Error| SyncError::Database;
@@ -229,7 +230,7 @@ pub async fn sync(
     }
     let times = (now, clock);
     let mut events = transaction.begin().await.map_err(not_written)?;
-    let done = match apply(&mut events, source, feed, by, times).await {
+    let done = match apply(&mut events, source, feed, by, times, timezone).await {
         Ok(run) => events.commit().await.map(|()| run).map_err(Undone::from),
         Err(undone) => {
             // Undone before the run that says so is written. Should this
@@ -280,9 +281,12 @@ pub async fn preview(
     feed: impl Future<Output = Result<Vec<u8>, String>>,
     confirmed: bool,
     now: DateTime<Utc>,
+    timezone: Tz,
 ) -> Result<Preview, SyncError> {
-    let events = read(source, feed, now).await.map_err(SyncError::Feed)?;
-    let changes = compare(db, source, &events)
+    let events = read(source, feed, now, timezone)
+        .await
+        .map_err(SyncError::Feed)?;
+    let changes = compare(db, source, &events, timezone)
         .await
         .map_err(|_| SyncError::Database)?;
     let would_stop = changes.stop(&events).filter(|_| !confirmed);
@@ -298,11 +302,12 @@ async fn read(
     source: &SourceRecord,
     feed: impl Future<Output = Result<Vec<u8>, String>>,
     now: DateTime<Utc>,
+    timezone: Tz,
 ) -> Result<Feed, String> {
     let feed = feed.await?;
     source
         .source
-        .events(&feed, now)
+        .events(&feed, now, timezone)
         .map_err(|error| error.to_string())
 }
 
@@ -311,9 +316,9 @@ async fn compare(
     db: impl PgExecutor<'_>,
     source: &SourceRecord,
     feed: &Feed,
+    timezone: Tz,
 ) -> Result<Changes, sqlx::Error> {
-    // In the source's timezone, in which the feed's days are told
-    let timezone = source.source.timezone().unwrap_or_else(zone::club);
+    // In the timezone in which the feed's days are told
     let stored = repo::imported_events(db, source.id, timezone).await?;
     Ok(changes(stored, feed))
 }
@@ -339,9 +344,12 @@ async fn apply(
     feed: impl Future<Output = Result<Vec<u8>, String>>,
     by: By,
     (now, clock): (DateTime<Utc>, Instant),
+    timezone: Tz,
 ) -> Result<Run, Undone> {
-    let events = read(source, feed, now).await.map_err(Undone::Failed)?;
-    let changes = compare(&mut *transaction, source, &events).await?;
+    let events = read(source, feed, now, timezone)
+        .await
+        .map_err(Undone::Failed)?;
+    let changes = compare(&mut *transaction, source, &events, timezone).await?;
     if let Some(why) = changes.stop(&events).filter(|_| !by.confirmed) {
         return Err(Undone::Stopped(changes.counts(), why));
     }

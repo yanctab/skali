@@ -14,8 +14,7 @@ use crate::api::{self, RemoveError, SaveError, SourceInput, SyncSourceError};
 use crate::manual;
 use crate::repo::Stored;
 use crate::source::{
-    default_practice_words, default_timezone, Event, Invalid, Kind, Reason, Source, SourceRecord,
-    Status, Svenskalag,
+    default_practice_words, Event, Invalid, Kind, Reason, Source, SourceRecord, Status, Svenskalag,
 };
 use crate::sync::{Outcome, Preview, Run, SyncError, Trigger};
 
@@ -247,7 +246,6 @@ fn settings(command: Command) -> Command {
                 .action(ArgAction::Append)
                 .help("A word that marks a practice; repeat it for more (default: träning)"),
         )
-        .arg(option("timezone").help("Of the feed's local times (default: Europe/Stockholm)"))
         .arg(
             option("sync-daily")
                 .value_parser(["true", "false"])
@@ -361,7 +359,6 @@ fn input(matches: &ArgMatches, name: String, from: (Svenskalag, bool)) -> Source
     settings.team_suffix = text("team-suffix").unwrap_or(settings.team_suffix);
     settings.cup_words = words("cup-word").unwrap_or(settings.cup_words);
     settings.practice_words = words("practice-word").unwrap_or(settings.practice_words);
-    settings.timezone = text("timezone").unwrap_or(settings.timezone);
     SourceInput {
         name,
         sync_daily: text("sync-daily").map_or(sync_daily, |daily| daily == "true"),
@@ -375,9 +372,6 @@ fn not_saved(error: SaveError) -> String {
         SaveError::NameTaken => "another source has that name",
         SaveError::Invalid(Invalid::UrlNotHttps) => {
             "the calendar address has to start with https:// or webcal://"
-        }
-        SaveError::Invalid(Invalid::TimezoneUnknown) => {
-            "that timezone is not known: write it like Europe/Stockholm"
         }
         SaveError::SourceUnknown => "no source has that name",
         SaveError::Database => "could not write the source",
@@ -401,7 +395,6 @@ async fn add(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
         team_suffix: String::new(),
         cup_words: Vec::new(),
         practice_words: default_practice_words(),
-        timezone: default_timezone(),
     };
     let source = api::create_source(ctx, input(matches, name, (unset, true)))
         .await
