@@ -89,3 +89,42 @@ fn the_team_calendar_has_seasons_and_team_names_under_its_own_permission() {
         );
     });
 }
+
+#[test]
+fn a_grant_of_the_team_calendar_and_of_the_other_tiles_opens_only_its_own_routes() {
+    run(async {
+        let (app, _) = app().await;
+        let mut opened = Vec::new();
+        for (email, tile) in [
+            ("tea@club.example", "team-calendar"),
+            ("cal@club.example", "calendar"),
+            ("gus@club.example", "games"),
+        ] {
+            let user = app.user(email).await;
+            app.grant_to_user(tile, email).await;
+            let mut statuses = Vec::new();
+            for path in [
+                "/team/events?team=P12",
+                "/team/seasons",
+                "/team/teams",
+                "/events",
+                "/seasons",
+                "/teams",
+                "/games",
+                "/games/seasons",
+                "/games/teams",
+            ] {
+                statuses.push(app.get(&user, path).await.status);
+            }
+            opened.push(statuses);
+        }
+        assert_eq!(
+            opened,
+            [
+                [200, 200, 200, 403, 403, 403, 403, 403, 403],
+                [403, 403, 403, 200, 200, 200, 403, 403, 403],
+                [403, 403, 403, 403, 403, 403, 200, 200, 200],
+            ]
+        );
+    });
+}
