@@ -414,6 +414,22 @@ login, is shared by all local deployments, and is emptied when Mailpit's pod is 
 the same settings, so they hold after `just try` and `just argocd-up` alike. The rehearsal of
 production gets none and sends no mail.
 
+**The inbox in a browser** needs `just cluster-trust` once, like every other `*.localhost` address
+of the cluster: Mailpit's certificate is signed by the cluster's own authority.
+
+**To see the weekend post arrive,** open the calendar's settings as an admin and, on the tab Post by
+mail, turn the weekly mail on, set the weekday to today's, and add a recipient (any address, such as
+`someone@example.com`: it ends up in Mailpit). Then run the tick:
+
+```
+just cluster-run demo tick
+```
+
+The post for the first weekend after today shows in the inbox, with its text and its picture. Each
+weekend is mailed only once: a second tick sends nothing for the same weekend, and the
+deployment's database keeps that record. To try again, wait for the next
+weekend or use another deployment.
+
 ### Updating, and what is kept
 
 **`just cluster-up` keeps the data, `just cluster-down` deletes it.** After `just argocd-up` the
