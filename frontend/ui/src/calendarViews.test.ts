@@ -105,3 +105,10 @@ it("keeps the seven columns away from a narrow week that is still being read", (
   const html = renderToStaticMarkup(h(CalendarViews, { ...props, events: null }));
   expect(html).toContain('<div class="hidden @2xl:block">');
 });
+
+it("shows three events at once in a week as a button for their day", () => {
+  const events = [1, 2, 3].map((id) => ({ ...practice, id }));
+  const props = { view: "week" as const, date: "2098-09-01", onView() {}, onDate() {} };
+  const html = renderToStaticMarkup(h(CalendarViews, { ...props, events }));
+  expect(html).toContain('aria-label="3 events at 18:00, Monday 1 September: show the day"');
+});

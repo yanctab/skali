@@ -17,6 +17,11 @@ interface TimeGridProps {
    * of the tab order: offer the same by another button too.
    */
   onPickTime?: (day: string, time: string) => void;
+  /**
+   * With this, more than two events of a week that would sit side by side are
+   * one button that counts them; tapping it calls this, to show their day.
+   */
+  onPickDay?: (day: string) => void;
 }
 
 /** The height of an hour, in rem. */
@@ -25,6 +30,8 @@ const HOUR = 3;
 const SHORTEST = 40;
 /** The hours that are always shown; events outside them widen the grid. */
 const DAYTIME = { first: 8, last: 20 };
+/** How many events of a week's day are read side by side. */
+const SIDE_BY_SIDE = 2;
 
 /** Whether an event is in the row at the top rather than at an hour. */
 const atTop = ({ allDay, startsAt, endsAt }: GridEvent) =>
@@ -42,10 +49,10 @@ interface Placed {
 }
 
 /**
- * The events of one day with the room they take: those that overlap, one
- * through another, share the width in equal columns.
+ * The events of one day with the room they take, in groups that overlap, one
+ * through another: those of a group share the width in equal columns.
  */
-function place(events: GridEvent[]): Placed[] {
+function place(events: GridEvent[]): Placed[][] {
   const timed = events
     .map((event) => {
       const from = minutes(event.startsAt);
@@ -54,6 +61,7 @@ function place(events: GridEvent[]): Placed[] {
       return { event, from, to: Math.max(end, from + SHORTEST), lane: 0, lanes: 1 };
     })
     .sort((a, b) => a.from - b.from || b.to - a.to);
+  const clusters: Placed[][] = [];
   let cluster: Placed[] = [];
   let ends: number[] = [];
   const close = () => {
@@ -63,6 +71,7 @@ function place(events: GridEvent[]): Placed[] {
     if (ends.every((end) => end <= placed.from)) {
       close();
       cluster = [];
+      clusters.push(cluster);
       ends = [];
     }
     const free = ends.findIndex((end) => end <= placed.from);
@@ -71,16 +80,23 @@ function place(events: GridEvent[]): Placed[] {
     cluster.push(placed);
   }
   close();
-  return timed;
+  return clusters;
 }
 
 /**
  * The events of a day or a week against the hours, which run down the side.
- * Events that overlap sit side by side; all-day events and those over more
- * than one day sit in a row at the top. It is a panel of its own. For light
+ * Events that overlap sit side by side, more than two of a week as one button;
+ * all-day events and those over more than one day sit in a row at the top. It is a panel of its own. For light
  * surfaces.
  */
-export function TimeGrid({ days, events, today, fallback, onPickTime }: TimeGridProps) {
+export function TimeGrid({
+  days,
+  events,
+  today,
+  fallback,
+  onPickTime,
+  onPickDay,
+}: TimeGridProps) {
   const last = days[days.length - 1]!;
   const long = events.filter(
     (event) =>
@@ -91,7 +107,7 @@ export function TimeGrid({ days, events, today, fallback, onPickTime }: TimeGrid
   const columns = days.map((day) =>
     place(events.filter((event) => !atTop(event) && dayOf(event.startsAt) === day)),
   );
-  const shown = columns.flat();
+  const shown = columns.flat(2);
   const first = Math.min(DAYTIME.first, ...shown.map(({ from }) => Math.floor(from / 60)));
   const end = Math.max(
     DAYTIME.last,
@@ -163,33 +179,50 @@ export function TimeGrid({ days, events, today, fallback, onPickTime }: TimeGrid
                 if (!onPickTime) return <div key={hour} className={line} style={height} />;
                 const day = days[index]!;
                 const time = `${String(hour).padStart(2, "0")}:00`;
-                const words = inWords(day, { weekday: "long", day: "numeric", month: "long" });
                 return (
                   <button
                     key={hour}
                     type="button"
                     tabIndex={-1}
-                    aria-label={`Add at ${time}, ${words.replace(",", "")}`}
+                    aria-label={`Add at ${time}, ${longDay(day)}`}
                     onClick={() => onPickTime(day, time)}
                     className={`block w-full cursor-pointer ${line} hover:bg-primary-tint`}
                     style={height}
                   />
                 );
               })}
-              {column.map(({ event, from, to, lane, lanes }) => (
-                <Block
-                  key={event.id}
-                  event={event}
-                  className="absolute"
-                  style={{
-                    top: share(from - first * 60),
-                    height: share(Math.min(to, end * 60) - from),
-                    left: `${(lane / lanes) * 100}%`,
-                    width: `${100 / lanes}%`,
-                  }}
-                  time={clockOf(event.startsAt)}
-                />
-              ))}
+              {column.map((cluster) => {
+                const room = (from: number, to: number) => ({
+                  top: share(from - first * 60),
+                  height: share(Math.min(to, end * 60) - from),
+                });
+                if (days.length > 1 && onPickDay && cluster[0]!.lanes > SIDE_BY_SIDE) {
+                  const day = days[index]!;
+                  const { from } = cluster[0]!;
+                  return (
+                    <Crowd
+                      key={cluster[0]!.event.id}
+                      day={day}
+                      events={cluster.map(({ event }) => event)}
+                      style={room(from, Math.max(...cluster.map(({ to }) => to)))}
+                      onPick={() => onPickDay(day)}
+                    />
+                  );
+                }
+                return cluster.map(({ event, from, to, lane, lanes }) => (
+                  <Block
+                    key={event.id}
+                    event={event}
+                    className="absolute"
+                    style={{
+                      ...room(from, to),
+                      left: `${(lane / lanes) * 100}%`,
+                      width: `${100 / lanes}%`,
+                    }}
+                    time={clockOf(event.startsAt)}
+                  />
+                ));
+              })}
             </div>
           ))}
         </div>
@@ -214,12 +247,55 @@ interface BlockProps {
   className?: string;
 }
 
+/** A day with its weekday and month, such as in the name of a button. */
+const longDay = (day: string) =>
+  inWords(day, { weekday: "long", day: "numeric", month: "long" }).replace(",", "");
+
+/** What is said of an event, on one line. */
+const inOneLine = (time: string, event: GridEvent) =>
+  [time, event.title, event.detail, event.kind, event.struck && "Cancelled"]
+    .filter(Boolean)
+    .join(", ");
+
+interface CrowdProps {
+  day: string;
+  /** The earliest first. */
+  events: GridEvent[];
+  style: CSSProperties;
+  onPick: () => void;
+}
+
+/** Events too many to read side by side: how many, and a dot for each kind. */
+function Crowd({ day, events, style, onPick }: CrowdProps) {
+  const time = clockOf(events[0]!.startsAt);
+  const count = `${events.length} events`;
+  return (
+    <div className="absolute inset-x-0 px-px" style={style}>
+      <button
+        type="button"
+        aria-label={`${count} at ${time}, ${longDay(day)}: show the day`}
+        title={events.map((event) => inOneLine(clockOf(event.startsAt), event)).join("\n")}
+        onClick={onPick}
+        className="flex size-full cursor-pointer flex-col items-start overflow-hidden rounded-field border border-muted bg-surface px-1.5 py-0.5 text-left text-sm text-text hover:bg-primary-tint"
+      >
+        <span>
+          <span className="mr-1 font-semibold tabular-nums">{time}</span>
+          {count}
+        </span>
+        <span aria-hidden className="flex flex-wrap gap-1">
+          {[...new Map(events.map(({ kind, tone }) => [kind, tone]))].map(([kind, tone]) => (
+            <span key={kind} className={`size-2 rounded-full ${tones[tone].dot}`} />
+          ))}
+        </span>
+      </button>
+    </div>
+  );
+}
+
 /** One event: its kind's fill with an edge, and as much of it written as fits. */
 function Block({ event, time, style, className = "" }: BlockProps) {
   const { fill, edge } = tones[event.tone];
-  const label = [time, event.title, event.detail, event.kind, event.struck && "Cancelled"]
-    .filter(Boolean)
-    .join(", ");
+  const label = inOneLine(time, event);
   return (
     <div className={`min-w-0 px-px ${className}`} style={style} title={label}>
       <div
