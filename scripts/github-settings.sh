@@ -30,6 +30,13 @@ for tool in gh jq; do
     command -v "$tool" > /dev/null || die "$tool is not installed: run 'just setup'"
 done
 
+jq -e --arg repo "$repo" '.repos | has($repo)' "$settings" > /dev/null ||
+    die "no entry for '$repo' in $settings (it has: $(jq -r '.repos | keys | join(", ")' "$settings"))"
+# an entry that lacks one of these would want less than is meant
+jq -e --arg repo "$repo" '.repos[$repo] | has("ci_check") and (.actions | type == "array")
+    and (.can_create_pull_requests | type == "boolean")' "$settings" > /dev/null ||
+    die "the entry for '$repo' in $settings needs ci_check, actions and can_create_pull_requests"
+
 # What the file wants for the repo: the shared part, with what differs between repos filled in
 wanted="$(jq --arg repo "$repo" '
     .repos[$repo] as $entry | .shared as $shared

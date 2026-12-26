@@ -205,6 +205,43 @@ what_cannot_be_set_is_said() {
 }
 check "what cannot be set is said, and the recipe ends with an error" what_cannot_be_set_is_said
 
+# every repo, against the answers of one where nothing is set
+each_repo_has_an_entry() {
+    local repo file checks
+    for repo in skali skali-claude-plugin ywflow-claude-plugin yanctab-claude-marketplace; do
+        answers unprotected
+        for file in "$tmp/answers"/skali*; do
+            [[ "$repo" == skali ]] || mv "$file" "${file/answers\/skali/answers\/$repo}"
+        done
+        github_settings "$repo" --apply > "$tmp/applied" 2>&1 || { cat "$tmp/applied"; return 1; }
+        checks="$(grep -- "^POST repos/yanctab/$repo/rulesets " "$tmp/writes" | cut -d' ' -f3- |
+            jq -r '.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]
+                | "\(.context) \(.integration_id)"')"
+        case "$repo" in
+            skali) [[ "$checks" == "check 15368" ]] ;;
+            yanctab-claude-marketplace) [[ -z "$checks" ]] ;;
+            *) [[ "$checks" == "validate 15368" ]] ;;
+        esac || { echo "$repo requires: $checks"; return 1; }
+    done
+}
+check "each of the four repos has its entry, with its CI check, the marketplace none" each_repo_has_an_entry
+
+a_repo_without_an_entry_is_refused() {
+    answers equal
+    ! github_settings elsewhere > "$tmp/compared" 2>&1 && grep -q "no entry for 'elsewhere'" "$tmp/compared" && no_writes ||
+        { cat "$tmp/compared"; return 1; }
+}
+check "a repo without an entry is refused" a_repo_without_an_entry_is_refused
+
+a_variant_repo_does_not_get_it() {
+    mkdir -p "$tmp/variant"
+    printf "import '%s/skali.just'\n" "$skali" > "$tmp/variant/justfile"
+    just --justfile "$tmp/variant/justfile" --summary > "$tmp/summary" || return 1
+    ! tr ' ' '\n' < "$tmp/summary" | grep -qx github-settings &&
+        just --justfile "$skali/justfile" --summary | tr ' ' '\n' | grep -x github-settings > /dev/null
+}
+check "a variant repo does not get github-settings" a_variant_repo_does_not_get_it
+
 if [[ $failed -ne 0 ]]; then
     exit 1
 fi
