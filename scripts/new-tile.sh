@@ -228,10 +228,13 @@ TSX
 # The templates' line breaks depend on the length of the id
 rustfmt --edition 2021 "$tile/backend/src/lib.rs" "$tile/backend/tests/routes.rs"
 
-# A variant repo gets its workspace with its first tile
-if [[ ! -f "$REPO_DIR/Cargo.toml" ]]; then
-    printf '[workspace]\nresolver = "2"\nmembers = ["tiles/*/backend"]\n' > "$REPO_DIR/Cargo.toml"
-fi
+# A variant repo gets its workspace with its first tile. The tiles are listed by
+# name because Dependabot does not understand `tiles/*/backend`. A list in
+# another form, such as that pattern, is left as it is; lint names a tile that
+# is missing from it.
+workspace="$REPO_DIR/Cargo.toml"
+[[ -f "$workspace" ]] || printf '[workspace]\nresolver = "2"\nmembers = [\n]\n' > "$workspace"
+sed -i "/^members = \[\$/,/^\]/ s|^\]|    \"tiles/$id/backend\",\n]|" "$workspace"
 
 echo "created tiles/$id/"
 echo "next: fill in tiles/$id/README.md, add \"$id\" to the tiles list of a file in variants/,"

@@ -87,6 +87,22 @@ new_tile_names_both_files() {
     tail -n 2 .new-tile-output | tr '\n' ' ' | grep -q 'variants/.*panel config, panel-<variant>.json'
 }
 check "new-tile ends by naming the variant file and the panel config" new_tile_names_both_files
+new_tile_joins_the_workspace() {
+    local copy status=0
+    printf '[workspace]\nresolver = "2"\nmembers = [\n    "tiles/clubnews/backend",\n]\n' | diff - Cargo.toml || return 1
+    copy="$(mktemp -d)"
+    printf "import '%s/skali/skali.just'\n" "$PWD" > "$copy/justfile"
+    printf '[workspace]\nmembers = [\n    "tiles/first/backend",\n]\n\n[profile.dev]\ndebug = [\n]\n' > "$copy/Cargo.toml"
+    env -C "$copy" just new-tile second &&
+        printf '[workspace]\nmembers = [\n    "tiles/first/backend",\n    "tiles/second/backend",\n]\n\n[profile.dev]\ndebug = [\n]\n' |
+        diff - "$copy/Cargo.toml" || status=1
+    printf '[workspace]\nmembers = ["tiles/*/backend"]\n' > "$copy/Cargo.toml"
+    env -C "$copy" just new-tile third &&
+        printf '[workspace]\nmembers = ["tiles/*/backend"]\n' | diff - "$copy/Cargo.toml" || status=1
+    rm -rf "$copy"
+    return "$status"
+}
+check "new-tile lists the tile by name in Cargo.toml, and leaves a pattern as it is" new_tile_joins_the_workspace
 check "the new tile is in the variant repo, not in skali" test -f tiles/clubnews/backend/src/lib.rs -a ! -e skali/tiles/clubnews
 check "the new tile has an empty migrations folder that git keeps" test -d tiles/clubnews/backend/migrations -a -f tiles/clubnews/backend/migrations/.gitkeep
 new_tile_embeds_its_migrations() {
@@ -151,6 +167,12 @@ YAML
 refuses "a workflow with an unpinned action fails lint, which names the file and the line" \
     "\.github/workflows/ci\.yml:7" just lint
 rm -r .github
+
+cp Cargo.toml .workspace
+sed -i '/clubnews/d' Cargo.toml
+refuses "a tile missing from Cargo.toml's list fails lint, which names it" \
+    "tiles/clubnews/backend is not in the members list" just lint
+mv .workspace Cargo.toml
 
 # Lint refuses hard-coded colours in a tile frontend (ADR 0019)
 colour_page="tiles/clubnews/frontend/src/colour.ts"
