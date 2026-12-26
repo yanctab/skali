@@ -110,7 +110,7 @@ mod tests {
             panel_file: "/repo/panel-test.json",
         };
         let line = ["skali", "tick", "--database-url", url];
-        format!("{:?}", run_from(line, build, modules))
+        format!("{:?}", run_from(line, |_| None, build, modules))
     }
 
     fn exit(code: ExitCode) -> String {

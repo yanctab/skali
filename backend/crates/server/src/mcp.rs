@@ -499,7 +499,7 @@ mod tests {
             panel_file: "/repo/panel-test.json",
         };
         let line = [&["skali", "mcp", "call", "--database-url", url][..], args].concat();
-        format!("{:?}", crate::run_from(line, build, modules()))
+        format!("{:?}", crate::run_from(line, |_| None, build, modules()))
     }
 
     #[test]

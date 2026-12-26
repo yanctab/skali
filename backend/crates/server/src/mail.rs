@@ -236,6 +236,14 @@ impl Mailer for SmtpMailer {
     }
 }
 
+/// The sender that the `SKALI_SMTP_*` variables ask for, or why skali must
+/// not start with them.
+pub(crate) fn from_variables(
+    variable: impl Fn(&str) -> Option<String>,
+) -> Result<Arc<dyn Mailer>, String> {
+    Ok(sender(Smtp::read(variable)?))
+}
+
 /// The sender in the context of an MCP tool (ADR 0031 §2).
 pub(crate) fn refused_to_tools() -> Arc<dyn Mailer> {
     Arc::new(Refusing(MailError::NotAvailableToTools))
@@ -326,7 +334,7 @@ mod tests {
         };
         let url = db.url();
         let line = ["skali", "tick", "--database-url", url.as_str()];
-        let code = run_from(line, build, vec![mailing(&seen)]);
+        let code = run_from(line, |_| None, build, vec![mailing(&seen)]);
         // Dropped on a runtime, which dropping the database needs
         runtime.block_on(async { drop(db) });
         assert_eq!(
@@ -665,5 +673,59 @@ mod tests {
             .send(news(&["ann@club.example"]))
             .await;
         assert_eq!(before_quit(&server), ["EHLO", "MAIL", "RCPT", "DATA"]);
+    }
+
+    /// `skali tick` of a module that mails, with these variables: how it
+    /// ended, and what its send was answered.
+    fn tick_with(set: &[(&str, String)]) -> (String, String) {
+        let seen = Arc::new(Mutex::new(String::new()));
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let db = runtime.block_on(async {
+            let db = TestDb::new().await;
+            crate::database::migrate_command(Some(&db.url()), &[mailing(&seen)])
+                .await
+                .unwrap();
+            db
+        });
+        let build = Build {
+            variant: "test",
+            panel: br#"{"name": "Example Club"}"#,
+            panel_file: "/repo/panel-test.json",
+        };
+        let url = db.url();
+        let line = ["skali", "tick", "--database-url", url.as_str()];
+        let variable = |name: &str| {
+            set.iter()
+                .find(|(set, _)| *set == name)
+                .map(|(_, value)| value.clone())
+        };
+        let code = run_from(line, variable, build, vec![mailing(&seen)]);
+        // Dropped on a runtime, which dropping the database needs
+        runtime.block_on(async { drop(db) });
+        let answered = seen.lock().unwrap().clone();
+        (format!("{code:?}"), answered)
+    }
+
+    #[test]
+    fn the_tick_sends_through_the_configured_server() {
+        // On a runtime of its own, which answers while the tick runs
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let server = runtime.block_on(FakeSmtp::accepting());
+        let ran = tick_with(&[
+            ("SKALI_SMTP_HOST", "127.0.0.1".to_string()),
+            ("SKALI_SMTP_PORT", server.port.to_string()),
+            ("SKALI_SMTP_TLS", "none".to_string()),
+            ("SKALI_SMTP_FROM", "panel@club.example".to_string()),
+        ]);
+        assert_eq!(
+            (ran.0, server.mails().len()),
+            (format!("{:?}", ExitCode::SUCCESS), 1)
+        );
+    }
+
+    #[test]
+    fn the_tick_does_not_start_with_partly_filled_in_mail_settings() {
+        let ran = tick_with(&[("SKALI_SMTP_HOST", "mail.club.example".to_string())]);
+        assert_eq!(ran, (format!("{:?}", ExitCode::FAILURE), String::new()));
     }
 }
