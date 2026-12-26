@@ -16,6 +16,8 @@ export interface Changes {
 /** An event as `GET /events/{id}` answers it. */
 export interface WrittenEvent extends CalendarEvent {
   description: string;
+  /** The title as written: empty for a game that is called by its teams. */
+  own_title: string;
 }
 
 /** The event as the form shows it. Times are local times of the club. */
@@ -38,6 +40,10 @@ export interface EventFields {
 }
 
 export const isGame = (kind: Kind) => kind === "match" || kind === "cup";
+
+/** Whether it can do without a title: a game with both its teams is called by them. */
+export const calledByTeams = ({ kind, home, away }: EventFields) =>
+  isGame(kind) && home.trim() !== "" && away.trim() !== "";
 
 /**
  * Whether the reader may change events. The calendar is asked: the panel leaves
@@ -101,7 +107,7 @@ export function fieldsOf(event: WrittenEvent): EventFields {
   const gathers = event.gathers_at !== event.starts_at;
   return {
     kind: event.kind,
-    title: event.title,
+    title: event.own_title,
     startsAt: local(event.starts_at),
     endsAt: local(event.ends_at),
     team: event.team,
@@ -142,7 +148,8 @@ export function movedTo(fields: EventFields, startsAt: string): EventFields {
 
 /** Why the server refused a change, by its reason. */
 const refusals: Record<string, string> = {
-  title_empty: "The event needs a title.",
+  title_empty:
+    "The event needs a title. A match or a cup with both a home and an away team can do without one.",
   time_invalid: "Fill in both when it starts and when it ends.",
   end_before_start: "It cannot end before it starts.",
   event_unknown: "The event is gone. Reload the page.",

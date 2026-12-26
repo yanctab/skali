@@ -152,9 +152,9 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
 
   // Whether the reader may add, edit and delete events
   const [editor, setEditor] = useState(false);
-  // The event being written; its id is null for a new one
+  // The event being written; null for a new one
   const [form, setForm] = useState<{
-    id: number | null;
+    event: CalendarEvent | null;
     fields: EventFields;
     asked: number;
   } | null>(null);
@@ -313,9 +313,9 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
       });
   }
 
-  function open(id: number | null, fields: EventFields) {
+  function open(event: CalendarEvent | null, fields: EventFields) {
     setRefused(null);
-    setForm({ id, fields, asked: ++opened.current });
+    setForm({ event, fields, asked: ++opened.current });
   }
 
   const changes: Changes = {
@@ -325,7 +325,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     onEdit({ id }) {
       // Read for its description, which no list has
       client.readModule<WrittenEvent>(moduleId, `/events/${id}`).then(
-        (event) => open(id, fieldsOf(event)),
+        (event) => open(event, fieldsOf(event)),
         (error) => setRefused(refusal(error)),
       );
     },
@@ -368,22 +368,23 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
         {form && (
           <Panel>
             <div className="flex flex-col gap-4">
-              <SectionTitle as="h2">{form.id === null ? `New ${one}` : `Edit ${one}`}</SectionTitle>
+              <SectionTitle as="h2">{form.event ? `Edit ${one}` : `New ${one}`}</SectionTitle>
               <EventForm
                 key={form.asked}
                 initial={form.fields}
                 kinds={preset.kinds}
                 teams={teams ?? []}
-                submit={form.id === null ? `Add ${one}` : `Save ${one}`}
+                submit={form.event ? `Save ${one}` : `Add ${one}`}
                 save={async (event) => {
                   const [method, path] =
-                    form.id === null
-                      ? (["POST", "/events"] as const)
-                      : (["PUT", `/events/${form.id}`] as const);
+                    form.event
+                      ? (["PUT", `/events/${form.event.id}`] as const)
+                      : (["POST", "/events"] as const);
                   await client.writeModule(moduleId, method, path, event);
                   done();
                 }}
                 cancel={() => setForm(null)}
+                remove={form.event ? () => changes.onDelete(form.event!) : undefined}
               />
             </div>
           </Panel>

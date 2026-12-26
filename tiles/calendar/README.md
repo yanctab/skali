@@ -634,7 +634,11 @@ be read, nothing is dropped. A visitor's saved filter is not moved to the server
 A holder of `calendar-edit` has "Add event" (in the game schedule "Add game") at the top of each
 of the three pages, and "Edit" and "Delete" on every event added in skali: on its row in the list
 and in a week too narrow for columns, and under the grid of a day, a week or a month, in a list
-headed "Added in skali". A tap on an empty hour of a day or a week adds an event then. The form
+headed "Added in skali". In the grid of a day, a week or a month an event added in skali is also a
+button, which opens its form; the form of an event that is there has "Delete" beside "Save" and
+"Cancel". In a month a tap elsewhere on a day still shows the day; where the month is narrow it
+shows dots and no events, and they are opened from the day. Events that a week folds into one
+button are reached in its day or in the list. A tap on an empty hour of a day or a week adds an event then. The form
 starts with the day of the view (in the list, the day it starts on); the tapped hour, else 18:00, for one hour; the team picked in the
 team calendar (the first of several), else the one team the filter has; and the kind `match` in the
 game schedule. The team is picked from the names of the page or typed. A deletion is asked about

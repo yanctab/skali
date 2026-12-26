@@ -1,5 +1,15 @@
 import type { CSSProperties, ReactNode } from "react";
-import { clockOf, dayOf, inWords, lastDay, tones, type GridEvent } from "./calendar";
+import {
+  clockOf,
+  dayOf,
+  inOneLine,
+  inWords,
+  lastDay,
+  longDay,
+  openName,
+  tones,
+  type GridEvent,
+} from "./calendar";
 import { Panel } from "./Panel";
 
 interface TimeGridProps {
@@ -252,16 +262,6 @@ interface BlockProps {
   narrow?: boolean;
 }
 
-/** A day with its weekday and month, such as in the name of a button. */
-const longDay = (day: string) =>
-  inWords(day, { weekday: "long", day: "numeric", month: "long" }).replace(",", "");
-
-/** What is said of an event, on one line. */
-const inOneLine = (time: string, event: GridEvent) =>
-  [time, event.title, event.detail, event.kind, event.struck && "Cancelled"]
-    .filter(Boolean)
-    .join(", ");
-
 interface CrowdProps {
   day: string;
   /** The earliest first. */
@@ -298,25 +298,41 @@ function Crowd({ day, events, style, className, onPick }: CrowdProps) {
   );
 }
 
-/** One event: its kind's fill with an edge, and as much of it written as fits. */
+/**
+ * One event: its kind's fill with an edge, and as much of it written as fits.
+ * One that can be opened is a button.
+ */
 function Block({ event, time, style, className = "", narrow }: BlockProps) {
   const { fill, edge } = tones[event.tone];
-  const label = inOneLine(time, event);
+  const box = `h-full w-full overflow-hidden rounded-field border-l-3 px-1.5 py-0.5 text-sm break-words ${fill} ${edge} ${event.struck ? "text-muted line-through" : "text-text"}`;
+  const words = (
+    <>
+      {time && (
+        <span className={`mr-1 ${narrow ? "block " : ""}font-semibold tabular-nums`}>{time}</span>
+      )}
+      {event.title}
+      {event.detail && <span className="block text-muted">{event.detail}</span>}
+      <span className="sr-only">
+        , {event.kind}
+        {event.struck && ", Cancelled"}
+      </span>
+    </>
+  );
   return (
-    <div className={`min-w-0 px-px ${className}`} style={style} title={label}>
-      <div
-        className={`h-full overflow-hidden rounded-field border-l-3 px-1.5 py-0.5 text-sm break-words ${fill} ${edge} ${event.struck ? "text-muted line-through" : "text-text"}`}
-      >
-        {time && (
-          <span className={`mr-1 ${narrow ? "block " : ""}font-semibold tabular-nums`}>{time}</span>
-        )}
-        {event.title}
-        {event.detail && <span className="block text-muted">{event.detail}</span>}
-        <span className="sr-only">
-          , {event.kind}
-          {event.struck && ", Cancelled"}
-        </span>
-      </div>
+    <div className={`min-w-0 px-px ${className}`} style={style} title={inOneLine(time, event)}>
+      {event.onOpen ? (
+        // A button centres what is in it: the column keeps the words at the top
+        <button
+          type="button"
+          aria-label={openName(time, event, dayOf(event.startsAt))}
+          onClick={event.onOpen}
+          className={`flex cursor-pointer flex-col text-left hover:brightness-95 ${box}`}
+        >
+          <span>{words}</span>
+        </button>
+      ) : (
+        <div className={box}>{words}</div>
+      )}
     </div>
   );
 }

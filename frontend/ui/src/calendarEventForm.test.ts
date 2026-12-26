@@ -3,8 +3,10 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { CalendarViews } from "../../../tiles/calendar/frontend/src/CalendarViews";
+import { EventForm } from "../../../tiles/calendar/frontend/src/EventForm";
 import {
   dayToAdd,
+  fieldsOf,
   newFields,
   readMayEdit,
   refusal,
@@ -55,6 +57,73 @@ it("has edit and delete of the events added in skali in every view, for holders 
   expect(views.map((view) => [buttons(view, true), buttons(view, false)])).toEqual(
     views.map(() => [changed, []]),
   );
+});
+
+/** The names of what opens an event in a grid. */
+function opens(view: (typeof views)[number], holder: boolean): string[] {
+  const html = renderToStaticMarkup(
+    h(CalendarViews, {
+      view,
+      date: "2098-09-01",
+      events: [imported, added],
+      changes: holder ? changes : undefined,
+      onView() {},
+      onDate() {},
+    }),
+  );
+  return [...html.matchAll(/aria-label="Open ([^"]*)"/g)].map(([, name]) => name!);
+}
+
+it("opens an event added in skali from the day, week and month grid, for holders only", () => {
+  const name = "18:00, Added practice, P12, Practice, Monday 1 September";
+  const grids = ["day", "week", "month"] as const;
+  expect(grids.map((view) => [opens(view, true), opens(view, false)])).toEqual([
+    [[name.replace("P12,", "P12, North Hall,")], []],
+    [[name], []],
+    [[name], []],
+  ]);
+});
+
+/** The form of an event or of a new one. */
+const form = (given: Partial<Parameters<typeof EventForm>[0]> = {}) =>
+  renderToStaticMarkup(
+    h(EventForm, {
+      initial: newFields({ preset: {}, date: "2098-09-03", filter: noFilter }),
+      teams: [],
+      submit: "Save event",
+      save: async () => {},
+      cancel() {},
+      ...given,
+    }),
+  );
+
+it("has delete at hand in the form of an event that is there, not of a new one", () => {
+  expect([form({ remove() {} }).includes(">Delete<"), form().includes(">Delete<")]).toEqual([
+    true,
+    false,
+  ]);
+});
+
+it("asks for no title of a match or a cup that has both its teams", () => {
+  const fields = newFields({ preset: {}, date: "2098-09-03", filter: noFilter });
+  const teams = { home: "Example Club", away: "North IF" };
+  const required = (given: Partial<typeof fields>) =>
+    // The title is the first field
+    /<input[^>]*>/.exec(form({ initial: { ...fields, ...given } }))![0].includes("required");
+  expect([
+    required({ kind: "match", ...teams }),
+    required({ kind: "cup", ...teams }),
+    required({ kind: "practice", ...teams }),
+    required({ kind: "match", home: "Example Club" }),
+  ]).toEqual([false, false, true, true]);
+});
+
+it("shows the written title of an event in its form, and says what a title needs", () => {
+  const written = { ...added, title: "Home Side – Away Side", own_title: "", description: "" };
+  expect([fieldsOf(written).title, refusal(new ApiError(400, "title_empty"))]).toEqual([
+    "",
+    "The event needs a title. A match or a cup with both a home and an away team can do without one.",
+  ]);
 });
 
 it("asks the calendar, not the panel, whether the reader may change events", async () => {

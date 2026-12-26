@@ -1,4 +1,5 @@
 import { createElement as h } from "react";
+import { buttons } from "./testButtons";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import * as kit from "./index";
@@ -109,5 +110,23 @@ describe("the time grid", () => {
       html.split("@min-[9rem]:hidden").length - 1,
       html.includes('aria-label="2 events at 17:30, Monday 16 August: show the day"'),
     ]).toEqual([2, 1, true]);
+  });
+
+  it("makes a button of an event that can be opened, and of no other", () => {
+    const opened: string[] = [];
+    const events = [
+      { ...event("Own", "16T10:00", "16T12:00"), onOpen: () => opened.push("Own") },
+      event("Other", "17T10:00", "17T12:00"),
+      { ...event("Camp", "18T00:00", "19T00:00", true), onOpen: () => opened.push("Camp") },
+    ];
+    const found = buttons(kit.TimeGrid({ days: week, events }));
+    for (const button of found) button.props.onClick();
+    expect([found.map((button) => button.props["aria-label"]), opened]).toEqual([
+      [
+        "Open Camp, Practice, Wednesday 18 August",
+        "Open 10:00, Own, Practice, Monday 16 August",
+      ],
+      ["Camp", "Own"],
+    ]);
   });
 });
