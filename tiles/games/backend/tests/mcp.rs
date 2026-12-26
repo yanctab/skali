@@ -403,6 +403,34 @@ fn list_weekend_home_games_gives_an_internal_game_once_with_both_teams() {
 }
 
 #[test]
+fn list_weekend_home_games_gives_a_cup_of_two_teams_once_per_team() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+        let (saturday, _) = august();
+        let cup = |team: &str| {
+            format!(
+                "BEGIN:VEVENT\nUID:cup-{team}\nSUMMARY:Example Cup // {team} Example Club\n\
+                 DTSTART;VALUE=DATE:{}\nLOCATION:Sport Hall\nEND:VEVENT\n",
+                saturday.format("%Y%m%d")
+            )
+        };
+        with_home_games(&app, &admin, &[saturday], &[cup("F11"), cup("P12")]).await;
+
+        let answer = home_games(&app, json!({ "weekend": saturday })).await;
+
+        let mut teams: Vec<Value> = answer["days"][0]["games"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|game| game["teams"].clone())
+            .collect();
+        teams.sort_by_key(|teams| teams.to_string());
+        assert_eq!(teams, [json!(["F11"]), json!(["P12"])]);
+    });
+}
+
+#[test]
 fn list_weekend_home_games_marks_the_cancelled_and_the_all_day_games() {
     run(async {
         let app = TestApp::new(tile_games::module()).await;
