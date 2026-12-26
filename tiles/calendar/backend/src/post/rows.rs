@@ -1,6 +1,6 @@
 //! From the games of a weekend to the rows of the post.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, FixedOffset, NaiveDate};
 use skali_module_api::serde::{Deserialize, Serialize};
@@ -170,11 +170,14 @@ fn row(game: HomeGame) -> Row {
 pub fn by_day(mut home: Vec<Input>) -> Vec<HomeDay> {
     home.sort_by_key(|game| game.starts_at);
 
-    // How often each side is named: our own club is in every game
+    // In how many games each club is named: ours is in every game
     let mut named: HashMap<String, usize> = HashMap::new();
-    let sides = home.iter().flat_map(|game| [&game.home, &game.away]);
-    for side in sides.flatten() {
-        *named.entry(normalized(side)).or_default() += 1;
+    for game in &home {
+        let sides = [&game.home, &game.away].into_iter().flatten();
+        let clubs: HashSet<String> = sides.map(|side| club(side)).collect();
+        for club in clubs {
+            *named.entry(club).or_default() += 1;
+        }
     }
 
     let mut days: Vec<HomeDay> = Vec::new();
@@ -222,10 +225,22 @@ fn twins(a: &Input, b: &Input) -> bool {
         && normalized(&a.venue) == normalized(&b.venue)
 }
 
-/// The side that is not our club: the one named in fewer games. At our own
-/// venue we are the home side, so the away side when both are named as often.
+/// The club of a side: its first word, so that `North IF P12` and
+/// `North IF Seniors` are one club. A word of up to three letters is the kind
+/// of club, as in `IK North`, so the next word is part of the name too.
+fn club(side: &str) -> String {
+    let side = normalized(side);
+    let mut words = side.split(' ');
+    match (words.next(), words.next()) {
+        (Some(first), Some(second)) if first.chars().count() <= 3 => format!("{first} {second}"),
+        (first, _) => first.unwrap_or_default().to_string(),
+    }
+}
+
+/// The side that is not our club: the one whose club is in fewer games. At our
+/// own venue we are the home side, so the away side when both are in as many.
 fn opponent(game: &Input, named: &HashMap<String, usize>) -> Option<String> {
-    let count = |side: &str| named.get(&normalized(side)).copied().unwrap_or_default();
+    let count = |side: &str| named.get(&club(side)).copied().unwrap_or_default();
     match (&game.home, &game.away) {
         (Some(home), Some(away)) if count(home) < count(away) => Some(home.clone()),
         (_, away) => away.clone(),
