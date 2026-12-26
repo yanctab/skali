@@ -137,12 +137,18 @@ fn the_post_is_mailed_from_the_weekday_until_the_weekend_starts() {
     });
 }
 
+/// The mail step of two ticks at once, on games already synced: what two
+/// whole ticks do when neither finds the other's sync running.
 #[test]
 fn the_same_weekend_is_mailed_once_also_by_two_ticks_at_the_same_time() {
     run(async {
         let app = mailing().await;
-        let sunday = "2098-08-10T03:00:00Z";
-        tokio::join!(tick_at(&app, sunday), tick_at(&app, sunday));
+        sync_games(&app).await;
+        let ctx = app.system_context().await;
+        let now = "2098-08-10T03:00:00Z".parse().unwrap();
+        let mail_it = || mail::scheduled(&ctx, now, |mail| async { ctx.mail().send(mail).await });
+        let (one, other) = tokio::join!(mail_it(), mail_it());
+        one.and(other).unwrap();
         let sent = tick_at(&app, "2098-08-11T03:00:00Z").await.len();
         assert_eq!(sent, 1);
     });
@@ -444,5 +450,23 @@ fn a_sending_with_no_result_is_listed_as_interrupted_once_it_is_old() {
                 json!([{ "saturday": "2098-08-16", "result": "interrupted", "reason": null }])
             )
         );
+    });
+}
+
+/// The sync's lock is held by the test, as by another tick or "Sync now" whose
+/// events are not committed yet.
+#[test]
+fn a_tick_that_finds_a_sync_running_leaves_the_mail_to_a_later_one() {
+    run(async {
+        let app = mailing().await;
+        let ctx = app.system_context().await;
+        let source = api::sources(&ctx).await.unwrap().remove(0);
+        let mut other = app.db().begin().await.unwrap();
+        assert!(repo::lock_sync(&mut other, source.id).await.unwrap());
+        let during = tick_at(&app, "2098-08-10T03:00:00Z").await.len();
+        let listed = sendings(&app).await;
+        other.rollback().await.unwrap();
+        let after = tick_at(&app, "2098-08-10T04:00:00Z").await.len();
+        assert_eq!((during, listed, after), (0, json!([]), 1));
     });
 }

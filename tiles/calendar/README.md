@@ -538,7 +538,9 @@ sending day: the chosen weekday, by the dates of [the club's timezone](#the-club
 sent by the first tick on or after that day, so from a Sunday the weekend is that of six and seven
 days later, and a tick on the Monday or Tuesday after still sends that weekend's post. Once the
 weekend has started it is not sent. Each weekend is sent once, also when two ticks run at the same
-time.
+time. A tick that finds a sync of a source already
+running, by another tick or "Sync now", leaves the mail to a later tick: that sync's events are
+not there yet.
 
 Each [recipient](#data) gets a mail of its own:
 

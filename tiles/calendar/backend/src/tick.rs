@@ -37,6 +37,7 @@ where
         confirmed: false,
     };
     let mut unsynced = Vec::new();
+    let mut syncing_elsewhere = false;
     for listed in sources(ctx).await? {
         // Read anew: the syncs before this one can have taken minutes, and
         // the source may have been changed since
@@ -57,6 +58,7 @@ where
             Err(SyncError::SourceUnknown) => {}
             Err(SyncError::AlreadyRunning) => {
                 tracing::warn!(source = name, "not synced: a sync is already running");
+                syncing_elsewhere = true;
             }
             Err(SyncError::Database | SyncError::Feed(_)) => {
                 tracing::error!(
@@ -67,8 +69,12 @@ where
             }
         }
     }
-    // After the syncs, so that the post has what they brought
-    mail::scheduled(ctx, now, |mail| async move { ctx.mail().send(mail).await }).await?;
+    // After the syncs, so that the post has what they brought. What a sync
+    // running elsewhere brings is not there yet, so the mail, which decides
+    // once whether the weekend has games, is left to a later tick
+    if !syncing_elsewhere {
+        mail::scheduled(ctx, now, |mail| async move { ctx.mail().send(mail).await }).await?;
+    }
     if unsynced.is_empty() {
         Ok(())
     } else {
