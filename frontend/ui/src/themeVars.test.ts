@@ -2,11 +2,9 @@ import { describe, expect, it } from "vitest";
 import { theme } from "./theme";
 import { presets, themeVars } from "./themeVars";
 
-// `initial` lets the styles fall back to the fill they have without an image
 const noImage = {
   "--theme-background-image": "none",
   "--theme-overlay": "transparent",
-  "--theme-tile-fill": "initial",
 };
 const plain = { background: "plain" as const, background_image: null };
 
@@ -38,7 +36,7 @@ describe("theme variables", () => {
     });
   });
 
-  it("puts an image background under a hero-tinted overlay, with a see-through note", () => {
+  it("puts an image background under a hero-tinted overlay, with glass over the hero", () => {
     const stored = {
       hero: "#17402f",
       accent: null,
@@ -52,7 +50,7 @@ describe("theme variables", () => {
     expect(themeVars(stored, theme.colors)).toMatchObject({
       "--theme-background-image": 'url("/api/images/background?v=1")',
       "--theme-overlay": "color-mix(in srgb, #17402f 70%, transparent)",
-      "--theme-tile-fill": "color-mix(in srgb, #17402f 60%, transparent)",
+      "--theme-glass-under": "color-mix(in srgb, #17402f 48%, transparent)",
     });
   });
 
@@ -265,5 +263,33 @@ describe("theme presets", () => {
       secondary: "#2e5e4e",
       page: "#f8f3ec",
     });
+  });
+});
+
+describe("the colours on a dark surface", () => {
+  // An admin's own colours may be harder than the presets'
+  it.each([
+    { name: "pale hero", hero: theme.colors.page },
+    { name: "loud accent", accent: "#ff00c8" },
+    { name: "near-grey primary", primary: "#6b6f76", secondary: "#6e6a66" },
+  ])("reach 4.5:1 on the strongest tint the marks use: $name", ({ name, ...colours }) => {
+    const stored = { ...presets[0], ...colours, logo: null, ...plain };
+    const vars = themeVars(stored, theme.colors);
+    const hero = vars["--theme-hero"];
+    const onTint = (ink: string, tint: string, share: number) => {
+      const mixed = [1, 3, 5].map((at) => {
+        const [over, under] = [tint, hero].map((hex) => parseInt(hex.slice(at, at + 2), 16));
+        return Math.round((over * share + under * (100 - share)) / 100)
+          .toString(16)
+          .padStart(2, "0");
+      });
+      return contrast(ink, `#${mixed.join("")}`);
+    };
+    for (const role of ["primary", "secondary", "accent", "danger"]) {
+      const ink = vars[`--theme-${role}-on-dark`];
+      expect(onTint(ink, ink, 14), `${name} ${role}`).toBeGreaterThanOrEqual(4.5);
+    }
+    const onHero = vars["--theme-on-hero"];
+    expect(onTint(onHero, onHero, 12), `${name} neutral`).toBeGreaterThanOrEqual(4.5);
   });
 });

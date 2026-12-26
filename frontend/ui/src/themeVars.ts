@@ -186,7 +186,8 @@ function over(colour: string, share: number, under: string): string {
 /**
  * Each role as coloured text on the hero, for the kit's `on="dark"` looks: the
  * hero's text colour is mixed into it only as far as it takes to reach 4.5:1 on
- * a 10% tint of itself over the hero, and so on the bare hero too.
+ * a 14% tint of itself over the hero, the strongest the kit uses, and so on the
+ * fainter ones and on the bare hero too.
  */
 function onDarkShades(roles: Record<string, string>, hero: string, onHero: string) {
   // A little over 4.5: a browser rounds the see-through tint its own way
@@ -194,7 +195,7 @@ function onDarkShades(roles: Record<string, string>, hero: string, onHero: strin
   return Object.fromEntries(
     Object.entries(roles).map(([role, colour]) => {
       let shade = colour;
-      for (let step = 1; step <= 50 && contrast(shade, over(shade, 0.1, hero)) < painted; step++) {
+      for (let step = 1; step <= 50 && contrast(shade, over(shade, 0.14, hero)) < painted; step++) {
         shade = over(onHero, step / 50, colour);
       }
       return [`--theme-${role}-on-dark`, shade];
@@ -204,15 +205,13 @@ function onDarkShades(roles: Record<string, string>, hero: string, onHero: strin
 
 /**
  * What keeps the panel readable over a photo: the photo lies under a veil of
- * the hero colour, and a note is filled with it (the tiles have their glass).
- * With a plain background, `initial` leaves the note with its own fill.
+ * the hero colour (the tiles and notes have the hero under them besides).
  */
 function backdrop(stored: Theme | null, hero: string) {
   const image = backgroundImage(stored);
   return {
     "--theme-background-image": image ? `url("${image}")` : "none",
     "--theme-overlay": image ? mix(hero, 70) : "transparent",
-    "--theme-tile-fill": image ? mix(hero, 60) : "initial",
   };
 }
 

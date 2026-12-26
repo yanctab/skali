@@ -101,18 +101,18 @@ its words.
 
 ## Messages and questions
 
-| Component                   | Use when                                                                                                                                        |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Message`                   | Something went wrong. Screen readers read it out at once. Say what happened and what to do.                                                     |
-| `Note`                      | On a dark surface, there is something to know and nothing has gone wrong.                                                                       |
-| `ConfirmDialog`             | A question has to be answered before anything else. Render it to open it; `confirmLabel` names the action ("Delete group"), and Escape cancels. |
-| `ConfirmDialog destructive` | Going ahead cannot be undone: the button is the danger one.                                                                                     |
+| Component                   | Use when                                                                                                                                                |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Message`                   | Something went wrong. It is a box of its own with an icon, on either surface, and screen readers read it out at once. Say what happened and what to do. |
+| `Note`                      | On a dark surface, there is something to know and nothing has gone wrong. It lies flat: it is not a thing to use.                                       |
+| `ConfirmDialog`             | A question has to be answered before anything else. Render it to open it; `confirmLabel` names the action ("Delete group"), and Escape cancels.         |
+| `ConfirmDialog destructive` | Going ahead cannot be undone: the button is the danger one.                                                                                             |
 
 ## Links and marks
 
 Each takes `on="light"` (default) or `on="dark"`, the surface it is on, as
 `Eyebrow` does. On `dark` the tones are the same roles, lightened or darkened
-as far as the hero asks.
+as far as the hero asks, so that each is readable on its tint over the hero.
 
 | Component                           | Use when                                                                                                                             |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -126,14 +126,18 @@ as far as the hero asks.
 | `IconChip tone="secondary"`         | A second kind of thing stands beside the first; keep one tone for one kind.                                                          |
 | `IconChip tone="accent"`            | A kind of thing should be noticed above the others.                                                                                  |
 
-A `Badge` is not a button. An `IconChip` and its icon say nothing to a screen
-reader, so put the words beside it.
+Under the pointer an `ArrowLink` is tinted and its arrow slides, and an
+`IconChip` in a link or button fills with the accent.
+
+A `Badge` stays on one line, so keep it to a word or two. It is not a button.
+An `IconChip` and its icon say nothing to a screen reader, so put the words
+beside it.
 
 ## Numbers
 
-| Component | Use when                                                                                                                                         |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Figures` | What happened or what there is comes down to a few counts that are read side by side, such as what a sync added and deleted. For light surfaces. |
+| Component | Use when                                                                                                                                                                                                                                |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Figures` | What happened or what there is comes down to a few counts that are read side by side, such as what a sync added and deleted. `on="light"` (default) or `on="dark"`, where each count stands on glass, such as in `PageLayout`'s `foot`. |
 
 ## Tile pages
 
@@ -172,7 +176,7 @@ thinned as in `bg-danger/10`.
 | `accent`                                                                   | What stands out on the dark surface; too weak as text on light ones.               |
 | `on-primary`, `on-secondary`, `on-accent`                                  | Text on a fill of that role.                                                       |
 | `primary-ink`, `secondary-ink`, `accent-ink`                               | Coloured text on a light surface.                                                  |
-| `primary-on-dark`, `secondary-on-dark`, `accent-on-dark`, `danger-on-dark` | Coloured text on the hero, or on a `/10` tint of the same name over it.            |
+| `primary-on-dark`, `secondary-on-dark`, `accent-on-dark`, `danger-on-dark` | Coloured text on the hero, or on a tint of the same name over it, at most `/14`.   |
 | `primary-tint`, `secondary-tint`, `accent-tint`                            | A faint fill under what is marked or under the pointer, with the role's ink on it. |
 | `primary-hover`, `secondary-hover`, `accent-hover`                         | A filled part of that role under the pointer.                                      |
 | `hero-glow`, `accent-glow`                                                 | A glow or a shadow; never under text that depends on it.                           |
