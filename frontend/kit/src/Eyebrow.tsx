@@ -15,9 +15,5 @@ interface EyebrowProps {
  * A few words over a title that say what kind of thing follows.
  */
 export function Eyebrow({ children, on = "light" }: EyebrowProps) {
-  return (
-    <p className={`text-xs font-semibold tracking-widest break-words uppercase ${looks[on]}`}>
-      {children}
-    </p>
-  );
+  return <p className={`text-detail font-[650] break-words ${looks[on]}`}>{children}</p>;
 }

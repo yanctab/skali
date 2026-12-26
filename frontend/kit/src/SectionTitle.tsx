@@ -1,8 +1,9 @@
 import type { ComponentProps, ReactNode } from "react";
+import { IconChip } from "./IconChip";
 
 const sizes = {
-  h2: "text-2xl",
-  h3: "text-lg",
+  h2: "text-section-title",
+  h3: "text-tile-title",
 };
 
 interface SectionTitleProps {
@@ -10,6 +11,10 @@ interface SectionTitleProps {
   as?: keyof typeof sizes;
   /** For what points to the heading, such as `aria-labelledby` or a `#` link. */
   id?: ComponentProps<"h2">["id"];
+  /** Marks what kind of part it heads, in an `IconChip`. For light surfaces. */
+  icon?: ReactNode;
+  /** The chip's role; one tone for one kind of part. */
+  tone?: ComponentProps<typeof IconChip>["tone"];
   children: ReactNode;
 }
 
@@ -17,13 +22,20 @@ interface SectionTitleProps {
  * The heading of a part of a page. It takes the text colour of the surface it
  * is on.
  */
-export function SectionTitle({ as: Heading = "h2", id, children }: SectionTitleProps) {
-  return (
+export function SectionTitle({ as: Heading = "h2", id, icon, tone, children }: SectionTitleProps) {
+  const heading = (
     <Heading
       id={id}
-      className={`font-display font-extrabold leading-tight tracking-tight text-balance break-words ${sizes[Heading]}`}
+      className={`font-display font-extrabold text-balance break-words ${sizes[Heading]}`}
     >
       {children}
     </Heading>
+  );
+  if (!icon) return heading;
+  return (
+    <div className="flex items-center gap-3">
+      <IconChip tone={tone}>{icon}</IconChip>
+      {heading}
+    </div>
   );
 }

@@ -25,4 +25,13 @@ describe("Card", () => {
     const badge = renderToStaticMarkup(h(Badge, { on: "dark", children: "Public" }));
     expect(renderToStaticMarkup(h(Card, { title: "Hello", badge: "Public" }))).toContain(badge);
   });
+
+  it("is glass with depth when it can be opened", () => {
+    expect(classes()).toEqual(expect.arrayContaining(["glass", "shadow-tile"]));
+  });
+
+  it.each(["disabled", "switchedOff"])("lies flat when %s: depth says what can be used", (off) => {
+    const flat = Card({ title: "Hello", [off]: true }).props.className as string;
+    expect(flat).not.toMatch(/(^|[ :])(glass|shadow-)/);
+  });
 });

@@ -51,6 +51,21 @@
     0 22px 40px -24px var(--theme-page-shade-far);
 }
 
+/*
+ * A page whose content begins with a panel, also inside a wrapper or two: the
+ * panel then overlaps the band over it. Anything else first would be dark text
+ * on the dark band, so it stays below.
+ */
+@custom-variant panel-first {
+  &:has(
+    [data-page-body] > .kit-panel:first-child,
+    [data-page-body] > :first-child > .kit-panel:first-child,
+    [data-page-body] > :first-child > :first-child > .kit-panel:first-child
+  ) {
+    @slot;
+  }
+}
+
 /* A see-through surface on the dark, lit from above, that blurs what is behind it */
 @utility glass {
   background-image:

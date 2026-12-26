@@ -11,11 +11,23 @@ interface TabsProps {
   label: string;
   /** At least one; the first is selected to begin with. */
   tabs: Tab[];
+  /** The surface it is on: `dark` for the hero. */
+  on?: keyof typeof looks;
 }
 
-const look = {
-  selected: "border-primary font-semibold",
-  other: "border-transparent text-text/70 hover:bg-primary/8 hover:text-text",
+// The line under the row is a shadow, so that the selected tab's lies over it
+// in a row that scrolls
+const looks = {
+  light: {
+    row: "shadow-[inset_0_-1px_0_var(--theme-border)]",
+    selected: "border-primary text-text",
+    other: "border-transparent text-muted hover:text-text",
+  },
+  dark: {
+    row: "shadow-[inset_0_-1px_0_color-mix(in_srgb,var(--theme-on-hero)_22%,transparent)]",
+    selected: "border-accent text-on-hero",
+    other: "border-transparent text-on-hero/74 hover:text-on-hero",
+  },
 };
 
 /**
@@ -23,7 +35,7 @@ const look = {
  * move between the tabs, and the Tab key goes on into the view. A view that is
  * not shown keeps what was typed in it.
  */
-export function Tabs({ label, tabs }: TabsProps) {
+export function Tabs({ label, tabs, on = "light" }: TabsProps) {
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState(tabs[0].id);
@@ -49,7 +61,7 @@ export function Tabs({ label, tabs }: TabsProps) {
         role="tablist"
         aria-label={label}
         onKeyDown={move}
-        className="flex flex-wrap gap-1 border-b border-text/15"
+        className={`flex gap-1 overflow-x-auto ${looks[on].row}`}
       >
         {tabs.map((tab) => (
           <button
@@ -61,8 +73,8 @@ export function Tabs({ label, tabs }: TabsProps) {
             aria-selected={tab.id === selected}
             tabIndex={tab.id === selected ? 0 : -1}
             onClick={() => setSelected(tab.id)}
-            className={`-mb-px cursor-pointer border-b-2 px-4 py-2 ease-out motion-safe:transition-colors motion-safe:duration-150 ${
-              look[tab.id === selected ? "selected" : "other"]
+            className={`min-h-11 shrink-0 cursor-pointer border-b-3 px-3.5 font-[650] whitespace-nowrap ease-(--motion-ease) focus-visible:-outline-offset-2 motion-safe:transition-colors motion-safe:duration-(--motion-duration) ${
+              looks[on][tab.id === selected ? "selected" : "other"]
             }`}
           >
             {tab.label}

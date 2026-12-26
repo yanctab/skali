@@ -57,8 +57,8 @@ export const refusals: Record<string, string> = {
 
 // The Card and the Panel answer to the pointer in a link or a button. The
 // sample's buttons lead nowhere
-const cardButton = "block h-full w-full cursor-pointer rounded-2xl text-left";
-const panelButton = "block h-full w-full cursor-pointer rounded-3xl";
+const cardButton = "block h-full w-full cursor-pointer rounded-tile text-left";
+const panelButton = "block h-full w-full cursor-pointer rounded-panel";
 
 /**
  * The kit on both surfaces in the colours being edited, saved or not. It holds

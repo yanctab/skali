@@ -3,9 +3,9 @@ import type { ReactNode } from "react";
 // The link's hover, not the panel's own: a lifted panel would slip from under
 // the pointer at its edge. Pressed, it is not lifted, and so settles back
 const lift = [
-  "text-left transition-[translate,box-shadow] duration-(--motion-duration) ease-(--motion-ease)",
+  "text-left transition-[translate,background-color] duration-(--motion-duration) ease-(--motion-ease)",
   "motion-safe:not-in-[a:active,button:active]:link-hover:-translate-y-(--motion-lift)",
-  "link-hover:shadow-xl",
+  "link-hover:bg-[color-mix(in_srgb,var(--theme-primary)_8%,var(--theme-surface))]",
 ].join(" ");
 
 interface PanelProps {
@@ -25,7 +25,7 @@ export function Panel({ children, clickable = false }: PanelProps) {
   // An atomic inline box: a link around it does not underline what is in it
   return (
     <Box
-      className={`surface-light inline-flex h-full w-full flex-col gap-3 rounded-3xl p-6 align-top shadow-lg ring-1 shadow-text/5 ring-border ${
+      className={`kit-panel surface-light inline-flex h-full w-full flex-col gap-4 rounded-panel p-5.5 align-top shadow-panel ${
         clickable ? lift : ""
       }`}
     >

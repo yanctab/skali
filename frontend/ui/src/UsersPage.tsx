@@ -273,7 +273,7 @@ export function UsersPage() {
           void load();
         }}
       />
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <FormField label="Search by email or name">
           <TextInput type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
         </FormField>
@@ -298,7 +298,7 @@ export function UsersPage() {
         </Reveal>
       )}
       {links.length > 0 && (
-        <div className="mb-4 flex flex-col gap-3">
+        <div className="flex flex-col gap-3">
           {links.map((link) => (
             <SetupLink
               // A newer link is a new one to show

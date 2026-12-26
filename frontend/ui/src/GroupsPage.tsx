@@ -51,7 +51,7 @@ function CreateGroup({ onChanged, onGone }: ChangeProps) {
   }
 
   return (
-    <section aria-labelledby={heading} className="mb-6">
+    <section aria-labelledby={heading}>
       <Panel>
         <SectionTitle id={heading}>Create a group</SectionTitle>
         <form onSubmit={create} className="flex flex-col gap-3 sm:flex-row sm:items-end">

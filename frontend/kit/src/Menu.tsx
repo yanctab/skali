@@ -48,7 +48,7 @@ function initials(name: string): string {
 }
 
 const entry =
-  "flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-left text-text no-underline transition-[background-color,color] duration-(--motion-duration) ease-(--motion-ease) hover:bg-primary-tint hover:text-primary-ink aria-[current=page]:bg-primary-tint aria-[current=page]:font-semibold aria-[current=page]:text-primary-ink";
+  "flex w-full cursor-pointer items-center gap-3 rounded-field px-3 py-2 text-left text-text no-underline transition-[background-color,color] duration-(--motion-duration) ease-(--motion-ease) hover:bg-primary-tint hover:text-primary-ink aria-[current=page]:bg-primary-tint aria-[current=page]:font-semibold aria-[current=page]:text-primary-ink";
 
 /**
  * A button on the dark menu bar that opens a list of places to go and things to
@@ -93,11 +93,11 @@ export function Menu({ label, address, link: Link, groups }: MenuProps) {
         aria-expanded={open}
         aria-controls={listId}
         onClick={() => setOpenedAt(open ? null : address)}
-        className="flex cursor-pointer items-center gap-2 rounded-full border border-on-hero/20 p-1 text-on-hero transition-[background-color] duration-(--motion-duration) ease-(--motion-ease) hover:bg-on-hero/10 aria-expanded:bg-on-hero/10 sm:pr-3"
+        className="flex min-h-11 cursor-pointer items-center gap-2 rounded-full px-1.5 py-1.5 text-detail font-semibold text-on-hero transition-[background-color] duration-(--motion-duration) ease-(--motion-ease) hover:bg-on-hero/10 aria-expanded:bg-on-hero/10 sm:pr-3 sm:pl-2"
       >
         <span
           aria-hidden
-          className="grid size-8 place-items-center rounded-full bg-secondary font-display text-sm font-extrabold text-on-secondary"
+          className="grid size-8 place-items-center rounded-full bg-accent text-badge font-bold text-on-accent"
         >
           {initials(label)}
         </span>
@@ -118,7 +118,7 @@ export function Menu({ label, address, link: Link, groups }: MenuProps) {
       <div
         id={listId}
         hidden={!open}
-        className="surface-light absolute top-full right-0 mt-3 max-h-[calc(100dvh-5rem)] w-60 overflow-y-auto rounded-2xl border border-border p-2 shadow-xl"
+        className="surface-light absolute top-full right-0 mt-3 max-h-[calc(100dvh-5rem)] w-60 overflow-y-auto rounded-tile p-2 shadow-panel"
       >
         {groups.map(({ heading, items }, at) => (
           <div

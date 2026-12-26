@@ -7,7 +7,6 @@ const noImage = {
   "--theme-background-image": "none",
   "--theme-overlay": "transparent",
   "--theme-tile-fill": "initial",
-  "--theme-tile-fill-hover": "initial",
 };
 const plain = { background: "plain" as const, background_image: null };
 
@@ -39,7 +38,7 @@ describe("theme variables", () => {
     });
   });
 
-  it("puts an image background under a hero-tinted overlay, with see-through tiles", () => {
+  it("puts an image background under a hero-tinted overlay, with a see-through note", () => {
     const stored = {
       hero: "#17402f",
       accent: null,
@@ -54,8 +53,6 @@ describe("theme variables", () => {
       "--theme-background-image": 'url("/api/images/background?v=1")',
       "--theme-overlay": "color-mix(in srgb, #17402f 70%, transparent)",
       "--theme-tile-fill": "color-mix(in srgb, #17402f 60%, transparent)",
-      "--theme-tile-fill-hover":
-        "color-mix(in srgb, color-mix(in srgb, #17402f, #ffffff 12%) 75%, transparent)",
     });
   });
 
