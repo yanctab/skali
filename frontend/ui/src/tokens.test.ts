@@ -133,9 +133,12 @@ describe("the design tokens", () => {
     ["border-glass-line-hover", "border-color", "glass-line-hover"],
     ["from-glow-2", "--tw-gradient-from", "glow-2"],
     ["border-field", "border-color", "field"],
-  ])("name the colours of the glass, the second glow and a field: %s", (name, property, variable) => {
-    expect(value(name, property)).toBe(`var(--theme-${variable})`);
-  });
+  ])(
+    "name the colours of the glass, the second glow and a field: %s",
+    (name, property, variable) => {
+      expect(value(name, property)).toBe(`var(--theme-${variable})`);
+    },
+  );
 });
 
 describe("the kit catalogue", () => {
@@ -159,8 +162,11 @@ describe("the kit catalogue", () => {
     expect(named).toContain("glass-hover");
   });
 
-  it.each([...named, "glass-line", "glass-line-hover", "glow-2", "field"])("says when to use %s", (name) => {
-    // A table row: the name, then its "use when" line
-    expect(catalogue).toMatch(new RegExp(`^\\| \`${name}\` +\\| [^|\\s][^|]*\\|$`, "m"));
-  });
+  it.each([...named, "glass-line", "glass-line-hover", "glow-2", "field"])(
+    "says when to use %s",
+    (name) => {
+      // A table row: the name, then its "use when" line
+      expect(catalogue).toMatch(new RegExp(`^\\| \`${name}\` +\\| [^|\\s][^|]*\\|$`, "m"));
+    },
+  );
 });

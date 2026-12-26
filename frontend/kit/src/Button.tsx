@@ -20,8 +20,7 @@ const variants = {
   /** For dark surfaces and the band: takes their text colour. */
   ghost: "border-current/45 not-disabled:not-aria-disabled:hover:bg-current/12",
   /** The least of them, on light surfaces: cancel, remove and the like. */
-  quiet:
-    "border-transparent text-primary-ink not-disabled:not-aria-disabled:hover:bg-primary-tint",
+  quiet: "border-transparent text-primary-ink not-disabled:not-aria-disabled:hover:bg-primary-tint",
   /** For what cannot be undone. */
   danger: `border-transparent bg-danger text-surface not-disabled:not-aria-disabled:hover:bg-[color-mix(in_srgb,var(--theme-danger)_85%,var(--theme-text))] ${lift}`,
 };
