@@ -184,3 +184,21 @@ fn an_mcp_tool_may_not_send_mail() {
         );
     });
 }
+
+#[test]
+fn a_mail_has_no_from_no_reply_to_and_no_html_body() {
+    // Without `..` this stops compiling when a mail gets another field
+    let Mail {
+        to,
+        subject,
+        text,
+        attachments,
+    } = news();
+    let mail = Mail {
+        to,
+        subject,
+        text,
+        attachments,
+    };
+    assert_eq!(mail, news());
+}
