@@ -8,6 +8,7 @@
   ADR 0011 (grants to single users), ADR 0016 (what deleting an account erases). See "Edits made in
   other documents" at the end.
 - Revised by: ADR 0019 (§4: the theme has five colour roles)
+- Revised by: ADR 0030 (§4: the timezone is a platform setting beside the look)
 
 ## Context
 
@@ -91,6 +92,8 @@
 - Images are stored by the platform and served by skali itself.
 - Fonts stay as skali ships them (ADR 0013). The theme file of the frontend keeps skali's defaults,
   and the stored theme goes on top of them.
+- (Revised by ADR 0030: the **timezone** is a platform setting too, stored next to the theme. An
+  admin sets it on the General page, not on the Theme page.)
 
 ### 5. The `brand` tile is deferred
 
