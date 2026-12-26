@@ -30,12 +30,12 @@ describe("the Theme page's sample", () => {
     expect(dark).toContain("bg-accent text-on-accent");
     expect(dark).toContain("border-current");
     expect(dark).toContain("Switched off");
-    expect(dark).toContain("uppercase text-accent");
+    expect(dark).toContain("break-words text-accent");
   });
 
   it("shows buttons, panels, badges, a link and a form field on the light surface", () => {
     for (const look of [
-      "uppercase text-secondary-ink",
+      "break-words text-secondary-ink",
       "surface-light",
       "bg-secondary-tint",
       "bg-primary text-on-primary",
