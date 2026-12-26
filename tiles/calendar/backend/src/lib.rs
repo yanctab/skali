@@ -196,6 +196,7 @@ pub fn module() -> Module {
         .commands([
             Command::new(cli::source_command(), "configure", cli::source),
             Command::new(cli::sync_command(), "sync", cli::sync),
+            Command::new(cli::event_command(), "edit", cli::event),
             Command::new(post::cli::post_command(), "configure", post::cli::post),
         ])
         .tick(tick::run)
