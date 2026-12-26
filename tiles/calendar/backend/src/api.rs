@@ -127,6 +127,8 @@ pub enum ReadError {
     ClubInvalid,
     LimitInvalid,
     OffsetInvalid,
+    /// The team calendar was asked for no team.
+    TeamMissing,
     Database,
 }
 
@@ -221,6 +223,24 @@ pub async fn games(ctx: &Ctx, asked: Asked) -> Result<Page, ReadError> {
         .map_err(|_| ReadError::Database)
 }
 
+/// The events of the teams asked for, one or several, and always the club
+/// events, the earliest first.
+pub async fn team_events(ctx: &Ctx, mut asked: Asked) -> Result<Page, ReadError> {
+    if asked.teams.is_empty() {
+        return Err(ReadError::TeamMissing);
+    }
+    asked.club = None;
+    events(ctx, asked).await
+}
+
+/// `GET /team/events`.
+pub async fn read_team_events(
+    ctx: Ctx,
+    Query(parameters): Query<Vec<(String, String)>>,
+) -> Response {
+    answered("events", team_events(&ctx, parameters.into()).await)
+}
+
 /// `GET /events`.
 pub async fn read_events(ctx: Ctx, Query(parameters): Query<Vec<(String, String)>>) -> Response {
     answered("events", events(&ctx, parameters.into()).await)
@@ -243,6 +263,7 @@ fn answered(name: &str, read: Result<Page, ReadError>) -> Response {
         Err(ReadError::ClubInvalid) => refused("club_invalid"),
         Err(ReadError::LimitInvalid) => refused("limit_invalid"),
         Err(ReadError::OffsetInvalid) => refused("offset_invalid"),
+        Err(ReadError::TeamMissing) => refused("team_missing"),
         Err(ReadError::Database) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
