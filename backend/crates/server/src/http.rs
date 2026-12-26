@@ -2567,6 +2567,25 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn only_an_admin_reads_or_sets_the_timezone() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let bob = cookie_of(&state, "bob@club.example").await;
+        let path = "/api/admin/settings";
+        let read = get_with_cookie(&state, path, Some(&bob)).await.0;
+        let set = put_timezone(&state, &bob, "Pacific/Auckland").await.0;
+        let anonymous = get_with_cookie(&state, path, None).await.0;
+        assert_eq!(
+            (read, set, anonymous),
+            (
+                StatusCode::FORBIDDEN,
+                StatusCode::FORBIDDEN,
+                StatusCode::UNAUTHORIZED
+            )
+        );
+    }
+
     async fn state_with_admin(db: &crate::testdb::TestDb, password: &str) -> AppState {
         crate::database::migrate_command(Some(&db.url()), &[])
             .await
