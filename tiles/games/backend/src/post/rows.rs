@@ -23,6 +23,8 @@ pub struct Input {
     pub away: Option<String>,
     pub series: Option<String>,
     pub starts_at: DateTime<FixedOffset>,
+    /// The post does not tell it, so a games file may leave it out.
+    pub ends_at: Option<DateTime<FixedOffset>>,
     pub all_day: bool,
     pub venue: String,
 }
@@ -37,6 +39,7 @@ impl From<Listed> for Input {
             away: game.away,
             series: game.series,
             starts_at: game.starts_at.fixed_offset(),
+            ends_at: Some(game.ends_at.fixed_offset()),
             all_day: game.all_day,
             venue: game.venue,
         }
@@ -91,6 +94,27 @@ pub fn is_home(venue: &str, venues: &[String]) -> bool {
         .any(|home| !home.is_empty() && venue.contains(&home))
 }
 
+/// A home game: its entry, and for an internal game the entry of the other
+/// team.
+pub struct HomeGame {
+    pub entry: Input,
+    pub other: Option<Input>,
+    pub opponent: Option<String>,
+}
+
+impl HomeGame {
+    /// Our team, or both of an internal game.
+    pub fn teams(&self) -> Vec<String> {
+        let entries = std::iter::once(&self.entry).chain(&self.other);
+        entries.map(|entry| entry.team.clone()).collect()
+    }
+}
+
+pub struct HomeDay {
+    pub date: NaiveDate,
+    pub games: Vec<HomeGame>,
+}
+
 /// The home games among `games`, as rows grouped by day.
 pub fn rows(games: Vec<Input>, venues: &[String]) -> Rows {
     let mut left_out = LeftOut::default();
@@ -107,47 +131,76 @@ pub fn rows(games: Vec<Input>, venues: &[String]) -> Rows {
             listed.push(game);
         }
     }
-    listed.sort_by_key(|game| game.starts_at);
+    let days = by_day(listed)
+        .into_iter()
+        .map(|day| Day {
+            date: day.date,
+            rows: day.games.into_iter().map(row).collect(),
+        })
+        .collect();
+    Rows { days, left_out }
+}
+
+fn row(game: HomeGame) -> Row {
+    let chips = game.teams();
+    let HomeGame {
+        entry,
+        other,
+        opponent,
+    } = game;
+    Row {
+        id: match other {
+            Some(other) => format!("{}+{}", entry.id, other.id),
+            None => entry.id.to_string(),
+        },
+        starts_at: entry.starts_at,
+        venue: entry.venue,
+        opponent,
+        chips,
+        series: entry.series,
+    }
+}
+
+/// The home games by day, the earliest first, with the two entries of an
+/// internal game as one.
+pub fn by_day(mut home: Vec<Input>) -> Vec<HomeDay> {
+    home.sort_by_key(|game| game.starts_at);
 
     // How often each side is named: our own club is in every game
     let mut named: HashMap<String, usize> = HashMap::new();
-    let sides = listed.iter().flat_map(|game| [&game.home, &game.away]);
+    let sides = home.iter().flat_map(|game| [&game.home, &game.away]);
     for side in sides.flatten() {
         *named.entry(normalized(side)).or_default() += 1;
     }
 
-    let mut days: Vec<Day> = Vec::new();
-    let mut merged = vec![false; listed.len()];
-    for (at, game) in listed.iter().enumerate() {
+    let mut days: Vec<HomeDay> = Vec::new();
+    let mut merged = vec![false; home.len()];
+    for (at, entry) in home.iter().enumerate() {
         if merged[at] {
             continue;
         }
-        let twin =
-            (at + 1..listed.len()).find(|&other| !merged[other] && twins(game, &listed[other]));
-        let mut row = Row {
-            id: game.id.to_string(),
-            starts_at: game.starts_at,
-            venue: game.venue.clone(),
-            opponent: opponent(game, &named),
-            chips: vec![game.team.clone()],
-            series: game.series.clone(),
-        };
+        let twin = (at + 1..home.len()).find(|&other| !merged[other] && twins(entry, &home[other]));
         if let Some(other) = twin {
             merged[other] = true;
-            row.id = format!("{}+{}", game.id, listed[other].id);
-            row.opponent = None;
-            row.chips.push(listed[other].team.clone());
         }
-        let date = game.starts_at.date_naive();
+        let game = HomeGame {
+            entry: entry.clone(),
+            other: twin.map(|other| home[other].clone()),
+            opponent: match twin {
+                Some(_) => None,
+                None => opponent(entry, &named),
+            },
+        };
+        let date = entry.starts_at.date_naive();
         match days.last_mut() {
-            Some(day) if day.date == date => day.rows.push(row),
-            _ => days.push(Day {
+            Some(day) if day.date == date => day.games.push(game),
+            _ => days.push(HomeDay {
                 date,
-                rows: vec![row],
+                games: vec![game],
             }),
         }
     }
-    Rows { days, left_out }
+    days
 }
 
 /// Whether two home games are the two entries of one internal game. A home

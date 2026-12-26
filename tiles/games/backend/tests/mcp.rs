@@ -2,7 +2,7 @@
 
 use chrono::{Datelike, Days, NaiveDate, Utc};
 use skali_module_api::serde_json::{self, Value};
-use skali_testing::{json, run, TestApp};
+use skali_testing::{json, run, Caller, TestApp};
 
 const ADMIN: &str = "admin@club.example";
 const FEED: &str = concat!(
@@ -130,7 +130,7 @@ async fn tools(app: &TestApp) -> Vec<(Value, Value)> {
 }
 
 #[test]
-fn an_anonymous_caller_lists_the_two_tools_only_while_the_games_are_public() {
+fn an_anonymous_caller_lists_the_three_tools_only_while_the_games_are_public() {
     run(async {
         let app = TestApp::new(tile_games::module()).await;
         app.mcp_settings(true, true).await;
@@ -146,6 +146,7 @@ fn an_anonymous_caller_lists_the_two_tools_only_while_the_games_are_public() {
                 vec![
                     (json!("list_games"), json!(true)),
                     (json!("list_seasons"), json!(true)),
+                    (json!("list_weekend_home_games"), json!(true)),
                 ],
                 vec![]
             )
@@ -234,6 +235,110 @@ fn list_seasons_gives_each_season_with_its_teams_sorted_the_latest_first() {
                 }),
                 &json!(recent),
                 &json!(["P10"])
+            )
+        );
+    });
+}
+
+/// Next weekend, as `GET /weekend-post` has it.
+async fn next_weekend(app: &TestApp, admin: &Caller) -> (NaiveDate, NaiveDate) {
+    let weekend = app.get(admin, "/weekend-post/weekend").await.body;
+    let day = |name: &str| weekend[name].as_str().unwrap().parse().unwrap();
+    (day("saturday"), day("sunday"))
+}
+
+/// A match of `team` against `opponent` at `hour` of `date`.
+fn event(uid: &str, date: NaiveDate, hour: &str, team: &str, opponent: &str) -> String {
+    format!(
+        "BEGIN:VEVENT\nUID:{uid}\n\
+         SUMMARY:Match: Example Club - {opponent} // {team} Example Club\n\
+         DTSTART;TZID=Europe/Stockholm:{}T{hour}0000\nLOCATION:Sport Hall\nEND:VEVENT\n",
+        date.format("%Y%m%d")
+    )
+}
+
+/// Stores the events in the seasons of `days`, saves "sport hall" as the home
+/// venue and grants the games to the public.
+async fn with_home_games(app: &TestApp, admin: &Caller, days: &[NaiveDate], events: &[String]) {
+    let file = std::env::temp_dir().join(format!(
+        "skali-games-mcp-home-{}-{:?}.ics",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let events = events.concat();
+    std::fs::write(&file, format!("BEGIN:VCALENDAR\n{events}END:VCALENDAR\n")).unwrap();
+    let mut seasons: Vec<_> = days.iter().copied().map(season_of).collect();
+    seasons.dedup();
+    for (half, year, name) in &seasons {
+        synced(app, half, year, name, file.to_str().unwrap()).await;
+    }
+    std::fs::remove_file(file).unwrap();
+    let venues = json!({ "home_venues": ["sport hall"] });
+    let path = "/admin/weekend-post/settings";
+    let answer = app.send(admin, "PUT", path, venues).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    app.mcp_settings(true, true).await;
+    app.grant_to_public("games").await;
+}
+
+/// What `list_weekend_home_games` gives.
+async fn home_games(app: &TestApp, arguments: Value) -> Value {
+    let text = call(app, "list_weekend_home_games", arguments).await;
+    serde_json::from_str(&text).unwrap_or_else(|_| panic!("no games: {text}"))
+}
+
+/// The time of day, teams and opponent of each game of each day.
+fn told(answer: &Value) -> Vec<(Value, Vec<(String, Value, Value)>)> {
+    let games = |day: &Value| {
+        let games = day["games"].as_array().unwrap().iter();
+        games
+            .map(|game| {
+                let time = game["starts_at"].as_str().unwrap()[11..16].to_string();
+                (time, game["teams"].clone(), game["opponent"].clone())
+            })
+            .collect()
+    };
+    let days = answer["days"].as_array().unwrap().iter();
+    days.map(|day| (day["date"].clone(), games(day))).collect()
+}
+
+fn game(time: &str, team: &str, opponent: &str) -> (String, Value, Value) {
+    (time.to_string(), json!([team]), json!(opponent))
+}
+
+#[test]
+fn list_weekend_home_games_gives_next_weekends_home_games_by_day() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+        let (saturday, sunday) = next_weekend(&app, &admin).await;
+        let friday = saturday - Days::new(1);
+        let events = [
+            event("a", sunday, "11", "P12", "North IF"),
+            event("b", saturday, "14", "F11", "South BK"),
+            event("c", saturday, "10", "P12", "East IK"),
+            event("d", saturday, "12", "P10", "West IK").replace("Sport Hall", "Away Arena"),
+            event("e", friday, "10", "P10", "Old Club"),
+        ];
+        with_home_games(&app, &admin, &[saturday, sunday], &events).await;
+
+        let answer = home_games(&app, json!({})).await;
+
+        assert_eq!(
+            (&answer["saturday"], &answer["sunday"], told(&answer)),
+            (
+                &json!(saturday),
+                &json!(sunday),
+                vec![
+                    (
+                        json!(saturday),
+                        vec![
+                            game("10:00", "P12", "East IK"),
+                            game("14:00", "F11", "South BK"),
+                        ]
+                    ),
+                    (json!(sunday), vec![game("11:00", "P12", "North IF")]),
+                ]
             )
         );
     });

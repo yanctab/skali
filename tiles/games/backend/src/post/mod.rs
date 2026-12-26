@@ -9,12 +9,12 @@ mod look;
 mod names;
 mod render;
 pub(crate) mod routes;
-mod rows;
+pub(crate) mod rows;
 mod sample;
 mod saved;
-mod settings;
+pub(crate) mod settings;
 mod template;
-mod weekend;
+pub(crate) mod weekend;
 
 use chrono::{NaiveDate, Utc};
 use chrono_tz::Tz;
@@ -37,7 +37,7 @@ fn zone_of(seasons: &[Season], today: NaiveDate) -> Tz {
 }
 
 /// The timezone the weekend is told in.
-async fn zone(ctx: &Ctx) -> Result<Tz, sqlx::Error> {
+pub(crate) async fn zone(ctx: &Ctx) -> Result<Tz, sqlx::Error> {
     Ok(zone_of(&games_api::seasons(ctx).await?, games_api::today()))
 }
 

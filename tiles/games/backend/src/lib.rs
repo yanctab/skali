@@ -138,7 +138,11 @@ pub fn module() -> Module {
             Command::new(cli::runs_command(), "runs.read", cli::runs),
             Command::new(post::cli::post_command(), "configure", post::cli::post),
         ])
-        .tools([tools::list_games(), tools::list_seasons()])
+        .tools([
+            tools::list_games(),
+            tools::list_seasons(),
+            tools::list_weekend_home_games(),
+        ])
         .tick(tick::run)
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }
