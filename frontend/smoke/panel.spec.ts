@@ -219,3 +219,37 @@ for (const [path, name, api] of [
     await flip(page, path, name, api);
   });
 }
+
+// Save is clicked, so the focus is on it; while the write is held back, a
+// second press sends nothing and the focus stays
+test("Save on the General page keeps the keyboard focus while it saves", async ({ page }) => {
+  const save = page.getByRole("button", { name: "Save" });
+  let writes = 0;
+  let answer = () => {};
+  await logIn(page);
+  await expect(page.getByRole("banner").locator("button[aria-expanded]")).toBeVisible();
+  await page.goto("/admin/general");
+  await page.route("**/api/admin/settings", async (route) => {
+    if (route.request().method() !== "PUT") {
+      return route.continue();
+    }
+    writes++;
+    await new Promise<void>((resolve) => (answer = resolve));
+    await route.continue();
+  });
+
+  await page.getByLabel("Timezone").fill("europe/stockholm");
+  await save.click();
+  await expect.poll(() => writes).toBe(1);
+  await expect(save).toBeFocused();
+  await expect(save).not.toHaveAttribute("disabled");
+  await expect(save).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Enter");
+  answer();
+  await expect(page.getByRole("status")).toHaveText("Saved.");
+  await expect(save).toHaveAttribute("aria-disabled", "false");
+  await expect(save).toBeFocused();
+  // Saved as the list spells it
+  await expect(page.getByLabel("Timezone")).toHaveValue("Europe/Stockholm");
+  expect(writes).toBe(1);
+});

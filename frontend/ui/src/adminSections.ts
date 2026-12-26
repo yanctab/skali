@@ -24,11 +24,11 @@ export interface AdminSection {
 
 export const adminSections: AdminSection[] = [
   { id: "panel", label: "Panel", icon: "layout-grid", path: "/", page: PanelPage },
+  { id: "general", label: "General", icon: "settings", path: "/admin/general", page: GeneralPage },
   { id: "users", label: "Users", icon: "user", path: "/admin/users", page: UsersPage },
   { id: "groups", label: "Groups", icon: "users", path: "/admin/groups", page: GroupsPage },
   { id: "theme", label: "Theme", icon: "palette", path: "/admin/theme", page: ThemePage },
   { id: "mcp", label: "MCP", icon: "plug", path: "/admin/mcp", page: McpPage },
-  { id: "general", label: "General", icon: "settings", path: "/admin/general", page: GeneralPage },
 ];
 
 /** Admin pages reached from a section's page, without a menu entry of their own. */
@@ -57,6 +57,11 @@ export function adminMenu(viewer: Viewer, sections = adminSections): AdminMenuIt
   return sections
     .filter(({ path }) => path !== "/")
     .map(({ label, icon, path }) => ({ kind: "link", label, icon, target: path }));
+}
+
+/** The page the bare admin address opens: the first entry of the menu. */
+export function firstAdminPage(sections = adminSections): string {
+  return sections.find(({ path }) => path !== "/")?.path ?? "/";
 }
 
 /** The pages to mount. All but the panel, at "/", are for admins only. */

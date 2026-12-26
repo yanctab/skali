@@ -18,6 +18,15 @@ import { client } from "./client";
 /** The names to choose from; the browser leaves out `UTC`. */
 const timezones = [...Intl.supportedValuesOf("timeZone"), "UTC"];
 
+/**
+ * The zone as the list spells it, for a name that is in it in any letter case; null for
+ * any other name. The browser takes any case, the server only the list's.
+ */
+export function knownZone(written: string): string | null {
+  const name = written.trim().toLowerCase();
+  return timezones.find((zone) => zone.toLowerCase() === name) ?? null;
+}
+
 /** The time it is in the zone, such as `Sunday 27 December, 02:05`; null if it is no zone. */
 function localTime(timeZone: string, now: Date): string | null {
   let format;
@@ -37,13 +46,13 @@ function localTime(timeZone: string, now: Date): string | null {
   return `${part.weekday} ${part.day} ${part.month}, ${part.hour}:${part.minute}`;
 }
 
-/** Saves the zone as written; answers why it was refused, or null. */
+/** Saves the zone as the list spells it, else as written; answers why it was refused, or null. */
 export async function saveTimezone(
   update: (change: Settings) => Promise<void>,
   written: string,
 ): Promise<string | null> {
   try {
-    await update({ timezone: written });
+    await update({ timezone: knownZone(written) ?? written });
     return null;
   } catch (error) {
     if (error instanceof ApiError && error.reason === "timezone_unknown") {
@@ -67,7 +76,8 @@ interface GeneralSettingsViewProps {
 export function GeneralSettingsView(props: GeneralSettingsViewProps) {
   const { written, now, refusal, waiting, onWrite, onSave } = props;
   const list = useId();
-  const time = localTime(written, now);
+  const zone = knownZone(written);
+  const time = zone && localTime(zone, now);
   return (
     <Panel>
       <SectionTitle icon={<Clock size={20} />}>Time</SectionTitle>
@@ -102,7 +112,7 @@ export function GeneralSettingsView(props: GeneralSettingsViewProps) {
           )}
         </div>
         <div>
-          <Button type="submit" disabled={waiting}>
+          <Button type="submit" aria-disabled={waiting}>
             Save
           </Button>
         </div>
@@ -143,6 +153,10 @@ export function GeneralPage() {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // Save can still be pressed while the zone is saved
+    if (waiting) {
+      return;
+    }
     setMessage(null);
     setRefusal(null);
     setSaved(false);

@@ -8,14 +8,14 @@ const settings: Settings = { timezone: "Europe/Stockholm" };
 
 const nothing = () => undefined;
 
-const view = (written = settings.timezone, refusal: string | null = null) =>
+const view = (written = settings.timezone, refusal: string | null = null, waiting = false) =>
   renderToStaticMarkup(
     createElement(GeneralSettingsView, {
       written,
       refusal,
       now: new Date("2026-12-26T13:05:00Z"),
       onWrite: nothing,
-      waiting: false,
+      waiting,
       onSave: nothing,
     }),
   );
@@ -31,6 +31,24 @@ describe("the General page", () => {
 
   it("shows no time for a name that is not a zone", () => {
     expect(view("Europe/Atlan")).not.toContain("Local time there");
+  });
+
+  it("shows the time for a zone written in other letter case, which is saved as the list spells it", async () => {
+    expect(view("pacific/AUCKLAND")).toContain("Sunday 27 December, 02:05");
+
+    const sent: Settings[] = [];
+    await saveTimezone(async (change) => void sent.push(change), "pacific/AUCKLAND");
+    expect(sent).toEqual([{ timezone: "Pacific/Auckland" }]);
+  });
+
+  it("shows no time for a name the browser takes but that is not in the list", () => {
+    expect(view("us/eastern")).not.toContain("Local time there");
+  });
+
+  it("keeps the keyboard focus on Save while it saves", () => {
+    const [button] = /<button[^>]*>/.exec(view(settings.timezone, null, true))!;
+    expect(button).toContain('aria-disabled="true"');
+    expect(button).not.toMatch(/\sdisabled=/);
   });
 
   it("offers every tz name to search, UTC too", () => {
