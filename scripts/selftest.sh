@@ -958,8 +958,8 @@ check "cluster-run runs skali in the api container of the variant, with the clus
     runs_in_the_api_container
 passes_the_command_through() {
     local status=0
-    SKALI_EXIT=3 cluster_run demo games sync "Spring 2026" > "$run/out" 2> "$run/err" || status=$?
-    [[ $status -eq 3 && "$(cat "$run/out")" == $'[games]\n[sync]\n[Spring 2026]' ]] &&
+    SKALI_EXIT=3 cluster_run demo calendar sync "Club feed" > "$run/out" 2> "$run/err" || status=$?
+    [[ $status -eq 3 && "$(cat "$run/out")" == $'[calendar]\n[sync]\n[Club feed]' ]] &&
         grep -qx "log format: pretty" "$run/err" ||
         { echo "status $status"; cat "$run/out" "$run/err"; return 1; }
 }

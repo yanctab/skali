@@ -7,9 +7,6 @@ MCP. Those who are given the team calendar read the events of the teams they pic
 events. Those who are given the game schedule read the matches and cups, on a page and over MCP. Those who are given the weekend post see the days of next weekend and make the post of its home
 games.
 
-The module is built beside [`games`](../games/README.md), which it is to replace (PRD #604); both
-may sync the same feed.
-
 ## Tiles
 
 | Id | Title | Icon | Who gets it | On the panel when locked |
