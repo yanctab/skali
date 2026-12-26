@@ -2497,7 +2497,7 @@ dependencies = [
  "axum",
  "chrono",
  "clap",
- "rand 0.8.8",
+ "rand 0.10.5",
  "rmcp",
  "serde",
  "serde_json",
