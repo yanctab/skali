@@ -35,7 +35,7 @@ export function ConfirmDialog({
       onCancel={onCancel}
       className="m-auto max-w-sm rounded-panel surface-light p-5.5 shadow-panel backdrop:bg-text/40"
     >
-      <p className="mb-4">{children}</p>
+      <p className="mb-4 wrap-anywhere">{children}</p>
       <div className="flex justify-end gap-2">
         {/* The first button gets the focus, so that Enter does no harm */}
         <Button variant="quiet" onClick={onCancel}>
