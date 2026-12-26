@@ -2,7 +2,7 @@
 
 use skali_module_api::axum::extract::DefaultBodyLimit;
 use skali_module_api::axum::handler::Handler;
-use skali_module_api::{Command, Module, Permission, Route, Rule, Tile, Visibility};
+use skali_module_api::{Command, Ctx, Module, Permission, Route, Rule, Tile, Visibility};
 
 mod api;
 mod cli;
@@ -11,6 +11,7 @@ mod fetch;
 mod ical;
 mod post;
 mod repo;
+mod saved;
 mod season;
 mod source;
 mod svenskalag;
@@ -87,6 +88,10 @@ pub fn module() -> Module {
         ])
         .routes([
             Route::get("/events", "read", api::read_events),
+            Route::get("/filter", "read", |ctx: Ctx| saved::read(ctx, "calendar")),
+            Route::put("/filter", "read", |ctx: Ctx, body| {
+                saved::save(ctx, "calendar", body)
+            }),
             Route::get("/seasons", "read", api::read_seasons),
             Route::get("/teams", "read", api::read_teams),
             Route::get("/team/events", "team.read", api::read_team_events),

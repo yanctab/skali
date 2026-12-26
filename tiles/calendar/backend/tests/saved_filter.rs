@@ -1,0 +1,37 @@
+//! The filter a logged-in user's calendar is left with, through the real router.
+
+mod common;
+
+use common::app;
+use skali_module_api::serde_json::{json, Value};
+use skali_testing::{run, Caller, TestApp};
+
+/// A filter as a page saves it, of this team.
+fn filter(team: &str) -> Value {
+    json!({
+        "teams": [team],
+        "season": "HT-98",
+        "kinds": ["match", "cup"],
+        "origins": ["manual"],
+        "club_events": false,
+        "view": "month"
+    })
+}
+
+async fn saved(app: &TestApp, caller: &Caller, path: &str) -> Value {
+    app.get(caller, path).await.body["filter"].clone()
+}
+
+#[test]
+fn a_saved_filter_is_read_back_and_the_last_one_saved_is_kept() {
+    run(async {
+        let (app, admin) = app().await;
+        let before = saved(&app, &admin, "/filter").await;
+        app.send(&admin, "PUT", "/filter", filter("P12")).await;
+        let second = app.send(&admin, "PUT", "/filter", filter("F11")).await;
+        assert_eq!(
+            (before, second.status, saved(&app, &admin, "/filter").await),
+            (Value::Null, 204, filter("F11"))
+        );
+    });
+}

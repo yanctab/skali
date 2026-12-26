@@ -8,7 +8,9 @@ use skali_module_api::serde_json;
 use skali_module_api::sqlx::{
     self, postgres::PgRow, types::Json, PgConnection, PgExecutor, PgPool, Row,
 };
+use skali_module_api::UserId;
 
+use crate::saved::SavedFilter;
 use crate::source::{Event, Kind, Source, SourceRecord, Status};
 use crate::sync::{By, Counts, Outcome, Run};
 
@@ -343,4 +345,37 @@ pub async fn runs(
         .fetch_all(db)
         .await?;
     rows.into_iter().map(run).collect()
+}
+
+pub async fn saved_filter(
+    db: &PgPool,
+    user_id: UserId,
+    tile_id: &str,
+) -> Result<Option<SavedFilter>, sqlx::Error> {
+    let row =
+        sqlx::query("SELECT filter FROM calendar.saved_filter WHERE user_id = $1 AND tile_id = $2")
+            .bind(user_id)
+            .bind(tile_id)
+            .fetch_optional(db)
+            .await?;
+    row.map(|row| row.try_get::<Json<SavedFilter>, _>("filter").map(|json| json.0))
+        .transpose()
+}
+
+pub async fn save_filter(
+    db: &PgPool,
+    user_id: UserId,
+    tile_id: &str,
+    filter: &SavedFilter,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO calendar.saved_filter (user_id, tile_id, filter) VALUES ($1, $2, $3)
+         ON CONFLICT (user_id, tile_id) DO UPDATE SET filter = $3, updated_at = now()",
+    )
+    .bind(user_id)
+    .bind(tile_id)
+    .bind(Json(filter))
+    .execute(db)
+    .await?;
+    Ok(())
 }
