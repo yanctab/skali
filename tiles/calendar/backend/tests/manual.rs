@@ -226,3 +226,79 @@ fn a_manual_event_keeps_who_added_it_and_no_sync_changes_or_deletes_it() {
         );
     });
 }
+
+#[test]
+fn a_game_takes_home_away_series_and_gathering_and_a_team_is_optional() {
+    run(async {
+        let (app, admin) = app().await;
+        let added = command(
+            &app,
+            &[
+                "add",
+                "--kind",
+                "match",
+                "--title",
+                "Friendly",
+                "--start",
+                "2098-09-05 13:00",
+                "--end",
+                "2098-09-05 14:30",
+                "--team",
+                "New Team",
+                "--home",
+                "Example Club",
+                "--away",
+                "North IF",
+                "--series",
+                "Friendlies",
+                "--gathering",
+                "2098-09-05 12:15",
+                "--json",
+            ],
+        )
+        .await;
+        let added: Value = serde_json::from_str(&added).unwrap();
+        let path = format!("/events/{}", added["id"]);
+        command(&app, &["edit", &added["id"].to_string(), "--venue", "Hall"]).await;
+        let game = app.get(&admin, &path).await.body;
+        // A plain event has none of a game's fields, and needs no team
+        let mut plain = practice();
+        plain["team"] = "".into();
+        plain["home"] = "Example Club".into();
+        plain["gathers_at"] = "2098-09-01T17:00".into();
+        let plain = app.send(&admin, "POST", "/events", plain).await.body;
+        let mut refused = Vec::new();
+        for (field, value) in [("title", " "), ("ends_at", "2098-09-01T17:00")] {
+            let mut event = practice();
+            event[field] = value.into();
+            let answer = app.send(&admin, "POST", "/events", event).await;
+            refused.push((answer.status, answer.body["reason"].clone()));
+        }
+        let of_a_game = |event: &Value| {
+            ["team", "home", "away", "series", "gathers_at"].map(|field| event[field].clone())
+        };
+        assert_eq!(
+            (of_a_game(&game), of_a_game(&plain), refused),
+            (
+                [
+                    json!("New Team"),
+                    json!("Example Club"),
+                    json!("North IF"),
+                    json!("Friendlies"),
+                    json!("2098-09-05T12:15:00+02:00"),
+                ],
+                [
+                    json!(""),
+                    Value::Null,
+                    Value::Null,
+                    Value::Null,
+                    plain["starts_at"].clone(),
+                ],
+                vec![
+                    (400, json!("title_empty")),
+                    (400, json!("end_before_start"))
+                ],
+            )
+        );
+    });
+}

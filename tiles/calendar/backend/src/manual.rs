@@ -32,6 +32,16 @@ pub struct Input {
     pub venue: String,
     #[serde(default)]
     pub description: String,
+    // Of a game, a match or a cup, only; dropped of another kind
+    #[serde(default)]
+    pub home: Option<String>,
+    #[serde(default)]
+    pub away: Option<String>,
+    #[serde(default)]
+    pub series: Option<String>,
+    /// The start when left out.
+    #[serde(default)]
+    pub gathers_at: Option<String>,
 }
 
 /// An event with all that can be written of it, the description too.
@@ -46,7 +56,9 @@ pub struct Written {
 /// Why an event was not written.
 #[derive(Debug)]
 pub enum Error {
+    TitleEmpty,
     TimeInvalid,
+    EndBeforeStart,
     /// No event has that id.
     EventUnknown,
     /// The event is a source's: it is changed where it comes from.
@@ -72,6 +84,10 @@ impl From<Written> for Input {
             team: event.team,
             venue: event.venue,
             description,
+            home: event.home,
+            away: event.away,
+            series: event.series,
+            gathers_at: (event.gathers_at != event.starts_at).then(|| time(event.gathers_at)),
         }
     }
 }
@@ -85,20 +101,39 @@ fn time(written: &str) -> Result<DateTime<Tz>, Error> {
 }
 
 fn event(input: Input) -> Result<Event, Error> {
+    let title = input.title.trim().to_string();
+    if title.is_empty() {
+        return Err(Error::TitleEmpty);
+    }
     let starts_at = time(&input.starts_at)?;
+    let ends_at = time(&input.ends_at)?;
+    if ends_at < starts_at {
+        return Err(Error::EndBeforeStart);
+    }
+    let game = matches!(input.kind, Kind::Match | Kind::Cup);
+    // What a game has, and nothing else: empty is as not given
+    let of_game = |value: Option<String>| {
+        value
+            .map(|value| value.trim().to_string())
+            .filter(|value| game && !value.is_empty())
+    };
+    let gathers_at = match of_game(input.gathers_at) {
+        Some(written) => time(&written)?,
+        None => starts_at,
+    };
     Ok(Event {
         source_ref: String::new(),
         kind: input.kind,
         status: Status::Scheduled,
         team: input.team.trim().to_string(),
-        title: input.title.trim().to_string(),
-        home: None,
-        away: None,
-        series: None,
+        title,
+        home: of_game(input.home),
+        away: of_game(input.away),
+        series: of_game(input.series),
         starts_at,
-        ends_at: time(&input.ends_at)?,
+        ends_at,
         all_day: false,
-        gathers_at: starts_at,
+        gathers_at,
         venue: input.venue.trim().to_string(),
         description: input.description.trim().to_string(),
     })
@@ -206,6 +241,8 @@ pub async fn delete(ctx: Ctx, Path(id): Path<i64>) -> Response {
 
 fn refused(error: Error) -> Response {
     match error {
+        Error::TitleEmpty => reason(StatusCode::BAD_REQUEST, "title_empty"),
+        Error::EndBeforeStart => reason(StatusCode::BAD_REQUEST, "end_before_start"),
         Error::TimeInvalid => reason(StatusCode::BAD_REQUEST, "time_invalid"),
         Error::EventUnknown => reason(StatusCode::NOT_FOUND, "event_unknown"),
         Error::Imported => reason(StatusCode::CONFLICT, "event_imported"),

@@ -217,8 +217,8 @@ pub async fn insert_manual_event(
 ) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar(
         "INSERT INTO calendar.event (kind, status, team, title, starts_at, ends_at, all_day,
-             gathers_at, venue, description, created_by, origin)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'manual')
+             gathers_at, venue, description, created_by, home, away, series, origin)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'manual')
          RETURNING id",
     )
     .bind(event.kind.as_str())
@@ -232,6 +232,9 @@ pub async fn insert_manual_event(
     .bind(&event.venue)
     .bind(&event.description)
     .bind(created_by)
+    .bind(&event.home)
+    .bind(&event.away)
+    .bind(&event.series)
     .fetch_one(db)
     .await
 }
@@ -245,7 +248,8 @@ pub async fn update_manual_event(
 ) -> Result<bool, sqlx::Error> {
     let done = sqlx::query(
         "UPDATE calendar.event SET kind = $2, team = $3, title = $4, starts_at = $5,
-             ends_at = $6, gathers_at = $7, venue = $8, description = $9, updated_at = now()
+             ends_at = $6, gathers_at = $7, venue = $8, description = $9, home = $10,
+             away = $11, series = $12, updated_at = now()
          WHERE id = $1 AND origin = 'manual'",
     )
     .bind(id)
@@ -257,6 +261,9 @@ pub async fn update_manual_event(
     .bind(event.gathers_at.to_utc())
     .bind(&event.venue)
     .bind(&event.description)
+    .bind(&event.home)
+    .bind(&event.away)
+    .bind(&event.series)
     .execute(db)
     .await?;
     Ok(done.rows_affected() > 0)
