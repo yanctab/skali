@@ -28,6 +28,7 @@ pub const PLATFORM_ACTION_PARTS: &[&str] = &[
     "mcp",
     "scoped_role",
     "session",
+    "settings",
     "theme",
     "tile",
     "user",

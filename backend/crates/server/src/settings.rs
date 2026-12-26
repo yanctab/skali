@@ -1,7 +1,12 @@
 //! The general settings an admin keeps for skali: its one timezone (ADR 0030).
 
+use std::net::IpAddr;
+
 use serde::Serialize;
 use sqlx::PgPool;
+
+use crate::auth::audit::{self, Actor};
+use crate::auth::store::UserId;
 
 /// The zone that applies until an admin sets one.
 pub const DEFAULT_TIMEZONE: &str = "Europe/Stockholm";
@@ -60,11 +65,29 @@ impl From<sqlx::Error> for SetError {
     }
 }
 
-pub async fn set_timezone(pool: &PgPool, name: &str) -> Result<(), SetError> {
-    let name = known(name).ok_or(SetError::TimezoneUnknown)?;
+/// A name that is refused stores nothing. The change and its audit entry are
+/// written together.
+pub async fn set_timezone(
+    pool: &PgPool,
+    actor: UserId,
+    name: &str,
+    ip: Option<IpAddr>,
+) -> Result<(), SetError> {
+    let to = known(name).ok_or(SetError::TimezoneUnknown)?;
+    let mut tx = pool.begin().await?;
+    // Locked, so that a change made at the same time cannot make `from` wrong
+    let stored: Option<String> =
+        sqlx::query_scalar("SELECT timezone FROM skali.general_settings FOR UPDATE")
+            .fetch_one(&mut *tx)
+            .await?;
+    let from = applied(stored);
     sqlx::query("UPDATE skali.general_settings SET timezone = $1, updated_at = now()")
-        .bind(name)
-        .execute(pool)
+        .bind(to)
+        .execute(&mut *tx)
         .await?;
+    let details = serde_json::json!({ "from": from, "to": to });
+    let action = "settings.timezone_set";
+    audit::record(&mut *tx, Actor::User(actor), action, None, details, ip).await?;
+    tx.commit().await?;
     Ok(())
 }

@@ -439,8 +439,19 @@ struct SettingsChange {
     timezone: String,
 }
 
-async fn set_settings(State(state): State<AppState>, Json(body): Json<SettingsChange>) -> Response {
-    match settings::set_timezone(&state.pool, &body.timezone).await {
+async fn set_settings(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Json(body): Json<SettingsChange>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    match settings::set_timezone(&state.pool, admin.id, &body.timezone, Some(ip)).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(SetError::TimezoneUnknown) => ApiError::timezone_unknown().into_response(),
         Err(SetError::Database(error)) => {
@@ -2520,6 +2531,39 @@ mod tests {
         assert_eq!(
             (settings, named),
             (serde_json::json!({ "timezone": "Europe/Stockholm" }), true)
+        );
+    }
+
+    #[tokio::test]
+    async fn setting_the_timezone_is_audited_with_the_admin_and_from_and_to() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        put_timezone(&state, &cookie, "Pacific/Auckland").await;
+        put_timezone(&state, &cookie, "Europe/Atlantis").await;
+        put_timezone(&state, &cookie, "Europe/Helsinki").await;
+        let ann = id_of(&state, "ann@club.example").await;
+        let path = "/api/admin/audit?action=settings.timezone_set";
+        let log = json_get(&state, path, &cookie).await;
+        // Newest first
+        let entries: Vec<_> = log["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| (entry["actor_user_id"].clone(), entry["details"].clone()))
+            .collect();
+        assert_eq!(
+            entries,
+            [
+                (
+                    serde_json::json!(ann),
+                    serde_json::json!({ "from": "Pacific/Auckland", "to": "Europe/Helsinki" })
+                ),
+                (
+                    serde_json::json!(ann),
+                    serde_json::json!({ "from": "Europe/Stockholm", "to": "Pacific/Auckland" })
+                ),
+            ]
         );
     }
 
