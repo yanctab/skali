@@ -8,6 +8,7 @@
     { "id": "calendar" },
     { "id": "team-calendar" },
     { "id": "calendar-sync" },
+    { "id": "calendar-edit", "visibility": "hidden" },
     { "id": "teams" },
     { "id": "hello-admin", "visibility": "hidden" },
     { "id": "games-admin", "visibility": "hidden" },
