@@ -2,7 +2,7 @@
 
 use chrono::{DateTime, NaiveDate, Utc};
 use skali_module_api::sqlx;
-use skali_module_api::{Attachment, Ctx, Mail};
+use skali_module_api::{Attachment, Ctx, Mail, Sent};
 
 use super::{mail_recipients, mail_sendings, mail_settings, routes, template, weekend};
 use crate::zone;
@@ -36,7 +36,7 @@ pub async fn scheduled(ctx: &Ctx, now: DateTime<Utc>) -> Result<(), String> {
         .await
         .ok_or("could not make the weekend post")?;
     let Some(mut mail) = composed else {
-        mail_sendings::finish(&mut *claim, saturday, "no_games")
+        mail_sendings::finish(&mut *claim, saturday, "no_games", None)
             .await
             .map_err(failed)?;
         return claim.commit().await.map_err(failed);
@@ -47,19 +47,38 @@ pub async fn scheduled(ctx: &Ctx, now: DateTime<Utc>) -> Result<(), String> {
         .map(|recipient| recipient.address)
         .collect();
     if mail.to.is_empty() {
-        mail_sendings::finish(&mut *claim, saturday, "no_recipients")
+        mail_sendings::finish(&mut *claim, saturday, "no_recipients", None)
             .await
             .map_err(failed)?;
         return claim.commit().await.map_err(failed);
     }
     claim.commit().await.map_err(failed)?;
-    if let Err(error) = ctx.mail().send(mail).await {
-        tracing::warn!(%error, "the weekend post was not mailed");
+    let (result, reason) = outcome(ctx.mail().send(mail).await);
+    if let Some(reason) = &reason {
+        tracing::warn!(reason, "the weekend post was not mailed");
     }
-    mail_sendings::finish(ctx.db(), saturday, "sent")
+    mail_sendings::finish(ctx.db(), saturday, result, reason)
         .await
         .map_err(failed)?;
     Ok(())
+}
+
+/// The result of a send, and why it failed. It failed when no address got
+/// the mail.
+fn outcome(sent: Sent) -> (&'static str, Option<String>) {
+    let error = match sent {
+        Err(error) => error,
+        Ok(results) => {
+            if results.iter().any(|(_, sent)| sent.is_ok()) {
+                return ("sent", None);
+            }
+            match results.into_iter().find_map(|(_, sent)| sent.err()) {
+                Some(error) => error,
+                None => return ("sent", None),
+            }
+        }
+    };
+    ("failed", Some(error.to_string()))
 }
 
 /// The mail of a weekend, to nobody yet: every home game of it in the post.

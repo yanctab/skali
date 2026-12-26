@@ -1,7 +1,7 @@
 //! The tick on a test database, fed with made-up text, with "now" given.
 
 use skali_module_api::serde_json::{json, Value};
-use skali_module_api::Mail;
+use skali_module_api::{sqlx, Mail};
 use skali_testing::{run, TestApp};
 
 use super::*;
@@ -301,6 +301,40 @@ fn without_a_picture_the_mail_has_the_text_and_says_why() {
             (true, &vec![]),
             "{}",
             sent[0].text
+        );
+    });
+}
+
+/// Changes the stored address behind the routes, which refuse a malformed
+/// one: the only way to have the test's mail refused.
+async fn set_address(app: &TestApp, address: &str) {
+    sqlx::query("UPDATE calendar.post_mail_recipient SET address = $1")
+        .bind(address)
+        .execute(app.db())
+        .await
+        .unwrap();
+}
+
+#[test]
+fn a_send_that_fails_is_recorded_with_the_reason_and_tried_again() {
+    run(async {
+        let app = mailing().await;
+        set_address(&app, "not an address").await;
+        tick_at(&app, "2098-08-10T03:00:00Z").await;
+        let failed = sendings(&app).await;
+        set_address(&app, "ann@club.example").await;
+        let sent = tick_at(&app, "2098-08-11T03:00:00Z").await.len();
+        assert_eq!(
+            (failed, sent, sendings(&app).await),
+            (
+                json!([{
+                    "saturday": "2098-08-16",
+                    "result": "failed",
+                    "reason": "an address of the mail is not well formed"
+                }]),
+                1,
+                json!([{ "saturday": "2098-08-16", "result": "sent", "reason": null }])
+            )
         );
     });
 }

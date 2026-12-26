@@ -35,12 +35,15 @@ pub async fn last(db: &PgPool) -> Result<Vec<Sending>, sqlx::Error> {
         .collect())
 }
 
-/// Records that the weekend is mailed; false when it already is. Another tick
-/// that claims it waits until this one commits or gives up.
+/// Records that the weekend is being mailed; false when it is not to be. A
+/// failed sending is claimed again. Another tick that claims it waits until
+/// this one commits or gives up.
 pub async fn claim(db: &mut PgConnection, saturday: NaiveDate) -> Result<bool, sqlx::Error> {
     let claimed = sqlx::query(
-        "INSERT INTO calendar.post_sending (saturday) VALUES ($1)
-         ON CONFLICT (saturday) WHERE scheduled DO NOTHING",
+        "INSERT INTO calendar.post_sending AS old (saturday) VALUES ($1)
+         ON CONFLICT (saturday) WHERE scheduled DO UPDATE
+             SET result = NULL, reason = NULL, at = now()
+             WHERE old.result = 'failed'",
     )
     .bind(saturday)
     .execute(db)
@@ -48,18 +51,20 @@ pub async fn claim(db: &mut PgConnection, saturday: NaiveDate) -> Result<bool, s
     Ok(claimed.rows_affected() > 0)
 }
 
-/// Records how the weekend's sending went.
+/// Records how the weekend's sending went, and why when it failed.
 pub async fn finish<'e>(
     db: impl PgExecutor<'e>,
     saturday: NaiveDate,
     result: &str,
+    reason: Option<String>,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE calendar.post_sending SET result = $2, at = now()
+        "UPDATE calendar.post_sending SET result = $2, reason = $3, at = now()
          WHERE scheduled AND saturday = $1",
     )
     .bind(saturday)
     .bind(result)
+    .bind(reason)
     .execute(db)
     .await?;
     Ok(())
