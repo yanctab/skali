@@ -3,6 +3,7 @@ import { addDays } from "@skali/kit";
 import type { Preset } from "./CalendarPage";
 import type { Filter, Kind } from "./query";
 import { day, type CalendarEvent } from "./schedule";
+import type { View } from "./view";
 
 /** What those who may change events can do from a view. */
 export interface Changes {
@@ -47,6 +48,13 @@ export function mayEdit(panel: Panel, moduleId: string): boolean {
         tile.module === moduleId && tile.id === "calendar-edit" && tile.state === "available",
     );
 }
+
+/**
+ * The day the add button takes from a view. The list has no day of its own but
+ * where it starts; `date` is that of the day, week or month.
+ */
+export const dayToAdd = (view: View, start: string, date: string) =>
+  view === "list" ? start : date;
 
 /** Where a new event starts when no hour was picked. */
 const USUAL_TIME = "18:00";
