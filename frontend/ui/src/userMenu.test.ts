@@ -37,11 +37,11 @@ describe("the menu at the top right", () => {
     expect(words(dropdown("admin"))).toEqual([
       "Admin",
       "Edit panel",
+      "General",
       "Users",
       "Groups",
       "Theme",
       "MCP",
-      "General",
       "Account",
       "Log out",
     ]);

@@ -1,19 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { adminMenu, adminRoutes, adminSections, type AdminSection } from "./adminSections";
+import {
+  adminMenu,
+  adminRoutes,
+  adminSections,
+  firstAdminPage,
+  type AdminSection,
+} from "./adminSections";
 
 describe("admin sections", () => {
   it.each(["anonymous", "member"] as const)("offers no menu entries to: %s", (viewer) => {
     expect(adminMenu(viewer)).toEqual([]);
   });
 
-  it("offers an admin Users, Groups, Theme, MCP and General, in that order", () => {
+  it("offers an admin General, Users, Groups, Theme and MCP, in that order", () => {
     expect(adminMenu("admin").map(({ label }) => label)).toEqual([
+      "General",
       "Users",
       "Groups",
       "Theme",
       "MCP",
-      "General",
     ]);
+  });
+
+  it("opens the first entry of the menu at the bare admin address", () => {
+    expect(firstAdminPage()).toBe("/admin/general");
   });
 
   it("opens General at /admin/general to admins only", () => {
