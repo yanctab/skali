@@ -1,4 +1,5 @@
 import { Badge, Button, Panel, Row, RowList, SectionTitle, lastDay } from "@skali/kit";
+import type { Changes } from "./eventFields";
 import { byDay, clock, day, dayName, kindNames, type CalendarEvent } from "./schedule";
 
 interface EventListProps {
@@ -12,6 +13,10 @@ interface EventListProps {
   earlier: boolean;
   onEarlier: () => void;
   onMore: () => void;
+  /** Given to those who may change the events added in skali. */
+  changes?: Changes;
+  /** The level of the days' headings: under a heading of its own they are `h3`. */
+  headings?: "h2" | "h3";
 }
 
 /** The list view: the events day by day, each row led by its time. */
@@ -22,6 +27,8 @@ export function EventList({
   earlier,
   onEarlier,
   onMore,
+  changes,
+  headings = "h2",
 }: EventListProps) {
   return (
     <div className="flex flex-col gap-6">
@@ -34,11 +41,11 @@ export function EventList({
       )}
       {byDay(events).map(([date, onThatDay]) => (
         <section key={date} className="flex flex-col gap-2">
-          <SectionTitle as="h2">{dayName(date)}</SectionTitle>
+          <SectionTitle as={headings}>{dayName(date)}</SectionTitle>
           <Panel>
             <RowList>
               {onThatDay.map((event) => (
-                <EventRow key={event.id} event={event} />
+                <EventRow key={event.id} event={event} changes={changes} />
               ))}
             </RowList>
           </Panel>
@@ -55,7 +62,7 @@ export function EventList({
   );
 }
 
-function EventRow({ event }: { event: CalendarEvent }) {
+function EventRow({ event, changes }: { event: CalendarEvent; changes?: Changes }) {
   const cancelled = event.status === "cancelled";
   const last = lastDay(event.starts_at, event.ends_at);
   const gathers = !cancelled && event.gathers_at !== event.starts_at;
@@ -98,6 +105,16 @@ function EventRow({ event }: { event: CalendarEvent }) {
       {gathers && <p className="font-semibold text-text">Gather at {clock(event.gathers_at)}</p>}
       {event.venue && <p>{event.venue}</p>}
       {event.series && <p>{event.series}</p>}
+      {changes && event.origin === "manual" && (
+        <div className="flex gap-2 pt-1.5">
+          <Button variant="secondary" size="sm" onClick={() => changes.onEdit(event)}>
+            Edit<span className="sr-only"> {event.title}</span>
+          </Button>
+          <Button variant="quiet" size="sm" onClick={() => changes.onDelete(event)}>
+            Delete<span className="sr-only"> {event.title}</span>
+          </Button>
+        </div>
+      )}
     </Row>
   );
 }

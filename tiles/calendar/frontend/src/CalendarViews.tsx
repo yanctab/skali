@@ -1,4 +1,14 @@
-import { Button, MonthGrid, Tabs, TimeGrid, addDays, type GridEvent } from "@skali/kit";
+import {
+  Button,
+  Hint,
+  MonthGrid,
+  SectionTitle,
+  Tabs,
+  TimeGrid,
+  addDays,
+  type GridEvent,
+} from "@skali/kit";
+import type { Changes } from "./eventFields";
 import { EventList } from "./EventList";
 import { kindNames, today, type CalendarEvent } from "./schedule";
 import { period, step, viewNames, views, type PeriodView, type View } from "./view";
@@ -22,6 +32,8 @@ interface CalendarViewsProps {
   /** What they are called; events without it. */
   noun?: string;
   paging?: Paging;
+  /** Given to those who may add, edit and delete events. */
+  changes?: Changes;
 }
 
 // One colour to each kind, in the grids
@@ -63,12 +75,14 @@ export function CalendarViews(props: CalendarViewsProps) {
   );
 }
 
-function Body({ view, onView, date, onDate, events, noun = "events", paging }: CalendarViewsProps) {
+function Body(props: CalendarViewsProps) {
+  const { view, onView, date, onDate, events, noun = "events", paging, changes } = props;
   // Without paging there is nothing to read more of, such as in a week
   const list = (listed: CalendarEvent[], pages?: Paging) => (
     <EventList
       events={listed}
       noun={noun}
+      changes={changes}
       {...(pages ?? { earlier: false, more: false, onEarlier() {}, onMore() {} })}
     />
   );
@@ -91,6 +105,7 @@ function Body({ view, onView, date, onDate, events, noun = "events", paging }: C
           days={daysOf(view, date)}
           events={(events ?? []).map((event) => gridEvent(event, view === "day"))}
           today={today()}
+          onPickTime={changes?.onAdd}
           // Empty while the week is read, so that the columns don't flash by
           fallback={
             view !== "week" ? undefined : !events ? null : events.length > 0 ? (
@@ -101,6 +116,47 @@ function Body({ view, onView, date, onDate, events, noun = "events", paging }: C
           }
         />
       )}
+      {changes && <OwnEvents view={view} events={events ?? []} changes={changes} />}
+    </div>
+  );
+}
+
+interface OwnEventsProps {
+  view: PeriodView;
+  /** All of the period's. */
+  events: CalendarEvent[];
+  changes: Changes;
+}
+
+/**
+ * Under a grid, what can be changed of its period: the events added in skali,
+ * each with its buttons. A narrow week is a list, whose rows have them.
+ */
+function OwnEvents({ view, events, changes }: OwnEventsProps) {
+  const own = events.filter((event) => event.origin === "manual");
+  const content = (
+    <div className="flex flex-col gap-3">
+      {view !== "month" && <Hint>Tap an empty hour in the grid to add an event then.</Hint>}
+      {own.length > 0 && (
+        <section className="flex flex-col gap-3">
+          <SectionTitle as="h2">Added in skali</SectionTitle>
+          <EventList
+            events={own}
+            headings="h3"
+            changes={changes}
+            earlier={false}
+            more={false}
+            onEarlier={() => {}}
+            onMore={() => {}}
+          />
+        </section>
+      )}
+    </div>
+  );
+  if (view !== "week") return content;
+  return (
+    <div className="@container">
+      <div className="hidden @2xl:block">{content}</div>
     </div>
   );
 }

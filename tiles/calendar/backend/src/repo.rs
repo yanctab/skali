@@ -209,6 +209,71 @@ pub async fn insert_event(
     Ok(())
 }
 
+/// Stores an event added by hand, and gives its id.
+pub async fn insert_manual_event(
+    db: &PgPool,
+    event: &Event,
+    created_by: Option<UserId>,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "INSERT INTO calendar.event (kind, status, team, title, starts_at, ends_at, all_day,
+             gathers_at, venue, description, created_by, home, away, series, origin)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'manual')
+         RETURNING id",
+    )
+    .bind(event.kind.as_str())
+    .bind(event.status.as_str())
+    .bind(&event.team)
+    .bind(&event.title)
+    .bind(event.starts_at.to_utc())
+    .bind(event.ends_at.to_utc())
+    .bind(event.all_day)
+    .bind(event.gathers_at.to_utc())
+    .bind(&event.venue)
+    .bind(&event.description)
+    .bind(created_by)
+    .bind(&event.home)
+    .bind(&event.away)
+    .bind(&event.series)
+    .fetch_one(db)
+    .await
+}
+
+/// Replaces what is stored of the manual event with that id; false when there
+/// is none.
+pub async fn update_manual_event(db: &PgPool, id: i64, event: &Event) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query(
+        "UPDATE calendar.event SET kind = $2, team = $3, title = $4, starts_at = $5,
+             ends_at = $6, gathers_at = $7, venue = $8, description = $9, home = $10,
+             away = $11, series = $12, updated_at = now()
+         WHERE id = $1 AND origin = 'manual'",
+    )
+    .bind(id)
+    .bind(event.kind.as_str())
+    .bind(&event.team)
+    .bind(&event.title)
+    .bind(event.starts_at.to_utc())
+    .bind(event.ends_at.to_utc())
+    .bind(event.gathers_at.to_utc())
+    .bind(&event.venue)
+    .bind(&event.description)
+    .bind(&event.home)
+    .bind(&event.away)
+    .bind(&event.series)
+    .execute(db)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// Deletes the manual event with that id; false when there is none.
+pub async fn delete_manual_event(db: &PgPool, id: i64) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query("DELETE FROM calendar.event WHERE id = $1 AND origin = 'manual'")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(done.rows_affected() > 0)
+}
+
 /// Replaces what is stored of the event with that id.
 pub async fn update_event(
     db: &mut PgConnection,
