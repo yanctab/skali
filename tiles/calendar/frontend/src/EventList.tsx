@@ -1,5 +1,13 @@
 import { Badge, Button, Panel, Row, RowList, SectionTitle } from "@skali/kit";
-import { byDay, clock, day, dayName, lastDay, type CalendarEvent } from "./schedule";
+import {
+  byDay,
+  clock,
+  day,
+  dayName,
+  kindNames,
+  lastDay,
+  type CalendarEvent,
+} from "./schedule";
 
 interface EventListProps {
   /** The earliest first. */
@@ -46,8 +54,6 @@ export function EventList({ events, more, earlier, onEarlier, onMore }: EventLis
   );
 }
 
-const kinds = { match: "Match", cup: "Cup", practice: "Practice", event: "Event" };
-
 function EventRow({ event }: { event: CalendarEvent }) {
   const cancelled = event.status === "cancelled";
   const last = lastDay(event);
@@ -77,7 +83,7 @@ function EventRow({ event }: { event: CalendarEvent }) {
         <>
           {cancelled && <Badge tone="danger">Cancelled</Badge>}
           {event.team && <Badge tone="primary">{event.team}</Badge>}
-          <Badge tone={game ? "secondary" : "neutral"}>{kinds[event.kind]}</Badge>
+          <Badge tone={game ? "secondary" : "neutral"}>{kindNames[event.kind]}</Badge>
           {event.origin === "manual" && <Badge tone="accent">Added in skali</Badge>}
         </>
       }

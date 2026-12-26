@@ -22,6 +22,13 @@ export interface CalendarEvent {
 export const day = (time: string) => time.slice(0, 10);
 export const clock = (time: string) => time.slice(11, 16);
 
+export const kindNames: Record<CalendarEvent["kind"], string> = {
+  match: "Match",
+  cup: "Cup",
+  practice: "Practice",
+  event: "Event",
+};
+
 /** Today where the reader is, as `2027-08-16`. */
 export function today(): string {
   // The Swedish way of writing a date is the ISO one
