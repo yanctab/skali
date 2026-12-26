@@ -1,4 +1,13 @@
-import { Badge, Button, Panel, Row, RowList, SectionTitle, lastDay } from "@skali/kit";
+import {
+  Badge,
+  Button,
+  LeadNote,
+  Panel,
+  Row,
+  RowList,
+  SectionTitle,
+  lastDay,
+} from "@skali/kit";
 import type { Changes } from "./eventFields";
 import { byDay, clock, day, dayName, kindNames, type CalendarEvent } from "./schedule";
 
@@ -72,16 +81,16 @@ function EventRow({ event, changes }: { event: CalendarEvent; changes?: Changes 
       struck={cancelled}
       lead={
         event.all_day ? (
-          <span className="font-semibold">All day</span>
+          "All day"
         ) : (
           <>
-            <span className="text-row-lead font-semibold">{clock(event.starts_at)}</span>
+            {clock(event.starts_at)}
             {/* The end of a later day is told with its day, beside */}
             {last === day(event.starts_at) && (
-              <span className="text-sm">
+              <LeadNote>
                 <span className="sr-only">to </span>
                 {clock(event.ends_at)}
-              </span>
+              </LeadNote>
             )}
           </>
         )

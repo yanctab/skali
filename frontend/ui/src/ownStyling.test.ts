@@ -13,16 +13,8 @@ const sources = import.meta.glob<string>(["./**/*.tsx", "!**/*.test.*"], {
 
 // The tiles that are on the kit; their folders are outside the app's
 const tiles = import.meta.glob<string>(
-  [
-    "../../../tiles/{calendar,context,teams,hello}/frontend/src/**/*.tsx",
-    // Still to be moved to the kit (#578): another change holds the file
-    "!../../../tiles/calendar/frontend/src/EventList.tsx",
-  ],
-  {
-    query: "?raw",
-    import: "default",
-    eager: true,
-  },
+  "../../../tiles/{calendar,context,teams,hello}/frontend/src/**/*.tsx",
+  { query: "?raw", import: "default", eager: true },
 );
 
 /** The class names a source writes, without their variants. */
