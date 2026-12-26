@@ -82,7 +82,8 @@ mod tests {
 
     #[test]
     fn what_only_looks_like_markdown_is_kept() {
-        let written = "snake_case_name, 2 * 3 = 6, team # 4, a [draft] and <b>as written</b> | here";
+        let written =
+            "snake_case_name, 2 * 3 = 6, team # 4, a [draft] and <b>as written</b> | here";
         assert_eq!(words(written), written);
     }
 
