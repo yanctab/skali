@@ -106,6 +106,11 @@ ln -s skali/rust-toolchain.toml rust-toolchain.toml
 
 A variant's own CI installs that version with `rustup toolchain install`.
 
+`just lint` checks a repo's GitHub workflows with
+[zizmor](https://docs.zizmor.sh): every action must be pinned to a commit
+(`uses: <action>@<commit> # vX.Y.Z`). A variant's CI that has workflows
+installs the checker with `skali/scripts/zizmor-install.sh` before it lints.
+
 ```
 just setup            install tools, the git hooks and the Claude Code plugins
 just build demo       build the demo variant: the program and the frontend
@@ -142,7 +147,8 @@ just describe demo    show what the build contains
 just tiles demo       list its tiles and whether the panel config has them
 just fmt              format the code, the frontend with Prettier
 just lint             format check and static analysis; for the frontend Prettier,
-                      ESLint (which keeps tile frontends to their imports) and the type check
+                      ESLint (which keeps tile frontends to their imports) and the type check;
+                      for GitHub workflows zizmor
 just lint-file <path> fast check of one file
 just test             all tests; every variant's tile list and panel config checked,
                       and the test variant, which has every tile, built and checked,

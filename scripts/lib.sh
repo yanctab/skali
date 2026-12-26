@@ -137,6 +137,14 @@ SKALI_CNPG_CHART_VERSION=0.30.0
 # Argo CD, as its Helm chart numbers it (chart 10.20.14 has Argo CD v3.6.7)
 SKALI_ARGOCD_CHART_VERSION=10.20.14
 
+# The checker of the GitHub workflows (lint.sh), installed by zizmor-install.sh.
+# Its releases list no checksum file: these are the sha256 of the two Linux
+# archives of the release on github.com/zizmorcore/zizmor.
+SKALI_ZIZMOR_VERSION=v1.33.1
+SKALI_ZIZMOR_SHA256_AMD64=3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
+SKALI_ZIZMOR_SHA256_ARM64=aa487c792a7cbbe86e4f8dccd3b66de33b3b51813c090aaa0842d7ea08a3fc35
+SKALI_ZIZMOR="$HOME/.local/bin/zizmor"
+
 # The local cluster: one per machine, shared by all variants and repos. What
 # belongs to it is in the user's own data folder, outside every repo: its
 # kubeconfig, and the certificate authority, which outlives the cluster.
@@ -149,6 +157,17 @@ require() { # require <tool>...
     for tool in "$@"; do
         command -v "$tool" > /dev/null 2>&1 || die "$tool is not installed: run 'just setup'"
     done
+}
+
+has_version() { # has_version <version> <command...>: the command reports it
+    local version="$1" out
+    shift
+    out="$("$@" 2> /dev/null)" && [[ "$out" == *"$version"* ]]
+}
+
+download() { # download <url> <file> <sha256>
+    curl --proto '=https' --tlsv1.2 -fsSL -o "$2" "$1"
+    echo "$3  $2" | sha256sum --check --quiet - || die "wrong checksum for $1"
 }
 
 # Prints "running", "stopped", or nothing when there is no cluster
