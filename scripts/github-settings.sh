@@ -185,26 +185,30 @@ apply_plan() {
     return $refused
 }
 
-# compare: prints what differs or cannot be read, and succeeds when there is nothing
+# Prints what differs or cannot be read, and sets differs=1 when there is any such line. Never call
+# it as a condition: bash then carries on past a failed command, which could read as equal.
+differs=0
 compare() {
-    local found
     : > "$plan"
-    found="$(compare_settings; compare_rulesets)"
-    if [[ -z "$found" ]]; then
+    (
+        compare_settings
+        compare_rulesets
+    ) > "$work/found"
+    if [[ -s "$work/found" ]]; then
+        differs=1
+        sed "s|^|$full: |" "$work/found"
+    else
+        differs=0
         echo "$full: GitHub has what the file says"
-        return 0
     fi
-    sed "s|^|$full: |" <<< "$found"
-    return 1
 }
 
-if [[ -z "$apply" ]]; then
-    compare
-    exit
+compare
+if [[ -z "$apply" || $differs -eq 0 ]]; then
+    exit $differs
 fi
-! compare || exit 0
 refused=0
 apply_plan || refused=1
 echo "$full: comparing again"
-compare || exit 1
-exit $refused
+compare
+exit $((differs | refused))

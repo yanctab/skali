@@ -50,6 +50,10 @@ if [[ "$method" == GET ]]; then
 fi
 body="$(jq -c . <<< "${input:-null}")"
 echo "$method $path $body" >> "$GH_WRITES"
+if [[ -e "$file.refused" ]]; then
+    echo "gh: $(cat "$file.refused")" >&2
+    exit 1
+fi
 rm -f "$file.error"
 if [[ "$method" == POST ]]; then
     id=$(($(jq 'map(.id) | max // 0' "$file.json") + 1))
@@ -172,6 +176,34 @@ apply_changes_only_what_differs() {
     [[ "$(cut -d' ' -f1,2 "$tmp/writes" | paste -sd,)" == "PATCH repos/yanctab/skali,PUT repos/yanctab/skali/rulesets/2" ]]
 }
 check "--apply writes only the groups and rulesets that differ" apply_changes_only_what_differs
+
+what_cannot_be_read_is_said() {
+    answers equal
+    echo 'Resource not accessible (HTTP 403)' > "$tmp/answers/skali_actions_permissions_workflow.error"
+    # an account that is not an admin gets an answer with less in it
+    change skali 'del(.delete_branch_on_merge)'
+    change skali_rulesets_1 'del(.bypass_actors)'
+    names 'workflow: cannot be read: gh: Resource not accessible (HTTP 403)' \
+        'repository.delete_branch_on_merge: cannot be read, so it is not known to be true' \
+        'ruleset "main": bypass_actors: cannot be read, so it is not known to be []'
+}
+check "what cannot be read is said, and is never counted as equal" what_cannot_be_read_is_said
+
+an_answer_that_cannot_be_understood_is_not_equal() {
+    answers equal
+    echo '<html>' > "$tmp/answers/skali_actions_permissions.json"
+    ! github_settings > "$tmp/compared" 2>&1 && ! grep -q 'has what the file says' "$tmp/compared" && no_writes
+}
+check "an answer that cannot be understood is an error, not equal" an_answer_that_cannot_be_understood_is_not_equal
+
+what_cannot_be_set_is_said() {
+    answers unprotected
+    echo 'Upgrade your plan (HTTP 422)' > "$tmp/answers/skali_immutable-releases.refused"
+    ! apply && grep -qxF 'yanctab/skali: immutable_releases: could not be set: gh: Upgrade your plan (HTTP 422)' "$tmp/applied" &&
+        # the rest is set all the same
+        [[ "$(grep -c '^POST repos/yanctab/skali/rulesets ' "$tmp/writes")" == 2 ]]
+}
+check "what cannot be set is said, and the recipe ends with an error" what_cannot_be_set_is_said
 
 if [[ $failed -ne 0 ]]; then
     exit 1
