@@ -3,7 +3,12 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { CalendarViews } from "../../../tiles/calendar/frontend/src/CalendarViews";
-import { dayToAdd, mayEdit, newFields, values } from "../../../tiles/calendar/frontend/src/eventFields";
+import {
+  dayToAdd,
+  mayEdit,
+  newFields,
+  values,
+} from "../../../tiles/calendar/frontend/src/eventFields";
 import { noFilter, type Filter } from "../../../tiles/calendar/frontend/src/query";
 import type { CalendarEvent } from "../../../tiles/calendar/frontend/src/schedule";
 import { views } from "../../../tiles/calendar/frontend/src/view";
