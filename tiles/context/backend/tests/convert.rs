@@ -6,12 +6,15 @@
 //! Older versions of pandoc write other Markdown, so the tests read what it
 //! says and not how it is written.
 
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use skali_testing::{json, record_logs, run, Answer, TestApp};
 use tile_context::Converting;
+use zip::write::SimpleFileOptions;
+use zip::ZipWriter;
 
 /// Uploads a file to be converted, as an admin.
 async fn convert(app: &TestApp, name: &str, bytes: impl Into<Vec<u8>>) -> Answer {
@@ -118,6 +121,33 @@ fn an_odt_file_gives_its_text_and_title_by_the_rules() {
     run(async {
         let file = include_bytes!("fixtures/example-club-rules.odt");
         let (title, outline) = read("rules.ODT", file).await;
+        assert_eq!(
+            (title.as_str(), outline),
+            ("Example Club rules", RULES.map(String::from).to_vec())
+        );
+    });
+}
+
+/// Another file in the archive, such as a picture, whose name says that it is
+/// UTF-8 and is not: the document itself can still be read.
+#[test]
+fn an_odt_file_with_an_unreadable_name_inside_is_read() {
+    let file = include_bytes!("fixtures/example-club-rules.odt");
+    let mut writer = ZipWriter::new_append(Cursor::new(file.to_vec())).unwrap();
+    writer
+        .start_file("Pictures/\u{e9}.txt", SimpleFileOptions::default())
+        .unwrap();
+    let mut bytes = writer.finish().unwrap().into_inner();
+    let name = "Pictures/\u{e9}.txt".as_bytes();
+    let places: Vec<usize> = (0..bytes.len() - name.len())
+        .filter(|at| bytes[*at..].starts_with(name))
+        .collect();
+    assert_eq!(places.len(), 2, "the entry's own header and the directory");
+    for at in places {
+        bytes[at + 9..at + 11].copy_from_slice(b"\xff\xfe");
+    }
+    run(async {
+        let (title, outline) = read("rules.odt", &bytes).await;
         assert_eq!(
             (title.as_str(), outline),
             ("Example Club rules", RULES.map(String::from).to_vec())
