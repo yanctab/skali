@@ -18,6 +18,7 @@ const sheets: Record<string, string> = {
     "utf8",
   ),
   "../../kit/src/motion.css": read("../../kit/src/motion.css"),
+  "../../kit/src/tokens.css": read("../../kit/src/tokens.css"),
 };
 
 /** Every rule that answers a hover, as the selectors and queries around it. */

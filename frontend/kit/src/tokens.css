@@ -1,0 +1,68 @@
+/*
+ * The form of the approved design: type scale, radius, elevation and glass, as
+ * named Tailwind tokens. Each has its "use when" line in the kit catalogue.
+ * The colours they name are the theme's, derived in `themeVars.ts`; spacing is
+ * Tailwind's own scale.
+ */
+@theme {
+  /* One radius to each level; a button and a badge are `rounded-full` */
+  --radius-panel: 1.25rem;
+  --radius-tile: 1rem;
+  --radius-figure: 0.875rem;
+  --radius-box: 0.75rem;
+  --radius-field: 0.625rem;
+
+  --text-welcome: clamp(2.5rem, 7.5vw, 4.5rem);
+  --text-welcome--line-height: 1;
+  --text-welcome--letter-spacing: -0.035em;
+  --text-page-title: clamp(2rem, 6vw, 3rem);
+  --text-page-title--line-height: 1.1;
+  --text-page-title--letter-spacing: -0.025em;
+  --text-figure: clamp(1.75rem, 4vw, 2.25rem);
+  --text-figure--line-height: 1.1;
+  --text-section-title: 1.375rem;
+  --text-section-title--line-height: 1.1;
+  --text-row-lead: 1.1875rem;
+  --text-row-lead--line-height: 1.3;
+  --text-tile-title: 1.0625rem;
+  --text-tile-title--line-height: 1.3;
+  --text-detail: 0.9375rem;
+  --text-detail--line-height: 1.45;
+  --text-badge: 0.8125rem;
+  --text-badge--line-height: 1.55;
+}
+
+/* Inline, so that a part of the page with a theme of its own, such as the
+   preview, gets its own colours */
+@theme inline {
+  --color-glass-line: var(--theme-glass-line);
+  --color-glass-line-hover: var(--theme-glass-line-hover);
+  --color-glow-2: var(--theme-glow-2);
+
+  --shadow-tile:
+    inset 0 1px 0 var(--theme-glass-edge), 0 1px 2px var(--theme-shade-near),
+    0 14px 30px -14px var(--theme-shade-far);
+  --shadow-tile-hover:
+    inset 0 1px 0 var(--theme-glass-edge), 0 2px 4px var(--theme-shade-near),
+    0 26px 44px -16px var(--theme-shade-far);
+  --shadow-figure: inset 0 1px 0 var(--theme-glass-edge), 0 12px 26px -14px var(--theme-shade-far);
+  --shadow-panel:
+    0 0 0 1px var(--theme-border), 0 1px 2px var(--theme-page-shade-near),
+    0 22px 40px -24px var(--theme-page-shade-far);
+}
+
+/* A see-through surface on the dark, lit from above, that blurs what is behind it */
+@utility glass {
+  background-image:
+    linear-gradient(165deg, var(--theme-glass-top), var(--theme-glass-foot)),
+    linear-gradient(var(--theme-glass-under), var(--theme-glass-under));
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(140%);
+}
+
+/* The fill of glass under the pointer */
+@utility glass-hover {
+  background-image:
+    linear-gradient(165deg, var(--theme-glass-top-hover), var(--theme-glass-foot)),
+    linear-gradient(var(--theme-glass-under), var(--theme-glass-under));
+}
