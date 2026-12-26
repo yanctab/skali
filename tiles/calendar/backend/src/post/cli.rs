@@ -146,7 +146,7 @@ async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
     };
 
     let date = matches.get_one::<NaiveDate>("weekend").copied();
-    let (saturday, sunday) = weekend_of(date);
+    let (saturday, sunday) = weekend_of(ctx, date);
     let games = match matches.get_one::<PathBuf>("games") {
         Some(file) => filed(file, saturday, sunday)?,
         None => stored(ctx, saturday, sunday).await?,

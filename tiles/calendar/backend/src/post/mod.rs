@@ -31,11 +31,11 @@ use crate::source::Kind;
 use crate::zone;
 
 /// The weekend of `date`, or without one next weekend, by the club's dates.
-pub(crate) fn weekend_of(date: Option<NaiveDate>) -> (NaiveDate, NaiveDate) {
+pub(crate) fn weekend_of(ctx: &Ctx, date: Option<NaiveDate>) -> (NaiveDate, NaiveDate) {
     match date {
         // The weekend of the week of that date, whatever the timezone
         Some(date) => weekend::next(date.and_time(NaiveTime::MIN).and_utc(), Tz::UTC),
-        None => weekend::next(Utc::now(), zone::club()),
+        None => weekend::next(Utc::now(), zone::of(ctx)),
     }
 }
 
@@ -62,7 +62,7 @@ pub(crate) async fn games(
 }
 
 /// `GET /weekend-post/weekend`: the two days of next weekend.
-pub async fn weekend() -> Response {
-    let (saturday, sunday) = weekend_of(None);
+pub async fn weekend(ctx: Ctx) -> Response {
+    let (saturday, sunday) = weekend_of(&ctx, None);
     Json(json!({ "saturday": saturday, "sunday": sunday })).into_response()
 }

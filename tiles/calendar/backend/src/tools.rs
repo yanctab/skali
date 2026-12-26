@@ -1,6 +1,6 @@
 //! The module's MCP tools: how an LLM reads the calendar (ADR 0020).
 
-use chrono::{DateTime, Datelike, FixedOffset, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, FixedOffset, NaiveDate};
 use skali_module_api::serde::{de::DeserializeOwned, Deserialize, Serialize};
 use skali_module_api::serde_json::{self, json, Value};
 use skali_module_api::{Ctx, Tool, ToolResult};
@@ -89,6 +89,7 @@ async fn list(ctx: Ctx, arguments: Value) -> ToolResult {
         origin: arguments.origin.filter(|origin| !origin.is_empty()),
         club: arguments.club.map(|club| club.to_string()),
         ..listing(
+            &ctx,
             arguments.season,
             arguments.from,
             arguments.to,
@@ -102,6 +103,7 @@ async fn list(ctx: Ctx, arguments: Value) -> ToolResult {
 /// What both lists ask for alike: the period, which starts today unless a
 /// season or a first day says otherwise, and the size.
 fn listing(
+    ctx: &Ctx,
     season: Option<String>,
     from: Option<String>,
     to: Option<String>,
@@ -112,7 +114,7 @@ fn listing(
     let from = given(from).or_else(|| {
         season
             .is_none()
-            .then(|| zone::today(Utc::now()).to_string())
+            .then(|| zone::today(ctx).to_string())
     });
     Asked {
         season,
@@ -229,6 +231,7 @@ async fn games(ctx: Ctx, arguments: Value) -> ToolResult {
         teams: arguments.team,
         status,
         ..listing(
+            &ctx,
             arguments.season,
             arguments.from,
             arguments.to,
@@ -347,7 +350,7 @@ async fn home_games(ctx: Ctx, arguments: Value) -> ToolResult {
                 .to_string(),
         );
     }
-    let (saturday, sunday) = post::weekend_of(date);
+    let (saturday, sunday) = post::weekend_of(&ctx, date);
     let games = post::games(&ctx, saturday, sunday).await.map_err(unread)?;
     let home = games
         .into_iter()

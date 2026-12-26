@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use chrono::{Days, NaiveDate, Utc};
+use chrono::{Days, NaiveDate};
 use skali_module_api::axum::extract::rejection::JsonRejection;
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
@@ -47,7 +47,7 @@ struct Weekend {
 
 async fn next_weekend(ctx: &Ctx) -> Option<Weekend> {
     let settings = settings::load(ctx.db()).await.ok()?;
-    let (saturday, sunday) = weekend_of(None);
+    let (saturday, sunday) = weekend_of(ctx, None);
     let games = games(ctx, saturday, sunday).await.ok()?;
     let games = games.into_iter().map(Input::from).collect();
     Some(Weekend {
@@ -322,7 +322,7 @@ pub async fn put_look(ctx: Ctx, body: Result<Json<Fields>, JsonRejection>) -> Re
 /// `GET /admin/weekend-post/venues`: the venues of the games of the next
 /// weeks, the most used first.
 pub async fn venues(ctx: Ctx) -> Response {
-    let today = zone::today(Utc::now());
+    let today = zone::today(&ctx);
     let Ok(games) = games(&ctx, today, today + COMING).await else {
         return failed();
     };

@@ -1,6 +1,6 @@
 //! skali's one timezone (ADR 0030), as the calendar tells times in it.
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{NaiveDate, Utc};
 use chrono_tz::Tz;
 use skali_module_api::Ctx;
 
@@ -21,14 +21,9 @@ fn named(name: &str) -> Tz {
     })
 }
 
-/// The club's timezone.
-pub fn club() -> Tz {
-    Tz::Europe__Stockholm
-}
-
-/// The club's date at `now`.
-pub fn today(now: DateTime<Utc>) -> NaiveDate {
-    now.with_timezone(&club()).date_naive()
+/// The club's date right now.
+pub fn today(ctx: &Ctx) -> NaiveDate {
+    Utc::now().with_timezone(&of(ctx)).date_naive()
 }
 
 #[cfg(test)]
