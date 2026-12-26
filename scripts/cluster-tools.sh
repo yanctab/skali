@@ -4,17 +4,6 @@
 # checksum published with it. Called by setup.sh.
 source "$(dirname "$0")/lib.sh"
 
-has_version() { # has_version <version> <command...>: the command reports it
-    local version="$1" out
-    shift
-    out="$("$@" 2> /dev/null)" && [[ "$out" == *"$version"* ]]
-}
-
-download() { # download <url> <file> <sha256>
-    curl --proto '=https' --tlsv1.2 -fsSL -o "$2" "$1"
-    echo "$3  $2" | sha256sum --check --quiet - || die "wrong checksum for $1"
-}
-
 checksum_of() { # checksum_of <url> [name]: the checksum (of that file) listed at the url
     curl --proto '=https' --tlsv1.2 -fsSL "$1" |
         awk -v name="${2:-}" 'name == "" || $2 == name || $2 ~ "/" name "$" { print $1; exit }'

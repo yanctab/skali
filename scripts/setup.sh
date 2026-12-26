@@ -60,6 +60,8 @@ fi
 # helm go into ~/.local/bin, which needs no sudo
 need openssl || sudo apt-get install -y openssl
 "$SKALI_DIR/scripts/cluster-tools.sh"
+# Lint checks the GitHub workflows with it
+"$SKALI_DIR/scripts/zizmor-install.sh"
 # certutil adds that authority to the browsers (just cluster-trust)
 need certutil || sudo apt-get install -y libnss3-tools
 

@@ -2,6 +2,15 @@
 # Format check and static analysis for the whole repo.
 source "$(dirname "$0")/lib.sh"
 
+# The GitHub workflows, at zizmor's default policy: every action is pinned to a
+# commit. Offline, so that the result depends on the files only.
+if compgen -G "$REPO_DIR/.github/workflows/*.y*ml" > /dev/null; then
+    [[ -x "$SKALI_ZIZMOR" && "$("$SKALI_ZIZMOR" --version)" == "zizmor ${SKALI_ZIZMOR_VERSION#v}" ]] ||
+        die "zizmor $SKALI_ZIZMOR_VERSION, which checks the workflows, is not installed: run 'just setup'"
+    (cd "$REPO_DIR" && "$SKALI_ZIZMOR" --offline --quiet --no-progress --collect=workflows,actions .github) ||
+        die "the workflow checker found problems, listed above"
+fi
+
 if [[ -f "$REPO_DIR/Cargo.toml" ]]; then
     cargo fmt --all --check || die "the code is not formatted: run 'just fmt'"
     cargo clippy --workspace --all-targets "${SKALI_NO_DEP_DEBUG[@]}" --quiet -- -D warnings

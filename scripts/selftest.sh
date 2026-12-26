@@ -50,7 +50,7 @@ refuses() {
 mkdir -p "$repo"
 rm -rf "$repo/skali" "$repo/tiles" "$repo/variants" "$repo/Cargo.toml" "$repo/.skali" "$repo/pnpm-lock.yaml" \
     "$repo"/panel-*.json "$repo/rust-toolchain.toml" "$repo/work \"here\"" "$repo/elsewhere" \
-    "$repo/deploy"
+    "$repo/deploy" "$repo/.github"
 mkdir -p "$repo/skali" "$repo/variants"
 (cd "$skali" && git ls-files -co --exclude-standard -z | xargs -0 cp --parents --preserve=timestamps -t "$repo/skali")
 printf "import 'skali/skali.just'\n" > "$repo/justfile"
@@ -123,7 +123,24 @@ panel_config() { # panel_config <file> <panel name> [tile id...]
 }
 panel_config panel-club.json "Example Club" hello clubnews
 
-check "a freshly created tile passes lint" just lint
+a_new_tile_passes_lint_without_workflows() {
+    [[ ! -e .github ]] && just lint
+}
+check "a freshly created tile passes lint, in a repo without workflows" a_new_tile_passes_lint_without_workflows
+
+mkdir -p .github/workflows
+cat > .github/workflows/ci.yml << 'YAML'
+on: push
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v7
+YAML
+refuses "a workflow with an unpinned action fails lint, which names the file and the line" \
+    "\.github/workflows/ci\.yml:7" just lint
+rm -r .github
 
 # Lint refuses hard-coded colours in a tile frontend (ADR 0019)
 colour_page="tiles/clubnews/frontend/src/colour.ts"
@@ -601,7 +618,7 @@ ci_passes_url_and_runs_only_just_ci_gate() {
     local workflow=skali/.github/workflows/ci.yml
     # The toolchain and the system packages the tests need, then the recipe;
     # the release job's only step of its own is its recipe
-    local expected=$'rustup toolchain install --no-self-update\nsudo apt-get update -q && sudo apt-get install -y pandoc poppler-utils\njust ci-gate\njust release'
+    local expected=$'rustup toolchain install --no-self-update\nsudo apt-get update -q && sudo apt-get install -y pandoc poppler-utils\nscripts/zizmor-install.sh\njust ci-gate\njust release'
     grep -q 'SKALI_DATABASE_URL:' "$workflow" &&
         [[ "$(sed -n 's/^ *\(- \)\?run: //p' "$workflow")" == "$expected" ]]
 }
@@ -636,8 +653,8 @@ ci_takes_rust_from_the_toolchain_file() {
     local workflow=skali/.github/workflows/ci.yml
     grep -q 'run: rustup toolchain install' "$workflow" &&
         ! grep -qE 'rust-toolchain@|toolchain:|RUSTUP_TOOLCHAIN' "$workflow" &&
-        # any full version but helm's, which is written vX.Y.Z
-        ! grep -qE '(^|[^v.0-9])[0-9]+\.[0-9]+\.[0-9]+' "$workflow"
+        # any full version but helm's, which is written vX.Y.Z, and just's
+        ! grep -v 'just-version:' "$workflow" | grep -qE '(^|[^v.0-9])[0-9]+\.[0-9]+\.[0-9]+'
 }
 check "CI takes the Rust version from rust-toolchain.toml only" ci_takes_rust_from_the_toolchain_file
 
