@@ -30,6 +30,9 @@ Anything else first, such as a line of text or `Tabs`, stays below it.
 | Component         | Surface                               | Use when                                                                                                                                                                                                                                                              |
 | ----------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `PageLayout`      | brings its own                        | Every page: `title` on the dark band, `actions` at the end of that row, `lead`, a line on what the page is for, under it, and `foot` at the foot of the band, such as a few counts. The content goes below, its parts spaced for you. Add no outer spacing around it. |
+| `PanelSurface` | dark | The panel of tiles, the page someone starts from: both glows, down to the foot of the window. `roomBelow` while a box is open under the last row. Every other page is a `PageLayout`. |
+| `Hero` | dark | The panel is welcomed with a title in the largest type: `eyebrow`, `title`, `lead` and what follows as children. `as="p"` where it is only shown, as in the theme's sample. |
+| `TileGrid` | dark | Tiles are laid out, each in an `<li>`, under the name of their group. |
 | `SectionTitle`    | either                                | A part of a page needs a heading: `as="h2"` (default) under the page's title, `as="h3"` within an `h2`'s part. Its `id` is for `aria-labelledby` or a `#` link. On a light surface, `icon` and `tone` draw an `IconChip` before it, to say what kind of part it is.   |
 | `Eyebrow`         | `on="light"` (default) or `on="dark"` | A few words over a title say what kind of thing follows, in sentence case. Leave it out when the title says enough.                                                                                                                                                   |
 | `Panel`           | light                                 | Things belong together on a light page: a form, a list, one thing of several.                                                                                                                                                                                         |
@@ -43,8 +46,9 @@ Anything else first, such as a line of text or `Tabs`, stays below it.
 A `Card`'s `badge` is a few words at its foot, drawn as a dark `Badge`, such
 as who has access.
 
-A link around a `Panel` or a `Card` needs a class of its own, such as
-`block h-full`, or it gets the look of a plain link under the pointer.
+A link or button around a `Card` takes `cardTargetClass`. A link around a
+`Panel` needs a class of its own, such as `block h-full`, or it gets the look
+of a plain link under the pointer.
 
 ## Buttons
 

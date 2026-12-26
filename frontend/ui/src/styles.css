@@ -137,4 +137,31 @@
       background-attachment: scroll, scroll, fixed;
     }
   }
+
+  /*
+   * The panel of tiles: a larger glow of the accent in the top right corner, and
+   * one of the secondary colour at the foot left, so that the glass has
+   * something behind it on a plain background. On a narrow screen the accent
+   * glow is a strip above the text, as on the band.
+   */
+  .panel-glow {
+    --panel-glow-shape: ellipse 16rem 2.25rem at 100% 0;
+    @media (width >= 48rem) {
+      --panel-glow-shape: circle 26rem at calc(100% - 4rem) 2rem;
+    }
+    background-image:
+      radial-gradient(var(--panel-glow-shape), var(--theme-hero-glow), transparent),
+      radial-gradient(ellipse 34rem 22rem at 0 100%, var(--theme-glow-2), transparent),
+      linear-gradient(var(--theme-overlay), var(--theme-overlay)), var(--theme-background-image);
+    background-position:
+      0 0,
+      0 0,
+      0 0,
+      center;
+    background-size: auto, auto, auto, cover;
+
+    @media (hover: hover) {
+      background-attachment: scroll, scroll, scroll, fixed;
+    }
+  }
 }

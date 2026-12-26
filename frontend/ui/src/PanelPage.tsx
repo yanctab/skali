@@ -1,5 +1,15 @@
 import type { Panel } from "@skali/client";
-import { Button, Card, Eyebrow, Message, Note, PageLayout } from "@skali/kit";
+import {
+  Button,
+  Card,
+  cardTargetClass,
+  Hero,
+  Message,
+  Note,
+  PageLayout,
+  PanelSurface,
+  TileGrid,
+} from "@skali/kit";
 import { ArrowRight, Lock, LogIn, PowerOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type Ref } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
@@ -73,7 +83,7 @@ function GridCard({ card, selected, onSelect, buttonRef }: GridCardProps) {
           onSelect();
         }}
         // The focus ring of a selected card goes around the ring of the selection
-        className="block h-full w-full cursor-pointer rounded-tile text-left aria-expanded:focus-visible:outline-offset-8"
+        className={`${cardTargetClass} aria-expanded:focus-visible:outline-offset-8`}
       >
         {drawn}
       </button>
@@ -82,7 +92,7 @@ function GridCard({ card, selected, onSelect, buttonRef }: GridCardProps) {
   return card.target === null ? (
     drawn
   ) : (
-    <Link to={card.target} className="block h-full rounded-tile no-underline">
+    <Link to={card.target} className={cardTargetClass}>
       {drawn}
     </Link>
   );
@@ -101,24 +111,13 @@ const unanswered: Panel = {
 
 /** The welcome section above the tiles; only the texts that are set are shown. */
 export function Welcome({ panel }: { panel: Panel }) {
-  const { label, heading, description } = panel;
   return (
-    <div className="mb-11 wrap-anywhere">
-      {label !== null && (
-        <div className="mb-3 last:mb-0">
-          <Eyebrow on="dark">{label}</Eyebrow>
-        </div>
-      )}
-      {heading !== null && (
-        <h1 className="max-w-[15em] text-[clamp(2.5rem,6.4vw,4.5rem)] leading-none tracking-[-0.035em] text-balance">
-          {heading}
-        </h1>
-      )}
-      {description !== null && (
-        <p className="mt-5.5 max-w-2xl text-[clamp(1.125rem,2vw,1.25rem)] leading-normal text-on-hero/84 first:mt-0">
-          {description}
-        </p>
-      )}
+    <div className="mb-9">
+      <Hero
+        eyebrow={panel.label ?? undefined}
+        title={panel.heading ?? undefined}
+        lead={panel.description ?? undefined}
+      />
     </div>
   );
 }
@@ -265,71 +264,61 @@ export function PanelPage() {
   }
 
   return (
-    // It reaches at least the bottom of the window, under the 4rem of the menu bar
-    <div
-      // With a box open there is room below the last row for it at its highest
-      className={`surface-dark hero-glow min-h-[calc(100dvh-4rem)] px-4 sm:px-6 ${opened === null ? "pb-20" : "pb-[calc(100dvh-4rem)]"} ${welcomed ? "pt-[clamp(2.75rem,8vw,6.5rem)]" : "pt-12"}`}
-    >
-      <div className="mx-auto max-w-6xl">
-        {/* The visible heading takes its place */}
-        {!(welcomed && panel.heading !== null) && <h1 className="sr-only">{name}</h1>}
-        {panel.admin && (
-          <div className="mb-5">
-            <AdminTop editing={editing} unread={badges === null} onDone={() => setEdit(false)} />
-          </div>
-        )}
-        {failed && (
-          <div className="mb-5">
-            <Message>The panel could not be loaded again. It may have changed.</Message>
-          </div>
-        )}
-        {gone && editing && (
-          <div className="mb-5">
-            <Reveal>
-              <Message>{tileGone}</Message>
-            </Reveal>
-          </div>
-        )}
-        {welcomed && <Welcome panel={panel} />}
-        <div className="flex flex-col gap-11">
-          {groups.map((group, place) => (
-            // The config's sections have no id, and titles need not be unique
-            <section key={place}>
-              {group.name !== null && (
-                <h2 className="mb-3.5 font-body text-[1.1875rem] font-bold">{group.name}</h2>
-              )}
-              <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {group.cards.map((card) => (
-                  <li key={card.id} className="relative">
-                    <GridCard
-                      card={card}
-                      selected={card.id === opened}
-                      onSelect={() => select(card.id)}
-                      buttonRef={card.id === opened ? anchor : undefined}
-                    />
-                    {card.id === opened && (
-                      <TileEditBox
-                        // Another tile starts without the last one's messages
-                        key={card.id}
-                        id={card.id}
-                        title={card.label}
-                        anchor={anchor}
-                        changes={changes}
-                        onChanged={changed}
-                        onGone={() => {
-                          setGone(true);
-                          close();
-                        }}
-                        onClose={close}
-                      />
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
+    // With a box open there is room below the last row for it at its highest
+    <PanelSurface roomBelow={opened !== null}>
+      {/* The visible heading takes its place */}
+      {!(welcomed && panel.heading !== null) && <h1 className="sr-only">{name}</h1>}
+      {panel.admin && (
+        <div className="mb-5">
+          <AdminTop editing={editing} unread={badges === null} onDone={() => setEdit(false)} />
         </div>
+      )}
+      {failed && (
+        <div className="mb-5">
+          <Message>The panel could not be loaded again. It may have changed.</Message>
+        </div>
+      )}
+      {gone && editing && (
+        <div className="mb-5">
+          <Reveal>
+            <Message>{tileGone}</Message>
+          </Reveal>
+        </div>
+      )}
+      {welcomed && <Welcome panel={panel} />}
+      <div className="flex flex-col gap-9">
+        {groups.map((group, place) => (
+          // The config's sections have no id, and titles need not be unique
+          <TileGrid key={place} title={group.name ?? undefined}>
+            {group.cards.map((card) => (
+              <li key={card.id} className="relative">
+                <GridCard
+                  card={card}
+                  selected={card.id === opened}
+                  onSelect={() => select(card.id)}
+                  buttonRef={card.id === opened ? anchor : undefined}
+                />
+                {card.id === opened && (
+                  <TileEditBox
+                    // Another tile starts without the last one's messages
+                    key={card.id}
+                    id={card.id}
+                    title={card.label}
+                    anchor={anchor}
+                    changes={changes}
+                    onChanged={changed}
+                    onGone={() => {
+                      setGone(true);
+                      close();
+                    }}
+                    onClose={close}
+                  />
+                )}
+              </li>
+            ))}
+          </TileGrid>
+        ))}
       </div>
-    </div>
+    </PanelSurface>
   );
 }
