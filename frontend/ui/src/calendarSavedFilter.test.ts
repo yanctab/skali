@@ -1,0 +1,67 @@
+import type { TilePageProps } from "@skali/kit";
+import { expect, it } from "vitest";
+import { savedCalendar } from "../../../tiles/calendar/frontend/src/savedFilter";
+
+const picked = {
+  filter: {
+    teams: ["P12"],
+    season: "HT-98",
+    kinds: ["match" as const],
+    origins: ["manual" as const],
+    club: false,
+  },
+  view: "month" as const,
+};
+// As the server and the browser both keep it
+const kept = {
+  teams: ["P12"],
+  season: "HT-98",
+  kinds: ["match"],
+  origins: ["manual"],
+  club_events: false,
+  view: "month",
+};
+
+/** A server and a browser, as a logged-in user or a visitor meets them. */
+function page(loggedIn: boolean) {
+  const server = new Map<string, unknown>();
+  const browser = new Map<string, string>();
+  const client = {
+    me: async () => (loggedIn ? { id: 1 } : null),
+    readModule: async (_module: string, path: string) => ({ filter: server.get(path) ?? null }),
+    writeModule: async (_module: string, _method: string, path: string, body: unknown) => {
+      server.set(path, body);
+    },
+  } as unknown as TilePageProps["client"];
+  const storage = {
+    getItem: (key: string) => browser.get(key) ?? null,
+    setItem: (key: string, value: string) => void browser.set(key, value),
+    removeItem: (key: string) => void browser.delete(key),
+  };
+  const calendar = () => savedCalendar(client, "calendar", "games", "/games", () => storage);
+  return { server, browser, calendar };
+}
+
+it("restores the filter and view from the server for a logged-in user", async () => {
+  const { server, browser, calendar } = page(true);
+  server.set("/games/filter", kept);
+  browser.set("games", JSON.stringify({ ...kept, view: "day" }));
+  expect(await calendar().read()).toEqual(picked);
+});
+
+it("restores the filter and view from the browser for a visitor", async () => {
+  const { server, browser, calendar } = page(false);
+  server.set("/games/filter", { ...kept, view: "day" });
+  browser.set("games", JSON.stringify(kept));
+  expect(await calendar().read()).toEqual(picked);
+});
+
+it("passes over what the browser holds that is no filter", async () => {
+  const { browser, calendar } = page(false);
+  const read = [];
+  for (const text of ["not JSON", "null", '{"teams":"P12"}']) {
+    browser.set("games", text);
+    read.push(await calendar().read());
+  }
+  expect(read).toEqual([null, null, null]);
+});
