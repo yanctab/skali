@@ -148,7 +148,7 @@ async fn audit(ctx: &Ctx, action: &str, id: i64) -> Result<(), Error> {
 
 /// The event with that id, as it is written.
 pub async fn get_event(ctx: &Ctx, id: i64) -> Result<Written, Error> {
-    let (event, description) = events::by_id(ctx.db(), id)
+    let (event, description) = events::by_id(ctx, id)
         .await
         .map_err(|_| Error::Database)?
         .ok_or(Error::EventUnknown)?;

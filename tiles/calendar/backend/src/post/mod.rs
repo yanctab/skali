@@ -58,7 +58,7 @@ pub(crate) async fn games(
         limit: None,
         offset: 0,
     };
-    Ok(events::list(ctx.db(), &filter).await?.events)
+    Ok(events::list(ctx, &filter).await?.events)
 }
 
 /// `GET /weekend-post/weekend`: the two days of next weekend.

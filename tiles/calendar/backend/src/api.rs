@@ -203,7 +203,7 @@ fn filter(asked: Asked) -> Result<Filter, ReadError> {
 
 /// The events a reader asked for, the earliest first.
 pub async fn events(ctx: &Ctx, asked: Asked) -> Result<Page, ReadError> {
-    events::list(ctx.db(), &filter(asked)?)
+    events::list(ctx, &filter(asked)?)
         .await
         .map_err(|_| ReadError::Database)
 }
@@ -218,7 +218,7 @@ pub async fn games(ctx: &Ctx, asked: Asked) -> Result<Page, ReadError> {
     let mut kinds = filter.kinds.unwrap_or_else(|| GAMES.to_vec());
     kinds.retain(|kind| GAMES.contains(kind));
     filter.kinds = Some(kinds);
-    events::list(ctx.db(), &filter)
+    events::list(ctx, &filter)
         .await
         .map_err(|_| ReadError::Database)
 }
@@ -270,13 +270,13 @@ fn answered(name: &str, read: Result<Page, ReadError>) -> Response {
 
 /// The seasons that have events, the newest first.
 pub async fn seasons(ctx: &Ctx) -> Result<Vec<season::Season>, sqlx::Error> {
-    Ok(season::of(events::days(ctx.db(), None).await?))
+    Ok(season::of(events::days(ctx, None).await?))
 }
 
 /// The seasons that have games, the newest first, each with the teams that
 /// have them.
 pub async fn game_seasons(ctx: &Ctx) -> Result<Vec<season::Season>, sqlx::Error> {
-    Ok(season::of(events::days(ctx.db(), Some(&GAMES)).await?))
+    Ok(season::of(events::days(ctx, Some(&GAMES)).await?))
 }
 
 /// `GET /seasons`.
@@ -405,7 +405,7 @@ pub async fn preview_sync(
     feed: impl Future<Output = Result<Vec<u8>, String>>,
     confirmed: bool,
 ) -> Result<Preview, SyncError> {
-    sync::preview(ctx.db(), source, feed, confirmed, Utc::now()).await
+    sync::preview(ctx.db(), source, feed, confirmed, Utc::now(), zone::of(ctx)).await
 }
 
 /// Why a sync started by a user did not end as it should.
@@ -430,7 +430,7 @@ pub async fn sync_source(
         actor: ctx.actor().user().map(|user| user.id),
         confirmed,
     };
-    let run = sync::sync(ctx.db(), source, feed, by, Utc::now())
+    let run = sync::sync(ctx.db(), source, feed, by, Utc::now(), zone::of(ctx))
         .await
         .map_err(SyncSourceError::Sync)?;
     audit(ctx, "calendar.source.synced", source)

@@ -1,6 +1,7 @@
 //! Syncs on a test database, fed with made-up text, with "now" given.
 
 use chrono::{DateTime, Utc};
+use chrono_tz::Europe::Stockholm;
 use skali_module_api::sqlx;
 use skali_testing::{record_logs, run, TestApp};
 
@@ -54,7 +55,7 @@ async fn sync_at(app: &TestApp, name: &str, now: &str, feed: Vec<u8>) -> Run {
     };
     let source = source(app, name).await;
     let ctx = app.system_context().await;
-    sync(ctx.db(), &source, async { Ok(feed) }, by, at(now))
+    sync(ctx.db(), &source, async { Ok(feed) }, by, at(now), Stockholm)
         .await
         .unwrap()
 }
@@ -63,7 +64,7 @@ async fn sync_at(app: &TestApp, name: &str, now: &str, feed: Vec<u8>) -> Run {
 async fn uids(app: &TestApp, name: &str) -> Vec<String> {
     let id = source(app, name).await.id;
     let ctx = app.system_context().await;
-    let stored = repo::imported_events(ctx.db(), id, zone::club())
+    let stored = repo::imported_events(ctx.db(), id, Stockholm)
         .await
         .unwrap();
     stored
@@ -168,7 +169,7 @@ fn a_description_is_stored_and_never_logged() {
         sync_at(&app, "club", "2098-08-01T12:00:00Z", feed).await;
         let id = source(&app, "club").await.id;
         let ctx = app.system_context().await;
-        let stored = repo::imported_events(ctx.db(), id, zone::club())
+        let stored = repo::imported_events(ctx.db(), id, Stockholm)
             .await
             .unwrap();
         assert_eq!(

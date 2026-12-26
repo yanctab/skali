@@ -8,6 +8,7 @@ use skali_module_api::{Ctx, TickResult};
 use crate::api;
 use crate::source::SourceRecord;
 use crate::sync::{self, By, SyncError, Trigger};
+use crate::zone;
 
 /// The module's tick: every source that syncs daily, its calendar fetched.
 pub async fn run(ctx: Ctx) -> TickResult {
@@ -44,7 +45,7 @@ where
             continue;
         };
         let name = source.name.as_str();
-        match sync::sync(ctx.db(), &source, feed_of(&source), by, now).await {
+        match sync::sync(ctx.db(), &source, feed_of(&source), by, now, zone::of(ctx)).await {
             Ok(run) => {
                 let result = run.result.as_str();
                 tracing::info!(source = name, result, "scheduled sync");

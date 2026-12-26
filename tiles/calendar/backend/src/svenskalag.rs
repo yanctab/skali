@@ -253,7 +253,9 @@ mod tests {
             timezone: "Europe/Stockholm".into(),
         });
         let now: DateTime<Utc> = today.and_hms_opt(12, 0, 0).unwrap().and_utc();
-        source.events(feed, now).expect("the feed is read")
+        source
+            .events(feed, now, chrono_tz::Europe::Stockholm)
+            .expect("the feed is read")
     }
 
     fn autumn(today: NaiveDate) -> Feed {
@@ -325,7 +327,7 @@ mod tests {
             );
             let now = day(2027, 1, 1).and_hms_opt(12, 0, 0).unwrap().and_utc();
             let event = source
-                .events(feed.as_bytes(), now)
+                .events(feed.as_bytes(), now, chrono_tz::Europe::Stockholm)
                 .unwrap()
                 .events
                 .remove(0);
