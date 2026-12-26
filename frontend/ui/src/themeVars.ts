@@ -208,7 +208,7 @@ function onDarkShades(roles: Record<string, string>, hero: string, onHero: strin
  * `initial` leaves the styles with the fills they have of their own.
  */
 function backdrop(stored: Theme | null, hero: string, onHero: string) {
-  const image = stored?.background === "image" ? stored.background_image : null;
+  const image = backgroundImage(stored);
   return {
     "--theme-background-image": image ? `url("${image}")` : "none",
     "--theme-overlay": image ? mix(hero, 70) : "transparent",
@@ -217,6 +217,56 @@ function backdrop(stored: Theme | null, hero: string, onHero: string) {
       ? mix(`color-mix(in srgb, ${hero}, ${onHero} 12%)`, 75)
       : "initial",
   };
+}
+
+/**
+ * The colours of the tiles' glass and of the shadows, derived like the rest: the
+ * hero's text colour lights the glass, and the hero darkened (or, on a pale
+ * hero, the text colour) shades it. A shadow is never grey.
+ */
+function glass(hero: string, onHero: string, secondary: string, text: string, image: boolean) {
+  // On a dark hero its light text colour lights the glass; on a pale one, frosted white does
+  const pale = onHero !== light;
+  const shade = pale ? mix(text, 70, hero) : mix(hero, 45, "#000");
+  const lit = pale
+    ? {
+        top: mix(light, 62),
+        topHover: mix(light, 80),
+        foot: mix(light, 28),
+        line: mix(text, 16),
+        lineHover: mix(text, 30),
+        edge: mix(light, 90),
+      }
+    : {
+        top: mix(onHero, 14),
+        topHover: mix(onHero, 21),
+        foot: mix(onHero, 4),
+        line: mix(onHero, 20),
+        lineHover: mix(onHero, 34),
+        edge: mix(onHero, 24),
+      };
+  const pageShade = mix(hero, 60, text);
+  return {
+    "--theme-glass-top": lit.top,
+    "--theme-glass-top-hover": lit.topHover,
+    "--theme-glass-foot": lit.foot,
+    // Over a photo the glass needs the hero under it to stay readable
+    "--theme-glass-under": image ? mix(hero, 48) : "transparent",
+    "--theme-glass-line": lit.line,
+    "--theme-glass-line-hover": lit.lineHover,
+    "--theme-glass-edge": lit.edge,
+    "--theme-shade-near": mix(shade, pale ? 25 : 45),
+    "--theme-shade-far": mix(shade, pale ? 45 : 75),
+    // A second glow, so that the glass has something behind it on a plain background
+    "--theme-glow-2": mix(secondary, 24),
+    "--theme-page-shade-near": mix(pageShade, 10),
+    "--theme-page-shade-far": mix(pageShade, 26),
+  };
+}
+
+/** The image behind the dark surface, if the theme has one. */
+function backgroundImage(stored: Theme | null): string | null {
+  return stored?.background === "image" ? stored.background_image : null;
 }
 
 /**
@@ -257,5 +307,6 @@ export function themeVars(stored: Theme | null, defaults: ThemeDefaults): Record
     ...shades("accent", accent, onAccent, page),
     ...onDarkShades({ primary, secondary, accent, danger: defaults.danger }, hero, onHero),
     ...backdrop(stored, hero, onHero),
+    ...glass(hero, onHero, secondary, defaults.text, Boolean(backgroundImage(stored))),
   };
 }

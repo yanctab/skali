@@ -105,8 +105,73 @@ describe("theme variables", () => {
       "--theme-secondary-on-dark": expect.any(String),
       "--theme-accent-on-dark": "#ff9f6e",
       "--theme-danger-on-dark": expect.any(String),
+      // Their values are checked with the glass and shadows below
+      "--theme-glass-top": expect.any(String),
+      "--theme-glass-top-hover": expect.any(String),
+      "--theme-glass-foot": expect.any(String),
+      "--theme-glass-under": "transparent",
+      "--theme-glass-line": expect.any(String),
+      "--theme-glass-line-hover": expect.any(String),
+      "--theme-glass-edge": expect.any(String),
+      "--theme-shade-near": expect.any(String),
+      "--theme-shade-far": expect.any(String),
+      "--theme-glow-2": expect.any(String),
+      "--theme-page-shade-near": expect.any(String),
+      "--theme-page-shade-far": expect.any(String),
       ...noImage,
     });
+  });
+});
+
+// The values are those of the approved design (PRD #568)
+describe("the tiles' glass and shadows", () => {
+  const roles = { accent: null, primary: null, secondary: null, page: null, logo: null };
+
+  it("light the glass with a dark hero's text colour and shade it with the darkened hero", () => {
+    const see = (colour: string, share: number) =>
+      `color-mix(in srgb, ${colour} ${share}%, transparent)`;
+    expect(themeVars(null, theme.colors)).toMatchObject({
+      "--theme-glass-top": see("#ffffff", 14),
+      "--theme-glass-top-hover": see("#ffffff", 21),
+      "--theme-glass-foot": see("#ffffff", 4),
+      "--theme-glass-under": "transparent",
+      "--theme-glass-line": see("#ffffff", 20),
+      "--theme-glass-line-hover": see("#ffffff", 34),
+      "--theme-glass-edge": see("#ffffff", 24),
+      "--theme-shade-near": see("color-mix(in srgb, #10344e 45%, #000)", 45),
+      "--theme-shade-far": see("color-mix(in srgb, #10344e 45%, #000)", 75),
+      "--theme-glow-2": see("#1d7a74", 24),
+      "--theme-page-shade-near": see("color-mix(in srgb, #10344e 60%, #1c2430)", 10),
+      "--theme-page-shade-far": see("color-mix(in srgb, #10344e 60%, #1c2430)", 26),
+    });
+  });
+
+  it("frost a pale hero with white and shade it with the text colour", () => {
+    const see = (colour: string, share: number) =>
+      `color-mix(in srgb, ${colour} ${share}%, transparent)`;
+    const stored = { ...roles, hero: "#f8f3ec", ...plain };
+    expect(themeVars(stored, theme.colors)).toMatchObject({
+      "--theme-glass-top": see("#ffffff", 62),
+      "--theme-glass-top-hover": see("#ffffff", 80),
+      "--theme-glass-foot": see("#ffffff", 28),
+      "--theme-glass-line": see("#1c2430", 16),
+      "--theme-glass-line-hover": see("#1c2430", 30),
+      "--theme-glass-edge": see("#ffffff", 90),
+      "--theme-shade-near": see("color-mix(in srgb, #1c2430 70%, #f8f3ec)", 25),
+      "--theme-shade-far": see("color-mix(in srgb, #1c2430 70%, #f8f3ec)", 45),
+    });
+  });
+
+  it("put the hero under the glass over an image background", () => {
+    const stored = {
+      ...roles,
+      hero: "#17402f",
+      background: "image" as const,
+      background_image: "/api/images/background?v=1",
+    };
+    expect(themeVars(stored, theme.colors)["--theme-glass-under"]).toBe(
+      "color-mix(in srgb, #17402f 48%, transparent)",
+    );
   });
 });
 
