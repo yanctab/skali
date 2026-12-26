@@ -1,23 +1,6 @@
-import {
-  Badge,
-  Button,
-  LeadNote,
-  Panel,
-  Row,
-  RowList,
-  SectionTitle,
-  lastDay,
-} from "@skali/kit";
+import { Badge, Button, LeadNote, Panel, Row, RowList, SectionTitle, lastDay } from "@skali/kit";
 import type { Changes } from "./eventFields";
-import {
-  byDay,
-  clock,
-  day,
-  dayName,
-  kindNames,
-  kindTones,
-  type CalendarEvent,
-} from "./schedule";
+import { byDay, clock, day, dayName, kindNames, kindTones, type CalendarEvent } from "./schedule";
 
 interface EventListProps {
   /** The earliest first. */
