@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Tests which page tests `just test <tile>` runs, the way a variant repo uses
+# the recipe, in a temporary repo outside this one. pnpm is a stand-in (a
+# system boundary) that records what it was asked to run. Part of `just selftest`.
+set -euo pipefail
+
+skali="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(cd "$(mktemp -d)" && pwd -P)"
+trap 'rm -rf "$tmp"' EXIT
+unset SKALI_DIR REPO_DIR INVOCATION_DIR
+failed=0
+
+check() { # check <name> <command...>
+    local name="$1"
+    shift
+    if "$@" > "$tmp/output" 2>&1; then
+        echo "ok   selftest: $name"
+    else
+        echo "FAIL selftest: $name"
+        sed 's/^/     /' "$tmp/output"
+        failed=$((failed + 1))
+    fi
+}
+
+# A repo with tiles and page tests of its own. It has no Cargo.toml, so the
+# Rust side runs nothing and needs no database behind its URL.
+repo="$tmp/repo"
+mkdir -p "$tmp/bin" "$repo/frontend/ui/src/sub"
+printf "import '%s/skali.just'\n" "$skali" > "$repo/justfile"
+for id in news newsletter; do
+    mkdir -p "$repo/tiles/$id/frontend"
+    echo '{}' > "$repo/tiles/$id/frontend/package.json"
+done
+echo 'import { List } from "../../../tiles/news/frontend/src/List";' > "$repo/frontend/ui/src/list.test.ts"
+printf 'import {\n  Page,\n} from "../../../../tiles/news/frontend/src";\n' > "$repo/frontend/ui/src/sub/page.test.tsx"
+echo 'import { Send } from "../../../tiles/newsletter/frontend/src/Send";' > "$repo/frontend/ui/src/send.test.ts"
+echo 'const all = import.meta.glob("../../../tiles/*/frontend/src/**/*.tsx");' > "$repo/frontend/ui/src/all.test.ts"
+
+# Fails the vitest run when FAILING_TEST is among the files
+cat > "$tmp/bin/pnpm" << 'PNPM'
+#!/usr/bin/env bash
+echo "$*" >> "$PNPM_LOG"
+[[ -z "${FAILING_TEST:-}" || " $* " != *" $FAILING_TEST "* ]]
+PNPM
+chmod +x "$tmp/bin/pnpm"
+
+# recipe <args...>: `just test <args>` in the repo; $tmp/pnpm.log says what ran
+recipe() {
+    : > "$tmp/pnpm.log"
+    env -C "$repo" PATH="$tmp/bin:$PATH" PNPM_LOG="$tmp/pnpm.log" \
+        SKALI_DATABASE_URL=postgres://nobody@localhost:1/none just test "$@"
+}
+
+# The files each vitest run was given, one line per run
+vitest_runs() {
+    sed -n 's/.* exec vitest run //p' "$tmp/pnpm.log"
+}
+
+runs_the_tiles_page_tests() { # runs_the_tiles_page_tests <just test args...>
+    recipe "$@" || return 1
+    [[ "$(vitest_runs)" == "src/list.test.ts src/sub/page.test.tsx" ]] || { cat "$tmp/pnpm.log"; return 1; }
+}
+check "just test <tile> --frontend runs the page tests that import the tile, and no others" \
+    runs_the_tiles_page_tests news --frontend
+check "just test <tile> runs the same page tests" runs_the_tiles_page_tests news
+
+a_failing_page_test_fails_the_recipe() {
+    ! FAILING_TEST=src/list.test.ts recipe news --frontend
+}
+check "just test <tile> fails when one of its page tests fails" a_failing_page_test_fails_the_recipe
+
+if [[ $failed -ne 0 ]]; then
+    echo "$failed selftest check(s) failed."
+    exit 1
+fi

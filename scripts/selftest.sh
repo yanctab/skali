@@ -979,6 +979,8 @@ refuses "try is refused in a variant repo" "only skali itself has a test environ
 refuses "release in a variant repo says that it has none" "only skali itself has releases" just release
 refuses "deploy in a variant repo says that it has no releases" "only skali itself has releases" just deploy v0.1.0
 
+# the page tests of `just test <tile>`, in a temporary repo of its own
+skali/scripts/selftest-test.sh || failed=$((failed + 1))
 # clean and clean-worktrees, in temporary repos of their own
 skali/scripts/selftest-clean.sh || failed=$((failed + 1))
 # status, logs and a failed cluster-up, among stand-ins for the cluster's tools
