@@ -20,7 +20,7 @@ games.
 | `calendar-admin` | Calendar settings | `calendar-cog` | admins; it is meant to stay without grants | not at all (hidden) |
 
 The weekend post is a tile of this module because it only presents the events (ADR 0024). Its
-settings are on the "Weekend post" tab of `calendar-admin`, under `calendar.configure`.
+settings are on the "Post picture" and "Post text" tabs of `calendar-admin`, under `calendar.configure`.
 
 ## Actions and permissions
 
@@ -329,7 +329,7 @@ be `null`. `left_out` is `{"cancelled", "all_day"}`, the home games that are not
 
 ### Post text
 
-The text is made from three templates, saved on the Weekend post tab. A `{name}` in one is replaced
+The text is made from three templates, saved on the Post text tab. A `{name}` in one is replaced
 by:
 
 | Template | Placeholders | Default |
@@ -357,7 +357,7 @@ The text of the post comes back even when the picture cannot be drawn: `png_base
 
 ### The look
 
-One look, set on the Weekend post tab, is used for the picture on the page and, for the options
+One look, set on the Post picture tab, is used for the picture on the page and, for the options
 left out, by [post render](#post-render). What the fields mean, their ranges and their defaults
 are those of the options there.
 
@@ -438,7 +438,7 @@ saved has it on, so the areas and weights are then those of
 |---|---|---|
 | `--background <path>` | the picture to draw on, PNG, JPEG or WebP, told by its first bytes; SVG is refused | the stored background; refused when there is none |
 | `--out <path>` | required: where the PNG is written | |
-| `--venues <names>` | the home venues, comma-separated. A game is a home game when its venue contains one of them, ignoring case and extra spaces | those saved on the Weekend post tab; with none saved, no game is a home game |
+| `--venues <names>` | the home venues, comma-separated. A game is a home game when its venue contains one of them, ignoring case and extra spaces | those saved on the Post text tab; with none saved, no game is a home game |
 | `--weekend <date>` | any date of the weekend: a weekday gives the coming one, a Saturday or Sunday its own | the next weekend, as for the tile `weekend-post` |
 | `--games <path>` | the games of this JSON file, `{"games": [...]}` with the fields of [an event](#reading-events), instead of the stored ones; only those starting that weekend are drawn | the stored matches and cups |
 | `--font <name>` | `Inter`, `Montserrat`, `Oswald`, `Roboto Condensed`, `Bebas Neue` or `Titillium Web` | `Inter` |
@@ -515,13 +515,17 @@ The tick: see [Scheduled syncs](#scheduled-syncs).
 | `/calendar` | `calendar` | the club calendar, see [The calendar page](#the-calendar-page) |
 | `/calendar/team` | `team-calendar` | the team calendar: [the calendar page](#the-calendar-page) with a team picker above its filters, filled from `GET /team/teams`. Nothing is read until a team is picked. It has no switch for club events. Calls `/team...` only |
 | `/calendar/games` | `games` | the game schedule: [the calendar page](#the-calendar-page), opening in its list, with the matches and cups only. Calls `/games...` only |
-| `/calendar/admin` | `calendar-admin` | the Sources tab: the sources, with add, change and delete; and the Weekend post tab, see [The Weekend post tab](#the-weekend-post-tab) |
+| `/calendar/admin` | `calendar-admin` | four tabs: Sources (the sources, with add, change and delete), Post picture, Post text and Post by mail, see [The settings tabs of the weekend post](#the-settings-tabs-of-the-weekend-post) |
 | `/calendar/weekend-post` | `weekend-post` | the Saturday and Sunday of next weekend. Before **Generate**, the sample picture saved by an admin, or "No sample yet". **Generate** lists its home games by day, each with a checkbox, all ticked, and says how many were left out. Below them is the post text of the ticked games, in a box to edit, with **Copy**; it is written anew when a tick changes, and edits are not saved. Below it is the [picture](#post-picture) of the ticked games with **Download PNG**, drawn anew when a tick changes; without a background the page says that an admin needs to upload one, and when the list does not fit the area or the picture cannot be drawn the page says so in its place. The text and **Copy** are there in every case. When a listed game is no longer among the weekend's, the list is read again and the page says so. Says so when there is no home game at our venues, and when no home venue is set yet. Calls `/weekend-post...` only |
 | `/calendar/sync` | `calendar-sync` | each source with "Sync now", whether it syncs daily and its last runs |
 
-## The Weekend post tab
+## The settings tabs of the weekend post
 
-It uploads the background, refusing in words a file that is no PNG, WebP or JPEG or is over 5 MB, and shows the stored one. Below it is the look: the switch **Adjust to the number of games**, then the list area as four numbers, the font, the colours, the team prefixes, the weights, the heading size, the row spacing and the panel behind the list. With the switch on, the list area, the weights, the heading size and the row spacing are hidden and a hint says what background [the standard layout](#the-standard-layout) needs. Above the look is a preview with 1 to 12 made-up games, as chosen, that outlines the list area (with the switch on, both standard areas), warns when the switch is on and the background is not square, and is drawn anew shortly after a change, saved or not; **Save look** stores it, and a refused value is said at its field. **Save as sample** draws the saved look with 5 made-up games and keeps it as the sample of the `weekend-post` page, saying why when there is no picture. Then come the three templates of the post text, with their placeholders, and why one is refused; then the home venues, one a line, and below them the venues of the games of the next 8 weeks with their counts.
+**Post picture** uploads the background, refusing in words a file that is no PNG, WebP or JPEG or is over 5 MB, and shows the stored one. Below it is the look: the switch **Adjust to the number of games**, then the list area as four numbers, the font, the colours, the team prefixes, the weights, the heading size, the row spacing and the panel behind the list. With the switch on, the list area, the weights, the heading size and the row spacing are hidden and a hint says what background [the standard layout](#the-standard-layout) needs. Above the look is a preview with 1 to 12 made-up games, as chosen, that outlines the list area (with the switch on, both standard areas), warns when the switch is on and the background is not square, and is drawn anew shortly after a change, saved or not; **Save look** stores it, and a refused value is said at its field. **Save as sample** draws the saved look with 5 made-up games and keeps it as the sample of the `weekend-post` page, saying why when there is no picture.
+
+**Post text** has the three templates of the post text, with their placeholders, and why one is refused; then the home venues, one a line, and below them the venues of the games of the next 8 weeks with their counts.
+
+**Post by mail** only says that sending the post by mail is not ready yet.
 
 ## The calendar page
 
@@ -579,7 +583,7 @@ public.
 | `list_calendar_teams` | none | the team names, sorted |
 | `list_games` | all optional: `team` (an array), `from`, `to`, `season`, `status` (`scheduled` or `cancelled`) and `limit` (50 without it, from 1 to 200) | the matches and cups, the earliest first, as [the API](#reading-events) gives them, with `id`, `origin` and `season`, the name of the season the game starts in |
 | `list_seasons` | none | the seasons that have games, the newest first, each with `name`, `starts_on`, `ends_on` and `teams`, those with games in it |
-| `list_weekend_home_games` | optional: `weekend` (a date as `2027-02-06`: the weekend of that date, a weekday giving the coming one; without it next weekend, the one of the [weekend post](#rows-of-the-post); anything else is refused) | the home games of the weekend: `saturday`, `sunday` and `days`, only those with a game, Saturday first, each with `date` and `games`, the earliest first, each with `starts_at`, `ends_at`, `venue`, `teams`, `opponent`, `series`, `status` and `all_day`; `ends_at`, `opponent` and `series` may be `null`, and times are ISO 8601 in the club's timezone. When no home venues are saved it is an error that points to the Weekend post tab, not an empty list |
+| `list_weekend_home_games` | optional: `weekend` (a date as `2027-02-06`: the weekend of that date, a weekday giving the coming one; without it next weekend, the one of the [weekend post](#rows-of-the-post); anything else is refused) | the home games of the weekend: `saturday`, `sunday` and `days`, only those with a game, Saturday first, each with `date` and `games`, the earliest first, each with `starts_at`, `ends_at`, `venue`, `teams`, `opponent`, `series`, `status` and `all_day`; `ends_at`, `opponent` and `series` may be `null`, and times are ISO 8601 in the club's timezone. When no home venues are saved it is an error that points to the Post text tab, not an empty list |
 
 The filters of `list_events` and `list_games` work as those of `GET /events`. Without `season` and `from` the list starts today, so
 that an LLM asking for what is on is not given last year's.

@@ -39,7 +39,7 @@ export function PostRows({ post, unticked, onTick }: PostRowsProps) {
   if (!post.venues_set) {
     return (
       <p>
-        No home venues are set yet. An admin adds them on the Weekend post tab of Calendar settings.
+        No home venues are set yet. An admin adds them on the Post text tab of Calendar settings.
       </p>
     );
   }
