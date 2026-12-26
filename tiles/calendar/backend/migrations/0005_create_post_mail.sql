@@ -8,3 +8,12 @@ CREATE TABLE post_mail_settings (
     subject_template text NOT NULL,
     updated_at       timestamptz NOT NULL DEFAULT now()
 );
+
+-- Who the post is mailed to: plain addresses, not skali users
+CREATE TABLE post_mail_recipient (
+    id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    address    text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX post_mail_recipient_address ON post_mail_recipient (lower(address));
