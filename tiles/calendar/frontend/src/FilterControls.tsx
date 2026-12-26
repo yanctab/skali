@@ -29,7 +29,10 @@ export function FilterControls({ filter, teams, seasons, onChange }: FilterContr
       )}
       <div className="max-w-xs">
         <FormField label="Season">
-          <Select value={filter.season} onChange={(event) => change({ season: event.target.value })}>
+          <Select
+            value={filter.season}
+            onChange={(event) => change({ season: event.target.value })}
+          >
             <option value="">All seasons</option>
             {seasons.map(({ name }) => (
               <option key={name} value={name}>
@@ -80,9 +83,7 @@ function Choices<T extends string>({ legend, options, picked, onPick }: ChoicesP
           checked={picked.includes(value)}
           onChange={(event) =>
             onPick(
-              event.target.checked
-                ? [...picked, value]
-                : picked.filter((other) => other !== value),
+              event.target.checked ? [...picked, value] : picked.filter((other) => other !== value),
             )
           }
         />

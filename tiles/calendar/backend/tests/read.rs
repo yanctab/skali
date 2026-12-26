@@ -10,7 +10,9 @@ use skali_testing::{json, run, Caller, TestApp};
 const MEMBER: &str = "member@club.example";
 
 fn vevent(uid: &str, summary: &str, start: &str, end: &str) -> String {
-    format!("BEGIN:VEVENT\nUID:{uid}\nSUMMARY:{summary}\nDTSTART:{start}\nDTEND:{end}\nEND:VEVENT\n")
+    format!(
+        "BEGIN:VEVENT\nUID:{uid}\nSUMMARY:{summary}\nDTSTART:{start}\nDTEND:{end}\nEND:VEVENT\n"
+    )
 }
 
 /// The calendar with events of 2098 and 2099: a spring practice, an autumn
@@ -19,9 +21,19 @@ async fn with_events() -> (TestApp, Caller) {
     let (app, admin) = app().await;
     let events = [
         vevent("a", "Träning // P12", "20980301T180000", "20980301T190000"),
-        vevent("b", "Match: A - B // F11", "20980816T100000", "20980816T110000"),
+        vevent(
+            "b",
+            "Match: A - B // F11",
+            "20980816T100000",
+            "20980816T110000",
+        ),
         vevent("c", "Open court // ", "20980901T100000", "20980901T110000"),
-        vevent("d", "Winter cup // P12", "20981230T100000", "20990102T150000"),
+        vevent(
+            "d",
+            "Winter cup // P12",
+            "20981230T100000",
+            "20990102T150000",
+        ),
     ]
     .concat();
     let feed = Feed::of(&events);
@@ -114,7 +126,9 @@ fn events_are_filtered_by_what_is_asked() {
 fn every_event_carries_its_id_and_origin() {
     run(async {
         let (app, admin) = with_events().await;
-        let answer = app.get(&admin, "/events?from=2098-09-01&to=2098-09-02").await;
+        let answer = app
+            .get(&admin, "/events?from=2098-09-01&to=2098-09-02")
+            .await;
         let events = answer.body["events"].as_array().unwrap();
         let carried: Vec<(bool, &Value)> = events
             .iter()
@@ -159,9 +173,7 @@ fn a_filter_that_cannot_be_read_is_refused() {
 fn seasons_are_the_half_years_with_events_newest_first_with_their_teams() {
     run(async {
         let (app, admin) = with_events().await;
-        let season = |name: &str, first: &str, last: &str, teams: &[&str]| {
-            json!({ "name": name, "starts_on": first, "ends_on": last, "teams": teams })
-        };
+        let season = |name: &str, first: &str, last: &str, teams: &[&str]| json!({ "name": name, "starts_on": first, "ends_on": last, "teams": teams });
         assert_eq!(
             app.get(&admin, "/seasons").await.body,
             json!({ "seasons": [

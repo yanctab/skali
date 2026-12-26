@@ -92,20 +92,23 @@ pub async fn list(db: impl PgExecutor<'_>, filter: &Filter) -> Result<Page, sqlx
          LIMIT $9 OFFSET $10"
     );
     let rows = sqlx::query(&query)
-    .bind(given(filter.teams.clone()))
-    .bind(filter.club)
-    .bind(given(kinds.collect()))
-    .bind(filter.origin)
-    .bind(filter.from)
-    .bind(filter.to)
-    .bind(zone::club().name())
-    .bind(filter.before)
-    // One more than asked for tells whether there is more
-    .bind(filter.limit.map(|limit| limit + 1))
-    .bind(filter.offset)
-    .fetch_all(db)
-    .await?;
-    let mut events = rows.into_iter().map(listed).collect::<Result<Vec<_>, _>>()?;
+        .bind(given(filter.teams.clone()))
+        .bind(filter.club)
+        .bind(given(kinds.collect()))
+        .bind(filter.origin)
+        .bind(filter.from)
+        .bind(filter.to)
+        .bind(zone::club().name())
+        .bind(filter.before)
+        // One more than asked for tells whether there is more
+        .bind(filter.limit.map(|limit| limit + 1))
+        .bind(filter.offset)
+        .fetch_all(db)
+        .await?;
+    let mut events = rows
+        .into_iter()
+        .map(listed)
+        .collect::<Result<Vec<_>, _>>()?;
     let limit = filter.limit.map_or(events.len(), |limit| limit as usize);
     let more = events.len() > limit;
     events.truncate(limit);

@@ -78,8 +78,11 @@ async fn list(ctx: Ctx, arguments: Value) -> ToolResult {
     let arguments: ListEvents = parsed(arguments)?;
     let given = |value: Option<String>| value.filter(|value| !value.is_empty());
     let season = given(arguments.season);
-    let from = given(arguments.from)
-        .or_else(|| season.is_none().then(|| zone::today(Utc::now()).to_string()));
+    let from = given(arguments.from).or_else(|| {
+        season
+            .is_none()
+            .then(|| zone::today(Utc::now()).to_string())
+    });
     let asked = Asked {
         teams: arguments.team,
         kinds: arguments.kind,
