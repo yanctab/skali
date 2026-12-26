@@ -163,10 +163,64 @@ thinned as in `bg-danger/10`.
 | `primary-hover`, `secondary-hover`, `accent-hover`                         | A filled part of that role under the pointer.                                      |
 | `hero-glow`, `accent-glow`                                                 | A glow or a shadow; never under text that depends on it.                           |
 
+The glass of a tile and the second glow have colours of their own, derived from
+the roles like the rest:
+
+| Name               | Use when                                                         |
+| ------------------ | ---------------------------------------------------------------- |
+| `glass-line`       | The edge of a surface of glass.                                  |
+| `glass-line-hover` | That edge under the pointer.                                     |
+| `glow-2`           | The second glow of the panel, at the foot left, under the glass. |
+
 `transparent` and `current` are fine too.
 
 The fonts are the theme's as well: `font-display` for headings and
 `font-body`, which the page already has.
+
+## Type, radius and elevation
+
+The form of the pages, from [`src/tokens.css`](src/tokens.css). The kit's parts
+bring it with them; these are for building a part. Spacing has no tokens: use
+Tailwind's own scale.
+
+A size brings its line height and letter spacing. Weight and font are set next
+to it.
+
+| Type size            | Use when                                                        |
+| -------------------- | --------------------------------------------------------------- |
+| `text-welcome`       | The heading that welcomes someone to the panel. There is one.   |
+| `text-page-title`    | The title of a page, on the band.                               |
+| `text-figure`        | A count that is read at a glance.                               |
+| `text-section-title` | The heading of a part of a page.                                |
+| `text-row-lead`      | The time or the like that leads a row of a list.                |
+| `text-tile-title`    | The name on a tile, a section label, or the line under a title. |
+| `text-detail`        | A few lines that describe something named above them.           |
+| `text-badge`         | A mark of a word or two.                                        |
+
+Ordinary text is `text-base`, a hint or a tile's status `text-sm`, and the line
+under the welcome heading `text-lg`.
+
+| Radius           | Use when                                      |
+| ---------------- | --------------------------------------------- |
+| `rounded-panel`  | A panel.                                      |
+| `rounded-tile`   | A tile.                                       |
+| `rounded-figure` | A count on a piece of glass of its own.       |
+| `rounded-box`    | A box within a page: a message, an icon chip. |
+| `rounded-field`  | A field that is typed or chosen in.           |
+
+A button and a badge are `rounded-full`.
+
+| Elevation           | Use when                                                           |
+| ------------------- | ------------------------------------------------------------------ |
+| `glass`             | Something on the dark surface can be used, or shows a count.       |
+| `glass-hover`       | Glass is under the pointer: `link-hover:glass-hover`.              |
+| `shadow-tile`       | A tile can be opened.                                              |
+| `shadow-tile-hover` | That tile is under the pointer: `link-hover:shadow-tile-hover`.    |
+| `shadow-figure`     | A count stands on a piece of glass.                                |
+| `shadow-panel`      | A panel stands on a light page; it draws the panel's edge as well. |
+
+What cannot be used, such as a tile someone is not let into, lies flat: no
+glass and no shadow. Depth says what can be used.
 
 ## Motion
 

@@ -136,3 +136,30 @@ describe("the design tokens", () => {
     expect(value(name, property)).toBe(`var(--theme-${variable})`);
   });
 });
+
+describe("the kit catalogue", () => {
+  const catalogue = read("../../kit/README.md");
+  // What `tokens.css` names: the theme's tokens, each as the class it gives, and its utilities
+  const prefixes: Record<string, string> = {
+    radius: "rounded",
+    text: "text",
+    shadow: "shadow",
+  };
+  const tokens = read("../../kit/src/tokens.css");
+  const named = [
+    ...[...tokens.matchAll(/^ {2}--(radius|text|shadow)-([a-z]+(?:-[a-z]+)*):/gm)].map(
+      ([, kind, name]) => `${prefixes[kind]}-${name}`,
+    ),
+    ...[...tokens.matchAll(/^@utility ([\w-]+)/gm)].map(([, name]) => name),
+  ];
+
+  it("reads the tokens from the style sheet", () => {
+    expect(named).toContain("rounded-panel");
+    expect(named).toContain("glass-hover");
+  });
+
+  it.each([...named, "glass-line", "glass-line-hover", "glow-2"])("says when to use %s", (name) => {
+    // A table row: the name, then its "use when" line
+    expect(catalogue).toMatch(new RegExp(`^\\| \`${name}\` +\\| [^|\\s][^|]*\\|$`, "m"));
+  });
+});

@@ -45,8 +45,7 @@
   --shadow-tile-hover:
     inset 0 1px 0 var(--theme-glass-edge), 0 2px 4px var(--theme-shade-near),
     0 26px 44px -16px var(--theme-shade-far);
-  --shadow-figure:
-    inset 0 1px 0 var(--theme-glass-edge), 0 12px 26px -14px var(--theme-shade-far);
+  --shadow-figure: inset 0 1px 0 var(--theme-glass-edge), 0 12px 26px -14px var(--theme-shade-far);
   --shadow-panel:
     0 0 0 1px var(--theme-border), 0 1px 2px var(--theme-page-shade-near),
     0 22px 40px -24px var(--theme-page-shade-far);
