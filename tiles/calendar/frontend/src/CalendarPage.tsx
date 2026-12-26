@@ -255,7 +255,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
                 clubSwitch={preset.clubSwitch}
                 onChange={change}
               />
-              <Button variant="quiet" size="sm" onClick={reset}>
+              <Button variant="secondary" size="sm" onClick={reset}>
                 Reset
               </Button>
             </div>
