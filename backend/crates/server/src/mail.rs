@@ -27,6 +27,35 @@ pub(crate) fn not_configured() -> Arc<dyn Mailer> {
     Arc::new(Refusing(MailError::NotConfigured))
 }
 
+/// `mailer` for one module's context: it logs one line for each call, with
+/// the module and the counts. No address is logged (ADR 0031 §3).
+pub(crate) fn logged(mailer: Arc<dyn Mailer>, module: &str) -> Arc<dyn Mailer> {
+    Arc::new(Logging {
+        mailer,
+        module: module.to_string(),
+    })
+}
+
+struct Logging {
+    mailer: Arc<dyn Mailer>,
+    module: String,
+}
+
+impl Mailer for Logging {
+    fn send<'a>(&'a self, mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
+        Box::pin(async move {
+            let recipients = mail.to.len();
+            let sent = self.mailer.send(mail).await;
+            let failed = match &sent {
+                Ok(results) => results.iter().filter(|(_, result)| result.is_err()).count(),
+                Err(_) => recipients,
+            };
+            tracing::info!(module = %self.module, recipients, failed, "mail sent");
+            sent
+        })
+    }
+}
+
 /// The sender of a deployment with these settings.
 pub(crate) fn sender(settings: Option<Smtp>) -> Arc<dyn Mailer> {
     match settings {
@@ -359,5 +388,58 @@ mod tests {
             .filter(|part| !data.contains(part))
             .collect();
         assert!(missing.is_empty(), "missing {missing:?} in {data}");
+    }
+
+    /// What is logged, kept for the test to read.
+    #[derive(Clone, Default)]
+    struct Logged(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Logged {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_send_logs_one_line_with_the_module_and_the_counts_and_no_address() {
+        let server = FakeSmtp::refusing("bo@club.example").await;
+        let modules = vec![Module::new("notes")
+            .tile(Tile::new("notes").available_with("notes.read"))
+            .permissions([Permission::new("read", Rule::LoggedIn)])];
+        let db = TestDb::new().await;
+        let state = AppState {
+            layout: Arc::new(crate::PanelLayout::of_all(&modules)),
+            modules: Arc::new(modules),
+            pool: db.pool().await,
+            config: Config {
+                public_url: String::new(),
+                environment: Environment::Production,
+                client_ip_header: None,
+            },
+            mailer: sender(Some(plain(server.port))),
+        };
+        let ctx = crate::http::system_context(state, "notes".to_string());
+        let logged = Logged::default();
+        let kept = logged.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || kept.clone())
+            .with_env_filter("info,sqlx=off")
+            .without_time()
+            .with_ansi(false)
+            .finish();
+        {
+            let _default = tracing::subscriber::set_default(subscriber);
+            let _ = ctx.mail().send(news(&THREE)).await;
+        }
+        let logged = String::from_utf8(logged.0.lock().unwrap().clone()).unwrap();
+        assert_eq!(
+            logged.trim_start(),
+            "INFO skali_server::mail: mail sent module=notes recipients=3 failed=1\n"
+        );
     }
 }

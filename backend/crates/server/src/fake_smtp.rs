@@ -18,6 +18,8 @@ pub(crate) struct Received {
 /// What the server was told, over all its connections.
 #[derive(Debug, Default)]
 struct Seen {
+    /// The address whose `RCPT TO` is refused.
+    refused: Option<String>,
     mails: Vec<Received>,
 }
 
@@ -29,11 +31,24 @@ pub(crate) struct FakeSmtp {
 impl FakeSmtp {
     /// Takes every mail.
     pub async fn accepting() -> FakeSmtp {
+        Self::start(Seen::default()).await
+    }
+
+    /// Takes every mail but those to this address.
+    pub async fn refusing(address: &str) -> FakeSmtp {
+        Self::start(Seen {
+            refused: Some(address.to_string()),
+            ..Seen::default()
+        })
+        .await
+    }
+
+    async fn start(seen: Seen) -> FakeSmtp {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("a free port");
         let port = listener.local_addr().expect("an address").port();
-        let seen = Arc::new(Mutex::new(Seen::default()));
+        let seen = Arc::new(Mutex::new(seen));
         let kept = seen.clone();
         tokio::spawn(async move {
             while let Ok((socket, _)) = listener.accept().await {
@@ -70,8 +85,12 @@ async fn converse(socket: impl AsyncRead + AsyncWrite + Unpin, seen: Arc<Mutex<S
                     .split_once('<')
                     .and_then(|(_, rest)| rest.split_once('>'))
                     .map_or("", |(address, _)| address);
-                mail.recipients.push(address.to_string());
-                "250 ok".to_string()
+                if seen.lock().unwrap().refused.as_deref() == Some(address) {
+                    format!("550 <{address}> is not known here")
+                } else {
+                    mail.recipients.push(address.to_string());
+                    "250 ok".to_string()
+                }
             }
             "DATA" => {
                 if socket.write_all(b"354 go on\r\n").await.is_err() {
