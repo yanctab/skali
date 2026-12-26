@@ -330,6 +330,22 @@ rehearsal_waits() {
 }
 check "argocd-up sets up the rehearsal, which waits while main has no version file" rehearsal_waits
 
+# Mailpit is there before Argo CD is told about the demo, whose mail goes to it
+# with no login; the rehearsal's has none
+mails_to_mailpit() {
+    local installed told
+    installed="$(call ' rollout status deployment/mailpit ')"
+    told="$(call '^applied Application')"
+    grep -q -- ' apply -f .*/deploy/cluster/mailpit\.yaml$' "$state/calls" &&
+        [[ -n "$installed" && -n "$told" && "$installed" -lt "$told" ]] ||
+        { echo "Mailpit was not installed first"; cat "$state/calls"; return 1; }
+    grep -qF 'host: mailpit.mailpit.svc' "$state/application.yaml" &&
+        grep -qF 'port: 1025' "$state/application.yaml" && grep -qF 'tls: none' "$state/application.yaml" &&
+        ! grep -qiE 'user|password' "$state/application.yaml" || { cat "$state/application.yaml"; return 1; }
+    ! grep -qiE 'mail|smtp' "$state/production.yaml" || { echo "the rehearsal has mail"; return 1; }
+}
+check "argocd-up installs Mailpit first and sends the demo's mail there, not the rehearsal's" mails_to_mailpit
+
 rehearsal_names_its_release() {
     git clone -q "$origin" "$tmp/other"
     mkdir -p "$tmp/other/deploy/production"

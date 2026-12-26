@@ -409,7 +409,10 @@ mail skali sends shows at <https://mailpit.localhost>, whoever it was addressed 
 own `mail` settings are left out there as a whole, and the file is not changed. The inbox needs no
 login, is shared by all local deployments, and is emptied when Mailpit's pod is replaced.
 
-A deployment that Argo CD owns gets no mail settings from this: it has what its values file says.
+`just argocd-up` installs Mailpit too, before it hands the demo to Argo CD. The test environment
+(`skali-demo`) sends its mail there: its Application in `deploy/cluster/argocd/application.yaml` sets
+the same settings, so they hold after `just try` and `just argocd-up` alike. The rehearsal of
+production gets none and sends no mail.
 
 ### Updating, and what is kept
 
