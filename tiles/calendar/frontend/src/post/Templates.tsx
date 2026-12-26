@@ -141,7 +141,7 @@ export function Templates({ client, moduleId }: Pick<TilePageProps, "client" | "
 
   return (
     <Panel>
-      <SectionTitle>Post text</SectionTitle>
+      <SectionTitle>Templates</SectionTitle>
       {/* Not before they are read: saving empty boxes would replace them */}
       {templates ? (
         <TemplatesView

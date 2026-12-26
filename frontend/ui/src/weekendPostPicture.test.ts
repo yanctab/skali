@@ -39,7 +39,7 @@ it("shows the picture of the ticked games to download, or why there is none", as
   const drawn = shown("UE5H", null);
   const why = {
     no_background:
-      "No background uploaded yet. An admin needs to upload one on the Weekend post tab of Calendar settings.",
+      "No background uploaded yet. An admin needs to upload one on the Post picture tab of Calendar settings.",
     too_many_games_for_area: "Too many games for the area: untick some or make the area bigger",
     render_failed: "The picture could not be drawn",
   };

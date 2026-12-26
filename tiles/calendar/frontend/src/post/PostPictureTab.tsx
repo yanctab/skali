@@ -3,11 +3,9 @@ import { useState } from "react";
 import { Background } from "./Background";
 import { LookSection } from "./LookSection";
 import { SaveSample } from "./SaveSample";
-import { Templates } from "./Templates";
-import { Venues } from "./Venues";
 
-/** The settings of the weekend post. */
-export function WeekendPostTab(props: Pick<TilePageProps, "client" | "moduleId">) {
+/** How the picture of the weekend post is made. */
+export function PostPictureTab(props: Pick<TilePageProps, "client" | "moduleId">) {
   // Counts the uploads, so that the preview of the look is drawn anew
   const [background, setBackground] = useState(0);
   return (
@@ -16,8 +14,6 @@ export function WeekendPostTab(props: Pick<TilePageProps, "client" | "moduleId">
       <Background {...props} onUploaded={() => setBackground((uploads) => uploads + 1)} />
       <LookSection {...props} background={background} />
       <SaveSample {...props} />
-      <Templates {...props} />
-      <Venues {...props} />
     </div>
   );
 }
