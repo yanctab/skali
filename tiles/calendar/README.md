@@ -59,6 +59,7 @@ Schema `calendar`:
 |---|---|
 | `source` | `id`, `name` (unique), `kind` (`svenskalag`), `settings` (`jsonb`: `url`, `team_suffix`, `cup_words`, `practice_words`, `timezone`), `sync_daily` (true unless set), `created_at`, `updated_at` |
 | `event` | `id` (stays while the source's uid does), `origin` (`svenskalag` or `manual`), `source_id` (empty for `manual`; deleted with the source), `source_ref` (the uid; empty for `manual`; unique per source), `kind` (`match`, `cup`, `practice` or `event`), `status` (`scheduled` or `cancelled`), `team` (empty for a club event), `title`, `home`, `away`, `series`, `starts_at`, `ends_at`, `all_day`, `gathers_at`, `venue`, `description`, `created_by` (the user's id, of a `manual` event only, ADR 0016), `synced_at` (empty for `manual`), `created_at`, `updated_at` |
+| `saved_filter` | `user_id` (the id only, ADR 0016), `tile_id`, `filter` (`jsonb`, see [The calendar page](#the-calendar-page)), `updated_at`; one row per user and tile |
 | `post_image` | `kind` (`background` or `sample`), `bytes`, `content_type`, `size`, `updated_at`; one row per kind |
 | `post_settings` | the settings of the weekend post, at most one row (`id` is 1): `home_venues` (names), `post_template`, `line_template`, `day_template` (each empty until saved, which means the default), `look` (`jsonb`, see [The look](#the-look); empty until saved), `updated_at` |
 | `run` | `id`, `source_id` (deleted with the source), `trigger` (`manual` for the button, `cli` for the command, or `schedule` for the tick), `actor_user_id` (the user's id only, ADR 0016; empty for the tick), `started_at`, `finished_at`, `result` (`ok`, `failed` or `stopped`), `added`, `updated`, `cancelled`, `deleted`, `error` |
@@ -257,6 +258,15 @@ The game schedule's routes are its own, so that its grant opens nothing else.
 | `GET /games` | `calendar.games.read` | `200 {"games": [...], "more"}`: the events of kind `match` and `cup`, as [`GET /events`](#reading-events) gives them. It takes the same parameters and refuses the same; `kind` only narrows the two, so that another kind lists nothing |
 | `GET /games/seasons` | `calendar.games.read` | as `GET /seasons`, counting matches and cups only |
 | `GET /games/teams` | `calendar.games.read` | as `GET /teams`, the teams with a match or a cup |
+
+### Saved filters
+
+| Route | Permission | Answers |
+|---|---|---|
+| `GET /filter`, `GET /team/filter`, `GET /games/filter` | the read action of the tile | `200 {"filter"}`: the caller's saved filter of that tile, or `null` |
+| `PUT` of the same paths, with a filter or `null` | the read action of the tile | `204`: the filter takes the place of the saved one, and `null` clears it; `400 {"reason": "filter_invalid"}` |
+
+They answer only a logged-in caller: a visitor is `401`, also on a tile granted to the public.
 
 ### The weekend post's routes
 
@@ -499,7 +509,12 @@ cancelled event is struck through.
 Under "Filters" are the teams, the season, the kinds, where an event was added and whether club
 events show. Nothing ticked shows everything. A season that is over is listed from its first day, which is
 also where the other views then go.
-The filters are not saved yet.
+The filters and the view are saved, one of each to every user and tile, and are in place when the
+page is opened again: a logged-in user's on the server, a visitor's in the browser's local storage
+under the tile's id, both as `{"teams", "season", "kinds", "origins", "club_events", "view"}`. Each
+change is saved at once. "Reset", under "Filters", clears what is saved and goes back to how the
+page first opens. The date is not saved: a page opens on today, or on the first day of a saved
+season that is over. A visitor's saved filter is not moved to the server on login.
 
 The team calendar is the same page. Its teams are picked above "Filters" rather than under it,
 it lists nothing until one is picked, and it has no switch for club events: they are always in it.

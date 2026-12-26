@@ -1,5 +1,8 @@
 import type { TilePageProps } from "@skali/kit";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
+import { pages } from "../../../tiles/calendar/frontend/src";
 import { savedCalendar } from "../../../tiles/calendar/frontend/src/savedFilter";
 
 const picked = {
@@ -88,4 +91,13 @@ it("clears the saved filter on the server and in the browser", async () => {
     cleared.push(await calendar().read());
   }
   expect(cleared).toEqual([null, null]);
+});
+
+it("has a reset beside the filters of every calendar", () => {
+  const without = ["/calendar", "/calendar/team", "/calendar/games"].filter((route) => {
+    // Rendered without effects, so nothing is read: the client is never used
+    const props = { client: {}, moduleId: "calendar", tileId: "calendar", params: {} };
+    return !renderToStaticMarkup(h(pages[route]!, props as TilePageProps)).includes(">Reset<");
+  });
+  expect(without).toEqual([]);
 });
