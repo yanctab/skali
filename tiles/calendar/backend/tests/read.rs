@@ -5,7 +5,7 @@ mod common;
 use common::{app, Feed, ADMIN, URL};
 use skali_module_api::serde_json::Value;
 use skali_module_api::sqlx;
-use skali_testing::{run, Caller, TestApp};
+use skali_testing::{json, run, Caller, TestApp};
 
 const MEMBER: &str = "member@club.example";
 
@@ -152,5 +152,35 @@ fn a_filter_that_cannot_be_read_is_refused() {
         ]
         .map(|reason| (400, Some(reason.to_string())));
         assert_eq!(refused, expected);
+    });
+}
+
+#[test]
+fn seasons_are_the_half_years_with_events_newest_first_with_their_teams() {
+    run(async {
+        let (app, admin) = with_events().await;
+        let season = |name: &str, first: &str, last: &str, teams: &[&str]| {
+            json!({ "name": name, "starts_on": first, "ends_on": last, "teams": teams })
+        };
+        assert_eq!(
+            app.get(&admin, "/seasons").await.body,
+            json!({ "seasons": [
+                // The cup runs on from 2098 into it
+                season("VT-99", "2099-01-01", "2099-06-30", &["P12"]),
+                season("HT-98", "2098-07-01", "2098-12-31", &["F11", "P12", "P9"]),
+                season("VT-98", "2098-01-01", "2098-06-30", &["P12"]),
+            ] })
+        );
+    });
+}
+
+#[test]
+fn teams_are_the_distinct_names_sorted() {
+    run(async {
+        let (app, admin) = with_events().await;
+        assert_eq!(
+            app.get(&admin, "/teams").await.body,
+            json!({ "teams": ["F11", "P12", "P9"] })
+        );
     });
 }

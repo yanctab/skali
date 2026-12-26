@@ -80,6 +80,28 @@ pub async fn list(db: impl PgExecutor<'_>, filter: &Filter) -> Result<Vec<Listed
     rows.into_iter().map(listed).collect()
 }
 
+/// The team, first day and last day of every stored event, in the club's
+/// timezone.
+pub async fn days(
+    db: impl PgExecutor<'_>,
+) -> Result<Vec<(String, NaiveDate, NaiveDate)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT team, (starts_at AT TIME ZONE $1)::date,
+             (greatest(starts_at, ends_at - interval '1 microsecond') AT TIME ZONE $1)::date
+         FROM calendar.event",
+    )
+    .bind(zone::club().name())
+    .fetch_all(db)
+    .await
+}
+
+/// The names of the teams that have events, each once, sorted.
+pub async fn teams(db: impl PgExecutor<'_>) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT DISTINCT team FROM calendar.event WHERE team <> '' ORDER BY team")
+        .fetch_all(db)
+        .await
+}
+
 fn listed(row: PgRow) -> Result<Listed, sqlx::Error> {
     let time = |column| {
         row.try_get::<DateTime<Utc>, _>(column)

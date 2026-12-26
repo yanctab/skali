@@ -183,6 +183,27 @@ pub async fn read_events(ctx: Ctx, Query(parameters): Query<Vec<(String, String)
     }
 }
 
+/// The seasons that have events, the newest first.
+pub async fn seasons(ctx: &Ctx) -> Result<Vec<season::Season>, sqlx::Error> {
+    Ok(season::of(events::days(ctx.db()).await?))
+}
+
+/// `GET /seasons`.
+pub async fn read_seasons(ctx: Ctx) -> Response {
+    match seasons(&ctx).await {
+        Ok(seasons) => Json(json!({ "seasons": seasons })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// `GET /teams`.
+pub async fn read_teams(ctx: Ctx) -> Response {
+    match events::teams(ctx.db()).await {
+        Ok(teams) => Json(json!({ "teams": teams })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
 /// Every source, by name.
 pub async fn sources(ctx: &Ctx) -> Result<Vec<SourceRecord>, sqlx::Error> {
     repo::sources(ctx.db()).await
