@@ -2,9 +2,9 @@ import { createClient } from "@skali/client";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { SampleView } from "../../../tiles/games/frontend/src/post/Sample";
-import { saveSample } from "../../../tiles/games/frontend/src/post/SaveSample";
-import { WeekendPostPage } from "../../../tiles/games/frontend/src/post/WeekendPostPage";
+import { SampleView } from "../../../tiles/calendar/frontend/src/post/Sample";
+import { saveSample } from "../../../tiles/calendar/frontend/src/post/SaveSample";
+import { WeekendPostPage } from "../../../tiles/calendar/frontend/src/post/WeekendPostPage";
 
 it("shows the sample before Generate, or that there is none", () => {
   const client = createClient(
@@ -13,14 +13,14 @@ it("shows the sample before Generate, or that there is none", () => {
     () => {},
   );
   const page = renderToStaticMarkup(
-    h(WeekendPostPage, { client, moduleId: "games", tileId: "weekend-post", params: {} }),
+    h(WeekendPostPage, { client, moduleId: "calendar", tileId: "weekend-post", params: {} }),
   );
   const missing = renderToStaticMarkup(
-    h(SampleView, { moduleId: "games", missing: true, onMissing: () => {} }),
+    h(SampleView, { moduleId: "calendar", missing: true, onMissing: () => {} }),
   );
 
   expect({
-    page: page.includes('src="/api/modules/games/weekend-post/sample"'),
+    page: page.includes('src="/api/modules/calendar/weekend-post/sample"'),
     missing: [missing.includes("No sample yet"), missing.includes("<img")],
   }).toEqual({ page: true, missing: [true, false] });
 });
@@ -38,11 +38,11 @@ it("saves the sample, or says why none was saved", async () => {
     () => {},
   );
 
-  const saved = await saveSample(client, "games");
-  const refused = await saveSample(client, "games");
+  const saved = await saveSample(client, "calendar");
+  const refused = await saveSample(client, "calendar");
 
   expect({ sent: sent[0], saved, refused }).toEqual({
-    sent: "POST /api/modules/games/admin/weekend-post/sample",
+    sent: "POST /api/modules/calendar/admin/weekend-post/sample",
     saved: null,
     refused: "No background yet. Upload one above, then save the sample.",
   });

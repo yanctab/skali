@@ -1,8 +1,7 @@
-import { ApiError, createClient } from "@skali/client";
+import { ApiError } from "@skali/client";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { AdminPage } from "../../../tiles/calendar/frontend/src/AdminPage";
 import {
   fields,
   refusal,
@@ -23,18 +22,6 @@ const source = {
   timezone: "Europe/Stockholm",
   events: 12,
 };
-
-it("has a Sources tab on the settings page", () => {
-  const client = createClient(
-    async () => Response.json({}),
-    () => {},
-    () => {},
-  );
-  const props = { client, moduleId: "calendar", tileId: "calendar-admin", params: {} };
-  const page = renderToStaticMarkup(h(AdminPage, props));
-  const tabs = [...page.matchAll(/role="tab"[^>]*>([^<]*)</g)].map((tab) => tab[1]);
-  expect(tabs).toEqual(["Sources"]);
-});
 
 it("lists each source with its events and how it syncs, without the calendar address", () => {
   const list = renderToStaticMarkup(

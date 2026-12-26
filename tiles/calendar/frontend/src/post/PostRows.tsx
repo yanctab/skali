@@ -4,7 +4,7 @@ import { clock, dayName } from "../schedule";
 /** A home game as the post lists it; an internal game has two teams and no opponent. */
 export interface PostRow {
   id: string;
-  /** A local time of the season's timezone, shown as written. */
+  /** A local time of the club's timezone, shown as written. */
   starts_at: string;
   venue: string;
   opponent: string | null;
@@ -39,7 +39,7 @@ export function PostRows({ post, unticked, onTick }: PostRowsProps) {
   if (!post.venues_set) {
     return (
       <p>
-        No home venues are set yet. An admin adds them on the Weekend post tab of Games settings.
+        No home venues are set yet. An admin adds them on the Weekend post tab of Calendar settings.
       </p>
     );
   }
@@ -61,8 +61,9 @@ export function PostRows({ post, unticked, onTick }: PostRowsProps) {
                       <span className="flex flex-col gap-1">
                         <span className="flex flex-wrap items-center gap-2">
                           <span className="font-semibold tabular-nums">{clock(row.starts_at)}</span>
-                          <Badge tone="primary">{row.chips[0]}</Badge>
-                          {(row.chips.length > 1 || row.opponent) && <span>–</span>}
+                          {/* A home match of the feed can be of no team */}
+                          {row.chips[0] && <Badge tone="primary">{row.chips[0]}</Badge>}
+                          {row.chips[0] && (row.chips[1] || row.opponent) && <span>–</span>}
                           {row.chips[1] ? (
                             <Badge tone="primary">{row.chips[1]}</Badge>
                           ) : (

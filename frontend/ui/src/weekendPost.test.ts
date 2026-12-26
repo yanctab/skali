@@ -1,8 +1,8 @@
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { PostRows, type Post } from "../../../tiles/games/frontend/src/post/PostRows";
-import { VenuesView } from "../../../tiles/games/frontend/src/post/Venues";
+import { PostRows, type Post } from "../../../tiles/calendar/frontend/src/post/PostRows";
+import { VenuesView } from "../../../tiles/calendar/frontend/src/post/Venues";
 
 const row = {
   id: "7+8",
@@ -50,4 +50,14 @@ it("shows the saved and the coming venues, and the games ticked or why there are
     none: true,
     unset: [true, false],
   });
+});
+
+it("shows no empty team on a game without one", () => {
+  const list = shown({ ...post, days: [{ date: "2098-02-08", rows: [{ ...row, chips: [] }] }] });
+  const opponent = shown({
+    ...post,
+    days: [{ date: "2098-02-08", rows: [{ ...row, chips: [], opponent: "BK" }] }],
+  });
+
+  expect([list, opponent].map((page) => page.includes(">–<"))).toEqual([false, false]);
 });
