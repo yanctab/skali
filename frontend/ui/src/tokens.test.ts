@@ -65,6 +65,7 @@ describe("the design tokens", () => {
     ["text-section-title", "1.375rem", "1.1", undefined],
     ["text-row-lead", "1.1875rem", "1.3", undefined],
     ["text-tile-title", "1.0625rem", "1.3", undefined],
+    ["text-brand", "1.2rem", "1.25", undefined],
     ["text-detail", "0.9375rem", "1.45", undefined],
     ["text-badge", "0.8125rem", "1.55", undefined],
   ])("name the type scale: %s", (name, size, height, tracking) => {

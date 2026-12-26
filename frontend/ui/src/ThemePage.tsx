@@ -7,15 +7,20 @@ import {
   Badge,
   Button,
   Card,
+  cardTargetClass,
   Eyebrow,
   FormField,
+  Hero,
   IconChip,
   Message,
   PageLayout,
   Panel,
+  panelTargetClass,
+  Preview,
   SectionTitle,
   Switch,
   TextInput,
+  TileGrid,
 } from "@skali/kit";
 import { ArrowRight, BookOpen, CalendarDays, FileText, Users } from "lucide-react";
 import { useEffect, useState, type ChangeEvent, type CSSProperties, type FormEvent } from "react";
@@ -55,42 +60,25 @@ export const refusals: Record<string, string> = {
   low_contrast_accent_on_hero: `${labels.accent} and ${labels.hero}: text in the accent colour would be hard to read on the dark surface.`,
 };
 
-// The Card and the Panel answer to the pointer in a link or a button. The
-// sample's buttons lead nowhere
-const cardButton = "block h-full w-full cursor-pointer rounded-tile text-left";
-const panelButton = "block h-full w-full cursor-pointer rounded-panel";
-
 /**
  * The kit on both surfaces in the colours being edited, saved or not. It holds
  * nothing that does anything: it is there to be looked at and pointed at.
  */
 export function ThemeSample({ draft, stored }: { draft: Draft; stored: Theme }) {
   return (
-    <div
-      aria-label="Sample"
-      role="group"
-      style={sampleVars(draft, stored) as CSSProperties}
-      // The focus ring too follows the colour being edited
-      className="overflow-hidden rounded-3xl ring-1 ring-text/15 [--focus-color:var(--theme-primary)]"
-    >
-      <div className="surface-dark hero-glow flex flex-col gap-10 px-6 py-10 sm:px-10 sm:py-14">
-        <div className="flex flex-col items-start gap-5">
-          <Eyebrow on="dark">Spring season</Eyebrow>
-          <p className="max-w-[14em] font-display text-[clamp(2.25rem,5vw,3.75rem)] leading-none font-extrabold tracking-tight text-balance">
-            Everything the club needs, in one place
-          </p>
-          <div className="flex flex-wrap gap-3">
-            <Button variant="accent" size="lg" trailingIcon={<ArrowRight className="size-5" />}>
-              Join the club
-            </Button>
-            <Button variant="ghost" size="lg">
-              See the calendar
-            </Button>
-          </div>
-        </div>
-        <ul className="grid gap-3 sm:grid-cols-3">
+    <Preview label="Sample" style={sampleVars(draft, stored) as CSSProperties}>
+      <div className="surface-dark panel-glow flex flex-col gap-9 px-4 py-9 sm:px-6">
+        <Hero as="p" eyebrow="Spring season" title="Everything the club needs, in one place">
+          <Button variant="accent" size="lg" trailingIcon={<ArrowRight className="size-5" />}>
+            Join the club
+          </Button>
+          <Button variant="ghost" size="lg">
+            See the calendar
+          </Button>
+        </Hero>
+        <TileGrid>
           <li>
-            <button type="button" className={cardButton}>
+            <button type="button" className={cardTargetClass}>
               <Card
                 icon={<CalendarDays size={18} />}
                 title="Calendar"
@@ -100,7 +88,7 @@ export function ThemeSample({ draft, stored }: { draft: Draft; stored: Theme }) 
             </button>
           </li>
           <li>
-            <button type="button" className={cardButton}>
+            <button type="button" className={cardTargetClass}>
               <Card
                 icon={<FileText size={18} />}
                 title="Minutes"
@@ -118,7 +106,7 @@ export function ThemeSample({ draft, stored }: { draft: Draft; stored: Theme }) 
               switchedOff
             />
           </li>
-        </ul>
+        </TileGrid>
       </div>
       <div className="flex flex-col gap-6 bg-page px-6 py-10 text-text sm:px-10">
         <div className="flex flex-wrap items-end justify-between gap-4">
@@ -131,7 +119,7 @@ export function ThemeSample({ draft, stored }: { draft: Draft; stored: Theme }) 
           </ArrowLink>
         </div>
         <div className="grid gap-4 md:grid-cols-3">
-          <button type="button" className={panelButton}>
+          <button type="button" className={panelTargetClass}>
             <Panel clickable>
               <IconChip>
                 <Users size={20} />
@@ -143,7 +131,7 @@ export function ThemeSample({ draft, stored }: { draft: Draft; stored: Theme }) 
               </span>
             </Panel>
           </button>
-          <button type="button" className={panelButton}>
+          <button type="button" className={panelTargetClass}>
             <Panel clickable>
               <IconChip tone="secondary">
                 <CalendarDays size={20} />
@@ -169,7 +157,7 @@ export function ThemeSample({ draft, stored }: { draft: Draft; stored: Theme }) 
           <Button variant="danger">Delete meeting</Button>
         </div>
       </div>
-    </div>
+    </Preview>
   );
 }
 
@@ -380,7 +368,7 @@ export function ThemePage() {
 
   return (
     <PageLayout title="Theme">
-      <div className="flex flex-col gap-8">
+      <div className="flex flex-col gap-5">
         {draft && (
           <>
             <Panel>
@@ -437,7 +425,7 @@ export function ThemePage() {
         )}
         {!draft && message && <Message>{message}</Message>}
         {stored && (
-          <div className="grid grid-cols-1 items-start gap-8 md:grid-cols-2">
+          <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-2">
             <LogoSettings
               uploaded={stored.logo !== null}
               onChange={async () => void (await takeOver())}

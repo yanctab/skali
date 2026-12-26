@@ -6,6 +6,7 @@ import {
   Button,
   CopyField,
   FormField,
+  Hint,
   Message,
   PageLayout,
   Panel,
@@ -81,10 +82,10 @@ export function McpSettingsView(props: McpSettingsViewProps) {
             disabled={waiting}
             onChange={(event) => onSwitch({ anonymous: event.target.checked })}
           />
-          <p className="text-sm text-muted">
+          <Hint>
             This is the only way to connect until login over MCP exists. Anyone with the address can
             then use what is granted to the public.
-          </p>
+          </Hint>
         </div>
         {/* The server says what is out of range, not the browser's own bubble */}
         <form onSubmit={onSaveLimit} noValidate className="flex max-w-sm flex-col gap-3">
@@ -219,7 +220,7 @@ export function McpPage() {
 
   return (
     <PageLayout title="MCP">
-      <div className="flex max-w-3xl flex-col gap-8">
+      <div className="flex max-w-3xl flex-col gap-5">
         {settings && text && (
           <McpSettingsView
             settings={settings}

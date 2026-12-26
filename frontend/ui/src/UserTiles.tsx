@@ -7,7 +7,7 @@ import {
   type UserSummary,
   type UserTileList,
 } from "@skali/client";
-import { Badge, Button, FormField, Message, Select, Summary } from "@skali/kit";
+import { Badge, Button, FormField, Hint, Message, Select, Summary } from "@skali/kit";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { client } from "./client";
 import { notOnPanel } from "./tileMarks";
@@ -167,10 +167,8 @@ export function UserTiles({ user, groups, onChanged, onGone }: UserTilesProps) {
                         );
                       })}
                     </p>
-                    {!tile.enabled && (
-                      <p className="text-sm text-muted">Switched off: nobody can use it.</p>
-                    )}
-                    {!tile.on_panel && <p className="text-sm text-muted">{notOnPanel}</p>}
+                    {!tile.enabled && <Hint>Switched off: nobody can use it.</Hint>}
+                    {!tile.on_panel && <Hint>{notOnPanel}</Hint>}
                   </div>
                   {tile.reasons.includes("direct") && (
                     <Button
