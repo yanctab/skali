@@ -1,3 +1,4 @@
+import { Badge } from "@skali/kit";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
@@ -38,6 +39,17 @@ it("groups the events by day, each row led by its time", () => {
 it("marks the kind and the team of an event", () => {
   const html = list(practice);
   expect([html.includes(">Practice<"), html.includes(">P12<")]).toEqual([true, true]);
+});
+
+it("marks each kind in the colour it has in the grids", () => {
+  const colours = { match: "primary", cup: "secondary", practice: "neutral", event: "accent" };
+  const names = { match: "Match", cup: "Cup", practice: "Practice", event: "Event" };
+  const kinds = ["match", "cup", "practice", "event"] as const;
+  const wrong = kinds.filter((kind) => {
+    const badge = h(Badge, { tone: colours[kind] as "primary", children: names[kind] });
+    return !list({ ...practice, kind }).includes(renderToStaticMarkup(badge));
+  });
+  expect(wrong).toEqual([]);
 });
 
 it("marks an event added in skali, and no other", () => {

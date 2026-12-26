@@ -9,7 +9,15 @@ import {
   lastDay,
 } from "@skali/kit";
 import type { Changes } from "./eventFields";
-import { byDay, clock, day, dayName, kindNames, type CalendarEvent } from "./schedule";
+import {
+  byDay,
+  clock,
+  day,
+  dayName,
+  kindNames,
+  kindTones,
+  type CalendarEvent,
+} from "./schedule";
 
 interface EventListProps {
   /** The earliest first. */
@@ -75,7 +83,6 @@ function EventRow({ event, changes }: { event: CalendarEvent; changes?: Changes 
   const cancelled = event.status === "cancelled";
   const last = lastDay(event.starts_at, event.ends_at);
   const gathers = !cancelled && event.gathers_at !== event.starts_at;
-  const game = event.kind === "match" || event.kind === "cup";
   return (
     <Row
       struck={cancelled}
@@ -100,7 +107,7 @@ function EventRow({ event, changes }: { event: CalendarEvent; changes?: Changes 
         <>
           {cancelled && <Badge tone="danger">Cancelled</Badge>}
           {event.team && <Badge tone="primary">{event.team}</Badge>}
-          <Badge tone={game ? "secondary" : "neutral"}>{kindNames[event.kind]}</Badge>
+          <Badge tone={kindTones[event.kind]}>{kindNames[event.kind]}</Badge>
           {event.origin === "manual" && <Badge tone="accent">Added in skali</Badge>}
         </>
       }
