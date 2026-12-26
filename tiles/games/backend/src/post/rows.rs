@@ -205,9 +205,12 @@ pub fn by_day(mut home: Vec<Input>) -> Vec<HomeDay> {
 
 /// Whether two home games are the two entries of one internal game. A home
 /// venue has one game at a time, so the sides need not be named the same. A
-/// cancelled entry is not one game with a scheduled one.
+/// cancelled entry is not one game with a scheduled one, and all-day entries,
+/// such as a cup two of our teams play in, stay one per team.
 fn twins(a: &Input, b: &Input) -> bool {
     a.team != b.team
+        && !a.all_day
+        && !b.all_day
         && a.status == b.status
         && a.starts_at == b.starts_at
         && normalized(&a.venue) == normalized(&b.venue)

@@ -512,7 +512,8 @@ granted to the public. None gives an id.
 `list_weekend_home_games` finds home games as the weekend post does: the venue contains a saved
 home venue, ignoring case and extra spaces, and the two entries of an internal game are one game
 with two `teams` and no `opponent`, unless one entry alone is cancelled. Unlike the post, it has the
-cancelled and all-day games too.
+cancelled and all-day games too; an all-day entry, such as a cup two of our teams play in, is one
+entry per team.
 
 `list_games` without `season` and `from` starts today (in Sweden); with `season` and no `from`, at
 the season's first day. Cancelled games are included unless `status` asks otherwise. `limit` cuts
