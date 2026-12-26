@@ -182,6 +182,13 @@ refuses "a tile frontend with a colour of Tailwind's palette fails lint" "'text-
 printf 'export const colours = "bg-accent";\n' > "$colour_page"
 check "a tile frontend with a theme role colour passes lint" just lint
 rm "$colour_page"
+# Lint refuses a tile's own look, which belongs in the kit (ADR 0019)
+style_page="tiles/clubnews/frontend/src/style.ts"
+printf 'export const box = "rounded-lg";\n' > "$style_page"
+refuses "a tile frontend with a look of its own fails lint" "'rounded-lg' is a look of the page's own" just lint
+printf 'export const box = "flex gap-4 p-6 max-w-md";\n' > "$style_page"
+check "a tile frontend with layout classes passes lint" just lint
+rm "$style_page"
 # Only the test variant, generated from the tiles of the variants, is built in
 # full (ADR 0029)
 rm -rf target/variant/club/frontend target/variant/skali-test/frontend
