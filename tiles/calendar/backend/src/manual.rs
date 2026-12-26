@@ -1,0 +1,183 @@
+//! The events added by hand. The routes and the commands call the same
+//! function for each action.
+
+use chrono::{DateTime, NaiveDateTime};
+use chrono_tz::Tz;
+use skali_module_api::axum::extract::rejection::JsonRejection;
+use skali_module_api::axum::extract::Path;
+use skali_module_api::axum::http::StatusCode;
+use skali_module_api::axum::response::{IntoResponse, Response};
+use skali_module_api::axum::Json;
+use skali_module_api::serde::{Deserialize, Serialize};
+use skali_module_api::serde_json::json;
+use skali_module_api::Ctx;
+
+use crate::events::{self, Listed};
+use crate::source::{Event, Kind, Status};
+use crate::{repo, svenskalag, zone};
+
+/// An event as it is written. Times are local times of the club's timezone,
+/// as `2027-08-16T18:00`.
+#[derive(Debug, Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Input {
+    pub kind: Kind,
+    pub title: String,
+    pub starts_at: String,
+    pub ends_at: String,
+    /// Empty for a club event.
+    #[serde(default)]
+    pub team: String,
+    #[serde(default)]
+    pub venue: String,
+    #[serde(default)]
+    pub description: String,
+}
+
+/// An event with all that can be written of it, the description too.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Written {
+    #[serde(flatten)]
+    pub event: Listed,
+    pub description: String,
+}
+
+/// Why an event was not written.
+#[derive(Debug)]
+pub enum Error {
+    TimeInvalid,
+    /// No event has that id.
+    EventUnknown,
+    Database,
+    /// The event was written, but the audit log could not be.
+    NotAudited,
+}
+
+fn time(written: &str) -> Result<DateTime<Tz>, Error> {
+    NaiveDateTime::parse_from_str(written, "%Y-%m-%dT%H:%M")
+        .ok()
+        .and_then(|time| svenskalag::local(time, zone::club()))
+        .ok_or(Error::TimeInvalid)
+}
+
+fn event(input: Input) -> Result<Event, Error> {
+    let starts_at = time(&input.starts_at)?;
+    Ok(Event {
+        source_ref: String::new(),
+        kind: input.kind,
+        status: Status::Scheduled,
+        team: input.team.trim().to_string(),
+        title: input.title.trim().to_string(),
+        home: None,
+        away: None,
+        series: None,
+        starts_at,
+        ends_at: time(&input.ends_at)?,
+        all_day: false,
+        gathers_at: starts_at,
+        venue: input.venue.trim().to_string(),
+        description: input.description.trim().to_string(),
+    })
+}
+
+/// The id only: a title or a description can name anyone.
+async fn audit(ctx: &Ctx, action: &str, id: i64) -> Result<(), Error> {
+    ctx.audit(action, Some(("event", &id.to_string())), json!({}))
+        .await
+        .map_err(|_| Error::NotAudited)
+}
+
+/// The event with that id, as it is written.
+pub async fn get_event(ctx: &Ctx, id: i64) -> Result<Written, Error> {
+    let (event, description) = events::by_id(ctx.db(), id)
+        .await
+        .map_err(|_| Error::Database)?
+        .ok_or(Error::EventUnknown)?;
+    Ok(Written { event, description })
+}
+
+pub async fn add_event(ctx: &Ctx, input: Input) -> Result<Written, Error> {
+    let id = repo::insert_manual_event(ctx.db(), &event(input)?)
+        .await
+        .map_err(|_| Error::Database)?;
+    audit(ctx, "calendar.event.created", id).await?;
+    get_event(ctx, id).await
+}
+
+/// Replaces what is stored of the event with that id.
+pub async fn edit_event(ctx: &Ctx, id: i64, input: Input) -> Result<Written, Error> {
+    if !repo::update_manual_event(ctx.db(), id, &event(input)?)
+        .await
+        .map_err(|_| Error::Database)?
+    {
+        return Err(Error::EventUnknown);
+    }
+    audit(ctx, "calendar.event.updated", id).await?;
+    get_event(ctx, id).await
+}
+
+pub async fn delete_event(ctx: &Ctx, id: i64) -> Result<(), Error> {
+    if !repo::delete_manual_event(ctx.db(), id)
+        .await
+        .map_err(|_| Error::Database)?
+    {
+        return Err(Error::EventUnknown);
+    }
+    audit(ctx, "calendar.event.deleted", id).await
+}
+
+/// `GET /events/{id}`.
+pub async fn read(ctx: Ctx, Path(id): Path<i64>) -> Response {
+    match get_event(&ctx, id).await {
+        Ok(event) => Json(event).into_response(),
+        Err(error) => refused(error),
+    }
+}
+
+/// `POST /events`.
+pub async fn create(ctx: Ctx, body: Result<Json<Input>, JsonRejection>) -> Response {
+    // Not axum's own refusal, which repeats the value it could not read
+    let Ok(Json(input)) = body else {
+        return reason(StatusCode::BAD_REQUEST, "event_invalid");
+    };
+    match add_event(&ctx, input).await {
+        Ok(event) => (StatusCode::CREATED, Json(event)).into_response(),
+        Err(error) => refused(error),
+    }
+}
+
+/// `PUT /events/{id}`.
+pub async fn update(
+    ctx: Ctx,
+    Path(id): Path<i64>,
+    body: Result<Json<Input>, JsonRejection>,
+) -> Response {
+    let Ok(Json(input)) = body else {
+        return reason(StatusCode::BAD_REQUEST, "event_invalid");
+    };
+    match edit_event(&ctx, id, input).await {
+        Ok(event) => Json(event).into_response(),
+        Err(error) => refused(error),
+    }
+}
+
+/// `DELETE /events/{id}`.
+pub async fn delete(ctx: Ctx, Path(id): Path<i64>) -> Response {
+    match delete_event(&ctx, id).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => refused(error),
+    }
+}
+
+fn refused(error: Error) -> Response {
+    match error {
+        Error::TimeInvalid => reason(StatusCode::BAD_REQUEST, "time_invalid"),
+        Error::EventUnknown => reason(StatusCode::NOT_FOUND, "event_unknown"),
+        Error::Database | Error::NotAudited => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+fn reason(status: StatusCode, reason: &'static str) -> Response {
+    (status, Json(json!({ "reason": reason }))).into_response()
+}

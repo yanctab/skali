@@ -126,6 +126,22 @@ fn names(kinds: &[Kind]) -> Vec<String> {
     kinds.iter().map(|kind| kind.as_str().to_string()).collect()
 }
 
+/// The event with that id, and its description.
+pub async fn by_id(
+    db: impl PgExecutor<'_>,
+    id: i64,
+) -> Result<Option<(Listed, String)>, sqlx::Error> {
+    let row = sqlx::query("SELECT * FROM calendar.event WHERE id = $1")
+        .bind(id)
+        .fetch_optional(db)
+        .await?;
+    row.map(|row| {
+        let description = row.try_get("description")?;
+        Ok((listed(row)?, description))
+    })
+    .transpose()
+}
+
 /// The team, first day and last day of every stored event of these kinds, or
 /// of every kind when none, in the club's timezone.
 pub async fn days(

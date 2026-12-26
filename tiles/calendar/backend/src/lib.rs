@@ -9,6 +9,7 @@ mod cli;
 mod events;
 mod fetch;
 mod ical;
+mod manual;
 mod post;
 mod repo;
 mod saved;
@@ -66,6 +67,15 @@ pub fn module() -> Module {
                 .available_with("calendar.sync")
                 .route("/calendar/sync"),
         )
+        // No page: its holders add, edit and delete in the views of the calendar
+        .tile(
+            Tile::new("calendar-edit")
+                .title("Edit calendar")
+                .description("Add, change and delete events in the calendar")
+                .icon("calendar-plus")
+                .available_with("calendar.edit")
+                .visibility(Visibility::Hidden),
+        )
         .tile(
             Tile::new("weekend-post")
                 .title("Weekend post")
@@ -81,6 +91,7 @@ pub fn module() -> Module {
             Permission::new("read", Rule::Public).tile("calendar"),
             Permission::new("team.read", Rule::Public).tile("team-calendar"),
             Permission::new("games.read", Rule::Public).tile("games"),
+            Permission::new("edit", Rule::LoggedIn).tile("calendar-edit"),
             Permission::new("sync", Rule::LoggedIn).tile("calendar-sync"),
             Permission::new("runs.read", Rule::LoggedIn).tile("calendar-sync"),
             Permission::new("configure", Rule::LoggedIn).tile("calendar-admin"),
@@ -88,6 +99,10 @@ pub fn module() -> Module {
         ])
         .routes([
             Route::get("/events", "read", api::read_events),
+            Route::post("/events", "edit", manual::create),
+            Route::get("/events/{id}", "edit", manual::read),
+            Route::put("/events/{id}", "edit", manual::update),
+            Route::delete("/events/{id}", "edit", manual::delete),
             Route::get("/filter", "read", |ctx: Ctx| saved::read(ctx, "calendar")),
             Route::put("/filter", "read", |ctx: Ctx, body| {
                 saved::save(ctx, "calendar", body)
