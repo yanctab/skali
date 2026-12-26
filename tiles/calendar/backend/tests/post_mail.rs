@@ -48,6 +48,9 @@ fn a_weekday_or_subject_that_cannot_be_used_is_refused_and_nothing_is_saved() {
             json!({ "enabled": true, "weekday": 8 }),
             json!({ "enabled": true, "subject_template": "  " }),
             json!({ "enabled": true, "subject_template": "Games {date}" }),
+            json!({ "enabled": true, "subject_template": "Games {datum" }),
+            json!({ "enabled": true, "subject_template": "Games datum}" }),
+            json!({ "enabled": true, "subject_template": "Games {da{datum}" }),
         ] {
             let answer = app.send(&admin, "PUT", MAIL, change).await;
             refused.push((answer.status, answer.body["reason"].clone()));
@@ -61,6 +64,9 @@ fn a_weekday_or_subject_that_cannot_be_used_is_refused_and_nothing_is_saved() {
                     (400, json!("weekday_invalid")),
                     (400, json!("subject_empty")),
                     (400, json!("subject_placeholder_unknown")),
+                    (400, json!("subject_brace_stray")),
+                    (400, json!("subject_brace_stray")),
+                    (400, json!("subject_brace_stray")),
                 ],
                 &json!(false)
             )

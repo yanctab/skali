@@ -23,6 +23,22 @@ const SUBJECT_PLACEHOLDERS: &[&str] = &["datum"];
 /// template holds.
 const MARK: char = '\0';
 
+/// Whether every `{` is closed by a `}` before the next `{`, and every `}`
+/// closes one: a stray brace would be sent as it stands.
+pub fn braces_paired(template: &str) -> bool {
+    let mut open = false;
+    for c in template.chars() {
+        match c {
+            '{' if open => return false,
+            '{' => open = true,
+            '}' if !open => return false,
+            '}' => open = false,
+            _ => {}
+        }
+    }
+    !open
+}
+
 /// Whether the subject of the weekly mail has no placeholder but its own.
 pub fn knows_subject(template: &str) -> bool {
     let mut known = true;

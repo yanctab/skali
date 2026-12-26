@@ -15,6 +15,8 @@ const REFUSALS: Record<string, string> = {
   subject_empty: "Write a subject for the mail.",
   subject_placeholder_unknown:
     "The subject has a placeholder that does not exist. It can use {datum}.",
+  subject_brace_stray:
+    "The subject has a brace that does not belong to a placeholder. Write {datum} with both braces.",
 };
 
 interface Props {
