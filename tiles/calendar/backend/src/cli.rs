@@ -586,6 +586,9 @@ fn not_written(error: manual::Error) -> String {
     match error {
         manual::Error::TimeInvalid => "write a time as \"2027-08-16 18:00\"",
         manual::Error::EventUnknown => "no event has that id",
+        manual::Error::Imported => {
+            "that event is imported: change it where it comes from, and sync"
+        }
         manual::Error::Database => "could not write the event",
         manual::Error::NotAudited => {
             "the event was written, but the audit log could not be written"

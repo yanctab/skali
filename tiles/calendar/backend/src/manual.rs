@@ -49,6 +49,8 @@ pub enum Error {
     TimeInvalid,
     /// No event has that id.
     EventUnknown,
+    /// The event is a source's: it is changed where it comes from.
+    Imported,
     Database,
     /// The event was written, but the audit log could not be.
     NotAudited,
@@ -126,8 +128,17 @@ pub async fn add_event(ctx: &Ctx, input: Input) -> Result<Written, Error> {
     get_event(ctx, id).await
 }
 
+/// Refuses an event that is not there, and one that was not added by hand.
+async fn manual_only(ctx: &Ctx, id: i64) -> Result<(), Error> {
+    match get_event(ctx, id).await?.event.origin.as_str() {
+        "manual" => Ok(()),
+        _ => Err(Error::Imported),
+    }
+}
+
 /// Replaces what is stored of the event with that id.
 pub async fn edit_event(ctx: &Ctx, id: i64, input: Input) -> Result<Written, Error> {
+    manual_only(ctx, id).await?;
     if !repo::update_manual_event(ctx.db(), id, &event(input)?)
         .await
         .map_err(|_| Error::Database)?
@@ -139,6 +150,7 @@ pub async fn edit_event(ctx: &Ctx, id: i64, input: Input) -> Result<Written, Err
 }
 
 pub async fn delete_event(ctx: &Ctx, id: i64) -> Result<(), Error> {
+    manual_only(ctx, id).await?;
     if !repo::delete_manual_event(ctx.db(), id)
         .await
         .map_err(|_| Error::Database)?
@@ -195,6 +207,7 @@ fn refused(error: Error) -> Response {
     match error {
         Error::TimeInvalid => reason(StatusCode::BAD_REQUEST, "time_invalid"),
         Error::EventUnknown => reason(StatusCode::NOT_FOUND, "event_unknown"),
+        Error::Imported => reason(StatusCode::CONFLICT, "event_imported"),
         Error::Database | Error::NotAudited => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }

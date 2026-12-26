@@ -241,7 +241,7 @@ pub async fn update_manual_event(
     let done = sqlx::query(
         "UPDATE calendar.event SET kind = $2, team = $3, title = $4, starts_at = $5,
              ends_at = $6, gathers_at = $7, venue = $8, description = $9, updated_at = now()
-         WHERE id = $1",
+         WHERE id = $1 AND origin = 'manual'",
     )
     .bind(id)
     .bind(event.kind.as_str())
@@ -259,7 +259,7 @@ pub async fn update_manual_event(
 
 /// Deletes the manual event with that id; false when there is none.
 pub async fn delete_manual_event(db: &PgPool, id: i64) -> Result<bool, sqlx::Error> {
-    let done = sqlx::query("DELETE FROM calendar.event WHERE id = $1")
+    let done = sqlx::query("DELETE FROM calendar.event WHERE id = $1 AND origin = 'manual'")
         .bind(id)
         .execute(db)
         .await?;
