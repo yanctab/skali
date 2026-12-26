@@ -79,6 +79,20 @@ says_it_found_no_page_tests() { # says_it_found_no_page_tests <just test args...
 check "just test <tile> --frontend says that a tile has no page tests" says_it_found_no_page_tests quiet --frontend
 check "just test <tile> says that a tile has no page tests" says_it_found_no_page_tests quiet
 
+# Kept from before: a tile's own test script runs, and --rust runs no pages
+runs_the_tiles_own_script() {
+    echo '{"scripts": {"test": "true"}}' > "$repo/tiles/quiet/frontend/package.json"
+    recipe quiet --frontend > "$tmp/said" 2>&1 || { cat "$tmp/said"; return 1; }
+    grep -qx -- "--dir $repo/tiles/quiet/frontend run --if-present test" "$tmp/pnpm.log" &&
+        ! grep -q 'No page tests' "$tmp/said" || { cat "$tmp/said" "$tmp/pnpm.log"; return 1; }
+}
+check "just test <tile> runs the tile's own test script" runs_the_tiles_own_script
+rust_side_only() {
+    recipe news --rust > "$tmp/said" 2>&1 || { cat "$tmp/said"; return 1; }
+    [[ ! -s "$tmp/pnpm.log" ]] && ! grep -q 'page tests' "$tmp/said" || { cat "$tmp/said" "$tmp/pnpm.log"; return 1; }
+}
+check "just test <tile> --rust runs no page tests" rust_side_only
+
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) failed."
     exit 1
