@@ -113,6 +113,10 @@ ln -s skali/rust-toolchain.toml rust-toolchain.toml
 
 A variant's own CI installs that version with `rustup toolchain install`.
 
+Once a week Dependabot proposes updates of skali's dependencies, one pull
+request each for Rust, the frontend, the actions and the images
+(`.github/dependabot.yml`, which also says what it does not cover).
+
 `just lint` checks a repo's GitHub workflows with
 [zizmor](https://docs.zizmor.sh): every action must be pinned to a commit
 (`uses: <action>@<commit> # vX.Y.Z`). A variant's CI that has workflows
@@ -721,6 +725,8 @@ justfile                import 'skali/skali.just'
 The pnpm workspace is the repo being built: a generator writes its
 `pnpm-workspace.yaml`, which a variant repo adds to `.gitignore` next to
 `target/`, `.skali/` and `node_modules/`; it commits `pnpm-lock.yaml`.
+skali commits its own `pnpm-workspace.yaml` and a root `package.json`, so
+that Dependabot finds its packages; a variant repo needs neither committed.
 
 A tile id may exist in only one of the two places; a clash stops the
 build.

@@ -1,0 +1,60 @@
+# Once a week Dependabot proposes ordinary updates, one pull request per kind,
+# of versions that are at least seven days old (#492). Nothing is merged by
+# itself. Security updates are a setting of the repo and not of this file: they
+# do not wait, and the groups below are for ordinary updates only.
+#
+# What is not covered, and is raised by hand:
+# - the versions in scripts/lib.sh (Node, pnpm, Postgres, zizmor, the cluster's
+#   tools), and those that .github/workflows gives to actions and services
+# - the Rust version in rust-toolchain.toml, which has a rule of its own
+# - the base images in deploy/images: Node's version is a build argument, and
+#   Debian's and nginx's tags name no version (trixie-slim, stable-alpine). So
+#   the images group finds nothing until a base image gets a versioned tag
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      rust:
+        patterns: ["*"]
+  # the pnpm workspace: package.json and pnpm-workspace.yaml at the root name
+  # frontend/* and tiles/*/frontend, and pnpm-lock.yaml there is updated
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      frontend:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /deploy/images
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      images:
+        patterns: ["*"]
