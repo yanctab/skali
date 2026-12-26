@@ -8,7 +8,7 @@ export function RowList({ children }: { children: ReactNode }) {
 interface RowProps {
   /**
    * What the rows are read by, such as a time. It has a column of its own, set
-   * in the display face; a second, smaller line (`text-sm`) is set as text.
+   * in the display face; a second line in it is a `LeadNote`.
    */
   lead: ReactNode;
   title: string;
@@ -40,4 +40,9 @@ export function Row({ lead, title, marks, children, struck = false }: RowProps) 
       </div>
     </li>
   );
+}
+
+/** A second, smaller line in a row's `lead`, such as when something ends. */
+export function LeadNote({ children }: { children: ReactNode }) {
+  return <span className="font-body text-sm font-normal text-muted">{children}</span>;
 }

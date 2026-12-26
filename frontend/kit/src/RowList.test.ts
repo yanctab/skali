@@ -29,3 +29,14 @@ describe("the rows of a list", () => {
     expect([inked(false), inked(true)]).toEqual([true, false]);
   });
 });
+
+describe("a second line in a row's lead", () => {
+  it("is set small and quietly, in the text face", () => {
+    expect(classes(kit.LeadNote({ children: "to 19:00" }))).toEqual([
+      "font-body",
+      "text-sm",
+      "font-normal",
+      "text-muted",
+    ]);
+  });
+});
