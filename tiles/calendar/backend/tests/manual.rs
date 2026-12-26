@@ -2,10 +2,10 @@
 
 mod common;
 
-use common::{app, ADMIN};
+use common::{app, Feed, ADMIN, URL};
 use skali_module_api::serde_json::{self, Value};
 use skali_module_api::sqlx;
-use skali_testing::{json, run, TestApp};
+use skali_testing::{json, run, Caller, TestApp};
 
 /// A plain event as the form sends it.
 fn practice() -> Value {
@@ -152,4 +152,49 @@ async fn command(app: &TestApp, args: &[&str]) -> String {
         .chain(args.iter().copied())
         .collect();
     app.command(ADMIN, &args).await.unwrap()
+}
+
+/// Adds a source and syncs a match of F11 from it.
+async fn imported(app: &TestApp, admin: &Caller) -> Value {
+    app.command(ADMIN, &["source", "add", "club", "--url", URL])
+        .await
+        .unwrap();
+    let feed = Feed::with(&["a"]);
+    app.command(ADMIN, &["sync", "club", "--file", feed.path()])
+        .await
+        .unwrap();
+    app.get(admin, "/events").await.body["events"][0].clone()
+}
+
+#[test]
+fn an_imported_event_cannot_be_edited_or_deleted() {
+    run(async {
+        let (app, admin) = app().await;
+        let event = imported(&app, &admin).await;
+        let id = event["id"].to_string();
+        let path = format!("/events/{id}");
+        let edited = app.send(&admin, "PUT", &path, practice()).await;
+        let deleted = app.send(&admin, "DELETE", &path, Value::Null).await;
+        let by_command = app
+            .command(ADMIN, &["event", "edit", &id, "--venue", "South Hall"])
+            .await;
+        let left = app.get(&admin, "/events").await.body["events"].clone();
+        let reason = json!({ "reason": "event_imported" });
+        assert_eq!(
+            (
+                (edited.status, edited.body),
+                (deleted.status, deleted.body),
+                by_command.is_err(),
+                left,
+                audited(&app).await.len(),
+            ),
+            (
+                (409, reason.clone()),
+                (409, reason),
+                true,
+                json!([event]),
+                0
+            )
+        );
+    });
 }
