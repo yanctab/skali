@@ -88,6 +88,54 @@ fn adding_editing_and_deleting_need_calendar_edit_and_are_audited() {
 }
 
 #[test]
+fn a_holder_of_calendar_edit_is_told_so_on_every_calendar_page() {
+    run(async {
+        let (app, _) = app().await;
+        // Everyone reads the three calendars; the panel does not say who may write
+        for tile in ["calendar", "team-calendar", "games"] {
+            app.grant_to_public(tile).await;
+        }
+        let by_name = app.user("member@club.example").await;
+        app.grant_to_user("calendar-edit", "member@club.example")
+            .await;
+        let by_group = app.user("office@club.example").await;
+        app.join("office@club.example", "office").await;
+        app.grant_to_group("calendar-edit", "office").await;
+        let reader = app.user("reader@club.example").await;
+        let mut told = Vec::new();
+        for caller in [&by_name, &by_group, &reader, &app.anonymous()] {
+            for path in ["/may-edit", "/team/may-edit", "/games/may-edit"] {
+                told.push(app.get(caller, path).await.body["may_edit"].as_bool());
+            }
+        }
+        let written = app.send(&by_group, "POST", "/events", practice()).await;
+        let path = format!("/events/{}", written.body["id"]);
+        let edited = app.send(&by_group, "PUT", &path, practice()).await;
+        let deleted = app.send(&by_group, "DELETE", &path, Value::Null).await;
+        // As the routes that write: a tile turned off is nobody's but an admin's
+        app.turn_off("calendar-edit").await;
+        let admin = app.admin().await;
+        for caller in [&by_name, &admin] {
+            told.push(app.get(caller, "/may-edit").await.body["may_edit"].as_bool());
+        }
+        let (yes, no) = (Some(true), Some(false));
+        assert_eq!(
+            (told, written.status, edited.status, deleted.status),
+            (
+                [[yes; 6], [no; 6]]
+                    .concat()
+                    .into_iter()
+                    .chain([no, yes])
+                    .collect(),
+                201,
+                200,
+                204
+            )
+        );
+    });
+}
+
+#[test]
 fn the_commands_give_the_same_results_as_the_routes() {
     run(async {
         let (app, admin) = app().await;

@@ -1,12 +1,12 @@
-import type { Panel } from "@skali/client";
+import { createClient } from "@skali/client";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { CalendarViews } from "../../../tiles/calendar/frontend/src/CalendarViews";
 import {
   dayToAdd,
-  mayEdit,
   newFields,
+  readMayEdit,
   values,
 } from "../../../tiles/calendar/frontend/src/eventFields";
 import { noFilter, type Filter } from "../../../tiles/calendar/frontend/src/query";
@@ -56,16 +56,16 @@ it("has edit and delete of the events added in skali in every view, for holders 
   );
 });
 
-it("lets only a holder of the edit tile change events", () => {
-  const panel = (state: string) =>
-    ({
-      sections: [{ tiles: [{ id: "calendar-edit", module: "calendar", state }] }],
-    }) as unknown as Panel;
-  expect(
-    ["available", "not_permitted", "login_required"].map((state) =>
-      mayEdit(panel(state), "calendar"),
-    ),
-  ).toEqual([true, false, false]);
+it("asks the calendar, not the panel, whether the reader may change events", async () => {
+  const asked: string[] = [];
+  const client = createClient(async (input) => {
+    asked.push(String(input));
+    return Response.json({ may_edit: true });
+  });
+  expect([await readMayEdit(client, "calendar", "/team"), asked]).toEqual([
+    true,
+    ["/api/modules/calendar/team/may-edit"],
+  ]);
 });
 
 it("fills in the day, the time and the team of the view", () => {
