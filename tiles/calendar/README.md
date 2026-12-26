@@ -1,6 +1,6 @@
 # Tile: calendar
 
-The club's calendar: every event of its Svenskalag feed. An admin keeps a list of calendar
+The club's calendar: every event of its Svenskalag feed, and the events added in skali. An admin keeps a list of calendar
 sources, `skali tick` syncs them daily, and those who are given the sync tile fetch a source with a
 button and see its log. Those who are given the club calendar read the events, on its page and over
 MCP. Those who are given the team calendar read the events of the teams they pick, with the club
@@ -18,6 +18,7 @@ may sync the same feed.
 | `team-calendar` | Team calendar | `calendar-days` | granted by an admin, e.g. to all logged-in users; it may be granted to the public (its rule is public). It needs no grant of `calendar`, and opens none of its routes | locked |
 | `games` | Game schedule | `calendar-days` | granted by an admin, e.g. to all logged-in users; it may be granted to the public (its rule is public). It needs no grant of `calendar`, and opens none of its routes | locked |
 | `calendar-sync` | Sync calendar | `refresh-cw` | granted by an admin, e.g. to the office group | locked |
+| `calendar-edit` | Edit calendar | `calendar-plus` | granted by an admin, e.g. to the office group | not at all (hidden); it has no page: its holders add, edit and delete in the views of the calendar, which they need a grant of a reading tile for |
 | `weekend-post` | Weekend post | `image` | granted by an admin, e.g. to those who make the post; it may be granted to the public (its rule is public). It needs no grant of `calendar` | locked |
 | `calendar-admin` | Calendar settings | `calendar-cog` | admins; it is meant to stay without grants | not at all (hidden) |
 
@@ -31,6 +32,7 @@ settings are on the "Weekend post" tab of `calendar-admin`, under `calendar.conf
 | `calendar.read` | read the events, seasons and team names | public | `calendar` |
 | `calendar.team.read` | read the events of given teams with the club events, and the seasons and team names | public | `team-calendar` |
 | `calendar.games.read` | read the matches and cups, and their seasons and team names | public | `games` |
+| `calendar.edit` | add, edit and delete manual events | logged in | `calendar-edit` |
 | `calendar.sync` | list the sources and sync them | logged in | `calendar-sync` |
 | `calendar.runs.read` | read a source's settings without the calendar address, and its run log | logged in | `calendar-sync` |
 | `calendar.configure` | list, add, change and delete sources, and set the weekend post | logged in | `calendar-admin` |
@@ -64,7 +66,7 @@ Schema `calendar`:
 | `post_settings` | the settings of the weekend post, at most one row (`id` is 1): `home_venues` (names), `post_template`, `line_template`, `day_template` (each empty until saved, which means the default), `look` (`jsonb`, see [The look](#the-look); empty until saved), `updated_at` |
 | `run` | `id`, `source_id` (deleted with the source), `trigger` (`manual` for the button, `cli` for the command, or `schedule` for the tick), `actor_user_id` (the user's id only, ADR 0016; empty for the tick), `started_at`, `finished_at`, `result` (`ok`, `failed` or `stopped`), `added`, `updated`, `cancelled`, `deleted`, `error` |
 
-Nothing adds `manual` events yet; the sync is already kept away from them.
+`manual` events are written only as in [Manual events](#manual-events), and no sync touches them.
 
 Adding, changing and deleting a source put `calendar.source.created`, `calendar.source.updated` and
 `calendar.source.deleted` in skali's audit log, and a sync that a user starts puts
@@ -77,6 +79,25 @@ with the number of stored home venues (`home_venues`) as its only detail. Saving
 `calendar.weekend_post.look_updated` there and saving its sample
 `calendar.weekend_post.sample_saved`, both with no details. Uploading a background puts
 `calendar.weekend_post.background_set` there, with its `content_type` and `size` as details.
+
+## Manual events
+
+Whoever holds `calendar.edit` adds, edits and deletes events by hand, on the pages of the calendar
+or with `skali calendar event`; the route and the command of each action call the same function.
+Anyone with the permission may change any manual event. Imported events are read-only. An event
+added by hand is `scheduled` and never all day.
+
+| Field | Holds |
+|---|---|
+| `kind` | `match`, `cup`, `practice` or `event` |
+| `title` | required |
+| `starts_at`, `ends_at` | required, local times of the club's timezone such as `2027-08-16T18:00` (a space may stand for the `T`); the end is not before the start |
+| `team` | a known name or a new one; empty for a club event |
+| `venue`, `description` | free text |
+| `home`, `away`, `series`, `gathers_at` | of a match or a cup only, and dropped of another kind; `gathers_at` is the start when left out |
+
+Each action puts `calendar.event.created`, `calendar.event.updated` or `calendar.event.deleted`
+in skali's audit log, with the event's id as target and no details, so no name or email.
 
 ## Sources
 
@@ -236,6 +257,19 @@ description is not given: it is free text of many people.
 A parameter that cannot be read is `400` with `date_invalid`, `season_invalid`, `kind_invalid`,
 `origin_invalid`, `club_invalid`, `limit_invalid` or `offset_invalid`.
 
+### Writing events
+
+| Route | Permission | Answers |
+|---|---|---|
+| `POST /events` with the fields of [a manual event](#manual-events) | `calendar.edit` | `201` with the event as [`GET /events`](#reading-events) gives it, and its `description` |
+| `GET /events/{id}` | `calendar.edit` | `200` with the same, of any event; the form reads it for the description |
+| `PUT /events/{id}` with all the fields | `calendar.edit` | replaces the event: `200` with it |
+| `DELETE /events/{id}` | `calendar.edit` | `204` |
+
+They refuse with `400 {"reason": "title_empty"}`, `"time_invalid"`, `"end_before_start"` or
+`"event_invalid"` (not of this shape), `404 {"reason": "event_unknown"}` and, for an edit or a
+deletion of an imported event, `409 {"reason": "event_imported"}`.
+
 ### Reading a team's events
 
 The team calendar's routes are its own, so that its grant opens nothing else.
@@ -375,10 +409,14 @@ date (day number and month) are in regular weight, the weekday in bold.
 | `skali calendar source add <name> --url <address> [--team-suffix] [--cup-word]… [--practice-word]… [--timezone] [--sync-daily true\|false]` | `calendar.configure` | adds a source |
 | `skali calendar source edit <name>` with any of those options and `[--name <new>]` | `calendar.configure` | changes what is given; the rest stays |
 | `skali calendar source remove <name> [--yes]` | `calendar.configure` | with `--yes` deletes the source; without it says what would go |
+| `skali calendar event add --title <title> --start <time> --end <time> [--kind] [--team] [--venue] [--description] [--home] [--away] [--series] [--gathering <time>]` | `calendar.edit` | adds a manual event; `--kind` is `event` unless given |
+| `skali calendar event edit <id>` with any of those options | `calendar.edit` | changes what is given; the rest stays |
+| `skali calendar event delete <id>` | `calendar.edit` | deletes the manual event |
 | `skali calendar post render --out <path> [options]` | `calendar.configure` | draws the home games of a weekend on the background and prints the post text, see [post render](#post-render) |
 | `skali calendar sync <name> [--file <feed>] [--dry-run] [--confirm] [--json]` | `calendar.sync` | syncs the source from its address, or from a saved file; `--dry-run` writes nothing and prints what would change |
 
-`source list`, `source add`, `source edit` and `source remove` take `--json`.
+`source list`, `source add`, `source edit` and `source remove` take `--json`, and so do the `event`
+commands, which then print what the routes answer.
 
 ### post render
 
@@ -515,6 +553,15 @@ under the tile's id, both as `{"teams", "season", "kinds", "origins", "club_even
 change is saved at once. "Reset", under "Filters", clears what is saved and goes back to how the
 page first opens. The date is not saved: a page opens on today, or on the first day of a saved
 season that is over. A visitor's saved filter is not moved to the server on login.
+
+A holder of `calendar-edit` has "Add event" (in the game schedule "Add game") at the top of each
+of the three pages, and "Edit" and "Delete" on every event added in skali: on its row in the list
+and in a week too narrow for columns, and under the grid of a day, a week or a month, in a list
+headed "Added in skali". A tap on an empty hour of a day or a week adds an event then. The form
+starts with the day of the view; the tapped hour, else 18:00, for one hour; the team picked in the
+team calendar (the first of several), else the one team the filter has; and the kind `match` in the
+game schedule. The team is picked from the names of the page or typed. A deletion is asked about
+first.
 
 The team calendar is the same page. Its teams are picked above "Filters" rather than under it,
 it lists nothing until one is picked, and it has no switch for club events: they are always in it.
