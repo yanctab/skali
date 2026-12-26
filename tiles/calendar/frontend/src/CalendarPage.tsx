@@ -1,6 +1,25 @@
-import { Button, Message, PageLayout, Panel, Summary, type TilePageProps } from "@skali/kit";
+import {
+  Button,
+  ConfirmDialog,
+  Message,
+  PageLayout,
+  Panel,
+  SectionTitle,
+  Summary,
+  type TilePageProps,
+} from "@skali/kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarViews } from "./CalendarViews";
+import { EventForm } from "./EventForm";
+import {
+  fieldsOf,
+  mayEdit,
+  newFields,
+  refusal,
+  type Changes,
+  type EventFields,
+  type WrittenEvent,
+} from "./eventFields";
 import { FilterControls, TeamPicker } from "./FilterControls";
 import {
   eventsPath,
@@ -12,7 +31,7 @@ import {
   type Season,
 } from "./query";
 import { savedCalendar, type Shown } from "./savedFilter";
-import { today, type CalendarEvent } from "./schedule";
+import { day, dayName, today, type CalendarEvent } from "./schedule";
 import { period, type View } from "./view";
 
 /** What tells the calendar pages of the tiles apart. */
@@ -82,6 +101,30 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
   // What was last read of a period, with the path it was read from
   const [inPeriod, setRead] = useState<{ path: string; events: CalendarEvent[] } | null>(null);
 
+  // Whether the reader may add, edit and delete events
+  const [editor, setEditor] = useState(false);
+  // The event being written; its id is null for a new one
+  const [form, setForm] = useState<{
+    id: number | null;
+    fields: EventFields;
+    asked: number;
+  } | null>(null);
+  const [deleting, setDeleting] = useState<CalendarEvent | null>(null);
+  // What went wrong with a change that has no form to say it in
+  const [refused, setRefused] = useState<string | null>(null);
+  // Counts the changes made here, so that everything is read again after one
+  const [changed, setChanged] = useState(0);
+  // Counts the forms opened, so that each starts anew
+  const opened = useRef(0);
+
+  useEffect(() => {
+    client.panel().then(
+      (panel) => setEditor(mayEdit(panel, moduleId)),
+      // Without it the page is for reading only
+      () => {},
+    );
+  }, [client, moduleId]);
+
   const read = useCallback(
     async (filter: Filter, start: string, earlier: boolean, offset: number) => {
       const path = eventsPath(preset.list, start, { earlier, offset }, filter);
@@ -98,7 +141,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
       ({ seasons }) => setSeasons(seasons),
       () => setFailed(true),
     );
-  }, [client, moduleId, preset.prefix]);
+  }, [client, moduleId, preset.prefix, changed]);
 
   useEffect(() => {
     let wanted = true;
@@ -145,7 +188,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
         if (asked === list.current) setFailed(true);
       },
     );
-  }, [read, filter, start, waiting, restored]);
+  }, [read, filter, start, waiting, restored, changed]);
 
   const date = picked ?? start;
   const path =
@@ -168,7 +211,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     return () => {
       wanted = false;
     };
-  }, [client, moduleId, preset.noun, path]);
+  }, [client, moduleId, preset.noun, path, changed]);
 
   /** A save that fails leaves the page as it is: the next change saves again. */
   function save(shown: Shown | null) {
@@ -223,15 +266,94 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
       });
   }
 
+  function open(id: number | null, fields: EventFields) {
+    setRefused(null);
+    setForm({ id, fields, asked: ++opened.current });
+  }
+
+  const changes: Changes = {
+    onAdd(day, time) {
+      open(null, newFields({ preset, date: day, time, filter }));
+    },
+    onEdit({ id }) {
+      // Read for its description, which no list has
+      client.readModule<WrittenEvent>(moduleId, `/events/${id}`).then(
+        (event) => open(id, fieldsOf(event)),
+        (error) => setRefused(refusal(error)),
+      );
+    },
+    onDelete(event) {
+      setRefused(null);
+      setDeleting(event);
+    },
+  };
+
+  /** Closes the form and reads everything again, with the change in it. */
+  function done() {
+    setForm(null);
+    setChanged((count) => count + 1);
+  }
+
+  function remove({ id }: CalendarEvent) {
+    setDeleting(null);
+    client
+      .writeModule(moduleId, "DELETE", `/events/${id}`)
+      .then(done, (error) => setRefused(refusal(error)));
+  }
+
+  const one = preset.noun === "games" ? "game" : "event";
   const events = listed ? [...listed.before, ...listed.ahead] : [];
   const filtered = JSON.stringify(listed?.filter) !== JSON.stringify(noFilter);
 
   return (
-    <PageLayout title={preset.title}>
+    <PageLayout
+      title={preset.title}
+      actions={
+        editor && (
+          <Button variant="accent" onClick={() => changes.onAdd(date)}>
+            Add {one}
+          </Button>
+        )
+      }
+    >
       {/* No change is taken before the saved filter is in place: it would be lost */}
       <div className="flex flex-col gap-6" inert={!restored}>
         {failed && (
           <Message>The {preset.noun} could not be loaded. Reload the page to try again.</Message>
+        )}
+        {refused && <Message>{refused}</Message>}
+        {form && (
+          <Panel>
+            <div className="flex flex-col gap-4">
+              <SectionTitle as="h2">{form.id === null ? `New ${one}` : `Edit ${one}`}</SectionTitle>
+              <EventForm
+                key={form.asked}
+                initial={form.fields}
+                kinds={preset.kinds}
+                teams={teams ?? []}
+                submit={form.id === null ? `Add ${one}` : `Save ${one}`}
+                save={async (event) => {
+                  const [method, path] =
+                    form.id === null
+                      ? (["POST", "/events"] as const)
+                      : (["PUT", `/events/${form.id}`] as const);
+                  await client.writeModule(moduleId, method, path, event);
+                  done();
+                }}
+                cancel={() => setForm(null)}
+              />
+            </div>
+          </Panel>
+        )}
+        {deleting && (
+          <ConfirmDialog
+            destructive
+            confirmLabel={`Delete ${one}`}
+            onConfirm={() => remove(deleting)}
+            onCancel={() => setDeleting(null)}
+          >
+            Delete {deleting.title} on {dayName(day(deleting.starts_at))}? This cannot be undone.
+          </ConfirmDialog>
         )}
         <Panel>
           {preset.needsTeam && (
@@ -272,6 +394,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
         <CalendarViews
           view={view}
           onView={changeView}
+          changes={editor ? changes : undefined}
           date={date}
           onDate={setPicked}
           noun={preset.noun}

@@ -58,4 +58,15 @@ describe("the time grid", () => {
     const html = renderToStaticMarkup(h(kit.TimeGrid, { days: week, events: [], fallback }));
     expect(html).toContain('<div class="@2xl:hidden"><p>The list</p></div>');
   });
+
+  it("has a button on every hour of every day only where a time can be picked", () => {
+    const slots = (onPickTime?: () => void) =>
+      renderToStaticMarkup(h(kit.TimeGrid, { days: week, events: [], onPickTime }));
+    const named = 'aria-label="Add at 16:00, Wednesday 18 August"';
+    expect([
+      slots(() => {}).includes(named),
+      slots(() => {}).split("<button").length - 1,
+      slots().includes("<button"),
+    ]).toEqual([true, 7 * 12, false]);
+  });
 });

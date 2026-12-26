@@ -241,11 +241,7 @@ pub async fn insert_manual_event(
 
 /// Replaces what is stored of the manual event with that id; false when there
 /// is none.
-pub async fn update_manual_event(
-    db: &PgPool,
-    id: i64,
-    event: &Event,
-) -> Result<bool, sqlx::Error> {
+pub async fn update_manual_event(db: &PgPool, id: i64, event: &Event) -> Result<bool, sqlx::Error> {
     let done = sqlx::query(
         "UPDATE calendar.event SET kind = $2, team = $3, title = $4, starts_at = $5,
              ends_at = $6, gathers_at = $7, venue = $8, description = $9, home = $10,
