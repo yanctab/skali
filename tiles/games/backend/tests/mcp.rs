@@ -389,8 +389,7 @@ fn list_weekend_home_games_gives_an_internal_game_once_with_both_teams() {
         let app = TestApp::new(tile_games::module()).await;
         let admin = app.admin().await;
         let (saturday, _) = august();
-        let events =
-            ["F11", "P12"].map(|team| event(team, saturday, "10", team, "Example Club 2"));
+        let events = ["F11", "P12"].map(|team| event(team, saturday, "10", team, "Example Club 2"));
         with_home_games(&app, &admin, &[saturday], &events).await;
 
         let answer = home_games(&app, json!({ "weekend": saturday })).await;
