@@ -44,6 +44,9 @@ one needs a new decision record, not a quiet exception.
   imports it.
 - `rust-toolchain.toml` — the one Rust version that builds skali.
 - `scripts/` — the scripts the recipes call.
+- `.github/settings.json` — the GitHub settings skali's repo and the plugin repos are to have.
+  `just github-settings [repo]` compares them with what is live; with `--apply` it sets them, which
+  only the maintainer does. The recipe is skali's own, in `justfile`.
 - `ywflow.yaml` — the workflows of the ywflow tool for this repo (plan,
   tile, breakdown, execute), run with the skali plugin.
 - `docs/` — vision and decision records.

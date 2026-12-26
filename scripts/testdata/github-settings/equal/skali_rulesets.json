@@ -1,0 +1,18 @@
+[
+  {
+    "id": 1,
+    "name": "main",
+    "target": "branch",
+    "source_type": "Repository",
+    "source": "yanctab/skali",
+    "enforcement": "active"
+  },
+  {
+    "id": 2,
+    "name": "release tags",
+    "target": "tag",
+    "source_type": "Repository",
+    "source": "yanctab/skali",
+    "enforcement": "active"
+  }
+]
