@@ -2,6 +2,9 @@
 
 - Status: Accepted
 - Date: 2026-12-26
+- Added: 2026-12-26, decided by the developer after PR #656: what happens when the settings row
+  cannot be read or holds an unknown zone, the `from` of the first change, and that the calendar's
+  sources have no timezone of their own
 - Changes: ADR 0012 (§2: the contract also holds the timezone), ADR 0017 (§4: the timezone is a
   platform setting beside the look), ADR 0018 (§2: the tick's schedule stays a deployment value).
   See "Edits made in other documents" at the end.
@@ -28,7 +31,10 @@
   `skali settings timezone [<name>] --as <admin>`.
 - It is checked against the tz database.
 - It is **`Europe/Stockholm` until set**.
-- Setting it is audited as `settings.timezone_set`, with `from` and `to`.
+- Setting it is audited as `settings.timezone_set`, with `from` and `to`. `from` is the zone that
+  applied before, so the first change has `from: "Europe/Stockholm"`.
+- A stored zone that is **no longer in the tz database** reads as `Europe/Stockholm`, and an error
+  that names the stored value is logged.
 
 ### 2. A module reads it through the contract
 
@@ -36,6 +42,8 @@
   tick.
 - **There is no cache.** The server reads the one settings row whenever it builds a `Ctx`. That is
   one small query, and a second replica never sees a stale zone. The theme is not cached either.
+- If reading the settings row fails while a `Ctx` is built, **the call fails**. There is no silent
+  fallback: a module never gets a zone nobody set.
 
 ### 3. The tick's schedule stays a deployment value
 
@@ -43,6 +51,11 @@
   because a CronJob cannot read the database. The admin setting does not change it.
 - `tick.timeZone` **should match the admin setting**. The chart and the README say so.
 - A later `/skali:check` warns when the two differ.
+
+### 4. The calendar's sources have no timezone of their own
+
+- The `timezone` setting of a calendar source is removed. A feed's local times are read in skali's
+  zone; times that end in `Z` stay UTC.
 
 ## Consequences
 
