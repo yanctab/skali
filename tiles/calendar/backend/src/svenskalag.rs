@@ -226,7 +226,7 @@ fn instant(when: When, timezone: Tz) -> Option<DateTime<Tz>> {
 
 /// A local time: the first of the two when the clock is turned back over it,
 /// an hour later when the clock is turned forward past it.
-fn local(time: NaiveDateTime, timezone: Tz) -> Option<DateTime<Tz>> {
+pub(crate) fn local(time: NaiveDateTime, timezone: Tz) -> Option<DateTime<Tz>> {
     let read = |time| timezone.from_local_datetime(&time).earliest();
     read(time).or_else(|| read(time.checked_add_signed(TimeDelta::hours(1))?))
 }
