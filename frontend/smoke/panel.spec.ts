@@ -139,3 +139,83 @@ test("the edit box fits its content", async ({ page }) => {
   const content = (await page.getByRole("main").boundingBox())!;
   expect(last.y + last.height).toBeLessThanOrEqual(content.y + content.height);
 });
+
+/**
+ * The space bar on a switch of the page at `path`: saved, refused and saved
+ * again, each with its write to `api` held back until it has been looked at.
+ */
+async function flip(page: Page, path: string, name: string, api: string) {
+  const flipped = page.getByRole("switch", { name });
+  let writes = 0;
+  let refuse = false;
+  let answer = () => {};
+  await logIn(page);
+  await expect(page.getByRole("banner").locator("button[aria-expanded]")).toBeVisible();
+  await page.goto(path);
+  // The image switch needs an image; this is one white pixel
+  if (path === "/admin/theme") {
+    await page.getByLabel("Upload a background image").setInputFiles({
+      name: "pixel.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==",
+        "base64",
+      ),
+    });
+    await expect(flipped).toBeEnabled();
+  }
+  const before = await flipped.isChecked();
+  await page.route(api, async (route) => {
+    if (route.request().method() !== "PATCH") {
+      return route.continue();
+    }
+    writes++;
+    await new Promise<void>((resolve) => (answer = resolve));
+    await (refuse ? route.fulfill({ status: 500 }) : route.continue());
+  });
+  const press = async () => {
+    const sent = writes;
+    await page.keyboard.press("Space");
+    await expect.poll(() => writes).toBe(sent + 1);
+  };
+
+  // While it saves, another press sends nothing
+  await flipped.focus();
+  await press();
+  await expect(flipped).toBeFocused();
+  // Not `toBeDisabled`, which `aria-disabled` is too
+  await expect(flipped).not.toHaveAttribute("disabled");
+  await expect(flipped).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Space");
+  answer();
+  await expect(flipped).toHaveAttribute("aria-disabled", "false");
+  await expect(flipped).toBeChecked({ checked: !before });
+  await expect(flipped).toBeFocused();
+  expect(writes).toBe(1);
+
+  refuse = true;
+  await press();
+  answer();
+  await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
+  await expect(flipped).toHaveAttribute("aria-disabled", "false");
+  await expect(flipped).toBeChecked({ checked: !before });
+  await expect(flipped).toBeFocused();
+
+  refuse = false;
+  await press();
+  answer();
+  await expect(flipped).toBeChecked({ checked: before });
+  await expect(flipped).toBeFocused();
+}
+
+// Only a browser takes the focus off a control that gets disabled, so the
+// switches that are saved as they are flipped are checked here
+for (const [path, name, api] of [
+  ["/admin/mcp", "Turn MCP on", "**/api/admin/mcp"],
+  ["/admin/mcp", "Allow anonymous access", "**/api/admin/mcp"],
+  ["/admin/theme", "Show the image behind the panel", "**/api/admin/theme"],
+]) {
+  test(`the switch "${name}" keeps the keyboard focus while it saves`, async ({ page }) => {
+    await flip(page, path, name, api);
+  });
+}

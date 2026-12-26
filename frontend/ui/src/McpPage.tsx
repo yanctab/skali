@@ -73,14 +73,14 @@ export function McpSettingsView(props: McpSettingsViewProps) {
         <Switch
           label="Turn MCP on"
           checked={settings.enabled}
-          disabled={waiting}
+          aria-disabled={waiting}
           onChange={(event) => onSwitch({ enabled: event.target.checked })}
         />
         <div className="flex flex-col gap-1">
           <Switch
             label="Allow anonymous access"
             checked={settings.anonymous}
-            disabled={waiting}
+            aria-disabled={waiting}
             onChange={(event) => onSwitch({ anonymous: event.target.checked })}
           />
           <Hint>
@@ -175,6 +175,10 @@ export function McpPage() {
     write: () => Promise<string | null>,
     stored: (now: Text) => Partial<Text> = () => ({}),
   ) {
+    // A switch can still be pressed while a change is saved
+    if (waiting) {
+      return;
+    }
     setMessage(null);
     setSaved(false);
     setWaiting(true);

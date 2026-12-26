@@ -190,6 +190,10 @@ function useImageChange(kind: ImageKind, onChange: () => Promise<void>) {
   const [waiting, setWaiting] = useState(false);
 
   async function send(write: () => Promise<void>, said: string) {
+    // The switch can still be pressed while a change is saved
+    if (waiting) {
+      return;
+    }
     setMessage(null);
     setDone(null);
     setWaiting(true);
@@ -286,7 +290,8 @@ function BackgroundSettings({
       <Switch
         label="Show the image behind the panel"
         checked={stored.background === "image"}
-        disabled={waiting || !uploaded}
+        disabled={!uploaded}
+        aria-disabled={waiting}
         onChange={(event) => {
           const background = event.target.checked ? "image" : "plain";
           void send(() => client.updateTheme({ background }), "Background saved.");
