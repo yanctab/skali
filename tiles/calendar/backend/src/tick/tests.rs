@@ -1,7 +1,7 @@
 //! The tick on a test database, fed with made-up text, with "now" given.
 
-use skali_module_api::serde_json::json;
-use skali_module_api::Mail;
+use skali_module_api::serde_json::{json, Value};
+use skali_module_api::{sqlx, Mail, MailError};
 use skali_testing::{run, TestApp};
 
 use super::*;
@@ -79,6 +79,13 @@ async fn mailing() -> TestApp {
     app
 }
 
+async fn add_recipient(app: &TestApp, address: &str) {
+    let admin = app.admin().await;
+    let recipient = json!({ "address": address });
+    let path = "/admin/weekend-post/mail/recipients";
+    app.send(&admin, "POST", path, recipient).await;
+}
+
 /// Home games on the weekends of 16–17 and 23–24 August 2098, each against a
 /// team of its own.
 fn home_games() -> Vec<u8> {
@@ -97,6 +104,12 @@ fn home_games() -> Vec<u8> {
     })
     .collect();
     format!("BEGIN:VCALENDAR\n{events}END:VCALENDAR\n").into_bytes()
+}
+
+/// The daily sync, without the mail.
+async fn sync_games(app: &TestApp) {
+    // A Saturday, on which no weekend post is mailed
+    tick_at(app, "2098-08-02T03:00:00Z").await;
 }
 
 /// A tick at `now`, after which the mails sent so far are answered.
@@ -124,12 +137,18 @@ fn the_post_is_mailed_from_the_weekday_until_the_weekend_starts() {
     });
 }
 
+/// The mail step of two ticks at once, on games already synced: what two
+/// whole ticks do when neither finds the other's sync running.
 #[test]
 fn the_same_weekend_is_mailed_once_also_by_two_ticks_at_the_same_time() {
     run(async {
         let app = mailing().await;
-        let sunday = "2098-08-10T03:00:00Z";
-        tokio::join!(tick_at(&app, sunday), tick_at(&app, sunday));
+        sync_games(&app).await;
+        let ctx = app.system_context().await;
+        let now = "2098-08-10T03:00:00Z".parse().unwrap();
+        let mail_it = || mail::scheduled(&ctx, now, |mail| async { ctx.mail().send(mail).await });
+        let (one, other) = tokio::join!(mail_it(), mail_it());
+        one.and(other).unwrap();
         let sent = tick_at(&app, "2098-08-11T03:00:00Z").await.len();
         assert_eq!(sent, 1);
     });
@@ -198,5 +217,256 @@ fn on_a_sunday_the_post_is_that_of_six_and_seven_days_later() {
         let sent = tick_at(&app, "2098-08-10T03:00:00Z").await;
         let games = ["North IF", "South BK", "East SK"].map(|game| sent[0].text.contains(game));
         assert_eq!(games, [true, true, false]);
+    });
+}
+
+/// The last sendings, as an admin reads them.
+async fn sendings(app: &TestApp) -> Value {
+    let admin = app.admin().await;
+    let answer = app.get(&admin, "/admin/weekend-post/mail/sendings").await;
+    answer.body["sendings"].clone()
+}
+
+#[test]
+fn only_one_who_may_configure_reads_the_last_five_sendings() {
+    run(async {
+        let app = mailing().await;
+        // Six Sundays in a row
+        for day in ["07-06", "07-13", "07-20", "07-27", "08-03", "08-10"] {
+            tick_at(&app, &format!("2098-{day}T03:00:00Z")).await;
+        }
+        let bob = app.user("bob@club.example").await;
+        let refused = app
+            .get(&bob, "/admin/weekend-post/mail/sendings")
+            .await
+            .status;
+        let listed = sendings(&app).await;
+        let weekends: Vec<_> = listed
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|sending| sending["saturday"].as_str().unwrap_or_default())
+            .collect();
+        assert_eq!(
+            (refused, weekends),
+            (
+                403,
+                vec![
+                    "2098-08-16",
+                    "2098-08-09",
+                    "2098-08-02",
+                    "2098-07-26",
+                    "2098-07-19"
+                ]
+            )
+        );
+    });
+}
+
+/// 3 August 2098 is a Sunday, and the weekend after it has no games.
+#[test]
+fn a_weekend_with_no_home_games_is_recorded_and_not_mailed() {
+    run(async {
+        let app = mailing().await;
+        tick_at(&app, "2098-08-03T03:00:00Z").await;
+        let sent = tick_at(&app, "2098-08-04T03:00:00Z").await;
+        assert_eq!(
+            (sent, sendings(&app).await),
+            (
+                vec![],
+                json!([{ "saturday": "2098-08-09", "result": "no_games", "reason": null }])
+            )
+        );
+    });
+}
+
+/// Removes the one address on the mail's list.
+async fn remove_recipient(app: &TestApp) {
+    let admin = app.admin().await;
+    let mail = app.get(&admin, "/admin/weekend-post/mail").await.body;
+    let id = &mail["recipients"][0]["id"];
+    let path = format!("/admin/weekend-post/mail/recipients/{id}");
+    app.send(&admin, "DELETE", &path, json!({})).await;
+}
+
+#[test]
+fn with_no_recipients_nothing_is_sent_and_that_is_recorded() {
+    run(async {
+        let app = mailing().await;
+        remove_recipient(&app).await;
+        let sent = tick_at(&app, "2098-08-10T03:00:00Z").await;
+        assert_eq!(
+            (sent, sendings(&app).await),
+            (
+                vec![],
+                json!([{ "saturday": "2098-08-16", "result": "no_recipients", "reason": null }])
+            )
+        );
+    });
+}
+
+#[test]
+fn without_a_picture_the_mail_has_the_text_and_says_why() {
+    run(async {
+        let app = mailing().await;
+        let sent = tick_at(&app, "2098-08-10T03:00:00Z").await;
+        let start = "Här är veckans inlägg om hemmamatcherna.\n\n\
+                     Bilden kunde inte göras: det finns ingen bakgrundsbild.\n\n\
+                     🏀 Helgens hemmamatcher! 🏀\n";
+        assert_eq!(
+            (sent[0].text.starts_with(start), &sent[0].attachments),
+            (true, &vec![]),
+            "{}",
+            sent[0].text
+        );
+    });
+}
+
+/// Changes the stored address behind the routes, which refuse a malformed
+/// one: the only way to have the test's mail refused.
+async fn set_address(app: &TestApp, address: &str) {
+    sqlx::query("UPDATE calendar.post_mail_recipient SET address = $1")
+        .bind(address)
+        .execute(app.db())
+        .await
+        .unwrap();
+}
+
+#[test]
+fn a_send_that_fails_is_recorded_with_the_reason_and_tried_again() {
+    run(async {
+        let app = mailing().await;
+        set_address(&app, "not an address").await;
+        tick_at(&app, "2098-08-10T03:00:00Z").await;
+        let failed = sendings(&app).await;
+        set_address(&app, "ann@club.example").await;
+        let sent = tick_at(&app, "2098-08-11T03:00:00Z").await.len();
+        assert_eq!(
+            (failed, sent, sendings(&app).await),
+            (
+                json!([{
+                    "saturday": "2098-08-16",
+                    "result": "failed",
+                    "reason": "an address of the mail is not well formed"
+                }]),
+                1,
+                json!([{ "saturday": "2098-08-16", "result": "sent", "reason": null }])
+            )
+        );
+    });
+}
+
+#[test]
+fn a_send_that_partly_fails_is_tried_again_for_those_that_failed() {
+    run(async {
+        let app = mailing().await;
+        add_recipient(&app, "bo@club.example").await;
+        let ctx = app.system_context().await;
+        let now = "2098-08-10T03:00:00Z".parse().unwrap();
+        // The calendar has no games before a sync
+        sync_games(&app).await;
+        // Bo's address fails, the others get the mail
+        mail::scheduled(&ctx, now, |mail| async move {
+            let results = mail.to.into_iter().map(|address| {
+                let failed = address.starts_with("bo@");
+                let sent = if failed {
+                    Err(MailError::InvalidAddress)
+                } else {
+                    Ok(())
+                };
+                (address, sent)
+            });
+            Ok(results.collect())
+        })
+        .await
+        .unwrap();
+        let first = sendings(&app).await;
+        add_recipient(&app, "cid@club.example").await;
+        let again = tick_at(&app, "2098-08-11T03:00:00Z").await;
+        let to: Vec<_> = again.into_iter().map(|mail| mail.to).collect();
+        assert_eq!(
+            (first, to, sendings(&app).await),
+            (
+                json!([{
+                    "saturday": "2098-08-16",
+                    "result": "partly_failed",
+                    "reason": "an address of the mail is not well formed"
+                }]),
+                vec![vec!["bo@club.example".to_string()]],
+                json!([{ "saturday": "2098-08-16", "result": "sent", "reason": null }])
+            )
+        );
+    });
+}
+
+#[test]
+fn a_recorded_failure_is_no_tick_error_but_a_database_failure_is() {
+    run(async {
+        let app = mailing().await;
+        set_address(&app, "not an address").await;
+        let ctx = app.system_context().await;
+        let feed = |_: &SourceRecord| async { Ok(home_games()) };
+        let now = "2098-08-10T03:00:00Z".parse().unwrap();
+        let recorded = run_due(&ctx, now, feed).await;
+        // From here on no result can be written
+        sqlx::query("ALTER TABLE calendar.post_sending ADD CHECK (result IS NULL) NOT VALID")
+            .execute(app.db())
+            .await
+            .unwrap();
+        let unrecorded = run_due(&ctx, now, feed).await;
+        assert_eq!(
+            (recorded, unrecorded),
+            (
+                Ok(()),
+                Err("could not mail the weekend post: the database failed".to_string())
+            )
+        );
+    });
+}
+
+/// A sending whose result was never written, as when the program stops.
+#[test]
+fn a_sending_with_no_result_is_listed_as_interrupted_once_it_is_old() {
+    run(async {
+        let app = mailing().await;
+        let ctx = app.system_context().await;
+        sqlx::query("ALTER TABLE calendar.post_sending ADD CHECK (result IS NULL) NOT VALID")
+            .execute(app.db())
+            .await
+            .unwrap();
+        let feed = |_: &SourceRecord| async { Ok(home_games()) };
+        let now = "2098-08-10T03:00:00Z".parse().unwrap();
+        assert!(run_due(&ctx, now, feed).await.is_err());
+        // It may still be under way
+        let fresh = sendings(&app).await;
+        sqlx::query("UPDATE calendar.post_sending SET at = at - interval '61 minutes'")
+            .execute(app.db())
+            .await
+            .unwrap();
+        assert_eq!(
+            (fresh, sendings(&app).await),
+            (
+                json!([]),
+                json!([{ "saturday": "2098-08-16", "result": "interrupted", "reason": null }])
+            )
+        );
+    });
+}
+
+/// The sync's lock is held by the test, as by another tick or "Sync now" whose
+/// events are not committed yet.
+#[test]
+fn a_tick_that_finds_a_sync_running_leaves_the_mail_to_a_later_one() {
+    run(async {
+        let app = mailing().await;
+        let ctx = app.system_context().await;
+        let source = api::sources(&ctx).await.unwrap().remove(0);
+        let mut other = app.db().begin().await.unwrap();
+        assert!(repo::lock_sync(&mut other, source.id).await.unwrap());
+        let during = tick_at(&app, "2098-08-10T03:00:00Z").await.len();
+        let listed = sendings(&app).await;
+        other.rollback().await.unwrap();
+        let after = tick_at(&app, "2098-08-10T04:00:00Z").await.len();
+        assert_eq!((during, listed, after), (0, json!([]), 1));
     });
 }

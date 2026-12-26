@@ -1,9 +1,12 @@
 //! The weekly mail of the weekend post, which the tick sends.
 
-use chrono::{DateTime, NaiveDate, Utc};
-use skali_module_api::sqlx::{self, PgConnection};
-use skali_module_api::{Attachment, Ctx, Mail};
+use std::future::Future;
 
+use chrono::{DateTime, NaiveDate, Utc};
+use skali_module_api::sqlx;
+use skali_module_api::{Attachment, Ctx, Mail, Sent};
+
+use super::mail_sendings::{self, Outcome};
 use super::{mail_recipients, mail_settings, routes, template, weekend};
 use crate::zone;
 
@@ -11,9 +14,20 @@ use crate::zone;
 const LEAD: &str = "Här är veckans inlägg om hemmamatcherna.";
 
 /// Sends the post of the first weekend after the mail's last weekday, by the
-/// club's dates, until that weekend has started. An error is a post that
-/// could not be made or recorded; a mail that was not sent is only logged.
-pub async fn scheduled(ctx: &Ctx, now: DateTime<Utc>) -> Result<(), String> {
+/// club's dates, until that weekend has started. A mail that was not sent is
+/// recorded and logged; an error is a post that could not be made or
+/// recorded.
+///
+/// `send` is the mail call, given so that a test can have some addresses
+/// fail.
+pub async fn scheduled<F>(
+    ctx: &Ctx,
+    now: DateTime<Utc>,
+    send: impl FnOnce(Mail) -> F,
+) -> Result<(), String>
+where
+    F: Future<Output = Sent>,
+{
     let failed =
         |_: sqlx::Error| "could not mail the weekend post: the database failed".to_string();
     let settings = mail_settings::load(ctx.db()).await.map_err(failed)?;
@@ -29,49 +43,144 @@ pub async fn scheduled(ctx: &Ctx, now: DateTime<Utc>) -> Result<(), String> {
     // Committed only when the mail is ready, so that a weekend whose mail
     // could not be made is left to the next tick
     let mut claim = ctx.db().begin().await.map_err(failed)?;
-    if !claimed(&mut claim, saturday).await.map_err(failed)? {
+    let claimed = mail_sendings::claim(&mut claim, saturday)
+        .await
+        .map_err(failed)?;
+    let Some(before) = claimed else {
         return Ok(());
-    }
-    let mut mail = compose(ctx, &settings.subject_template, saturday, sunday)
+    };
+    let composed = compose(ctx, &settings.subject_template, saturday, sunday)
         .await
         .ok_or("could not make the weekend post")?;
-    let recipients = mail_recipients::list(ctx.db()).await.map_err(failed)?;
-    mail.to = recipients
-        .into_iter()
-        .map(|recipient| recipient.address)
-        .collect();
-    claim.commit().await.map_err(failed)?;
-    if let Err(error) = ctx.mail().send(mail).await {
-        tracing::warn!(%error, "the weekend post was not mailed");
+    let Some(mut mail) = composed else {
+        let outcome = unsent("no_games", before.reached);
+        mail_sendings::finish(&mut *claim, saturday, outcome)
+            .await
+            .map_err(failed)?;
+        return claim.commit().await.map_err(failed);
+    };
+    let mut recipients = mail_recipients::list(ctx.db()).await.map_err(failed)?;
+    // Some have the post already: only those it failed for are left
+    if !before.reached.is_empty() {
+        recipients.retain(|recipient| before.unreached.contains(&recipient.id));
     }
+    let (ids, addresses): (Vec<i64>, Vec<String>) = recipients
+        .into_iter()
+        .map(|recipient| (recipient.id, recipient.address))
+        .unzip();
+    if ids.is_empty() {
+        // Those left can also have been taken off the list since
+        let result = if before.reached.is_empty() {
+            "no_recipients"
+        } else {
+            "sent"
+        };
+        let outcome = unsent(result, before.reached);
+        mail_sendings::finish(&mut *claim, saturday, outcome)
+            .await
+            .map_err(failed)?;
+        return claim.commit().await.map_err(failed);
+    }
+    mail.to = addresses;
+    claim.commit().await.map_err(failed)?;
+    let outcome = attempted(&ids, before.reached, send(mail).await);
+    if let Some(reason) = &outcome.reason {
+        let result = outcome.result;
+        tracing::warn!(result, reason, "the weekend post was not mailed to all");
+    }
+    mail_sendings::finish(ctx.db(), saturday, outcome)
+        .await
+        .map_err(failed)?;
     Ok(())
 }
 
-/// The mail of a weekend, to nobody yet: every home game of it in the post.
-async fn compose(ctx: &Ctx, subject: &str, saturday: NaiveDate, sunday: NaiveDate) -> Option<Mail> {
-    let weekend = routes::home_weekend(ctx, saturday, sunday).await?;
-    let made = routes::make(ctx, &weekend.settings, weekend.listed.days).await?;
-    let attachments = made.picture.ok().map(|bytes| Attachment {
-        name: format!("hemmamatcher-{saturday}.png"),
-        content_type: "image/png".to_string(),
-        bytes,
-    });
-    Some(Mail {
-        to: Vec::new(),
-        subject: template::subject(subject, saturday, sunday),
-        text: format!("{LEAD}\n\n{}", made.text),
-        attachments: attachments.into_iter().collect(),
-    })
+/// The outcome when nothing was to be sent.
+fn unsent(result: &'static str, reached: Vec<i64>) -> Outcome {
+    Outcome {
+        result,
+        reason: None,
+        reached,
+        unreached: Vec::new(),
+    }
 }
 
-/// Records that the weekend is mailed; false when it already is. Another tick
-/// that claims it waits until this one commits or gives up.
-async fn claimed(db: &mut PgConnection, saturday: NaiveDate) -> Result<bool, sqlx::Error> {
-    let claimed = sqlx::query(
-        "INSERT INTO calendar.post_sending (saturday) VALUES ($1) ON CONFLICT DO NOTHING",
-    )
-    .bind(saturday)
-    .execute(db)
-    .await?;
-    Ok(claimed.rows_affected() > 0)
+/// The outcome of a send to the recipients `ids`, whose results come in the
+/// same order, after `reached` got the post earlier.
+fn attempted(ids: &[i64], mut reached: Vec<i64>, sent: Sent) -> Outcome {
+    let mut unreached = Vec::new();
+    let mut reason = None;
+    match sent {
+        Ok(results) => {
+            for (id, (_, sent)) in ids.iter().zip(results) {
+                match sent {
+                    Ok(()) => reached.push(*id),
+                    Err(error) => {
+                        unreached.push(*id);
+                        reason.get_or_insert_with(|| error.to_string());
+                    }
+                }
+            }
+        }
+        Err(error) => {
+            unreached = ids.to_vec();
+            reason = Some(error.to_string());
+        }
+    }
+    let result = if unreached.is_empty() {
+        "sent"
+    } else if reached.is_empty() {
+        "failed"
+    } else {
+        "partly_failed"
+    };
+    Outcome {
+        result,
+        reason,
+        reached,
+        unreached,
+    }
+}
+
+/// The mail of a weekend, to nobody yet: every home game of it in the post.
+/// There is none for a weekend without home games, and `None` around that
+/// when the post cannot be made.
+async fn compose(
+    ctx: &Ctx,
+    subject: &str,
+    saturday: NaiveDate,
+    sunday: NaiveDate,
+) -> Option<Option<Mail>> {
+    let weekend = routes::home_weekend(ctx, saturday, sunday).await?;
+    if weekend.listed.days.is_empty() {
+        return Some(None);
+    }
+    let made = routes::make(ctx, &weekend.settings, weekend.listed.days).await?;
+    let (lead, attachment) = match made.picture {
+        Ok(bytes) => (
+            LEAD.to_string(),
+            Some(Attachment {
+                name: format!("hemmamatcher-{saturday}.png"),
+                content_type: "image/png".to_string(),
+                bytes,
+            }),
+        ),
+        Err(refused) => (format!("{LEAD}\n\n{}", no_picture(refused)), None),
+    };
+    Some(Some(Mail {
+        to: Vec::new(),
+        subject: template::subject(subject, saturday, sunday),
+        text: format!("{lead}\n\n{}", made.text),
+        attachments: attachment.into_iter().collect(),
+    }))
+}
+
+/// The line that says why the mail has no picture, from the reason the
+/// drawing gave.
+fn no_picture(refused: &str) -> String {
+    let why = match refused {
+        "no_background" => "det finns ingen bakgrundsbild",
+        "too_many_games_for_area" => "matcherna får inte plats i bildens textyta",
+        _ => "bilden gick inte att rita",
+    };
+    format!("Bilden kunde inte göras: {why}.")
 }

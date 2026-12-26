@@ -9,6 +9,7 @@ mod look;
 pub(crate) mod mail;
 mod mail_recipients;
 pub(crate) mod mail_routes;
+mod mail_sendings;
 mod mail_settings;
 mod names;
 mod render;
