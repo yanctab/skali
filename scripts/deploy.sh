@@ -51,12 +51,6 @@ Restoring comes with https://github.com/$GITHUB_REPOSITORY/issues/541."
     else
         version_text "$version" "$production" "$work" > "$work/text.md" || die "the text could not be written"
     fi
-    # release.sh looks for this sentence, and leaves the choice until then
-    {
-        echo
-        echo "Chosen by hand with \`just deploy $version\`. $(replaced_after "$(tail -n 1 <<< "$all")")."
-        echo "Merge it before that."
-    } >> "$work/text.md"
 
     title="$(version_title "$version")"
     pulls="$(version_pulls)" || exit 1
@@ -65,7 +59,7 @@ Restoring comes with https://github.com/$GITHUB_REPOSITORY/issues/541."
         echo "the version pull request already moves production to $version: $(jq -r .url <<< "$open")"
         return 0
     fi
-    url="$(propose "$title" "$work" "$open" "")" || exit 1
+    url="$(propose "$title" "$work" "$open")" || exit 1
     echo "merging the version pull request moves production to $version: $url"
 )
 

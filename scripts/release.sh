@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # skali's releases (ADR 0027): the demo's two images in GHCR and a GitHub
-# Release with its tag, and the pull request that moves production to it. Run by
-# CI's release job, after CI has passed on main.
+# Release with its tag. Run by CI's release job, after CI has passed on main.
+# Moving production to a release is a person's `just deploy`.
 #
 #   release.sh             the whole of it, in this order: decide, number, build,
-#                          upload, check, tag and release, and the version pull
-#                          request. A failed step stops the rest; running it
-#                          again continues a stopped run.
+#                          upload, check, tag and release. A failed step stops
+#                          the rest; running it again continues a stopped run.
 #   release.sh decide <commit> [<last release tag>]
 #                  print the number the commit would be released as, or nothing
 #                  when what runs has not changed since the last release
@@ -258,42 +257,6 @@ YAML
     echo "released $version"
 )
 
-# Opens the one pull request that moves production to the newest release, or
-# brings it up to date; merging it is what deploys
-version_pull_request() (
-    newest="$(last_release)"
-    [[ -n "$newest" ]] || return 0
-    git -C "$REPO_DIR" fetch --quiet --tags origin main
-    production="$(production_release)"
-    # never back: a person may have moved production on, or an older run be late
-    [[ -z "$production" ]] || is_newer "$newest" "$production" || return 0
-
-    title="$(version_title "$newest")"
-    pulls="$(version_pulls)" || exit 1
-    # one that was merged or closed for this release was not missing
-    ! jq -e --arg title "$title" 'any(.[]; .state != "OPEN" and .title == $title)' <<< "$pulls" > /dev/null ||
-        return 0
-    open="$(open_pull "$pulls")"
-    [[ -z "$open" ]] || ! is_newer "$(jq -r '.title | split(" ") | last' <<< "$open")" "$newest" || return 0
-    # a version chosen by hand (deploy.sh) stays until there is a newer release
-    ! jq -e --arg kept "$(replaced_after "$newest")" '.body | contains($kept)' <<< "${open:-null}" > /dev/null 2>&1 ||
-        return 0
-
-    work="$(mktemp -d)"
-    trap 'rm -rf "$work"' EXIT
-    write_version_file "$newest" "$work"
-    version_text "$newest" "$production" "$work" > "$work/text.md" || die "the text could not be written"
-    ! says "$open" "$title" "$work" || return 0
-
-    export GIT_AUTHOR_NAME='github-actions[bot]' GIT_COMMITTER_NAME='github-actions[bot]'
-    export GIT_AUTHOR_EMAIL='41898282+github-actions[bot]@users.noreply.github.com'
-    export GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
-    propose "$title" "$work" "$open" ". If GitHub says that Actions may not create pull
-requests: switch on 'Allow GitHub Actions to create and approve pull requests' in the organization's and
-in the repo's Actions settings. Then run this job again ('Re-run failed jobs')." > /dev/null || exit 1
-    echo "the version pull request moves production to $newest"
-)
-
 release() {
     [[ "$REPO_DIR" == "$SKALI_DIR" ]] || die "only skali itself has releases; a variant repo has none yet"
     [[ -n "${GITHUB_REPOSITORY:-}" && -n "${GH_TOKEN:-}" ]] ||
@@ -315,8 +278,6 @@ release() {
     else
         release_as "$version" "$commit" "$last"
     fi
-    # the last step, also when an earlier run stopped just before it
-    version_pull_request
 }
 
 case "${1:-}" in
