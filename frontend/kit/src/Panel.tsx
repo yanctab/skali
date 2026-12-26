@@ -14,6 +14,9 @@ interface PanelProps {
   clickable?: boolean;
 }
 
+/** The link or button around a `clickable` panel, with its corners for the focus ring. */
+export const panelTargetClass = "block h-full w-full cursor-pointer rounded-panel no-underline";
+
 /**
  * A card on a light page, for what belongs together: a form, a list, one thing
  * of several. It stacks what is in it. To make it lead somewhere, set `clickable` and put it in a link or

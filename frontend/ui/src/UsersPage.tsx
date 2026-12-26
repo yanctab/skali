@@ -4,6 +4,7 @@ import {
   Button,
   ConfirmDialog,
   FormField,
+  Hint,
   Message,
   PageLayout,
   Panel,
@@ -196,24 +197,26 @@ function UserItem({ groups, ...props }: UserProps & { groups: Group[] }) {
       <Panel>
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <p className="min-w-0 text-lg font-semibold">{user.display_name}</p>
+            <p className="min-w-0 text-tile-title font-semibold">{user.display_name}</p>
             <Badge tone={statusTones[user.status]}>{statuses[user.status]}</Badge>
             {user.is_admin && <Badge tone="primary">Admin</Badge>}
           </div>
           <p>{user.email}</p>
-          <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
-            {user.groups.length === 0 ? (
-              "In no group"
-            ) : (
-              <>
-                <span>Groups</span>
-                {user.groups.map((name) => (
-                  <Badge key={name}>{name}</Badge>
-                ))}
-              </>
-            )}
-          </p>
-          <p className="text-sm text-muted">Last login: {lastLogin}</p>
+          <Hint as="div">
+            <p className="flex flex-wrap items-center gap-2">
+              {user.groups.length === 0 ? (
+                "In no group"
+              ) : (
+                <>
+                  <span>Groups</span>
+                  {user.groups.map((name) => (
+                    <Badge key={name}>{name}</Badge>
+                  ))}
+                </>
+              )}
+            </p>
+          </Hint>
+          <Hint>Last login: {lastLogin}</Hint>
         </div>
         <UserActions {...props} />
         <div className="flex flex-col gap-3 border-t border-border pt-3">
@@ -266,7 +269,7 @@ export function UsersPage() {
   const shown = answer && queryUsers(answer.users, { search, status });
 
   return (
-    <PageLayout title="Users">
+    <PageLayout title="Users" lead="Who can log in, and what each of them may use.">
       <InviteForm
         onInvited={(link) => {
           showLink(link);

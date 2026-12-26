@@ -6,6 +6,7 @@ import {
   Button,
   CopyField,
   FormField,
+  Hint,
   Message,
   PageLayout,
   Panel,
@@ -14,6 +15,7 @@ import {
   TextArea,
   TextInput,
 } from "@skali/kit";
+import { MessageSquare, Plug } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { client } from "./client";
 
@@ -67,7 +69,7 @@ export function McpSettingsView(props: McpSettingsViewProps) {
   return (
     <>
       <Panel>
-        <SectionTitle>Connection</SectionTitle>
+        <SectionTitle icon={<Plug size={20} />}>Connection</SectionTitle>
         <Switch
           label="Turn MCP on"
           checked={settings.enabled}
@@ -81,10 +83,10 @@ export function McpSettingsView(props: McpSettingsViewProps) {
             disabled={waiting}
             onChange={(event) => onSwitch({ anonymous: event.target.checked })}
           />
-          <p className="text-sm text-muted">
+          <Hint>
             This is the only way to connect until login over MCP exists. Anyone with the address can
             then use what is granted to the public.
-          </p>
+          </Hint>
         </div>
         {/* The server says what is out of range, not the browser's own bubble */}
         <form onSubmit={onSaveLimit} noValidate className="flex max-w-sm flex-col gap-3">
@@ -114,7 +116,7 @@ export function McpSettingsView(props: McpSettingsViewProps) {
         />
       </Panel>
       <Panel>
-        <SectionTitle>What a client is told</SectionTitle>
+        <SectionTitle icon={<MessageSquare size={20} />}>What a client is told</SectionTitle>
         <form onSubmit={onSave} className="flex flex-col items-stretch gap-5">
           <FormField label="Server name" hint="Left empty, it is the panel's name.">
             <TextInput
@@ -218,8 +220,8 @@ export function McpPage() {
   }
 
   return (
-    <PageLayout title="MCP">
-      <div className="flex max-w-3xl flex-col gap-8">
+    <PageLayout title="MCP" lead="How an LLM reaches this panel, and what it is told.">
+      <div className="flex max-w-3xl flex-col gap-5">
         {settings && text && (
           <McpSettingsView
             settings={settings}

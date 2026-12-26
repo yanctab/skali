@@ -26,7 +26,7 @@ describe("the Theme page's sample", () => {
   const [dark, light] = markup.split("bg-page");
 
   it("shows buttons, cards and an eyebrow on the dark surface", () => {
-    expect(dark).toContain("surface-dark hero-glow");
+    expect(dark).toContain("surface-dark panel-glow");
     expect(dark).toContain("bg-accent text-on-accent");
     expect(dark).toContain("border-current");
     expect(dark).toContain("Switched off");

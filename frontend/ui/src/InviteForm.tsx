@@ -1,4 +1,5 @@
 import { Button, FormField, Message, Panel, SectionTitle, TextInput } from "@skali/kit";
+import { UserPlus } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { client } from "./client";
 import type { NewLink } from "./SetupLink";
@@ -33,7 +34,9 @@ export function InviteForm({ onInvited }: { onInvited: (link: NewLink) => void }
   return (
     <section aria-labelledby={heading}>
       <Panel>
-        <SectionTitle id={heading}>Invite a user</SectionTitle>
+        <SectionTitle id={heading} icon={<UserPlus size={20} />}>
+          Invite a user
+        </SectionTitle>
         <form onSubmit={invite} className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <FormField label="Email">
             <TextInput name="email" type="email" required />

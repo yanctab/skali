@@ -113,7 +113,7 @@ test("the edit box fits its content", async ({ page }) => {
   expect(await box.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
 
   // A narrow window too low for the box: it takes what there is under the
-  // 4rem of the menu bar, scrolls inside itself and stays inside the window
+  // menu bar, scrolls inside itself and stays inside the window
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 375, height: 600 });
   await tile.click();

@@ -5,6 +5,7 @@ import {
   Checkbox,
   ConfirmDialog,
   FormField,
+  Hint,
   Message,
   PageLayout,
   Panel,
@@ -13,6 +14,7 @@ import {
   Summary,
   TextInput,
 } from "@skali/kit";
+import { Users } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { client } from "./client";
 import { groupMembers, nonMembers } from "./groupMembers";
@@ -53,7 +55,9 @@ function CreateGroup({ onChanged, onGone }: ChangeProps) {
   return (
     <section aria-labelledby={heading}>
       <Panel>
-        <SectionTitle id={heading}>Create a group</SectionTitle>
+        <SectionTitle id={heading} icon={<Users size={20} />}>
+          Create a group
+        </SectionTitle>
         <form onSubmit={create} className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <FormField label="Name">
             <TextInput name="name" required autoCapitalize="none" />
@@ -106,7 +110,7 @@ function Members({ group, users, onChanged, onGone }: GroupProps) {
             <li key={user.id} className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <p>{user.display_name}</p>
-                <p className="text-sm text-muted">{user.email}</p>
+                <Hint>{user.email}</Hint>
               </div>
               <Button
                 variant="quiet"
@@ -213,8 +217,8 @@ function Tiles({ group, tiles, onChanged, onGone }: TilesProps) {
         {tiles?.length === 0 && <p>This build has no tiles.</p>}
         {tiles && tiles.length > 0 && (
           <fieldset className="min-w-0">
-            <legend className="mb-2 text-sm text-muted">
-              Tiles the group {group.title} may see
+            <legend className="mb-2">
+              <Hint as="span">Tiles the group {group.title} may see</Hint>
             </legend>
             <ul className="flex flex-col gap-2">
               {tiles.map((tile) => (
@@ -229,7 +233,7 @@ function Tiles({ group, tiles, onChanged, onGone }: TilesProps) {
                         <span>{tile.title}</span>
                         {!tile.enabled && <Badge tone="danger">Switched off</Badge>}
                         {openTo(tile) && <Badge tone="accent">{openTo(tile)}</Badge>}
-                        {!tile.on_panel && <span className="text-sm text-muted">{notOnPanel}</span>}
+                        {!tile.on_panel && <Hint as="span">{notOnPanel}</Hint>}
                       </span>
                     }
                   />
@@ -283,12 +287,12 @@ function GroupItem({
       <Panel>
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <p className="min-w-0 text-lg font-semibold">{group.title}</p>
+            <p className="min-w-0 text-tile-title font-semibold">{group.title}</p>
             <Badge>
               {count} {count === 1 ? "member" : "members"}
             </Badge>
           </div>
-          <p className="text-sm text-muted">{group.name}</p>
+          <Hint>{group.name}</Hint>
         </div>
         <div
           role="group"
@@ -387,7 +391,7 @@ export function GroupsPage() {
   }
 
   return (
-    <PageLayout title="Groups">
+    <PageLayout title="Groups" lead="Give several people the same tiles at once.">
       <CreateGroup onChanged={reload} onGone={setGone} />
       {failed && <Message>The groups could not be loaded.</Message>}
       {gone && (

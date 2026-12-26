@@ -33,6 +33,13 @@ const raised = [
 ].join(" ");
 
 /**
+ * The link or button around a `Card`: as large as its place in the grid, with
+ * the card's corners for the focus ring and no look of a link.
+ */
+export const cardTargetClass =
+  "block h-full w-full cursor-pointer rounded-tile text-left no-underline";
+
+/**
  * One see-through card of a grid on a dark surface. To make it lead somewhere,
  * put it in a link or a button.
  */

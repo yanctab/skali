@@ -10,8 +10,18 @@ import {
   type UserStatus,
   type UserSummary,
 } from "@skali/client";
-import { Badge, Button, Checkbox, FormField, Message, Switch, TextInput } from "@skali/kit";
-import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import {
+  Badge,
+  Button,
+  Checkbox,
+  FormField,
+  Hint,
+  Message,
+  Popover,
+  Switch,
+  TextInput,
+} from "@skali/kit";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { client } from "./client";
 import { groupGone } from "./groupRefusals";
 import { tileRefusal } from "./tileRefusals";
@@ -58,7 +68,6 @@ interface TileEditBoxProps {
 
 export function TileEditBox(props: TileEditBoxProps) {
   const { id, title, anchor, changes, onChanged, onGone, onClose } = props;
-  const heading = useId();
   const box = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const userList = useRef<HTMLFieldSetElement>(null);
@@ -272,11 +281,9 @@ export function TileEditBox(props: TileEditBoxProps) {
               <li key={id} className="flex items-center justify-between gap-2">
                 <div className="min-w-0 break-words">
                   <p>{name}</p>
-                  {user && <p className="text-sm text-muted">{user.email}</p>}
+                  {user && <Hint>{user.email}</Hint>}
                   {user && unusable[user.status] && (
-                    <p className="text-sm text-muted">
-                      {unusable[user.status]} For now only public tiles are open to them.
-                    </p>
+                    <Hint>{unusable[user.status]} For now only public tiles are open to them.</Hint>
                   )}
                 </div>
                 <Button
@@ -321,12 +328,12 @@ export function TileEditBox(props: TileEditBoxProps) {
             ))}
           </ul>
         )}
-        <div role="status" className="text-sm text-muted">
+        <Hint as="div" role="status">
           {matches?.length === 0 && <p>No other user matches.</p>}
           {matches && matches.length > offered && (
             <p>{matches.length - offered} more match. Type more to narrow the list.</p>
           )}
-        </div>
+        </Hint>
       </fieldset>
     );
   }
@@ -346,13 +353,11 @@ export function TileEditBox(props: TileEditBoxProps) {
           }}
         />
         {!tile.enabled && (
-          <p className="text-sm text-muted">
+          <Hint>
             <Badge tone="danger">Switched off</Badge> Nobody can use it.
-          </p>
+          </Hint>
         )}
-        {tile.grants.length === 0 && (
-          <p className="text-sm text-muted">No grant yet: only admins may use it.</p>
-        )}
+        {tile.grants.length === 0 && <Hint>No grant yet: only admins may use it.</Hint>}
         {groupBoxes(tile, groups)}
         {singleUsers(tile, users)}
         <fieldset className="flex min-w-0 flex-col gap-2">
@@ -360,10 +365,10 @@ export function TileEditBox(props: TileEditBoxProps) {
           {tick(tile, "logged_in", "All logged-in users")}
           {publicAllowed && tick(tile, "public", "The public: anyone, without logging in")}
           {publicAllowed && holds(tile, "public") && (
-            <p className="text-sm text-muted">
+            <Hint>
               The public includes logged-in users: they may use this tile whether or not they are
               ticked.
-            </p>
+            </Hint>
           )}
         </fieldset>
       </>
@@ -371,26 +376,19 @@ export function TileEditBox(props: TileEditBoxProps) {
   }
 
   return (
-    // As wide as the tile, so that it never leaves the window sideways. Above
-    // the cards, below the menu bar. As high as its content, and never higher
-    // than the window under the 4rem of the menu bar
-    <div
+    <Popover
       ref={box}
-      role="dialog"
-      aria-labelledby={heading}
-      tabIndex={-1}
-      className="absolute inset-x-0 top-full z-10 mt-2 flex max-h-[calc(100dvh-5rem)] scroll-pt-24 flex-col gap-4 overflow-y-auto overscroll-contain surface-light rounded-3xl px-4 pb-4 shadow-lg ring-1 shadow-text/5 ring-border focus-visible:outline-accent"
+      title={title}
+      notices={
+        <>
+          {message && <Message>{message}</Message>}
+          {failed && <Message>The tile's settings could not be loaded.</Message>}
+        </>
+      }
     >
-      <div className="sticky top-0 flex flex-col gap-2 bg-surface pt-4">
-        <h2 id={heading} className="text-lg font-semibold break-words">
-          {title}
-        </h2>
-        {message && <Message>{message}</Message>}
-        {failed && <Message>The tile's settings could not be loaded.</Message>}
-      </div>
       {!answer && !failed && <p>Loading.</p>}
       {answer?.tile === null && <p>That tile no longer exists.</p>}
       {answer?.tile && contents(answer.tile, answer)}
-    </div>
+    </Popover>
   );
 }
