@@ -1,5 +1,17 @@
 import { ApiError, type Client } from "@skali/client";
-import { Badge, Button, ConfirmDialog, Hint, Message, Panel, SectionTitle } from "@skali/kit";
+import {
+  Archive,
+  Badge,
+  Button,
+  ConfirmDialog,
+  Hint,
+  Message,
+  Panel,
+  SectionTitle,
+  UserPlus,
+  UserRoundX,
+  Users,
+} from "@skali/kit";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   dayName,
@@ -221,8 +233,9 @@ export function TeamsTab({ client, moduleId, teams, failed, reload }: TeamsTabPr
         ),
     );
 
-  return (
-    <div ref={tab} className="flex flex-col gap-4">
+  // Not above the first panel, where the band is
+  const notices = (
+    <>
       {failed && <Message>The teams could not be loaded. Reload the page to try again.</Message>}
       {message && (
         <div ref={refused} tabIndex={-1}>
@@ -233,8 +246,14 @@ export function TeamsTab({ client, moduleId, teams, failed, reload }: TeamsTabPr
       <p ref={notice} role="status" tabIndex={-1} className={said ? "" : "sr-only"}>
         {said}
       </p>
-      {teams && (
+    </>
+  );
+
+  return (
+    <div ref={tab} className="flex flex-col gap-4">
+      {teams ? (
         <Roster
+          notices={notices}
           teams={teams}
           editing={editing}
           waiting={waiting}
@@ -246,6 +265,8 @@ export function TeamsTab({ client, moduleId, teams, failed, reload }: TeamsTabPr
           onKeep={setAskedKeep}
           onRestore={restore}
         />
+      ) : (
+        notices
       )}
       {asked && (
         <Question
@@ -344,6 +365,8 @@ export function Question({ team, onConfirm, onCancel }: QuestionProps) {
 }
 
 interface RosterProps {
+  /** What the last change did, or why one did not: shown in the first panel. */
+  notices?: ReactNode;
   teams: AdminTeam[];
   editing: Editing;
   /** A change is under way, and the buttons of the rows take no press. */
@@ -368,6 +391,7 @@ interface RosterProps {
  * groups, and below them, apart, the removed ones.
  */
 export function Roster({
+  notices,
   teams,
   editing,
   waiting = false,
@@ -426,32 +450,40 @@ export function Roster({
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        {teams.length === 0 ? (
-          <p className="max-w-prose">
-            There are no teams yet. On the Svenskalag tab, save the address of the team list and
-            press Sync now, or add a team here by hand.
-          </p>
-        ) : listed.length > 0 ? (
-          <p className="max-w-prose text-muted">
-            Remove what is not a team, such as a camp. What you add by hand is marked; the rest
-            comes from Svenskalag and is corrected there.
-          </p>
-        ) : delisted.length > 0 ? (
-          <p>No team is active, so members see none.</p>
-        ) : (
-          <p>Every team is removed, so members see none.</p>
-        )}
-        {editing !== "add" && (
-          <Button data-opens="add" onClick={() => onEdit("add")}>
-            Add team
-          </Button>
-        )}
-      </div>
+      <Panel>
+        <SectionTitle as="h2" icon={<UserPlus size={20} />}>
+          Manage teams
+        </SectionTitle>
+        {notices}
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          {teams.length === 0 ? (
+            <p className="max-w-prose">
+              There are no teams yet. On the Svenskalag tab, save the address of the team list and
+              press Sync now, or add a team here by hand.
+            </p>
+          ) : listed.length > 0 ? (
+            <p className="max-w-prose text-muted">
+              Remove what is not a team, such as a camp. What you add by hand is marked; the rest
+              comes from Svenskalag and is corrected there.
+            </p>
+          ) : delisted.length > 0 ? (
+            <p>No team is active, so members see none.</p>
+          ) : (
+            <p>Every team is removed, so members see none.</p>
+          )}
+          {editing !== "add" && (
+            <Button data-opens="add" onClick={() => onEdit("add")}>
+              Add team
+            </Button>
+          )}
+        </div>
+      </Panel>
       {editing === "add" && <Panel>{form(null)}</Panel>}
       {delisted.length > 0 && (
         <Panel>
-          <SectionTitle as="h2">Delisted teams</SectionTitle>
+          <SectionTitle as="h2" icon={<UserRoundX size={20} />}>
+            Delisted teams
+          </SectionTitle>
           <div className="max-w-prose">
             <Hint>
               These are no longer on the team list, so members and LLMs do not see them. Remove one,
@@ -491,11 +523,13 @@ export function Roster({
       )}
       {byGroup(listed).map(({ group, heading, teams: inGroup }) => (
         <Panel key={group}>
-          {heading && <SectionTitle as="h2">{heading}</SectionTitle>}
+          <SectionTitle as="h2" icon={<Users size={20} />}>
+            {heading || "Teams"}
+          </SectionTitle>
           <TeamRows
             teams={inGroup}
-            instead={(team) => (editing === team.id ? form(team, heading ? "h3" : "h2") : null)}
-            below={(team) => entryForm(team, heading ? "h3" : "h2")}
+            instead={(team) => (editing === team.id ? form(team, "h3") : null)}
+            below={(team) => entryForm(team, "h3")}
             entries={{ onEdit, onDelete: onDeleteEntry }}
           >
             {(team) => (
@@ -526,7 +560,9 @@ export function Roster({
       ))}
       {removed.length > 0 && (
         <Panel>
-          <SectionTitle as="h2">Removed teams</SectionTitle>
+          <SectionTitle as="h2" icon={<Archive size={20} />}>
+            Removed teams
+          </SectionTitle>
           <Hint>Members and LLMs do not see these, and a sync does not read their pages.</Hint>
           <TeamRows teams={removed} withGroup>
             {(team) => (

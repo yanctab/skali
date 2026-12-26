@@ -1,7 +1,10 @@
 import { ApiError } from "@skali/client";
 import {
+  Ban,
   Button,
   FormField,
+  Globe,
+  LayoutList,
   Message,
   Panel,
   SectionTitle,
@@ -9,6 +12,7 @@ import {
   Summary,
   TextArea,
   TextInput,
+  Timer,
 } from "@skali/kit";
 import { useState, type FormEvent } from "react";
 
@@ -161,7 +165,7 @@ export function SourceForm({ source, save }: SourceFormProps) {
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
       <Panel>
-        <SectionTitle>Website</SectionTitle>
+        <SectionTitle icon={<Globe size={20} />}>Website</SectionTitle>
         <FormField label="Start address">
           <TextInput required inputMode="url" {...plain} {...input("startUrl")} />
         </FormField>
@@ -171,7 +175,7 @@ export function SourceForm({ source, save }: SourceFormProps) {
       </Panel>
 
       <Panel>
-        <SectionTitle>Sections</SectionTitle>
+        <SectionTitle icon={<LayoutList size={20} />}>Sections</SectionTitle>
         <p className="text-muted">
           Only pages that match a section are fetched. Add the paths of your own teams. A * stands
           for any text.
@@ -245,7 +249,7 @@ export function SourceForm({ source, save }: SourceFormProps) {
       </Panel>
 
       <Panel>
-        <SectionTitle>Excludes</SectionTitle>
+        <SectionTitle icon={<Ban size={20} />}>Excludes</SectionTitle>
         <FormField
           label="Paths never fetched"
           hint="One a line. The usual ones leave out the pages about players."
@@ -255,7 +259,7 @@ export function SourceForm({ source, save }: SourceFormProps) {
       </Panel>
 
       <Panel>
-        <SectionTitle>Pace</SectionTitle>
+        <SectionTitle icon={<Timer size={20} />}>Pace</SectionTitle>
         <div className="grid gap-3 sm:grid-cols-2">
           <FormField label="Pause between requests, in seconds">
             <TextInput type="number" required min={0} step="any" {...input("pause")} />

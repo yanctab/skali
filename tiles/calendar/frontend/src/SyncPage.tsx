@@ -62,6 +62,7 @@ export function SyncPage({ client, moduleId }: TilePageProps) {
   return (
     <PageLayout
       title="Sync calendar"
+      lead="Bring each source's events up to date. A sync goes on if you leave the page."
       actions={
         isAdmin && (
           <a
@@ -74,15 +75,10 @@ export function SyncPage({ client, moduleId }: TilePageProps) {
       }
     >
       <div className="flex max-w-2xl flex-col gap-4">
-        {failed && (
-          <Message>The sources could not be loaded. Reload the page to try again.</Message>
-        )}
-        {sources?.length === 0 && <p>No sources yet. An admin adds them in Calendar settings.</p>}
-        {sources && sources.length > 0 && (
-          <p>
-            A sync reads a source's calendar and brings its events up to date. It goes on if you
-            leave the page.
-          </p>
+        {sources?.length === 0 && (
+          <Panel>
+            <p>No sources yet. An admin adds them in Calendar settings.</p>
+          </Panel>
         )}
         {sources?.map((source) => (
           <SourceSync
@@ -94,6 +90,9 @@ export function SyncPage({ client, moduleId }: TilePageProps) {
             read={() => client.readModule<Status>(moduleId, `/sync/sources/${source.id}`)}
           />
         ))}
+        {failed && (
+          <Message>The sources could not be loaded. Reload the page to try again.</Message>
+        )}
       </div>
     </PageLayout>
   );

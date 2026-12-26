@@ -111,38 +111,75 @@
   }
 
   /*
-   * A soft round glow of the accent in the top right corner of the panel. Under
-   * it an image background, if the theme has one, veiled by the overlay.
+   * A soft round glow of the accent in the top right corner, under the menu bar
+   * and on into the band below it. Under it an image background, if the theme
+   * has one, veiled by the overlay.
+   *
+   * The bar and the band each paint it as one layer that stays with the window,
+   * so no line shows between them, also when the page is scrolled. The layer is
+   * cut off at the foot of the bar and of the band.
    *
    * The glow lightens the hero, and accent text is only sure to be readable on
    * the hero itself. A narrow screen has text all the way across, so there the
-   * glow is a strip of light above it.
+   * glow is a strip of light that ends above it.
    */
+  .top-bar,
   .hero-glow {
-    --hero-glow-shape: ellipse 16rem 2.5rem at 100% 0;
+    --hero-glow-shape: ellipse 16rem 6.25rem at 100% 0;
     @media (width >= 48rem) {
       --hero-glow-shape: circle 22rem at calc(100% - 6rem) 4rem;
     }
+    --glow-shape: var(--hero-glow-shape);
+  }
+
+  /* The panel's is larger, on the bar over it too */
+  :root:has(.panel-glow.under-bar) .top-bar,
+  .panel-glow.under-bar {
+    --glow-shape: ellipse 16rem 6rem at 100% 0;
+    @media (width >= 48rem) {
+      --glow-shape: circle 26rem at calc(100% - 4rem) 2rem;
+    }
+  }
+
+  /* A fixed layer is cut off only by a clip path. The bar's cannot clip the bar
+     itself, which has the menu hanging under it */
+  .hero-glow,
+  .panel-glow.under-bar {
+    position: relative;
+    isolation: isolate;
+    clip-path: inset(0);
+  }
+
+  .top-bar::before,
+  .hero-glow::before,
+  .panel-glow.under-bar::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
     background-image:
-      radial-gradient(var(--hero-glow-shape), var(--theme-hero-glow), transparent),
+      radial-gradient(var(--glow-shape), var(--theme-hero-glow), transparent),
       linear-gradient(var(--theme-overlay), var(--theme-overlay)), var(--theme-background-image);
     background-position:
       0 0,
       0 0,
       center;
     background-size: auto, auto, cover;
+  }
 
-    /* The image stays put under a long page. Touch browsers do this badly */
-    @media (hover: hover) {
-      background-attachment: scroll, scroll, fixed;
-    }
+  /* The bar's height */
+  .top-bar::before {
+    clip-path: inset(0 0 calc(100% - 3.75rem) 0);
   }
 
   /*
    * The panel of tiles: a larger glow of the accent in the top right corner, and
    * one of the secondary colour at the foot left, so that the glass has
    * something behind it on a plain background. On a narrow screen the accent
-   * glow is a strip above the text, as on the band.
+   * glow is a strip above the text, as on the band. As it stands here it is a
+   * picture of the panel, such as the theme's sample; the panel itself, under
+   * the menu bar, is `under-bar` too.
    */
   .panel-glow {
     --panel-glow-shape: ellipse 16rem 2.25rem at 100% 0;
@@ -163,5 +200,24 @@
     @media (hover: hover) {
       background-attachment: scroll, scroll, scroll, fixed;
     }
+  }
+
+  /* The panel itself takes the accent glow and the image from the layer above,
+     and keeps the second glow at its own foot */
+  .panel-glow.under-bar {
+    background-image: none;
+  }
+
+  .panel-glow.under-bar::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image: radial-gradient(
+      ellipse 34rem 22rem at 0 100%,
+      var(--theme-glow-2),
+      transparent
+    );
   }
 }

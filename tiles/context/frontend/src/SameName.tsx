@@ -1,4 +1,4 @@
-import { Button, Panel, Row, RowList, SectionTitle } from "@skali/kit";
+import { Button, Files, Panel, Row, RowList, SectionTitle } from "@skali/kit";
 import { ChangedOn, type Listed } from "./Listed";
 
 interface SameNameProps {
@@ -17,7 +17,9 @@ export function SameName({ fileName, documents, replace, add, cancel }: SameName
   return (
     <div className="flex max-w-2xl flex-col gap-4">
       <Panel>
-        <SectionTitle>The library already has a file named {fileName}</SectionTitle>
+        <SectionTitle icon={<Files size={20} />}>
+          The library already has a file named {fileName}
+        </SectionTitle>
         <p>
           If this is a new edition, replace the old one, so that an LLM does not find both. You see
           the text before anything is changed.

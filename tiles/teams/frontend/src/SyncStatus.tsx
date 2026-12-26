@@ -7,6 +7,7 @@ import {
   LeadNote,
   Message,
   Panel,
+  RefreshCw,
   Row,
   RowList,
   SectionTitle,
@@ -578,7 +579,7 @@ export function SyncStatus({ client, moduleId, hasSource, teams, reload }: SyncS
 
   return (
     <Panel>
-      <SectionTitle>Sync</SectionTitle>
+      <SectionTitle icon={<RefreshCw size={20} />}>Sync</SectionTitle>
       <Start
         hasSource={hasSource}
         running={latest?.status === "running"}

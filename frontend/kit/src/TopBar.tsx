@@ -10,7 +10,7 @@ export const brandClass =
  */
 export function TopBar({ children }: { children: ReactNode }) {
   return (
-    <header className="surface-dark sticky top-0 z-20 h-15 px-4 sm:px-6">
+    <header className="surface-dark top-bar sticky top-0 z-20 h-15 px-4 sm:px-6">
       <div className="mx-auto flex h-full max-w-6xl items-center gap-3">{children}</div>
     </header>
   );

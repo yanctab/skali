@@ -8,6 +8,7 @@ import {
   RowList,
   SectionTitle,
   type TilePageProps,
+  Users,
 } from "@skali/kit";
 import { useEffect, useState } from "react";
 
@@ -42,7 +43,7 @@ export function TeamsPage({ client, moduleId }: TilePageProps) {
   }, [client, moduleId]);
 
   return (
-    <PageLayout title="Teams">
+    <PageLayout title="Teams" lead="Every team, with its coaches and practice times.">
       {failed && <Message>The teams could not be loaded. Reload the page to try again.</Message>}
       {teams && <TeamList teams={teams} />}
     </PageLayout>
@@ -70,30 +71,40 @@ export function byGroup<T extends { group: string }>(teams: T[]) {
 
 /** The teams under their group headings, both in the order they are given in. */
 export function TeamList({ teams }: { teams: Team[] }) {
-  if (teams.length === 0) return <p>There are no teams yet.</p>;
+  if (teams.length === 0) {
+    return (
+      <Panel>
+        <p>There are no teams yet.</p>
+      </Panel>
+    );
+  }
 
   return (
-    <div className="flex flex-col gap-10">
+    <div className="flex flex-col gap-5">
       {byGroup(teams).map(({ group, heading, teams: inGroup }) => (
-        <section key={group} className="flex flex-col gap-4">
-          {heading && <SectionTitle as="h2">{heading}</SectionTitle>}
-          <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <Panel key={group}>
+          {heading && (
+            <SectionTitle as="h2" icon={<Users size={20} />}>
+              {heading}
+            </SectionTitle>
+          )}
+          <ul className="grid gap-x-8 gap-y-8 md:grid-cols-2 lg:grid-cols-3">
             {inGroup.map((team, index) => (
               // A grid item is as wide as its longest word unless told otherwise
               <li key={index} className="min-w-0">
-                <TeamPanel team={team} level={heading ? "h3" : "h2"} />
+                <TeamBlock team={team} level={heading ? "h3" : "h2"} />
               </li>
             ))}
           </ul>
-        </section>
+        </Panel>
       ))}
     </div>
   );
 }
 
-function TeamPanel({ team, level }: { team: Team; level: "h2" | "h3" }) {
+function TeamBlock({ team, level }: { team: Team; level: "h2" | "h3" }) {
   return (
-    <Panel>
+    <div className="flex flex-col gap-4">
       <SectionTitle as={level}>{team.name}</SectionTitle>
       {team.coaches.length === 0 ? (
         <p className="text-muted">No coach listed</p>
@@ -117,7 +128,7 @@ function TeamPanel({ team, level }: { team: Team; level: "h2" | "h3" }) {
           </RowList>
         )}
       </div>
-    </Panel>
+    </div>
   );
 }
 

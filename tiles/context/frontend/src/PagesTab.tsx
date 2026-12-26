@@ -1,5 +1,5 @@
 import type { Client } from "@skali/client";
-import { Button, Message, Panel, Row, RowList, SectionTitle } from "@skali/kit";
+import { Button, FileText, Message, Panel, Row, RowList, SectionTitle } from "@skali/kit";
 import { useEffect, useState } from "react";
 import { ChangedOn } from "./Listed";
 import { at, type Listed, Reader, Source, Status } from "./Reader";
@@ -21,7 +21,7 @@ function List({ pages, last, open }: ListProps) {
     <div className="flex max-w-2xl flex-col gap-4">
       {sections.map((section) => (
         <Panel key={section}>
-          <SectionTitle>{section || "No section"}</SectionTitle>
+          <SectionTitle icon={<FileText size={20} />}>{section || "No section"}</SectionTitle>
           <RowList>
             {pages
               .filter((page) => page.section === section)
@@ -111,7 +111,6 @@ export function PagesTab({ client, moduleId }: PagesTabProps) {
 
   return (
     <div className="flex flex-col gap-4">
-      {unread && <Message>The pages could not be loaded. Reload the page.</Message>}
       {pages?.length === 0 && (
         <div className="max-w-2xl">
           <Panel>
@@ -120,6 +119,8 @@ export function PagesTab({ client, moduleId }: PagesTabProps) {
         </div>
       )}
       {pages && pages.length > 0 && <List pages={pages} last={last} open={setOpen} />}
+      {/* Below the list: above it would be the band */}
+      {unread && <Message>The pages could not be loaded. Reload the page.</Message>}
     </div>
   );
 }

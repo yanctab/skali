@@ -10,6 +10,11 @@ describe("PageLayout", () => {
     expect(content.props.className).not.toContain("hero-glow");
   });
 
+  it("keeps its height whether or not a panel comes first", () => {
+    const [band] = PageLayout({ title: "Users", children: null }).props.children;
+    expect(band.props.className.split(" ")).toContain("pb-23");
+  });
+
   it("draws the lead and the foot on the band, not on the content", () => {
     const page = { title: "Users", lead: "Who can log in.", foot: "Two views", children: "List" };
     const [band, content] = PageLayout(page).props.children;

@@ -1,4 +1,4 @@
-import { Button, FormField, Hint, SectionTitle, TextInput } from "@skali/kit";
+import { Button, FormField, Hint, SectionTitle, TextInput, UserPlus } from "@skali/kit";
 import { useId, useRef, useState, type FormEvent } from "react";
 
 /** What an admin writes of a team that the website does not have. */
@@ -54,7 +54,9 @@ export function TeamForm({
 
   return (
     <form onSubmit={submit} className="flex max-w-md flex-col gap-4">
-      <SectionTitle as={level}>{heading}</SectionTitle>
+      <SectionTitle as={level} icon={level === "h2" ? <UserPlus size={20} /> : undefined}>
+        {heading}
+      </SectionTitle>
       <FormField label="Name" error={error}>
         <TextInput
           ref={nameInput}

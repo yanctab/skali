@@ -1,5 +1,15 @@
 import { ApiError } from "@skali/client";
-import { Button, FormField, Message, PageLayout, TextInput, type TilePageProps } from "@skali/kit";
+import {
+  Button,
+  FormField,
+  Message,
+  MessageSquare,
+  PageLayout,
+  Panel,
+  SectionTitle,
+  TextInput,
+  type TilePageProps,
+} from "@skali/kit";
 import { useEffect, useState, type FormEvent } from "react";
 
 /** Why the server refused a greeting, by its reason. */
@@ -45,20 +55,27 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
   }
 
   return (
-    <PageLayout title="Hello settings">
-      {failed && <Message>The greeting could not be loaded.</Message>}
-      {greeting !== null && (
-        <form onSubmit={submit} className="flex max-w-sm flex-col gap-4">
-          {message && <Message>{message}</Message>}
-          {done && <p role="status">The greeting is changed.</p>}
-          <FormField label="Greeting">
-            <TextInput name="text" defaultValue={greeting} />
-          </FormField>
-          <Button type="submit" disabled={waiting}>
-            Change greeting
-          </Button>
-        </form>
-      )}
+    <PageLayout title="Hello settings" lead="Choose what the Hello page says.">
+      <div className="max-w-md">
+        <Panel>
+          <SectionTitle icon={<MessageSquare size={20} />}>The Hello page</SectionTitle>
+          {failed && <Message>The greeting could not be loaded.</Message>}
+          {greeting !== null && (
+            <form onSubmit={submit} className="flex flex-col items-start gap-4">
+              {message && <Message>{message}</Message>}
+              {done && <p role="status">The greeting is changed.</p>}
+              <div className="w-full">
+                <FormField label="Greeting">
+                  <TextInput name="text" defaultValue={greeting} />
+                </FormField>
+              </div>
+              <Button type="submit" disabled={waiting}>
+                Change greeting
+              </Button>
+            </form>
+          )}
+        </Panel>
+      </div>
     </PageLayout>
   );
 }

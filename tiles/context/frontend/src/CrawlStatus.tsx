@@ -8,6 +8,7 @@ import {
   LeadNote,
   Message,
   Panel,
+  RefreshCw,
   Row,
   RowList,
   SectionTitle,
@@ -275,7 +276,7 @@ export function CrawlStatus({ client, moduleId }: CrawlStatusProps) {
 
   return (
     <Panel>
-      <SectionTitle>Crawl</SectionTitle>
+      <SectionTitle icon={<RefreshCw size={20} />}>Crawl</SectionTitle>
       <div className="flex flex-wrap items-center gap-4">
         <Button disabled={!read || starting || running} onClick={start}>
           {running ? "Crawling…" : "Crawl now"}

@@ -23,8 +23,24 @@ go; use them rather than setting the three yourself.
 - **Dark**: the band under the menu bar and the panel of tiles. What can be
   used there is glass with depth; what cannot lies flat.
 
-A page whose content begins with a `Panel` has that panel overlap the band.
-Anything else first, such as a line of text or `Tabs`, stays below it.
+The menu bar and what is under it, the band or the panel of tiles, are one
+dark surface: the glow runs on behind the bar, and no line shows between them.
+The kit and the panel app see to it; a page does nothing.
+
+The first `Panel` of a page overlaps the band. To get that, on every view of
+the page:
+
+- **Begin the content with a `Panel`**, or with a part that begins with one, at
+  most three plain elements deep, two in a tab. In `PageLayout`'s `tabs`, each
+  tab's content does.
+- **Put nothing before it**: no heading, intro text, `Message`, status line or
+  `ConfirmDialog`, also an empty one. Say what the page is for in `lead`; put a
+  message or a status in the panel or after it.
+- **Give a state a panel too**: an empty list, and what is shown while the page
+  is being read, stand in a `Panel`.
+
+The band is as high whatever comes first, so it does not jump between tabs.
+Content that begins with something else stays below the band.
 
 ## Page structure
 
@@ -151,6 +167,11 @@ as far as the hero asks, so that each is readable on its tint over the hero.
 | `IconChip tone="secondary"`         | A second kind of thing stands beside the first; keep one tone for one kind.                                                          |
 | `IconChip tone="accent"`            | A kind of thing should be noticed above the others.                                                                                  |
 
+The icons of a `SectionTitle`'s chip that a tile's pages use are the kit's
+too, such as `Archive` (drawn with `size={20}`): [`src/icons.ts`](src/icons.ts)
+lists them. A tile may import no icon library, so one it lacks is added there.
+Keep one icon to one kind of part.
+
 Under the pointer an `ArrowLink` is tinted and its arrow slides, and an
 `IconChip` in a link or button fills with the accent.
 
@@ -238,8 +259,8 @@ the roles like the rest:
 
 `transparent` and `current` are fine too.
 
-The fonts are the theme's as well: `font-display` for headings and
-`font-body`, which the page already has.
+The fonts are the theme's too, and the kit's parts bring them: a page sets
+none.
 
 ## Type, radius and elevation
 

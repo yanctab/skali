@@ -1,5 +1,5 @@
 import { ApiError, type Client } from "@skali/client";
-import { Badge, Button, Hint, Message, Panel, PlainText, SectionTitle } from "@skali/kit";
+import { Badge, Button, FileText, Hint, Message, Panel, PlainText, SectionTitle } from "@skali/kit";
 import { useEffect, useState } from "react";
 
 /** A page of the library, as `GET /admin/pages` has it. */
@@ -124,27 +124,28 @@ export function Reader({ client, moduleId, path, back, close }: ReaderProps) {
       );
   }, [client, moduleId, path]);
 
+  // The way back and where the page is from are one panel, there before the page
+  // is read, at the left and, where there is one column, first
   return (
-    <div className="flex max-w-5xl flex-col items-start gap-4">
-      <Button variant="quiet" autoFocus onClick={close}>
-        {back}
-      </Button>
-      {message && <Message>{message}</Message>}
+    <div className="grid max-w-5xl items-start gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
+      <div className="min-w-0">
+        <Panel>
+          <div>
+            <Button variant="quiet" autoFocus onClick={close}>
+              {back}
+            </Button>
+          </div>
+          {message && <Message>{message}</Message>}
+          {page && <Facts page={page} />}
+        </Panel>
+      </div>
       {page && (
-        <div className="grid w-full items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
-          {/* First where there is one column, so that the source is seen before the text */}
-          <div className="min-w-0 lg:order-last">
-            <Panel>
-              <Facts page={page} />
-            </Panel>
-          </div>
-          <div className="min-w-0">
-            <Panel>
-              <SectionTitle>{page.title || "Untitled"}</SectionTitle>
-              <Hint>The text as an LLM gets it, in Markdown.</Hint>
-              <PlainText>{page.markdown}</PlainText>
-            </Panel>
-          </div>
+        <div className="min-w-0">
+          <Panel>
+            <SectionTitle icon={<FileText size={20} />}>{page.title || "Untitled"}</SectionTitle>
+            <Hint>The text as an LLM gets it, in Markdown.</Hint>
+            <PlainText>{page.markdown}</PlainText>
+          </Panel>
         </div>
       )}
     </div>

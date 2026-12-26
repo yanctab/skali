@@ -204,7 +204,7 @@ export function SearchPage({ client, moduleId }: TilePageProps) {
   }
 
   return (
-    <PageLayout title="Context search">
+    <PageLayout title="Context search" lead="Find what the library has on some words.">
       {!ready ? null : at.page !== null ? (
         <Reader
           key={at.page}

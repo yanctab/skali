@@ -15,6 +15,7 @@ export { Figures } from "./Figures";
 export { FormField } from "./FormField";
 export { Hero } from "./Hero";
 export { Hint } from "./Hint";
+export * from "./icons";
 export { IconChip } from "./IconChip";
 export { KeyLines } from "./KeyLines";
 export { Menu } from "./Menu";

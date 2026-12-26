@@ -1,5 +1,6 @@
 import { ApiError } from "@skali/client";
 import { Button, FormField, Message, PageLayout, Panel, SectionTitle, TextInput } from "@skali/kit";
+import { CircleUserRound } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { returnAddress } from "./returnAddress";
@@ -42,7 +43,7 @@ export function LoginPage() {
     <PageLayout title="Log in">
       <div className="max-w-md">
         <Panel>
-          <SectionTitle>Your account</SectionTitle>
+          <SectionTitle icon={<CircleUserRound size={20} />}>Your account</SectionTitle>
           <form onSubmit={submit} className="flex flex-col gap-4">
             {message && <Message>{message}</Message>}
             <FormField label="Email">

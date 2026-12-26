@@ -1,5 +1,14 @@
 import { ApiError } from "@skali/client";
-import { Button, FormField, Message, Panel, SectionTitle, TextArea, TextInput } from "@skali/kit";
+import {
+  Button,
+  FilePen,
+  FormField,
+  Message,
+  Panel,
+  SectionTitle,
+  TextArea,
+  TextInput,
+} from "@skali/kit";
 import { useId, useState, type FormEvent } from "react";
 
 /** What a document is in the library, as the admin fills it in. */
@@ -102,7 +111,7 @@ export function DocumentForm({
   return (
     <form onSubmit={submit} className="flex max-w-3xl flex-col gap-4">
       <Panel>
-        <SectionTitle>{heading}</SectionTitle>
+        <SectionTitle icon={<FilePen size={20} />}>{heading}</SectionTitle>
         {replaces !== undefined && (
           <p>
             Saving puts this text in place of the text of “{replaces}”. Changes made by hand to the
