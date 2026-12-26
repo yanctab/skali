@@ -17,7 +17,7 @@ fn every_source_that_syncs_daily_is_synced_once_by_the_schedule() {
             let add = ["source", "add", name, "--url", URL, "--sync-daily", daily];
             app.command(ADMIN, &add).await.unwrap();
         }
-        let ctx = app.system_context();
+        let ctx = app.system_context().await;
         let now = "2098-08-01T03:00:00Z".parse().unwrap();
         run_due(&ctx, now, |_| async {
             Ok(b"BEGIN:VCALENDAR\nEND:VCALENDAR\n".to_vec())

@@ -224,8 +224,10 @@ impl TestApp {
 
     /// The context the tile's tick gets: its actor is the system. For a
     /// tile to call what its tick calls with a time of the test's choice.
-    pub fn system_context(&self) -> Ctx {
+    pub async fn system_context(&self) -> Ctx {
         system_context(self.state.clone(), self.module.clone())
+            .await
+            .expect("the context is made")
     }
 
     /// The panel as the caller sees it (`GET /api/panel`).

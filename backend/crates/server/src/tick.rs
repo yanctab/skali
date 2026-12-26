@@ -29,7 +29,14 @@ pub(crate) async fn run(state: AppState) -> Result<(), String> {
             continue;
         };
         let id = module.id.as_str();
-        let ctx = system_context(state.clone(), id.to_string());
+        let ctx = match system_context(state.clone(), id.to_string()).await {
+            Ok(ctx) => ctx,
+            Err(error) => {
+                tracing::error!(module = id, %error, "the tick failed: could not read the timezone");
+                failed.push(id);
+                continue;
+            }
+        };
         match tokio::spawn(async move { tick.run(ctx).await }).await {
             Ok(Ok(())) => tracing::info!(module = id, "tick done"),
             Ok(Err(error)) => {

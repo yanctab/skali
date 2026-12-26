@@ -223,14 +223,15 @@ pub(crate) async fn tool_context(
 
 /// The context of a module's tick, whose actor is the system. Only
 /// `skali tick` and the test support for it call this.
-pub(crate) fn system_context(state: AppState, module: String) -> Ctx {
-    Checks {
+pub(crate) async fn system_context(state: AppState, module: String) -> Result<Ctx, sqlx::Error> {
+    let zone = settings::timezone(&state.pool).await?;
+    Ok(Checks {
         state,
         acting: Acting::System,
         module,
         ip: None,
     }
-    .into_ctx(Timezone::new(settings::DEFAULT_TIMEZONE.to_string()))
+    .into_ctx(Timezone::new(zone)))
 }
 
 /// Lets a request through only when its principal may do the action the
