@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { pages } from "../../../tiles/calendar/frontend/src";
 import { readTeams, teamCalendar } from "../../../tiles/calendar/frontend/src/CalendarPage";
+import { emptyText, noFilter } from "../../../tiles/calendar/frontend/src/query";
 import { TeamPicker } from "../../../tiles/calendar/frontend/src/FilterControls";
 
 // Rendered without effects, so nothing is read: the client is never used
@@ -37,4 +38,23 @@ it("fills the team picker from the team calendar's own team names", async () => 
   const teams = await readTeams(client, "calendar", teamCalendar.prefix);
   const html = renderToStaticMarkup(h(TeamPicker, { teams, picked: [], onPick() {} }));
   expect([read, html.match(/P\d+/g)]).toEqual([["/team/teams"], ["P9", "P12"]]);
+});
+
+it("says that nothing is planned for the chosen team or teams", () => {
+  const one = { ...noFilter, teams: ["P12"] };
+  const two = { ...noFilter, teams: ["P12", "F9"] };
+  expect([
+    emptyText("events", one, teamCalendar),
+    emptyText("events", two, teamCalendar),
+    emptyText("events", { ...one, season: "HT-98" }, teamCalendar),
+    // A team that was picked on another page is a filter
+    emptyText("events", one, {}),
+    emptyText("games", noFilter, {}),
+  ]).toEqual([
+    "Nothing planned for this team.",
+    "Nothing planned for these teams.",
+    "No events match the filters.",
+    "No events match the filters.",
+    "There are no upcoming games.",
+  ]);
 });

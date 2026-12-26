@@ -23,6 +23,7 @@ import {
 } from "./eventFields";
 import { FilterControls, TeamPicker } from "./FilterControls";
 import {
+  emptyText,
   eventsPath,
   filtersLabel,
   noFilter,
@@ -339,7 +340,6 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
 
   const one = preset.noun === "games" ? "game" : "event";
   const events = listed ? [...listed.before, ...listed.ahead] : [];
-  const filtered = JSON.stringify(listed?.filter) !== JSON.stringify(noFilter);
 
   return (
     <PageLayout
@@ -423,11 +423,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
         )}
         {waiting && <p>Pick a team above to see its events and the club's.</p>}
         {view === "list" && listed && events.length === 0 && (
-          <p>
-            {filtered
-              ? `No ${preset.noun} match the filters.`
-              : `There are no upcoming ${preset.noun}.`}
-          </p>
+          <p>{emptyText(preset.noun, listed.filter, preset)}</p>
         )}
         <CalendarViews
           view={view}

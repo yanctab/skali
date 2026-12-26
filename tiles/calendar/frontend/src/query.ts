@@ -48,6 +48,13 @@ export function filtersLabel(filter: Filter, page: { needsTeam?: boolean }): str
   return count > 0 ? `Filters (${count})` : "Filters";
 }
 
+/** What a list without events says, of the filter it was read with. */
+export function emptyText(noun: string, filter: Filter, page: { needsTeam?: boolean }): string {
+  if (filterCount(filter, page) > 0) return `No ${noun} match the filters.`;
+  if (!page.needsTeam) return `There are no upcoming ${noun}.`;
+  return `Nothing planned for ${filter.teams.length > 1 ? "these teams" : "this team"}.`;
+}
+
 /** Each filter counts once when something is chosen; club events when left out. */
 function filterCount(
   { teams, season, kinds, origins, club }: Filter,
