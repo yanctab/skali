@@ -286,6 +286,16 @@ a_values_file_sets_the_address() {
 }
 check "cluster-up ends with the address of the values file, checked" a_values_file_sets_the_address
 
+installs_mailpit() {
+    healthy
+    cluster_just cluster-up demo > "$tmp/said" 2>&1 || { cat "$tmp/said"; return 1; }
+    says '^Mails sent here show in Mailpit at https://mailpit\.localhost$' || return 1
+    grep -q -- ' apply -f .*/deploy/cluster/mailpit\.yaml$' "$state/kubectl-calls" &&
+        grep -q -- ' rollout status deployment/mailpit ' "$state/kubectl-calls" ||
+        { cat "$state/kubectl-calls" && return 1; }
+}
+check "cluster-up installs Mailpit, waits for it and shows its inbox" installs_mailpit
+
 # refuses <message> <recipe args...>: the recipe ends non-zero and says why,
 # having asked the local cluster's kubeconfig or nothing
 refuses() {

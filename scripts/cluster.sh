@@ -31,6 +31,8 @@ up() {
     create_authority
     install_cert_manager
     install_cloudnative_pg
+    install_mailpit
+    echo "Mails sent here show in Mailpit at https://mailpit.localhost"
 
     local url="https://$address"
     # Argo CD is then the one that installs it: two would undo each other
