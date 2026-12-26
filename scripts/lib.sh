@@ -243,12 +243,32 @@ frontend_install() {
     pnpm --dir "$REPO_DIR" install --loglevel=warn --config.confirmModulesPurge=false >&2
 }
 
+# True when the folder has a file that git does not ignore, committed or not.
+has_source() { # has_source <folder>
+    local file
+    while IFS= read -r -d '' file; do
+        # a removed file stays listed until the removal is committed
+        [[ -e "$1/$file" ]] && return 0
+    done < <(git -C "$1" ls-files -z --cached --others --exclude-standard)
+    return 1
+}
+
 # The frontend folders of the repo being worked on: its packages, and the
-# pages of its tiles.
+# pages of its tiles. A folder with only ignored files is skipped: git leaves
+# those behind (node_modules/) when a tile is removed.
 frontend_folders() {
-    local folder
+    local folder by_git=false
+    # Only git can tell. A repo that an outer one ignores as a whole is not
+    # told apart from a leftover, so there every folder counts.
+    if git -C "$REPO_DIR" rev-parse --is-inside-work-tree > /dev/null 2>&1 &&
+        ! git -C "$REPO_DIR" check-ignore -q "$REPO_DIR"; then
+        by_git=true
+    fi
     for folder in "$REPO_DIR"/frontend/* "$REPO_DIR"/tiles/*/frontend; do
-        [[ -d "$folder" ]] && echo "$folder"
+        [[ -d "$folder" ]] || continue
+        if ! $by_git || has_source "$folder"; then
+            echo "$folder"
+        fi
     done
     return 0
 }

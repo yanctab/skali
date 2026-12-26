@@ -100,6 +100,14 @@ skali-module-api = { path = "$api" }
 skali-testing = { path = "$testing" }
 TOML
 
+cat > "$tile/backend/build.rs" << 'RUST'
+//! Has cargo rebuild the tile when a migration is added, renamed or removed.
+
+fn main() {
+    println!("cargo:rerun-if-changed=migrations");
+}
+RUST
+
 cat > "$tile/backend/src/lib.rs" << RUST
 //! The \`$id\` tile. See the tile spec in \`../../README.md\`.
 

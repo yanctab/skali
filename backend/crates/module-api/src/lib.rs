@@ -13,6 +13,15 @@
 //! `.migrations(skali_module_api::embed_migrations!("migrations"))`. The
 //! built program contains the SQL and never reads the files at run time.
 //!
+//! The crate also has a `build.rs`, so that cargo rebuilds it when a file is
+//! added to the folder, renamed or removed (`just new-tile` writes it):
+//!
+//! ```ignore
+//! fn main() {
+//!     println!("cargo:rerun-if-changed=migrations");
+//! }
+//! ```
+//!
 //! The file-name convention is `<version>_<description>.sql`: the version
 //! is a positive integer (by habit four digits, `0001`), the description
 //! uses lowercase letters, digits and underscores, and underscores read
