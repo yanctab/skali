@@ -8,21 +8,29 @@ export interface Sending {
   reason: string | null;
 }
 
-const results: Record<Sending["result"], string> = {
+type Result = Sending["result"];
+
+/** What a row says when all went as it should. */
+const plain: Partial<Record<Result, string>> = {
   sent: "Sent",
-  partly_failed: "Sent to some",
-  failed: "Not sent",
   no_games: "No home games",
   no_recipients: "No recipients",
+};
+
+/**
+ * The state of a sending where someone who should have the post may lack it.
+ * The badge names it, so the row's title says why instead.
+ */
+const states: Partial<Record<Result, string>> = {
+  partly_failed: "Partly sent",
+  failed: "Not sent",
   interrupted: "Interrupted",
 };
 
-/** The ones where someone who should have the post lacks it. */
-const missed: Partial<Record<Sending["result"], string>> = {
-  partly_failed: "Some missed it",
-  failed: "Failed",
-  interrupted: "May be incomplete",
-};
+function title({ result, reason }: Sending): string {
+  if (result === "interrupted") return "The mail may not have reached everyone";
+  return plain[result] ?? (reason ? reason[0]?.toUpperCase() + reason.slice(1) : "No reason given");
+}
 
 const month = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" });
 
@@ -32,23 +40,25 @@ export function MailSendings({ sendings }: { sendings: Sending[] }) {
   return (
     <div className="flex flex-col gap-3">
       <RowList>
-        {sendings.map(({ saturday, result, reason }) => (
-          <Row
-            key={saturday}
-            lead={
-              <>
-                {Number(saturday.slice(8, 10))}
-                <LeadNote>{month.format(new Date(`${saturday}T00:00:00Z`))}</LeadNote>
-              </>
-            }
-            title={results[result]}
-            marks={missed[result] && <Badge tone="danger">{missed[result]}</Badge>}
-          >
-            {result === "interrupted"
-              ? "The mail may not have reached everyone. It is not sent again."
-              : reason && `Why: ${reason}.`}
-          </Row>
-        ))}
+        {sendings.map((sending) => {
+          const { saturday, result } = sending;
+          const state = states[result];
+          return (
+            <Row
+              key={saturday}
+              lead={
+                <>
+                  {Number(saturday.slice(8, 10))}
+                  <LeadNote>{month.format(new Date(`${saturday}T00:00:00Z`))}</LeadNote>
+                </>
+              }
+              title={title(sending)}
+              marks={state && <Badge tone="danger">{state}</Badge>}
+            >
+              {result === "interrupted" && "It is not sent again."}
+            </Row>
+          );
+        })}
       </RowList>
       <Hint>
         Each date is the Saturday of the weekend. A failed send is tried again until the weekend
