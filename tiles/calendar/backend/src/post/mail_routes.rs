@@ -55,7 +55,7 @@ pub async fn send_to_me(ctx: Ctx) -> Response {
     };
     let send = |mail| async { ctx.mail().send(mail).await };
     match mail::send_now(&ctx, Utc::now(), Some(own), send).await {
-        Ok(outcome) => {
+        Ok(mail::SentNow { outcome, .. }) => {
             Json(json!({ "result": outcome.result, "reason": outcome.reason })).into_response()
         }
         Err(_) => failed(),

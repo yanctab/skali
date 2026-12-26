@@ -94,6 +94,13 @@ where
     Ok(())
 }
 
+/// A send-now: how it went, and for each address it was sent to why that one
+/// got nothing, when it did not.
+pub struct SentNow {
+    pub outcome: Outcome,
+    pub addresses: Vec<(String, Option<String>)>,
+}
+
 /// Sends the post of the coming weekend now, to the address `to` or without
 /// one to the list, whether or not the weekly mail is on. It is recorded as
 /// a send-now, never as the weekend's sending.
@@ -102,31 +109,80 @@ pub async fn send_now<F>(
     now: DateTime<Utc>,
     to: Option<String>,
     send: impl FnOnce(Mail) -> F,
-) -> Result<Outcome, String>
+) -> Result<SentNow, String>
 where
     F: Future<Output = Sent>,
 {
-    let failed = |_: sqlx::Error| "could not mail the weekend post: the database failed".to_string();
+    let failed =
+        |_: sqlx::Error| "could not mail the weekend post: the database failed".to_string();
     let settings = mail_settings::load(ctx.db()).await.map_err(failed)?;
     let (saturday, sunday) = weekend::next(now, zone::of(ctx));
     let composed = compose(ctx, &settings.subject_template, saturday, sunday)
         .await
         .ok_or("could not make the weekend post")?;
-    let outcome = match composed {
-        None => unsent("no_games", Vec::new()),
-        Some(mut mail) => {
-            // An address of its own has no id: 0 stands in and is not recorded
-            mail.to = to.into_iter().collect();
-            let mut outcome = attempted(&[0], Vec::new(), send(mail).await);
-            outcome.reached.clear();
-            outcome.unreached.clear();
-            outcome
-        }
+    let now_sent = match composed {
+        None => SentNow {
+            outcome: unsent("no_games", Vec::new()),
+            addresses: Vec::new(),
+        },
+        Some(mail) => match to {
+            Some(address) => {
+                // An address of its own has no id: 0 stands in and is not
+                // recorded, so that no address stays in the history
+                let mut sent = send_to(mail, &[0], vec![address], send).await;
+                sent.outcome.reached.clear();
+                sent.outcome.unreached.clear();
+                sent
+            }
+            None => {
+                let (ids, addresses): (Vec<i64>, Vec<String>) = mail_recipients::list(ctx.db())
+                    .await
+                    .map_err(failed)?
+                    .into_iter()
+                    .map(|recipient| (recipient.id, recipient.address))
+                    .unzip();
+                if ids.is_empty() {
+                    SentNow {
+                        outcome: unsent("no_recipients", Vec::new()),
+                        addresses: Vec::new(),
+                    }
+                } else {
+                    send_to(mail, &ids, addresses, send).await
+                }
+            }
+        },
     };
-    mail_sendings::record_now(ctx.db(), saturday, &outcome)
+    mail_sendings::record_now(ctx.db(), saturday, &now_sent.outcome)
         .await
         .map_err(failed)?;
-    Ok(outcome)
+    Ok(now_sent)
+}
+
+/// Sends the mail to `addresses`, the recipients `ids`.
+async fn send_to<F>(
+    mut mail: Mail,
+    ids: &[i64],
+    addresses: Vec<String>,
+    send: impl FnOnce(Mail) -> F,
+) -> SentNow
+where
+    F: Future<Output = Sent>,
+{
+    mail.to = addresses.clone();
+    let sent = send(mail).await;
+    let why = |address: usize| match &sent {
+        Ok(results) => results[address].1.as_ref().err().map(ToString::to_string),
+        Err(error) => Some(error.to_string()),
+    };
+    let addresses = addresses
+        .into_iter()
+        .enumerate()
+        .map(|(at, address)| (address, why(at)))
+        .collect();
+    SentNow {
+        outcome: attempted(ids, Vec::new(), sent),
+        addresses,
+    }
 }
 
 /// The outcome when nothing was to be sent.
