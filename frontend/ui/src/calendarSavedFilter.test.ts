@@ -65,3 +65,27 @@ it("passes over what the browser holds that is no filter", async () => {
   }
   expect(read).toEqual([null, null, null]);
 });
+
+it("saves each change on the server for a logged-in user, the last one last", async () => {
+  const { server, browser, calendar } = page(true);
+  const saved = calendar();
+  await Promise.all([saved.save({ ...picked, view: "day" }), saved.save(picked)]);
+  expect([server.get("/games/filter"), browser.size]).toEqual([kept, 0]);
+});
+
+it("saves each change in the browser for a visitor, under the tile's id", async () => {
+  const { server, browser, calendar } = page(false);
+  await calendar().save(picked);
+  expect([JSON.parse(browser.get("games")!), server.size]).toEqual([kept, 0]);
+});
+
+it("clears the saved filter on the server and in the browser", async () => {
+  const cleared = [];
+  for (const loggedIn of [true, false]) {
+    const { calendar } = page(loggedIn);
+    await calendar().save(picked);
+    await calendar().save(null);
+    cleared.push(await calendar().read());
+  }
+  expect(cleared).toEqual([null, null]);
+});

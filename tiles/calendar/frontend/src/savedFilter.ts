@@ -18,6 +18,10 @@ interface Saved {
   view: View;
 }
 
+function toSaved({ filter: { club, ...filter }, view }: Shown): Saved {
+  return { ...filter, club_events: club, view };
+}
+
 /** As far as the browser's local storage is used here. */
 export type BrowserStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -36,6 +40,8 @@ export function savedCalendar(
   const path = `${prefix}/filter`;
   let user: ReturnType<typeof client.me> | undefined;
   const loggedIn = async () => (await (user ??= client.me())) !== null;
+  // One save at a time, so that the last change is the one that is kept
+  let saving: Promise<void> = Promise.resolve();
 
   return {
     /** What was saved; null when nothing was. */
@@ -47,6 +53,18 @@ export function savedCalendar(
       const { teams, season, kinds, origins, club_events: club, view } = saved;
       // In the order of `noFilter`, which a filter is told from by its text
       return { filter: { teams, season, kinds, origins, club }, view };
+    },
+
+    /** Takes the place of what was saved; null clears it. */
+    save(shown: Shown | null): Promise<void> {
+      const write = async () => {
+        const saved = shown && toSaved(shown);
+        if (await loggedIn()) await client.writeModule(moduleId, "PUT", path, saved);
+        else if (saved) storage().setItem(tileId, JSON.stringify(saved));
+        else storage().removeItem(tileId);
+      };
+      // Also after one that failed
+      return (saving = saving.then(write, write));
     },
   };
 
