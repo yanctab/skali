@@ -163,8 +163,10 @@ check "--apply sets what differs, then compares again and finds nothing" apply_s
 # it is in the same setting as the default access, so it is never changed unsaid
 apply_names_the_right_to_open_pull_requests() {
     answers unprotected
+    change skali_actions_permissions_workflow '.can_approve_pull_request_reviews = true'
     apply || return 1
-    grep -qF 'setting workflow.can_approve_pull_request_reviews: true' "$tmp/applied"
+    grep -qF 'setting workflow.can_approve_pull_request_reviews: false' "$tmp/applied" &&
+        written PUT skali/actions/permissions/workflow '.can_approve_pull_request_reviews == false'
 }
 check "--apply names it when it changes whether Actions may create pull requests" apply_names_the_right_to_open_pull_requests
 
