@@ -53,10 +53,14 @@ up() {
     # at most, fits in them too; a second one does not, once stopping and
     # starting are counted.
     local error hint=""
+    # local deployments send to Mailpit. The values file's mail is removed first
+    # as a whole: a login left of it would keep skali from starting
+    local mail='mail={"host":"mailpit.mailpit.svc","port":1025,"tls":"none","from":"skali@skali.localhost"}'
     # stderr is kept apart, to see why helm gave up
     if ! { error="$(helm_cluster upgrade --install "$name" "$SKALI_DIR/deploy/chart" \
         --namespace "$name" --create-namespace -f "$file" \
-        --set-string "images.program=$program" --set-string "images.site=$site" --wait --timeout 10m 2>&1 1>&3)"; } 3>&1; then
+        --set-string "images.program=$program" --set-string "images.site=$site" \
+        --set-json mail=null --set-json "$mail" --wait --timeout 10m 2>&1 1>&3)"; } 3>&1; then
         echo "$error" >&2
         if grep -qE 'deadline exceeded|timed out' <<< "$error"; then
             hint="Helm's time ran out: a running tick can be the cause, since skali migrate waits for it;"
