@@ -1,4 +1,4 @@
-import type { Settings } from "@skali/client";
+import { ApiError, type Settings } from "@skali/client";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -8,10 +8,11 @@ const settings: Settings = { timezone: "Europe/Stockholm" };
 
 const nothing = () => undefined;
 
-const view = (written = settings.timezone) =>
+const view = (written = settings.timezone, refusal: string | null = null) =>
   renderToStaticMarkup(
     createElement(GeneralSettingsView, {
       written,
+      refusal,
       now: new Date("2026-12-26T13:05:00Z"),
       onWrite: nothing,
       waiting: false,
@@ -43,5 +44,13 @@ describe("the General page", () => {
     const sent: Settings[] = [];
     await saveTimezone(async (change) => void sent.push(change), "Pacific/Auckland");
     expect(sent).toEqual([{ timezone: "Pacific/Auckland" }]);
+  });
+
+  it("shows why a zone was refused at the field", async () => {
+    const refuse = () => Promise.reject(new ApiError(400, "timezone_unknown"));
+    const refusal = await saveTimezone(refuse, "Europe/Atlantis");
+    expect(view("Europe/Atlantis", refusal)).toMatch(
+      /aria-invalid="true"[\s\S]*That timezone is not known\. Choose one from the list\./,
+    );
   });
 });

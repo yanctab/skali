@@ -1,6 +1,6 @@
 // The settings that hold for the whole of skali, today its one timezone.
 
-import type { Settings } from "@skali/client";
+import { ApiError, type Settings } from "@skali/client";
 import {
   Button,
   FormField,
@@ -37,24 +37,35 @@ function localTime(timeZone: string, now: Date): string | null {
   return `${part.weekday} ${part.day} ${part.month}, ${part.hour}:${part.minute}`;
 }
 
+/** Saves the zone as written; answers why it was refused, or null. */
 export async function saveTimezone(
   update: (change: Settings) => Promise<void>,
   written: string,
-): Promise<void> {
-  await update({ timezone: written });
+): Promise<string | null> {
+  try {
+    await update({ timezone: written });
+    return null;
+  } catch (error) {
+    if (error instanceof ApiError && error.reason === "timezone_unknown") {
+      return "That timezone is not known. Choose one from the list.";
+    }
+    throw error;
+  }
 }
 
 interface GeneralSettingsViewProps {
   /** What the field holds. */
   written: string;
   now: Date;
+  /** Why the last save was refused, or null. */
+  refusal: string | null;
   waiting: boolean;
   onWrite: (written: string) => void;
   onSave: (event: FormEvent<HTMLFormElement>) => void;
 }
 
 export function GeneralSettingsView(props: GeneralSettingsViewProps) {
-  const { written, now, waiting, onWrite, onSave } = props;
+  const { written, now, refusal, waiting, onWrite, onSave } = props;
   const list = useId();
   const time = localTime(written, now);
   return (
@@ -66,6 +77,7 @@ export function GeneralSettingsView(props: GeneralSettingsViewProps) {
             <FormField
               label="Timezone"
               hint="To see other choices, clear the field and type a city, such as Auckland."
+            error={refusal ?? undefined}
             >
               <TextInput
                 list={list}
@@ -115,6 +127,7 @@ export function GeneralPage() {
   const [written, setWritten] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
   const now = useNow();
 
@@ -131,10 +144,15 @@ export function GeneralPage() {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage(null);
+    setRefusal(null);
     setSaved(false);
     setWaiting(true);
     try {
-      await saveTimezone(client.updateSettings, written);
+      const refused = await saveTimezone(client.updateSettings, written);
+      if (refused !== null) {
+        setRefusal(refused);
+        return;
+      }
       const stored = await client.settings();
       setSettings(stored);
       setWritten(stored.timezone);
@@ -153,9 +171,11 @@ export function GeneralPage() {
           <GeneralSettingsView
             written={written}
             now={now}
+            refusal={refusal}
             waiting={waiting}
             onWrite={(text) => {
               setWritten(text);
+              setRefusal(null);
               setSaved(false);
             }}
             onSave={(event) => void save(event)}
