@@ -27,7 +27,7 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
             label: "Post text",
             content: <PostTextTab client={client} moduleId={moduleId} />,
           },
-          { id: "post-mail", label: "Post by mail", content: <PostMailTab /> },
+          { id: "post-mail", label: "Post by mail", content: <PostMailTab client={client} moduleId={moduleId} /> },
         ],
       }}
     />
