@@ -520,6 +520,9 @@ mod tests {
             .tile(Tile::new("notes").available_with("notes.read"))
             .permissions([Permission::new("read", Rule::LoggedIn)])];
         let db = TestDb::new().await;
+        crate::database::migrate_command(Some(&db.url()), &modules)
+            .await
+            .unwrap();
         let state = AppState {
             layout: Arc::new(crate::PanelLayout::of_all(&modules)),
             modules: Arc::new(modules),
@@ -531,7 +534,9 @@ mod tests {
             },
             mailer: sender(Some(plain(server.port))),
         };
-        let ctx = crate::http::system_context(state, "notes".to_string());
+        let ctx = crate::http::system_context(state, "notes".to_string())
+            .await
+            .unwrap();
         let logged = Logged::default();
         let kept = logged.clone();
         let subscriber = tracing_subscriber::fmt()
