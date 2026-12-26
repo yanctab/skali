@@ -1,0 +1,215 @@
+import type { CSSProperties, ReactNode } from "react";
+import { clockOf, dayOf, inWords, lastDay, tones, type GridEvent } from "./calendar";
+import { Panel } from "./Panel";
+
+interface TimeGridProps {
+  /** One day, or the seven of a week, the earliest first. */
+  days: string[];
+  /** The earliest first. Those on none of the days are left out. */
+  events: GridEvent[];
+  /** The day that is marked as today. */
+  today?: string;
+  /** What is shown in place of a week where there is no room for seven columns. */
+  fallback?: ReactNode;
+}
+
+/** The height of an hour, in rem. */
+const HOUR = 3;
+/** The shortest an event is drawn, in minutes, so that its time can be read. */
+const SHORTEST = 40;
+/** The hours that are always shown; events outside them widen the grid. */
+const DAYTIME = { first: 8, last: 20 };
+
+/** Whether an event is in the row at the top rather than at an hour. */
+const atTop = ({ allDay, startsAt, endsAt }: GridEvent) =>
+  allDay || lastDay(startsAt, endsAt) !== dayOf(startsAt);
+
+const minutes = (time: string) =>
+  Number(time.slice(11, 13)) * 60 + Number(time.slice(14, 16));
+
+interface Placed {
+  event: GridEvent;
+  from: number;
+  to: number;
+  /** Which of the columns beside each other it is in, and how many there are. */
+  lane: number;
+  lanes: number;
+}
+
+/**
+ * The events of one day with the room they take: those that overlap, one
+ * through another, share the width in equal columns.
+ */
+function place(events: GridEvent[]): Placed[] {
+  const timed = events
+    .map((event) => {
+      const from = minutes(event.startsAt);
+      // One that is not at the top and ends on a later day ends at midnight
+      const end = dayOf(event.endsAt) === dayOf(event.startsAt) ? minutes(event.endsAt) : 24 * 60;
+      return { event, from, to: Math.max(end, from + SHORTEST), lane: 0, lanes: 1 };
+    })
+    .sort((a, b) => a.from - b.from || b.to - a.to);
+  let cluster: Placed[] = [];
+  let ends: number[] = [];
+  const close = () => {
+    for (const placed of cluster) placed.lanes = ends.length;
+  };
+  for (const placed of timed) {
+    if (ends.every((end) => end <= placed.from)) {
+      close();
+      cluster = [];
+      ends = [];
+    }
+    const free = ends.findIndex((end) => end <= placed.from);
+    placed.lane = free < 0 ? ends.length : free;
+    ends[placed.lane] = placed.to;
+    cluster.push(placed);
+  }
+  close();
+  return timed;
+}
+
+/**
+ * The events of a day or a week against the hours, which run down the side.
+ * Events that overlap sit side by side; all-day events and those over more
+ * than one day sit in a row at the top. It is a panel of its own. For light
+ * surfaces.
+ */
+export function TimeGrid({ days, events, today, fallback }: TimeGridProps) {
+  const last = days[days.length - 1]!;
+  const long = events.filter(
+    (event) =>
+      atTop(event) &&
+      dayOf(event.startsAt) <= last &&
+      lastDay(event.startsAt, event.endsAt) >= days[0]!,
+  );
+  const columns = days.map((day) =>
+    place(events.filter((event) => !atTop(event) && dayOf(event.startsAt) === day)),
+  );
+  const shown = columns.flat();
+  const first = Math.min(DAYTIME.first, ...shown.map(({ from }) => Math.floor(from / 60)));
+  const end = Math.max(DAYTIME.last, ...shown.map(({ to }) => Math.ceil(Math.min(to, 24 * 60) / 60)));
+  const hours = Array.from({ length: end - first }, (_, index) => first + index);
+  const share = (minutes: number) => `${(minutes / ((end - first) * 60)) * 100}%`;
+  // The hours' column, and one as wide for each day
+  const template = { gridTemplateColumns: `3.25rem repeat(${days.length}, minmax(0, 1fr))` };
+  const narrow = days.length > 1 && fallback !== undefined;
+
+  const grid = (
+    <Panel>
+      <div className="flex flex-col">
+        <div className="grid border-b border-border pb-2" style={template}>
+          {days.map((day, index) => (
+            <p
+              key={day}
+              className={`flex flex-col items-center text-sm ${day === today ? "text-primary-ink" : "text-muted"}`}
+              style={{ gridColumn: index + 2 }}
+            >
+              {inWords(day, { weekday: "short" })}
+              <span
+                className={`flex size-9 items-center justify-center rounded-full font-display text-row-lead font-extrabold tabular-nums ${day === today ? "bg-primary text-on-primary" : "text-text"}`}
+              >
+                {Number(day.slice(8))}
+                {day === today && <span className="sr-only"> today</span>}
+              </span>
+            </p>
+          ))}
+        </div>
+        {long.length > 0 && (
+          <div className="grid grid-flow-row-dense gap-y-1 border-b border-border py-2" style={template}>
+            <p className="col-start-1 row-start-1 text-badge text-muted">All day</p>
+            {long.map((event) => {
+              const from = days.findIndex((day) => day >= dayOf(event.startsAt));
+              const to = days.filter((day) => day <= lastDay(event.startsAt, event.endsAt)).length;
+              return (
+                <Block
+                  key={event.id}
+                  event={event}
+                  style={{ gridColumn: `${from + 2} / ${to + 2}` }}
+                  time={event.allDay ? "" : clockOf(event.startsAt)}
+                />
+              );
+            })}
+          </div>
+        )}
+        <div className="grid pt-3" style={template}>
+          <div aria-hidden className="flex flex-col">
+            {hours.map((hour) => (
+              <p
+                key={hour}
+                className="-translate-y-2 text-badge text-muted tabular-nums"
+                style={{ height: `${HOUR}rem` }}
+              >
+                {String(hour).padStart(2, "0")}:00
+              </p>
+            ))}
+          </div>
+          {columns.map((column, index) => (
+            <div key={days[index]} className="relative border-l border-border">
+              {hours.map((hour) => (
+                <div
+                  key={hour}
+                  className="border-t border-border/60"
+                  style={{ height: `${HOUR}rem` }}
+                />
+              ))}
+              {column.map(({ event, from, to, lane, lanes }) => (
+                <Block
+                  key={event.id}
+                  event={event}
+                  className="absolute"
+                  style={{
+                    top: share(from - first * 60),
+                    height: share(Math.min(to, end * 60) - from),
+                    left: `${(lane / lanes) * 100}%`,
+                    width: `${100 / lanes}%`,
+                  }}
+                  time={clockOf(event.startsAt)}
+                />
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+    </Panel>
+  );
+
+  if (!narrow) return grid;
+  return (
+    <div className="@container">
+      <div className="hidden @2xl:block">{grid}</div>
+      <div className="@2xl:hidden">{fallback}</div>
+    </div>
+  );
+}
+
+interface BlockProps {
+  event: GridEvent;
+  /** When it starts, written before the title; empty for none. */
+  time: string;
+  style: CSSProperties;
+  className?: string;
+}
+
+/** One event: its kind's fill with an edge, and as much of it written as fits. */
+function Block({ event, time, style, className = "" }: BlockProps) {
+  const { fill, edge } = tones[event.tone];
+  const label = [time, event.title, event.detail, event.kind, event.struck && "Cancelled"]
+    .filter(Boolean)
+    .join(", ");
+  return (
+    <div className={`min-w-0 px-px ${className}`} style={style} title={label}>
+      <div
+        className={`h-full overflow-hidden rounded-field border-l-3 px-1.5 py-0.5 text-sm break-words ${fill} ${edge} ${event.struck ? "text-muted line-through" : "text-text"}`}
+      >
+        {time && <span className="mr-1 font-semibold tabular-nums">{time}</span>}
+        {event.title}
+        {event.detail && <span className="block text-muted">{event.detail}</span>}
+        <span className="sr-only">
+          , {event.kind}
+          {event.struck && ", Cancelled"}
+        </span>
+      </div>
+    </div>
+  );
+}

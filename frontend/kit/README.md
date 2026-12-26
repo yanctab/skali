@@ -54,6 +54,17 @@ as who has access.
 A link or button around a `Card` takes `cardTargetClass`, one around a
 `Panel clickable` takes `panelTargetClass`.
 
+## Calendars
+
+A grid shows `GridEvent`s: each has a title, a time, a `kind` by name and the
+`tone` that colours it (`primary`, `secondary`, `accent` or `neutral`). Keep one
+tone for one kind. Times are shown as written, in no other timezone.
+`lastDay(startsAt, endsAt)` is the last day an event is on.
+
+| Component  | Surface | Use when |
+| ---------- | ------- | -------- |
+| `TimeGrid` | light   | The events of one day, or the seven of a week, are read against the hours. Overlapping ones sit side by side; all-day ones and those over more than a day sit in a row at the top. Give a week a `fallback`, such as a list by day, for where seven columns have no room. It is a panel of its own: don't put it in a `Panel`. |
+
 ## Buttons
 
 `Button` is `type="button"` unless told otherwise: give a form's button
