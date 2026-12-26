@@ -1,12 +1,10 @@
 import type { ComponentProps } from "react";
 
-// Under the pointer: a tint, the underline drops and darkens, the arrow slides
+// Under the pointer: a tint, and the arrow slides
 const link = [
-  "group/arrow -mx-1.5 inline-flex w-fit items-center gap-1.5 rounded-md px-1.5 font-semibold",
-  "underline decoration-current/40 underline-offset-4",
-  "transition-[background-color,text-decoration-color,text-underline-offset] duration-(--motion-duration) ease-(--motion-ease)",
-  "motion-safe:hover:underline-offset-6",
-  "hover:decoration-current",
+  "group/arrow -mx-1.5 inline-flex min-h-11 w-fit items-center gap-1.5 self-start rounded-field px-1.5",
+  "font-[650] no-underline",
+  "transition-[background-color] duration-(--motion-duration) ease-(--motion-ease)",
 ].join(" ");
 
 const looks = {
@@ -15,7 +13,7 @@ const looks = {
 };
 
 const arrow =
-  "size-4 shrink-0 transition-[translate] duration-(--motion-duration) ease-(--motion-ease) motion-safe:group-hover/arrow:translate-x-1";
+  "size-[1.15em] shrink-0 transition-[translate] duration-(--motion-duration) ease-(--motion-ease) motion-safe:group-hover/arrow:translate-x-0.75";
 
 interface ArrowLinkProps extends ComponentProps<"a"> {
   /** The surface it is on: `dark` for the hero. */
@@ -32,7 +30,7 @@ export function ArrowLink({ children, on = "light", className = "", ...props }: 
       <span>{children}</span>
       <svg
         aria-hidden
-        viewBox="0 0 16 16"
+        viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
         strokeWidth="2"
@@ -40,7 +38,7 @@ export function ArrowLink({ children, on = "light", className = "", ...props }: 
         strokeLinejoin="round"
         className={arrow}
       >
-        <path d="M2.5 8h11M9 3.5 13.5 8 9 12.5" />
+        <path d="M5 12h14M13 6l6 6-6 6" />
       </svg>
     </a>
   );

@@ -35,7 +35,7 @@ export function IconChip({ children, tone = "primary", on = "light" }: IconChipP
   return (
     <span
       aria-hidden
-      className={`inline-flex size-11 shrink-0 items-center justify-center rounded-xl ${tones[tone][on]} ${fill}`}
+      className={`inline-flex size-10 shrink-0 items-center justify-center rounded-box ${tones[tone][on]} ${fill}`}
     >
       {children}
     </span>

@@ -112,7 +112,7 @@ its words.
 
 Each takes `on="light"` (default) or `on="dark"`, the surface it is on, as
 `Eyebrow` does. On `dark` the tones are the same roles, lightened or darkened
-as far as the hero asks.
+as far as the hero asks, so that each is readable on its tint over the hero.
 
 | Component                           | Use when                                                                                                                             |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -172,7 +172,7 @@ thinned as in `bg-danger/10`.
 | `accent`                                                                   | What stands out on the dark surface; too weak as text on light ones.               |
 | `on-primary`, `on-secondary`, `on-accent`                                  | Text on a fill of that role.                                                       |
 | `primary-ink`, `secondary-ink`, `accent-ink`                               | Coloured text on a light surface.                                                  |
-| `primary-on-dark`, `secondary-on-dark`, `accent-on-dark`, `danger-on-dark` | Coloured text on the hero, or on a `/10` tint of the same name over it.            |
+| `primary-on-dark`, `secondary-on-dark`, `accent-on-dark`, `danger-on-dark` | Coloured text on the hero, or on a tint of the same name over it, at most `/14`.   |
 | `primary-tint`, `secondary-tint`, `accent-tint`                            | A faint fill under what is marked or under the pointer, with the role's ink on it. |
 | `primary-hover`, `secondary-hover`, `accent-hover`                         | A filled part of that role under the pointer.                                      |
 | `hero-glow`, `accent-glow`                                                 | A glow or a shadow; never under text that depends on it.                           |

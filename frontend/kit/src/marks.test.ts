@@ -68,4 +68,17 @@ describe("the text marks and light surfaces", () => {
     expect(classes(kit.Eyebrow({ children: "x" }))).toContain("text-secondary-ink");
     expect(classes(kit.Eyebrow({ children: "x", on: "dark" }))).toContain("text-accent");
   });
+
+  it("have the shape and type of the approved design", () => {
+    const badge = classes(kit.Badge({ children: "x", tone: "primary", on: "dark" }));
+    expect(badge).toEqual(
+      expect.arrayContaining(["text-badge", "font-[650]", "bg-primary-on-dark/14"]),
+    );
+    expect(classes(kit.IconChip({ children: "x" }))).toEqual(
+      expect.arrayContaining(["size-10", "rounded-box"]),
+    );
+    expect(classes(kit.ArrowLink({ href: "/", children: "x" }))).toEqual(
+      expect.arrayContaining(["no-underline", "min-h-11", "text-primary-ink"]),
+    );
+  });
 });
