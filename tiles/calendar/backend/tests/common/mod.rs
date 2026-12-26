@@ -20,12 +20,12 @@ pub fn source(name: &str) -> Value {
     json!({ "name": name, "kind": "svenskalag", "url": URL })
 }
 
-/// A calendar file with a match in August 2098 for each uid.
+/// A calendar file; `with` gives one with a match in August 2098 for each uid.
 pub struct Feed(pub std::path::PathBuf);
 
 impl Feed {
+    #[allow(dead_code)] // Not every test binary uses it
     pub fn with(uids: &[&str]) -> Feed {
-        static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let events: String = uids
             .iter()
             .map(|uid| {
@@ -35,6 +35,12 @@ impl Feed {
                 )
             })
             .collect();
+        Feed::of(&events)
+    }
+
+    /// A calendar file with these `VEVENT`s.
+    pub fn of(events: &str) -> Feed {
+        static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let count = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let file =
             std::env::temp_dir().join(format!("skali-calendar-{}-{count}.ics", std::process::id()));

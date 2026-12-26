@@ -1,6 +1,6 @@
 //! The stored events, as a reader of the calendar gets them.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
 use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, postgres::PgRow, PgExecutor, Row};
@@ -33,11 +33,50 @@ pub struct Listed {
     pub venue: String,
 }
 
-/// The stored events, the earliest first.
-pub async fn list(db: impl PgExecutor<'_>) -> Result<Vec<Listed>, sqlx::Error> {
-    let rows = sqlx::query("SELECT * FROM calendar.event ORDER BY starts_at, team, id")
-        .fetch_all(db)
-        .await?;
+/// Which events to list: those that match everything that is given.
+#[derive(Debug)]
+pub struct Filter {
+    /// Team names, ignoring case; every team when empty.
+    pub teams: Vec<String>,
+    /// Whether club events, those without a team, are listed.
+    pub club: bool,
+    /// Every kind when empty.
+    pub kinds: Vec<Kind>,
+    /// `svenskalag` or `manual`.
+    pub origin: Option<&'static str>,
+    /// The first and last day of the period, both included, in the club's
+    /// timezone. An event is on every day from its start to its end, and is
+    /// listed when one of them is in the period.
+    pub from: Option<NaiveDate>,
+    pub to: Option<NaiveDate>,
+}
+
+/// The stored events that the filter asks for, the earliest first.
+pub async fn list(db: impl PgExecutor<'_>, filter: &Filter) -> Result<Vec<Listed>, sqlx::Error> {
+    let given = |values: Vec<String>| (!values.is_empty()).then_some(values);
+    let kinds = filter.kinds.iter().map(|kind| kind.as_str().to_string());
+    let rows = sqlx::query(
+        "SELECT * FROM calendar.event
+         WHERE ($1::text[] IS NULL OR team = ''
+                OR lower(team) IN (SELECT lower(asked) FROM unnest($1) AS asked))
+           AND ($2 OR team <> '')
+           AND ($3::text[] IS NULL OR kind = ANY($3))
+           AND ($4::text IS NULL OR origin = $4)
+           -- The last day: an end at midnight belongs to the day before
+           AND ($5::date IS NULL OR (greatest(starts_at, ends_at - interval '1 microsecond')
+                   AT TIME ZONE $7)::date >= $5)
+           AND ($6::date IS NULL OR (starts_at AT TIME ZONE $7)::date <= $6)
+         ORDER BY starts_at, team, id",
+    )
+    .bind(given(filter.teams.clone()))
+    .bind(filter.club)
+    .bind(given(kinds.collect()))
+    .bind(filter.origin)
+    .bind(filter.from)
+    .bind(filter.to)
+    .bind(zone::club().name())
+    .fetch_all(db)
+    .await?;
     rows.into_iter().map(listed).collect()
 }
 

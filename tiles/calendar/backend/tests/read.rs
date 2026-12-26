@@ -2,10 +2,56 @@
 
 mod common;
 
-use common::app;
-use skali_testing::run;
+use common::{app, Feed, ADMIN, URL};
+use skali_module_api::serde_json::Value;
+use skali_module_api::sqlx;
+use skali_testing::{run, Caller, TestApp};
 
 const MEMBER: &str = "member@club.example";
+
+fn vevent(uid: &str, summary: &str, start: &str, end: &str) -> String {
+    format!("BEGIN:VEVENT\nUID:{uid}\nSUMMARY:{summary}\nDTSTART:{start}\nDTEND:{end}\nEND:VEVENT\n")
+}
+
+/// The calendar with events of 2098 and 2099: a spring practice, an autumn
+/// match, a club event, a cup over New Year and, added by hand, an event of P9.
+async fn with_events() -> (TestApp, Caller) {
+    let (app, admin) = app().await;
+    let events = [
+        vevent("a", "Träning // P12", "20980301T180000", "20980301T190000"),
+        vevent("b", "Match: A - B // F11", "20980816T100000", "20980816T110000"),
+        vevent("c", "Open court // ", "20980901T100000", "20980901T110000"),
+        vevent("d", "Winter cup // P12", "20981230T100000", "20990102T150000"),
+    ]
+    .concat();
+    let feed = Feed::of(&events);
+    let add = ["source", "add", "club", "--url", URL, "--cup-word", "cup"];
+    app.command(ADMIN, &add).await.unwrap();
+    app.command(ADMIN, &["sync", "club", "--file", feed.path()])
+        .await
+        .unwrap();
+    // Nothing adds an event by hand yet
+    sqlx::query(
+        "INSERT INTO calendar.event (origin, kind, status, team, title, starts_at, ends_at,
+             all_day, gathers_at, venue, description)
+         VALUES ('manual', 'event', 'scheduled', 'P9', 'Photo day', '2098-09-02T08:00Z',
+             '2098-09-02T09:00Z', false, '2098-09-02T08:00Z', '', '')",
+    )
+    .execute(app.db())
+    .await
+    .unwrap();
+    (app, admin)
+}
+
+/// The titles `GET /events` gives for the query, in its order.
+async fn titles(app: &TestApp, caller: &Caller, query: &str) -> Vec<String> {
+    let answer = app.get(caller, &format!("/events?{query}")).await;
+    assert_eq!(answer.status, 200, "{query}: {}", answer.body);
+    let events = answer.body["events"].as_array().unwrap().iter();
+    events
+        .map(|event| event["title"].as_str().unwrap().to_string())
+        .collect()
+}
 
 #[test]
 fn the_club_calendar_is_locked_until_it_is_granted() {
@@ -22,5 +68,89 @@ fn the_club_calendar_is_locked_until_it_is_granted() {
             app.get(&visitor, "/events").await.status,
         );
         assert_eq!((locked, granted), ((403, 401), (200, 200)));
+    });
+}
+
+#[test]
+fn events_are_filtered_by_what_is_asked() {
+    run(async {
+        let (app, admin) = with_events().await;
+        let asked = [
+            "team=p12&team=f11",
+            "team=P9&club=false",
+            "kind=match&kind=cup",
+            "origin=manual",
+            "origin=svenskalag&club=false",
+            "from=2098-08-16&to=2098-09-01",
+            "from=2099-01-01",
+            "season=VT-98",
+            "season=HT-98&kind=practice",
+            "season=VT-99",
+        ];
+        let mut given = Vec::new();
+        for query in asked {
+            given.push(titles(&app, &admin, query).await.join(", "));
+        }
+        assert_eq!(
+            given,
+            [
+                // Club events come along with the teams unless left out
+                "Träning, Match: A - B, Open court, Winter cup",
+                "Photo day",
+                "Match: A - B, Winter cup",
+                "Photo day",
+                "Träning, Match: A - B, Winter cup",
+                "Match: A - B, Open court",
+                "Winter cup",
+                "Träning",
+                "",
+                "Winter cup",
+            ]
+        );
+    });
+}
+
+#[test]
+fn every_event_carries_its_id_and_origin() {
+    run(async {
+        let (app, admin) = with_events().await;
+        let answer = app.get(&admin, "/events?from=2098-09-01&to=2098-09-02").await;
+        let events = answer.body["events"].as_array().unwrap();
+        let carried: Vec<(bool, &Value)> = events
+            .iter()
+            .map(|event| (event["id"].is_i64(), &event["origin"]))
+            .collect();
+        assert_eq!(
+            format!("{carried:?}"),
+            r#"[(true, String("svenskalag")), (true, String("manual"))]"#
+        );
+    });
+}
+
+#[test]
+fn a_filter_that_cannot_be_read_is_refused() {
+    run(async {
+        let (app, admin) = with_events().await;
+        let mut refused = Vec::new();
+        for query in [
+            "from=soon",
+            "season=HT26",
+            "kind=party",
+            "origin=paper",
+            "club=maybe",
+        ] {
+            let answer = app.get(&admin, &format!("/events?{query}")).await;
+            let reason = answer.body["reason"].as_str().map(str::to_string);
+            refused.push((answer.status, reason));
+        }
+        let expected = [
+            "date_invalid",
+            "season_invalid",
+            "kind_invalid",
+            "origin_invalid",
+            "club_invalid",
+        ]
+        .map(|reason| (400, Some(reason.to_string())));
+        assert_eq!(refused, expected);
     });
 }

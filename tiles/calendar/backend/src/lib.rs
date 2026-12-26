@@ -8,6 +8,7 @@ mod events;
 mod fetch;
 mod ical;
 mod repo;
+mod season;
 mod source;
 mod svenskalag;
 mod sync;
