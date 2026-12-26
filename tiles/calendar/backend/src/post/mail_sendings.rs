@@ -16,10 +16,15 @@ pub struct Sending {
 }
 
 /// The last sendings, the latest weekend first.
+///
+/// One with no result is under way for an hour after it was claimed, and is
+/// not listed. After that it is listed as interrupted: the database failed or
+/// the program stopped, and it is not sent again.
 pub async fn last(db: &PgPool) -> Result<Vec<Sending>, sqlx::Error> {
     let rows: Vec<(NaiveDate, String, Option<String>)> = sqlx::query_as(
-        "SELECT saturday, result, reason FROM calendar.post_sending
-         WHERE scheduled AND result IS NOT NULL
+        "SELECT saturday, COALESCE(result, 'interrupted'), reason
+         FROM calendar.post_sending
+         WHERE scheduled AND (result IS NOT NULL OR at < now() - interval '1 hour')
          ORDER BY saturday DESC LIMIT $1",
     )
     .bind(LAST)

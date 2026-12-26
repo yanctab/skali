@@ -417,3 +417,32 @@ fn a_recorded_failure_is_no_tick_error_but_a_database_failure_is() {
         );
     });
 }
+
+/// A sending whose result was never written, as when the program stops.
+#[test]
+fn a_sending_with_no_result_is_listed_as_interrupted_once_it_is_old() {
+    run(async {
+        let app = mailing().await;
+        let ctx = app.system_context().await;
+        sqlx::query("ALTER TABLE calendar.post_sending ADD CHECK (result IS NULL) NOT VALID")
+            .execute(app.db())
+            .await
+            .unwrap();
+        let feed = |_: &SourceRecord| async { Ok(home_games()) };
+        let now = "2098-08-10T03:00:00Z".parse().unwrap();
+        assert!(run_due(&ctx, now, feed).await.is_err());
+        // It may still be under way
+        let fresh = sendings(&app).await;
+        sqlx::query("UPDATE calendar.post_sending SET at = at - interval '61 minutes'")
+            .execute(app.db())
+            .await
+            .unwrap();
+        assert_eq!(
+            (fresh, sendings(&app).await),
+            (
+                json!([]),
+                json!([{ "saturday": "2098-08-16", "result": "interrupted", "reason": null }])
+            )
+        );
+    });
+}

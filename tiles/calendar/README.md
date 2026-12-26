@@ -71,7 +71,7 @@ Schema `calendar`:
 | `post_settings` | the settings of the weekend post, at most one row (`id` is 1): `home_venues` (names), `post_template`, `line_template`, `day_template` (each empty until saved, which means the default), `look` (`jsonb`, see [The look](#the-look); empty until saved), `updated_at` |
 | `post_mail_settings` | the weekly mail of the weekend post, at most one row (`id` is 1): `enabled`, `weekday` (1 is Monday, 7 is Sunday), `subject_template`, `updated_at`. Until saved: off, Sunday and `Hemmamatcher helgen {datum}` |
 | `post_mail_recipient` | `id`, `address` (unique ignoring case), `created_at`; at most 50. Plain addresses, not skali users: deleting an account does not touch the list |
-| `post_sending` | one sending of a weekend's post: `id`, `saturday`, `scheduled` (true for the weekly mail, of which there is one per weekend), `result` (see [the weekly mail](#the-weekly-mail); empty while under way), `reason`, `reached` and `unreached` (ids of `post_mail_recipient`: who got the post, and who the last attempt could not send to), `at` |
+| `post_sending` | one sending of a weekend's post: `id`, `saturday`, `scheduled` (true for the weekly mail, of which there is one per weekend), `result` (see [the weekly mail](#the-weekly-mail); empty while under way or when interrupted), `reason`, `reached` and `unreached` (ids of `post_mail_recipient`: who got the post, and who the last attempt could not send to), `at` |
 | `run` | `id`, `source_id` (deleted with the source), `trigger` (`manual` for the button, `cli` for the command, or `schedule` for the tick), `actor_user_id` (the user's id only, ADR 0016; empty for the tick), `started_at`, `finished_at`, `result` (`ok`, `failed` or `stopped`), `added`, `updated`, `cancelled`, `deleted`, `error` |
 
 `manual` events are written only as in [Manual events](#manual-events), and no sync touches them.
@@ -562,10 +562,10 @@ Each weekend's sending is recorded with one of these results:
 | `failed` | nobody got it; with the reason, such as `mail is not configured` | by the next tick, to the whole list, until the weekend starts |
 | `no_games` | the weekend has no home games; nothing is sent | no |
 | `no_recipients` | the list is empty; nothing is sent | no |
+| `interrupted` | the database failed or the program stopped before the result was written, so the mail may not have reached everyone. It is not a stored value: a sending with no result is listed so from an hour after it began, and until then not at all, as it may still be under way | no |
 
 A failure that is recorded is not an error of the tick. The exit code is non-zero when the post
-could not be made, and the next tick tries again, or when the database fails. A sending that the
-database or a stopped program left without a result is not tried again and not listed.
+could not be made, and the next tick tries again, or when the database fails.
 
 ## Pages
 
