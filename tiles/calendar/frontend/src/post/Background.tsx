@@ -1,6 +1,7 @@
 import { ApiError, type Client } from "@skali/client";
 import {
   FormField,
+  ImageIcon,
   Message,
   Panel,
   PictureFrame,
@@ -69,7 +70,7 @@ export function Background({
 
   return (
     <Panel>
-      <SectionTitle>Background</SectionTitle>
+      <SectionTitle icon={<ImageIcon size={20} />}>Background</SectionTitle>
       <p>The picture the weekend's games are drawn on.</p>
       {missing ? (
         <p className="text-muted">No background yet. Upload one to draw the games on.</p>

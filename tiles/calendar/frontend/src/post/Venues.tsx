@@ -2,6 +2,7 @@ import {
   Button,
   FormField,
   LeadNote,
+  MapPin,
   Message,
   Panel,
   Row,
@@ -43,7 +44,7 @@ export function VenuesView(props: VenuesViewProps) {
   const { text, coming, saving, said, failed, onText, onSave } = props;
   return (
     <Panel>
-      <SectionTitle>Venues</SectionTitle>
+      <SectionTitle icon={<MapPin size={20} />}>Venues</SectionTitle>
       {failed && <Message>{failed}</Message>}
       {/* Not before they are read: saving an empty box would remove them */}
       {text !== null && (

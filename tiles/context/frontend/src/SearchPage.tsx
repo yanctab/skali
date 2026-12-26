@@ -254,7 +254,7 @@ export function SearchPage({ client, moduleId }: TilePageProps) {
             </form>
           </Panel>
           {failed && <Message>The search did not go through. Try it again.</Message>}
-          <p role="status" className="text-muted">
+          <p role="status" className="wrap-anywhere text-muted">
             {searching ? "Searching…" : found && summary(found)}
           </p>
           {found && found.hits.length > 0 && <Hits hits={found.hits} last={last} open={open} />}

@@ -1,4 +1,4 @@
-import { Button, Message, Panel, SectionTitle, type TilePageProps } from "@skali/kit";
+import { Button, Message, Palette, Panel, SectionTitle, type TilePageProps } from "@skali/kit";
 import { useEffect, useState, type FormEvent } from "react";
 import { LOOK, LookFields, saveLook, type Look } from "./Look";
 import { Preview } from "./Preview";
@@ -43,7 +43,7 @@ export function LookSection({ client, moduleId, background }: LookSectionProps) 
 
   return (
     <Panel>
-      <SectionTitle>Look</SectionTitle>
+      <SectionTitle icon={<Palette size={20} />}>Look</SectionTitle>
       {/* Not before it is read: saving empty fields would replace it */}
       {look ? (
         <div className="flex flex-col gap-6">

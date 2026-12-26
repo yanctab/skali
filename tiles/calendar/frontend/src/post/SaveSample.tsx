@@ -1,5 +1,5 @@
 import { ApiError, type Client } from "@skali/client";
-import { Button, Message, Panel, SectionTitle, type TilePageProps } from "@skali/kit";
+import { Button, Eye, Message, Panel, SectionTitle, type TilePageProps } from "@skali/kit";
 import { useState } from "react";
 
 /** Why no sample was saved, by the server's reason. */
@@ -39,7 +39,7 @@ export function SaveSample({ client, moduleId }: Pick<TilePageProps, "client" | 
 
   return (
     <Panel>
-      <SectionTitle>Sample</SectionTitle>
+      <SectionTitle icon={<Eye size={20} />}>Sample</SectionTitle>
       <p>
         Shown on the Weekend post page before Generate. It is drawn with the saved look and made-up
         games.

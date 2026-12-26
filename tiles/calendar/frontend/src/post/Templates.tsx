@@ -3,6 +3,7 @@ import {
   Button,
   FormField,
   Message,
+  MessageSquareText,
   Panel,
   SectionTitle,
   TextArea,
@@ -141,7 +142,7 @@ export function Templates({ client, moduleId }: Pick<TilePageProps, "client" | "
 
   return (
     <Panel>
-      <SectionTitle>Templates</SectionTitle>
+      <SectionTitle icon={<MessageSquareText size={20} />}>Templates</SectionTitle>
       {/* Not before they are read: saving empty boxes would replace them */}
       {templates ? (
         <TemplatesView

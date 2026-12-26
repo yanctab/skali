@@ -82,7 +82,7 @@ function Errors({ errors }: { errors: string[] }) {
   return (
     <details>
       <Summary>{errorCount(errors)}</Summary>
-      <ul className="mt-2 flex flex-col gap-1 break-words">
+      <ul className="mt-2 flex flex-col gap-1 wrap-anywhere">
         {errors.slice(0, LISTED).map((error, index) => (
           <li key={index}>{error}</li>
         ))}
@@ -151,7 +151,7 @@ export function Latest({ run, now }: { run: Run; now: string }) {
       {run.status === "done_with_errors" && <Errors errors={pages} />}
       {run.status === "failed" && (
         <>
-          <p className="break-words">
+          <p className="wrap-anywhere">
             <span>{reason}</span>
             {untouched && <strong className="block">Nothing changed.</strong>}
           </p>
@@ -197,7 +197,7 @@ export function History({ runs }: { runs: Run[] }) {
                     : "No end recorded."}
               </p>
               <p>{counts(run)}.</p>
-              {told(run).reason && <p className="break-words">{told(run).reason}</p>}
+              {told(run).reason && <p className="wrap-anywhere">{told(run).reason}</p>}
               <Errors errors={told(run).pages} />
             </Row>
           ))}

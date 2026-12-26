@@ -26,7 +26,7 @@ export function SectionTitle({ as: Heading = "h2", id, icon, tone, children }: S
   const heading = (
     <Heading
       id={id}
-      className={`font-display font-extrabold text-balance break-words ${sizes[Heading]}`}
+      className={`font-display font-extrabold text-balance wrap-anywhere ${sizes[Heading]}`}
     >
       {children}
     </Heading>
