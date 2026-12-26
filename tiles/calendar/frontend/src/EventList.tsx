@@ -89,9 +89,9 @@ function EventRow({ event, changes }: { event: CalendarEvent; changes?: Changes 
       marks={
         <>
           {cancelled && <Badge tone="danger">Cancelled</Badge>}
-          {event.team && <Badge tone="primary">{event.team}</Badge>}
+          {event.team && <Badge>{event.team}</Badge>}
           <Badge tone={kindTones[event.kind]}>{kindNames[event.kind]}</Badge>
-          {event.origin === "manual" && <Badge tone="accent">Added in skali</Badge>}
+          {event.origin === "manual" && <Badge>Added in skali</Badge>}
         </>
       }
     >

@@ -61,6 +61,17 @@ it("marks an event added in skali, and no other", () => {
   ]);
 });
 
+it("marks the team and the origin in another tone than the kind", () => {
+  const badge = (tone: "neutral" | "primary", children: string) =>
+    renderToStaticMarkup(h(Badge, { tone, children }));
+  const html = list({ ...practice, kind: "match", origin: "manual" });
+  expect(
+    [badge("primary", "Match"), badge("neutral", "P12"), badge("neutral", "Added in skali")].filter(
+      (mark) => !html.includes(mark),
+    ),
+  ).toEqual([]);
+});
+
 it("strikes through and marks a cancelled event", () => {
   const html = list({ ...practice, status: "cancelled" });
   expect([html.includes("line-through"), html.includes(">Cancelled<")]).toEqual([true, true]);
