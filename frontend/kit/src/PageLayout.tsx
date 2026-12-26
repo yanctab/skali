@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useTabs, type Tab } from "./Tabs";
+import { useTabs, type TabsProps } from "./Tabs";
 
 interface PageLayoutProps {
   title: string;
@@ -11,9 +11,10 @@ interface PageLayoutProps {
   foot?: ReactNode;
   /**
    * The page's main views: their tabs stand at the foot of the band, and the
-   * view picked stands below, after `children`. `label` as for `Tabs`.
+   * view picked stands below, after `children`. `label`, `selected` and
+   * `onSelect` as for `Tabs`.
    */
-  tabs?: { label: string; tabs: Tab[] };
+  tabs?: Omit<TabsProps, "on">;
   children?: ReactNode;
 }
 

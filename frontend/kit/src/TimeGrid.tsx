@@ -24,8 +24,7 @@ const DAYTIME = { first: 8, last: 20 };
 const atTop = ({ allDay, startsAt, endsAt }: GridEvent) =>
   allDay || lastDay(startsAt, endsAt) !== dayOf(startsAt);
 
-const minutes = (time: string) =>
-  Number(time.slice(11, 13)) * 60 + Number(time.slice(14, 16));
+const minutes = (time: string) => Number(time.slice(11, 13)) * 60 + Number(time.slice(14, 16));
 
 interface Placed {
   event: GridEvent;
@@ -88,7 +87,10 @@ export function TimeGrid({ days, events, today, fallback }: TimeGridProps) {
   );
   const shown = columns.flat();
   const first = Math.min(DAYTIME.first, ...shown.map(({ from }) => Math.floor(from / 60)));
-  const end = Math.max(DAYTIME.last, ...shown.map(({ to }) => Math.ceil(Math.min(to, 24 * 60) / 60)));
+  const end = Math.max(
+    DAYTIME.last,
+    ...shown.map(({ to }) => Math.ceil(Math.min(to, 24 * 60) / 60)),
+  );
   const hours = Array.from({ length: end - first }, (_, index) => first + index);
   const share = (minutes: number) => `${(minutes / ((end - first) * 60)) * 100}%`;
   // The hours' column, and one as wide for each day
@@ -116,7 +118,10 @@ export function TimeGrid({ days, events, today, fallback }: TimeGridProps) {
           ))}
         </div>
         {long.length > 0 && (
-          <div className="grid grid-flow-row-dense gap-y-1 border-b border-border py-2" style={template}>
+          <div
+            className="grid grid-flow-row-dense gap-y-1 border-b border-border py-2"
+            style={template}
+          >
             <p className="col-start-1 row-start-1 text-badge text-muted">All day</p>
             {long.map((event) => {
               const from = days.findIndex((day) => day >= dayOf(event.startsAt));

@@ -452,7 +452,7 @@ The tick: see [Scheduled syncs](#scheduled-syncs).
 | Route | Tile | Shows |
 |---|---|---|
 | `/calendar` | `calendar` | the club calendar, see [The calendar page](#the-calendar-page) |
-| `/calendar/games` | `games` | the game schedule: [the calendar page](#the-calendar-page), in its list, with the matches and cups only. Calls `/games...` only |
+| `/calendar/games` | `games` | the game schedule: [the calendar page](#the-calendar-page), opening in its list, with the matches and cups only. Calls `/games...` only |
 | `/calendar/admin` | `calendar-admin` | the Sources tab: the sources, with add, change and delete; and the Weekend post tab, see [The Weekend post tab](#the-weekend-post-tab) |
 | `/calendar/weekend-post` | `weekend-post` | the Saturday and Sunday of next weekend. Before **Generate**, the sample picture saved by an admin, or "No sample yet". **Generate** lists its home games by day, each with a checkbox, all ticked, and says how many were left out. Below them is the post text of the ticked games, in a box to edit, with **Copy**; it is written anew when a tick changes, and edits are not saved. Below it is the [picture](#post-picture) of the ticked games with **Download PNG**, drawn anew when a tick changes; without a background the page says that an admin needs to upload one, and when the list does not fit the area or the picture cannot be drawn the page says so in its place. The text and **Copy** are there in every case. When a listed game is no longer among the weekend's, the list is read again and the page says so. Says so when there is no home game at our venues, and when no home venue is set yet. Calls `/weekend-post...` only |
 | `/calendar/sync` | `calendar-sync` | each source with "Sync now", whether it syncs daily and its last runs |
@@ -463,13 +463,25 @@ It uploads the background, refusing in words a file that is no PNG, WebP or JPEG
 
 ## The calendar page
 
-The events in a list, grouped by day, each row led by its time and marked with its team, its kind
-and, for a `manual` event, "Added in skali". A cancelled event is struck through and marked. The
-list starts today and reads 50 events at a time: "Show later events" reads on, and "Earlier" reads
-back.
+Four views of the same events, picked in a row above them: **List**, **Day**, **Week** and
+**Month**. The club calendar opens in the week, the game schedule in the list.
+
+The **list** is grouped by day, each row led by its time and marked with its team, its kind and,
+for a `manual` event, "Added in skali". A cancelled event is struck through and marked. The list
+starts today and reads 50 events at a time: "Show later events" reads on, and "Earlier" reads back.
+
+**Day**, **week** and **month** show one period, from Monday in a week and a month, with
+"Previous", "Today" and "Next". Each reads everything of its period. A colour tells the kind, and a
+cancelled event is struck through.
+- A day and a week are a grid of hours, at least 08 to 20. Events that overlap sit side by side;
+  all-day events and those that end on a later day sit in a row at the top. Where there is no room
+  for seven columns, a week is the list grouped by day.
+- A month shows each day's first three events and "+N more", or on a narrow screen a dot for each
+  kind, with a key that names the colours. A tap on a day opens it in the day view.
 
 Under "Filters" are the teams, the season, the kinds, where an event was added and whether club
-events show. Nothing ticked shows everything. A season that is over is listed from its first day.
+events show. Nothing ticked shows everything. A season that is over is listed from its first day, which is
+also where the other views then go.
 The filters are not saved yet.
 
 The game schedule is the same page. It says "games" where the club calendar says "events", and its

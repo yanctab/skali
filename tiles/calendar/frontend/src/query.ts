@@ -47,13 +47,31 @@ export function eventsPath(
   list: string,
   start: string,
   { earlier, offset }: PageAt,
-  { teams, season, kinds, origins, club }: Filter = noFilter,
+  filter: Filter = noFilter,
 ): string {
   const query = new URLSearchParams({
     [earlier ? "before" : "from"]: start,
     limit: String(PAGE),
     offset: String(offset),
   });
+  return filtered(list, query, filter);
+}
+
+/** The path that reads everything from one day to another, both included. */
+export function periodPath(
+  list: string,
+  { from, to }: { from: string; to: string },
+  filter: Filter = noFilter,
+): string {
+  return filtered(list, new URLSearchParams({ from, to }), filter);
+}
+
+/** A list's path with what the filter says added to the query. */
+function filtered(
+  list: string,
+  query: URLSearchParams,
+  { teams, season, kinds, origins, club }: Filter,
+): string {
   for (const team of teams) query.append("team", team);
   if (season) query.append("season", season);
   for (const kind of kinds) query.append("kind", kind);

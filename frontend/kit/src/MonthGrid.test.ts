@@ -13,7 +13,10 @@ const event = (title: string, day: number, kind = "Practice") => ({
   tone: kind === "Match" ? ("primary" as const) : ("neutral" as const),
 });
 
-const month = (events: ReturnType<typeof event>[], onPickDay = (_day: string) => {}) => ({
+const month = (
+  events: ReturnType<typeof event>[],
+  onPickDay: (day: string) => void = () => {},
+) => ({
   month: "2027-08",
   events,
   onPickDay,

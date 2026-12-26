@@ -1,0 +1,101 @@
+import type { TilePageProps } from "@skali/kit";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it } from "vitest";
+import { pages } from "../../../tiles/calendar/frontend/src";
+import { CalendarViews } from "../../../tiles/calendar/frontend/src/CalendarViews";
+import { periodPath } from "../../../tiles/calendar/frontend/src/query";
+import type { CalendarEvent } from "../../../tiles/calendar/frontend/src/schedule";
+import { period, step, views, type View } from "../../../tiles/calendar/frontend/src/view";
+
+const practice: CalendarEvent = {
+  id: 1,
+  origin: "svenskalag",
+  kind: "practice",
+  status: "scheduled",
+  team: "P12",
+  home: null,
+  away: null,
+  series: null,
+  title: "Träning",
+  starts_at: "2098-09-01T18:00:00+02:00",
+  ends_at: "2098-09-01T19:30:00+02:00",
+  all_day: false,
+  gathers_at: "2098-09-01T18:00:00+02:00",
+  venue: "North Hall",
+};
+const match: CalendarEvent = {
+  ...practice,
+  id: 2,
+  kind: "match",
+  title: "Match",
+  home: "Home Side",
+  away: "Away Side",
+};
+
+const shown = (view: View) =>
+  renderToStaticMarkup(
+    h(CalendarViews, {
+      view,
+      date: "2098-09-01",
+      events: [practice, match],
+      onView() {},
+      onDate() {},
+    }),
+  );
+
+it("renders the same events in the four views", () => {
+  const missing = views.flatMap((view) =>
+    ["Träning", "Home Side – Away Side"]
+      .filter((title) => !shown(view).includes(title))
+      .map((title) => `${view}: ${title}`),
+  );
+  expect([views, missing]).toEqual([["list", "day", "week", "month"], []]);
+});
+
+it("has the list by day where a week has no room", () => {
+  expect(shown("week")).toMatch(/<div class="@2xl:hidden">.*Monday 1 September 2098.*<\/div>/);
+});
+
+it("has previous, next and today in every view but the list", () => {
+  const nav = (view: View) =>
+    ["Previous", "Today", "Next"].every((word) => shown(view).includes(`>${word}<`));
+  expect(views.map(nav)).toEqual([false, true, true, true]);
+});
+
+it("steps a day, a week or a month back and on", () => {
+  expect(
+    (["day", "week", "month"] as const).map((view) => [
+      step(view, "2027-01-31", -1),
+      step(view, "2027-01-31", 1),
+    ]),
+  ).toEqual([
+    ["2027-01-30", "2027-02-01"],
+    ["2027-01-24", "2027-02-07"],
+    ["2026-12-31", "2027-02-28"],
+  ]);
+});
+
+it("reads the whole period of a view, the whole weeks of a month", () => {
+  const paths = (["day", "week", "month"] as const).map((view) =>
+    periodPath("/events", period(view, "2027-08-18")),
+  );
+  expect(paths).toEqual([
+    "/events?from=2027-08-18&to=2027-08-18",
+    "/events?from=2027-08-16&to=2027-08-22",
+    "/events?from=2027-07-26&to=2027-09-05",
+  ]);
+});
+
+it("opens the club calendar in the week and the game schedule in the list", () => {
+  const selected = (route: string, tileId: string) => {
+    // Rendered without effects, so nothing is read: the client is never used
+    const props = { client: {}, moduleId: "calendar", tileId, params: {} };
+    const html = renderToStaticMarkup(h(pages[route]!, props as TilePageProps));
+    return /aria-selected="true"[^>]*>([^<]*)</.exec(html)?.[1];
+  };
+  expect([selected("/calendar", "calendar"), selected("/calendar/games", "games")]).toEqual([
+    "Week",
+    "List",
+  ]);
+});

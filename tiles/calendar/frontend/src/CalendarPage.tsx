@@ -1,9 +1,18 @@
 import { Message, PageLayout, Panel, Summary, type TilePageProps } from "@skali/kit";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { EventList } from "./EventList";
+import { CalendarViews } from "./CalendarViews";
 import { FilterControls } from "./FilterControls";
-import { eventsPath, noFilter, startDay, type Filter, type Kind, type Season } from "./query";
+import {
+  eventsPath,
+  noFilter,
+  periodPath,
+  startDay,
+  type Filter,
+  type Kind,
+  type Season,
+} from "./query";
 import { today, type CalendarEvent } from "./schedule";
+import { period, type View } from "./view";
 
 /** What tells the calendar pages of the tiles apart. */
 export interface Preset {
@@ -16,6 +25,8 @@ export interface Preset {
   noun: "events" | "games";
   /** The only kinds the tile lists; every kind without it. */
   kinds?: Kind[];
+  /** The view the page opens in. */
+  view: View;
 }
 
 /** A page of the list, under the preset's noun. */
@@ -43,6 +54,11 @@ export function Calendar({ client, moduleId, preset }: TilePageProps & { preset:
   // Counts the lists asked for, so that an answer for an earlier one is dropped
   const list = useRef(0);
   const loading = useRef(false);
+  const [view, setView] = useState(preset.view);
+  // The day that was gone to, in the views of a period; where the list starts until one is
+  const [picked, setPicked] = useState<string | null>(null);
+  // What was last read of a period, with the path it was read from
+  const [inPeriod, setRead] = useState<{ path: string; events: CalendarEvent[] } | null>(null);
 
   const read = useCallback(
     async (filter: Filter, start: string, earlier: boolean, offset: number) => {
@@ -85,6 +101,32 @@ export function Calendar({ client, moduleId, preset }: TilePageProps & { preset:
       },
     );
   }, [read, filter, start]);
+
+  const date = picked ?? start;
+  const path = view === "list" ? null : periodPath(preset.list, period(view, date), filter);
+
+  useEffect(() => {
+    if (!path) return;
+    let wanted = true;
+    setFailed(false);
+    client.readModule<Answer>(moduleId, path).then(
+      (answer) => {
+        if (wanted) setRead({ path, events: answer[preset.noun] ?? [] });
+      },
+      () => {
+        if (wanted) setFailed(true);
+      },
+    );
+    return () => {
+      wanted = false;
+    };
+  }, [client, moduleId, preset.noun, path]);
+
+  /** A change of the season goes to where that season's list starts. */
+  function change(changed: Filter) {
+    if (changed.season !== filter.season) setPicked(null);
+    setFilter(changed);
+  }
 
   /** Reads one more page, at one end of the list. */
   function load(earlier: boolean) {
@@ -132,34 +174,50 @@ export function Calendar({ client, moduleId, preset }: TilePageProps & { preset:
                 teams={teams}
                 seasons={seasons}
                 kinds={preset.kinds}
-                onChange={setFilter}
+                onChange={change}
               />
             </div>
           </details>
         </Panel>
-        {listed && events.length === 0 && (
+        {view === "list" && listed && events.length === 0 && (
           <p>
             {filtered
               ? `No ${preset.noun} match the filters.`
               : `There are no upcoming ${preset.noun}.`}
           </p>
         )}
-        {listed && (
-          <EventList
-            events={events}
-            noun={preset.noun}
-            earlier={listed.earlier}
-            more={listed.more}
-            onEarlier={() => load(true)}
-            onMore={() => load(false)}
-          />
-        )}
+        <CalendarViews
+          view={view}
+          onView={setView}
+          date={date}
+          onDate={setPicked}
+          noun={preset.noun}
+          events={
+            view === "list" ? listed && events : inPeriod?.path === path ? inPeriod.events : null
+          }
+          paging={
+            listed
+              ? {
+                  earlier: listed.earlier,
+                  more: listed.more,
+                  onEarlier: () => load(true),
+                  onMore: () => load(false),
+                }
+              : undefined
+          }
+        />
       </div>
     </PageLayout>
   );
 }
 
-const club: Preset = { title: "Club calendar", prefix: "", list: "/events", noun: "events" };
+const club: Preset = {
+  title: "Club calendar",
+  prefix: "",
+  list: "/events",
+  noun: "events",
+  view: "week",
+};
 
 /** `/calendar`: every event of the club. */
 export function CalendarPage(props: TilePageProps) {
@@ -172,6 +230,7 @@ const schedule: Preset = {
   list: "/games",
   noun: "games",
   kinds: ["match", "cup"],
+  view: "list",
 };
 
 /** `/calendar/games`: the matches and cups. */
