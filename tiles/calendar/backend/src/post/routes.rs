@@ -36,18 +36,27 @@ pub(super) fn refused(status: StatusCode, reason: &str) -> Response {
     (status, Json(json!({ "reason": reason }))).into_response()
 }
 
-/// The home games of next weekend as the rows of the post, and the settings
+/// The home games of a weekend as the rows of the post, and the settings
 /// they were made with.
-struct Weekend {
+pub(super) struct Weekend {
     saturday: NaiveDate,
     sunday: NaiveDate,
-    listed: Rows,
-    settings: Settings,
+    pub listed: Rows,
+    pub settings: Settings,
 }
 
 async fn next_weekend(ctx: &Ctx) -> Option<Weekend> {
-    let settings = settings::load(ctx.db()).await.ok()?;
     let (saturday, sunday) = weekend_of(ctx, None);
+    home_weekend(ctx, saturday, sunday).await
+}
+
+/// The home games of that weekend; `None` when they cannot be read.
+pub(super) async fn home_weekend(
+    ctx: &Ctx,
+    saturday: NaiveDate,
+    sunday: NaiveDate,
+) -> Option<Weekend> {
+    let settings = settings::load(ctx.db()).await.ok()?;
     let games = games(ctx, saturday, sunday).await.ok()?;
     let games = games.into_iter().map(Input::from).collect();
     Some(Weekend {
@@ -94,15 +103,6 @@ pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Resp
     else {
         return failed();
     };
-    let Ok(templates) = settings.templates() else {
-        return failed();
-    };
-    let Ok(Ok(look)) = saved::load(ctx.db())
-        .await
-        .map(|fields| fields.look(LookInput::default()))
-    else {
-        return failed();
-    };
     let ticked: HashSet<&str> = ticked.rows.iter().map(String::as_str).collect();
     let coming: HashSet<&str> = listed
         .days
@@ -119,18 +119,35 @@ pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Resp
         day.rows.retain(|row| ticked.contains(row.id.as_str()));
     }
     days.retain(|day| !day.rows.is_empty());
-    // Swedish until an admin can choose the language (#350)
-    let text = templates.render(&days, Language::Swedish);
-    let Ok(picture) = draw(&ctx, days, look, templates).await else {
+    let Some(made) = make(&ctx, &settings, days).await else {
         return failed();
     };
-    let picture = Drawn::from(picture);
+    let picture = Drawn::from(made.picture);
     Json(json!({
-        "text": text,
+        "text": made.text,
         "png_base64": picture.png_base64,
         "picture_refused": picture.picture_refused,
     }))
     .into_response()
+}
+
+/// A post made of the rows of some days.
+pub(super) struct Made {
+    pub text: String,
+    /// The picture as a PNG, or why there is none.
+    pub picture: Result<Vec<u8>, &'static str>,
+}
+
+/// The post of these days, with the saved templates, look and background;
+/// `None` when they cannot be read.
+pub(super) async fn make(ctx: &Ctx, settings: &Settings, days: Vec<Day>) -> Option<Made> {
+    let templates = settings.templates().ok()?;
+    let fields = saved::load(ctx.db()).await.ok()?;
+    let look = fields.look(LookInput::default()).ok()?;
+    // Swedish until an admin can choose the language (#350)
+    let text = templates.render(&days, Language::Swedish);
+    let picture = draw(ctx, days, look, templates).await.ok()?;
+    Some(Made { text, picture })
 }
 
 /// The picture as the routes answer it, or why there is none.

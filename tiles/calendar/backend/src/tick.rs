@@ -1,4 +1,5 @@
-//! What `skali tick` does for the calendar: the daily sync of the sources.
+//! What `skali tick` does for the calendar: the daily sync of the sources
+//! and the weekly mail of the weekend post.
 
 use std::future::Future;
 
@@ -6,11 +7,13 @@ use chrono::{DateTime, Utc};
 use skali_module_api::{Ctx, TickResult};
 
 use crate::api;
+use crate::post::mail;
 use crate::source::SourceRecord;
 use crate::sync::{self, By, SyncError, Trigger};
 use crate::zone;
 
-/// The module's tick: every source that syncs daily, its calendar fetched.
+/// The module's tick: every source that syncs daily, its calendar fetched,
+/// and the weekend post mailed when it is due.
 pub async fn run(ctx: Ctx) -> TickResult {
     run_due(&ctx, Utc::now(), api::fetched).await
 }
@@ -64,6 +67,8 @@ where
             }
         }
     }
+    // After the syncs, so that the post has what they brought
+    mail::scheduled(ctx, now).await?;
     if unsynced.is_empty() {
         Ok(())
     } else {

@@ -54,3 +54,12 @@ fn placeholders_are_filled_in_both_languages_and_an_unknown_one_is_refused() {
         )
     );
 }
+
+#[test]
+fn the_subject_names_both_months_of_a_weekend_across_two() {
+    let day = |date: &str| date.parse::<NaiveDate>().unwrap();
+    assert_eq!(
+        subject("Matcher {datum}", day("2098-05-31"), day("2098-06-01")),
+        "Matcher 31 maj–1 juni"
+    );
+}

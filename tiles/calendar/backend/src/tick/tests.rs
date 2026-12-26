@@ -1,5 +1,7 @@
 //! The tick on a test database, fed with made-up text, with "now" given.
 
+use skali_module_api::serde_json::json;
+use skali_module_api::Mail;
 use skali_testing::{run, TestApp};
 
 use super::*;
@@ -42,5 +44,159 @@ fn every_source_that_syncs_daily_is_synced_once_by_the_schedule() {
                 ("c".to_string(), synced)
             ]
         );
+    });
+}
+
+/// The calendar with a source, a home venue and one address on the mail's
+/// list, and the weekly mail on. The mail's weekday is Sunday.
+async fn mailing() -> TestApp {
+    let app = TestApp::new(crate::module()).await;
+    let admin = app.admin().await;
+    let add = [
+        "source",
+        "add",
+        "club",
+        "--url",
+        URL,
+        "--team-suffix",
+        "Example Club",
+    ];
+    app.command(ADMIN, &add).await.unwrap();
+    let venues = json!({ "home_venues": ["sport hall"] });
+    app.send(&admin, "PUT", "/admin/weekend-post/settings", venues)
+        .await;
+    let address = json!({ "address": "ann@club.example" });
+    app.send(
+        &admin,
+        "POST",
+        "/admin/weekend-post/mail/recipients",
+        address,
+    )
+    .await;
+    let on = json!({ "enabled": true });
+    app.send(&admin, "PUT", "/admin/weekend-post/mail", on)
+        .await;
+    app
+}
+
+/// Home games on the weekends of 16–17 and 23–24 August 2098, each against a
+/// team of its own.
+fn home_games() -> Vec<u8> {
+    let events: String = [
+        ("20980816T100000", "North IF", "P12"),
+        ("20980817T130000", "South BK", "F11"),
+        ("20980823T100000", "East SK", "P12"),
+    ]
+    .iter()
+    .map(|(starts, opponent, team)| {
+        format!(
+            "BEGIN:VEVENT\nUID:{opponent}\n\
+             SUMMARY:Match: Example Club - {opponent} // {team} Example Club\n\
+             DTSTART;TZID=Europe/Stockholm:{starts}\nLOCATION:Sport Hall\nEND:VEVENT\n"
+        )
+    })
+    .collect();
+    format!("BEGIN:VCALENDAR\n{events}END:VCALENDAR\n").into_bytes()
+}
+
+/// A tick at `now`, after which the mails sent so far are answered.
+async fn tick_at(app: &TestApp, now: &str) -> Vec<Mail> {
+    let ctx = app.system_context().await;
+    run_due(&ctx, now.parse().unwrap(), |_| async { Ok(home_games()) })
+        .await
+        .unwrap();
+    app.outbox()
+}
+
+/// 10 August 2098 is a Sunday.
+#[test]
+fn the_post_is_mailed_from_the_weekday_until_the_weekend_starts() {
+    run(async {
+        let on_time = mailing().await;
+        let before = tick_at(&on_time, "2098-08-09T12:00:00Z").await.len();
+        // Sunday in Stockholm, still Saturday in UTC
+        let on_the_day = tick_at(&on_time, "2098-08-09T22:30:00Z").await.len();
+        let late = mailing().await;
+        let missed = tick_at(&late, "2098-08-12T03:00:00Z").await.len();
+        let too_late = mailing().await;
+        let started = tick_at(&too_late, "2098-08-16T03:00:00Z").await.len();
+        assert_eq!((before, on_the_day, missed, started), (0, 1, 1, 0));
+    });
+}
+
+#[test]
+fn the_same_weekend_is_mailed_once_also_by_two_ticks_at_the_same_time() {
+    run(async {
+        let app = mailing().await;
+        let sunday = "2098-08-10T03:00:00Z";
+        tokio::join!(tick_at(&app, sunday), tick_at(&app, sunday));
+        let sent = tick_at(&app, "2098-08-11T03:00:00Z").await.len();
+        assert_eq!(sent, 1);
+    });
+}
+
+#[test]
+fn nothing_is_mailed_while_the_mail_is_off() {
+    run(async {
+        let app = mailing().await;
+        let admin = app.admin().await;
+        let off = json!({ "enabled": false });
+        app.send(&admin, "PUT", "/admin/weekend-post/mail", off)
+            .await;
+        let sent = tick_at(&app, "2098-08-10T03:00:00Z").await;
+        assert_eq!(sent, []);
+    });
+}
+
+/// A background of 320 by 240.
+const PNG: &[u8] = include_bytes!("../../tests/fixtures/background.png");
+
+#[test]
+fn the_mail_has_the_subject_the_post_text_and_the_picture() {
+    run(async {
+        let app = mailing().await;
+        let admin = app.admin().await;
+        let subject = json!({ "subject_template": "Matcher {datum}" });
+        app.send(&admin, "PUT", "/admin/weekend-post/mail", subject)
+            .await;
+        app.post_file(&admin, "/admin/weekend-post/background", PNG.to_vec())
+            .await;
+        let sent = tick_at(&app, "2098-08-10T03:00:00Z").await;
+        let [mail] = sent.as_slice() else {
+            panic!("not one mail: {}", sent.len());
+        };
+        let attached: Vec<_> = mail
+            .attachments
+            .iter()
+            .map(|file| {
+                (
+                    file.name.as_str(),
+                    file.content_type.as_str(),
+                    file.bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+                )
+            })
+            .collect();
+        assert_eq!(
+            (mail.subject.as_str(), mail.text.as_str(), attached),
+            (
+                "Matcher 16–17 augusti",
+                "Här är veckans inlägg om hemmamatcherna.\n\n\
+                 🏀 Helgens hemmamatcher! 🏀\n\n\
+                 Lördag 16 aug\n10:00 P12 – North IF\n\n\
+                 Söndag 17 aug\n13:00 F11 – South BK\n\n\
+                 Kom och heja! 📣",
+                vec![("hemmamatcher-2098-08-16.png", "image/png", true)]
+            )
+        );
+    });
+}
+
+#[test]
+fn on_a_sunday_the_post_is_that_of_six_and_seven_days_later() {
+    run(async {
+        let app = mailing().await;
+        let sent = tick_at(&app, "2098-08-10T03:00:00Z").await;
+        let games = ["North IF", "South BK", "East SK"].map(|game| sent[0].text.contains(game));
+        assert_eq!(games, [true, true, false]);
     });
 }

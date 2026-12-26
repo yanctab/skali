@@ -3,6 +3,21 @@
 use chrono::{DateTime, Datelike, Days, NaiveDate, Utc};
 use chrono_tz::Tz;
 
+/// The last day on or before `today` that is this day of the week, numbered
+/// from 1 for Monday to 7 for Sunday.
+pub fn last(weekday: i16, today: NaiveDate) -> NaiveDate {
+    let back = (i64::from(today.weekday().number_from_monday()) - i64::from(weekday)).rem_euclid(7);
+    today - Days::new(back.unsigned_abs())
+}
+
+/// The first Saturday and Sunday that start after `day`.
+pub fn after(day: NaiveDate) -> (NaiveDate, NaiveDate) {
+    // From a Saturday it is a week ahead, from a Sunday six days
+    let ahead = (11 - u64::from(day.weekday().num_days_from_monday())) % 7 + 1;
+    let saturday = day + Days::new(ahead);
+    (saturday, saturday + Days::new(1))
+}
+
 /// The Saturday and Sunday of the weekend of the week that `now` is in, by
 /// the dates of `tz`: from Monday to Friday the coming one, on Saturday and
 /// Sunday the current one.
