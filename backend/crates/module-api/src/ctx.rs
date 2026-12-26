@@ -2,6 +2,7 @@
 //! check, the database, the audit call, the lookup of display names and the mail call.
 
 use std::collections::HashMap;
+use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -155,6 +156,32 @@ pub trait Directory: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = Result<DisplayNames, sqlx::Error>> + Send + 'a>>;
 }
 
+/// skali's one timezone, as an admin has set it (ADR 0030): a name from the
+/// tz database, checked by skali. A tile that needs local times parses the
+/// name with a library of its own choice.
+#[derive(Debug, Clone)]
+pub struct Timezone(String);
+
+impl Timezone {
+    /// Made by skali from a name it has checked; a tile receives it from
+    /// [`Ctx::timezone`].
+    #[doc(hidden)]
+    pub fn new(name: String) -> Self {
+        Timezone(name)
+    }
+
+    /// The tz database's name of the zone, such as `Europe/Stockholm`.
+    pub fn name(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for Timezone {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 /// The context of one request to a tile's route, of one command or of the
 /// module's tick. A
 /// handler takes it as an argument: `async fn greeting(ctx: Ctx) -> ...`.
@@ -166,6 +193,7 @@ pub struct Ctx {
     log: Arc<dyn Audit>,
     directory: Arc<dyn Directory>,
     mailer: Arc<dyn Mailer>,
+    timezone: Timezone,
 }
 
 impl Ctx {
@@ -177,6 +205,7 @@ impl Ctx {
         log: Arc<dyn Audit>,
         directory: Arc<dyn Directory>,
         mailer: Arc<dyn Mailer>,
+        timezone: Timezone,
     ) -> Self {
         Ctx {
             actor,
@@ -185,6 +214,7 @@ impl Ctx {
             log,
             directory,
             mailer,
+            timezone,
         }
     }
 
@@ -197,6 +227,13 @@ impl Ctx {
     /// tile's tables are in the schema named after its id: `hello.greeting`.
     pub fn db(&self) -> &sqlx::PgPool {
         &self.db
+    }
+
+    /// skali's one timezone, the zone to tell "today" and local times by.
+    /// It is `Europe/Stockholm` until an admin sets another, and is read
+    /// when the context is made (ADR 0030).
+    pub fn timezone(&self) -> Timezone {
+        self.timezone.clone()
     }
 
     /// Whether the actor may do another of the tile's actions, named

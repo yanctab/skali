@@ -18,6 +18,7 @@ use crate::http::{router, system_context, AppState};
 use crate::mail::Outbox;
 use crate::mcp_settings::{self, McpSettingsChange};
 pub use crate::recording::{record_logs, Logs};
+use crate::settings;
 use crate::testdb::TestDb;
 use crate::PanelLayout;
 
@@ -223,8 +224,10 @@ impl TestApp {
 
     /// The context the tile's tick gets: its actor is the system. For a
     /// tile to call what its tick calls with a time of the test's choice.
-    pub fn system_context(&self) -> Ctx {
+    pub async fn system_context(&self) -> Ctx {
         system_context(self.state.clone(), self.module.clone())
+            .await
+            .expect("the context is made")
     }
 
     /// The panel as the caller sees it (`GET /api/panel`).
@@ -245,6 +248,15 @@ impl TestApp {
         mcp_settings::change(&self.state.pool, admin, &change, None)
             .await
             .expect("the MCP settings are stored");
+    }
+
+    /// Sets skali's timezone, as an admin would: `name` is a name from the
+    /// tz database, such as `Pacific/Auckland`.
+    pub async fn set_timezone(&self, name: &str) {
+        let admin = self.user_id(ADMIN).await;
+        settings::set_timezone(&self.state.pool, admin, name, None)
+            .await
+            .expect("the timezone is stored");
     }
 
     /// A JSON-RPC request to `/mcp` as an MCP client sends it, such as

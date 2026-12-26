@@ -16,7 +16,8 @@ use std::sync::Arc;
 
 use axum::extract::ConnectInfo;
 use skali_module_api::{
-    Actor, Audit, AuditError, Authorize, Ctx, Directory, DisplayNames, Refused, Scope, UserId,
+    Actor, Audit, AuditError, Authorize, Ctx, Directory, DisplayNames, Refused, Scope, Timezone,
+    UserId,
 };
 
 use super::{ApiError, AppState};
@@ -24,6 +25,7 @@ use crate::auth::access::ScopeRef;
 use crate::auth::audit;
 use crate::auth::extractor::{authorize, authorize_action};
 use crate::auth::{store, Principal};
+use crate::settings;
 
 /// Who may call a route.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -181,6 +183,15 @@ struct Guarded {
     permission: String,
 }
 
+/// Why a module got no context.
+#[derive(Debug)]
+pub(crate) enum NoContext {
+    /// The principal may not do the action.
+    Refused(ApiError),
+    /// skali's timezone, which every context has, could not be read.
+    Timezone(sqlx::Error),
+}
+
 /// The context a module works in for `principal`, once it may do the
 /// module's action `permission`: the one check of routes and commands.
 pub(crate) async fn context(
@@ -189,7 +200,36 @@ pub(crate) async fn context(
     module: String,
     permission: &str,
     ip: Option<IpAddr>,
-) -> Result<Ctx, ApiError> {
+) -> Result<Ctx, NoContext> {
+    let checks = permitted(state, principal, module, permission, ip)
+        .await
+        .map_err(NoContext::Refused)?;
+    let zone = settings::timezone(&checks.state.pool)
+        .await
+        .map_err(NoContext::Timezone)?;
+    Ok(checks.into_ctx(Timezone::new(zone)))
+}
+
+/// Whether `principal` may do the module's action `permission`: the check of
+/// [`context`], without making one.
+pub(crate) async fn may(
+    state: AppState,
+    principal: Principal,
+    module: String,
+    permission: &str,
+) -> bool {
+    permitted(state, principal, module, permission, None)
+        .await
+        .is_ok()
+}
+
+async fn permitted(
+    state: AppState,
+    principal: Principal,
+    module: String,
+    permission: &str,
+    ip: Option<IpAddr>,
+) -> Result<Checks, ApiError> {
     let checks = Checks {
         state,
         acting: Acting::For(principal),
@@ -197,7 +237,7 @@ pub(crate) async fn context(
         ip,
     };
     checks.action(permission, None).await?;
-    Ok(checks.into_ctx())
+    Ok(checks)
 }
 
 /// The context of an MCP tool call: that of [`context`], with a sender that
@@ -208,7 +248,7 @@ pub(crate) async fn tool_context(
     module: String,
     permission: &str,
     ip: Option<IpAddr>,
-) -> Result<Ctx, ApiError> {
+) -> Result<Ctx, NoContext> {
     let state = AppState {
         mailer: crate::mail::refused_to_tools(),
         ..state
@@ -218,14 +258,15 @@ pub(crate) async fn tool_context(
 
 /// The context of a module's tick, whose actor is the system. Only
 /// `skali tick` and the test support for it call this.
-pub(crate) fn system_context(state: AppState, module: String) -> Ctx {
-    Checks {
+pub(crate) async fn system_context(state: AppState, module: String) -> Result<Ctx, sqlx::Error> {
+    let zone = settings::timezone(&state.pool).await?;
+    Ok(Checks {
         state,
         acting: Acting::System,
         module,
         ip: None,
     }
-    .into_ctx()
+    .into_ctx(Timezone::new(zone)))
 }
 
 /// Lets a request through only when its principal may do the action the
@@ -248,7 +289,11 @@ async fn action_guard(State(guarded): State<Guarded>, request: Request, next: Ne
         .map(|peer| state.config.client_ip(&parts.headers, peer.0));
     match context(state, principal, module, &permission, ip).await {
         Ok(ctx) => parts.extensions.insert(ctx),
-        Err(error) => return error.into_response(),
+        Err(NoContext::Refused(error)) => return error.into_response(),
+        Err(NoContext::Timezone(error)) => {
+            tracing::error!(%error, "could not read the timezone");
+            return ApiError::internal().into_response();
+        }
     };
     next.run(Request::from_parts(parts, body)).await
 }
@@ -271,7 +316,7 @@ enum Acting {
 }
 
 impl Checks {
-    fn into_ctx(self) -> Ctx {
+    fn into_ctx(self, timezone: Timezone) -> Ctx {
         let checks = Arc::new(self);
         Ctx::new(
             match &checks.acting {
@@ -283,6 +328,7 @@ impl Checks {
             checks.clone(),
             checks.clone(),
             checks.state.mailer.clone(),
+            timezone,
         )
     }
 

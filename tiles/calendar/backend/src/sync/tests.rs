@@ -23,7 +23,7 @@ async fn app_with(names: &[&str]) -> TestApp {
 }
 
 async fn source(app: &TestApp, name: &str) -> SourceRecord {
-    let sources = api::sources(&app.system_context()).await.unwrap();
+    let sources = api::sources(&app.system_context().await).await.unwrap();
     let found = sources.into_iter().find(|source| source.name == name);
     found.expect("the source")
 }
@@ -53,7 +53,7 @@ async fn sync_at(app: &TestApp, name: &str, now: &str, feed: Vec<u8>) -> Run {
         confirmed: false,
     };
     let source = source(app, name).await;
-    let ctx = app.system_context();
+    let ctx = app.system_context().await;
     sync(ctx.db(), &source, async { Ok(feed) }, by, at(now))
         .await
         .unwrap()
@@ -62,7 +62,7 @@ async fn sync_at(app: &TestApp, name: &str, now: &str, feed: Vec<u8>) -> Run {
 /// The uids of a source's imported events, the earliest first.
 async fn uids(app: &TestApp, name: &str) -> Vec<String> {
     let id = source(app, name).await.id;
-    let ctx = app.system_context();
+    let ctx = app.system_context().await;
     let stored = repo::imported_events(ctx.db(), id, zone::club())
         .await
         .unwrap();
@@ -167,7 +167,7 @@ fn a_description_is_stored_and_never_logged() {
         let feed = calendar(&[("a", "20980810")]);
         sync_at(&app, "club", "2098-08-01T12:00:00Z", feed).await;
         let id = source(&app, "club").await.id;
-        let ctx = app.system_context();
+        let ctx = app.system_context().await;
         let stored = repo::imported_events(ctx.db(), id, zone::club())
             .await
             .unwrap();

@@ -5,7 +5,7 @@ use clap::{Arg, ArgMatches};
 use skali_module_api::{Module, Refused};
 
 use crate::auth::{store, Principal};
-use crate::http::{context, AppState};
+use crate::http::{context, AppState, NoContext};
 
 /// `skali <module-id>` with the module's commands, or none when it has none.
 pub(crate) fn subcommand(module: &Module) -> Option<clap::Command> {
@@ -69,9 +69,14 @@ pub(crate) async fn run(
         .await
         .map_err(|error| {
             let called = format!("`{module_id} {name}`");
-            match error.refused() {
-                Refused::NotFound => format!("{called} is not there: its tile is turned off"),
-                _ => format!("{acting} may not run {called}: it takes {module_id}.{permission}"),
+            match error {
+                NoContext::Refused(error) if error.refused() == Refused::NotFound => {
+                    format!("{called} is not there: its tile is turned off")
+                }
+                NoContext::Refused(_) => {
+                    format!("{acting} may not run {called}: it takes {module_id}.{permission}")
+                }
+                NoContext::Timezone(error) => format!("could not read the timezone: {error}"),
             }
         })?;
     command.run(ctx, matches.clone()).await

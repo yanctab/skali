@@ -136,7 +136,7 @@ fn a_mail_that_is_not_valid_is_refused_and_nothing_reaches_the_mailer() {
     }
     run(async {
         let app = TestApp::new(notes()).await;
-        let ctx = app.system_context();
+        let ctx = app.system_context().await;
         let (mails, expected): (Vec<_>, Vec<_>) = refused.into_iter().unzip();
         let mut errors = Vec::new();
         for mail in mails {
@@ -156,7 +156,7 @@ fn fifty_addresses_and_attachments_of_ten_megabytes_are_sent() {
     };
     run(async {
         let app = TestApp::new(notes()).await;
-        let sent = app.system_context().mail().send(mail).await;
+        let sent = app.system_context().await.mail().send(mail).await;
         assert_eq!(sent.map(|results| results.len()), Ok(50));
     });
 }

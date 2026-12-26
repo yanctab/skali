@@ -43,7 +43,7 @@ mod error;
 mod routes;
 
 pub use error::ApiError;
-pub(crate) use routes::{context, system_context, tool_context};
+pub(crate) use routes::{context, may, system_context, tool_context, NoContext};
 pub use routes::{Declared, RouteRule};
 
 /// What every request handler can reach.

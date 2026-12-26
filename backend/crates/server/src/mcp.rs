@@ -24,7 +24,7 @@ use skali_module_api::{Module, Refused, Tool, ToolResult};
 use crate::auth::csrf::origin_of;
 use crate::auth::Principal;
 use crate::commands::account;
-use crate::http::{context, tool_context, ApiError, AppState};
+use crate::http::{may, tool_context, ApiError, AppState, NoContext};
 use crate::mcp_limit::{self, Limiter};
 use crate::mcp_settings;
 
@@ -77,7 +77,13 @@ impl McpServer {
             self.address,
         )
         .await
-        .map_err(|_| unknown_tool(name))?;
+        .map_err(|error| match error {
+            NoContext::Refused(_) => unknown_tool(name),
+            NoContext::Timezone(error) => {
+                tracing::error!(%error, "could not read the timezone");
+                McpError::internal_error("could not read the timezone", None)
+            }
+        })?;
         Ok(tool.call(ctx, args).await)
     }
 }
@@ -296,15 +302,13 @@ pub(crate) async fn visible_tools<'a>(
     let mut visible = Vec::new();
     for module in state.modules.iter() {
         for tool in &module.tools {
-            let allowed = context(
+            let allowed = may(
                 state.clone(),
                 principal.clone(),
                 module.id.clone(),
                 &tool.permission,
-                None,
             )
-            .await
-            .is_ok();
+            .await;
             if allowed {
                 visible.push((module, tool));
             }
@@ -366,13 +370,16 @@ pub(crate) async fn call(
         None,
     )
     .await
-    .map_err(|error| match error.refused() {
-        Refused::NotFound => format!("`{name}` is not there: its tile is turned off"),
-        _ => format!(
+    .map_err(|error| match error {
+        NoContext::Refused(error) if error.refused() == Refused::NotFound => {
+            format!("`{name}` is not there: its tile is turned off")
+        }
+        NoContext::Refused(_) => format!(
             "{} may not call `{name}`: it takes {}",
             acting.unwrap_or("an anonymous caller"),
             module.permission_name(permission)
         ),
+        NoContext::Timezone(error) => format!("could not read the timezone: {error}"),
     })?;
     let result = tool.call(ctx, args).await?;
     serde_json::to_string_pretty(&result).map_err(|error| error.to_string())

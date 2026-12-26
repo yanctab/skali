@@ -32,8 +32,8 @@ An early skeleton. What works today:
   bytes in parts: the answer names the marker to pass as `next_part` in the next call;
 - one timezone for skali, `Europe/Stockholm` until an admin sets another with
   `skali settings timezone <name> --as <admin>` or `PUT /api/admin/settings`
-  ([ADR 0030](docs/adr/0030-one-timezone.md)); there is no page for it yet, and no tile reads it
-  yet;
+  ([ADR 0030](docs/adr/0030-one-timezone.md)); there is no page for it yet. A tile reads it
+  with `ctx.timezone()`; the calendar does not use it yet;
 - build variants: `variants/<name>.toml` lists the tiles, and
   `just build <name>` builds a `skali` program with exactly those;
 - the program: `skali describe [--json]`, `skali serve` and
