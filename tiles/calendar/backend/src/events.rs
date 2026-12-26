@@ -44,6 +44,8 @@ pub struct Filter {
     pub kinds: Option<Vec<Kind>>,
     /// `svenskalag` or `manual`.
     pub origin: Option<&'static str>,
+    /// Scheduled and cancelled alike when none.
+    pub status: Option<Status>,
     /// The first and last day of the period, both included, in the club's
     /// timezone. An event is on every day from its start to its end, and is
     /// listed when one of them is in the period.
@@ -88,6 +90,7 @@ pub async fn list(db: impl PgExecutor<'_>, filter: &Filter) -> Result<Page, sqlx
            AND ($6::date IS NULL OR (starts_at AT TIME ZONE $7)::date <= $6)
            AND ($8::date IS NULL OR (greatest(starts_at, ends_at - interval '1 microsecond')
                    AT TIME ZONE $7)::date < $8)
+           AND ($11::text IS NULL OR status = $11)
          ORDER BY starts_at {order}, team {order}, id {order}
          LIMIT $9 OFFSET $10"
     );
@@ -103,6 +106,7 @@ pub async fn list(db: impl PgExecutor<'_>, filter: &Filter) -> Result<Page, sqlx
         // One more than asked for tells whether there is more
         .bind(filter.limit.map(|limit| limit + 1))
         .bind(filter.offset)
+        .bind(filter.status.map(Status::as_str))
         .fetch_all(db)
         .await?;
     let mut events = rows

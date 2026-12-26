@@ -15,7 +15,7 @@ use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
 use crate::events::{Filter, Page};
-use crate::source::{Invalid, Kind, Source, SourceRecord};
+use crate::source::{Invalid, Kind, Source, SourceRecord, Status};
 use crate::sync::{self, By, Counts, Outcome, Preview, Run, SyncError, Trigger};
 use crate::{events, fetch, repo, season, zone};
 
@@ -76,6 +76,8 @@ pub struct Asked {
     pub to: Option<String>,
     /// `svenskalag` or `manual`.
     pub origin: Option<String>,
+    /// Only the tool `list_games` asks by status: no route takes it.
+    pub status: Option<Status>,
     /// Whether club events are listed: they are unless this says not.
     pub club: Option<String>,
     /// Only events that ended before this day.
@@ -191,6 +193,7 @@ fn filter(asked: Asked) -> Result<Filter, ReadError> {
         club,
         kinds: (!kinds.is_empty()).then_some(kinds),
         origin,
+        status: asked.status,
         from,
         to,
     })

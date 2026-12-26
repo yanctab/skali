@@ -48,6 +48,7 @@ pub(crate) async fn games(
         club: true,
         kinds: Some(vec![Kind::Match, Kind::Cup]),
         origin: None,
+        status: None,
         from: Some(from),
         to: Some(to),
         before: None,

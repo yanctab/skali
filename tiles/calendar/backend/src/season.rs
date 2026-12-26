@@ -35,7 +35,7 @@ pub struct Season {
 
 /// The name of the season a day is in; none outside the years that two
 /// digits can name.
-fn name(day: NaiveDate) -> Option<String> {
+pub fn name(day: NaiveDate) -> Option<String> {
     let half = if day.month() <= 6 { "VT" } else { "HT" };
     (2000..=2099)
         .contains(&day.year())
