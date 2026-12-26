@@ -18,13 +18,13 @@ fn an_uploaded_png_jpeg_or_webp_is_stored_with_its_content_type() {
         ];
 
         for (content_type, bytes) in files {
-            let app = TestApp::new(tile_games::module()).await;
+            let app = TestApp::new(tile_calendar::module()).await;
             let admin = app.admin().await;
 
             let answer = app.post_file(&admin, BACKGROUND, bytes.to_vec()).await;
 
             let stored: (String, Vec<u8>) = sqlx::query_as(
-                "SELECT content_type, bytes FROM games.post_image WHERE kind = 'background'",
+                "SELECT content_type, bytes FROM calendar.post_image WHERE kind = 'background'",
             )
             .fetch_one(app.db())
             .await
@@ -40,7 +40,7 @@ fn an_uploaded_png_jpeg_or_webp_is_stored_with_its_content_type() {
 #[test]
 fn a_file_that_is_no_png_jpeg_or_webp_by_content_is_refused() {
     run(async {
-        let app = TestApp::new(tile_games::module()).await;
+        let app = TestApp::new(tile_calendar::module()).await;
         let admin = app.admin().await;
         let svg: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>"#;
         let renamed: &[u8] = b"#!/bin/sh\necho this is background.png";
@@ -65,7 +65,7 @@ fn a_file_over_five_megabytes_is_refused() {
         for size in [5 * 1024 * 1024, 5 * 1024 * 1024 + 1, 7 * 1024 * 1024] {
             let mut bytes = PNG.to_vec();
             bytes.resize(size, 0);
-            let app = TestApp::new(tile_games::module()).await;
+            let app = TestApp::new(tile_calendar::module()).await;
             let admin = app.admin().await;
             let answer = app.post_file(&admin, BACKGROUND, bytes).await;
             answers.push((answer.status, answer.body));
@@ -79,7 +79,7 @@ fn a_file_over_five_megabytes_is_refused() {
 #[test]
 fn a_second_upload_replaces_the_first() {
     run(async {
-        let app = TestApp::new(tile_games::module()).await;
+        let app = TestApp::new(tile_calendar::module()).await;
         let admin = app.admin().await;
         let jpeg: &[u8] = include_bytes!("fixtures/background.jpg");
         app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
@@ -87,7 +87,7 @@ fn a_second_upload_replaces_the_first() {
         let answer = app.post_file(&admin, BACKGROUND, jpeg.to_vec()).await;
 
         let stored: Vec<(String, Vec<u8>)> =
-            sqlx::query_as("SELECT content_type, bytes FROM games.post_image")
+            sqlx::query_as("SELECT content_type, bytes FROM calendar.post_image")
                 .fetch_all(app.db())
                 .await
                 .unwrap();
@@ -101,14 +101,14 @@ fn a_second_upload_replaces_the_first() {
 #[test]
 fn an_upload_is_put_in_the_audit_log_with_its_type_and_size() {
     run(async {
-        let app = TestApp::new(tile_games::module()).await;
+        let app = TestApp::new(tile_calendar::module()).await;
         let admin = app.admin().await;
 
         app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
 
         let details: Vec<String> = sqlx::query_scalar(
             "SELECT details::text FROM skali.audit_log
-             WHERE action = 'games.post.background_set'",
+             WHERE action = 'calendar.weekend_post.background_set'",
         )
         .fetch_all(app.db())
         .await
@@ -126,9 +126,9 @@ fn an_upload_is_put_in_the_audit_log_with_its_type_and_size() {
 }
 
 #[test]
-fn without_games_configure_an_upload_is_refused_and_there_is_no_background_before_one() {
+fn without_calendar_configure_an_upload_is_refused_and_there_is_no_background_before_one() {
     run(async {
-        let app = TestApp::new(tile_games::module()).await;
+        let app = TestApp::new(tile_calendar::module()).await;
         let admin = app.admin().await;
         let bob = app.user("bob@club.example").await;
         app.grant_to_user("weekend-post", "bob@club.example").await;
@@ -143,7 +143,7 @@ fn without_games_configure_an_upload_is_refused_and_there_is_no_background_befor
 #[test]
 fn without_a_given_background_render_draws_on_the_stored_one_and_says_when_there_is_none() {
     run(async {
-        let app = TestApp::new(tile_games::module()).await;
+        let app = TestApp::new(tile_calendar::module()).await;
         let admin = app.admin().await;
         let file = |name: &str| {
             let name = format!("post-background-{}-{name}", std::process::id());
@@ -177,7 +177,7 @@ fn without_a_given_background_render_draws_on_the_stored_one_and_says_when_there
 
         let drawn = std::fs::read(&out).unwrap_or_default();
         let _ = (std::fs::remove_file(&games), std::fs::remove_file(&out));
-        let none = "there is no stored background: upload one in the games settings or give \
+        let none = "there is no stored background: upload one in the calendar settings or give \
                     --background";
         assert_eq!(
             (without, with.is_ok(), drawn.starts_with(b"\x89PNG")),

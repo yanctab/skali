@@ -1,0 +1,64 @@
+//! The weekend post: next weekend's home matches and cups, made ready to post (ADR 0024).
+
+pub(crate) mod api;
+mod auto;
+pub(crate) mod cli;
+pub(crate) mod image;
+mod layout;
+mod look;
+mod names;
+mod render;
+pub(crate) mod routes;
+pub(crate) mod rows;
+mod sample;
+mod saved;
+pub(crate) mod settings;
+mod template;
+mod weekend;
+
+use chrono::{NaiveDate, NaiveTime, Utc};
+use chrono_tz::Tz;
+use skali_module_api::axum::response::{IntoResponse, Response};
+use skali_module_api::axum::Json;
+use skali_module_api::serde_json::json;
+use skali_module_api::{sqlx, Ctx};
+
+use crate::events::{self, Filter, Listed};
+use crate::source::Kind;
+use crate::zone;
+
+/// The weekend of `date`, or without one next weekend, by the club's dates.
+pub(crate) fn weekend_of(date: Option<NaiveDate>) -> (NaiveDate, NaiveDate) {
+    match date {
+        // The weekend of the week of that date, whatever the timezone
+        Some(date) => weekend::next(date.and_time(NaiveTime::MIN).and_utc(), Tz::UTC),
+        None => weekend::next(Utc::now(), zone::club()),
+    }
+}
+
+/// The matches and cups of a period, both days included, wherever they are
+/// from: those of the feed and those added by hand.
+pub(crate) async fn games(
+    ctx: &Ctx,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Vec<Listed>, sqlx::Error> {
+    let filter = Filter {
+        teams: Vec::new(),
+        club: true,
+        kinds: vec![Kind::Match, Kind::Cup],
+        origin: None,
+        from: Some(from),
+        to: Some(to),
+        before: None,
+        limit: None,
+        offset: 0,
+    };
+    Ok(events::list(ctx.db(), &filter).await?.events)
+}
+
+/// `GET /weekend-post/weekend`: the two days of next weekend.
+pub async fn weekend() -> Response {
+    let (saturday, sunday) = weekend_of(None);
+    Json(json!({ "saturday": saturday, "sunday": sunday })).into_response()
+}

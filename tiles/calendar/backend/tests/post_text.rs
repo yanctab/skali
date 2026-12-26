@@ -12,7 +12,7 @@ const RENDER: &str = "/weekend-post/render";
 #[test]
 fn the_text_is_built_from_the_given_rows_with_the_stored_templates() {
     run(async {
-        let app = TestApp::new(tile_games::module()).await;
+        let app = TestApp::new(tile_calendar::module()).await;
         let (_, ids) = next_weekend(&app, &TWO).await;
         let admin = app.admin().await;
         let templates = json!({
@@ -36,7 +36,7 @@ fn the_text_is_built_from_the_given_rows_with_the_stored_templates() {
 #[test]
 fn a_template_with_an_unknown_placeholder_is_refused_and_a_saved_one_is_read_back() {
     run(async {
-        let app = TestApp::new(tile_games::module()).await;
+        let app = TestApp::new(tile_calendar::module()).await;
         let admin = app.admin().await;
         let save = |body| app.send(&admin, "PUT", SETTINGS, body);
         save(json!({ "home_venues": ["Sport Hall"] })).await;
@@ -76,7 +76,7 @@ fn a_template_with_an_unknown_placeholder_is_refused_and_a_saved_one_is_read_bac
 #[test]
 fn an_id_that_is_not_among_next_weekends_rows_is_rows_changed() {
     run(async {
-        let app = TestApp::new(tile_games::module()).await;
+        let app = TestApp::new(tile_calendar::module()).await;
         let (_, ids) = next_weekend(&app, &TWO).await;
         let admin = app.admin().await;
 

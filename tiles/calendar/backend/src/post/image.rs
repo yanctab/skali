@@ -28,7 +28,7 @@ pub async fn set_background(
     bytes: &[u8],
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO games.post_image (kind, bytes, content_type, size)
+        "INSERT INTO calendar.post_image (kind, bytes, content_type, size)
          VALUES ('background', $1, $2, $3)
          ON CONFLICT (kind) DO UPDATE
          SET bytes = $1, content_type = $2, size = $3, updated_at = now()",
@@ -44,7 +44,7 @@ pub async fn set_background(
 /// Puts the sample, a PNG, in the place of the one there was.
 pub async fn set_sample(db: &PgPool, bytes: &[u8]) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO games.post_image (kind, bytes, content_type, size)
+        "INSERT INTO calendar.post_image (kind, bytes, content_type, size)
          VALUES ('sample', $1, 'image/png', $2)
          ON CONFLICT (kind) DO UPDATE
          SET bytes = $1, content_type = 'image/png', size = $2, updated_at = now()",
@@ -73,7 +73,7 @@ pub async fn sample(db: &PgPool) -> Result<Option<Image>, sqlx::Error> {
 
 async fn stored(db: &PgPool, kind: &str) -> Result<Option<Image>, sqlx::Error> {
     let row: Option<(String, Vec<u8>)> =
-        sqlx::query_as("SELECT content_type, bytes FROM games.post_image WHERE kind = $1")
+        sqlx::query_as("SELECT content_type, bytes FROM calendar.post_image WHERE kind = $1")
             .bind(kind)
             .fetch_optional(db)
             .await?;

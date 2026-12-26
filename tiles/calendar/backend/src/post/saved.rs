@@ -120,7 +120,7 @@ impl Fields {
 /// The saved look, or the default one.
 pub async fn load(db: &PgPool) -> Result<Fields, sqlx::Error> {
     let stored: Option<Option<String>> =
-        sqlx::query_scalar("SELECT look::text FROM games.post_settings WHERE id = 1")
+        sqlx::query_scalar("SELECT look::text FROM calendar.post_settings WHERE id = 1")
             .fetch_optional(db)
             .await?;
     match stored.flatten() {
@@ -131,7 +131,7 @@ pub async fn load(db: &PgPool) -> Result<Fields, sqlx::Error> {
 
 pub async fn save(db: &PgPool, fields: &Fields) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO games.post_settings (id, look) VALUES (1, $1::jsonb)
+        "INSERT INTO calendar.post_settings (id, look) VALUES (1, $1::jsonb)
          ON CONFLICT (id) DO UPDATE SET look = excluded.look, updated_at = now()",
     )
     .bind(json!(fields).to_string())

@@ -2937,15 +2937,19 @@ dependencies = [
 name = "tile-calendar"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "chrono-tz",
+ "imagesize",
  "rcgen",
  "reqwest",
+ "resvg",
  "skali-module-api",
  "skali-testing",
  "tokio",
  "tokio-rustls",
  "tracing",
+ "ttf-parser",
 ]
 
 [[package]]
@@ -2970,19 +2974,15 @@ dependencies = [
 name = "tile-games"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
  "chrono",
  "chrono-tz",
- "imagesize",
  "rcgen",
  "reqwest",
- "resvg",
  "skali-module-api",
  "skali-testing",
  "tokio",
  "tokio-rustls",
  "tracing",
- "ttf-parser",
 ]
 
 [[package]]

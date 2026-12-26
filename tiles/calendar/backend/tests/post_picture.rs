@@ -17,7 +17,7 @@ const PNG: &[u8] = include_bytes!("fixtures/background.png");
 #[test]
 fn the_answer_has_the_picture_as_a_png_of_the_backgrounds_size() {
     run(async {
-        let app = TestApp::new(tile_games::module()).await;
+        let app = TestApp::new(tile_calendar::module()).await;
         let (_, ids) = next_weekend(&app, &TWO).await;
         let admin = app.admin().await;
         app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
@@ -48,7 +48,7 @@ fn the_answer_has_the_picture_as_a_png_of_the_backgrounds_size() {
 #[test]
 fn a_list_too_long_for_the_area_gives_the_text_without_a_picture() {
     run(async {
-        let app = TestApp::new(tile_games::module()).await;
+        let app = TestApp::new(tile_calendar::module()).await;
         // Too wide for the right half at any size of the font
         let opponent = "North ".repeat(60);
         let (_, ids) = next_weekend(&app, &[("P12", "10", &opponent)]).await;
@@ -76,7 +76,7 @@ fn a_list_too_long_for_the_area_gives_the_text_without_a_picture() {
 #[test]
 fn without_a_background_there_is_no_picture_and_the_reason_is_given() {
     run(async {
-        let app = TestApp::new(tile_games::module()).await;
+        let app = TestApp::new(tile_calendar::module()).await;
         let (_, ids) = next_weekend(&app, &TWO).await;
         let admin = app.admin().await;
 
@@ -100,7 +100,7 @@ fn a_background_that_cannot_be_decoded_gives_the_text_and_logs_why() {
         .build()
         .unwrap();
     let (answer, logged) = runtime.block_on(async {
-        let app = TestApp::new(tile_games::module()).await;
+        let app = TestApp::new(tile_calendar::module()).await;
         let (_, ids) = next_weekend(&app, &TWO).await;
         let admin = app.admin().await;
         // The header says PNG of 320 by 240, and the pixels are cut off
