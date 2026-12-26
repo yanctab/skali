@@ -13,7 +13,11 @@ const sources = import.meta.glob<string>(["./**/*.tsx", "!**/*.test.*"], {
 
 // The tiles that are on the kit; their folders are outside the app's
 const tiles = import.meta.glob<string>(
-  "../../../tiles/{context,teams,hello}/frontend/src/**/*.tsx",
+  [
+    "../../../tiles/{calendar,context,teams,hello}/frontend/src/**/*.tsx",
+    // Still to be moved to the kit (#578): another change holds the file
+    "!../../../tiles/calendar/frontend/src/EventList.tsx",
+  ],
   {
     query: "?raw",
     import: "default",
@@ -41,7 +45,7 @@ describe("the panel app", () => {
   });
 });
 
-describe("the context, teams and hello tiles", () => {
+describe("the calendar, context, teams and hello tiles", () => {
   it("have no look of their own: it is the kit's", () => {
     expect(Object.keys(tiles).length).toBeGreaterThan(20);
     expect(ownLooks(tiles)).toEqual([]);

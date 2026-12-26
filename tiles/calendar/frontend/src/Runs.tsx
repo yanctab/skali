@@ -1,4 +1,4 @@
-import { Badge, Row, RowList } from "@skali/kit";
+import { Badge, LeadNote, Row, RowList } from "@skali/kit";
 
 /** One sync, as the log has it. The counts of a stopped one are of what it did not do. */
 export interface Run {
@@ -51,8 +51,8 @@ export function Runs({ runs }: { runs: Run[] }) {
           key={run.id}
           lead={
             <>
-              <span className="font-semibold">{run.started_at.slice(11, 16)}</span>
-              <span className="text-sm text-muted">{shortDate(run.started_at)}</span>
+              {run.started_at.slice(11, 16)}
+              <LeadNote>{shortDate(run.started_at)}</LeadNote>
             </>
           }
           title={results[run.result]}

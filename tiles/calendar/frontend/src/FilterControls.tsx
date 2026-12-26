@@ -1,4 +1,4 @@
-import { Checkbox, FormField, Select, Switch } from "@skali/kit";
+import { Checkbox, FormField, Hint, Select, Switch } from "@skali/kit";
 import type { ReactNode } from "react";
 import type { Filter, Kind, Origin, Season } from "./query";
 import { kindNames } from "./schedule";
@@ -29,7 +29,7 @@ export function FilterControls({
   const change = (part: Partial<Filter>) => onChange({ ...filter, ...part });
   return (
     <div className="flex flex-col gap-5">
-      <p className="text-sm text-muted">Where nothing is ticked, everything is listed.</p>
+      <Hint>Where nothing is ticked, everything is listed.</Hint>
       {teams.length > 0 && (
         <Choices
           legend="Teams"

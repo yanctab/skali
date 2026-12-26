@@ -1,5 +1,5 @@
 import { ApiError, type Client } from "@skali/client";
-import { FormField, Message, SectionTitle, Select, Switch, TextInput } from "@skali/kit";
+import { FormField, Hint, Message, SectionTitle, Select, Switch, TextInput } from "@skali/kit";
 import type { ReactNode } from "react";
 
 export const LOOK = "/admin/weekend-post/look";
@@ -144,10 +144,10 @@ export function LookFields({ look, refused, onChange }: LookFieldsProps) {
           </Message>
         )}
         {look.auto_adjust && (
-          <p className="text-sm text-muted">
+          <Hint>
             Upload a square background with the right side free from 44 % across: the games are
             written there. Your own headline and logo go on the left and in the top-left corner.
-          </p>
+          </Hint>
         )}
       </div>
       {byHand && (

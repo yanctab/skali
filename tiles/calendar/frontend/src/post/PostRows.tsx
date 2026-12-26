@@ -1,4 +1,4 @@
-import { Badge, Checkbox, Panel, RowList, SectionTitle } from "@skali/kit";
+import { Badge, Checkbox, Hint, Panel, RowList, SectionTitle } from "@skali/kit";
 import { clock, dayName } from "../schedule";
 
 /** A home game as the post lists it; an internal game has two teams and no opponent. */
@@ -70,7 +70,7 @@ export function PostRows({ post, unticked, onTick }: PostRowsProps) {
                             row.opponent && <span>{row.opponent}</span>
                           )}
                         </span>
-                        <span className="text-sm text-muted">{row.venue}</span>
+                        <Hint as="span">{row.venue}</Hint>
                       </span>
                     }
                   />

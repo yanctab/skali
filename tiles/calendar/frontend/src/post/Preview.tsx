@@ -1,5 +1,5 @@
 import { ApiError, type Client } from "@skali/client";
-import { Badge, FormField, PictureFrame, Select, type TilePageProps } from "@skali/kit";
+import { Badge, FormField, Hint, PictureFrame, Select, type TilePageProps } from "@skali/kit";
 import { useEffect, useState } from "react";
 import { refusalText, type Look } from "./Look";
 
@@ -89,10 +89,10 @@ export function PreviewView({ look, image, problem, stretched }: Drawn & { look:
         </PictureFrame>
       )}
       {image && look.auto_adjust && (
-        <p className="text-sm text-muted">
+        <Hint>
           The dashed lines show where the games are written: the inner area for 1–4 games, the outer
           one for 5–12.
-        </p>
+        </Hint>
       )}
       <p role="status" className={problem ? "text-muted" : "sr-only"}>
         {problem}
