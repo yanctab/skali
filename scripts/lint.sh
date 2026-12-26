@@ -12,6 +12,13 @@ if compgen -G "$REPO_DIR/.github/workflows/*.y*ml" > /dev/null; then
 fi
 
 if [[ -f "$REPO_DIR/Cargo.toml" ]]; then
+    # The tiles are listed by name, and cargo leaves out one that is not listed
+    members="$(cargo metadata --no-deps --format-version 1 --manifest-path "$REPO_DIR/Cargo.toml" |
+        jq -r '.packages[].manifest_path')"
+    for manifest in "$REPO_DIR"/tiles/*/backend/Cargo.toml; do
+        [[ ! -f "$manifest" ]] || grep -qxF -- "$manifest" <<< "$members" ||
+            die "$(dirname "${manifest#"$REPO_DIR"/}") is not in the members list of Cargo.toml"
+    done
     cargo fmt --all --check || die "the code is not formatted: run 'just fmt'"
     cargo clippy --workspace --all-targets "${SKALI_NO_DEP_DEBUG[@]}" --quiet -- -D warnings
 fi

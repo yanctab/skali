@@ -1,6 +1,14 @@
 [workspace]
 resolver = "2"
-members = ["backend/crates/*", "tiles/*/backend"]
+# The tiles are listed by name because Dependabot does not understand
+# `tiles/*/backend`. `just new-tile` adds to the list; lint names a missing one.
+members = [
+    "backend/crates/*",
+    "tiles/calendar/backend",
+    "tiles/context/backend",
+    "tiles/hello/backend",
+    "tiles/teams/backend",
+]
 
 # Less disk: no debug info for dependencies. The workspace's own crates keep
 # line tables, which the scripts set (scripts/lib.sh).

@@ -14,6 +14,8 @@
 #   the images group finds nothing until a base image gets a versioned tag
 version: 2
 updates:
+  # the workspace: Cargo.toml at the root lists the tiles by name, as Dependabot
+  # finds no tile through tiles/*/backend and then updates nothing
   - package-ecosystem: cargo
     directory: /
     schedule:
