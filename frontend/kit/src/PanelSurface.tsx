@@ -14,7 +14,7 @@ export function PanelSurface({ roomBelow = false, children }: PanelSurfaceProps)
   const foot = roomBelow ? "pb-[calc(100dvh-3.75rem)]" : "pb-14 md:pb-20";
   return (
     <div
-      className={`surface-dark panel-glow min-h-[calc(100dvh-3.75rem)] px-4 pt-9 md:px-6 md:pt-16 ${foot}`}
+      className={`surface-dark panel-glow under-bar min-h-[calc(100dvh-3.75rem)] px-4 pt-9 md:px-6 md:pt-16 ${foot}`}
     >
       <div className="mx-auto max-w-6xl">{children}</div>
     </div>
