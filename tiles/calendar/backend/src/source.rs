@@ -9,7 +9,6 @@ use skali_module_api::serde::{Deserialize, Serialize, Serializer};
 
 use crate::{ical, svenskalag};
 
-const DEFAULT_TIMEZONE: &str = "Europe/Stockholm";
 const DEFAULT_PRACTICE_WORD: &str = "träning";
 
 /// A source kind with its settings.
@@ -60,9 +59,6 @@ pub struct Svenskalag {
     /// Plain words that mark a title as a practice.
     #[serde(default = "default_practice_words")]
     pub practice_words: Vec<String>,
-    /// The timezone of the feed's local times.
-    #[serde(default = "default_timezone")]
-    pub timezone: String,
 }
 
 // The address can carry a private key, so no debug output shows it
@@ -72,13 +68,8 @@ impl fmt::Debug for Svenskalag {
             .field("team_suffix", &self.team_suffix)
             .field("cup_words", &self.cup_words)
             .field("practice_words", &self.practice_words)
-            .field("timezone", &self.timezone)
             .finish_non_exhaustive()
     }
-}
-
-pub fn default_timezone() -> String {
-    DEFAULT_TIMEZONE.to_string()
 }
 
 pub fn default_practice_words() -> Vec<String> {
@@ -205,7 +196,6 @@ impl fmt::Display for FeedError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Invalid {
     UrlNotHttps,
-    TimezoneUnknown,
 }
 
 impl Kind {
@@ -258,16 +248,11 @@ impl Source {
     pub fn checked(self) -> Result<Source, Invalid> {
         let Source::Svenskalag(settings) = self;
         let url = https(&settings.url).ok_or(Invalid::UrlNotHttps)?;
-        let timezone = settings.timezone.trim();
-        timezone
-            .parse::<Tz>()
-            .map_err(|_| Invalid::TimezoneUnknown)?;
         Ok(Source::Svenskalag(Svenskalag {
             url,
             team_suffix: settings.team_suffix.trim().to_string(),
             cup_words: words(&settings.cup_words),
             practice_words: words(&settings.practice_words),
-            timezone: timezone.to_string(),
         }))
     }
 }
@@ -297,20 +282,19 @@ fn words(list: &[String]) -> Vec<String> {
 mod tests {
     use super::*;
 
-    fn source(url: &str, timezone: &str) -> Source {
+    fn source(url: &str) -> Source {
         Source::Svenskalag(Svenskalag {
             url: url.into(),
             team_suffix: " Example Club ".into(),
             cup_words: vec![" Cup ".into(), "".into(), "Summer games, Final".into()],
             practice_words: vec![" Practice, Drill ".into()],
-            timezone: timezone.into(),
         })
     }
 
     #[test]
-    fn only_https_and_webcal_addresses_and_known_timezones_are_accepted() {
+    fn only_https_and_webcal_addresses_are_accepted() {
         let stored = |url| {
-            let Source::Svenskalag(stored) = source(url, "Europe/Helsinki").checked()?;
+            let Source::Svenskalag(stored) = source(url).checked()?;
             Ok(stored.url)
         };
         let https = Ok("https://calendar.example/a".to_string());
@@ -334,13 +318,11 @@ mod tests {
                 Err(Invalid::UrlNotHttps)
             )
         );
-        let unknown = source("https://calendar.example/a", "Europe/Nowhere").checked();
-        assert_eq!(unknown.err(), Some(Invalid::TimezoneUnknown));
     }
 
     #[test]
     fn suffix_and_words_are_kept_as_plain_words() {
-        let checked = source("https://calendar.example/a", "Europe/Stockholm").checked();
+        let checked = source("https://calendar.example/a").checked();
         let Ok(Source::Svenskalag(stored)) = checked else {
             panic!("refused")
         };
@@ -360,7 +342,7 @@ mod tests {
 
     #[test]
     fn debug_output_leaves_the_address_out() {
-        let shown = format!("{:?}", source("https://calendar.example/?key=k3y", "UTC"));
+        let shown = format!("{:?}", source("https://calendar.example/?key=k3y"));
         assert!(!shown.contains("k3y"), "{shown}");
     }
 }

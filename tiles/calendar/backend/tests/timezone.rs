@@ -136,3 +136,23 @@ fn an_event_added_by_hand_and_the_run_log_are_told_in_skalis_zone() {
         );
     });
 }
+
+#[test]
+fn a_source_has_no_timezone_of_its_own() {
+    run(async {
+        let (app, admin) = app().await;
+        let added = app
+            .send(&admin, "POST", "/admin/sources", source("club"))
+            .await;
+        let option = app
+            .command(
+                ADMIN,
+                &["source", "edit", "club", "--timezone", "Europe/Helsinki"],
+            )
+            .await;
+        assert_eq!(
+            (added.body.get("timezone"), option.is_err()),
+            (None, true)
+        );
+    });
+}

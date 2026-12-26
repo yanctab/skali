@@ -19,7 +19,6 @@ const source = {
   team_suffix: "Example Club",
   cup_words: ["Cup"],
   practice_words: ["träning", "practice"],
-  timezone: "Europe/Stockholm",
   events: 12,
 };
 
@@ -37,13 +36,14 @@ it("lists each source with its events and how it syncs, without the calendar add
   ]).toEqual([true, true, true, true, true, false]);
 });
 
-it("starts a new source with the default practice word and timezone, synced daily", () => {
+it("starts a new source with the default practice word and no timezone, synced daily", () => {
   const form = renderToStaticMarkup(h(SourceForm, { source: null, save: async () => {} }));
   const inputs = [...form.matchAll(/<input[^>]* value="([^"]*)"/g)].map((input) => input[1]);
   expect([inputs, form.includes('checked=""')]).toEqual([
-    ["", "", "", "", "träning", "Europe/Stockholm"],
+    ["", "", "", "", "träning"],
     true,
   ]);
+  expect(form).not.toContain("Timezone");
 });
 
 it("saves what the form holds, the words parted at commas", () => {
@@ -55,13 +55,12 @@ it("saves what the form holds, the words parted at commas", () => {
     team_suffix: "Example Club",
     cup_words: ["Cup"],
     practice_words: ["träning", " practice"],
-    timezone: "Europe/Stockholm",
   });
 });
 
 it("says each reason for a refusal in words of its own", () => {
-  const said = ["name_empty", "name_taken", "url_not_https", "timezone_unknown"].map((reason) =>
+  const said = ["name_empty", "name_taken", "url_not_https"].map((reason) =>
     refusal(new ApiError(400, reason)),
   );
-  expect(new Set([...said, refusal(new ApiError(500, null))]).size).toBe(5);
+  expect(new Set([...said, refusal(new ApiError(500, null))]).size).toBe(4);
 });

@@ -250,7 +250,6 @@ mod tests {
             team_suffix: "Example Club".into(),
             cup_words: vec!["Cup".into(), "träffen".into()],
             practice_words: crate::source::default_practice_words(),
-            timezone: "Europe/Stockholm".into(),
         });
         let now: DateTime<Utc> = today.and_hms_opt(12, 0, 0).unwrap().and_utc();
         source
@@ -319,7 +318,6 @@ mod tests {
                 team_suffix: suffix.into(),
                 cup_words: Vec::new(),
                 practice_words: Vec::new(),
-                timezone: "Europe/Stockholm".into(),
             });
             let feed = format!(
                 "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nSUMMARY:{title}\n\

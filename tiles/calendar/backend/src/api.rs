@@ -454,7 +454,6 @@ pub struct ShownSource {
     pub team_suffix: String,
     pub cup_words: Vec<String>,
     pub practice_words: Vec<String>,
-    pub timezone: String,
 }
 
 /// A run as the sync page lists it: not who started it.
@@ -541,7 +540,6 @@ pub async fn source_status(ctx: &Ctx, id: i64) -> Result<Option<SourceStatus>, s
             team_suffix: settings.team_suffix,
             cup_words: settings.cup_words,
             practice_words: settings.practice_words,
-            timezone: settings.timezone,
         },
         runs: runs
             .into_iter()
@@ -591,9 +589,6 @@ fn not_saved_answer(error: SaveError) -> Response {
         SaveError::NameTaken => refused(StatusCode::CONFLICT, "name_taken"),
         SaveError::Invalid(Invalid::UrlNotHttps) => {
             refused(StatusCode::BAD_REQUEST, "url_not_https")
-        }
-        SaveError::Invalid(Invalid::TimezoneUnknown) => {
-            refused(StatusCode::BAD_REQUEST, "timezone_unknown")
         }
         SaveError::SourceUnknown => refused(StatusCode::NOT_FOUND, "source_unknown"),
         SaveError::Database | SaveError::NotAudited => {
