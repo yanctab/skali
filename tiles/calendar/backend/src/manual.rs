@@ -121,7 +121,8 @@ pub async fn get_event(ctx: &Ctx, id: i64) -> Result<Written, Error> {
 }
 
 pub async fn add_event(ctx: &Ctx, input: Input) -> Result<Written, Error> {
-    let id = repo::insert_manual_event(ctx.db(), &event(input)?)
+    let by = ctx.actor().user().map(|user| user.id);
+    let id = repo::insert_manual_event(ctx.db(), &event(input)?, by)
         .await
         .map_err(|_| Error::Database)?;
     audit(ctx, "calendar.event.created", id).await?;

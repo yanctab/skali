@@ -210,11 +210,15 @@ pub async fn insert_event(
 }
 
 /// Stores an event added by hand, and gives its id.
-pub async fn insert_manual_event(db: &PgPool, event: &Event) -> Result<i64, sqlx::Error> {
+pub async fn insert_manual_event(
+    db: &PgPool,
+    event: &Event,
+    created_by: Option<UserId>,
+) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar(
         "INSERT INTO calendar.event (kind, status, team, title, starts_at, ends_at, all_day,
-             gathers_at, venue, description, origin)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'manual')
+             gathers_at, venue, description, created_by, origin)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'manual')
          RETURNING id",
     )
     .bind(event.kind.as_str())
@@ -227,6 +231,7 @@ pub async fn insert_manual_event(db: &PgPool, event: &Event) -> Result<i64, sqlx
     .bind(event.gathers_at.to_utc())
     .bind(&event.venue)
     .bind(&event.description)
+    .bind(created_by)
     .fetch_one(db)
     .await
 }

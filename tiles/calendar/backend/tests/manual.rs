@@ -198,3 +198,31 @@ fn an_imported_event_cannot_be_edited_or_deleted() {
         );
     });
 }
+
+#[test]
+fn a_manual_event_keeps_who_added_it_and_no_sync_changes_or_deletes_it() {
+    run(async {
+        let (app, admin) = app().await;
+        imported(&app, &admin).await;
+        let added = app.send(&admin, "POST", "/events", practice()).await.body;
+        // A feed without the imported event, so that the sync deletes
+        let feed = Feed::of("");
+        app.command(ADMIN, &["sync", "club", "--file", feed.path(), "--confirm"])
+            .await
+            .unwrap();
+        let path = format!("/events/{}", added["id"]);
+        let after = app.get(&admin, &path).await.body;
+        let left = app.get(&admin, "/events").await.body["events"].clone();
+        // No answer tells who added an event, so the table is asked
+        let by: Vec<(Option<String>,)> = sqlx::query_as(
+            "SELECT u.email FROM calendar.event e LEFT JOIN skali.users u ON u.id = e.created_by",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        assert_eq!(
+            (after, left.as_array().unwrap().len(), by),
+            (added, 1, vec![(Some(ADMIN.to_string()),)])
+        );
+    });
+}
