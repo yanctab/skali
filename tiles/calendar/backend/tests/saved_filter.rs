@@ -4,6 +4,7 @@ mod common;
 
 use common::app;
 use skali_module_api::serde_json::{json, Value};
+use skali_module_api::sqlx;
 use skali_testing::{run, Caller, TestApp};
 
 /// A filter as a page saves it, of this team.
@@ -80,5 +81,62 @@ fn saving_no_filter_clears_the_saved_one() {
             ),
             (204, Value::Null, filter("F11"))
         );
+    });
+}
+
+#[test]
+fn the_filter_routes_answer_only_a_logged_in_caller_who_may_read_the_tile() {
+    run(async {
+        let (app, _) = app().await;
+        for tile in ["calendar", "team-calendar", "games"] {
+            app.grant_to_public(tile).await;
+        }
+        let visitor = app.anonymous();
+        // Each user is granted one tile only, in the order of the paths
+        let paths = ["/filter", "/team/filter", "/games/filter"];
+        let mut statuses = Vec::new();
+        for path in paths {
+            statuses.push((
+                app.get(&visitor, path).await.status,
+                app.send(&visitor, "PUT", path, filter("P12")).await.status,
+            ));
+        }
+        assert_eq!(statuses, [(401, 401); 3], "a visitor, on public tiles");
+
+        let (app, _) = common::app().await;
+        let mut opened = Vec::new();
+        for (email, tile) in [
+            ("cal@club.example", "calendar"),
+            ("tea@club.example", "team-calendar"),
+            ("gus@club.example", "games"),
+        ] {
+            let user = app.user(email).await;
+            app.grant_to_user(tile, email).await;
+            for path in paths {
+                opened.push((
+                    app.get(&user, path).await.status,
+                    app.send(&user, "PUT", path, filter("P12")).await.status,
+                ));
+            }
+        }
+        let (yes, no) = ((200, 204), (403, 403));
+        assert_eq!(opened, [yes, no, no, no, yes, no, no, no, yes]);
+    });
+}
+
+#[test]
+fn a_saved_filter_holds_nothing_of_the_user_but_the_id() {
+    run(async {
+        let (app, admin) = app().await;
+        app.send(&admin, "PUT", "/filter", filter("P12")).await;
+        // The table itself: what a deleted account leaves behind (ADR 0016)
+        let row: Value = sqlx::query_scalar(
+            "SELECT to_jsonb(s) - 'updated_at' - 'user_id' FROM calendar.saved_filter s
+             JOIN skali.users u ON u.id = s.user_id",
+        )
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+        assert_eq!(row, json!({ "tile_id": "calendar", "filter": filter("P12") }));
     });
 }
