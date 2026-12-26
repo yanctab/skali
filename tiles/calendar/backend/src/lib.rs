@@ -25,7 +25,8 @@ pub fn module() -> Module {
                 .title("Club calendar")
                 .description("Every event of the club")
                 .icon("calendar-days")
-                .available_with("calendar.read"),
+                .available_with("calendar.read")
+                .route("/calendar"),
         )
         .tile(
             Tile::new("calendar-admin")
