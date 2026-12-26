@@ -18,8 +18,9 @@ interface TimeGridProps {
    */
   onPickTime?: (day: string, time: string) => void;
   /**
-   * With this, more than two events of a week that would sit side by side are
-   * one button that counts them; tapping it calls this, to show their day.
+   * With this, events of a week that would be too narrow side by side are one
+   * button that counts them: more than two always, two where a day's column is
+   * under 9rem. Tapping it calls this, to show their day.
    */
   onPickDay?: (day: string) => void;
 }
@@ -30,8 +31,12 @@ const HOUR = 3;
 const SHORTEST = 40;
 /** The hours that are always shown; events outside them widen the grid. */
 const DAYTIME = { first: 8, last: 20 };
-/** How many events of a week's day are read side by side. */
+/** How many events of a week's day are read side by side, in a wide column. */
 const SIDE_BY_SIDE = 2;
+// Which of the two is drawn follows the width of the day's column, 9rem: half
+// of it holds a time and a short word
+const WHERE_WIDE = "@max-[9rem]:hidden";
+const WHERE_NARROW = "@min-[9rem]:hidden";
 
 /** Whether an event is in the row at the top rather than at an hour. */
 const atTop = ({ allDay, startsAt, endsAt }: GridEvent) =>
@@ -85,9 +90,9 @@ function place(events: GridEvent[]): Placed[][] {
 
 /**
  * The events of a day or a week against the hours, which run down the side.
- * Events that overlap sit side by side, more than two of a week as one button;
- * all-day events and those over more than one day sit in a row at the top. It
- * is a panel of its own. For light surfaces.
+ * Events that overlap sit side by side, or are one button where a week has too
+ * little room for that; all-day events and those over more than one day sit in
+ * a row at the top. It is a panel of its own. For light surfaces.
  */
 export function TimeGrid({ days, events, today, fallback, onPickTime, onPickDay }: TimeGridProps) {
   const last = days[days.length - 1]!;
@@ -165,7 +170,7 @@ export function TimeGrid({ days, events, today, fallback, onPickTime, onPickDay 
             ))}
           </div>
           {columns.map((column, index) => (
-            <div key={days[index]} className="relative border-l border-border">
+            <div key={days[index]} className="@container relative border-l border-border">
               {hours.map((hour) => {
                 const line = "border-t border-border/60";
                 const height = { height: `${HOUR}rem` };
@@ -189,33 +194,37 @@ export function TimeGrid({ days, events, today, fallback, onPickTime, onPickDay 
                   top: share(from - first * 60),
                   height: share(Math.min(to, end * 60) - from),
                 });
-                if (days.length > 1 && onPickDay && cluster[0]!.lanes > SIDE_BY_SIDE) {
-                  const day = days[index]!;
-                  const { from } = cluster[0]!;
-                  return (
-                    <Crowd
-                      key={cluster[0]!.event.id}
-                      day={day}
-                      events={cluster.map(({ event }) => event)}
-                      style={room(from, Math.max(...cluster.map(({ to }) => to)))}
-                      onPick={() => onPickDay(day)}
-                    />
-                  );
-                }
-                return cluster.map(({ event, from, to, lane, lanes }) => (
+                const lanes = cluster[0]!.lanes;
+                const shares = days.length > 1 && lanes > 1;
+                // Whether the group can give way to a button
+                const crowds = shares && onPickDay !== undefined;
+                const day = days[index]!;
+                const button = crowds && (
+                  <Crowd
+                    key="crowd"
+                    day={day}
+                    events={cluster.map(({ event }) => event)}
+                    style={room(cluster[0]!.from, Math.max(...cluster.map(({ to }) => to)))}
+                    className={lanes > SIDE_BY_SIDE ? "" : WHERE_NARROW}
+                    onPick={() => onPickDay(day)}
+                  />
+                );
+                if (crowds && lanes > SIDE_BY_SIDE) return button;
+                const blocks = cluster.map(({ event, from, to, lane }) => (
                   <Block
                     key={event.id}
                     event={event}
-                    className="absolute"
+                    className={`absolute ${crowds ? WHERE_WIDE : ""}`}
                     style={{
                       ...room(from, to),
                       left: `${(lane / lanes) * 100}%`,
                       width: `${100 / lanes}%`,
                     }}
                     time={clockOf(event.startsAt)}
-                    narrow={days.length > 1 && lanes > 1}
+                    narrow={shares}
                   />
                 ));
+                return [...blocks, button];
               })}
             </div>
           ))}
@@ -258,21 +267,22 @@ interface CrowdProps {
   /** The earliest first. */
   events: GridEvent[];
   style: CSSProperties;
+  className: string;
   onPick: () => void;
 }
 
 /** Events too many to read side by side: how many, and a dot for each kind. */
-function Crowd({ day, events, style, onPick }: CrowdProps) {
+function Crowd({ day, events, style, className, onPick }: CrowdProps) {
   const time = clockOf(events[0]!.startsAt);
   const count = `${events.length} events`;
   return (
-    <div className="absolute inset-x-0 px-px" style={style}>
+    <div className={`absolute inset-x-0 px-px ${className}`} style={style}>
       <button
         type="button"
         aria-label={`${count} at ${time}, ${longDay(day)}: show the day`}
         title={events.map((event) => inOneLine(clockOf(event.startsAt), event)).join("\n")}
         onClick={onPick}
-        className="flex size-full cursor-pointer flex-col items-start overflow-hidden rounded-field border border-muted bg-surface px-1.5 py-0.5 text-left text-sm text-text hover:bg-primary-tint"
+        className="flex size-full cursor-pointer flex-col items-start overflow-hidden rounded-field border border-muted bg-surface px-1.5 text-left text-badge leading-tight text-text hover:bg-primary-tint"
       >
         <span>
           <span className="mr-1 font-semibold tabular-nums">{time}</span>

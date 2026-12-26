@@ -8,6 +8,7 @@ import {
   addDays,
   type GridEvent,
 } from "@skali/kit";
+import { useRef, type Ref, type RefObject } from "react";
 import type { Changes } from "./eventFields";
 import { EventList } from "./EventList";
 import { kindNames, kindTones, today, type CalendarEvent } from "./schedule";
@@ -53,6 +54,8 @@ function gridEvent(event: CalendarEvent, withVenue: boolean): GridEvent {
 /** The same events as a list, a day, a week or a month, picked in a row above. */
 export function CalendarViews(props: CalendarViewsProps) {
   const { view, onView } = props;
+  // A day was picked in a grid, and what had the focus went away with it
+  const picked = useRef(false);
   return (
     <Tabs
       label="View"
@@ -61,14 +64,27 @@ export function CalendarViews(props: CalendarViewsProps) {
       tabs={views.map((id) => ({
         id,
         label: viewNames[id],
-        content: id !== view ? null : <Body {...props} />,
+        content: id !== view ? null : <Body {...props} picked={picked} />,
       }))}
     />
   );
 }
 
-function Body(props: CalendarViewsProps) {
-  const { view, onView, date, onDate, events, noun = "events", paging, changes } = props;
+/**
+ * A ref for the title of a picked day: it takes the focus once, so that the Tab
+ * key goes on from there. The title and not an event of the day: it is there
+ * before the events are read, and an event of the grid takes no focus.
+ */
+export function focusPicked(picked: RefObject<boolean>) {
+  return (title: HTMLElement | null) => {
+    if (!title || !picked.current) return;
+    picked.current = false;
+    title.focus();
+  };
+}
+
+function Body(props: CalendarViewsProps & { picked: RefObject<boolean> }) {
+  const { view, onView, date, onDate, events, noun = "events", paging, changes, picked } = props;
   // Without paging there is nothing to read more of, such as in a week
   const list = (listed: CalendarEvent[], pages?: Paging) => (
     <EventList
@@ -80,12 +96,18 @@ function Body(props: CalendarViewsProps) {
   );
   if (view === "list") return events && list(events, paging);
   const showDay = (day: string) => {
+    picked.current = true;
     onDate(day);
     onView("day");
   };
   return (
     <div className="flex flex-col gap-4">
-      <PeriodBar view={view} date={date} onDate={onDate} />
+      <PeriodBar
+        view={view}
+        date={date}
+        onDate={onDate}
+        titleRef={view === "day" ? focusPicked(picked) : undefined}
+      />
       {view === "month" ? (
         <MonthGrid
           month={date.slice(0, 7)}
@@ -164,13 +186,14 @@ interface PeriodBarProps {
   view: PeriodView;
   date: string;
   onDate: (date: string) => void;
+  titleRef?: Ref<HTMLParagraphElement>;
 }
 
 /** Which period is shown, and the way to the ones around it. */
-function PeriodBar({ view, date, onDate }: PeriodBarProps) {
+function PeriodBar({ view, date, onDate, titleRef }: PeriodBarProps) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
-      <p aria-live="polite" className="font-semibold">
+      <p ref={titleRef} tabIndex={-1} aria-live="polite" className="font-semibold">
         {period(view, date).title}
       </p>
       <div className="flex gap-1">
