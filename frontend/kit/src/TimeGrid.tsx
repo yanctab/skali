@@ -86,17 +86,10 @@ function place(events: GridEvent[]): Placed[][] {
 /**
  * The events of a day or a week against the hours, which run down the side.
  * Events that overlap sit side by side, more than two of a week as one button;
- * all-day events and those over more than one day sit in a row at the top. It is a panel of its own. For light
- * surfaces.
+ * all-day events and those over more than one day sit in a row at the top. It
+ * is a panel of its own. For light surfaces.
  */
-export function TimeGrid({
-  days,
-  events,
-  today,
-  fallback,
-  onPickTime,
-  onPickDay,
-}: TimeGridProps) {
+export function TimeGrid({ days, events, today, fallback, onPickTime, onPickDay }: TimeGridProps) {
   const last = days[days.length - 1]!;
   const long = events.filter(
     (event) =>

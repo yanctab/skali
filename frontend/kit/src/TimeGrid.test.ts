@@ -74,9 +74,7 @@ describe("the time grid", () => {
     const events = ["First", "Second", "Third", "Fourth"].map((title) =>
       event(title, "16T17:30", "16T19:00"),
     );
-    const html = renderToStaticMarkup(
-      h(kit.TimeGrid, { days: week, events, onPickDay: () => {} }),
-    );
+    const html = renderToStaticMarkup(h(kit.TimeGrid, { days: week, events, onPickDay: () => {} }));
     expect([
       html.includes('aria-label="4 events at 17:30, Monday 16 August: show the day"'),
       events.filter(({ title }) => style(html, title, "width") !== undefined),
@@ -89,9 +87,7 @@ describe("the time grid", () => {
     );
     const day = { days: ["2027-08-16"], events, onPickDay: () => {} };
     const html = renderToStaticMarkup(h(kit.TimeGrid, day));
-    expect(events.map(({ title }) => style(html, title, "width"))).toEqual(
-      events.map(() => "25%"),
-    );
+    expect(events.map(({ title }) => style(html, title, "width"))).toEqual(events.map(() => "25%"));
   });
 
   it("writes the time on a line of its own where two of a week share a day", () => {
