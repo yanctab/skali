@@ -5,7 +5,10 @@
 # @skali/client to the same folder, and the lock file is the same whichever
 # variant is built.
 #
-# The file is generated and is not committed.
+# The file is generated. skali commits its own, with a package.json next to
+# it, since Dependabot finds the packages through them: it needs both at the
+# root (the selftest checks that the committed file is the generated one). A
+# variant repo does not commit its file.
 source "$(dirname "$0")/lib.sh"
 
 packages="  - \"$(realpath --relative-to="$REPO_DIR" "$SKALI_DIR/frontend")/*\""

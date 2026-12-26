@@ -71,6 +71,16 @@ has_fixed_recipes() {
 }
 check "a variant repo gets the fixed recipe names by importing skali.just" has_fixed_recipes
 
+# Dependabot reads skali's workspace from the two committed files
+committed_workspace_is_the_generated_one() {
+    local copy="$repo/skali"
+    [[ -f "$copy/package.json" ]] || { echo "skali has no package.json at its root"; return 1; }
+    mv "$copy/pnpm-workspace.yaml" .committed-workspace || return 1
+    REPO_DIR="$copy" SKALI_DIR="$copy" "$copy/scripts/workspace.sh" || return 1
+    diff .committed-workspace "$copy/pnpm-workspace.yaml"
+}
+check "skali commits the workspace file that the recipes generate" committed_workspace_is_the_generated_one
+
 check "new-tile creates a customer tile" just new-tile clubnews
 cp .last-output .new-tile-output
 new_tile_names_both_files() {
@@ -217,6 +227,17 @@ new_tile_page_is_built() {
         { echo "the new tile's page is not in the built frontend"; return 1; }
 }
 check "a variant tile with a frontend folder builds" new_tile_page_is_built
+# skali/ has a pnpm-workspace.yaml of its own, which Vite takes as the root
+dev_server_serves_the_variants_pages() {
+    (cd skali/frontend/ui && REPO_DIR="$repo" node --input-type=module -e '
+        import { resolveConfig, isFileLoadingAllowed } from "vite";
+        const config = await resolveConfig({}, "serve");
+        if (!isFileLoadingAllowed(config, process.argv[1])) {
+            console.log(`refused: ${process.argv[1]}; allowed: ${config.server.fs.allow}`);
+            process.exit(1);
+        }' "$repo/tiles/clubnews/frontend/src/index.tsx")
+}
+check "the dev server of a variant repo may serve the variant's own tile pages" dev_server_serves_the_variants_pages
 
 # One set of compiled dependencies: the program is compiled in target/, only
 # the finished binary is under target/variant/<variant>/
