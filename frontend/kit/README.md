@@ -123,6 +123,10 @@ its words.
 | `Switch`    | A yes or no takes effect as soon as it is changed. It has its own `label`: don't put it in a `FormField`.                                             |
 | `CopyField` | A value is to be passed on, such as a link: read only, with a button that copies it. For light surfaces.                                              |
 
+While a `Switch`'s change is saved, give it `aria-disabled` and ignore changes:
+`disabled` would take the keyboard focus off it. `disabled` is for a switch that
+cannot be used at all, such as one for an image that is not uploaded yet.
+
 ## Messages and questions
 
 | Component                   | Use when                                                                                                                                                |
