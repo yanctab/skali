@@ -1,6 +1,6 @@
 # ADR 0031: skali has one mail sender, in the module contract
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Changes: ADR 0018 (§6: mail is no longer the module's own; §1: `mail` is a reserved name),
   ADR 0012 (§2: the context gets a mail call; §3: mail leaves the list of what a module brings
@@ -26,8 +26,14 @@
 - Its settings are **deployment configuration, not code** (ADR 0002): SMTP host, port, TLS mode
   (none, STARTTLS or TLS), user, sender address and sender name are Helm values, and the password
   is in a Secret, read as an environment variable. They are not edited in the admin interface.
-- With no SMTP configured, skali starts as usual and every send fails with "mail is not
+- **Mail is encrypted unless someone chooses otherwise.** With no TLS mode set, skali uses
+  STARTTLS, and with no port set, port 587 (the submission port). With mode `none`, skali never
+  sends a user or a password.
+- With **no mail settings at all**, skali starts as usual and every send fails with "mail is not
   configured".
+- With settings that are **only partly filled in**, skali refuses to start and says what is
+  missing. A host with no sender address, or a sender address with no host, is such a fault; so
+  is a user or a password set together with TLS mode `none`.
 - The SMTP client is a third-party crate, used by the server crate only.
 
 ### 2. The contract gets a mail call
@@ -46,8 +52,13 @@ ctx.mail().send(Mail {
   Otherwise there is a result per address.
 - **From and Reply-To are always the configured sender.** A module cannot set them.
 - There is no HTML body and there are no inline images.
-- **The call has no permission of its own:** any module may send. Who may make a module send is
-  that module's own action and permission.
+- **The call has no permission of its own:** any module may send, from a route, a command or its
+  tick. Who may make a module send is that module's own action and permission.
+- **No MCP tool may send mail, for now**, so that an LLM cannot cause a mail to be sent. skali
+  keeps it so itself: the context it makes for an MCP tool call carries a sender that refuses
+  every mail with "mail is not available to MCP tools", and sends nothing. A module cannot get
+  round it. Tools get the same `Ctx` type as routes, so a type of their own would grow the
+  contract more than this rule needs. A later decision can change the rule.
 - `skali-testing` and the server's tests give the context a recording outbox, which a test reads
   back. Nothing is sent.
 
@@ -56,8 +67,15 @@ ctx.mail().send(Mail {
 - **One mail per recipient.** Recipients never see each other's addresses: no shared To, no Cc.
 - **Sent at once, with no queue and no retry.** A send connects, sends and returns. What to do
   about a failure is the caller's, as with the tick (ADR 0018).
-- **No address in logs.** skali logs one line per mail with the module, the result and the number
-  of recipients (ADR 0009, ADR 0016).
+- **At most 30 seconds per mail.** A mail that takes longer counts as failed for its address.
+- **A server that cannot be reached ends the call.** When skali cannot connect to the SMTP
+  server, or a mail runs into the 30 seconds, it tries no further address in that call: the
+  rest count as failed with the same error. A refusal the server does answer, such as an
+  address it does not accept, fails that address only, and the call goes on. So a hanging
+  server holds a request or a tick for about 30 seconds, not 50 times that.
+- There is no limit beyond the 50 addresses per call, for now.
+- **No address in logs.** skali logs one line per `send` call with the module, the number of
+  recipients and how many of them failed (ADR 0009, ADR 0016).
 - skali writes no audit entry for a mail. The module may.
 
 ### 4. Checking the settings
@@ -78,6 +96,10 @@ ctx.mail().send(Mail {
 - Negative: the contract grows.
 - Negative: any module in a build can send to any address, from the configured sender.
 - Negative: a mail that fails is lost unless the caller records it and sends it again.
+- Negative: when the server hangs, the addresses after the first timeout are not tried at all.
+- Negative: a deployment with half-done mail settings does not start until they are fixed.
+- Negative: an LLM cannot have skali send mail, even where that would be useful, until a later
+  decision allows it.
 - Negative: skali keeps no history of the mails it has sent.
 
 ## Edits made in other documents
