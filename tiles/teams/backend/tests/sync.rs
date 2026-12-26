@@ -1,6 +1,7 @@
 //! `skali teams sync` against a local site.
 
 #[path = "support/site.rs"]
+#[allow(dead_code)]
 mod site;
 
 use std::future::Future;
