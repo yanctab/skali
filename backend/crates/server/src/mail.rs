@@ -19,6 +19,31 @@ pub(crate) fn not_configured() -> Arc<dyn Mailer> {
     Arc::new(NotConfigured)
 }
 
+/// The sender of a test: keeps each mail for the test to read, sends
+/// nothing, and answers that every address got it.
+#[cfg(feature = "testing")]
+#[derive(Default)]
+pub(crate) struct Outbox(std::sync::Mutex<Vec<Mail>>);
+
+#[cfg(feature = "testing")]
+impl Outbox {
+    pub(crate) fn mails(&self) -> Vec<Mail> {
+        self.0.lock().expect("the outbox is not poisoned").clone()
+    }
+}
+
+#[cfg(feature = "testing")]
+impl Mailer for Outbox {
+    fn send<'a>(&'a self, mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
+        let results = mail.to.iter().map(|to| (to.clone(), Ok(()))).collect();
+        self.0
+            .lock()
+            .expect("the outbox is not poisoned")
+            .push(mail);
+        Box::pin(async { Ok(results) })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::process::ExitCode;
