@@ -25,3 +25,11 @@ pub async fn timezone(pool: &PgPool) -> Result<String, sqlx::Error> {
             .await?;
     Ok(stored.unwrap_or_else(|| DEFAULT_TIMEZONE.to_string()))
 }
+
+pub async fn set_timezone(pool: &PgPool, name: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE skali.general_settings SET timezone = $1, updated_at = now()")
+        .bind(name)
+        .execute(pool)
+        .await?;
+    Ok(())
+}

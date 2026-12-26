@@ -122,6 +122,7 @@ fn platform_routes(routes: Routes) -> Routes {
         .get("/api/admin/mcp", get_mcp_settings, RouteRule::Admin)
         .patch("/api/admin/mcp", change_mcp_settings, RouteRule::Admin)
         .get("/api/admin/settings", get_settings, RouteRule::Admin)
+        .put("/api/admin/settings", set_settings, RouteRule::Admin)
         .get("/api/me", me, RouteRule::LoggedIn)
         .post("/api/auth/login", login, RouteRule::Public)
         .post("/api/auth/links/redeem", redeem_link, RouteRule::Public)
@@ -427,6 +428,22 @@ async fn get_settings(State(state): State<AppState>) -> Response {
         Ok(settings) => Json(settings).into_response(),
         Err(error) => {
             tracing::error!(%error, "could not load the general settings");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SettingsChange {
+    timezone: String,
+}
+
+async fn set_settings(State(state): State<AppState>, Json(body): Json<SettingsChange>) -> Response {
+    match settings::set_timezone(&state.pool, &body.timezone).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not set the timezone");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -1530,6 +1547,7 @@ mod tests {
                 ("GET".to_string(), "/api/admin/mcp", RouteRule::Admin),
                 ("PATCH".to_string(), "/api/admin/mcp", RouteRule::Admin),
                 ("GET".to_string(), "/api/admin/settings", RouteRule::Admin),
+                ("PUT".to_string(), "/api/admin/settings", RouteRule::Admin),
                 ("GET".to_string(), "/api/me", RouteRule::LoggedIn),
                 ("POST".to_string(), "/api/auth/login", RouteRule::Public),
                 (
@@ -2434,6 +2452,31 @@ mod tests {
             .unwrap();
         let (status, _) = get_with_cookie(&state, "/api/admin/settings", Some(&cookie)).await;
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    async fn put_timezone(
+        state: &AppState,
+        cookie: &str,
+        name: &str,
+    ) -> (StatusCode, serde_json::Value) {
+        let body = serde_json::json!({ "timezone": name });
+        send_json(state, "PUT", "/api/admin/settings", cookie, body).await
+    }
+
+    #[tokio::test]
+    async fn the_admin_sets_the_timezone_and_reads_it_back() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (status, _) = put_timezone(&state, &cookie, "Pacific/Auckland").await;
+        let settings = json_get(&state, "/api/admin/settings", &cookie).await;
+        assert_eq!(
+            (status, settings),
+            (
+                StatusCode::NO_CONTENT,
+                serde_json::json!({ "timezone": "Pacific/Auckland" })
+            )
+        );
     }
 
     async fn state_with_admin(db: &crate::testdb::TestDb, password: &str) -> AppState {
