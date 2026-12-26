@@ -12,7 +12,7 @@ function Missing({ reason }: { reason: string | null }) {
   if (reason === "no_background") {
     return (
       <p className="text-muted">
-        No background uploaded yet. An admin needs to upload one on the Weekend post tab of Games
+        No background uploaded yet. An admin needs to upload one on the Weekend post tab of Calendar
         settings.
       </p>
     );
