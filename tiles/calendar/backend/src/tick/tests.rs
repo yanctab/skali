@@ -413,7 +413,7 @@ fn send_now_does_not_stand_in_for_the_weekends_scheduled_sending() {
             sender.mail().send(mail).await
         })
         .await
-            .unwrap();
+        .unwrap();
         let before = sendings(&app).await;
         let to: Vec<_> = tick_at(&app, "2098-08-11T03:00:00Z")
             .await

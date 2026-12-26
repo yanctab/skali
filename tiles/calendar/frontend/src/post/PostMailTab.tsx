@@ -45,9 +45,7 @@ export function PostMailTab({ client, moduleId }: Pick<TilePageProps, "client" |
             save={(schedule) => client.writeModule(moduleId, "PUT", MAIL, schedule)}
           />
         )}
-        <MailSendNow
-          send={() => client.postModule<SentNow>(moduleId, `${MAIL}/send-to-me`, {})}
-        />
+        <MailSendNow send={() => client.postModule<SentNow>(moduleId, `${MAIL}/send-to-me`, {})} />
       </Panel>
       <Panel>
         <SectionTitle>Recipients</SectionTitle>

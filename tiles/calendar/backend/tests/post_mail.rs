@@ -332,7 +332,9 @@ fn post_send_to_an_address_that_cannot_be_mailed_fails_and_says_why() {
     run(async {
         let (app, _) = app().await;
         next_weekend(&app, &TWO).await;
-        let said = app.command(ADMIN, &["post", "send", "--to", "nonsense"]).await;
+        let said = app
+            .command(ADMIN, &["post", "send", "--to", "nonsense"])
+            .await;
         let why = "nonsense: not sent, an address of the mail is not well formed";
         assert_eq!(said, Err(why.to_string()));
     });
@@ -349,7 +351,9 @@ fn only_one_who_may_configure_sends_the_post_now() {
             app.grant_to_user(tile, "bob@club.example").await;
         }
         let refused = (
-            app.send(&visitor, "POST", SEND_TO_ME, json!({})).await.status,
+            app.send(&visitor, "POST", SEND_TO_ME, json!({}))
+                .await
+                .status,
             app.send(&bob, "POST", SEND_TO_ME, json!({})).await.status,
             app.command("bob@club.example", &["post", "send"])
                 .await
@@ -360,9 +364,6 @@ fn only_one_who_may_configure_sends_the_post_now() {
             .await;
         let send = ["post", "send", "--to", "bob@club.example"];
         let granted = app.command("bob@club.example", &send).await;
-        assert_eq!(
-            (refused, granted.is_ok()),
-            ((401, 403, true, 0), true)
-        );
+        assert_eq!((refused, granted.is_ok()), ((401, 403, true, 0), true));
     });
 }
