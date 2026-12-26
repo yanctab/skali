@@ -37,7 +37,7 @@ use crate::settings::{self, SetError};
 use crate::theme::{self, Part, ThemeChange, ThemeError};
 use crate::PanelLayout;
 use routes::Routes;
-use skali_module_api::Module;
+use skali_module_api::{Mailer, Module};
 
 mod error;
 mod routes;
@@ -54,6 +54,8 @@ pub struct AppState {
     pub layout: Arc<PanelLayout>,
     pub pool: PgPool,
     pub config: Config,
+    /// What sends the mails of modules.
+    pub mailer: Arc<dyn Mailer>,
 }
 
 pub fn router(state: AppState) -> Router {
@@ -1467,6 +1469,7 @@ mod tests {
                 environment: crate::config::Environment::Development,
                 client_ip_header: None,
             },
+            mailer: crate::mail::not_configured(),
         }
     }
 

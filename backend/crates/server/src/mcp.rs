@@ -453,6 +453,7 @@ mod tests {
                 environment: crate::config::Environment::Production,
                 client_ip_header: None,
             },
+            mailer: crate::mail::not_configured(),
         };
         (db, state)
     }

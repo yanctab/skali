@@ -265,7 +265,8 @@ impl Checks {
             checks.state.pool.clone(),
             checks.clone(),
             checks.clone(),
-            checks,
+            checks.clone(),
+            checks.state.mailer.clone(),
         )
     }
 

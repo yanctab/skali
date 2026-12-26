@@ -1,5 +1,5 @@
 //! What skali hands a tile's handler, command or tick: who is acting, the permission
-//! check, the database, the audit call, and the lookup of display names.
+//! check, the database, the audit call, the lookup of display names and the mail call.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -12,6 +12,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Serialize;
+
+use crate::mail::{Mailer, Outgoing};
 
 pub type UserId = i64;
 
@@ -163,6 +165,7 @@ pub struct Ctx {
     checks: Arc<dyn Authorize>,
     log: Arc<dyn Audit>,
     directory: Arc<dyn Directory>,
+    mailer: Arc<dyn Mailer>,
 }
 
 impl Ctx {
@@ -173,6 +176,7 @@ impl Ctx {
         checks: Arc<dyn Authorize>,
         log: Arc<dyn Audit>,
         directory: Arc<dyn Directory>,
+        mailer: Arc<dyn Mailer>,
     ) -> Self {
         Ctx {
             actor,
@@ -180,6 +184,7 @@ impl Ctx {
             checks,
             log,
             directory,
+            mailer,
         }
     }
 
@@ -230,6 +235,11 @@ impl Ctx {
     /// that shows them.
     pub async fn display_names(&self, ids: &[UserId]) -> Result<DisplayNames, sqlx::Error> {
         self.directory.display_names(ids).await
+    }
+
+    /// Outgoing mail: `ctx.mail().send(Mail { .. }).await`.
+    pub fn mail(&self) -> Outgoing<'_> {
+        Outgoing(self.mailer.as_ref())
     }
 }
 
