@@ -175,6 +175,8 @@ fn an_imported_event_cannot_be_edited_or_deleted() {
         let path = format!("/events/{id}");
         let edited = app.send(&admin, "PUT", &path, practice()).await;
         let deleted = app.send(&admin, "DELETE", &path, Value::Null).await;
+        // Nor is it read alone: that would give its description, which no list does
+        let read = app.get(&admin, &path).await;
         let by_command = app
             .command(ADMIN, &["event", "edit", &id, "--venue", "South Hall"])
             .await;
@@ -184,11 +186,13 @@ fn an_imported_event_cannot_be_edited_or_deleted() {
             (
                 (edited.status, edited.body),
                 (deleted.status, deleted.body),
+                (read.status, read.body),
                 by_command.is_err(),
                 left,
                 audited(&app).await.len(),
             ),
             (
+                (409, reason.clone()),
                 (409, reason.clone()),
                 (409, reason),
                 true,

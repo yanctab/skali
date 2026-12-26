@@ -262,13 +262,13 @@ A parameter that cannot be read is `400` with `date_invalid`, `season_invalid`, 
 | Route | Permission | Answers |
 |---|---|---|
 | `POST /events` with the fields of [a manual event](#manual-events) | `calendar.edit` | `201` with the event as [`GET /events`](#reading-events) gives it, and its `description` |
-| `GET /events/{id}` | `calendar.edit` | `200` with the same, of any event; the form reads it for the description |
+| `GET /events/{id}` | `calendar.edit` | `200` with the same, of a manual event; the form reads it for the description |
 | `PUT /events/{id}` with all the fields | `calendar.edit` | replaces the event: `200` with it |
 | `DELETE /events/{id}` | `calendar.edit` | `204` |
 
 They refuse with `400 {"reason": "title_empty"}`, `"time_invalid"`, `"end_before_start"` or
-`"event_invalid"` (not of this shape), `404 {"reason": "event_unknown"}` and, for an edit or a
-deletion of an imported event, `409 {"reason": "event_imported"}`.
+`"event_invalid"` (not of this shape), `404 {"reason": "event_unknown"}` and, for an
+imported event, which is not read here either, `409 {"reason": "event_imported"}`.
 
 ### Reading a team's events
 
