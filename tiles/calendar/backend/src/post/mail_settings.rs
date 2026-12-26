@@ -45,6 +45,8 @@ impl MailChange {
         let subject = self.subject_template.as_deref()?;
         if subject.trim().is_empty() {
             Some("subject_empty")
+        } else if !template::braces_paired(subject) {
+            Some("subject_brace_stray")
         } else if !template::knows_subject(subject) {
             Some("subject_placeholder_unknown")
         } else {

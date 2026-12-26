@@ -99,7 +99,7 @@ pub use ctx::{
     Actor, Audit, AuditError, Authorize, Ctx, Directory, DisplayNames, Refused, Scope, ScopedRole,
     Timezone, User, UserId,
 };
-pub use mail::{Attachment, Mail, MailError, Mailer, Outgoing, Sent};
+pub use mail::{well_formed_address, Attachment, Mail, MailError, Mailer, Outgoing, Sent};
 pub use skali_module_api_macros::embed_migrations;
 pub use tick::{Tick, TickResult};
 pub use tool::{Tool, ToolResult};

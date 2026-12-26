@@ -2,6 +2,7 @@
 
 use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, PgPool};
+use skali_module_api::well_formed_address;
 
 /// As many as one mail takes.
 const MOST: i64 = 50;
@@ -35,7 +36,7 @@ pub async fn list(db: &PgPool) -> Result<Vec<Recipient>, sqlx::Error> {
 /// Adds the address, without the spaces around it.
 pub async fn add(db: &PgPool, address: &str) -> Result<Result<Recipient, Refusal>, sqlx::Error> {
     let address = address.trim();
-    if !well_formed(address) {
+    if !well_formed_address(address) {
         return Ok(Err(Refusal::Invalid));
     }
     let mut transaction = db.begin().await?;
@@ -76,23 +77,4 @@ pub async fn remove(db: &PgPool, id: i64) -> Result<bool, sqlx::Error> {
         .execute(db)
         .await?;
     Ok(removed.rows_affected() > 0)
-}
-
-/// Whether this is one bare address, `name@domain`: no display name, no list
-/// and no quoting. It is the rule by which skali's mail sender refuses a
-/// whole mail, so no address that it would refuse is kept.
-fn well_formed(address: &str) -> bool {
-    let Some((name, domain)) = address.split_once('@') else {
-        return false;
-    };
-    let plain = |c: char| !(c.is_whitespace() || c.is_control() || "()<>[]:;@\\,\"".contains(c));
-    let label = |label: &str| {
-        !label.is_empty()
-            && !label.starts_with('-')
-            && !label.ends_with('-')
-            && label.chars().all(|c| c.is_alphanumeric() || c == '-')
-    };
-    name.split('.')
-        .all(|part| !part.is_empty() && part.chars().all(plain))
-        && domain.split('.').all(label)
 }
