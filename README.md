@@ -244,6 +244,31 @@ curl http://127.0.0.1:8080/api/healthz
 curl http://127.0.0.1:8080/api/panel
 ```
 
+### Mail
+
+skali sends the mail of its modules through one SMTP server (ADR 0031), which is set with
+environment variables, for `skali serve`, `skali tick` and the modules' commands alike:
+
+| Variable | Meaning |
+| --- | --- |
+| `SKALI_SMTP_HOST` | the server's host name |
+| `SKALI_SMTP_PORT` | its port; 587 when unset |
+| `SKALI_SMTP_TLS` | `starttls` (when unset), `tls` or `none` |
+| `SKALI_SMTP_USER` | the user to sign in as, if the server asks for one |
+| `SKALI_SMTP_PASSWORD` | that user's password |
+| `SKALI_SMTP_FROM` | the address every mail is from and answered to |
+| `SKALI_SMTP_FROM_NAME` | the name shown with it |
+
+With none of them set, skali starts and every send fails with `mail is not configured`. With them
+only partly filled in (no host or no sender address, a user without a password, or a login together
+with `none`), skali does not start and says what is missing. The server's certificate has to be
+signed by a public authority: skali trusts the roots built into it, not those of the machine.
+
+Each recipient gets a mail of their own, which may take at most 30 seconds. When the server cannot
+be reached, or a mail takes that long, the rest of the addresses of that send are not tried. skali
+logs one line per send, with the module and how many addresses there were and failed, and never an
+address.
+
 ### A second copy
 
 `just dev` can run again next to a copy that is running, for example from
@@ -351,6 +376,21 @@ resources:
   api:
     limits:
       memory: 2Gi
+```
+
+A deployment that is to send mail ([Mail](#mail)) names its SMTP server, and the Secret in its
+namespace that holds the password. skali does not make that Secret:
+
+```yaml
+mail:
+  host: smtp.club.example
+  # port: 587 and tls: starttls when left out
+  user: panel@club.example
+  from: panel@club.example
+  fromName: Example Club
+  passwordSecret:
+    name: mail
+    key: password # also when left out
 ```
 
 `deploy/chart/values.yaml` holds the defaults and `deploy/chart/values.schema.json` describes each
