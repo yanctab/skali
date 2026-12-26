@@ -25,6 +25,10 @@ fi
 
 mapfile -t frontend < <(frontend_folders)
 if ((${#frontend[@]})); then
+    for folder in "${frontend[@]}"; do
+        [[ "$folder" != "$REPO_DIR"/tiles/* || -f "$folder/package.json" ]] ||
+            die "${folder#"$REPO_DIR"/} has no package.json"
+    done
     frontend_install
     cd "$REPO_DIR"
     frontend_prettier --check "${frontend[@]}" ||

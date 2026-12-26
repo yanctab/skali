@@ -50,7 +50,7 @@ refuses() {
 mkdir -p "$repo"
 rm -rf "$repo/skali" "$repo/tiles" "$repo/variants" "$repo/Cargo.toml" "$repo/.skali" "$repo/pnpm-lock.yaml" \
     "$repo"/panel-*.json "$repo/rust-toolchain.toml" "$repo/work \"here\"" "$repo/elsewhere" \
-    "$repo/deploy" "$repo/.github"
+    "$repo/deploy" "$repo/.github" "$repo/.git" "$repo/.gitignore"
 mkdir -p "$repo/skali" "$repo/variants"
 (cd "$skali" && git ls-files -co --exclude-standard -z | xargs -0 cp --parents --preserve=timestamps -t "$repo/skali")
 printf "import 'skali/skali.just'\n" > "$repo/justfile"
@@ -173,6 +173,23 @@ sed -i '/clubnews/d' Cargo.toml
 refuses "a tile missing from Cargo.toml's list fails lint, which names it" \
     "tiles/clubnews/backend is not in the members list" just lint
 mv .workspace Cargo.toml
+
+# What git leaves of a removed tile is skipped; a tile's new files are not. The
+# scratch repo is a repository only here: else it is an ignored folder of skali.
+git init --quiet
+echo 'node_modules/' > .gitignore
+leftover=tiles/gone/frontend/node_modules/left/index.js
+mkdir -p "$(dirname "$leftover")"
+echo 'export {};' > "$leftover"
+fmt_and_lint_skip_a_leftover() {
+    just fmt && just lint && test -f "$leftover"
+}
+check "fmt and lint skip a folder of only ignored files, and leave it there" fmt_and_lint_skip_a_leftover
+mkdir tiles/gone/frontend/src
+echo 'export const gone = 1;' > tiles/gone/frontend/src/index.ts
+refuses "a tile frontend with new files and no package.json fails lint, which names it" \
+    "tiles/gone/frontend has no package.json" just lint
+rm -rf tiles/gone .git .gitignore
 
 # Lint refuses hard-coded colours in a tile frontend (ADR 0019)
 colour_page="tiles/clubnews/frontend/src/colour.ts"
