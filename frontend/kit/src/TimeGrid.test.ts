@@ -93,4 +93,14 @@ describe("the time grid", () => {
       events.map(() => "25%"),
     );
   });
+
+  it("writes the time on a line of its own where two of a week share a day", () => {
+    const html = grid(
+      event("First", "16T17:30", "16T19:00"),
+      event("Second", "16T17:30", "16T19:00"),
+      event("Alone", "17T17:30", "17T19:00"),
+    );
+    const ownLine = /class="mr-1 block [^"]*">17:30</g;
+    expect(html.match(ownLine)).toHaveLength(2);
+  });
 });

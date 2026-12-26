@@ -220,6 +220,7 @@ export function TimeGrid({
                       width: `${100 / lanes}%`,
                     }}
                     time={clockOf(event.startsAt)}
+                    narrow={days.length > 1 && lanes > 1}
                   />
                 ));
               })}
@@ -245,6 +246,8 @@ interface BlockProps {
   time: string;
   style: CSSProperties;
   className?: string;
+  /** It shares a week's column: the time takes a line, for the words to have it all. */
+  narrow?: boolean;
 }
 
 /** A day with its weekday and month, such as in the name of a button. */
@@ -293,7 +296,7 @@ function Crowd({ day, events, style, onPick }: CrowdProps) {
 }
 
 /** One event: its kind's fill with an edge, and as much of it written as fits. */
-function Block({ event, time, style, className = "" }: BlockProps) {
+function Block({ event, time, style, className = "", narrow }: BlockProps) {
   const { fill, edge } = tones[event.tone];
   const label = inOneLine(time, event);
   return (
@@ -301,7 +304,9 @@ function Block({ event, time, style, className = "" }: BlockProps) {
       <div
         className={`h-full overflow-hidden rounded-field border-l-3 px-1.5 py-0.5 text-sm break-words ${fill} ${edge} ${event.struck ? "text-muted line-through" : "text-text"}`}
       >
-        {time && <span className="mr-1 font-semibold tabular-nums">{time}</span>}
+        {time && (
+          <span className={`mr-1 ${narrow ? "block " : ""}font-semibold tabular-nums`}>{time}</span>
+        )}
         {event.title}
         {event.detail && <span className="block text-muted">{event.detail}</span>}
         <span className="sr-only">
