@@ -20,7 +20,8 @@ database:
 tick:
   # in cron's five fields: every day at 05:00
   schedule: "0 5 * * *"
-  # the timezone the schedule is read in, by its name in the tz database
+  # the timezone the schedule is read in, by its name in the tz database. It should match the
+  # timezone an admin sets in skali
   timeZone: Europe/Stockholm
 
 # what skali logs: a level such as info or debug, or info,context=debug

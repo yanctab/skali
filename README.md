@@ -599,6 +599,10 @@ tick:
   timeZone: Europe/Stockholm
 ```
 
+`tick.timeZone` should match the timezone an admin sets in skali
+([ADR 0030](docs/adr/0030-one-timezone.md)). The schedule stays the deployment's: the admin setting
+does not change it.
+
 Two scheduled ticks never overlap. A tick missed while the machine slept or the cluster was stopped
 runs when it is back, once, however many days were missed. Before it runs, it waits for the
 database, five minutes at most. A tick run by hand

@@ -5,6 +5,8 @@
 - Changes: ADR 0012 (§2 and §3: what the contract holds), ADR 0005 (§1, §4, §5, §9 and §13:
   commands, the tick, the system as actor, audit). See "Edits made in other documents" at the end.
 - Revised by: ADR 0028 (§6: a module may also depend on skali's shared crates)
+- Revised by: ADR 0030 (§2: the tick's schedule stays a deployment value, and the tick has skali's
+  timezone)
 
 ## Context
 
@@ -55,6 +57,8 @@
   `skali worker` process for scheduled jobs; no module needs one.
 - **Running `skali tick` daily in the cluster belongs to the deployment work**, not to the PRD of
   the `games` module. Until then it is run by hand.
+  (Revised by ADR 0030: the schedule and the timezone it is read in stay values of the deployment,
+  which should match the timezone an admin sets. The tick's context gives the admin's timezone.)
 
 ### 3. The system is an actor
 

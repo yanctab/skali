@@ -14,6 +14,7 @@
   module; its configuration may be a tab of the admin tile)
 - Revised by: ADR 0028 (§3: the first shared code a module chooses to use is `skali-crawling`; it
   is not part of the contract)
+- Revised by: ADR 0030 (§2: the context also gives skali's timezone)
 
 ## Context
 
@@ -53,6 +54,8 @@ The contract between skali and a module is:
   guards it, and at most one tick function (ADR 0018);
 - a context for the module's handlers, commands and tick with four things: who is acting, the
   permission check, the module's own database, and the audit call (ADR 0018).
+  (Revised by ADR 0030: the context also gives skali's timezone, `ctx.timezone()`, in routes,
+  commands, tools and the tick.)
 
 Nothing else is part of the contract now.
 
