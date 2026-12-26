@@ -10,6 +10,7 @@ use skali_module_api::serde_json::json;
 use skali_module_api::Ctx;
 
 use super::mail_recipients::{self, Recipient, Refusal};
+use super::mail_sendings;
 use super::mail_settings::{self, MailChange, MailSettings};
 use super::routes::{failed, refused};
 
@@ -33,6 +34,14 @@ pub async fn read(ctx: Ctx) -> Response {
         })
         .into_response(),
         _ => failed(),
+    }
+}
+
+/// `GET /admin/weekend-post/mail/sendings`: the last scheduled sendings.
+pub async fn read_sendings(ctx: Ctx) -> Response {
+    match mail_sendings::last(ctx.db()).await {
+        Ok(sendings) => Json(json!({ "sendings": sendings })).into_response(),
+        Err(_) => failed(),
     }
 }
 

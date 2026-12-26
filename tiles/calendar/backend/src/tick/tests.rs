@@ -1,6 +1,6 @@
 //! The tick on a test database, fed with made-up text, with "now" given.
 
-use skali_module_api::serde_json::json;
+use skali_module_api::serde_json::{json, Value};
 use skali_module_api::Mail;
 use skali_testing::{run, TestApp};
 
@@ -198,5 +198,50 @@ fn on_a_sunday_the_post_is_that_of_six_and_seven_days_later() {
         let sent = tick_at(&app, "2098-08-10T03:00:00Z").await;
         let games = ["North IF", "South BK", "East SK"].map(|game| sent[0].text.contains(game));
         assert_eq!(games, [true, true, false]);
+    });
+}
+
+/// The last sendings, as an admin reads them.
+async fn sendings(app: &TestApp) -> Value {
+    let admin = app.admin().await;
+    let answer = app.get(&admin, "/admin/weekend-post/mail/sendings").await;
+    answer.body["sendings"].clone()
+}
+
+#[test]
+fn only_one_who_may_configure_reads_the_last_five_sendings() {
+    run(async {
+        let app = mailing().await;
+        // Six Sundays in a row
+        for day in [
+            "07-06", "07-13", "07-20", "07-27", "08-03", "08-10",
+        ] {
+            tick_at(&app, &format!("2098-{day}T03:00:00Z")).await;
+        }
+        let bob = app.user("bob@club.example").await;
+        let refused = app
+            .get(&bob, "/admin/weekend-post/mail/sendings")
+            .await
+            .status;
+        let listed = sendings(&app).await;
+        let weekends: Vec<_> = listed
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|sending| sending["saturday"].as_str().unwrap_or_default())
+            .collect();
+        assert_eq!(
+            (refused, weekends),
+            (
+                403,
+                vec![
+                    "2098-08-16",
+                    "2098-08-09",
+                    "2098-08-02",
+                    "2098-07-26",
+                    "2098-07-19"
+                ]
+            )
+        );
     });
 }

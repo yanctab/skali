@@ -161,6 +161,11 @@ pub fn module() -> Module {
                 "configure",
                 post::mail_routes::put,
             ),
+            Route::get(
+                "/admin/weekend-post/mail/sendings",
+                "configure",
+                post::mail_routes::read_sendings,
+            ),
             Route::post(
                 "/admin/weekend-post/mail/recipients",
                 "configure",

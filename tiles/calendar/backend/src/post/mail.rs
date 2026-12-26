@@ -1,10 +1,10 @@
 //! The weekly mail of the weekend post, which the tick sends.
 
 use chrono::{DateTime, NaiveDate, Utc};
-use skali_module_api::sqlx::{self, PgConnection};
+use skali_module_api::sqlx;
 use skali_module_api::{Attachment, Ctx, Mail};
 
-use super::{mail_recipients, mail_settings, routes, template, weekend};
+use super::{mail_recipients, mail_sendings, mail_settings, routes, template, weekend};
 use crate::zone;
 
 /// The line of the mail before the post text.
@@ -29,7 +29,7 @@ pub async fn scheduled(ctx: &Ctx, now: DateTime<Utc>) -> Result<(), String> {
     // Committed only when the mail is ready, so that a weekend whose mail
     // could not be made is left to the next tick
     let mut claim = ctx.db().begin().await.map_err(failed)?;
-    if !claimed(&mut claim, saturday).await.map_err(failed)? {
+    if !mail_sendings::claim(&mut claim, saturday).await.map_err(failed)? {
         return Ok(());
     }
     let mut mail = compose(ctx, &settings.subject_template, saturday, sunday)
@@ -44,6 +44,9 @@ pub async fn scheduled(ctx: &Ctx, now: DateTime<Utc>) -> Result<(), String> {
     if let Err(error) = ctx.mail().send(mail).await {
         tracing::warn!(%error, "the weekend post was not mailed");
     }
+    mail_sendings::finish(ctx.db(), saturday, "sent")
+        .await
+        .map_err(failed)?;
     Ok(())
 }
 
@@ -62,16 +65,4 @@ async fn compose(ctx: &Ctx, subject: &str, saturday: NaiveDate, sunday: NaiveDat
         text: format!("{LEAD}\n\n{}", made.text),
         attachments: attachments.into_iter().collect(),
     })
-}
-
-/// Records that the weekend is mailed; false when it already is. Another tick
-/// that claims it waits until this one commits or gives up.
-async fn claimed(db: &mut PgConnection, saturday: NaiveDate) -> Result<bool, sqlx::Error> {
-    let claimed = sqlx::query(
-        "INSERT INTO calendar.post_sending (saturday) VALUES ($1) ON CONFLICT DO NOTHING",
-    )
-    .bind(saturday)
-    .execute(db)
-    .await?;
-    Ok(claimed.rows_affected() > 0)
 }
