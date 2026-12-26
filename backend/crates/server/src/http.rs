@@ -33,7 +33,7 @@ use crate::images::{self, ImageError, ImageKind};
 use crate::mcp;
 use crate::mcp_limit::Limiter;
 use crate::mcp_settings::{self, ChangeError, McpSettings, McpSettingsChange};
-use crate::settings;
+use crate::settings::{self, SetError};
 use crate::theme::{self, Part, ThemeChange, ThemeError};
 use crate::PanelLayout;
 use routes::Routes;
@@ -442,7 +442,8 @@ struct SettingsChange {
 async fn set_settings(State(state): State<AppState>, Json(body): Json<SettingsChange>) -> Response {
     match settings::set_timezone(&state.pool, &body.timezone).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(error) => {
+        Err(SetError::TimezoneUnknown) => ApiError::timezone_unknown().into_response(),
+        Err(SetError::Database(error)) => {
             tracing::error!(%error, "could not set the timezone");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
@@ -2474,6 +2475,26 @@ mod tests {
             (status, settings),
             (
                 StatusCode::NO_CONTENT,
+                serde_json::json!({ "timezone": "Pacific/Auckland" })
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_name_not_in_the_tz_database_is_refused_and_stores_nothing() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        put_timezone(&state, &cookie, "Pacific/Auckland").await;
+        let refused = put_timezone(&state, &cookie, "Europe/Atlantis").await;
+        let settings = json_get(&state, "/api/admin/settings", &cookie).await;
+        assert_eq!(
+            (refused, settings),
+            (
+                (
+                    StatusCode::BAD_REQUEST,
+                    serde_json::json!({ "reason": "timezone_unknown" })
+                ),
                 serde_json::json!({ "timezone": "Pacific/Auckland" })
             )
         );

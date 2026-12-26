@@ -52,6 +52,15 @@ impl ApiError {
         }
     }
 
+    /// 400: the timezone is not a name in the tz database.
+    pub fn timezone_unknown() -> Self {
+        ApiError {
+            status: StatusCode::BAD_REQUEST,
+            reason: "timezone_unknown",
+            weakness: None,
+        }
+    }
+
     /// 409: an image background was chosen while no image is stored.
     pub fn no_background_image() -> Self {
         ApiError {

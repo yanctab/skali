@@ -26,7 +26,26 @@ pub async fn timezone(pool: &PgPool) -> Result<String, sqlx::Error> {
     Ok(stored.unwrap_or_else(|| DEFAULT_TIMEZONE.to_string()))
 }
 
-pub async fn set_timezone(pool: &PgPool, name: &str) -> Result<(), sqlx::Error> {
+/// The tz database's name for `name`, if it has it. The one place skali uses
+/// a timezone library.
+fn known(name: &str) -> Option<&'static str> {
+    name.parse::<chrono_tz::Tz>().ok().map(|zone| zone.name())
+}
+
+#[derive(Debug)]
+pub enum SetError {
+    TimezoneUnknown,
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for SetError {
+    fn from(error: sqlx::Error) -> Self {
+        SetError::Database(error)
+    }
+}
+
+pub async fn set_timezone(pool: &PgPool, name: &str) -> Result<(), SetError> {
+    let name = known(name).ok_or(SetError::TimezoneUnknown)?;
     sqlx::query("UPDATE skali.general_settings SET timezone = $1, updated_at = now()")
         .bind(name)
         .execute(pool)
