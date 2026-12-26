@@ -88,6 +88,7 @@ describe("theme variables", () => {
       "--theme-surface": "color-mix(in srgb, #f6f7f9 20%, #ffffff)",
       "--theme-border": "color-mix(in srgb, #1c2430 18%, #f6f7f9)",
       "--theme-muted": "color-mix(in srgb, #1c2430 75%, #f6f7f9)",
+      "--theme-field": "color-mix(in srgb, #1c2430 42%, #f6f7f9)",
       "--theme-hero-glow": "color-mix(in srgb, #ff9f6e 18%, transparent)",
       "--theme-accent-glow": "color-mix(in srgb, #ff9f6e 45%, transparent)",
       "--theme-primary-tint": "color-mix(in srgb, #1f5f8b 10%, transparent)",

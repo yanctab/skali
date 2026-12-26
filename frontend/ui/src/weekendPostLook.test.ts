@@ -73,7 +73,7 @@ function labels(auto_adjust: boolean) {
   return {
     fields,
     // The words of a field's label, and of the switch's
-    said: [...fields.matchAll(/class="(?:font-semibold|min-w-0 break-words)">([^<]*)</g)].map(
+    said: [...fields.matchAll(/class="(?:font-\[650\]|min-w-0 break-words)">([^<]*)</g)].map(
       (found) => found[1],
     ),
   };
