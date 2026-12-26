@@ -25,10 +25,11 @@ export const panelTargetClass = "block h-full w-full cursor-pointer rounded-pane
 export function Panel({ children, clickable = false }: PanelProps) {
   // A span, so that it may be put in a button
   const Box = clickable ? "span" : "div";
-  // An atomic inline box: a link around it does not underline what is in it
+  // An atomic inline box: a link around it does not underline what is in it.
+  // What people write breaks anywhere, so that one long word cannot widen the page
   return (
     <Box
-      className={`kit-panel surface-light inline-flex h-full w-full flex-col gap-4 rounded-panel p-5.5 align-top shadow-panel ${
+      className={`kit-panel surface-light inline-flex h-full w-full flex-col gap-4 rounded-panel p-5.5 align-top shadow-panel wrap-anywhere ${
         clickable ? lift : ""
       }`}
     >

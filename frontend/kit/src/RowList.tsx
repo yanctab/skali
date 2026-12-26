@@ -33,10 +33,10 @@ export function Row({ lead, title, marks, children, struck = false }: RowProps) 
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-          <p className={`font-[650] break-words ${off}`}>{title}</p>
+          <p className={`font-[650] wrap-anywhere ${off}`}>{title}</p>
           {marks && <div className="flex flex-wrap items-center gap-2">{marks}</div>}
         </div>
-        {children && <div className="text-detail break-words text-muted">{children}</div>}
+        {children && <div className="text-detail wrap-anywhere text-muted">{children}</div>}
       </div>
     </li>
   );

@@ -96,7 +96,7 @@ const counted = (count: number, one: string, many = `${one}s`) =>
 
 function Lines({ lines }: { lines: string[] }) {
   return (
-    <ul className="flex flex-col gap-1 break-words">
+    <ul className="flex flex-col gap-1 wrap-anywhere">
       {lines.map((line, index) => (
         <li key={index}>{line}</li>
       ))}
@@ -169,7 +169,7 @@ export function UnreadLine({
   }, [problem]);
 
   const beside = writes && open;
-  const text = <p className="min-w-0 border-l-4 border-border pl-3 break-words">{line}</p>;
+  const text = <p className="min-w-0 border-l-4 border-border pl-3 wrap-anywhere">{line}</p>;
 
   return (
     <li className="flex flex-col gap-2">
@@ -263,7 +263,7 @@ function Unread({ unread, teams, onAdd }: UnreadProps & { unread: Run["unread"] 
           const team = teams && teams.find((one) => one.id === team_id);
           return (
             <li key={team_id} className="flex flex-col gap-1">
-              <p className="font-semibold break-words">{name}</p>
+              <p className="font-semibold wrap-anywhere">{name}</p>
               <ul className="flex flex-col gap-2">
                 {lines.map((line, index) => {
                   const key = `${team_id}-${index}`;
@@ -398,7 +398,7 @@ export function Latest({ run, now, teams, onAdd }: UnreadProps & { run: Run; now
         <Result key={run.id} run={run} teams={teams} onAdd={onAdd} />
       )}
       {run.status === "failed" && (
-        <p className="break-words">
+        <p className="wrap-anywhere">
           <span>{run.errors.at(-1)}</span>
           <strong className="block">Nothing changed.</strong>
         </p>
@@ -451,7 +451,7 @@ export function History({ runs }: { runs: Run[] }) {
                 </p>
               )}
               {run.status === "failed" ? (
-                <p className="break-words">{run.errors.at(-1)}</p>
+                <p className="wrap-anywhere">{run.errors.at(-1)}</p>
               ) : (
                 <Failures errors={run.errors} />
               )}

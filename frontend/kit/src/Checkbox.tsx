@@ -43,7 +43,7 @@ export function Checkbox({ label, ...props }: CheckboxProps) {
           <path d="M5 10.5l3.5 3.5L15 7" fill="none" stroke="currentColor" strokeWidth="2.5" />
         </svg>
       </span>
-      <span className="min-w-0 break-words">{label}</span>
+      <span className="min-w-0 wrap-anywhere">{label}</span>
     </label>
   );
 }
@@ -66,7 +66,7 @@ export function Switch({ label, ...props }: CheckboxProps) {
           className="pointer-events-none absolute top-1 left-1 size-4 rounded-full bg-surface peer-checked:translate-x-5 peer-checked:bg-on-primary motion-safe:transition-[translate] motion-safe:duration-(--motion-duration) motion-safe:ease-(--motion-ease) forced-colors:bg-[CanvasText]"
         />
       </span>
-      <span className="min-w-0 break-words">{label}</span>
+      <span className="min-w-0 wrap-anywhere">{label}</span>
     </label>
   );
 }

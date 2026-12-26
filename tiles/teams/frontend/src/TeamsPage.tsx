@@ -111,7 +111,7 @@ function TeamBlock({ team, level }: { team: Team; level: "h2" | "h3" }) {
       ) : (
         <ul aria-label="Coaches" className="flex flex-col gap-1">
           {team.coaches.map((coach, index) => (
-            <li key={index} className="break-words">
+            <li key={index} className="wrap-anywhere">
               {coach.name} <Hint as="span">{coach.role}</Hint>
             </li>
           ))}
