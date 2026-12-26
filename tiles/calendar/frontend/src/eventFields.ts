@@ -1,0 +1,144 @@
+import { ApiError, type Panel } from "@skali/client";
+import { addDays } from "@skali/kit";
+import type { Preset } from "./CalendarPage";
+import type { Filter, Kind } from "./query";
+import { day, type CalendarEvent } from "./schedule";
+
+/** What those who may change events can do from a view. */
+export interface Changes {
+  /** Adds one on a day, at a time when an hour was picked. */
+  onAdd: (day: string, time?: string) => void;
+  onEdit: (event: CalendarEvent) => void;
+  onDelete: (event: CalendarEvent) => void;
+}
+
+/** An event as `GET /events/{id}` answers it. */
+export interface WrittenEvent extends CalendarEvent {
+  description: string;
+}
+
+/** The event as the form shows it. Times are local times of the club. */
+export interface EventFields {
+  kind: Kind;
+  title: string;
+  /** As `2027-08-16T18:00`. */
+  startsAt: string;
+  endsAt: string;
+  team: string;
+  venue: string;
+  description: string;
+  home: string;
+  away: string;
+  series: string;
+  /** A time of day, as `17:15`; empty for the start. */
+  gathering: string;
+  /** The day of the gathering when it is not that of the start, else empty. */
+  gatheredOn: string;
+}
+
+export const isGame = (kind: Kind) => kind === "match" || kind === "cup";
+
+/** Whether the panel lets its reader use the tile that changes events. */
+export function mayEdit(panel: Panel, moduleId: string): boolean {
+  return panel.sections
+    .flatMap((section) => section.tiles)
+    .some(
+      (tile) =>
+        tile.module === moduleId && tile.id === "calendar-edit" && tile.state === "available",
+    );
+}
+
+/** Where a new event starts when no hour was picked. */
+const USUAL_TIME = "18:00";
+
+interface From {
+  preset: Pick<Preset, "kinds" | "needsTeam">;
+  /** The day of the view. */
+  date: string;
+  /** The hour that was picked in it, when one was. */
+  time?: string;
+  filter: Filter;
+}
+
+/** What a new event starts with, from the view it is added in. */
+export function newFields({ preset, date, time = USUAL_TIME, filter }: From): EventFields {
+  const only = filter.kinds.length === 1 ? filter.kinds[0] : undefined;
+  const hour = Number(time.slice(0, 2)) + 1;
+  // An hour long; the last hour of a day ends on the next
+  const end = `${hour === 24 ? addDays(date, 1) : date}T${String(hour % 24).padStart(2, "0")}`;
+  return {
+    kind: only ?? preset.kinds?.[0] ?? "event",
+    title: "",
+    startsAt: `${date}T${time}`,
+    endsAt: `${end}${time.slice(2)}`,
+    // The team calendar is about its teams; elsewhere one picked team says whose it is
+    team: preset.needsTeam || filter.teams.length === 1 ? (filter.teams[0] ?? "") : "",
+    venue: "",
+    description: "",
+    home: "",
+    away: "",
+    series: "",
+    gathering: "",
+    gatheredOn: "",
+  };
+}
+
+/** A stored event as the form shows it. */
+export function fieldsOf(event: WrittenEvent): EventFields {
+  // The times are told in the club's timezone: their offset is left out
+  const local = (time: string) => time.slice(0, 16);
+  const gathers = event.gathers_at !== event.starts_at;
+  return {
+    kind: event.kind,
+    title: event.title,
+    startsAt: local(event.starts_at),
+    endsAt: local(event.ends_at),
+    team: event.team,
+    venue: event.venue,
+    description: event.description,
+    home: event.home ?? "",
+    away: event.away ?? "",
+    series: event.series ?? "",
+    gathering: gathers ? event.gathers_at.slice(11, 16) : "",
+    gatheredOn:
+      gathers && day(event.gathers_at) !== day(event.starts_at) ? day(event.gathers_at) : "",
+  };
+}
+
+/** What the server is sent: a game's fields only for a match or a cup. */
+export function values(fields: EventFields) {
+  const { startsAt, endsAt, gathering, gatheredOn, home, away, series, ...rest } = fields;
+  const game = isGame(fields.kind);
+  return {
+    ...rest,
+    starts_at: startsAt,
+    ends_at: endsAt,
+    home: game ? home : null,
+    away: game ? away : null,
+    series: game ? series : null,
+    gathers_at: game && gathering ? `${gatheredOn || day(startsAt)}T${gathering}` : null,
+  };
+}
+
+/** The fields with another start, and the end as long after it as before. */
+export function movedTo(fields: EventFields, startsAt: string): EventFields {
+  // Read as UTC, so that no change of the clocks comes in between
+  const at = (time: string) => Date.parse(`${time}Z`);
+  const end = at(startsAt) + at(fields.endsAt) - at(fields.startsAt);
+  const endsAt = Number.isNaN(end) ? fields.endsAt : new Date(end).toISOString().slice(0, 16);
+  return { ...fields, startsAt, endsAt };
+}
+
+/** Why the server refused a change, by its reason. */
+const refusals: Record<string, string> = {
+  title_empty: "The event needs a title.",
+  time_invalid: "Fill in both when it starts and when it ends.",
+  end_before_start: "It cannot end before it starts.",
+  event_unknown: "The event is gone. Reload the page.",
+  event_imported: "This event comes from the calendar feed: change it there.",
+};
+
+export function refusal(error: unknown): string {
+  const reason = error instanceof ApiError ? error.reason : null;
+  return refusals[reason ?? ""] ?? "Could not save the change. Try again.";
+}

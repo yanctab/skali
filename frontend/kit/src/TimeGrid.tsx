@@ -11,6 +11,12 @@ interface TimeGridProps {
   today?: string;
   /** What is shown in place of a week where there is no room for seven columns. */
   fallback?: ReactNode;
+  /**
+   * An empty hour of a day was tapped, such as to add something then; `time`
+   * is such as `16:00`. The hours are buttons only with this, and are left out
+   * of the tab order: offer the same by another button too.
+   */
+  onPickTime?: (day: string, time: string) => void;
 }
 
 /** The height of an hour, in rem. */
@@ -74,7 +80,7 @@ function place(events: GridEvent[]): Placed[] {
  * than one day sit in a row at the top. It is a panel of its own. For light
  * surfaces.
  */
-export function TimeGrid({ days, events, today, fallback }: TimeGridProps) {
+export function TimeGrid({ days, events, today, fallback, onPickTime }: TimeGridProps) {
   const last = days[days.length - 1]!;
   const long = events.filter(
     (event) =>
@@ -151,13 +157,25 @@ export function TimeGrid({ days, events, today, fallback }: TimeGridProps) {
           </div>
           {columns.map((column, index) => (
             <div key={days[index]} className="relative border-l border-border">
-              {hours.map((hour) => (
-                <div
-                  key={hour}
-                  className="border-t border-border/60"
-                  style={{ height: `${HOUR}rem` }}
-                />
-              ))}
+              {hours.map((hour) => {
+                const line = "border-t border-border/60";
+                const height = { height: `${HOUR}rem` };
+                if (!onPickTime) return <div key={hour} className={line} style={height} />;
+                const day = days[index]!;
+                const time = `${String(hour).padStart(2, "0")}:00`;
+                const words = inWords(day, { weekday: "long", day: "numeric", month: "long" });
+                return (
+                  <button
+                    key={hour}
+                    type="button"
+                    tabIndex={-1}
+                    aria-label={`Add at ${time}, ${words.replace(",", "")}`}
+                    onClick={() => onPickTime(day, time)}
+                    className={`block w-full cursor-pointer ${line} hover:bg-primary-tint`}
+                    style={height}
+                  />
+                );
+              })}
               {column.map(({ event, from, to, lane, lanes }) => (
                 <Block
                   key={event.id}
