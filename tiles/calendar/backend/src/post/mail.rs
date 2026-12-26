@@ -14,7 +14,8 @@ const LEAD: &str = "Här är veckans inlägg om hemmamatcherna.";
 /// club's dates, until that weekend has started. An error is a post that
 /// could not be made or recorded; a mail that was not sent is only logged.
 pub async fn scheduled(ctx: &Ctx, now: DateTime<Utc>) -> Result<(), String> {
-    let failed = |_: sqlx::Error| "could not mail the weekend post: the database failed".to_string();
+    let failed =
+        |_: sqlx::Error| "could not mail the weekend post: the database failed".to_string();
     let settings = mail_settings::load(ctx.db()).await.map_err(failed)?;
     if !settings.enabled {
         return Ok(());
