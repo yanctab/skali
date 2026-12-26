@@ -287,8 +287,11 @@ async fn home_games(app: &TestApp, arguments: Value) -> Value {
     serde_json::from_str(&text).unwrap_or_else(|_| panic!("no games: {text}"))
 }
 
-/// The time of day, teams and opponent of each game of each day.
-fn told(answer: &Value) -> Vec<(Value, Vec<(String, Value, Value)>)> {
+/// The time of day, teams and opponent of a game.
+type Told = (String, Value, Value);
+
+/// What is told of each game of each day.
+fn told(answer: &Value) -> Vec<(Value, Vec<Told>)> {
     let games = |day: &Value| {
         let games = day["games"].as_array().unwrap().iter();
         games
@@ -302,7 +305,7 @@ fn told(answer: &Value) -> Vec<(Value, Vec<(String, Value, Value)>)> {
     days.map(|day| (day["date"].clone(), games(day))).collect()
 }
 
-fn game(time: &str, team: &str, opponent: &str) -> (String, Value, Value) {
+fn game(time: &str, team: &str, opponent: &str) -> Told {
     (time.to_string(), json!([team]), json!(opponent))
 }
 
