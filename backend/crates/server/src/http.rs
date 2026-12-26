@@ -422,8 +422,14 @@ async fn change_mcp_settings(
     }
 }
 
-async fn get_settings() -> Response {
-    Json(settings::load()).into_response()
+async fn get_settings(State(state): State<AppState>) -> Response {
+    match settings::load(&state.pool).await {
+        Ok(settings) => Json(settings).into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not load the general settings");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
 }
 
 async fn get_theme(State(state): State<AppState>) -> Response {
@@ -2415,6 +2421,19 @@ mod tests {
             settings,
             serde_json::json!({ "timezone": "Europe/Stockholm" })
         );
+    }
+
+    #[tokio::test]
+    async fn a_settings_row_that_cannot_be_read_fails_instead_of_giving_the_default() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        sqlx::query("DROP TABLE IF EXISTS skali.general_settings")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        let (status, _) = get_with_cookie(&state, "/api/admin/settings", Some(&cookie)).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     }
 
     async fn state_with_admin(db: &crate::testdb::TestDb, password: &str) -> AppState {

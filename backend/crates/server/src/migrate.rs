@@ -274,6 +274,17 @@ pub(crate) fn platform_migrations() -> Vec<Migration> {
             "ALTER TABLE skali.mcp_settings ADD COLUMN requests_per_minute integer NOT NULL
                 DEFAULT 60;",
         ),
+        Migration::new(
+            19,
+            "create the general settings",
+            // A NULL timezone is the default
+            "CREATE TABLE skali.general_settings (
+                one_row boolean PRIMARY KEY DEFAULT true CHECK (one_row),
+                timezone text,
+                updated_at timestamptz
+            );
+            INSERT INTO skali.general_settings DEFAULT VALUES;",
+        ),
     ]
 }
 
@@ -704,8 +715,8 @@ mod tests {
             migrate(&mut second, &modules)
         );
         let applied = a.unwrap().applied.len() + b.unwrap().applied.len();
-        // the platform's migrations 1 to 18 and the club's migration 1
-        assert_eq!(applied, 19);
+        // the platform's migrations 1 to 19 and the club's migration 1
+        assert_eq!(applied, 20);
     }
 
     #[tokio::test]
@@ -741,6 +752,7 @@ mod tests {
             ("skali", 16, "give the theme secondary and page colours"),
             ("skali", 17, "create the MCP settings"),
             ("skali", 18, "give the MCP settings a rate limit"),
+            ("skali", 19, "create the general settings"),
             ("club", 1, "create teams"),
             ("shop", 1, "create items"),
         ]
@@ -773,7 +785,7 @@ mod tests {
                 true
             )
         );
-        assert_eq!(rows.len(), 19);
+        assert_eq!(rows.len(), 20);
     }
 
     #[tokio::test]
