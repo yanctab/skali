@@ -17,7 +17,7 @@ tracing = "0.1"
 resvg = { version = "0.45", default-features = false, features = ["text", "raster-images"] }
 # The background goes into the SVG as base64, and its size is read from its header
 base64 = "0.22"
-imagesize = "0.13"
+imagesize = "0.15"
 # The widths of texts, for the layout
 ttf-parser = "0.25"
 
