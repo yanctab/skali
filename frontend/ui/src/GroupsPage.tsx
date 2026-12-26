@@ -14,6 +14,7 @@ import {
   Summary,
   TextInput,
 } from "@skali/kit";
+import { Users } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { client } from "./client";
 import { groupMembers, nonMembers } from "./groupMembers";
@@ -54,7 +55,9 @@ function CreateGroup({ onChanged, onGone }: ChangeProps) {
   return (
     <section aria-labelledby={heading}>
       <Panel>
-        <SectionTitle id={heading}>Create a group</SectionTitle>
+        <SectionTitle id={heading} icon={<Users size={20} />}>
+          Create a group
+        </SectionTitle>
         <form onSubmit={create} className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <FormField label="Name">
             <TextInput name="name" required autoCapitalize="none" />
@@ -388,7 +391,7 @@ export function GroupsPage() {
   }
 
   return (
-    <PageLayout title="Groups">
+    <PageLayout title="Groups" lead="Give several people the same tiles at once.">
       <CreateGroup onChanged={reload} onGone={setGone} />
       {failed && <Message>The groups could not be loaded.</Message>}
       {gone && (

@@ -15,6 +15,7 @@ import {
   TextArea,
   TextInput,
 } from "@skali/kit";
+import { MessageSquare, Plug } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { client } from "./client";
 
@@ -68,7 +69,7 @@ export function McpSettingsView(props: McpSettingsViewProps) {
   return (
     <>
       <Panel>
-        <SectionTitle>Connection</SectionTitle>
+        <SectionTitle icon={<Plug size={20} />}>Connection</SectionTitle>
         <Switch
           label="Turn MCP on"
           checked={settings.enabled}
@@ -115,7 +116,7 @@ export function McpSettingsView(props: McpSettingsViewProps) {
         />
       </Panel>
       <Panel>
-        <SectionTitle>What a client is told</SectionTitle>
+        <SectionTitle icon={<MessageSquare size={20} />}>What a client is told</SectionTitle>
         <form onSubmit={onSave} className="flex flex-col items-stretch gap-5">
           <FormField label="Server name" hint="Left empty, it is the panel's name.">
             <TextInput
@@ -219,7 +220,7 @@ export function McpPage() {
   }
 
   return (
-    <PageLayout title="MCP">
+    <PageLayout title="MCP" lead="How an LLM reaches this panel, and what it is told.">
       <div className="flex max-w-3xl flex-col gap-5">
         {settings && text && (
           <McpSettingsView

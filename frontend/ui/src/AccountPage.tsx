@@ -1,4 +1,5 @@
 import { Button, FormField, Message, PageLayout, Panel, SectionTitle, TextInput } from "@skali/kit";
+import { KeyRound } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Navigate } from "react-router";
 import { client } from "./client";
@@ -39,10 +40,10 @@ export function AccountPage() {
   }
 
   return (
-    <PageLayout title="Account">
+    <PageLayout title="Account" lead="How you log in.">
       <div className="max-w-md">
         <Panel>
-          <SectionTitle>Your password</SectionTitle>
+          <SectionTitle icon={<KeyRound size={20} />}>Your password</SectionTitle>
           <form onSubmit={submit} className="flex flex-col gap-4">
             {message && <Message>{message}</Message>}
             {done && <p role="status">Your password is changed.</p>}

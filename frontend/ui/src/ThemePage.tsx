@@ -22,7 +22,16 @@ import {
   TextInput,
   TileGrid,
 } from "@skali/kit";
-import { ArrowRight, BookOpen, CalendarDays, FileText, Users } from "lucide-react";
+import {
+  ArrowRight,
+  BookOpen,
+  CalendarDays,
+  FileText,
+  Image,
+  Palette,
+  Users,
+  Wallpaper,
+} from "lucide-react";
 import { useEffect, useState, type ChangeEvent, type CSSProperties, type FormEvent } from "react";
 import { client } from "./client";
 import { imageProblem, imageTypes, type ImageKind } from "./imageFile";
@@ -231,7 +240,7 @@ function LogoSettings({
 
   return (
     <Panel>
-      <SectionTitle>Logo</SectionTitle>
+      <SectionTitle icon={<Image size={20} />}>Logo</SectionTitle>
       <p>Shown in the menu bar and as the browser tab's icon.</p>
       <img src={logo} alt="Current logo" className="size-16 object-contain" />
       <FormField label="Upload a logo" hint="PNG, WebP or JPEG, at most 1 MB.">
@@ -272,7 +281,7 @@ function BackgroundSettings({
 
   return (
     <Panel>
-      <SectionTitle>Background</SectionTitle>
+      <SectionTitle icon={<Wallpaper size={20} />}>Background</SectionTitle>
       <p>What is behind the panel. An image is shown under a veil of the hero colour.</p>
       <Switch
         label="Show the image behind the panel"
@@ -367,12 +376,12 @@ export function ThemePage() {
   }
 
   return (
-    <PageLayout title="Theme">
+    <PageLayout title="Theme" lead="The colours, logo and background that everyone sees.">
       <div className="flex flex-col gap-5">
         {draft && (
           <>
             <Panel>
-              <SectionTitle>Colours</SectionTitle>
+              <SectionTitle icon={<Palette size={20} />}>Colours</SectionTitle>
               <form onSubmit={save} className="flex flex-col gap-5">
                 <div
                   role="group"

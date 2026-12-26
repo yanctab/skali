@@ -269,7 +269,7 @@ export function UsersPage() {
   const shown = answer && queryUsers(answer.users, { search, status });
 
   return (
-    <PageLayout title="Users">
+    <PageLayout title="Users" lead="Who can log in, and what each of them may use.">
       <InviteForm
         onInvited={(link) => {
           showLink(link);
