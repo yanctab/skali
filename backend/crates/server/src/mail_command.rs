@@ -1,12 +1,40 @@
 //! `skali mail test`: whether the mail settings work (ADR 0031 §4).
 
+use skali_module_api::{well_formed_address, Mail, PLATFORM_ID};
+
 use crate::http::AppState;
 
 /// `skali mail test --to <to> --as <acting>`: sends the test mail and says
 /// what happened.
-pub(crate) async fn test(state: &AppState, acting: &str, _to: &str) -> Result<String, String> {
+pub(crate) async fn test(state: &AppState, acting: &str, to: &str) -> Result<String, String> {
     require_active_admin(state, acting).await?;
-    Ok(String::new())
+    // The sender is called without a context, which is what checks a
+    // module's addresses
+    if !well_formed_address(to) {
+        return Err("the address given with --to is not a well formed address".to_string());
+    }
+    let sent = state.mailer.send(test_mail(to)).await;
+    let result = sent.and_then(|results| results.into_iter().try_for_each(|(_, result)| result));
+    // One line, as for a module's send, under skali's own name (ADR 0031 §3)
+    tracing::info!(
+        module = %PLATFORM_ID,
+        recipients = 1,
+        failed = u8::from(result.is_err()),
+        "mail sent"
+    );
+    result
+        .map(|()| "The test mail was sent.".to_string())
+        .map_err(|error| format!("the test mail was not sent: {error}"))
+}
+
+fn test_mail(to: &str) -> Mail {
+    Mail {
+        to: vec![to.to_string()],
+        subject: "Test mail from skali".to_string(),
+        text: "This is a test mail from skali. If you can read it, sending mail works.\n"
+            .to_string(),
+        attachments: Vec::new(),
+    }
 }
 
 /// [`crate::require_admin`], with a refusal that holds no address: what it
@@ -29,7 +57,7 @@ mod tests {
     use std::process::ExitCode;
     use std::sync::{Arc, Mutex};
 
-    use skali_module_api::{Mail, Mailer, Sent};
+    use skali_module_api::{MailError, Mailer, Sent};
 
     use super::*;
     use crate::auth::store;
@@ -51,6 +79,39 @@ mod tests {
             })
         }
     }
+
+    /// A mail boundary on which nothing gets through, as `0` says.
+    struct Failing(Sent);
+
+    impl Mailer for Failing {
+        fn send<'a>(&'a self, _mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
+            Box::pin(async { self.0.clone() })
+        }
+    }
+
+    /// What is logged, for a test to read.
+    #[derive(Clone, Default)]
+    struct Logged(Arc<Mutex<Vec<u8>>>);
+
+    impl Logged {
+        fn text(&self) -> String {
+            String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+        }
+    }
+
+    impl std::io::Write for Logged {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    const ANN: &str = "ann@club.example";
+    const TO: &str = "dee@club.example";
 
     /// A deployment with the admin ann, the user bo, who is none, and the
     /// disabled admin cy.
@@ -101,6 +162,113 @@ mod tests {
             (refused, outbox.0.lock().unwrap().len()),
             (vec![not_an_admin; 3], 0)
         );
+    }
+
+    #[tokio::test]
+    async fn an_admin_sends_one_test_mail_to_the_address_and_is_told_so() {
+        let outbox = Arc::new(Recording::default());
+        let (_db, state) = deployment(outbox.clone()).await;
+        let said = test(&state, ANN, TO).await;
+        let sent = Mail {
+            to: vec![TO.to_string()],
+            subject: "Test mail from skali".to_string(),
+            text: "This is a test mail from skali. If you can read it, sending mail works.\n"
+                .to_string(),
+            attachments: Vec::new(),
+        };
+        assert_eq!(
+            (said, outbox.0.lock().unwrap().clone()),
+            (Ok("The test mail was sent.".to_string()), vec![sent])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_send_that_fails_says_why() {
+        let nothing_sent = Err(MailError::NotConfigured);
+        let refused = MailError::NotAvailableToTools;
+        let address_failed = Ok(vec![(TO.to_string(), Err(refused))]);
+        let mut said = Vec::new();
+        for sent in [nothing_sent, address_failed] {
+            let (_db, state) = deployment(Arc::new(Failing(sent))).await;
+            said.push(test(&state, ANN, TO).await);
+        }
+        assert_eq!(
+            said,
+            [
+                Err("the test mail was not sent: mail is not configured".to_string()),
+                Err("the test mail was not sent: mail is not available to MCP tools".to_string()),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_address_that_is_not_well_formed_is_refused_and_nothing_is_sent() {
+        let outbox = Arc::new(Recording::default());
+        let (_db, state) = deployment(outbox.clone()).await;
+        let said = test(&state, ANN, "Dee <dee@club.example>").await;
+        assert_eq!(
+            (said, outbox.0.lock().unwrap().len()),
+            (
+                Err("the address given with --to is not a well formed address".to_string()),
+                0
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_send_is_logged_as_skalis_own_with_no_address() {
+        let (_db, state) = deployment(Arc::new(Recording::default())).await;
+        let logged = Logged::default();
+        let writer = logged.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_max_level(tracing::Level::INFO)
+            .with_writer(move || writer.clone())
+            .finish();
+        let guard = tracing::subscriber::set_default(subscriber);
+        let _ = test(&state, ANN, TO).await;
+        drop(guard);
+        let text = logged.text();
+        let lines: Vec<&str> = text
+            .lines()
+            .filter(|line| line.contains("mail sent"))
+            .collect();
+        assert!(
+            lines.len() == 1
+                && lines[0].contains("module=skali recipients=1 failed=0")
+                && !text.contains('@'),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_failed_send_exits_non_zero() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let db = runtime
+            .block_on(deployment(Arc::new(Recording::default())))
+            .0;
+        let build = Build {
+            variant: "test",
+            panel: br#"{"name": "Example Club"}"#,
+            panel_file: "/repo/panel-test.json",
+        };
+        let url = db.url();
+        // No mail settings, so the deployment's own sender refuses
+        let line = [
+            "skali",
+            "mail",
+            "test",
+            "--to",
+            TO,
+            "--as",
+            ANN,
+            "--database-url",
+            url.as_str(),
+        ];
+        let code = run_from(line, build, Vec::new());
+        assert_eq!(format!("{code:?}"), format!("{:?}", ExitCode::FAILURE));
+        // Dropped on a runtime, which dropping the database needs
+        runtime.block_on(async { drop(db) });
     }
 
     #[test]
