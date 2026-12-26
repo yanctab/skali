@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use resvg::usvg::{self, fontdb};
+use resvg::usvg::{self, fontdb, FontdbResolver};
 use resvg::{tiny_skia, usvg::Transform};
 
 use super::auto;
@@ -79,14 +79,15 @@ pub fn render_png(
     let layout = lay_out(&blocks, look, (width, height), &measure)?;
 
     let picture = format!("data:{content_type};base64,{}", STANDARD.encode(background));
-    let options = usvg::Options {
-        fontdb: db.clone(),
-        ..usvg::Options::default()
+    let fonts = db.clone();
+    let resolvers = usvg::Resolvers {
+        font: &FontdbResolver::new(move || fonts),
+        ..usvg::Resolvers::default()
     };
     let draw = |layout: &Layout, pixmap: &mut tiny_skia::Pixmap| {
         let svg = svg(layout, look, &picture, (width, height));
-        let tree =
-            usvg::Tree::from_str(&svg, &options).map_err(|_| "could not draw the picture")?;
+        let tree = usvg::Tree::from_str(&svg, &usvg::Options::default(), &resolvers)
+            .map_err(|_| "could not draw the picture")?;
         resvg::render(&tree, Transform::identity(), &mut pixmap.as_mut());
         Ok::<_, &str>(())
     };
