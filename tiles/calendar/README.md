@@ -41,10 +41,17 @@ settings are on the "Post picture", "Post text" and "Post by mail" tabs of `cale
 
 ## The club's timezone
 
-The timezone is global to skali, not this module's. A later PRD makes it an admin setting stored on
-the server and read through the module contract. Until then one function gives it,
-`Europe/Stockholm`. "Today", the sync window and the times of the run log use it. A source's own
-`timezone` setting is only for reading the feed's local times.
+The timezone is skali's one admin setting, not this module's: `Europe/Stockholm` until an admin
+sets another on the General page at `/admin/general` or with
+`skali settings timezone <name> --as <admin>`
+([ADR 0030](../../docs/adr/0030-one-timezone.md)). The module reads it with `ctx.timezone()` and
+uses it for "today", the sync window, next weekend, the times it is given and tells, and a feed's
+local times. A source has no timezone of its own. Should the module's tz database not know the
+name, `Europe/Stockholm` applies and an error that names it is logged.
+
+After a change of the timezone, a stored time is the same instant as before, told in the new zone.
+The next sync of a source reads its feed's local times again, in the new zone, and updates the
+events it moves.
 
 ## Seasons
 
@@ -57,7 +64,7 @@ Schema `calendar`:
 
 | Table | Columns |
 |---|---|
-| `source` | `id`, `name` (unique), `kind` (`svenskalag`), `settings` (`jsonb`: `url`, `team_suffix`, `cup_words`, `practice_words`, `timezone`), `sync_daily` (true unless set), `created_at`, `updated_at` |
+| `source` | `id`, `name` (unique), `kind` (`svenskalag`), `settings` (`jsonb`: `url`, `team_suffix`, `cup_words`, `practice_words`), `sync_daily` (true unless set), `created_at`, `updated_at` |
 | `event` | `id` (stays while the source's uid does), `origin` (`svenskalag` or `manual`), `source_id` (empty for `manual`; deleted with the source), `source_ref` (the uid; empty for `manual`; unique per source), `kind` (`match`, `cup`, `practice` or `event`), `status` (`scheduled` or `cancelled`), `team` (empty for a club event), `title`, `home`, `away`, `series`, `starts_at`, `ends_at`, `all_day`, `gathers_at`, `venue`, `description`, `created_by` (the user's id, of a `manual` event only, ADR 0016), `synced_at` (empty for `manual`), `created_at`, `updated_at` |
 | `saved_filter` | `user_id` (the id only, ADR 0016), `tile_id`, `filter` (`jsonb`, see [The calendar page](#the-calendar-page)), `updated_at`; one row per user and tile |
 | `post_image` | `kind` (`background` or `sample`), `bytes`, `content_type`, `size`, `updated_at`; one row per kind |
@@ -115,7 +122,6 @@ kind.
 | `team_suffix` | what the source adds to a team's name, such as the club's |
 | `cup_words` | plain words that mark an event as a cup, to be found in its title ignoring case; a comma parts two words |
 | `practice_words` | the same for a practice; `träning` unless set |
-| `timezone` | the timezone of the calendar's local times, `Europe/Stockholm` unless set |
 
 The address can carry a private key. It is not put in the audit log, in logs or in error messages,
 and the commands do not print it. The settings form shows it, to those with `calendar.configure`.
@@ -151,7 +157,7 @@ The words of the footer were not written down. It is taken to start at the first
 | title | the text before that `//` |
 | home, away, series | a title `Match: A - B (series)` |
 | status | `cancelled` for `STATUS:CANCELLED`, else `scheduled` |
-| start, end | times ending in `Z` are UTC, all others are in the source's timezone, whatever zone they name. `VALUE=DATE` is all day. A missing end, or one before the start, is an hour after the start, or a day for an all-day event |
+| start, end | times ending in `Z` are UTC, all others are in [the club's timezone](#the-clubs-timezone), whatever zone they name. `VALUE=DATE` is all day. A missing end, or one before the start, is an hour after the start, or a day for an all-day event |
 | gathering | `Samling: kl HH:MM` or `Samling: <place>, kl HH:MM` in the first line of the description, on the day of the event; else the start |
 | venue | the location |
 | description | the description without the footer and without links |
@@ -218,17 +224,17 @@ source's sync or the sources cannot be read, after the other sources have had th
 Under `/api/modules/calendar`. Refusals are 400, 401, 403, 404 or 409 with `{"reason": "..."}`.
 
 A source is written as `{"name", "sync_daily", "kind": "svenskalag", "url", "team_suffix",
-"cup_words", "practice_words", "timezone"}`. Left out, `sync_daily` is true, the practice words are
-`träning`, the timezone is the default and the rest is empty.
+"cup_words", "practice_words"}`. Left out, `sync_daily` is true, the practice words are
+`träning` and the rest is empty.
 
 | Route | Permission | Answers |
 |---|---|---|
 | `GET /admin/sources` | `calendar.configure` | `200 {"sources": [...]}`, by name: each as above with `id` and `events`, the number of its stored events |
-| `POST /admin/sources` | `calendar.configure` | `201` with the source; `400 {"reason": "name_empty"}`, `"url_not_https"`, `"timezone_unknown"` or `"source_invalid"` (not of this shape); `409 {"reason": "name_taken"}` |
+| `POST /admin/sources` | `calendar.configure` | `201` with the source; `400 {"reason": "name_empty"}`, `"url_not_https"` or `"source_invalid"` (not of this shape); `409 {"reason": "name_taken"}` |
 | `PUT /admin/sources/{id}` | `calendar.configure` | replaces the source: `200` with it; refused as above, and `404 {"reason": "source_unknown"}` |
 | `DELETE /admin/sources/{id}` | `calendar.configure` | `204`; `404 {"reason": "source_unknown"}`; `409 {"reason": "sync_running"}` |
 | `GET /sync/sources` | `calendar.sync` | `200 {"sources": [{"id", "name", "sync_daily"}], "is_admin"}` |
-| `GET /sync/sources/{id}` | `calendar.runs.read` | `200 {"id", "name", "sync_daily", "source", "runs"}`, `source` being `{"kind", "team_suffix", "cup_words", "practice_words", "timezone"}`, without the address, and `runs` the last ten, the latest first; `404 {"reason": "source_unknown"}` |
+| `GET /sync/sources/{id}` | `calendar.runs.read` | `200 {"id", "name", "sync_daily", "source", "runs"}`, `source` being `{"kind", "team_suffix", "cup_words", "practice_words"}`, without the address, and `runs` the last ten, the latest first; `404 {"reason": "source_unknown"}` |
 | `POST /sync/sources/{id}` with `{"confirm": false}` | `calendar.sync` | fetches and syncs the source: `200` with the run, whether its `result` is `ok`, `failed` or `stopped`; `409 {"reason": "sync_running"}`; `404 {"reason": "source_unknown"}`. `confirm` lets it delete more than half. The counts of a `stopped` run are of what it did not do |
 
 A run is `{"id", "trigger", "started_at", "finished_at", "result", "added", "updated",
@@ -418,7 +424,7 @@ date (day number and month) are in regular weight, the weekday in bold.
 | Command | Permission | Does |
 |---|---|---|
 | `skali calendar source list` | `calendar.configure` | the sources, by name, without their addresses |
-| `skali calendar source add <name> --url <address> [--team-suffix] [--cup-word]… [--practice-word]… [--timezone] [--sync-daily true\|false]` | `calendar.configure` | adds a source |
+| `skali calendar source add <name> --url <address> [--team-suffix] [--cup-word]… [--practice-word]… [--sync-daily true\|false]` | `calendar.configure` | adds a source |
 | `skali calendar source edit <name>` with any of those options and `[--name <new>]` | `calendar.configure` | changes what is given; the rest stays |
 | `skali calendar source remove <name> [--yes]` | `calendar.configure` | with `--yes` deletes the source; without it says what would go |
 | `skali calendar event add --title <title> --start <time> --end <time> [--kind] [--team] [--venue] [--description] [--home] [--away] [--series] [--gathering <time>]` | `calendar.edit` | adds a manual event; `--kind` is `event` unless given |
