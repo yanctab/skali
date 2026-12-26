@@ -2,6 +2,10 @@
 
 - Status: Accepted
 - Date: 2026-12-25
+- Revised: 2026-12-26 (§2): a release no longer opens the version pull request, a person does,
+  with `just deploy <version>`. A workflow may open pull requests only when "Allow GitHub Actions
+  to create and approve pull requests" is on. That setting holds for every workflow in the repo and
+  also lets workflows approve pull requests, which weakens rules that count approvals. It stays off.
 - Changes: ADR 0008 (§1b: images locally; §2: image tags; §4: how a new version
   starts and going back), ADR 0026 (§7: the tick guard and what
   production means), ADR 0004 (images, environments). See "Edits made in other documents"
@@ -40,8 +44,11 @@
 - One file on `main`, the **version file**, names what production runs: a release by its tag, and
   both images by **digest**, a fingerprint of the content that cannot point to anything else later.
   The chart comes from the same tag.
-- A release opens a pull request that changes this file. **Merging it is what deploys.** Going to
-  another release, older ones too, is the same kind of pull request.
+- A person opens a pull request that changes this file, with `just deploy <version>` and their own
+  login. **Merging it is what deploys.** Going to another release, older ones too, is the same kind
+  of pull request.
+- A release is made and nothing more. `just deploy` without a version changes nothing and shows
+  what production runs and what is newer.
 - Not chosen: a production branch. It would be a second branch that drifts from `main`.
 
 ### 3. Releases
@@ -117,6 +124,7 @@ release also goes back to its settings.
   git records.
 - Positive: the old and the new version never use the database at once.
 - Negative: a long tick keeps skali down during an update.
+- Negative: no pull request reminds anyone that there is a newer release.
 - Negative: until there are backups, an update with a migration cannot be taken back.
 - Negative: two environments and Argo CD need more memory than the first cluster.
 
