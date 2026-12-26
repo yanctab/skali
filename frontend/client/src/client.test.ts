@@ -647,3 +647,12 @@ test("a file is sent to a module as it is, and the answer is given", async () =>
     ],
   ]);
 });
+
+test("the general settings are read from /api/admin/settings", async () => {
+  const fakeFetch: typeof fetch = async (input) =>
+    input === "/api/admin/settings"
+      ? Response.json({ timezone: "Europe/Stockholm" })
+      : new Response(null, { status: 404 });
+
+  expect(await createClient(fakeFetch).settings()).toEqual({ timezone: "Europe/Stockholm" });
+});

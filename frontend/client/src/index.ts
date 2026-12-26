@@ -118,6 +118,12 @@ export interface ThemeChange {
   background?: "plain" | "image";
 }
 
+/** The settings that hold for the whole of skali; for admins. */
+export interface Settings {
+  /** An IANA name, such as `Europe/Stockholm`. */
+  timezone: string;
+}
+
 /** How skali serves MCP; for admins. */
 export interface McpSettings {
   enabled: boolean;
@@ -215,6 +221,8 @@ export interface Client {
   updateTheme(change: ThemeChange): Promise<void>;
   /** Back to skali's defaults. */
   resetTheme(): Promise<void>;
+  /** For admins. */
+  settings(): Promise<Settings>;
   /** For admins, as is the one below. */
   mcpSettings(): Promise<McpSettings>;
   updateMcpSettings(change: McpSettingsChange): Promise<void>;
@@ -386,6 +394,7 @@ export function createClient(
   return {
     panel: () => get<Panel>("/api/panel"),
     theme: () => get<Theme>("/api/theme"),
+    settings: () => get<Settings>("/api/admin/settings"),
     mcpSettings: () => get<McpSettings>("/api/admin/mcp"),
     updateMcpSettings: (change) => write("/api/admin/mcp", change, refused, "PATCH"),
     updateTheme: (change) => write("/api/admin/theme", change, refused, "PATCH"),
