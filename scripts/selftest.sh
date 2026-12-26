@@ -253,7 +253,8 @@ check "the variant builds into the checkout's target tree" variant_build_shares_
 one_target_only() {
     local out
     out="$(just test clubnews 2>&1)" || { echo "$out"; return 1; }
-    grep -q 'All selected tests passed' <<< "$out" && ! grep -q 'ok   variant' <<< "$out" || { echo "$out"; return 1; }
+    grep -q 'No page tests were found for clubnews (its Rust tests passed)' <<< "$out" &&
+        ! grep -q 'ok   variant' <<< "$out" || { echo "$out"; return 1; }
 }
 check "just test <target> runs one tile's tests and checks no variant" one_target_only
 one_side_only() {
