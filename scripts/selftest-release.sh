@@ -57,8 +57,8 @@ decides() {
 only_docs_and_tests() {
     released v0.3.2
     commit "docs: describe it" README.md docs/vision.md tiles/hello/README.md LICENSE
-    commit "test: cover it" backend/crates/server/tests/login.rs tiles/games/backend/tests/fixtures/a.ics \
-        tiles/games/backend/src/sync/tests.rs frontend/ui/src/cards.test.ts frontend/smoke/panel.spec.ts \
+    commit "test: cover it" backend/crates/server/tests/login.rs tiles/calendar/backend/tests/fixtures/a.ics \
+        tiles/calendar/backend/src/sync/tests.rs frontend/ui/src/cards.test.ts frontend/smoke/panel.spec.ts \
         scripts/selftest-release.sh backend/crates/testing/src/lib.rs
     decides ""
 }
@@ -536,12 +536,12 @@ warns_of_migrations() {
     merge "feat: scores"
     cat > "$state/migrations-v0.2.0" << 'JSON'
 {"migrations":[{"version":1,"description":"accounts","checksum":"aaa"}],
- "modules":[{"id":"games","migrations":[{"version":2,"description":"add scores","checksum":"bbb"}]}]}
+ "modules":[{"id":"calendar","migrations":[{"version":2,"description":"add scores","checksum":"bbb"}]}]}
 JSON
     release || return 1
     local body
     body="$(pull 2 .body)"
-    [[ "$(head -n 1 <<< "$body")" == *"Warning"*"migration"* && "$body" == *"games: migration 2, add scores"* &&
+    [[ "$(head -n 1 <<< "$body")" == *"Warning"*"migration"* && "$body" == *"calendar: migration 2, add scores"* &&
         "$body" != *"skali: migration 1"* ]] || { echo "$body"; return 1; }
 }
 check "a migration between the two versions is warned about at the top, and named" warns_of_migrations
@@ -693,10 +693,10 @@ needs_a_restore() {
     merge "feat: scores"
     cat > "$state/migrations-v0.2.0" << 'JSON'
 {"migrations":[{"version":1,"description":"accounts","checksum":"aaa"}],
- "modules":[{"id":"games","migrations":[{"version":2,"description":"add scores","checksum":"bbb"}]}]}
+ "modules":[{"id":"calendar","migrations":[{"version":2,"description":"add scores","checksum":"bbb"}]}]}
 JSON
     release && merge_version || return 1
-    refused v0.1.0 "games: migration 2, add scores" "restore" || return 1
+    refused v0.1.0 "calendar: migration 2, add scores" "restore" || return 1
     ! grep -q 'skali: migration 1' "$tmp/run" || { cat "$tmp/run"; return 1; }
 }
 check "with a migration between, just deploy does not go back: it names it and says that a restore is needed" needs_a_restore

@@ -68,7 +68,7 @@ echo "docker $*" >> "$STATE/calls"
 if [[ "$1" == run ]]; then
     echo "WARNING: the requested image's platform may not match" >&2
     echo '{"migrations":[{"version":1,"checksum":"aaa"}],
-        "modules":[{"id":"games","migrations":[{"version":1,"checksum":"bbb"}]}]}'
+        "modules":[{"id":"calendar","migrations":[{"version":1,"checksum":"bbb"}]}]}'
     exit 0
 fi
 [[ "$1" == build ]] || exit 0
@@ -484,21 +484,21 @@ does_not_fit() {
 }
 has_one_more() {
     fresh argocd
-    database 'skali 1 aaa' 'games 1 bbb' 'games 2 ccc'
-    does_not_fit 'games: migration 2, which the new content lacks' 487
+    database 'skali 1 aaa' 'calendar 1 bbb' 'calendar 2 ccc'
+    does_not_fit 'calendar: migration 2, which the new content lacks' 487
 }
 check "just try stops at a migration that the content lacks, also with a pull request" has_one_more
 
 has_a_changed_one() {
     fresh argocd
-    database 'skali 1 old' 'games 1 bbb'
+    database 'skali 1 old' 'calendar 1 bbb'
     does_not_fit 'skali: migration 1, whose content has changed'
 }
 check "just try without a number stops at a migration whose content has changed" has_a_changed_one
 
 keeps_a_gone_module() {
     fresh argocd
-    database 'skali 1 aaa' 'games 1 bbb' 'gone 1 ccc'
+    database 'skali 1 aaa' 'calendar 1 bbb' 'gone 1 ccc'
     cluster_just try || { said; return 1; }
     ! grep -q '^kubectl .* delete ' "$state/calls" || { echo "something was deleted"; return 1; }
 }

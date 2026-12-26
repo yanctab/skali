@@ -39,21 +39,13 @@ An early skeleton. What works today:
   which group and which groups get which tile;
 - the `hello` demo tile, and `just new-tile <id>`, which creates a tile with a backend and one
   page;
-- the `games` module, as far as its seasons and the sync of their calendars: an admin
-  creates and deletes the seasons and sets their source on the page at `/games/admin` or with
-  `skali games seasons`, those who are given the sync tile fetch a season's games on the page at
-  `/games/sync` or with `skali games sync` (which also reads a saved file), each run logged, and
-  see there, to read only, each season's settings, sync dates and last runs; `skali tick` syncs
-  the seasons on their planned dates; `skali games runs` prints the run log
-  ([spec](tiles/games/README.md));
 - the `calendar` module, as far as its sources, their sync and a list of the events: an admin keeps the Svenskalag
   calendars on the page at `/calendar/admin` or with `skali calendar source`, those who are given
   the sync tile fetch every event of one on the page at `/calendar/sync` or with
   `skali calendar sync` (with a dry run), and `skali tick` syncs daily; those who are given the
   club calendar see the events in a list with filters on the page at `/calendar`, and an LLM lists
   them over MCP; those who are given the game schedule see the matches and cups on the page at
-  `/calendar/games`, and an LLM lists the games and their seasons over MCP; it is built beside
-  `games`, which it is to replace
+  `/calendar/games`, and an LLM lists the games and their seasons over MCP
   ([spec](tiles/calendar/README.md));
 - the `context` module, as far as crawling, search and MCP: an admin sets up the organization's
   website on the page at `/context/admin`, `skali context crawl` fetches it, one run at a time,
@@ -135,7 +127,7 @@ just admin-create demo ann@club.example   create an admin on the local database 
                       the one-time setup link
 just admin demo audit --as ann@club.example   print the audit log (logins, logouts, link redemptions, admin actions) as JSON, newest
                       first; any `skali admin` command can be run this way
-just run demo games seasons list --as ann@club.example
+just run demo calendar source list --as ann@club.example
                       run any command of the program on the local database, here a tile's own;
                       `--as` names the user it runs as, by an active account's email
 just run demo mcp list
@@ -403,11 +395,11 @@ password and log in. The link goes to your terminal only and is never written to
 
 ```
 just cluster-run demo tick                                       run what is due now, by hand
-just cluster-run demo games seasons list --as ann@club.example   any other command
+just cluster-run demo calendar source list --as ann@club.example   any other command
 ```
 
 **`cluster-run` cannot see files on your machine.** The command runs in the container, so
-`skali games sync <name> --file <path>` reads a file in the container, not one in your folder,
+`skali calendar sync <name> --file <path>` reads a file in the container, not one in your folder,
 unlike `just run`. `seed` is refused, since the cluster runs in production mode.
 
 ### Trusting the authority
@@ -596,7 +588,7 @@ pull request as usual, so it then proposes the newest release again.
 
 ## Running the tick
 
-Work that is planned for a day, such as the games module's syncs and the context module's crawl of
+Work that is planned for a day, such as the calendar's syncs and the context module's crawl of
 what is due, is done by `skali tick` and by nothing else: no worker runs in between. In a deployment
 the chart runs it **every day at 05:00, `Europe/Stockholm`**, as the CronJob `tick`, with the same
 image and database settings as `api`. A deployment sets another time or timezone in its values:
@@ -731,7 +723,7 @@ adds a tile to its build nor rearranges its panel.
 ## How a build is put together
 
 ```
-variants/demo.toml          tiles = ["hello", "games", "context", "teams"]
+variants/demo.toml          tiles = ["hello", "calendar", "context", "teams"]
 tiles/<id>/                 a tile: README.md (spec) + backend/ + frontend/
 frontend/client             @skali/client, how the frontend talks to the server
 frontend/kit                @skali/kit, the UI parts that pages share
