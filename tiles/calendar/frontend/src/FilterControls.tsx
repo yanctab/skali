@@ -76,6 +76,26 @@ export function FilterControls({
   );
 }
 
+interface TeamPickerProps {
+  /** The names there are to pick from; null until they are read. */
+  teams: string[] | null;
+  picked: string[];
+  onPick: (picked: string[]) => void;
+}
+
+/** The teams of a calendar that is about teams: always in view. */
+export function TeamPicker({ teams, picked, onPick }: TeamPickerProps) {
+  if (teams?.length === 0) return <p>There are no teams in the calendar yet.</p>;
+  return (
+    <Choices
+      legend="Teams"
+      options={(teams ?? []).map((team) => [team, team])}
+      picked={picked}
+      onPick={onPick}
+    />
+  );
+}
+
 interface ChoicesProps<T extends string> {
   legend: ReactNode;
   /** Each value with its name. */

@@ -3,7 +3,8 @@
 The club's calendar: every event of its Svenskalag feed. An admin keeps a list of calendar
 sources, `skali tick` syncs them daily, and those who are given the sync tile fetch a source with a
 button and see its log. Those who are given the club calendar read the events, on its page and over
-MCP. Those who are given the game schedule read the matches and cups, on a page and over MCP. Those who are given the weekend post see the days of next weekend and make the post of its home
+MCP. Those who are given the team calendar read the events of the teams they pick, with the club
+events. Those who are given the game schedule read the matches and cups, on a page and over MCP. Those who are given the weekend post see the days of next weekend and make the post of its home
 games.
 
 The module is built beside [`games`](../games/README.md), which it is to replace (PRD #604); both
@@ -14,6 +15,7 @@ may sync the same feed.
 | Id | Title | Icon | Who gets it | On the panel when locked |
 |---|---|---|---|---|
 | `calendar` | Club calendar | `calendar-days` | granted by an admin, e.g. to all logged-in users | locked |
+| `team-calendar` | Team calendar | `calendar-days` | granted by an admin, e.g. to all logged-in users; it may be granted to the public (its rule is public). It needs no grant of `calendar`, and opens none of its routes | locked |
 | `games` | Game schedule | `calendar-days` | granted by an admin, e.g. to all logged-in users; it may be granted to the public (its rule is public). It needs no grant of `calendar`, and opens none of its routes | locked |
 | `calendar-sync` | Sync calendar | `refresh-cw` | granted by an admin, e.g. to the office group | locked |
 | `weekend-post` | Weekend post | `image` | granted by an admin, e.g. to those who make the post; it may be granted to the public (its rule is public). It needs no grant of `calendar` | locked |
@@ -27,6 +29,7 @@ settings are on the "Weekend post" tab of `calendar-admin`, under `calendar.conf
 | Action | Allows | Rule | Tile |
 |---|---|---|---|
 | `calendar.read` | read the events, seasons and team names | public | `calendar` |
+| `calendar.team.read` | read the events of given teams with the club events, and the seasons and team names | public | `team-calendar` |
 | `calendar.games.read` | read the matches and cups, and their seasons and team names | public | `games` |
 | `calendar.sync` | list the sources and sync them | logged in | `calendar-sync` |
 | `calendar.runs.read` | read a source's settings without the calendar address, and its run log | logged in | `calendar-sync` |
@@ -231,6 +234,19 @@ description is not given: it is free text of many people.
 
 A parameter that cannot be read is `400` with `date_invalid`, `season_invalid`, `kind_invalid`,
 `origin_invalid`, `club_invalid`, `limit_invalid` or `offset_invalid`.
+
+### Reading a team's events
+
+The team calendar's routes are its own, so that its grant opens nothing else.
+
+| Route | Permission | Answers |
+|---|---|---|
+| `GET /team/events` | `calendar.team.read` | as [`GET /events`](#reading-events), for the teams asked for with `team`, one or several, and always the club events: `club` is not heard. Without a `team` it is `400 {"reason": "team_missing"}` |
+| `GET /team/seasons` | `calendar.team.read` | as `GET /seasons` |
+| `GET /team/teams` | `calendar.team.read` | as `GET /teams` |
+
+A grant of `team-calendar` lets its holder name any team, so it shows every event of every team and
+every club event; what it does not open is the routes of the other tiles.
 
 ### Reading games
 
@@ -452,6 +468,7 @@ The tick: see [Scheduled syncs](#scheduled-syncs).
 | Route | Tile | Shows |
 |---|---|---|
 | `/calendar` | `calendar` | the club calendar, see [The calendar page](#the-calendar-page) |
+| `/calendar/team` | `team-calendar` | the team calendar: [the calendar page](#the-calendar-page) with a team picker above its filters, filled from `GET /team/teams`. Nothing is read until a team is picked. It has no switch for club events. Calls `/team...` only |
 | `/calendar/games` | `games` | the game schedule: [the calendar page](#the-calendar-page), opening in its list, with the matches and cups only. Calls `/games...` only |
 | `/calendar/admin` | `calendar-admin` | the Sources tab: the sources, with add, change and delete; and the Weekend post tab, see [The Weekend post tab](#the-weekend-post-tab) |
 | `/calendar/weekend-post` | `weekend-post` | the Saturday and Sunday of next weekend. Before **Generate**, the sample picture saved by an admin, or "No sample yet". **Generate** lists its home games by day, each with a checkbox, all ticked, and says how many were left out. Below them is the post text of the ticked games, in a box to edit, with **Copy**; it is written anew when a tick changes, and edits are not saved. Below it is the [picture](#post-picture) of the ticked games with **Download PNG**, drawn anew when a tick changes; without a background the page says that an admin needs to upload one, and when the list does not fit the area or the picture cannot be drawn the page says so in its place. The text and **Copy** are there in every case. When a listed game is no longer among the weekend's, the list is read again and the page says so. Says so when there is no home game at our venues, and when no home venue is set yet. Calls `/weekend-post...` only |
@@ -464,7 +481,7 @@ It uploads the background, refusing in words a file that is no PNG, WebP or JPEG
 ## The calendar page
 
 Four views of the same events, picked in a row above them: **List**, **Day**, **Week** and
-**Month**. The club calendar opens in the week, the game schedule in the list.
+**Month**. The club calendar and the team calendar open in the week, the game schedule in the list.
 
 The **list** is grouped by day, each row led by its time and marked with its team, its kind and,
 for a `manual` event, "Added in skali". A cancelled event is struck through and marked. The list
@@ -483,6 +500,9 @@ Under "Filters" are the teams, the season, the kinds, where an event was added a
 events show. Nothing ticked shows everything. A season that is over is listed from its first day, which is
 also where the other views then go.
 The filters are not saved yet.
+
+The team calendar is the same page. Its teams are picked above "Filters" rather than under it,
+it lists nothing until one is picked, and it has no switch for club events: they are always in it.
 
 The game schedule is the same page. It says "games" where the club calendar says "events", its
 "Kinds" are Match and Cup, and it has no switch for club events.
