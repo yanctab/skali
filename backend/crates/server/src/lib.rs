@@ -28,6 +28,7 @@ mod images;
 mod listing;
 mod logging;
 mod mail;
+mod mail_command;
 mod mcp;
 mod mcp_limit;
 mod mcp_settings;
@@ -150,6 +151,14 @@ enum Command {
         #[command(subcommand)]
         command: SettingsCommand,
     },
+    /// Check the mail settings (needs --as)
+    Mail {
+        /// The admin acting, by email
+        #[arg(long = "as", global = true)]
+        acting: Option<String>,
+        #[command(subcommand)]
+        command: MailCommand,
+    },
     /// Try the MCP tools of the modules, as a user or an anonymous caller
     Mcp {
         /// The user calling, by email (default: an anonymous caller)
@@ -178,6 +187,19 @@ enum SettingsCommand {
     Timezone {
         /// A name in the tz database, e.g. Pacific/Auckland
         name: Option<String>,
+        /// The Postgres to use; it must be migrated already
+        #[arg(long, env = "SKALI_DATABASE_URL")]
+        database_url: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum MailCommand {
+    /// Send a short test mail and print what happened
+    Test {
+        /// The address to send it to
+        #[arg(long)]
+        to: String,
         /// The Postgres to use; it must be migrated already
         #[arg(long, env = "SKALI_DATABASE_URL")]
         database_url: Option<String>,
@@ -653,6 +675,20 @@ fn execute(
                 &modules,
             ));
             print_result(result, "the settings command failed")
+        }
+        Command::Mail {
+            acting,
+            command: MailCommand::Test { to, database_url },
+        } => {
+            let Some(acting) = acting else {
+                tracing::error!("this command needs --as <admin email>");
+                return ExitCode::FAILURE;
+            };
+            let result = block_on(async {
+                let state = cli_state(database_url.as_deref(), modules, panel).await?;
+                mail_command::test(&state, &acting, &to).await
+            });
+            print_result(result, "the mail test failed")
         }
         Command::Mcp {
             acting,
