@@ -26,7 +26,11 @@ fn the_mail_is_off_on_sundays_until_saved_and_keeps_what_is_saved() {
         assert_eq!(
             (saved(&fresh), put, saved(&kept)),
             (
-                [&json!(false), &json!(7), &json!("Hemmamatcher helgen {datum}")],
+                [
+                    &json!(false),
+                    &json!(7),
+                    &json!("Hemmamatcher helgen {datum}")
+                ],
                 200,
                 [&json!(true), &json!(5), &json!("Games {datum}")]
             )
@@ -100,10 +104,7 @@ fn a_recipient_is_added_without_the_spaces_around_it_and_can_be_removed() {
             (added, listed, removals, addresses(&app, &admin).await),
             (
                 201,
-                vec![
-                    json!("Someone@club.example"),
-                    json!("other@club.example")
-                ],
+                vec![json!("Someone@club.example"), json!("other@club.example")],
                 vec![204, 404],
                 vec![json!("other@club.example")]
             )
@@ -180,7 +181,8 @@ fn only_those_with_calendar_admin_read_or_change_the_mail_and_its_recipients() {
                 app.send(&bob, method, path, body).await.status,
             ));
         }
-        app.grant_to_user("calendar-admin", "bob@club.example").await;
+        app.grant_to_user("calendar-admin", "bob@club.example")
+            .await;
         let granted = app.get(&bob, MAIL).await;
         assert_eq!(
             (statuses, granted.status, &granted.body["enabled"]),
@@ -219,14 +221,19 @@ fn the_audit_log_says_a_recipient_was_added_or_removed_and_never_which_address()
             .iter()
             .map(|(action, target, _)| (action.as_str(), target.as_str()))
             .collect();
-        let holds_an_address = entries.iter().any(|(_, _, entry)| entry.contains("someone@"));
+        let holds_an_address = entries
+            .iter()
+            .any(|(_, _, entry)| entry.contains("someone@"));
         assert_eq!(
             (told, holds_an_address),
             (
                 vec![
                     ("calendar.weekend_post.mail_settings_updated", " "),
                     ("calendar.weekend_post.recipient_added", recipient.as_str()),
-                    ("calendar.weekend_post.recipient_removed", recipient.as_str()),
+                    (
+                        "calendar.weekend_post.recipient_removed",
+                        recipient.as_str()
+                    ),
                 ],
                 false
             )

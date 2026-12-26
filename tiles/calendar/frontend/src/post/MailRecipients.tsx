@@ -87,11 +87,7 @@ export function MailRecipients({ recipients, add, remove }: Props) {
       )}
       <form onSubmit={submit} className="flex flex-col items-start gap-3">
         <div className="self-stretch">
-          <FormField
-            label="Email address"
-            hint="They need no account in skali."
-            error={refused}
-          >
+          <FormField label="Email address" hint="They need no account in skali." error={refused}>
             <TextInput
               type="email"
               required
