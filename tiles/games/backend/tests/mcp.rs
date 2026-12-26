@@ -442,3 +442,15 @@ fn list_weekend_home_games_marks_the_cancelled_and_the_all_day_games() {
         );
     });
 }
+
+#[test]
+fn list_weekend_home_games_says_when_no_home_venues_are_saved() {
+    run(async {
+        let app = with_games().await;
+        assert_eq!(
+            call(&app, "list_weekend_home_games", json!({})).await,
+            "no home venues are saved, so home games cannot be told apart; an admin sets the \
+             home venues on the Weekend post tab of the games settings"
+        );
+    });
+}

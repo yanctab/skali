@@ -257,6 +257,13 @@ async fn home_games(ctx: Ctx, arguments: Value) -> ToolResult {
     let date = weekend.as_deref().map(weekend_date).transpose()?;
     let unread = |_| "the games could not be read".to_string();
     let venues = settings::load(ctx.db()).await.map_err(unread)?.home_venues;
+    if venues.is_empty() {
+        return Err(
+            "no home venues are saved, so home games cannot be told apart; an admin sets \
+             the home venues on the Weekend post tab of the games settings"
+                .to_string(),
+        );
+    }
     let (saturday, sunday) = post::weekend_of(&ctx, date).await.map_err(unread)?;
     let filter = Filter {
         from: Some(saturday),
