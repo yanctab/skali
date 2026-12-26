@@ -1,5 +1,17 @@
 import { ApiError, type Client } from "@skali/client";
-import { Badge, Button, Figures, Hint, LeadNote, Message, Panel, Row, RowList, SectionTitle, Summary } from "@skali/kit";
+import {
+  Badge,
+  Button,
+  Figures,
+  Hint,
+  LeadNote,
+  Message,
+  Panel,
+  Row,
+  RowList,
+  SectionTitle,
+  Summary,
+} from "@skali/kit";
 import { useEffect, useRef, useState } from "react";
 import { entryRefusal, writeEntry, type EntryValues, type Kind, type Wrong } from "./entries";
 import { EntryForm } from "./EntryForm";
@@ -204,14 +216,10 @@ export function UnreadLine({
           <Message>{problem}</Message>
         </div>
       ) : team === undefined ? (
-        <Hint>
-          This team is no longer there, so nothing can be added to it.
-        </Hint>
+        <Hint>This team is no longer there, so nothing can be added to it.</Hint>
       ) : (
         team?.status === "removed" && (
-          <Hint>
-            This team is removed. Restore it on the Teams tab to add to it.
-          </Hint>
+          <Hint>This team is removed. Restore it on the Teams tab to add to it.</Hint>
         )
       )}
     </li>
@@ -375,11 +383,11 @@ export function Latest({ run, now, teams, onAdd }: UnreadProps & { run: Run; now
           <p>Running for {elapsed(run.started, now)}.</p>
           <div className="break-all">
             <Hint>
-            {run.progress.current_page
-              ? `Now at ${run.progress.current_page}`
-              : run.progress.read === 0
-                ? "Reading the team list"
-                : "Storing the teams"}
+              {run.progress.current_page
+                ? `Now at ${run.progress.current_page}`
+                : run.progress.read === 0
+                  ? "Reading the team list"
+                  : "Storing the teams"}
             </Hint>
           </div>
         </>
@@ -473,14 +481,8 @@ export function Start({ hasSource, running, waiting, refused, onStart }: StartPr
         {running ? "Syncing…" : "Sync now"}
       </Button>
       {running
-        ? !refused && (
-            <Hint>A sync is running, so another cannot be started.</Hint>
-          )
-        : !hasSource && (
-            <Hint>
-              To sync, first save the address of the team list below.
-            </Hint>
-          )}
+        ? !refused && <Hint>A sync is running, so another cannot be started.</Hint>
+        : !hasSource && <Hint>To sync, first save the address of the team list below.</Hint>}
     </div>
   );
 }

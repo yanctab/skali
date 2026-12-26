@@ -74,9 +74,7 @@ export function TeamForm({
           <option key={name} value={name} />
         ))}
       </datalist>
-      <Hint>
-        Everyone with access to the Teams tile sees what you write here, also over MCP.
-      </Hint>
+      <Hint>Everyone with access to the Teams tile sees what you write here, also over MCP.</Hint>
       <div className="flex gap-2">
         <Button type="submit" aria-disabled={saving}>
           {submitLabel}

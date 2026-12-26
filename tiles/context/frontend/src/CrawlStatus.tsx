@@ -1,5 +1,18 @@
 import { ApiError, type Client } from "@skali/client";
-import { Badge, Button, Checkbox, Figures, Hint, LeadNote, Message, Panel, Row, RowList, SectionTitle, Summary } from "@skali/kit";
+import {
+  Badge,
+  Button,
+  Checkbox,
+  Figures,
+  Hint,
+  LeadNote,
+  Message,
+  Panel,
+  Row,
+  RowList,
+  SectionTitle,
+  Summary,
+} from "@skali/kit";
 import { useEffect, useState } from "react";
 
 /** One run, as `GET /admin/runs` has it. */
@@ -126,9 +139,9 @@ export function Latest({ run, now }: { run: Run; now: string }) {
           <p>Running for {elapsed(run.started, now)}.</p>
           <div className="break-all">
             <Hint>
-            {run.progress.current_page
-              ? `Now at ${run.progress.current_page}`
-              : "Reading the site's robots.txt"}
+              {run.progress.current_page
+                ? `Now at ${run.progress.current_page}`
+                : "Reading the site's robots.txt"}
             </Hint>
           </div>
         </>

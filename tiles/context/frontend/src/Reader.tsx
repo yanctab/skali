@@ -67,20 +67,20 @@ export function Facts({ page }: { page: Listed }) {
       )}
       <div>
         <dt>
-            <Hint as="span">Section</Hint>
-          </dt>
+          <Hint as="span">Section</Hint>
+        </dt>
         <dd>{page.section || "No section"}</dd>
       </div>
       <div>
         <dt>
-            <Hint as="span">{page.uploaded ? "Uploaded" : "Fetched"}</Hint>
-          </dt>
+          <Hint as="span">{page.uploaded ? "Uploaded" : "Fetched"}</Hint>
+        </dt>
         <dd>{at(page.fetched)}</dd>
       </div>
       <div>
         <dt>
-            <Hint as="span">Changed</Hint>
-          </dt>
+          <Hint as="span">Changed</Hint>
+        </dt>
         <dd>{at(page.changed)}</dd>
       </div>
       {!page.uploaded && (

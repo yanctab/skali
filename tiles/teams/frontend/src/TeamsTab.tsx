@@ -454,9 +454,9 @@ export function Roster({
           <SectionTitle as="h2">Delisted teams</SectionTitle>
           <div className="max-w-prose">
             <Hint>
-            These are no longer on the team list, so members and LLMs do not see them. Remove one,
-            or keep it as a team of your own. One that comes back to the list is shown again by
-            itself.
+              These are no longer on the team list, so members and LLMs do not see them. Remove one,
+              or keep it as a team of your own. One that comes back to the list is shown again by
+              itself.
             </Hint>
           </div>
           <TeamRows
@@ -527,9 +527,7 @@ export function Roster({
       {removed.length > 0 && (
         <Panel>
           <SectionTitle as="h2">Removed teams</SectionTitle>
-          <Hint>
-            Members and LLMs do not see these, and a sync does not read their pages.
-          </Hint>
+          <Hint>Members and LLMs do not see these, and a sync does not read their pages.</Hint>
           <TeamRows teams={removed} withGroup>
             {(team) => (
               <Button

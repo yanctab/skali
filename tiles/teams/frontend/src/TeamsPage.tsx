@@ -1,4 +1,14 @@
-import { Hint, LeadNote, Message, PageLayout, Panel, Row, RowList, SectionTitle, type TilePageProps } from "@skali/kit";
+import {
+  Hint,
+  LeadNote,
+  Message,
+  PageLayout,
+  Panel,
+  Row,
+  RowList,
+  SectionTitle,
+  type TilePageProps,
+} from "@skali/kit";
 import { useEffect, useState } from "react";
 
 export interface Practice {

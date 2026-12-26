@@ -43,9 +43,7 @@ type Page = Omit<PageLayoutProps, "tabs">;
 // A function and not a component, so that a page without tabs is one element
 function layout({ title, actions, lead, foot, children }: Page, row?: ReactNode) {
   // A tab row stands on the band's foot, just above what overlaps it
-  const space = row
-    ? "pt-8 group-panel-first/page:pb-21"
-    : "py-8 group-panel-first/page:pb-23";
+  const space = row ? "pt-8 group-panel-first/page:pb-21" : "py-8 group-panel-first/page:pb-23";
   return (
     <div className="group/page">
       <div className={`surface-dark hero-glow px-4 sm:px-6 ${space}`}>

@@ -12,11 +12,14 @@ const sources = import.meta.glob<string>(["./**/*.tsx", "!**/*.test.*"], {
 });
 
 // The tiles that are on the kit; their folders are outside the app's
-const tiles = import.meta.glob<string>("../../../tiles/{context,teams,hello}/frontend/src/**/*.tsx", {
-  query: "?raw",
-  import: "default",
-  eager: true,
-});
+const tiles = import.meta.glob<string>(
+  "../../../tiles/{context,teams,hello}/frontend/src/**/*.tsx",
+  {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  },
+);
 
 /** The class names a source writes, without their variants. */
 function classes(source: string): string[] {
