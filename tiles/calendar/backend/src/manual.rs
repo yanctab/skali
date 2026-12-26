@@ -196,9 +196,14 @@ pub async fn delete_event(ctx: &Ctx, id: i64) -> Result<(), Error> {
     audit(ctx, "calendar.event.deleted", id).await
 }
 
-/// `GET /events/{id}`.
+/// `GET /events/{id}`: of an event added by hand only, for the form that
+/// changes it. An imported one's description is given to no one.
 pub async fn read(ctx: Ctx, Path(id): Path<i64>) -> Response {
-    match get_event(&ctx, id).await {
+    let found = match manual_only(&ctx, id).await {
+        Ok(()) => get_event(&ctx, id).await,
+        Err(error) => Err(error),
+    };
+    match found {
         Ok(event) => Json(event).into_response(),
         Err(error) => refused(error),
     }
