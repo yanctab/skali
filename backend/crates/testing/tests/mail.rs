@@ -1,7 +1,7 @@
 //! Mail a tile sends, read back from the test app's outbox (ADR 0031).
 
 use skali_module_api::axum::Json;
-use skali_module_api::{Attachment, Ctx, Mail, Module, Permission, Route, Rule, Tile};
+use skali_module_api::{Attachment, Ctx, Mail, MailError, Module, Permission, Route, Rule, Tile};
 use skali_testing::{json, run, TestApp};
 
 /// What the route answers with: a result per address, or why nothing was sent.
@@ -55,5 +55,90 @@ fn a_mail_a_route_sends_is_in_the_outbox_with_a_result_per_address() {
                 vec![news()]
             )
         );
+    });
+}
+
+/// News to these addresses.
+fn to(addresses: &[&str]) -> Mail {
+    Mail {
+        to: addresses
+            .iter()
+            .map(|address| address.to_string())
+            .collect(),
+        ..news()
+    }
+}
+
+/// News with attachments of these sizes.
+fn carrying(sizes: &[usize]) -> Mail {
+    Mail {
+        attachments: sizes
+            .iter()
+            .map(|size| Attachment {
+                name: "big.bin".to_string(),
+                content_type: "application/octet-stream".to_string(),
+                bytes: vec![0; *size],
+            })
+            .collect(),
+        ..news()
+    }
+}
+
+const TEN_MB: usize = 10 * 1024 * 1024;
+
+#[test]
+fn a_mail_that_is_not_valid_is_refused_and_nothing_reaches_the_mailer() {
+    let fifty_one = vec!["ann@club.example"; 51];
+    let mut refused = vec![
+        (to(&[]), MailError::NoRecipients),
+        (to(&fifty_one), MailError::TooManyRecipients),
+        (
+            carrying(&[TEN_MB / 2, TEN_MB / 2 + 1]),
+            MailError::AttachmentsTooLarge,
+        ),
+    ];
+    for address in [
+        "",
+        "ann",
+        "ann@",
+        "@club.example",
+        "ann@@club.example",
+        "ann smith@club.example",
+        "ann@club..example",
+        "ann@club.example.",
+        "ann@-club.example",
+        ".ann@club.example",
+        "Ann <ann@club.example>",
+        "ann@club.example,bob@club.example",
+        "ann@club.example\r\nBcc: eve@club.example",
+    ] {
+        // One bad address refuses the whole mail
+        let mail = to(&["bob@club.example", address]);
+        refused.push((mail, MailError::InvalidAddress));
+    }
+    run(async {
+        let app = TestApp::new(notes()).await;
+        let ctx = app.system_context();
+        let (mails, expected): (Vec<_>, Vec<_>) = refused.into_iter().unzip();
+        let mut errors = Vec::new();
+        for mail in mails {
+            errors.push(ctx.mail().send(mail).await.err());
+        }
+        let expected: Vec<_> = expected.into_iter().map(Some).collect();
+        assert_eq!((errors, app.outbox()), (expected, Vec::new()));
+    });
+}
+
+#[test]
+fn fifty_addresses_and_attachments_of_ten_megabytes_are_sent() {
+    let fifty = vec!["ann.o'neil+news@mail.club-one.example"; 50];
+    let mail = Mail {
+        to: to(&fifty).to,
+        ..carrying(&[TEN_MB])
+    };
+    run(async {
+        let app = TestApp::new(notes()).await;
+        let sent = app.system_context().mail().send(mail).await;
+        assert_eq!(sent.map(|results| results.len()), Ok(50));
     });
 }
