@@ -81,6 +81,8 @@ pub fn module() -> Module {
             Route::get("/seasons", "read", api::read_seasons),
             Route::get("/teams", "read", api::read_teams),
             Route::get("/games", "games.read", api::read_games),
+            Route::get("/games/seasons", "games.read", api::read_game_seasons),
+            Route::get("/games/teams", "games.read", api::read_game_teams),
             Route::get("/sync/sources", "sync", api::sync_list),
             Route::get("/sync/sources/{id}", "runs.read", api::sync_status),
             Route::post("/sync/sources/{id}", "sync", api::sync_now),

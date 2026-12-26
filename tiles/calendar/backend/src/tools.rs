@@ -128,7 +128,7 @@ pub fn list_calendar_teams() -> Tool {
 }
 
 async fn teams(ctx: Ctx, _arguments: Value) -> ToolResult {
-    let teams = events::teams(ctx.db())
+    let teams = events::teams(ctx.db(), None)
         .await
         .map_err(|_| "the teams could not be read".to_string())?;
     given_back(&teams)

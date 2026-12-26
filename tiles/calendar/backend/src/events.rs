@@ -70,10 +70,7 @@ pub struct Page {
 /// The stored events that the filter asks for.
 pub async fn list(db: impl PgExecutor<'_>, filter: &Filter) -> Result<Page, sqlx::Error> {
     let given = |values: Vec<String>| (!values.is_empty()).then_some(values);
-    let kinds = filter.kinds.as_ref().map(|kinds| {
-        let names = kinds.iter().map(|kind| kind.as_str().to_string());
-        names.collect::<Vec<_>>()
-    });
+    let kinds = filter.kinds.as_deref().map(names);
     let order = match filter.before {
         Some(_) => "DESC",
         None => "ASC",
@@ -121,26 +118,42 @@ pub async fn list(db: impl PgExecutor<'_>, filter: &Filter) -> Result<Page, sqlx
     Ok(Page { events, more })
 }
 
-/// The team, first day and last day of every stored event, in the club's
-/// timezone.
+fn names(kinds: &[Kind]) -> Vec<String> {
+    kinds.iter().map(|kind| kind.as_str().to_string()).collect()
+}
+
+/// The team, first day and last day of every stored event of these kinds, or
+/// of every kind when none, in the club's timezone.
 pub async fn days(
     db: impl PgExecutor<'_>,
+    kinds: Option<&[Kind]>,
 ) -> Result<Vec<(String, NaiveDate, NaiveDate)>, sqlx::Error> {
     sqlx::query_as(
         "SELECT team, (starts_at AT TIME ZONE $1)::date,
              (greatest(starts_at, ends_at - interval '1 microsecond') AT TIME ZONE $1)::date
-         FROM calendar.event",
+         FROM calendar.event
+         WHERE $2::text[] IS NULL OR kind = ANY($2)",
     )
     .bind(zone::club().name())
+    .bind(kinds.map(names))
     .fetch_all(db)
     .await
 }
 
-/// The names of the teams that have events, each once, sorted.
-pub async fn teams(db: impl PgExecutor<'_>) -> Result<Vec<String>, sqlx::Error> {
-    sqlx::query_scalar("SELECT DISTINCT team FROM calendar.event WHERE team <> '' ORDER BY team")
-        .fetch_all(db)
-        .await
+/// The names of the teams that have events of these kinds, or of any kind when
+/// none, each once, sorted.
+pub async fn teams(
+    db: impl PgExecutor<'_>,
+    kinds: Option<&[Kind]>,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT DISTINCT team FROM calendar.event
+         WHERE team <> '' AND ($1::text[] IS NULL OR kind = ANY($1))
+         ORDER BY team",
+    )
+    .bind(kinds.map(names))
+    .fetch_all(db)
+    .await
 }
 
 fn listed(row: PgRow) -> Result<Listed, sqlx::Error> {

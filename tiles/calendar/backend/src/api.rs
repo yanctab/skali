@@ -246,21 +246,39 @@ fn answered(name: &str, read: Result<Page, ReadError>) -> Response {
 
 /// The seasons that have events, the newest first.
 pub async fn seasons(ctx: &Ctx) -> Result<Vec<season::Season>, sqlx::Error> {
-    Ok(season::of(events::days(ctx.db()).await?))
+    Ok(season::of(events::days(ctx.db(), None).await?))
+}
+
+/// The seasons that have games, the newest first, each with the teams that
+/// have them.
+pub async fn game_seasons(ctx: &Ctx) -> Result<Vec<season::Season>, sqlx::Error> {
+    Ok(season::of(events::days(ctx.db(), Some(&GAMES)).await?))
 }
 
 /// `GET /seasons`.
 pub async fn read_seasons(ctx: Ctx) -> Response {
-    match seasons(&ctx).await {
-        Ok(seasons) => Json(json!({ "seasons": seasons })).into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    }
+    listed("seasons", seasons(&ctx).await)
+}
+
+/// `GET /games/seasons`.
+pub async fn read_game_seasons(ctx: Ctx) -> Response {
+    listed("seasons", game_seasons(&ctx).await)
 }
 
 /// `GET /teams`.
 pub async fn read_teams(ctx: Ctx) -> Response {
-    match events::teams(ctx.db()).await {
-        Ok(teams) => Json(json!({ "teams": teams })).into_response(),
+    listed("teams", events::teams(ctx.db(), None).await)
+}
+
+/// `GET /games/teams`.
+pub async fn read_game_teams(ctx: Ctx) -> Response {
+    listed("teams", events::teams(ctx.db(), Some(&GAMES)).await)
+}
+
+/// What was read, under `name`.
+fn listed(name: &str, read: Result<impl Serialize, sqlx::Error>) -> Response {
+    match read {
+        Ok(found) => Json(json!({ name: found })).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
