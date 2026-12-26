@@ -34,6 +34,23 @@ env:
     value: json
   - name: SKALI_LOG
     value: {{ .Values.logLevel | quote }}
+  # Mail (ADR 0031). Each setting that is given is passed on, also when others
+  # are missing: skali then refuses to start and says which
+  {{- with .Values.mail }}
+  {{- range $setting, $value := dict "HOST" .host "PORT" .port "TLS" .tls "USER" .user "FROM" .from "FROM_NAME" .fromName }}
+  {{- if $value }}
+  - name: SKALI_SMTP_{{ $setting }}
+    value: {{ $value | quote }}
+  {{- end }}
+  {{- end }}
+  {{- with .passwordSecret }}
+  - name: SKALI_SMTP_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: {{ .name | quote }}
+        key: {{ .key | default "password" | quote }}
+  {{- end }}
+  {{- end }}
 securityContext:
   allowPrivilegeEscalation: false
   capabilities:
