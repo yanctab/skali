@@ -23,6 +23,28 @@ pub enum Source {
     Svenskalag(Svenskalag),
 }
 
+/// A source as it is stored and listed.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct SourceRecord {
+    pub id: i64,
+    pub name: String,
+    /// Whether `skali tick` syncs it.
+    pub sync_daily: bool,
+    #[serde(flatten)]
+    pub source: Source,
+    /// How many imported events are stored for it.
+    pub events: i64,
+}
+
+impl SourceRecord {
+    /// Leaves the calendar address out of what is printed of the source.
+    pub fn hide_address(&mut self) {
+        let Source::Svenskalag(settings) = &mut self.source;
+        settings.url.clear();
+    }
+}
+
 /// What it takes to read a Svenskalag calendar.
 #[derive(Serialize, Deserialize)]
 #[serde(crate = "skali_module_api::serde")]
@@ -157,6 +179,7 @@ pub enum Reason {
     /// Another event of the feed has the same uid.
     SameUid,
     /// The event repeats (RRULE).
+    #[serde(rename = "recurrence_not_understood")]
     Recurring,
 }
 
@@ -175,9 +198,7 @@ impl fmt::Display for FeedError {
                 "the feed is not a calendar, or it is cut off"
             }
             FeedError::Unreadable(ical::Unreadable::NotUtf8) => "the feed is not UTF-8 text",
-            FeedError::TimezoneUnknown => {
-                "the source's timezone is not known: set it again"
-            }
+            FeedError::TimezoneUnknown => "the source's timezone is not known: set it again",
         })
     }
 }

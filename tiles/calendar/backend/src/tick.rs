@@ -1,0 +1,80 @@
+//! What `skali tick` does for the calendar: the daily sync of the sources.
+
+use std::future::Future;
+
+use chrono::{DateTime, Utc};
+use skali_module_api::{Ctx, TickResult};
+
+use crate::api;
+use crate::source::SourceRecord;
+use crate::sync::{self, By, SyncError, Trigger};
+
+/// The module's tick: every source that syncs daily, its calendar fetched.
+pub async fn run(ctx: Ctx) -> TickResult {
+    run_due(&ctx, Utc::now(), api::fetched).await
+}
+
+/// Syncs every source with `sync_daily` on, at `now`. `feed_of` gives a
+/// source's feed, or why it cannot be had.
+///
+/// A sync that fails or stops is in the run log and is no error here; only
+/// one the database refused is, as nothing else would show it.
+pub async fn run_due<F>(
+    ctx: &Ctx,
+    now: DateTime<Utc>,
+    feed_of: impl Fn(&SourceRecord) -> F,
+) -> TickResult
+where
+    F: Future<Output = Result<Vec<u8>, String>>,
+{
+    let by = By {
+        trigger: Trigger::Schedule,
+        actor: None,
+        confirmed: false,
+    };
+    let mut unsynced = Vec::new();
+    for listed in sources(ctx).await? {
+        // Read anew: the syncs before this one can have taken minutes, and
+        // the source may have been changed since
+        let now_there = sources(ctx).await?;
+        let Some(source) = now_there
+            .into_iter()
+            .find(|source| source.id == listed.id && source.sync_daily)
+        else {
+            continue;
+        };
+        let name = source.name.as_str();
+        match sync::sync(ctx.db(), &source, feed_of(&source), by, now).await {
+            Ok(run) => {
+                let result = run.result.as_str();
+                tracing::info!(source = name, result, "scheduled sync");
+            }
+            // Deleted since it was read: nothing is left to do
+            Err(SyncError::SourceUnknown) => {}
+            Err(SyncError::AlreadyRunning) => {
+                tracing::warn!(source = name, "not synced: a sync is already running");
+            }
+            Err(SyncError::Database | SyncError::Feed(_)) => {
+                tracing::error!(
+                    source = name,
+                    "not synced: the database could not be written"
+                );
+                unsynced.push(source.name);
+            }
+        }
+    }
+    if unsynced.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("could not sync {}", unsynced.join(", ")))
+    }
+}
+
+async fn sources(ctx: &Ctx) -> Result<Vec<SourceRecord>, String> {
+    api::sources(ctx)
+        .await
+        .map_err(|_| "could not read the sources".to_string())
+}
+
+#[cfg(test)]
+mod tests;

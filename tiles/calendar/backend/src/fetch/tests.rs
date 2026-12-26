@@ -132,7 +132,10 @@ fn the_fetch_gives_the_answer_and_says_who_asks_but_not_from_where() {
         let server = redirecting(1).await;
         let got = calendar(&format!("{}/0?key=k3y", server.address)).await;
         let requests = server.requests().concat().to_lowercase();
-        let agent = format!("user-agent: skali-calendar/{}\r\n", env!("CARGO_PKG_VERSION"));
+        let agent = format!(
+            "user-agent: skali-calendar/{}\r\n",
+            env!("CARGO_PKG_VERSION")
+        );
         assert_eq!(
             (
                 got,

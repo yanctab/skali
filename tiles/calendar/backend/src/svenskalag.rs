@@ -324,7 +324,11 @@ mod tests {
                  DTSTART:20270501T100000\nEND:VEVENT\nEND:VCALENDAR\n"
             );
             let now = day(2027, 1, 1).and_hms_opt(12, 0, 0).unwrap().and_utc();
-            let event = source.events(feed.as_bytes(), now).unwrap().events.remove(0);
+            let event = source
+                .events(feed.as_bytes(), now)
+                .unwrap()
+                .events
+                .remove(0);
             (event.title, event.team)
         };
         let club = ("Open court".to_string(), String::new());
@@ -348,9 +352,8 @@ mod tests {
 
     #[test]
     fn a_recurring_event_is_skipped_and_said() {
-        let feed = one(
-            "SUMMARY:Practice // F11\nDTSTART:20260101T100000\nRRULE:FREQ=WEEKLY;COUNT=200",
-        );
+        let feed =
+            one("SUMMARY:Practice // F11\nDTSTART:20260101T100000\nRRULE:FREQ=WEEKLY;COUNT=200");
         let skipped: Vec<_> = feed
             .skipped
             .iter()
@@ -364,12 +367,10 @@ mod tests {
 
     #[test]
     fn the_description_is_kept_without_the_footer_and_without_links() {
-        let feed = one(
-            "SUMMARY:Match // F11\nDTSTART:20270501T100000\n\
+        let feed = one("SUMMARY:Match // F11\nDTSTART:20270501T100000\n\
              DESCRIPTION:Samling: kl 09:15\\n\\nBring both shirts\\, see \
              https://calendar.example/?key=private-key or www.example.org\\n\\n---\\n\
-             Sent from https://www.svenskalag.se/example\\nMore about the club app",
-        );
+             Sent from https://www.svenskalag.se/example\\nMore about the club app");
         assert_eq!(
             feed.events[0].description,
             "Samling: kl 09:15\n\nBring both shirts, see or"
