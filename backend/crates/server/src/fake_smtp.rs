@@ -1,10 +1,50 @@
 //! An SMTP server for tests, on this machine: it speaks enough SMTP for a
 //! mail to be handed over, and keeps what it was told.
 
-use std::sync::{Arc, Mutex};
+use std::pin::Pin;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
+use tokio_rustls::rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+use tokio_rustls::rustls::ServerConfig;
+use tokio_rustls::TlsAcceptor;
+
+static CERTIFICATE: LazyLock<rcgen::CertifiedKey<rcgen::KeyPair>> = LazyLock::new(|| {
+    rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_string()]).expect("a certificate")
+});
+
+/// The server's own certificate, which a client of it has to trust.
+pub(crate) fn certificate() -> Vec<u8> {
+    CERTIFICATE.cert.der().to_vec()
+}
+
+fn acceptor() -> TlsAcceptor {
+    let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+        CERTIFICATE.signing_key.serialize_der(),
+    ));
+    let provider = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());
+    let config = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .expect("the protocol versions")
+        .with_no_client_auth()
+        .with_single_cert(vec![CERTIFICATE.cert.der().clone()], key)
+        .expect("the certificate fits its key");
+    TlsAcceptor::from(Arc::new(config))
+}
+
+/// When a connection is encrypted.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Encryption {
+    #[default]
+    Never,
+    /// When the client asks with `STARTTLS`.
+    OnRequest,
+    FromTheStart,
+}
+
+trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> Stream for T {}
 
 /// One mail the server took.
 #[derive(Debug, Clone, Default)]
@@ -18,6 +58,9 @@ pub(crate) struct Received {
 /// What the server was told, over all its connections.
 #[derive(Debug, Default)]
 struct Seen {
+    encryption: Encryption,
+    /// The verb of each command, with `(TLS)` where encryption began.
+    commands: Vec<String>,
     connections: usize,
     /// What it does with a connection instead of conversing.
     broken: Option<Broken>,
@@ -49,6 +92,15 @@ impl FakeSmtp {
     pub async fn refusing(address: &str) -> FakeSmtp {
         Self::start(Seen {
             refused: Some(address.to_string()),
+            ..Seen::default()
+        })
+        .await
+    }
+
+    /// Takes every mail, over TLS, and offers a login.
+    pub async fn encrypted(encryption: Encryption) -> FakeSmtp {
+        Self::start(Seen {
+            encryption,
             ..Seen::default()
         })
         .await
@@ -89,7 +141,7 @@ impl FakeSmtp {
                 };
                 match broken {
                     None => {
-                        tokio::spawn(converse(socket, kept.clone()));
+                        tokio::spawn(connection(socket, kept.clone()));
                     }
                     Some(Broken::Silent) => held.push(socket),
                     Some(Broken::Closing) => drop(socket),
@@ -104,27 +156,82 @@ impl FakeSmtp {
         self.seen.lock().unwrap().connections
     }
 
+    pub fn commands(&self) -> Vec<String> {
+        self.seen.lock().unwrap().commands.clone()
+    }
+
     pub fn mails(&self) -> Vec<Received> {
         self.seen.lock().unwrap().mails.clone()
     }
 }
 
 /// One connection, from the greeting until the client leaves.
-async fn converse(socket: impl AsyncRead + AsyncWrite + Unpin, seen: Arc<Mutex<Seen>>) {
-    let mut socket = BufReader::new(socket);
-    let mut mail = Received::default();
-    let mut reply = "220 fake ready".to_string();
+async fn connection(socket: TcpStream, seen: Arc<Mutex<Seen>>) {
+    let encryption = seen.lock().unwrap().encryption;
+    let mut socket: Pin<Box<dyn Stream>> = Box::pin(socket);
+    let mut encrypted = false;
+    let mut greet = true;
     loop {
-        let line = format!("{reply}\r\n");
-        if socket.write_all(line.as_bytes()).await.is_err() {
-            return;
+        if encryption == Encryption::FromTheStart && !encrypted {
+            socket = match upgrade(socket, &seen).await {
+                Some(socket) => socket,
+                None => return,
+            };
+            encrypted = true;
         }
-        let Some(command) = read_line(&mut socket).await else {
+        let offers = match encryption {
+            Encryption::Never => "250-fake\r\n250 AUTH PLAIN LOGIN",
+            Encryption::OnRequest if !encrypted => "250-fake\r\n250 STARTTLS",
+            _ => "250-fake\r\n250 AUTH PLAIN LOGIN",
+        };
+        // The connection again when the client asked to encrypt it
+        let Some(plain) = converse(socket, greet, offers, &seen).await else {
             return;
         };
+        socket = match upgrade(plain, &seen).await {
+            Some(socket) => socket,
+            None => return,
+        };
+        encrypted = true;
+        greet = false;
+    }
+}
+
+async fn upgrade(
+    socket: Pin<Box<dyn Stream>>,
+    seen: &Mutex<Seen>,
+) -> Option<Pin<Box<dyn Stream>>> {
+    let socket = acceptor().accept(socket).await.ok()?;
+    seen.lock().unwrap().commands.push("(TLS)".to_string());
+    Some(Box::pin(socket))
+}
+
+async fn converse(
+    socket: Pin<Box<dyn Stream>>,
+    greet: bool,
+    offers: &str,
+    seen: &Mutex<Seen>,
+) -> Option<Pin<Box<dyn Stream>>> {
+    let mut socket = BufReader::new(socket);
+    let mut mail = Received::default();
+    let mut reply = greet.then(|| "220 fake ready".to_string());
+    loop {
+        if let Some(reply) = &reply {
+            let line = format!("{reply}\r\n");
+            socket.write_all(line.as_bytes()).await.ok()?;
+            socket.flush().await.ok()?;
+        }
+        let command = read_line(&mut socket).await?;
         let verb = command.split([' ', ':']).next().unwrap_or("").to_uppercase();
-        reply = match verb.as_str() {
-            "EHLO" => "250 fake".to_string(),
+        seen.lock().unwrap().commands.push(verb.clone());
+        reply = Some(match verb.as_str() {
+            "EHLO" => offers.to_string(),
+            "STARTTLS" => {
+                socket.write_all(b"220 go on\r\n").await.ok()?;
+                socket.flush().await.ok()?;
+                return Some(socket.into_inner());
+            }
+            "AUTH" => "235 welcome".to_string(),
             "MAIL" => "250 ok".to_string(),
             "RCPT" => {
                 let address = command
@@ -139,9 +246,8 @@ async fn converse(socket: impl AsyncRead + AsyncWrite + Unpin, seen: Arc<Mutex<S
                 }
             }
             "DATA" => {
-                if socket.write_all(b"354 go on\r\n").await.is_err() {
-                    return;
-                }
+                socket.write_all(b"354 go on\r\n").await.ok()?;
+                socket.flush().await.ok()?;
                 loop {
                     match read_line(&mut socket).await {
                         Some(line) if line == "." => break,
@@ -149,7 +255,7 @@ async fn converse(socket: impl AsyncRead + AsyncWrite + Unpin, seen: Arc<Mutex<S
                             mail.data.push_str(&line);
                             mail.data.push('\n');
                         }
-                        None => return,
+                        None => return None,
                     }
                 }
                 seen.lock().unwrap().mails.push(std::mem::take(&mut mail));
@@ -157,10 +263,10 @@ async fn converse(socket: impl AsyncRead + AsyncWrite + Unpin, seen: Arc<Mutex<S
             }
             "QUIT" => {
                 let _ = socket.write_all(b"221 bye\r\n").await;
-                return;
+                return None;
             }
             _ => "502 not known".to_string(),
-        };
+        });
     }
 }
 

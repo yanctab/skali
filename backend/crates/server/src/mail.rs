@@ -7,13 +7,16 @@ use std::time::Duration;
 
 use lettre::message::header::ContentType;
 use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart};
-use lettre::transport::smtp::client::AsyncSmtpConnection;
+use lettre::transport::smtp::authentication::{Credentials, Mechanism};
+#[cfg(test)]
+use lettre::transport::smtp::client::Certificate;
+use lettre::transport::smtp::client::{AsyncSmtpConnection, TlsParameters};
 use lettre::transport::smtp::extension::ClientId;
 use lettre::Message;
 use skali_module_api::{Mail, MailError, Mailer, Sent};
 use tokio::time::{timeout_at, Instant};
 
-use crate::config::Smtp;
+use crate::config::{Security, Smtp};
 
 /// A sender that sends nothing and says why.
 struct Refusing(MailError);
@@ -61,7 +64,11 @@ impl Mailer for Logging {
 /// The sender of a deployment with these settings.
 pub(crate) fn sender(settings: Option<Smtp>) -> Arc<dyn Mailer> {
     match settings {
-        Some(settings) => Arc::new(SmtpMailer { settings }),
+        Some(settings) => Arc::new(SmtpMailer {
+            settings,
+            #[cfg(test)]
+            root: None,
+        }),
         None => not_configured(),
     }
 }
@@ -82,6 +89,9 @@ enum Failure {
 /// Sends through an SMTP server, one mail to each address.
 struct SmtpMailer {
     settings: Smtp,
+    /// The certificate of a test's server, trusted besides the usual ones.
+    #[cfg(test)]
+    root: Option<Vec<u8>>,
 }
 
 impl SmtpMailer {
@@ -149,15 +159,40 @@ impl SmtpMailer {
         }
     }
 
+    /// A connection that is encrypted and logged in as the settings say. A
+    /// server that cannot do so is told nothing more.
     async fn connect(&self) -> Result<AsyncSmtpConnection, lettre::transport::smtp::Error> {
-        AsyncSmtpConnection::connect_tokio1(
-            (self.settings.host.as_str(), self.settings.port),
-            None,
-            &ClientId::default(),
-            None,
-            None,
-        )
-        .await
+        let server = (self.settings.host.as_str(), self.settings.port);
+        let hello = ClientId::default();
+        let (from_the_start, on_request, login) = match &self.settings.security {
+            Security::None => (None, None, None),
+            Security::StartTls(login) => (None, Some(self.tls()?), login.as_ref()),
+            Security::Tls(login) => (Some(self.tls()?), None, login.as_ref()),
+        };
+        let mut connection =
+            AsyncSmtpConnection::connect_tokio1(server, None, &hello, from_the_start, None).await?;
+        if let Some(tls) = on_request {
+            connection.starttls(tls, &hello).await?;
+        }
+        if let Some(login) = login {
+            let credentials = Credentials::new(login.user.clone(), login.password.clone());
+            connection
+                .auth(&[Mechanism::Plain, Mechanism::Login], &credentials)
+                .await?;
+        }
+        Ok(connection)
+    }
+
+    /// The server's certificate has to be for its host name, and signed by
+    /// one of the roots built into skali.
+    fn tls(&self) -> Result<TlsParameters, lettre::transport::smtp::Error> {
+        let tls = TlsParameters::builder(self.settings.host.clone());
+        #[cfg(test)]
+        let tls = match &self.root {
+            Some(root) => tls.add_root_certificate(Certificate::from_der(root.clone())?),
+            None => tls,
+        };
+        tls.build_rustls()
     }
 }
 
@@ -240,8 +275,8 @@ mod tests {
 
     use super::*;
 
-    use crate::config::{Config, Environment, Security};
-    use crate::fake_smtp::FakeSmtp;
+    use crate::config::{Config, Environment, Login};
+    use crate::fake_smtp::{certificate, Encryption, FakeSmtp};
     use crate::http::AppState;
     use crate::testdb::TestDb;
     use crate::{run_from, Build};
@@ -560,5 +595,75 @@ mod tests {
                 ("cy@club.example".to_string(), Ok(())),
             ])
         );
+    }
+
+    fn login() -> Option<Login> {
+        Some(Login {
+            user: "panel".to_string(),
+            password: "a-password".to_string(),
+        })
+    }
+
+    /// A sender that trusts the fake server's certificate.
+    fn trusting(port: u16, security: Security) -> SmtpMailer {
+        SmtpMailer {
+            settings: Smtp {
+                security,
+                ..plain(port)
+            },
+            root: Some(certificate()),
+        }
+    }
+
+    /// The commands of one mail, up to where the goodbye begins.
+    fn before_quit(server: &FakeSmtp) -> Vec<String> {
+        server
+            .commands()
+            .into_iter()
+            .take_while(|command| command != "QUIT")
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn with_starttls_the_login_and_the_mail_follow_the_encryption() {
+        let server = FakeSmtp::encrypted(Encryption::OnRequest).await;
+        let mailer = trusting(server.port, Security::StartTls(login()));
+        let _ = mailer.send(news(&["ann@club.example"])).await;
+        assert_eq!(
+            before_quit(&server),
+            ["EHLO", "STARTTLS", "(TLS)", "EHLO", "AUTH", "MAIL", "RCPT", "DATA"]
+        );
+    }
+
+    #[tokio::test]
+    async fn with_tls_the_connection_is_encrypted_from_the_start() {
+        let server = FakeSmtp::encrypted(Encryption::FromTheStart).await;
+        let mailer = trusting(server.port, Security::Tls(login()));
+        let _ = mailer.send(news(&["ann@club.example"])).await;
+        assert_eq!(
+            before_quit(&server),
+            ["(TLS)", "EHLO", "AUTH", "MAIL", "RCPT", "DATA"]
+        );
+    }
+
+    #[tokio::test]
+    async fn with_starttls_nothing_is_sent_to_a_server_that_does_not_offer_it() {
+        let server = FakeSmtp::accepting().await;
+        let mailer = trusting(server.port, Security::StartTls(login()));
+        let _ = mailer.send(news(&["ann@club.example"])).await;
+        let told: Vec<String> = before_quit(&server)
+            .into_iter()
+            .filter(|command| command != "EHLO")
+            .collect();
+        assert_eq!(told, Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn with_no_encryption_no_login_is_tried_though_the_server_offers_one() {
+        let server = FakeSmtp::accepting().await;
+        let _ = sender(Some(plain(server.port)))
+            .send(news(&["ann@club.example"]))
+            .await;
+        assert_eq!(before_quit(&server), ["EHLO", "MAIL", "RCPT", "DATA"]);
     }
 }
