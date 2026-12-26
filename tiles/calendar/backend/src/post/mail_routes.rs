@@ -1,5 +1,6 @@
 //! The routes of the weekly mail's settings and recipients.
 
+use chrono::Utc;
 use skali_module_api::axum::extract::rejection::JsonRejection;
 use skali_module_api::axum::extract::Path;
 use skali_module_api::axum::http::StatusCode;
@@ -9,6 +10,7 @@ use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::serde_json::json;
 use skali_module_api::Ctx;
 
+use super::mail;
 use super::mail_recipients::{self, Recipient, Refusal};
 use super::mail_sendings;
 use super::mail_settings::{self, MailChange, MailSettings};
@@ -17,7 +19,7 @@ use super::routes::{failed, refused};
 /// The settings as stored, with the recipients.
 #[derive(Serialize)]
 #[serde(crate = "skali_module_api::serde")]
-struct Mail {
+struct Saved {
     #[serde(flatten)]
     settings: MailSettings,
     recipients: Vec<Recipient>,
@@ -28,7 +30,7 @@ pub async fn read(ctx: Ctx) -> Response {
     let settings = mail_settings::load(ctx.db()).await;
     let recipients = mail_recipients::list(ctx.db()).await;
     match (settings, recipients) {
-        (Ok(settings), Ok(recipients)) => Json(Mail {
+        (Ok(settings), Ok(recipients)) => Json(Saved {
             settings,
             recipients,
         })
@@ -41,6 +43,21 @@ pub async fn read(ctx: Ctx) -> Response {
 pub async fn read_sendings(ctx: Ctx) -> Response {
     match mail_sendings::last(ctx.db()).await {
         Ok(sendings) => Json(json!({ "sendings": sendings })).into_response(),
+        Err(_) => failed(),
+    }
+}
+
+/// `POST /admin/weekend-post/mail/send-to-me`: the coming weekend's post, to
+/// the acting admin's own address only.
+pub async fn send_to_me(ctx: Ctx) -> Response {
+    let Some(own) = ctx.actor().user().map(|user| user.email.clone()) else {
+        return failed();
+    };
+    let send = |mail| async { ctx.mail().send(mail).await };
+    match mail::send_now(&ctx, Utc::now(), Some(own), send).await {
+        Ok(outcome) => {
+            Json(json!({ "result": outcome.result, "reason": outcome.reason })).into_response()
+        }
         Err(_) => failed(),
     }
 }

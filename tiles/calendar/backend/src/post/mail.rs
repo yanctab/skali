@@ -1,4 +1,4 @@
-//! The weekly mail of the weekend post, which the tick sends.
+//! The mail of the weekend post: weekly by the tick, or at once when asked.
 
 use std::future::Future;
 
@@ -92,6 +92,41 @@ where
         .await
         .map_err(failed)?;
     Ok(())
+}
+
+/// Sends the post of the coming weekend now, to the address `to` or without
+/// one to the list, whether or not the weekly mail is on. It is recorded as
+/// a send-now, never as the weekend's sending.
+pub async fn send_now<F>(
+    ctx: &Ctx,
+    now: DateTime<Utc>,
+    to: Option<String>,
+    send: impl FnOnce(Mail) -> F,
+) -> Result<Outcome, String>
+where
+    F: Future<Output = Sent>,
+{
+    let failed = |_: sqlx::Error| "could not mail the weekend post: the database failed".to_string();
+    let settings = mail_settings::load(ctx.db()).await.map_err(failed)?;
+    let (saturday, sunday) = weekend::next(now, zone::of(ctx));
+    let composed = compose(ctx, &settings.subject_template, saturday, sunday)
+        .await
+        .ok_or("could not make the weekend post")?;
+    let outcome = match composed {
+        None => unsent("no_games", Vec::new()),
+        Some(mut mail) => {
+            // An address of its own has no id: 0 stands in and is not recorded
+            mail.to = to.into_iter().collect();
+            let mut outcome = attempted(&[0], Vec::new(), send(mail).await);
+            outcome.reached.clear();
+            outcome.unreached.clear();
+            outcome
+        }
+    };
+    mail_sendings::record_now(ctx.db(), saturday, &outcome)
+        .await
+        .map_err(failed)?;
+    Ok(outcome)
 }
 
 /// The outcome when nothing was to be sent.

@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::app;
+use common::{app, next_weekend, ADMIN, TWO};
 use skali_module_api::serde_json::Value;
 use skali_module_api::sqlx;
 use skali_testing::{json, run, Caller, TestApp};
@@ -242,6 +242,27 @@ fn the_audit_log_says_a_recipient_was_added_or_removed_and_never_which_address()
                     ),
                 ],
                 false
+            )
+        );
+    });
+}
+
+const SEND_TO_ME: &str = "/admin/weekend-post/mail/send-to-me";
+
+#[test]
+fn send_now_to_me_mails_the_coming_weekends_post_to_the_acting_admin_only() {
+    run(async {
+        let (app, admin) = app().await;
+        next_weekend(&app, &TWO).await;
+        add(&app, &admin, "someone@club.example").await;
+        let answer = app.send(&admin, "POST", SEND_TO_ME, json!({})).await;
+        let to: Vec<Vec<String>> = app.outbox().into_iter().map(|mail| mail.to).collect();
+        assert_eq!(
+            (answer.status, answer.body, to),
+            (
+                200,
+                json!({ "result": "sent", "reason": null }),
+                vec![vec![ADMIN.to_string()]]
             )
         );
     });

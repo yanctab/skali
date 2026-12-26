@@ -400,6 +400,41 @@ fn a_send_that_partly_fails_is_tried_again_for_those_that_failed() {
 }
 
 #[test]
+fn send_now_does_not_stand_in_for_the_weekends_scheduled_sending() {
+    run(async {
+        let app = mailing().await;
+        sync_games(&app).await;
+        let ctx = app.system_context().await;
+        // A Monday: both sendings are about the weekend of 16–17 August
+        let now = "2098-08-11T03:00:00Z".parse().unwrap();
+        let me = Some("admin@club.example".to_string());
+        let sender = app.system_context().await;
+        mail::send_now(&ctx, now, me, |mail| async move {
+            sender.mail().send(mail).await
+        })
+        .await
+            .unwrap();
+        let before = sendings(&app).await;
+        let to: Vec<_> = tick_at(&app, "2098-08-11T03:00:00Z")
+            .await
+            .into_iter()
+            .map(|mail| mail.to)
+            .collect();
+        assert_eq!(
+            (before, to, sendings(&app).await),
+            (
+                json!([]),
+                vec![
+                    vec!["admin@club.example".to_string()],
+                    vec!["ann@club.example".to_string()]
+                ],
+                json!([{ "saturday": "2098-08-16", "result": "sent", "reason": null }])
+            )
+        );
+    });
+}
+
+#[test]
 fn a_recorded_failure_is_no_tick_error_but_a_database_failure_is() {
     run(async {
         let app = mailing().await;
