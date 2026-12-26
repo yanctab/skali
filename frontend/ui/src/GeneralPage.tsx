@@ -77,7 +77,7 @@ export function GeneralSettingsView(props: GeneralSettingsViewProps) {
             <FormField
               label="Timezone"
               hint="To see other choices, clear the field and type a city, such as Auckland."
-            error={refusal ?? undefined}
+              error={refusal ?? undefined}
             >
               <TextInput
                 list={list}
