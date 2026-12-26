@@ -3,7 +3,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { pages } from "../../../tiles/calendar/frontend/src";
-import { CalendarViews } from "../../../tiles/calendar/frontend/src/CalendarViews";
+import { CalendarViews, focusPicked } from "../../../tiles/calendar/frontend/src/CalendarViews";
 import { periodPath } from "../../../tiles/calendar/frontend/src/query";
 import type { CalendarEvent } from "../../../tiles/calendar/frontend/src/schedule";
 import { period, step, views, type View } from "../../../tiles/calendar/frontend/src/view";
@@ -111,4 +111,21 @@ it("shows three events at once in a week as a button for their day", () => {
   const props = { view: "week" as const, date: "2098-09-01", onView() {}, onDate() {} };
   const html = renderToStaticMarkup(h(CalendarViews, { ...props, events }));
   expect(html).toContain('aria-label="3 events at 18:00, Monday 1 September: show the day"');
+});
+
+it("can give the focus to the day it says it shows", () => {
+  expect(shown("day")).toMatch(/<p tabindex="-1"[^>]*>Monday 1 September 2098</);
+});
+
+it("gives the focus to a day once after it was picked, and not otherwise", () => {
+  const picked = { current: false };
+  let focused = 0;
+  const title = { focus: () => focused++ } as unknown as HTMLElement;
+  const ref = focusPicked(picked);
+  ref(title);
+  picked.current = true;
+  ref(null);
+  ref(title);
+  ref(title);
+  expect(focused).toBe(1);
 });
