@@ -265,7 +265,7 @@ mod tests {
             "--database-url",
             url.as_str(),
         ];
-        let code = run_from(line, build, Vec::new());
+        let code = run_from(line, |_| None, build, Vec::new());
         assert_eq!(format!("{code:?}"), format!("{:?}", ExitCode::FAILURE));
         // Dropped on a runtime, which dropping the database needs
         runtime.block_on(async { drop(db) });
@@ -279,7 +279,7 @@ mod tests {
             panel_file: "/repo/panel-test.json",
         };
         let line = ["skali", "mail", "test", "--to", "dee@club.example"];
-        let code = run_from(line, build, Vec::new());
+        let code = run_from(line, |_| None, build, Vec::new());
         assert_eq!(format!("{code:?}"), format!("{:?}", ExitCode::FAILURE));
     }
 }

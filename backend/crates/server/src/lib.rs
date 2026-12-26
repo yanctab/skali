@@ -685,7 +685,7 @@ fn execute(
                 return ExitCode::FAILURE;
             };
             let result = block_on(async {
-                let state = cli_state(database_url.as_deref(), modules, panel).await?;
+                let state = cli_state(database_url.as_deref(), modules, panel, mailer).await?;
                 mail_command::test(&state, &acting, &to).await
             });
             print_result(result, "the mail test failed")
