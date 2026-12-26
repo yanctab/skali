@@ -233,6 +233,7 @@ A run is `{"id", "trigger", "started_at", "finished_at", "result", "added", "upd
 | `GET /events` | `calendar.read` | `200 {"events": [...], "more"}`, the earliest first |
 | `GET /seasons` | `calendar.read` | `200 {"seasons": [{"name", "starts_on", "ends_on", "teams"}]}`: every half year that has an event, the newest first, with the team names in it, sorted. An event that lasts into a second half year counts in both |
 | `GET /teams` | `calendar.read` | `200 {"teams": [...]}`: the distinct team names on stored events, sorted |
+| `GET /may-edit` | `calendar.read` | `200 {"may_edit"}`: whether the caller has `calendar.edit`, which the page asks before it shows the controls |
 
 An event is `{"id", "origin", "kind", "status", "team", "home", "away", "series", "title",
 "starts_at", "ends_at", "all_day", "gathers_at", "venue"}`, its times in the club's timezone. The
@@ -276,6 +277,7 @@ The team calendar's routes are its own, so that its grant opens nothing else.
 | `GET /team/events` | `calendar.team.read` | as [`GET /events`](#reading-events), for the teams asked for with `team`, one or several, and always the club events: `club` is not heard. Without a `team` it is `400 {"reason": "team_missing"}` |
 | `GET /team/seasons` | `calendar.team.read` | as `GET /seasons` |
 | `GET /team/teams` | `calendar.team.read` | as `GET /teams` |
+| `GET /team/may-edit` | `calendar.team.read` | as `GET /may-edit` |
 
 A grant of `team-calendar` lets its holder name any team, so it shows every event of every team and
 every club event; what it does not open is the routes of the other tiles.
@@ -289,6 +291,7 @@ The game schedule's routes are its own, so that its grant opens nothing else.
 | `GET /games` | `calendar.games.read` | `200 {"games": [...], "more"}`: the events of kind `match` and `cup`, as [`GET /events`](#reading-events) gives them. It takes the same parameters and refuses the same; `kind` only narrows the two, so that another kind lists nothing |
 | `GET /games/seasons` | `calendar.games.read` | as `GET /seasons`, counting matches and cups only |
 | `GET /games/teams` | `calendar.games.read` | as `GET /teams`, the teams with a match or a cup |
+| `GET /games/may-edit` | `calendar.games.read` | as `GET /may-edit` |
 
 ### Saved filters
 

@@ -14,8 +14,8 @@ import { EventForm } from "./EventForm";
 import {
   dayToAdd,
   fieldsOf,
-  mayEdit,
   newFields,
+  readMayEdit,
   refusal,
   type Changes,
   type EventFields,
@@ -119,12 +119,12 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
   const opened = useRef(0);
 
   useEffect(() => {
-    client.panel().then(
-      (panel) => setEditor(mayEdit(panel, moduleId)),
+    readMayEdit(client, moduleId, preset.prefix).then(
+      setEditor,
       // Without it the page is for reading only
       () => {},
     );
-  }, [client, moduleId]);
+  }, [client, moduleId, preset.prefix]);
 
   const read = useCallback(
     async (filter: Filter, start: string, earlier: boolean, offset: number) => {

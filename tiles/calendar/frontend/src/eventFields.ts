@@ -1,5 +1,5 @@
-import { ApiError, type Panel } from "@skali/client";
-import { addDays } from "@skali/kit";
+import { ApiError } from "@skali/client";
+import { addDays, type TilePageProps } from "@skali/kit";
 import type { Preset } from "./CalendarPage";
 import type { Filter, Kind } from "./query";
 import { day, type CalendarEvent } from "./schedule";
@@ -39,14 +39,17 @@ export interface EventFields {
 
 export const isGame = (kind: Kind) => kind === "match" || kind === "cup";
 
-/** Whether the panel lets its reader use the tile that changes events. */
-export function mayEdit(panel: Panel, moduleId: string): boolean {
-  return panel.sections
-    .flatMap((section) => section.tiles)
-    .some(
-      (tile) =>
-        tile.module === moduleId && tile.id === "calendar-edit" && tile.state === "available",
-    );
+/**
+ * Whether the reader may change events. The calendar is asked: the panel leaves
+ * out a tile without a page, as `calendar-edit` is, for all but an admin.
+ */
+export async function readMayEdit(
+  client: TilePageProps["client"],
+  moduleId: string,
+  prefix: string,
+): Promise<boolean> {
+  const path = `${prefix}/may-edit`;
+  return (await client.readModule<{ may_edit: boolean }>(moduleId, path)).may_edit;
 }
 
 /**

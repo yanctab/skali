@@ -294,6 +294,13 @@ pub async fn read_teams(ctx: Ctx) -> Response {
     listed("teams", events::teams(ctx.db(), None).await)
 }
 
+/// `GET /may-edit` and its likes of the other views: whether the caller may
+/// change events, which a page asks before it shows the controls.
+pub async fn may_edit(ctx: Ctx) -> Response {
+    let may_edit = ctx.authorize("edit", None).await.is_ok();
+    Json(json!({ "may_edit": may_edit })).into_response()
+}
+
 /// `GET /games/teams`.
 pub async fn read_game_teams(ctx: Ctx) -> Response {
     listed("teams", events::teams(ctx.db(), Some(&GAMES)).await)
