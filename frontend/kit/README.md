@@ -103,8 +103,8 @@ its words.
 
 | Component                   | Use when                                                                                                                                        |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Message`                   | Something went wrong. Screen readers read it out at once. Say what happened and what to do.                                                     |
-| `Note`                      | On a dark surface, there is something to know and nothing has gone wrong.                                                                       |
+| `Message`                   | Something went wrong. It is a box of its own with an icon, on either surface, and screen readers read it out at once. Say what happened and what to do. |
+| `Note`                      | On a dark surface, there is something to know and nothing has gone wrong. It lies flat: it is not a thing to use.                                |
 | `ConfirmDialog`             | A question has to be answered before anything else. Render it to open it; `confirmLabel` names the action ("Delete group"), and Escape cancels. |
 | `ConfirmDialog destructive` | Going ahead cannot be undone: the button is the danger one.                                                                                     |
 

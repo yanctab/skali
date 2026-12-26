@@ -2,11 +2,9 @@ import { describe, expect, it } from "vitest";
 import { theme } from "./theme";
 import { presets, themeVars } from "./themeVars";
 
-// `initial` lets the styles fall back to the fill they have without an image
 const noImage = {
   "--theme-background-image": "none",
   "--theme-overlay": "transparent",
-  "--theme-tile-fill": "initial",
 };
 const plain = { background: "plain" as const, background_image: null };
 
@@ -38,7 +36,7 @@ describe("theme variables", () => {
     });
   });
 
-  it("puts an image background under a hero-tinted overlay, with a see-through note", () => {
+  it("puts an image background under a hero-tinted overlay, with glass over the hero", () => {
     const stored = {
       hero: "#17402f",
       accent: null,
@@ -52,7 +50,7 @@ describe("theme variables", () => {
     expect(themeVars(stored, theme.colors)).toMatchObject({
       "--theme-background-image": 'url("/api/images/background?v=1")',
       "--theme-overlay": "color-mix(in srgb, #17402f 70%, transparent)",
-      "--theme-tile-fill": "color-mix(in srgb, #17402f 60%, transparent)",
+      "--theme-glass-under": "color-mix(in srgb, #17402f 48%, transparent)",
     });
   });
 

@@ -205,15 +205,13 @@ function onDarkShades(roles: Record<string, string>, hero: string, onHero: strin
 
 /**
  * What keeps the panel readable over a photo: the photo lies under a veil of
- * the hero colour, and a note is filled with it (the tiles have their glass).
- * With a plain background, `initial` leaves the note with its own fill.
+ * the hero colour (the tiles and notes have the hero under them besides).
  */
 function backdrop(stored: Theme | null, hero: string) {
   const image = backgroundImage(stored);
   return {
     "--theme-background-image": image ? `url("${image}")` : "none",
     "--theme-overlay": image ? mix(hero, 70) : "transparent",
-    "--theme-tile-fill": image ? mix(hero, 60) : "initial",
   };
 }
 
