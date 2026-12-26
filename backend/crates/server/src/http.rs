@@ -2500,6 +2500,29 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn a_stored_zone_the_tz_database_lacks_reads_as_the_default_and_is_logged() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        // No interface stores such a name: it stands for one that a later tz
+        // database has dropped
+        sqlx::query("UPDATE skali.general_settings SET timezone = 'Europe/Atlantis'")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        let logs = crate::recording::record_logs();
+        let settings = json_get(&state, "/api/admin/settings", &cookie).await;
+        let named = logs
+            .text()
+            .lines()
+            .any(|line| line.contains(r#""level":"ERROR""#) && line.contains("Europe/Atlantis"));
+        assert_eq!(
+            (settings, named),
+            (serde_json::json!({ "timezone": "Europe/Stockholm" }), true)
+        );
+    }
+
     async fn state_with_admin(db: &crate::testdb::TestDb, password: &str) -> AppState {
         crate::database::migrate_command(Some(&db.url()), &[])
             .await

@@ -23,7 +23,23 @@ pub async fn timezone(pool: &PgPool) -> Result<String, sqlx::Error> {
         sqlx::query_scalar("SELECT timezone FROM skali.general_settings")
             .fetch_one(pool)
             .await?;
-    Ok(stored.unwrap_or_else(|| DEFAULT_TIMEZONE.to_string()))
+    Ok(applied(stored))
+}
+
+/// The zone that applies for what is stored. A name the tz database no longer
+/// has reads as the default, and is logged.
+fn applied(stored: Option<String>) -> String {
+    let Some(stored) = stored else {
+        return DEFAULT_TIMEZONE.to_string();
+    };
+    let zone = known(&stored).unwrap_or_else(|| {
+        tracing::error!(
+            %stored,
+            "the stored timezone is not in the tz database; {DEFAULT_TIMEZONE} applies"
+        );
+        DEFAULT_TIMEZONE
+    });
+    zone.to_string()
 }
 
 /// The tz database's name for `name`, if it has it. The one place skali uses
