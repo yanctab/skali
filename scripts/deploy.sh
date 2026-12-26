@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Opens the version pull request for any release, older or newer, or updates the
-# open one (ADR 0027); merging it is what deploys. Run by a person, with their
-# own gh login and their own right to push.
+# Moves production to a release (ADR 0027). Run by a person, with their own gh
+# login and, to open the pull request, their own right to push.
 #
-#   deploy.sh <version>    for example v0.3.0
+#   deploy.sh              shows what production runs and what is newer; changes
+#                          nothing
+#   deploy.sh <version>    for example v0.3.0: opens the version pull request for
+#                          any release, older or newer, or updates the open one;
+#                          merging it is what deploys
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/version-lib.sh"
 
@@ -18,15 +21,76 @@ older_text() {
     echo "**Merging this is what deploys $1.**"
 }
 
-deploy() (
-    version="$1"
+# Production's other values, which Argo CD reads from the release's tag
+values_file=deploy/production/values.yaml
+
+# Gets what both forms need: the repo on GitHub, its tags and main
+ask_github() {
+    local origin
     [[ "$REPO_DIR" == "$SKALI_DIR" ]] || die "only skali itself has releases; a variant repo has none yet"
     require git gh jq
     origin="$(git -C "$REPO_DIR" remote get-url origin)" || die "this repo has no remote 'origin'"
     GITHUB_REPOSITORY="$(gh repo view "$origin" --json nameWithOwner --jq .nameWithOwner)" ||
         die "GitHub could not be asked about $origin; are you logged in ('gh auth login')?"
     git -C "$REPO_DIR" fetch --quiet --tags origin main
+}
 
+# What production runs, what is newer, and the command that moves it there
+status() (
+    ask_github
+    all="$(releases)" || exit 1
+    production="$(production_release)"
+    if [[ -n "$production" ]]; then
+        echo "production runs $production"
+    else
+        echo "production has no version yet"
+    fi
+    if [[ -z "$all" ]]; then
+        echo "there are no releases yet"
+        return 0
+    fi
+    latest="$(tail -n 1 <<< "$all")"
+    echo "latest release: $latest"
+
+    if [[ -z "$production" ]]; then
+        # a release from before the values file cannot be run
+        without=()
+        for release in $all; do
+            git -C "$REPO_DIR" cat-file -e "$release:$values_file" 2> /dev/null || without+=("$release")
+        done
+        echo "releases production can run: $(($(wc -l <<< "$all") - ${#without[@]}))"
+        ((${#without[@]} == 0)) ||
+            echo "without $values_file, so production cannot run them: ${without[*]}"
+        echo "database migrations: no version to compare with"
+    else
+        between=0
+        for release in $all; do
+            ! is_newer "$release" "$production" || between=$((between + 1))
+        done
+        if ((between == 0)); then
+            echo "there is nothing newer to deploy"
+            return 0
+        fi
+        echo "releases between them: $between, the latest included"
+        require docker
+        work="$(mktemp -d)"
+        trap 'rm -rf "$work"' EXIT
+        write_version_file "$latest" "$work"
+        compare_migrations "$work" || exit 1
+        added="$(migrations_beyond "$work/old-migrations" "$work/new-migrations")"
+        if [[ -z "$added" ]]; then
+            echo "database migrations: none"
+        else
+            echo "database migrations: yes, and going back past them means restoring the database"
+            echo "$added"
+        fi
+    fi
+    echo "to deploy the latest: just deploy $latest"
+)
+
+deploy() (
+    version="$1"
+    ask_github
     all="$(releases)" || exit 1
     if ! grep -qxF -- "$version" <<< "$all"; then
         [[ -n "$all" ]] || die "there is no release $version: there are no releases yet"
@@ -63,5 +127,9 @@ Restoring comes with https://github.com/$GITHUB_REPOSITORY/issues/541."
     echo "merging the version pull request moves production to $version: $url"
 )
 
-[[ $# == 1 ]] || die "usage: deploy.sh <version>"
-deploy "$1"
+[[ $# -le 1 ]] || die "usage: deploy.sh [<version>]"
+if [[ -n "${1:-}" ]]; then
+    deploy "$1"
+else
+    status
+fi

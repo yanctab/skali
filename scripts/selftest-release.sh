@@ -503,12 +503,12 @@ check "just release ends after the release: it opens no pull request and pushes 
 # `just deploy <version>`, run by a person in a clone of their own
 person="$tmp/person"
 
-# deploy <version>
+# deploy [<version>]
 deploy() {
     rm -rf "$person"
     git clone -q "$origin" "$person" || return 1
     env -u GH_TOKEN -u GITHUB_REPOSITORY STATE="$state" PATH="$tmp/bin:$PATH" \
-        just --justfile "$person/justfile" --working-directory "$person" deploy "$1"
+        just --justfile "$person/justfile" --working-directory "$person" deploy "$@"
 }
 
 # released_and_merged <version>: releases, and a person moves production to it
@@ -689,6 +689,87 @@ leaves_the_open_one() {
         { echo "something was changed"; return 1; }
 }
 check "just release leaves a person's open version pull request as it is" leaves_the_open_one
+
+# `just deploy` without a version
+
+# shows <line...>: `just deploy` says each of those lines, and changes nothing:
+# no branch, no pull request, and nothing in the person's checkout
+shows() {
+    local was line
+    was="$(git -C "$origin" for-each-ref; cat "$state"/pulls/*.json 2> /dev/null)"
+    : > "$state/calls"
+    deploy > "$tmp/shown" 2>&1 || { cat "$tmp/shown"; return 1; }
+    for line in "$@"; do
+        grep -qxF -- "$line" "$tmp/shown" || { echo "not said: $line"; cat "$tmp/shown"; return 1; }
+    done
+    [[ "$(git -C "$origin" for-each-ref; cat "$state"/pulls/*.json 2> /dev/null)" == "$was" &&
+        -z "$(git -C "$person" status --porcelain)" &&
+        "$(git -C "$person" rev-parse HEAD)" == "$(git -C "$origin" rev-parse main)" ]] ||
+        { echo "something was changed"; return 1; }
+    ! grep -qE '^gh (pr|api|release (create|upload|edit))' "$state/calls" || { cat "$state/calls"; return 1; }
+}
+
+values=deploy/production/values.yaml
+
+shows_how_far_behind() {
+    fresh
+    merge "feat: production" "$values"
+    released_and_merged v0.1.0 || return 1
+    merge "fix: a fault"
+    release || return 1
+    merge "fix: another fault"
+    release || return 1
+    shows "production runs v0.1.0" "latest release: v0.1.2" "releases between them: 2, the latest included" \
+        "database migrations: none" "to deploy the latest: just deploy v0.1.2"
+}
+check "just deploy shows what production runs, how far behind it is and the command, and changes nothing" \
+    shows_how_far_behind
+
+shows_migrations() {
+    fresh
+    released_and_merged v0.1.0 || return 1
+    merge "feat: scores"
+    cat > "$state/migrations-v0.2.0" << 'JSON'
+{"migrations":[{"version":1,"description":"accounts","checksum":"aaa"}],
+ "modules":[{"id":"calendar","migrations":[{"version":2,"description":"add scores","checksum":"bbb"}]}]}
+JSON
+    release || return 1
+    shows "releases between them: 1, the latest included" \
+        "database migrations: yes, and going back past them means restoring the database" \
+        "- calendar: migration 2, add scores" "to deploy the latest: just deploy v0.2.0"
+}
+check "just deploy says which database migrations the releases bring" shows_migrations
+
+shows_that_there_is_nothing_newer() {
+    two_releases || return 1
+    shows "production runs v0.1.1" "latest release: v0.1.1" "there is nothing newer to deploy" || return 1
+    ! grep -q 'just deploy' "$tmp/shown" || { cat "$tmp/shown"; return 1; }
+}
+check "just deploy says that there is nothing newer when production runs the latest release" \
+    shows_that_there_is_nothing_newer
+
+# the first releases are from before production's values file
+shows_the_first_version() {
+    fresh
+    release || return 1
+    merge "feat: production" "$values"
+    release || return 1
+    merge "fix: a fault"
+    release || return 1
+    shows "production has no version yet" "latest release: v0.2.1" \
+        "releases production can run: 2" \
+        "without $values, so production cannot run them: v0.1.0" \
+        "database migrations: no version to compare with" "to deploy the latest: just deploy v0.2.1"
+}
+check "just deploy without a version in production counts only releases with a values file, and names the others" \
+    shows_the_first_version
+
+shows_that_there_is_no_release() {
+    fresh
+    shows "production has no version yet" "there are no releases yet" || return 1
+    ! grep -q 'just deploy v' "$tmp/shown" || { cat "$tmp/shown"; return 1; }
+}
+check "just deploy says when there is no release yet" shows_that_there_is_no_release
 
 if ((failed)); then
     echo "$failed selftest check(s) failed."
