@@ -123,3 +123,14 @@ fn the_post_is_mailed_from_the_weekday_until_the_weekend_starts() {
         assert_eq!((before, on_the_day, missed, started), (0, 1, 1, 0));
     });
 }
+
+#[test]
+fn the_same_weekend_is_mailed_once_also_by_two_ticks_at_the_same_time() {
+    run(async {
+        let app = mailing().await;
+        let sunday = "2098-08-10T03:00:00Z";
+        tokio::join!(tick_at(&app, sunday), tick_at(&app, sunday));
+        let sent = tick_at(&app, "2098-08-11T03:00:00Z").await.len();
+        assert_eq!(sent, 1);
+    });
+}
