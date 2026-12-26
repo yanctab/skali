@@ -232,12 +232,7 @@ fn games_are_only_matches_and_cups_whatever_kind_asks_for() {
     run(async {
         let (app, admin) = with_events().await;
         let mut given = Vec::new();
-        for query in [
-            "",
-            "kind=practice",
-            "kind=event",
-            "kind=cup&kind=practice",
-        ] {
+        for query in ["", "kind=practice", "kind=event", "kind=cup&kind=practice"] {
             let answer = app.get(&admin, &format!("/games?{query}")).await;
             let games = answer.body["games"].as_array();
             let titles: Vec<&str> = games
@@ -296,10 +291,7 @@ fn a_grant_of_the_game_schedule_or_the_club_calendar_opens_only_its_own_routes()
     run(async {
         let (app, _) = app().await;
         let mut opened = Vec::new();
-        for (email, tile) in [
-            ("gus@club.example", "games"),
-            (MEMBER, "calendar"),
-        ] {
+        for (email, tile) in [("gus@club.example", "games"), (MEMBER, "calendar")] {
             let user = app.user(email).await;
             app.grant_to_user(tile, email).await;
             let mut statuses = Vec::new();

@@ -76,10 +76,7 @@ fn without_a_grant_a_user_gets_403_and_a_visitor_401() {
         let bob = app.user("bob@club.example").await;
         let visitor = app.anonymous();
         assert_eq!(
-            (
-                statuses(&app, &bob).await,
-                statuses(&app, &visitor).await
-            ),
+            (statuses(&app, &bob).await, statuses(&app, &visitor).await),
             (vec![403; 9], vec![401; 9])
         );
     });
