@@ -99,8 +99,12 @@ pub async fn lock(db: &PgPool) -> Result<Option<Lock>, sqlx::Error> {
 }
 
 impl Lock {
-    pub async fn release(self) -> Result<(), sqlx::Error> {
-        // Closing gives the lock up too, but only once the database notices
+    /// Gives the lock up before the connection closes: the database notices a
+    /// closed one only a moment later, and would refuse a sync until then.
+    pub async fn release(mut self) -> Result<(), sqlx::Error> {
+        sqlx::query(&format!("SELECT pg_advisory_unlock({LOCK})"))
+            .execute(&mut self.0)
+            .await?;
         self.0.close().await
     }
 }
