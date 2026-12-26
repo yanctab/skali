@@ -32,6 +32,7 @@ mod migrate;
 mod panel_config;
 #[cfg(any(test, feature = "testing"))]
 mod recording;
+mod settings;
 #[cfg(any(test, feature = "testing"))]
 mod testdb;
 #[cfg(feature = "testing")]
@@ -45,6 +46,8 @@ use std::process::ExitCode;
 
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use skali_module_api::Module;
+
+use settings::SetError;
 
 pub use describe::describe;
 pub use listing::list;
@@ -136,6 +139,14 @@ enum Command {
         #[command(subcommand)]
         command: AdminCommand,
     },
+    /// Read and change skali's general settings (needs --as)
+    Settings {
+        /// The admin acting, by email
+        #[arg(long = "as", global = true)]
+        acting: Option<String>,
+        #[command(subcommand)]
+        command: SettingsCommand,
+    },
     /// Try the MCP tools of the modules, as a user or an anonymous caller
     Mcp {
         /// The user calling, by email (default: an anonymous caller)
@@ -155,6 +166,18 @@ enum Command {
         /// Machine-readable output
         #[arg(long)]
         json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum SettingsCommand {
+    /// Print skali's timezone, or set it when a name is given
+    Timezone {
+        /// A name in the tz database, e.g. Pacific/Auckland
+        name: Option<String>,
+        /// The Postgres to use; it must be migrated already
+        #[arg(long, env = "SKALI_DATABASE_URL")]
+        database_url: Option<String>,
     },
 }
 
@@ -591,6 +614,22 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>, panel: PanelLayout) -> 
             }
             ExitCode::SUCCESS
         }
+        Command::Settings {
+            acting,
+            command: SettingsCommand::Timezone { name, database_url },
+        } => {
+            let Some(acting) = acting else {
+                tracing::error!("this command needs --as <admin email>");
+                return ExitCode::FAILURE;
+            };
+            let result = block_on(settings_timezone(
+                database_url.as_deref(),
+                &acting,
+                name.as_deref(),
+                &modules,
+            ));
+            print_result(result, "the settings command failed")
+        }
         Command::Mcp {
             acting,
             database_url,
@@ -967,6 +1006,32 @@ async fn require_admin(pool: &sqlx::PgPool, acting: &str) -> Result<auth::UserPr
         auth::Principal::User(user) => Ok(user),
         auth::Principal::Anonymous => Err(format!("{acting} is not an admin")),
     }
+}
+
+/// `skali settings timezone [<name>] --as <email>`: the zone that applies,
+/// after setting it when a name is given.
+async fn settings_timezone(
+    database_url: Option<&str>,
+    acting: &str,
+    name: Option<&str>,
+    modules: &[Module],
+) -> Result<String, String> {
+    database::ensure_migrated(database_url, modules).await?;
+    let pool = database::pool(database_url).await?;
+    let admin = require_admin(&pool, acting).await?;
+    if let Some(name) = name {
+        settings::set_timezone(&pool, admin.id, name, None)
+            .await
+            .map_err(|error| match error {
+                SetError::TimezoneUnknown => {
+                    format!("there is no timezone {name} in the tz database")
+                }
+                SetError::Database(error) => error.to_string(),
+            })?;
+    }
+    settings::timezone(&pool)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 /// `skali admin users invite --as <email>`: the new user and the link, as JSON.
@@ -2624,6 +2689,54 @@ mod tests {
                 ["tile.disabled", "tile.enabled"].map(String::from).to_vec()
             )
         );
+    }
+
+    #[tokio::test]
+    async fn settings_timezone_prints_the_zone_and_sets_it_as_the_admin() {
+        let (db, pool) = db_with_admin().await;
+        let url = db.url();
+        let run = |acting: &'static str, name: Option<&'static str>| {
+            let url = url.clone();
+            async move { settings_timezone(Some(&url), acting, name, &[]).await }
+        };
+        let ann = "ann@club.example";
+        let first = run(ann, None).await;
+        let set = run(ann, Some("Pacific/Auckland")).await;
+        let unknown = run(ann, Some("Europe/Atlantis")).await;
+        let refused = run("cy@club.example", Some("Europe/Helsinki")).await;
+        let last = run(ann, None).await;
+        let filter = auth::audit::Filter {
+            action: Some("settings.timezone_set".to_string()),
+            limit: 50,
+            ..Default::default()
+        };
+        let entries: Vec<_> = auth::audit::list(&pool, &filter)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|entry| (entry.actor_user_id, entry.details))
+            .collect();
+        let ann = auth::store::find_user_id(&pool, ann).await.unwrap();
+        assert_eq!(
+            (first, set, unknown, refused, last, entries),
+            (
+                Ok("Europe/Stockholm".to_string()),
+                Ok("Pacific/Auckland".to_string()),
+                Err("there is no timezone Europe/Atlantis in the tz database".to_string()),
+                Err("cy@club.example is not an admin".to_string()),
+                Ok("Pacific/Auckland".to_string()),
+                vec![(
+                    ann,
+                    serde_json::json!({ "from": "Europe/Stockholm", "to": "Pacific/Auckland" })
+                )]
+            )
+        );
+    }
+
+    #[test]
+    fn settings_timezone_without_an_acting_admin_fails() {
+        let failure = format!("{:?}", ExitCode::FAILURE);
+        assert_eq!(exit_of(&["skali", "settings", "timezone"]), failure);
     }
 
     #[test]

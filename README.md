@@ -30,6 +30,10 @@ An early skeleton. What works today:
   `SKALI_CLIENT_IP_HEADER`), refuses a request whose `Origin` is not the deployment's own,
   writes one log line per tool call (not to the audit log), and returns a result above 30 000
   bytes in parts: the answer names the marker to pass as `next_part` in the next call;
+- one timezone for skali, `Europe/Stockholm` until an admin sets another with
+  `skali settings timezone <name> --as <admin>` or `PUT /api/admin/settings`
+  ([ADR 0030](docs/adr/0030-one-timezone.md)); there is no page for it yet, and no tile reads it
+  yet;
 - build variants: `variants/<name>.toml` lists the tiles, and
   `just build <name>` builds a `skali` program with exactly those;
 - the program: `skali describe [--json]`, `skali serve` and
@@ -132,6 +136,9 @@ just admin demo audit --as ann@club.example   print the audit log (logins, logou
 just run demo calendar source list --as ann@club.example
                       run any command of the program on the local database, here a tile's own;
                       `--as` names the user it runs as, by an active account's email
+just run demo settings timezone --as ann@club.example
+                      print skali's timezone; give a tz database name, for example
+                      `Pacific/Auckland`, to set it
 just run demo mcp list
                       the MCP tools an anonymous caller may call, or with `--as` a user's;
                       `mcp call <tool> '<json>'` runs one

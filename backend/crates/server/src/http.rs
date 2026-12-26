@@ -33,6 +33,7 @@ use crate::images::{self, ImageError, ImageKind};
 use crate::mcp;
 use crate::mcp_limit::Limiter;
 use crate::mcp_settings::{self, ChangeError, McpSettings, McpSettingsChange};
+use crate::settings::{self, SetError};
 use crate::theme::{self, Part, ThemeChange, ThemeError};
 use crate::PanelLayout;
 use routes::Routes;
@@ -120,6 +121,8 @@ fn platform_routes(routes: Routes) -> Routes {
         )
         .get("/api/admin/mcp", get_mcp_settings, RouteRule::Admin)
         .patch("/api/admin/mcp", change_mcp_settings, RouteRule::Admin)
+        .get("/api/admin/settings", get_settings, RouteRule::Admin)
+        .put("/api/admin/settings", set_settings, RouteRule::Admin)
         .get("/api/me", me, RouteRule::LoggedIn)
         .post("/api/auth/login", login, RouteRule::Public)
         .post("/api/auth/links/redeem", redeem_link, RouteRule::Public)
@@ -415,6 +418,44 @@ async fn change_mcp_settings(
         }
         Err(ChangeError::Database(error)) => {
             tracing::error!(%error, "could not change the MCP settings");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn get_settings(State(state): State<AppState>) -> Response {
+    match settings::load(&state.pool).await {
+        Ok(settings) => Json(settings).into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not load the general settings");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SettingsChange {
+    timezone: String,
+}
+
+async fn set_settings(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Json(body): Json<SettingsChange>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    match settings::set_timezone(&state.pool, admin.id, &body.timezone, Some(ip)).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(SetError::TimezoneUnknown) => ApiError::timezone_unknown().into_response(),
+        Err(SetError::Database(error)) => {
+            tracing::error!(%error, "could not set the timezone");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -1517,6 +1558,8 @@ mod tests {
                 ),
                 ("GET".to_string(), "/api/admin/mcp", RouteRule::Admin),
                 ("PATCH".to_string(), "/api/admin/mcp", RouteRule::Admin),
+                ("GET".to_string(), "/api/admin/settings", RouteRule::Admin),
+                ("PUT".to_string(), "/api/admin/settings", RouteRule::Admin),
                 ("GET".to_string(), "/api/me", RouteRule::LoggedIn),
                 ("POST".to_string(), "/api/auth/login", RouteRule::Public),
                 (
@@ -2396,6 +2439,151 @@ mod tests {
             )
             .await
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_new_installation_has_the_timezone_europe_stockholm() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let settings = json_get(&state, "/api/admin/settings", &cookie).await;
+        assert_eq!(
+            settings,
+            serde_json::json!({ "timezone": "Europe/Stockholm" })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_settings_row_that_cannot_be_read_fails_instead_of_giving_the_default() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        sqlx::query("DROP TABLE IF EXISTS skali.general_settings")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        let (status, _) = get_with_cookie(&state, "/api/admin/settings", Some(&cookie)).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    async fn put_timezone(
+        state: &AppState,
+        cookie: &str,
+        name: &str,
+    ) -> (StatusCode, serde_json::Value) {
+        let body = serde_json::json!({ "timezone": name });
+        send_json(state, "PUT", "/api/admin/settings", cookie, body).await
+    }
+
+    #[tokio::test]
+    async fn the_admin_sets_the_timezone_and_reads_it_back() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (status, _) = put_timezone(&state, &cookie, "Pacific/Auckland").await;
+        let settings = json_get(&state, "/api/admin/settings", &cookie).await;
+        assert_eq!(
+            (status, settings),
+            (
+                StatusCode::NO_CONTENT,
+                serde_json::json!({ "timezone": "Pacific/Auckland" })
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_name_not_in_the_tz_database_is_refused_and_stores_nothing() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        put_timezone(&state, &cookie, "Pacific/Auckland").await;
+        let refused = put_timezone(&state, &cookie, "Europe/Atlantis").await;
+        let settings = json_get(&state, "/api/admin/settings", &cookie).await;
+        assert_eq!(
+            (refused, settings),
+            (
+                (
+                    StatusCode::BAD_REQUEST,
+                    serde_json::json!({ "reason": "timezone_unknown" })
+                ),
+                serde_json::json!({ "timezone": "Pacific/Auckland" })
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_stored_zone_the_tz_database_lacks_reads_as_the_default_and_is_logged() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        // No interface stores such a name: it stands for one that a later tz
+        // database has dropped
+        sqlx::query("UPDATE skali.general_settings SET timezone = 'Europe/Atlantis'")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        let logs = crate::recording::record_logs();
+        let settings = json_get(&state, "/api/admin/settings", &cookie).await;
+        let named = logs
+            .text()
+            .lines()
+            .any(|line| line.contains(r#""level":"ERROR""#) && line.contains("Europe/Atlantis"));
+        assert_eq!(
+            (settings, named),
+            (serde_json::json!({ "timezone": "Europe/Stockholm" }), true)
+        );
+    }
+
+    #[tokio::test]
+    async fn setting_the_timezone_is_audited_with_the_admin_and_from_and_to() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        put_timezone(&state, &cookie, "Pacific/Auckland").await;
+        put_timezone(&state, &cookie, "Europe/Atlantis").await;
+        put_timezone(&state, &cookie, "Europe/Helsinki").await;
+        let ann = id_of(&state, "ann@club.example").await;
+        let path = "/api/admin/audit?action=settings.timezone_set";
+        let log = json_get(&state, path, &cookie).await;
+        // Newest first
+        let entries: Vec<_> = log["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| (entry["actor_user_id"].clone(), entry["details"].clone()))
+            .collect();
+        assert_eq!(
+            entries,
+            [
+                (
+                    serde_json::json!(ann),
+                    serde_json::json!({ "from": "Pacific/Auckland", "to": "Europe/Helsinki" })
+                ),
+                (
+                    serde_json::json!(ann),
+                    serde_json::json!({ "from": "Europe/Stockholm", "to": "Pacific/Auckland" })
+                ),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn only_an_admin_reads_or_sets_the_timezone() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let bob = cookie_of(&state, "bob@club.example").await;
+        let path = "/api/admin/settings";
+        let read = get_with_cookie(&state, path, Some(&bob)).await.0;
+        let set = put_timezone(&state, &bob, "Pacific/Auckland").await.0;
+        let anonymous = get_with_cookie(&state, path, None).await.0;
+        assert_eq!(
+            (read, set, anonymous),
+            (
+                StatusCode::FORBIDDEN,
+                StatusCode::FORBIDDEN,
+                StatusCode::UNAUTHORIZED
+            )
+        );
     }
 
     async fn state_with_admin(db: &crate::testdb::TestDb, password: &str) -> AppState {
