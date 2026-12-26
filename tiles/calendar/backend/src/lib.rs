@@ -15,6 +15,7 @@ mod sync;
 #[cfg(test)]
 mod sync_routes_tests;
 mod tick;
+mod tools;
 mod zone;
 
 pub fn module() -> Module {
@@ -65,6 +66,7 @@ pub fn module() -> Module {
             Route::put("/admin/sources/{id}", "configure", api::update),
             Route::delete("/admin/sources/{id}", "configure", api::delete),
         ])
+        .tools([tools::list_events(), tools::list_calendar_teams()])
         .commands([
             Command::new(cli::source_command(), "configure", cli::source),
             Command::new(cli::sync_command(), "sync", cli::sync),
