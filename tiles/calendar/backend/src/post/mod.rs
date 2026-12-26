@@ -6,6 +6,7 @@ pub(crate) mod cli;
 pub(crate) mod image;
 mod layout;
 mod look;
+mod mail_recipients;
 pub(crate) mod mail_routes;
 mod mail_settings;
 mod names;
