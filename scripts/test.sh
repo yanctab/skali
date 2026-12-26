@@ -17,7 +17,8 @@
 # A tile's page tests are the test files in frontend/ui/src that import from
 # the tile's frontend, found on every run. Only a file's own imports count: a
 # test that reaches a tile through another file, or only globs tile sources,
-# is not one of its page tests. A full run has them all anyway.
+# is not one of its page tests. A full run has them all anyway. A tile with no
+# page tests and no `test` script of its own is said to have none.
 #
 # The Rust tests run RUST_TEST_THREADS at a time, 4 unless the caller says
 # otherwise: every test has a database of its own, and with a thread per core
@@ -69,6 +70,7 @@ if [[ "$REPO_DIR" != "$SKALI_DIR" ]]; then
 fi
 frontend_scope=(--dir "$REPO_DIR" --recursive)
 page_tests=()
+untested_pages="" # the tile whose pages were asked for and have no tests
 if [[ -n "$target" ]]; then
     targets="$(test_targets)"
     grep -qx -- "$target" <<< "$targets" ||
@@ -77,6 +79,10 @@ if [[ -n "$target" ]]; then
     if [[ -d "$REPO_DIR/tiles/$target" ]]; then
         if $run_frontend; then
             mapfile -t page_tests < <(tile_page_tests "$target")
+            own="$REPO_DIR/tiles/$target/frontend/package.json"
+            if ((!${#page_tests[@]})) && ! { [[ -f "$own" ]] && jq -e '.scripts.test' "$own" > /dev/null; }; then
+                untested_pages="$target"
+            fi
         fi
         cargo_scope=(-p "tile-$target")
         [[ -f "$REPO_DIR/tiles/$target/backend/Cargo.toml" ]] || cargo_scope=()
@@ -121,7 +127,13 @@ if ((${#page_tests[@]})); then
 fi
 
 if ! $check_variants; then
-    echo "All selected tests passed."
+    if [[ -z "$untested_pages" ]]; then
+        echo "All selected tests passed."
+    elif $run_rust && ((${#cargo_scope[@]})); then
+        echo "No page tests were found for $untested_pages (its Rust tests passed)."
+    else
+        echo "No page tests were found for $untested_pages."
+    fi
     exit 0
 fi
 

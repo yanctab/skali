@@ -27,7 +27,7 @@ check() { # check <name> <command...>
 repo="$tmp/repo"
 mkdir -p "$tmp/bin" "$repo/frontend/ui/src/sub"
 printf "import '%s/skali.just'\n" "$skali" > "$repo/justfile"
-for id in news newsletter; do
+for id in news newsletter quiet; do
     mkdir -p "$repo/tiles/$id/frontend"
     echo '{}' > "$repo/tiles/$id/frontend/package.json"
 done
@@ -68,6 +68,16 @@ a_failing_page_test_fails_the_recipe() {
     ! FAILING_TEST=src/list.test.ts recipe news --frontend
 }
 check "just test <tile> fails when one of its page tests fails" a_failing_page_test_fails_the_recipe
+
+# A tile that no page test imports
+says_it_found_no_page_tests() { # says_it_found_no_page_tests <just test args...>
+    recipe "$@" > "$tmp/said" 2>&1 || { cat "$tmp/said"; return 1; }
+    [[ "$(tail -n 1 "$tmp/said")" == *"No page tests were found for quiet"* ]] &&
+        ! grep -qi 'tests passed\.' <(tail -n 1 "$tmp/said") || { cat "$tmp/said"; return 1; }
+    [[ -z "$(vitest_runs)" ]] || { cat "$tmp/pnpm.log"; return 1; }
+}
+check "just test <tile> --frontend says that a tile has no page tests" says_it_found_no_page_tests quiet --frontend
+check "just test <tile> says that a tile has no page tests" says_it_found_no_page_tests quiet
 
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) failed."
