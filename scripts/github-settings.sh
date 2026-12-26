@@ -105,6 +105,10 @@ compare_rulesets() {
             differences "ruleset \"$name\": " "$(jq -c "$flatten" <<< "$ruleset")" "$(jq -c "$flatten" <<< "$live")"
         fi
     done < <(jq -c '.rulesets[]' <<< "$wanted")
+    # the rest, the organization's included
+    jq -r --argjson wanted "$wanted" '.[]
+        | select(.source_type != "Repository" or (.name as $name | $wanted.rulesets | map(.name) | index($name) | not))
+        | "ruleset \"\(.name)\" (\(.target), \(.enforcement)): live, but not in the file"' <<< "$list"
 }
 
 # compare: prints what differs or cannot be read, and succeeds when there is nothing

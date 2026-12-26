@@ -74,6 +74,48 @@ equal_settings_end_without_error() {
 }
 check "github-settings ends without error when nothing differs, and only reads" equal_settings_end_without_error
 
+# change <answer> <jq filter>: GitHub answers otherwise than recorded
+change() {
+    jq "$2" "$tmp/answers/$1.json" > "$tmp/changed"
+    mv "$tmp/changed" "$tmp/answers/$1.json"
+}
+
+# names <line...>: comparing fails, prints each of those lines and writes nothing
+names() {
+    local line status=0
+    github_settings > "$tmp/compared" 2>&1 || status=$?
+    cat "$tmp/compared"
+    [[ $status -ne 0 ]] || { echo "the command succeeded"; return 1; }
+    for line in "$@"; do
+        grep -qxF -- "yanctab/skali: $line" "$tmp/compared" || { echo "no line: $line"; return 1; }
+    done
+    no_writes
+}
+
+a_changed_setting_is_named() {
+    answers equal
+    change skali '.allow_merge_commit = true'
+    names 'repository.allow_merge_commit: wanted false, live true' &&
+        [[ "$(grep -c '^yanctab/skali: ' "$tmp/compared")" == 1 ]]
+}
+check "a changed setting is named with its wanted and live value, and nothing is written" a_changed_setting_is_named
+
+a_changed_ruleset_is_named() {
+    answers equal
+    change skali_rulesets_1 '.bypass_actors = [{actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always"}]
+        | .rules |= map(select(.type != "non_fast_forward"))'
+    names 'ruleset "main": bypass_actors: wanted [], live [{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}]' \
+        'ruleset "main": rules: wanted ["deletion","non_fast_forward","pull_request","required_linear_history","required_status_checks"], live ["deletion","pull_request","required_linear_history","required_status_checks"]'
+}
+check "a changed rule or bypass of a ruleset is named" a_changed_ruleset_is_named
+
+a_ruleset_the_file_does_not_have_is_named() {
+    answers equal
+    change skali_rulesets '. + [{id: 3, name: "ProtectMain", target: "branch", source_type: "Repository", enforcement: "disabled"}]'
+    names 'ruleset "ProtectMain" (branch, disabled): live, but not in the file'
+}
+check "a live ruleset that the file does not have is named" a_ruleset_the_file_does_not_have_is_named
+
 if [[ $failed -ne 0 ]]; then
     exit 1
 fi
