@@ -13,3 +13,14 @@ it("opens the game schedule as a list whose kinds are only match and cup", () =>
   );
   expect(offered).toEqual([true, true, true, false, false]);
 });
+
+it("has no switch for club events, as the club calendar has", () => {
+  const html = (route: string) => {
+    const props = { client: {}, moduleId: "calendar", tileId: "games", params: {} };
+    return renderToStaticMarkup(h(pages[route]!, props as TilePageProps));
+  };
+  const offered = ["/calendar/games", "/calendar"].map((route) =>
+    html(route).includes("Show club events"),
+  );
+  expect(offered).toEqual([false, true]);
+});

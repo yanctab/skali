@@ -484,8 +484,8 @@ events show. Nothing ticked shows everything. A season that is over is listed fr
 also where the other views then go.
 The filters are not saved yet.
 
-The game schedule is the same page. It says "games" where the club calendar says "events", and its
-"Kinds" are Match and Cup.
+The game schedule is the same page. It says "games" where the club calendar says "events", its
+"Kinds" are Match and Cup, and it has no switch for club events.
 
 ## MCP
 

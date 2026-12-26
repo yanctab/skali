@@ -12,6 +12,8 @@ interface FilterControlsProps {
   seasons: Season[];
   /** The kinds there are to pick from; every kind without it. */
   kinds?: Kind[];
+  /** Whether club events can be left out. */
+  clubSwitch?: boolean;
   onChange: (filter: Filter) => void;
 }
 
@@ -21,6 +23,7 @@ export function FilterControls({
   teams,
   seasons,
   kinds = Object.keys(kindNames) as Kind[],
+  clubSwitch = true,
   onChange,
 }: FilterControlsProps) {
   const change = (part: Partial<Filter>) => onChange({ ...filter, ...part });
@@ -62,11 +65,13 @@ export function FilterControls({
         picked={filter.origins}
         onPick={(origins) => change({ origins })}
       />
-      <Switch
-        label="Show club events"
-        checked={filter.club}
-        onChange={(event) => change({ club: event.target.checked })}
-      />
+      {clubSwitch && (
+        <Switch
+          label="Show club events"
+          checked={filter.club}
+          onChange={(event) => change({ club: event.target.checked })}
+        />
+      )}
     </div>
   );
 }

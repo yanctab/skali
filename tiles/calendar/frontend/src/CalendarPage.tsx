@@ -25,6 +25,8 @@ export interface Preset {
   noun: "events" | "games";
   /** The only kinds the tile lists; every kind without it. */
   kinds?: Kind[];
+  /** Set to false where there is no switch for the club events. */
+  clubSwitch?: boolean;
   /** The view the page opens in. */
   view: View;
 }
@@ -174,6 +176,7 @@ export function Calendar({ client, moduleId, preset }: TilePageProps & { preset:
                 teams={teams}
                 seasons={seasons}
                 kinds={preset.kinds}
+                clubSwitch={preset.clubSwitch}
                 onChange={change}
               />
             </div>
@@ -230,6 +233,7 @@ const schedule: Preset = {
   list: "/games",
   noun: "games",
   kinds: ["match", "cup"],
+  clubSwitch: false,
   view: "list",
 };
 
