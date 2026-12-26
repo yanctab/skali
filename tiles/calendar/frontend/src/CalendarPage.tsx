@@ -2,20 +2,24 @@ import { Message, PageLayout, Panel, Summary, type TilePageProps } from "@skali/
 import { useCallback, useEffect, useRef, useState } from "react";
 import { EventList } from "./EventList";
 import { FilterControls } from "./FilterControls";
-import { eventsPath, noFilter, startDay, type Filter, type Season } from "./query";
+import { eventsPath, noFilter, startDay, type Filter, type Kind, type Season } from "./query";
 import { today, type CalendarEvent } from "./schedule";
 
 /** What tells the calendar pages of the tiles apart. */
 export interface Preset {
   title: string;
-  /** What the tile's read routes start with, under the module. */
+  /** What the routes of the tile's seasons and teams start with, under the module. */
   prefix: string;
+  /** The route that reads the tile's list. */
+  list: string;
+  /** What the list is of, and the name the route answers it under. */
+  noun: "events" | "games";
+  /** The only kinds the tile lists; every kind without it. */
+  kinds?: Kind[];
 }
 
-interface Answer {
-  events: CalendarEvent[];
-  more: boolean;
-}
+/** A page of the list, under the preset's noun. */
+type Answer = Partial<Record<Preset["noun"], CalendarEvent[]>> & { more: boolean };
 
 interface Listed {
   /** The filter it was read with, and the day its pages go from. */
@@ -41,12 +45,12 @@ export function Calendar({ client, moduleId, preset }: TilePageProps & { preset:
   const loading = useRef(false);
 
   const read = useCallback(
-    (filter: Filter, start: string, earlier: boolean, offset: number) =>
-      client.readModule<Answer>(
-        moduleId,
-        eventsPath(preset.prefix, start, { earlier, offset }, filter),
-      ),
-    [client, moduleId, preset.prefix],
+    async (filter: Filter, start: string, earlier: boolean, offset: number) => {
+      const path = eventsPath(preset.list, start, { earlier, offset }, filter);
+      const answer = await client.readModule<Answer>(moduleId, path);
+      return { events: answer[preset.noun] ?? [], more: answer.more };
+    },
+    [client, moduleId, preset.list, preset.noun],
   );
 
   // What there is to filter by. Without it the list is still of use
@@ -116,7 +120,9 @@ export function Calendar({ client, moduleId, preset }: TilePageProps & { preset:
   return (
     <PageLayout title={preset.title}>
       <div className="flex flex-col gap-6">
-        {failed && <Message>The events could not be loaded. Reload the page to try again.</Message>}
+        {failed && (
+          <Message>The {preset.noun} could not be loaded. Reload the page to try again.</Message>
+        )}
         <Panel>
           <details>
             <Summary>Filters</Summary>
@@ -125,17 +131,23 @@ export function Calendar({ client, moduleId, preset }: TilePageProps & { preset:
                 filter={filter}
                 teams={teams}
                 seasons={seasons}
+                kinds={preset.kinds}
                 onChange={setFilter}
               />
             </div>
           </details>
         </Panel>
         {listed && events.length === 0 && (
-          <p>{filtered ? "No events match the filters." : "There are no upcoming events."}</p>
+          <p>
+            {filtered
+              ? `No ${preset.noun} match the filters.`
+              : `There are no upcoming ${preset.noun}.`}
+          </p>
         )}
         {listed && (
           <EventList
             events={events}
+            noun={preset.noun}
             earlier={listed.earlier}
             more={listed.more}
             onEarlier={() => load(true)}
@@ -147,9 +159,22 @@ export function Calendar({ client, moduleId, preset }: TilePageProps & { preset:
   );
 }
 
-const club: Preset = { title: "Club calendar", prefix: "" };
+const club: Preset = { title: "Club calendar", prefix: "", list: "/events", noun: "events" };
 
 /** `/calendar`: every event of the club. */
 export function CalendarPage(props: TilePageProps) {
   return <Calendar {...props} preset={club} />;
+}
+
+const schedule: Preset = {
+  title: "Game schedule",
+  prefix: "/games",
+  list: "/games",
+  noun: "games",
+  kinds: ["match", "cup"],
+};
+
+/** `/calendar/games`: the matches and cups. */
+export function GameSchedulePage(props: TilePageProps) {
+  return <Calendar {...props} preset={schedule} />;
 }

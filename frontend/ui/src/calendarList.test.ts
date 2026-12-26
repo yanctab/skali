@@ -72,9 +72,9 @@ it("has an Earlier link, and offers later events while there are more", () => {
 it("loads forward from today in pages, and back before it", () => {
   const today = "2098-09-01";
   expect([
-    eventsPath("", today, { earlier: false, offset: 0 }),
-    eventsPath("", today, { earlier: false, offset: 50 }),
-    eventsPath("", today, { earlier: true, offset: 0 }),
+    eventsPath("/events", today, { earlier: false, offset: 0 }),
+    eventsPath("/events", today, { earlier: false, offset: 50 }),
+    eventsPath("/events", today, { earlier: true, offset: 0 }),
   ]).toEqual([
     "/events?from=2098-09-01&limit=50&offset=0",
     "/events?from=2098-09-01&limit=50&offset=50",

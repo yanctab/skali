@@ -42,9 +42,9 @@ export function startDay(season: string, seasons: Season[], today: string): stri
   return chosen && chosen.ends_on < today ? chosen.starts_on : today;
 }
 
-/** The path that reads a page of events, under the routes of a tile's `prefix`. */
+/** The path that reads a page of events from a tile's `list` route. */
 export function eventsPath(
-  prefix: string,
+  list: string,
   start: string,
   { earlier, offset }: PageAt,
   { teams, season, kinds, origins, club }: Filter = noFilter,
@@ -60,5 +60,5 @@ export function eventsPath(
   // There are two origins: both picked is as neither
   if (origins.length === 1) query.append("origin", origins[0]!);
   if (!club) query.append("club", "false");
-  return `${prefix}/events?${query}`;
+  return `${list}?${query}`;
 }
