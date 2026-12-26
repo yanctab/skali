@@ -23,7 +23,7 @@ it("has four tabs, each with its own settings", () => {
     [
       ["Background", "Look", "Sample"],
       ["Templates", "Venues"],
-      ["Weekly mail", "Recipients"],
+      ["Weekly mail", "Recipients", "Last sendings"],
     ],
   ]);
 });
