@@ -122,10 +122,7 @@ describe("the time grid", () => {
     const found = buttons(kit.TimeGrid({ days: week, events }));
     for (const button of found) button.props.onClick();
     expect([found.map((button) => button.props["aria-label"]), opened]).toEqual([
-      [
-        "Open Camp, Practice, Wednesday 18 August",
-        "Open 10:00, Own, Practice, Monday 16 August",
-      ],
+      ["Open Camp, Practice, Wednesday 18 August", "Open 10:00, Own, Practice, Monday 16 August"],
       ["Camp", "Own"],
     ]);
   });

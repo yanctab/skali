@@ -462,9 +462,11 @@ fn event_options(command: Command) -> Command {
                 .value_parser(["match", "cup", "practice", "event"])
                 .help("What it is (default: event)"),
         )
-        .arg(option("title").help(
-            "What it is called; a match or a cup with --home and --away can do without one",
-        ))
+        .arg(
+            option("title").help(
+                "What it is called; a match or a cup with --home and --away can do without one",
+            ),
+        )
         .arg(option("start").help("When it starts, as \"2027-08-16 18:00\" in the club's time"))
         .arg(option("end").help("When it ends, written as the start"))
         .arg(option("team").help("Whose it is; empty for a club event"))

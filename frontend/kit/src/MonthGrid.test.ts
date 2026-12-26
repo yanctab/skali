@@ -66,10 +66,7 @@ describe("the month grid", () => {
 
   it("opens an event that can be opened, and the day by a tap elsewhere on it", () => {
     const picked: string[] = [];
-    const events = [
-      { ...event("Own", 16), onOpen: () => picked.push("Own") },
-      event("Other", 16),
-    ];
+    const events = [{ ...event("Own", 16), onOpen: () => picked.push("Own") }, event("Other", 16)];
     const found = buttons(kit.MonthGrid(month(events, (day) => picked.push(day))));
     const of16 = found.filter((button) => button.props["aria-label"].includes("16 August"));
     for (const button of of16) button.props.onClick();

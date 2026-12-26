@@ -62,7 +62,11 @@ export function MonthGrid({ month, events, today, limit = 3, onPickDay }: MonthG
               >
                 <button
                   type="button"
-                  aria-label={[longDay(day), day === today && "today", onThatDay.length > 0 && count]
+                  aria-label={[
+                    longDay(day),
+                    day === today && "today",
+                    onThatDay.length > 0 && count,
+                  ]
                     .filter(Boolean)
                     .join(", ")}
                   onClick={() => onPickDay(day)}

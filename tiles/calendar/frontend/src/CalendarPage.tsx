@@ -376,10 +376,9 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
                 teams={teams ?? []}
                 submit={form.event ? `Save ${one}` : `Add ${one}`}
                 save={async (event) => {
-                  const [method, path] =
-                    form.event
-                      ? (["PUT", `/events/${form.event.id}`] as const)
-                      : (["POST", "/events"] as const);
+                  const [method, path] = form.event
+                    ? (["PUT", `/events/${form.event.id}`] as const)
+                    : (["POST", "/events"] as const);
                   await client.writeModule(moduleId, method, path, event);
                   done();
                 }}
