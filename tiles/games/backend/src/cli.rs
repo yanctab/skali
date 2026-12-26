@@ -13,7 +13,7 @@ use skali_module_api::{CommandResult, Ctx};
 use crate::api::{
     self, CreateError, DatesError, NewSeason, RemoveError, SourceError, SyncSeasonError,
 };
-use crate::games::{Filter, Stored};
+use crate::games::Stored;
 use crate::season::{Half, Season, SyncDate};
 use crate::source::{default_timezone, Game, Invalid, Kind, Reason, Source, Status, Svenskalag};
 use crate::sync::{Outcome, Preview, Run, SyncError, Trigger};
@@ -260,16 +260,6 @@ fn game_line(game: &Game) -> String {
     line
 }
 
-/// `skali games games <season>`.
-pub fn games_command() -> Command {
-    listing("games", "Print the stored games of a season").arg(
-        Arg::new("team")
-            .long("team")
-            .allow_hyphen_values(true)
-            .help("Only the games of this team"),
-    )
-}
-
 /// `skali games runs <season>`.
 pub fn runs_command() -> Command {
     listing("runs", "Print the syncs of a season, the latest first")
@@ -304,22 +294,6 @@ async fn listed(ctx: &Ctx, matches: &ArgMatches) -> Result<Season, String> {
         .get_one::<String>("season")
         .ok_or("the season is missing")?;
     named(ctx, name).await
-}
-
-pub async fn games(ctx: Ctx, matches: ArgMatches) -> CommandResult {
-    let filter = Filter {
-        season: Some(listed(&ctx, &matches).await?.id),
-        team: matches.get_one::<String>("team").cloned(),
-        ..Filter::default()
-    };
-    let games = api::games(&ctx, &filter)
-        .await
-        .map_err(|_| "could not read the games")?;
-    if matches.get_flag("json") {
-        return Ok(json!({ "games": games }).to_string());
-    }
-    let lines: Vec<String> = of(&games).into_iter().map(game_line).collect();
-    Ok(lines.join("\n"))
 }
 
 pub async fn runs(ctx: Ctx, matches: ArgMatches) -> CommandResult {

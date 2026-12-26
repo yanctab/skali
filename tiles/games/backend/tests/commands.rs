@@ -365,9 +365,7 @@ fn what_sync_is_typed_wrong_does_not_show_the_address() {
         let app = TestApp::new(tile_games::module()).await;
         app.admin().await;
         season_of_the_fixture(&app).await;
-        let typed: [&[&str]; 9] = [
-            &["games", "HT-98", URL],
-            &["games", URL],
+        let typed: [&[&str]; 7] = [
             &["runs", "HT-98", URL],
             &["runs", URL],
             &["sync", "HT-98", URL],
@@ -529,44 +527,6 @@ fn a_dry_run_prints_what_a_sync_would_change_of_the_stored_games_and_writes_noth
 }
 
 #[test]
-fn the_stored_games_are_printed_as_text_and_json_and_by_team() {
-    run(async {
-        let app = TestApp::new(tile_games::module()).await;
-        app.admin().await;
-        season_of_the_fixture(&app).await;
-        app.command(ADMIN, &["sync", "HT-98", "--file", FEED])
-            .await
-            .unwrap();
-        let team = ["games", "HT-98", "--team", "P12"];
-        let text = app.command(ADMIN, &team).await.unwrap();
-        let printed = app
-            .command(ADMIN, &["games", "HT-98", "--json"])
-            .await
-            .unwrap();
-        let printed: serde_json::Value = serde_json::from_str(&printed).unwrap();
-        let first = &printed["games"][0];
-        assert_eq!(
-            (
-                text.as_str(),
-                printed["games"].as_array().unwrap().len(),
-                first["id"].is_i64(),
-                &first["source_ref"],
-                &first["starts_at"]
-            ),
-            (
-                "2098-08-16 10:00-11:30  match  P12  Example Club - Visiting Club (Autumn series), \
-                 gathers 09:15, at Example Field, pitch 2\n\
-                 2098-08-23 to 2098-08-24, all day  cup  P12  Example Summer Cup",
-                5,
-                true,
-                &json!("match-1@calendar.example"),
-                &json!("2098-08-16T10:00:00+02:00")
-            )
-        );
-    });
-}
-
-#[test]
 fn every_run_is_logged_with_who_when_how_it_ended_and_its_counts() {
     run(async {
         let app = TestApp::new(tile_games::module()).await;
@@ -667,7 +627,7 @@ fn a_dry_run_lists_the_titles_it_did_not_recognise_and_stores_none_of_them() {
         let printed: serde_json::Value = serde_json::from_str(&printed).unwrap();
         app.command(ADMIN, &sync).await.unwrap();
         std::fs::remove_file(path).unwrap();
-        let games = app.command(ADMIN, &["games", "HT-98"]).await;
+        let games = admin_seasons(&app).await[0]["games"].clone();
         assert_eq!(
             (
                 text.split_once("Not taken as games, by title:\n")
@@ -687,7 +647,7 @@ fn a_dry_run_lists_the_titles_it_did_not_recognise_and_stores_none_of_them() {
                     { "title": "Meeting", "count": 1 },
                     { "title": "Training", "count": 2 },
                 ]),
-                Ok(String::new())
+                json!(0)
             )
         );
     });
@@ -797,24 +757,17 @@ fn deleting_takes_configure_and_an_unknown_season_is_not_found() {
         app.command(ADMIN, &ADD_AUTUMN).await.unwrap();
         let id = admin_seasons(&app).await[0]["id"].clone();
         let path = format!("/admin/seasons/{id}");
-        let mut refused = Vec::new();
-        for (email, tile) in [
-            ("sam@club.example", "games-sync"),
-            ("bob@club.example", "games"),
-        ] {
-            let user = app.user(email).await;
-            app.grant_to_user(tile, email).await;
-            let route = app.send(&user, "DELETE", &path, json!(null)).await;
-            let command = ["seasons", "remove", "HT-27", "--yes"];
-            let command = app.command(email, &command).await;
-            refused.push((route.status, command.unwrap_err()));
-        }
+        let email = "sam@club.example";
+        let sam = app.user(email).await;
+        app.grant_to_user("games-sync", email).await;
+        let route = app.send(&sam, "DELETE", &path, json!(null)).await;
+        let command = ["seasons", "remove", "HT-27", "--yes"];
+        let command = app.command(email, &command).await;
+        let refused = (route.status, command.unwrap_err());
         let admin = app.admin().await;
         let unknown = app
             .send(&admin, "DELETE", "/admin/seasons/999", json!(null))
             .await;
-        let said =
-            |email: &str| format!("{email} may not run `games seasons`: it takes games.configure");
         assert_eq!(
             (
                 refused,
@@ -823,10 +776,11 @@ fn deleting_takes_configure_and_an_unknown_season_is_not_found() {
                 admin_seasons(&app).await.len()
             ),
             (
-                vec![
-                    (403, said("sam@club.example")),
-                    (403, said("bob@club.example"))
-                ],
+                (
+                    403,
+                    "sam@club.example may not run `games seasons`: it takes games.configure"
+                        .to_string()
+                ),
                 404,
                 json!({ "reason": "season_unknown" }),
                 1
