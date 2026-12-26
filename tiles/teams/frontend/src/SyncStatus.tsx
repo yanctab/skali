@@ -1,15 +1,5 @@
 import { ApiError, type Client } from "@skali/client";
-import {
-  Badge,
-  Button,
-  Figures,
-  Message,
-  Panel,
-  Row,
-  RowList,
-  SectionTitle,
-  Summary,
-} from "@skali/kit";
+import { Badge, Button, Figures, Hint, LeadNote, Message, Panel, Row, RowList, SectionTitle, Summary } from "@skali/kit";
 import { useEffect, useRef, useState } from "react";
 import { entryRefusal, writeEntry, type EntryValues, type Kind, type Wrong } from "./entries";
 import { EntryForm } from "./EntryForm";
@@ -93,7 +83,7 @@ const counted = (count: number, one: string, many = `${one}s`) =>
 
 function Lines({ lines }: { lines: string[] }) {
   return (
-    <ul className="flex flex-col gap-1 text-sm break-words">
+    <ul className="flex flex-col gap-1 break-words">
       {lines.map((line, index) => (
         <li key={index}>{line}</li>
       ))}
@@ -166,7 +156,7 @@ export function UnreadLine({
   }, [problem]);
 
   const beside = writes && open;
-  const text = <p className="min-w-0 border-l-4 border-border pl-3 text-sm break-words">{line}</p>;
+  const text = <p className="min-w-0 border-l-4 border-border pl-3 break-words">{line}</p>;
 
   return (
     <li className="flex flex-col gap-2">
@@ -202,7 +192,7 @@ export function UnreadLine({
         </div>
       )}
       {/* There from the start, so that a screen reader hears it fill */}
-      <p role="status" className={added ? "flex flex-wrap items-center gap-2 text-sm" : "sr-only"}>
+      <p role="status" className={added ? "flex flex-wrap items-center gap-2" : "sr-only"}>
         {added && (
           <>
             <Badge>Added by hand</Badge> {added}
@@ -214,14 +204,14 @@ export function UnreadLine({
           <Message>{problem}</Message>
         </div>
       ) : team === undefined ? (
-        <p className="text-sm text-muted">
+        <Hint>
           This team is no longer there, so nothing can be added to it.
-        </p>
+        </Hint>
       ) : (
         team?.status === "removed" && (
-          <p className="text-sm text-muted">
+          <Hint>
             This team is removed. Restore it on the Teams tab to add to it.
-          </p>
+          </Hint>
         )
       )}
     </li>
@@ -255,10 +245,10 @@ function Unread({ unread, teams, onAdd }: UnreadProps & { unread: Run["unread"] 
   return (
     <div className="flex flex-col gap-2">
       <SectionTitle as="h3">Lines not read</SectionTitle>
-      <p className="text-sm text-muted">
+      <Hint>
         These lines of the teams' pages gave no coach and no practice. You can add what they say by
         hand.
-      </p>
+      </Hint>
       <ul className="flex flex-col gap-4">
         {unread.map(({ team_id, team: name, lines }) => {
           const team = teams && teams.find((one) => one.id === team_id);
@@ -306,9 +296,9 @@ function Lost({ what, teams }: { what: string; teams: string[] }) {
   return (
     <div className="flex flex-col gap-1">
       <SectionTitle as="h3">{`Had ${what}, now none`}</SectionTitle>
-      <p className="text-sm text-muted">
+      <Hint>
         Their {what} are removed. Check the team's page: the club may write it in a new way.
-      </p>
+      </Hint>
       <Lines lines={teams} />
     </div>
   );
@@ -320,10 +310,10 @@ function Delisted({ teams }: { teams: string[] }) {
   return (
     <div className="flex flex-col gap-1">
       <SectionTitle as="h3">Delisted</SectionTitle>
-      <p className="text-sm text-muted">
+      <Hint>
         No longer on the team list, so members and LLMs do not see them. Decide on the Teams tab
         what happens to each.
-      </p>
+      </Hint>
       <Lines lines={teams} />
     </div>
   );
@@ -369,7 +359,7 @@ export function Latest({ run, now, teams, onAdd }: UnreadProps & { run: Run; now
       {/* Only the state: figures that change each second are not read out */}
       <p role="status" className="flex flex-wrap items-center gap-2">
         <Badge tone={tone}>{word}</Badge>
-        {run.ended && <span className="text-sm text-muted">{at(run.ended)}</span>}
+        {run.ended && <Hint as="span">{at(run.ended)}</Hint>}
       </p>
       {run.progress && (
         <>
@@ -383,13 +373,15 @@ export function Latest({ run, now, teams, onAdd }: UnreadProps & { run: Run; now
             />
           )}
           <p>Running for {elapsed(run.started, now)}.</p>
-          <p className="text-sm break-all text-muted">
+          <div className="break-all">
+            <Hint>
             {run.progress.current_page
               ? `Now at ${run.progress.current_page}`
               : run.progress.read === 0
                 ? "Reading the team list"
                 : "Storing the teams"}
-          </p>
+            </Hint>
+          </div>
         </>
       )}
       {(run.status === "done" || run.status === "done_with_errors") && (
@@ -420,8 +412,8 @@ export function History({ runs }: { runs: Run[] }) {
               key={run.id}
               lead={
                 <>
-                  <span className="font-semibold">{clock.format(new Date(run.started))}</span>
-                  <span className="text-sm text-muted">{date.format(new Date(run.started))}</span>
+                  <span>{clock.format(new Date(run.started))}</span>
+                  <LeadNote>{date.format(new Date(run.started))}</LeadNote>
                 </>
               }
               title={
@@ -482,12 +474,12 @@ export function Start({ hasSource, running, waiting, refused, onStart }: StartPr
       </Button>
       {running
         ? !refused && (
-            <p className="text-sm text-muted">A sync is running, so another cannot be started.</p>
+            <Hint>A sync is running, so another cannot be started.</Hint>
           )
         : !hasSource && (
-            <p className="text-sm text-muted">
+            <Hint>
               To sync, first save the address of the team list below.
-            </p>
+            </Hint>
           )}
     </div>
   );

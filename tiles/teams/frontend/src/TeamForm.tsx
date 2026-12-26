@@ -1,4 +1,4 @@
-import { Button, FormField, SectionTitle, TextInput } from "@skali/kit";
+import { Button, FormField, Hint, SectionTitle, TextInput } from "@skali/kit";
 import { useId, useRef, useState, type FormEvent } from "react";
 
 /** What an admin writes of a team that the website does not have. */
@@ -74,9 +74,9 @@ export function TeamForm({
           <option key={name} value={name} />
         ))}
       </datalist>
-      <p className="text-sm">
+      <Hint>
         Everyone with access to the Teams tile sees what you write here, also over MCP.
-      </p>
+      </Hint>
       <div className="flex gap-2">
         <Button type="submit" aria-disabled={saving}>
           {submitLabel}

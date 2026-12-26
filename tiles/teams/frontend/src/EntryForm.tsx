@@ -1,4 +1,4 @@
-import { Button, FormField, SectionTitle, Select, TextInput } from "@skali/kit";
+import { Button, FormField, Hint, SectionTitle, Select, TextInput } from "@skali/kit";
 import { useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { dayName, type EntryValues, type Kind, type Wrong } from "./entries";
 
@@ -108,9 +108,9 @@ export function EntryForm({
           </FormField>
         </>
       )}
-      <p className="text-sm">
+      <Hint>
         Everyone with access to the Teams tile sees what you write here, also over MCP.
-      </p>
+      </Hint>
       <div className="flex gap-2">
         <Button type="submit" aria-disabled={saving}>
           {submitLabel}
