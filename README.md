@@ -144,6 +144,10 @@ just try [--recreate-database] [<number>...]
                       put the latest main, and pull requests, into the test environment
 just release          release what has changed on main; CI runs it, see below
 just deploy v0.3.0    open the version pull request that moves production to that release
+just github-settings [repo] [--apply]
+                      compare a GitHub repo's settings (default skali) with .github/settings.json
+                      and name each difference; only the maintainer sets them, with --apply and an
+                      admin login (skali only)
 just status demo      what runs in the local cluster and whether it is healthy
 just logs demo        the logs of api and its migration in the local cluster
 just cluster-run demo tick
