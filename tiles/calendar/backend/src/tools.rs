@@ -284,7 +284,7 @@ pub fn list_weekend_home_games() -> Tool {
                 }
             }
         }),
-        PERMISSION,
+        GAMES_PERMISSION,
         home_games,
     )
     .read_only()

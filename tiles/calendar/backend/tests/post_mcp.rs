@@ -16,12 +16,12 @@ async fn call(app: &TestApp, tool: &str, arguments: Value) -> String {
         .to_string()
 }
 
-/// An app with an admin, no venues saved and the calendar granted to the public.
+/// An app with an admin, no venues saved and the game schedule granted to the public.
 async fn public() -> TestApp {
     let app = TestApp::new(tile_calendar::module()).await;
     app.admin().await;
     app.mcp_settings(true, true).await;
-    app.grant_to_public("calendar").await;
+    app.grant_to_public("games").await;
     app
 }
 
@@ -43,7 +43,7 @@ fn event(uid: &str, date: NaiveDate, hour: &str, team: &str, opponent: &str) -> 
 }
 
 /// Stores the events by a sync, saves "sport hall" as the home venue and
-/// grants the calendar to the public.
+/// grants the game schedule to the public.
 async fn with_home_games(app: &TestApp, admin: &Caller, events: &[String]) {
     let feed = Feed::of(&events.concat());
     let add = [
@@ -66,7 +66,7 @@ async fn with_home_games(app: &TestApp, admin: &Caller, events: &[String]) {
     let answer = app.send(admin, "PUT", path, venues).await;
     assert_eq!(answer.status, 200, "{}", answer.body);
     app.mcp_settings(true, true).await;
-    app.grant_to_public("calendar").await;
+    app.grant_to_public("games").await;
 }
 
 /// What `list_weekend_home_games` gives.
@@ -270,6 +270,30 @@ fn list_weekend_home_games_says_when_no_home_venues_are_saved() {
             "no home venues are saved, so home games cannot be told apart; an admin sets the \
              home venues on the Weekend post tab of the calendar settings"
         );
+    });
+}
+
+/// Whether an anonymous caller is offered `list_weekend_home_games`.
+async fn listed(app: &TestApp) -> bool {
+    let answer = app.mcp("tools/list", json!({})).await;
+    let tools = answer.body["result"]["tools"].as_array().cloned();
+    tools
+        .unwrap_or_default()
+        .iter()
+        .any(|tool| tool["name"] == "list_weekend_home_games")
+}
+
+#[test]
+fn list_weekend_home_games_is_public_only_with_the_game_schedule() {
+    run(async {
+        let app = TestApp::new(tile_calendar::module()).await;
+        app.admin().await;
+        app.mcp_settings(true, true).await;
+        app.grant_to_public("calendar").await;
+        let with_calendar = listed(&app).await;
+        app.grant_to_public("games").await;
+        let with_games = listed(&app).await;
+        assert_eq!((with_calendar, with_games), (false, true));
     });
 }
 

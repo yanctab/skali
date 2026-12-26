@@ -477,8 +477,9 @@ The game schedule is the same page. It says "games" where the club calendar says
 
 ## MCP
 
-Five read-only tools. `list_games` and `list_seasons` take `calendar.games.read`, the others
-`calendar.read`. An anonymous caller has them only when `games`, or `calendar`, is granted to the
+Five read-only tools. `list_games`, `list_seasons` and `list_weekend_home_games` take
+`calendar.games.read`, the others `calendar.read`, so opening the club calendar to the public does
+not open the weekend's home games. An anonymous caller has them only when `games`, or `calendar`, is granted to the
 public.
 
 | Tool | Arguments | Gives |
