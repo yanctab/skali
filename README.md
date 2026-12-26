@@ -314,8 +314,8 @@ deletes everything in it.
 
 `just cluster-up [variant]` runs skali in a Kubernetes cluster on your own machine
 ([ADR 0026](docs/adr/0026-first-local-cluster.md)). It creates the cluster (k3d), installs
-cert-manager and CloudNativePG, builds the variant's images, loads them into the cluster, installs
-the Helm chart in `deploy/chart` and ends by printing an HTTPS address that it has checked, the one
+cert-manager, CloudNativePG and [Mailpit](#mail-in-the-local-cluster), builds the variant's images,
+loads them into the cluster, installs the Helm chart in `deploy/chart` and ends by printing an HTTPS address that it has checked, the one
 [its values file](#the-values-file) sets, such as `https://skali-demo.localhost`. Without a variant
 it takes the repo's only one, else `demo`.
 Run it again after a change to [update the deployment](#updating-and-what-is-kept).
@@ -400,6 +400,16 @@ mail:
 value. A value the chart does not know, such as a misspelled one, is refused with its name before
 anything is built. `just cluster-up` passes the images itself. A variant's `just test` needs neither
 the file nor helm.
+
+### Mail in the local cluster
+
+**No mail leaves your machine.** `just cluster-up` installs Mailpit, a fake SMTP server with a web
+inbox (`deploy/cluster/mailpit.yaml`), and points the SMTP settings of what it installs at it. Every
+mail skali sends shows at <https://mailpit.localhost>, whoever it was addressed to. A values file's
+own `mail` settings are left out there as a whole, and the file is not changed. The inbox needs no
+login, is shared by all local deployments, and is emptied when Mailpit's pod is replaced.
+
+A deployment that Argo CD owns gets no mail settings from this: it has what its values file says.
 
 ### Updating, and what is kept
 
