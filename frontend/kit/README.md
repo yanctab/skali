@@ -154,6 +154,7 @@ thinned as in `bg-danger/10`.
 | `text`                                                                     | Ordinary text on a light surface.                                                  |
 | `muted`                                                                    | Text that helps and is not the matter itself, on a light surface.                  |
 | `border`                                                                   | Lines and edges on a light surface.                                                |
+| `field`                                                                    | The edge of a box to write or choose in.                                           |
 | `danger`                                                                   | Something is wrong or cannot be undone.                                            |
 | `hero`                                                                     | The dark surface.                                                                  |
 | `on-hero`                                                                  | Text on `hero`.                                                                    |

@@ -296,6 +296,8 @@ export function themeVars(stored: Theme | null, defaults: ThemeDefaults): Record
     "--theme-surface": mix(page, 20, light),
     "--theme-border": mix(defaults.text, 18, page),
     "--theme-muted": mix(defaults.text, 75, page),
+    // The edge of a box to write in: it has to be seen better than a border
+    "--theme-field": mix(defaults.text, 42, page),
     // Glows and tints carry no text, so their contrast is not checked
     "--theme-hero-glow": mix(accent, 18),
     "--theme-accent-glow": mix(accent, 45),

@@ -16,6 +16,7 @@
   --color-surface: var(--theme-surface);
   --color-border: var(--theme-border);
   --color-muted: var(--theme-muted);
+  --color-field: var(--theme-field);
   --color-danger: var(--theme-danger);
   --color-danger-on-dark: var(--theme-danger-on-dark);
   --color-hero: var(--theme-hero);
@@ -63,8 +64,8 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--focus-color);
-    outline-offset: 3px;
+    outline: 3px solid var(--focus-color);
+    outline-offset: 2px;
   }
 
   a {
