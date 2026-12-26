@@ -17,10 +17,21 @@ const LINE_PLACEHOLDERS: &[&str] = &[
     "time", "home", "away", "team", "opponent", "venue", "series",
 ];
 const DAY_PLACEHOLDERS: &[&str] = &["weekday", "Weekday", "day", "month", "monthnum"];
+const SUBJECT_PLACEHOLDERS: &[&str] = &["datum"];
 
 /// Around the weekday while a heading is filled in: a character that no
 /// template holds.
 const MARK: char = '\0';
+
+/// Whether the subject of the weekly mail has no placeholder but its own.
+pub fn knows_subject(template: &str) -> bool {
+    let mut known = true;
+    fill(template, |name| {
+        known &= SUBJECT_PLACEHOLDERS.contains(&name);
+        None
+    });
+    known
+}
 
 /// A piece of a day heading.
 #[derive(Debug, PartialEq)]

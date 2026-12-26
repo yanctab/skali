@@ -27,12 +27,12 @@ use crate::zone;
 /// How far ahead the venues are counted.
 const COMING: Days = Days::new(56);
 
-fn failed() -> Response {
+pub(super) fn failed() -> Response {
     StatusCode::INTERNAL_SERVER_ERROR.into_response()
 }
 
 /// A refusal the page can explain.
-fn refused(status: StatusCode, reason: &str) -> Response {
+pub(super) fn refused(status: StatusCode, reason: &str) -> Response {
     (status, Json(json!({ "reason": reason }))).into_response()
 }
 
