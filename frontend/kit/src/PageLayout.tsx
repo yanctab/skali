@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useTabs, type Tab } from "./Tabs";
 
 interface PageLayoutProps {
   title: string;
@@ -8,7 +9,12 @@ interface PageLayoutProps {
   lead?: ReactNode;
   /** At the foot of the band, such as a few counts read side by side. */
   foot?: ReactNode;
-  children: ReactNode;
+  /**
+   * The page's main views: their tabs stand at the foot of the band, and the
+   * view picked stands below, after `children`. `label` as for `Tabs`.
+   */
+  tabs?: { label: string; tabs: Tab[] };
+  children?: ReactNode;
 }
 
 /**
@@ -17,10 +23,32 @@ interface PageLayoutProps {
  * band. It gives a page its outer spacing: the frontend around it adds none, so
  * that the band reaches the edges of the window.
  */
-export function PageLayout({ title, actions, lead, foot, children }: PageLayoutProps) {
+export function PageLayout({ tabs, ...page }: PageLayoutProps) {
+  return tabs ? <TabbedPage {...page} tabs={tabs} /> : layout(page);
+}
+
+function TabbedPage({ tabs, children, ...page }: Required<Pick<PageLayoutProps, "tabs">> & Page) {
+  const { row, views } = useTabs({ ...tabs, on: "dark" });
+  const body = (
+    <>
+      {children}
+      {views}
+    </>
+  );
+  return layout({ ...page, children: body }, row);
+}
+
+type Page = Omit<PageLayoutProps, "tabs">;
+
+// A function and not a component, so that a page without tabs is one element
+function layout({ title, actions, lead, foot, children }: Page, row?: ReactNode) {
+  // A tab row stands on the band's foot, just above what overlaps it
+  const space = row
+    ? "pt-8 group-panel-first/page:pb-21"
+    : "py-8 group-panel-first/page:pb-23";
   return (
     <div className="group/page">
-      <div className="surface-dark hero-glow px-4 py-8 group-panel-first/page:pb-23 sm:px-6">
+      <div className={`surface-dark hero-glow px-4 sm:px-6 ${space}`}>
         <div className="mx-auto max-w-6xl">
           <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-3">
             <h1 className="min-w-0 text-page-title break-words">{title}</h1>
@@ -28,6 +56,7 @@ export function PageLayout({ title, actions, lead, foot, children }: PageLayoutP
           </div>
           {lead && <p className="mt-2.5 max-w-160 text-tile-title/[1.55] opacity-86">{lead}</p>}
           {foot && <div className="mt-6">{foot}</div>}
+          {row && <div className="mt-6 group-panel-first/page:-mb-3">{row}</div>}
         </div>
       </div>
       <div className="relative px-4 pt-6 pb-14 group-panel-first/page:-mt-15 sm:px-6">
