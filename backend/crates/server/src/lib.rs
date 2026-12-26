@@ -21,6 +21,8 @@ mod commands;
 mod config;
 mod database;
 mod describe;
+#[cfg(test)]
+mod fake_smtp;
 mod http;
 mod images;
 mod listing;
@@ -463,11 +465,21 @@ pub(crate) fn platform_commands() -> Vec<String> {
 /// not start.
 pub fn run(build: Build, modules: Vec<Module>) -> ExitCode {
     logging::init();
-    run_from(std::env::args_os(), build, modules)
+    let variable = |name: &str| std::env::var(name).ok();
+    run_from(std::env::args_os(), variable, build, modules)
 }
 
-/// [`run`] on the given arguments, the first being the program's name.
-fn run_from<I, T>(args: I, build: Build, modules: Vec<Module>) -> ExitCode
+/// The sender of mail, or why the mail settings do not let skali start.
+type ConfiguredMail = Result<std::sync::Arc<dyn skali_module_api::Mailer>, String>;
+
+/// [`run`] on the given arguments, the first being the program's name, and
+/// with the environment variables that are not arguments.
+fn run_from<I, T>(
+    args: I,
+    variable: impl Fn(&str) -> Option<String>,
+    build: Build,
+    modules: Vec<Module>,
+) -> ExitCode
 where
     I: IntoIterator<Item = T>,
     T: Into<std::ffi::OsString> + Clone,
@@ -498,17 +510,18 @@ where
 
     let program = Cli::command().subcommands(modules.iter().filter_map(commands::subcommand));
     let program = hide_env_values(program);
+    let mailer = mail::from_variables(variable);
     let matches = match program.try_get_matches_from(args) {
         Ok(matches) => matches,
         Err(error) => return print_usage(error),
     };
     if let Some((name, matches)) = matches.subcommand() {
         if modules.iter().any(|module| module.id == name) {
-            return module_command(name, matches, modules, panel);
+            return module_command(name, matches, modules, panel, mailer);
         }
     }
     match Cli::from_arg_matches(&matches) {
-        Ok(cli) => execute(cli, build, modules, panel),
+        Ok(cli) => execute(cli, build, modules, panel, mailer),
         Err(error) => print_usage(error),
     }
 }
@@ -547,6 +560,7 @@ fn module_command(
     matches: &clap::ArgMatches,
     modules: Vec<Module>,
     panel: PanelLayout,
+    mailer: ConfiguredMail,
 ) -> ExitCode {
     let Some(acting) = matches.get_one::<String>("as") else {
         tracing::error!("this command needs --as <email>");
@@ -556,7 +570,7 @@ fn module_command(
         .get_one::<String>("database_url")
         .map(String::as_str);
     let result = block_on(async {
-        let state = cli_state(database_url, modules, panel).await?;
+        let state = cli_state(database_url, modules, panel, mailer).await?;
         commands::run(state, module, acting, matches).await
     });
     print_result(result, &format!("the {module} command failed"))
@@ -567,7 +581,9 @@ async fn cli_state(
     database_url: Option<&str>,
     modules: Vec<Module>,
     panel: PanelLayout,
+    mailer: ConfiguredMail,
 ) -> Result<http::AppState, String> {
+    let mailer = mailer?;
     database::ensure_migrated(database_url, &modules).await?;
     let pool = database::pool(database_url).await?;
     // A command builds no link and has no client, so it needs no address
@@ -580,7 +596,7 @@ async fn cli_state(
             environment: config::Environment::Production,
             client_ip_header: None,
         },
-        mailer: crate::mail::not_configured(),
+        mailer,
     })
 }
 
@@ -600,7 +616,13 @@ fn print_result(result: Result<String, String>, failed: &str) -> ExitCode {
     }
 }
 
-fn execute(cli: Cli, build: Build, modules: Vec<Module>, panel: PanelLayout) -> ExitCode {
+fn execute(
+    cli: Cli,
+    build: Build,
+    modules: Vec<Module>,
+    panel: PanelLayout,
+    mailer: ConfiguredMail,
+) -> ExitCode {
     match cli.command {
         Command::PanelNote => {
             let unlisted: Vec<&str> = panel
@@ -638,7 +660,7 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>, panel: PanelLayout) -> 
             command,
         } => {
             let result = block_on(async {
-                let state = cli_state(database_url.as_deref(), modules, panel).await?;
+                let state = cli_state(database_url.as_deref(), modules, panel, mailer).await?;
                 match command {
                     McpCommand::List => mcp::list(&state, acting.as_deref()).await,
                     McpCommand::Call { tool, json } => {
@@ -652,7 +674,7 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>, panel: PanelLayout) -> 
             let result = block_on(async {
                 // Before the database is checked, so that nothing migrates in between
                 let lock = tick::lock(database_url.as_deref()).await?;
-                let state = cli_state(database_url.as_deref(), modules, panel).await?;
+                let state = cli_state(database_url.as_deref(), modules, panel, mailer).await?;
                 let ran = tick::run(state).await.map(|()| String::new());
                 // Held until here: closing the connection releases it
                 drop(lock);
@@ -945,6 +967,7 @@ fn execute(cli: Cli, build: Build, modules: Vec<Module>, panel: PanelLayout) -> 
             bootstrap_admin_email,
             modules,
             panel,
+            mailer,
         ) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
@@ -1491,9 +1514,11 @@ fn serve(
     bootstrap_admin_email: Option<String>,
     modules: Vec<Module>,
     panel: PanelLayout,
+    mailer: ConfiguredMail,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let public_url = public_url
         .ok_or("SKALI_PUBLIC_URL is not set; it must be the address of the deployment")?;
+    let mailer = mailer?;
     let config = config::Config {
         public_url,
         environment,
@@ -1524,7 +1549,7 @@ fn serve(
             layout: std::sync::Arc::new(panel),
             pool,
             config,
-            mailer: crate::mail::not_configured(),
+            mailer,
         };
         axum::serve(
             listener,
@@ -1555,7 +1580,7 @@ mod tests {
             panel,
             panel_file: "/repo/panel-test.json",
         };
-        format!("{:?}", run_from(args, build, Vec::new()))
+        format!("{:?}", run_from(args, |_| None, build, Vec::new()))
     }
 
     #[test]
@@ -1656,6 +1681,28 @@ mod tests {
         });
         assert!(link.is_none());
         assert!(bob.is_none());
+    }
+
+    #[test]
+    fn serve_does_not_start_with_partly_filled_in_mail_settings() {
+        let unreachable = "postgres://skali@127.0.0.1:1/none".to_string();
+        let refused = serve(
+            "127.0.0.1:0".parse().unwrap(),
+            Some(unreachable),
+            Some("https://club.example".to_string()),
+            config::Environment::Production,
+            None,
+            None,
+            Vec::new(),
+            PanelLayout::of_all(&[]),
+            mail::from_variables(|name| {
+                (name == "SKALI_SMTP_HOST").then(|| "mail.club.example".to_string())
+            }),
+        );
+        assert_eq!(
+            refused.map_err(|error| error.to_string()),
+            Err("mail is only partly configured: SKALI_SMTP_FROM is missing".to_string())
+        );
     }
 
     #[test]
@@ -2764,7 +2811,12 @@ mod tests {
                 panel_file: "/repo/panel-test.json",
             };
             println!("=== {}", line.join(" "));
-            let _ = run_from([line, &["--help".to_string()]].concat(), build, modules());
+            let _ = run_from(
+                [line, &["--help".to_string()]].concat(),
+                |_| None,
+                build,
+                modules(),
+            );
             for sub in command.get_subcommands() {
                 let line = [line, &[sub.get_name().to_string()]].concat();
                 print_help(sub, &line, modules);

@@ -327,7 +327,7 @@ impl Checks {
             checks.clone(),
             checks.clone(),
             checks.clone(),
-            checks.state.mailer.clone(),
+            crate::mail::logged(checks.state.mailer.clone(), &checks.module),
             timezone,
         )
     }

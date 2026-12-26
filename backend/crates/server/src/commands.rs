@@ -114,7 +114,7 @@ mod tests {
             panel_file: "/repo/panel-test.json",
         };
         let line = [&["skali", "notes", "show", "--database-url", url][..], args].concat();
-        format!("{:?}", run_from(line, build, vec![notes()]))
+        format!("{:?}", run_from(line, |_| None, build, vec![notes()]))
     }
 
     #[test]
@@ -125,7 +125,7 @@ mod tests {
             panel_file: "/repo/panel-test.json",
         };
         let modules = vec![with_a_command("serve")];
-        let code = run_from(["skali", "describe"], build, modules);
+        let code = run_from(["skali", "describe"], |_| None, build, modules);
         assert_eq!(format!("{code:?}"), format!("{:?}", ExitCode::from(2)));
     }
 

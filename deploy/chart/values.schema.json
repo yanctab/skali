@@ -35,6 +35,29 @@
         "timeZone": { "description": "The timezone the schedule is read in, by its name in the tz database, such as Europe/Stockholm.", "type": "string", "minLength": 1 }
       }
     },
+    "mail": {
+      "description": "The SMTP server that skali sends mail through; empty sends none. Settings that are only partly filled in keep skali from starting.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "host": { "description": "The server's host name.", "type": "string" },
+        "port": { "description": "The server's port; 587 when left out.", "type": "integer", "minimum": 1, "maximum": 65535 },
+        "tls": { "description": "How the connection is encrypted; starttls when left out.", "enum": ["none", "starttls", "tls"] },
+        "user": { "description": "The user to sign in as, if the server asks for one.", "type": "string" },
+        "from": { "description": "The address every mail is from and answered to.", "type": "string" },
+        "fromName": { "description": "The name shown with that address.", "type": "string" },
+        "passwordSecret": {
+          "description": "The Secret, in the deployment's namespace, that holds the user's password. skali does not make it.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name"],
+          "properties": {
+            "name": { "description": "The Secret's name.", "type": "string", "minLength": 1 },
+            "key": { "description": "The key in the Secret; password when left out.", "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
     "logLevel": { "description": "What skali logs: a level such as info or debug, or info,context=debug.", "type": "string", "minLength": 1 },
     "resources": {
       "description": "What each part asks for and may use of the machine.",

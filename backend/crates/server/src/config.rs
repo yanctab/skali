@@ -49,6 +49,103 @@ impl Config {
     }
 }
 
+/// The SMTP server a deployment sends its mail through (ADR 0031).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Smtp {
+    pub host: String,
+    pub port: u16,
+    pub security: Security,
+    /// The address every mail is from, and answered to.
+    pub from: String,
+    pub from_name: Option<String>,
+}
+
+impl Smtp {
+    /// The settings in the `SKALI_SMTP_*` variables, as `variable` reads
+    /// them; `None` when not one is set. An empty variable is not set. Settings
+    /// that are only partly filled in are refused, with what is missing.
+    pub fn read(variable: impl Fn(&str) -> Option<String>) -> Result<Option<Smtp>, String> {
+        let set =
+            |name: &str| variable(&format!("SKALI_SMTP_{name}")).filter(|value| !value.is_empty());
+        let names = [
+            "HOST",
+            "PORT",
+            "TLS",
+            "USER",
+            "PASSWORD",
+            "FROM",
+            "FROM_NAME",
+        ];
+        if names.iter().all(|name| set(name).is_none()) {
+            return Ok(None);
+        }
+        let partly = |why: &str| format!("mail is only partly configured: {why}");
+        let (host, from) = match (set("HOST"), set("FROM")) {
+            (Some(host), Some(from)) => (host, from),
+            (None, Some(_)) => return Err(partly("SKALI_SMTP_HOST is missing")),
+            (Some(_), None) => return Err(partly("SKALI_SMTP_FROM is missing")),
+            (None, None) => return Err(partly("SKALI_SMTP_HOST and SKALI_SMTP_FROM are missing")),
+        };
+        if !skali_module_api::well_formed_address(&from) {
+            return Err("SKALI_SMTP_FROM is not one bare address, as name@domain".to_string());
+        }
+        let port = match set("PORT") {
+            Some(port) => port
+                .parse()
+                .map_err(|_| "SKALI_SMTP_PORT is not a port number")?,
+            None => 587,
+        };
+        let login = || match (set("USER"), set("PASSWORD")) {
+            (Some(user), Some(password)) => Ok(Some(Login { user, password })),
+            (None, None) => Ok(None),
+            (Some(_), None) => Err(partly("SKALI_SMTP_PASSWORD is missing")),
+            (None, Some(_)) => Err(partly("SKALI_SMTP_USER is missing")),
+        };
+        let security =
+            match set("TLS").as_deref() {
+                None | Some("starttls") => Security::StartTls(login()?),
+                Some("tls") => Security::Tls(login()?),
+                Some("none") if set("USER").is_some() || set("PASSWORD").is_some() => return Err(
+                    "SKALI_SMTP_TLS is none, and a user or password is never sent unencrypted: \
+                     leave out SKALI_SMTP_USER and SKALI_SMTP_PASSWORD, or use starttls or tls"
+                        .to_string(),
+                ),
+                Some("none") => Security::None,
+                Some(_) => return Err("SKALI_SMTP_TLS is not none, starttls or tls".to_string()),
+            };
+        Ok(Some(Smtp {
+            host,
+            port,
+            security,
+            from,
+            from_name: set("FROM_NAME"),
+        }))
+    }
+}
+
+/// How the connection is protected. Only an encrypted one carries a login.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Security {
+    None,
+    StartTls(Option<Login>),
+    Tls(Option<Login>),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Login {
+    pub user: String,
+    pub password: String,
+}
+
+/// The password is left out, so that settings can be printed.
+impl std::fmt::Debug for Login {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Login")
+            .field("user", &self.user)
+            .finish_non_exhaustive()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,6 +166,128 @@ mod tests {
         assert_eq!(
             config(Some("X-Forwarded-For")).client_ip(&headers, peer),
             "198.51.100.9".parse::<IpAddr>().unwrap()
+        );
+    }
+
+    /// What [`Smtp::read`] makes of these variables, each `SKALI_SMTP_<name>`.
+    fn read(set: &[(&str, &str)]) -> Result<Option<Smtp>, String> {
+        Smtp::read(|variable| {
+            set.iter()
+                .find(|(name, _)| variable == format!("SKALI_SMTP_{name}"))
+                .map(|(_, value)| value.to_string())
+        })
+    }
+
+    #[test]
+    fn with_no_tls_mode_or_port_skali_uses_starttls_on_587() {
+        let smtp = read(&[
+            ("HOST", "mail.club.example"),
+            ("FROM", "panel@club.example"),
+        ]);
+        assert_eq!(
+            smtp,
+            Ok(Some(Smtp {
+                host: "mail.club.example".to_string(),
+                port: 587,
+                security: Security::StartTls(None),
+                from: "panel@club.example".to_string(),
+                from_name: None,
+            }))
+        );
+    }
+
+    #[test]
+    fn every_setting_is_read_from_its_variable() {
+        let smtp = read(&[
+            ("HOST", "mail.club.example"),
+            ("PORT", "465"),
+            ("TLS", "tls"),
+            ("USER", "panel"),
+            ("PASSWORD", "a-password"),
+            ("FROM", "panel@club.example"),
+            ("FROM_NAME", "Example Club"),
+        ]);
+        assert_eq!(
+            smtp,
+            Ok(Some(Smtp {
+                host: "mail.club.example".to_string(),
+                port: 465,
+                security: Security::Tls(Some(Login {
+                    user: "panel".to_string(),
+                    password: "a-password".to_string(),
+                })),
+                from: "panel@club.example".to_string(),
+                from_name: Some("Example Club".to_string()),
+            }))
+        );
+    }
+
+    const HOST: (&str, &str) = ("HOST", "mail.club.example");
+    const FROM: (&str, &str) = ("FROM", "panel@club.example");
+
+    fn refused(why: &str) -> Result<Option<Smtp>, String> {
+        Err(format!("mail is only partly configured: {why}"))
+    }
+
+    #[test]
+    fn with_nothing_set_mail_is_not_configured() {
+        assert_eq!(read(&[("HOST", ""), ("FROM", "")]), Ok(None));
+    }
+
+    #[test]
+    fn a_host_with_no_sender_address_is_refused() {
+        assert_eq!(read(&[HOST]), refused("SKALI_SMTP_FROM is missing"));
+    }
+
+    #[test]
+    fn a_sender_address_with_no_host_is_refused() {
+        assert_eq!(read(&[FROM]), refused("SKALI_SMTP_HOST is missing"));
+    }
+
+    #[test]
+    fn a_port_alone_is_refused_with_both_missing_names() {
+        assert_eq!(
+            read(&[("PORT", "25")]),
+            refused("SKALI_SMTP_HOST and SKALI_SMTP_FROM are missing")
+        );
+    }
+
+    #[test]
+    fn a_sender_address_that_is_not_well_formed_is_refused_by_name() {
+        assert_eq!(
+            read(&[HOST, ("FROM", "Example Club <panel@club.example>")]),
+            Err("SKALI_SMTP_FROM is not one bare address, as name@domain".to_string())
+        );
+    }
+
+    #[test]
+    fn a_user_with_no_password_is_refused() {
+        assert_eq!(
+            read(&[HOST, FROM, ("USER", "panel")]),
+            refused("SKALI_SMTP_PASSWORD is missing")
+        );
+    }
+
+    #[test]
+    fn a_password_with_no_user_is_refused() {
+        assert_eq!(
+            read(&[HOST, FROM, ("PASSWORD", "a-password")]),
+            refused("SKALI_SMTP_USER is missing")
+        );
+    }
+
+    #[test]
+    fn a_user_or_password_without_encryption_is_refused() {
+        let why = "SKALI_SMTP_TLS is none, and a user or password is never sent \
+                   unencrypted: leave out SKALI_SMTP_USER and SKALI_SMTP_PASSWORD, \
+                   or use starttls or tls";
+        let none = ("TLS", "none");
+        assert_eq!(
+            [
+                read(&[HOST, FROM, none, ("USER", "panel")]),
+                read(&[HOST, FROM, none, ("PASSWORD", "a-password")]),
+            ],
+            [Err(why.to_string()), Err(why.to_string()),]
         );
     }
 }

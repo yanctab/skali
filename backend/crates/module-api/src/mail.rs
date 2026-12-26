@@ -45,11 +45,18 @@ pub enum MailError {
     /// The mail was sent from an MCP tool, which may not: an LLM cannot
     /// have skali send mail.
     NotAvailableToTools,
+    /// An attachment's content type is not a media type.
+    InvalidAttachment,
+    /// The mail to this address was not sent; the text says why. It holds
+    /// no address, so that it can be logged.
+    Failed(String),
 }
 
 impl fmt::Display for MailError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            MailError::InvalidAttachment => "an attachment's content type is not a media type",
+            MailError::Failed(why) => why,
             MailError::NotConfigured => "mail is not configured",
             MailError::NoRecipients => "the mail has no address",
             MailError::TooManyRecipients => "the mail has more than 50 addresses",

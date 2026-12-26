@@ -24,6 +24,19 @@ tick:
   # timezone an admin sets in skali
   timeZone: Europe/Stockholm
 
+# the SMTP server that skali sends mail through; with nothing set, it sends none.
+# host and from are needed; port is 587 and tls starttls when left out (or tls, or
+# none); user goes with passwordSecret, which names a Secret that you make:
+#   mail:
+#     host: smtp.club.example
+#     user: panel@club.example
+#     from: panel@club.example
+#     fromName: Example Club
+#     passwordSecret:
+#       name: mail
+#       key: password
+mail: {}
+
 # what skali logs: a level such as info or debug, or info,context=debug
 logLevel: info
 

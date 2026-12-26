@@ -140,6 +140,40 @@ grep -qF 'pg_isready' <<< "$tick" || die "chart: the tick does not ask whether t
 has "$tick" 'timeout' "the tick waits for the database for ever"
 echo "ok   chart: waits for the database, for a limited time, before the tick"
 
+# mail (ADR 0031): without settings nothing about it is rendered, and no
+# example has any
+for example in "$SKALI_DIR"/examples/*/values.yaml; do
+    out="$(helm template skali-demo "$chart" "${values[@]}" -f "$example")" ||
+        die "chart: does not render with $example"
+    ! grep -q 'SKALI_SMTP' <<< "$out" || die "chart: $example sets up mail"
+done
+echo "ok   chart: sets up no mail for the examples"
+
+mail=(--set mail.host=smtp.club.example --set mail.port=2525 --set mail.tls=tls
+    --set mail.user=panel --set mail.from=panel@club.example
+    --set-string 'mail.fromName=Example Club'
+    --set mail.passwordSecret.name=mail --set mail.passwordSecret.key=smtp-password)
+api_mail="$(rendered api.yaml "${mail[@]}")" || exit 1
+tick_mail="$(rendered tick.yaml "${mail[@]}")" || exit 1
+for container in "$(program "$api_mail" 'args: ["serve"]')" "$(program "$tick_mail" 'args: ["tick"]')"; do
+    for setting in HOST=smtp.club.example PORT=2525 TLS=tls USER=panel FROM=panel@club.example \
+        'FROM_NAME=Example Club'; do
+        [[ "$(grep -A 1 -xF "name: SKALI_SMTP_${setting%%=*}" <<< "$container")" == \
+        "name: SKALI_SMTP_${setting%%=*}"$'\n'"value: \"${setting#*=}\"" ]] ||
+            die "chart: api and tick must have SKALI_SMTP_${setting%%=*}"
+    done
+    [[ "$(grep -A 4 -xF 'name: SKALI_SMTP_PASSWORD' <<< "$container")" == \
+    $'name: SKALI_SMTP_PASSWORD\nvalueFrom:\nsecretKeyRef:\nname: "mail"\nkey: "smtp-password"' ]] ||
+        die "chart: the mail password of api and tick must come from the Secret"
+done
+echo "ok   chart: gives api and tick the mail settings, the password from a Secret"
+
+# skali refuses settings that are only partly filled in, so it has to get them
+partly="$(rendered api.yaml --set mail.from=panel@club.example)" || exit 1
+has "$partly" 'name: SKALI_SMTP_FROM' "a sender address with no host does not reach skali"
+refuses mail.hots
+echo "ok   chart: passes partly filled mail settings on, and refuses an unknown one"
+
 # the schema is where a deployment looks up what it can set
 undescribed="$(jq -r '[paths(objects) as $path
     | select($path | length > 1 and .[-2] == "properties")
