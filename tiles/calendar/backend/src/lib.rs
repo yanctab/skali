@@ -152,6 +152,26 @@ pub fn module() -> Module {
                 post::routes::put_settings,
             ),
             Route::get(
+                "/admin/weekend-post/mail",
+                "configure",
+                post::mail_routes::read,
+            ),
+            Route::put(
+                "/admin/weekend-post/mail",
+                "configure",
+                post::mail_routes::put,
+            ),
+            Route::post(
+                "/admin/weekend-post/mail/recipients",
+                "configure",
+                post::mail_routes::add_recipient,
+            ),
+            Route::delete(
+                "/admin/weekend-post/mail/recipients/{id}",
+                "configure",
+                post::mail_routes::remove_recipient,
+            ),
+            Route::get(
                 "/admin/weekend-post/look",
                 "configure",
                 post::routes::read_look,
