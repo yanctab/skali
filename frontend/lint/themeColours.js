@@ -2,12 +2,7 @@
 // (ADR 0019, section 5). Text is read, so only the written forms of a colour
 // are known: hex values, colour functions, colour names and Tailwind's palette.
 import path from "node:path";
-
-const CHECKED = /\/(tiles\/[^/]+\/frontend|frontend\/ui)\//;
-// The files that define the theme, its defaults, presets and derivation, and
-// their tests: the colour values are written there
-const THEME_FILES =
-  /\/frontend\/ui\/src\/((theme|themeVars)(\.test)?|(themeDraft|themeFirst)\.test)\.ts$/;
+import { CHECKED, THEME_FILES } from "./themeFiles.js";
 
 const PALETTE =
   "slate|gray|zinc|neutral|stone|mauve|olive|mist|taupe|red|orange|amber|yellow|lime|green|" +
