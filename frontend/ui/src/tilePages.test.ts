@@ -10,6 +10,12 @@ import {
   GameSchedulePage,
   TeamCalendarPage,
 } from "../../../tiles/calendar/frontend/src/CalendarPage";
+import { Background } from "../../../tiles/calendar/frontend/src/post/Background";
+import { LookSection } from "../../../tiles/calendar/frontend/src/post/LookSection";
+import { SaveSample } from "../../../tiles/calendar/frontend/src/post/SaveSample";
+import { Templates } from "../../../tiles/calendar/frontend/src/post/Templates";
+import { Venues } from "../../../tiles/calendar/frontend/src/post/Venues";
+import { WeekendPostPage } from "../../../tiles/calendar/frontend/src/post/WeekendPostPage";
 import { SourceList } from "../../../tiles/calendar/frontend/src/Sources";
 import { SyncPage } from "../../../tiles/calendar/frontend/src/SyncPage";
 import { AdminPage as ContextAdmin } from "../../../tiles/context/frontend/src/AdminPage";
@@ -91,6 +97,7 @@ describe("a tile's page", () => {
     ["Team calendar", TeamCalendarPage],
     ["Game schedule", GameSchedulePage],
     ["Sync calendar", SyncPage],
+    ["Weekend post", WeekendPostPage],
     ["Context settings", ContextAdmin],
     ["Context search", SearchPage],
     ["Teams", TeamsPage],
@@ -194,6 +201,27 @@ describe("the panels of the settings pages and the login page have their icon", 
         render(SameName, { fileName: "a.md", documents: [], replace() {}, add() {}, cancel() {} }),
       1,
     ],
+    [
+      "Calendar settings, the background",
+      () => render(Background, { client, moduleId: "calendar" }),
+      1,
+    ],
+    [
+      "Calendar settings, the look",
+      () => render(LookSection, { client, moduleId: "calendar", background: 0 }),
+      1,
+    ],
+    [
+      "Calendar settings, the sample",
+      () => render(SaveSample, { client, moduleId: "calendar" }),
+      1,
+    ],
+    [
+      "Calendar settings, the templates",
+      () => render(Templates, { client, moduleId: "calendar" }),
+      1,
+    ],
+    ["Calendar settings, the venues", () => render(Venues, { client, moduleId: "calendar" }), 1],
     ["Hello settings", () => render(HelloAdmin, page), 1],
   ])("%s", (_, markup, titles) => {
     expect(headings(markup())).toEqual({ titles, chips: titles });

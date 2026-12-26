@@ -98,7 +98,10 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
   }
 
   return (
-    <PageLayout title="Weekend post">
+    <PageLayout
+      title="Weekend post"
+      lead="The coming weekend's home games, as a text and a picture to post."
+    >
       <div className="flex max-w-2xl flex-col gap-4">
         {failed && (
           <Message>The weekend could not be loaded. Reload the page to try again.</Message>
