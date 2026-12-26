@@ -113,9 +113,10 @@ ln -s skali/rust-toolchain.toml rust-toolchain.toml
 
 A variant's own CI installs that version with `rustup toolchain install`.
 
-Once a week Dependabot proposes updates of skali's dependencies, one pull
-request each for Rust, the frontend, the actions and the images
-(`.github/dependabot.yml`, which also says what it does not cover).
+Once a week Dependabot proposes updates of skali's dependencies: the small ones
+in one pull request each for Rust, the frontend, the actions and the images, and
+each new major version in its own (`.github/dependabot.yml`, which also says
+what it does not cover).
 
 `just lint` checks a repo's GitHub workflows with
 [zizmor](https://docs.zizmor.sh): every action must be pinned to a commit

@@ -1,7 +1,9 @@
-# Once a week Dependabot proposes ordinary updates, one pull request per kind,
-# of versions that are at least seven days old (#492). Nothing is merged by
-# itself. Security updates are a setting of the repo and not of this file: they
-# do not wait, and the groups below are for ordinary updates only.
+# Once a week Dependabot proposes ordinary updates of versions that are at least
+# seven days old (#492): the minor and patch versions of a kind in one pull
+# request, and each major version in one of its own, as it often breaks
+# something. At most five are open per kind. Nothing is merged by itself.
+# Security updates are a setting of the repo and not of this file: they do not
+# wait, and the groups below are for ordinary updates only.
 #
 # What is not covered, and is raised by hand:
 # - the versions in scripts/lib.sh (Node, pnpm, Postgres, zizmor, the cluster's
@@ -23,6 +25,7 @@ updates:
     groups:
       rust:
         patterns: ["*"]
+        update-types: [minor, patch]
   # the pnpm workspace: package.json and pnpm-workspace.yaml at the root name
   # frontend/* and tiles/*/frontend, and pnpm-lock.yaml there is updated
   - package-ecosystem: npm
@@ -36,6 +39,7 @@ updates:
     groups:
       frontend:
         patterns: ["*"]
+        update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -47,6 +51,7 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+        update-types: [minor, patch]
   - package-ecosystem: docker
     directory: /deploy/images
     schedule:
@@ -58,3 +63,4 @@ updates:
     groups:
       images:
         patterns: ["*"]
+        update-types: [minor, patch]
