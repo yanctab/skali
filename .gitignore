@@ -1,7 +1,6 @@
 # build output
 /target/
 /.skali/
-/pnpm-workspace.yaml
 node_modules/
 dist/
 

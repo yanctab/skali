@@ -1,7 +1,7 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import dynamicIconImports from "lucide-react/dynamicIconImports";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { defineConfig, type Plugin } from "vite";
 
@@ -50,6 +50,10 @@ export default defineConfig({
     // is fixed: the server refuses writes from any other origin
     port: 5173,
     strictPort: true,
+    // The repo being built, which the recipes name. Left to itself Vite takes
+    // the nearest folder with a pnpm-workspace.yaml, which in a variant repo is
+    // skali/, and would refuse the pages of the variant's own tiles
+    fs: process.env.REPO_DIR ? { allow: [realpathSync(process.env.REPO_DIR)] } : {},
     // The browser's Origin header is passed on unchanged
     proxy: {
       "/api": `http://${process.env.SKALI_ADDR ?? "127.0.0.1:8080"}`,
