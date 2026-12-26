@@ -24,6 +24,7 @@ export { Note } from "./Note";
 export { PageLayout } from "./PageLayout";
 export { Panel, panelTargetClass } from "./Panel";
 export { PanelSurface } from "./PanelSurface";
+export { PictureFrame } from "./PictureFrame";
 export { PlainText } from "./PlainText";
 export { Popover } from "./Popover";
 export { Preview } from "./Preview";

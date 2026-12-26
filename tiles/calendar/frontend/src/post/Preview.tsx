@@ -1,5 +1,5 @@
 import { ApiError, type Client } from "@skali/client";
-import { Badge, FormField, Select, type TilePageProps } from "@skali/kit";
+import { Badge, FormField, PictureFrame, Select, type TilePageProps } from "@skali/kit";
 import { useEffect, useState } from "react";
 import { refusalText, type Look } from "./Look";
 
@@ -70,8 +70,8 @@ export function PreviewView({ look, image, problem, stretched }: Drawn & { look:
         )}
       </p>
       {image && (
-        <div className="relative w-full max-w-md self-start overflow-hidden rounded-2xl border border-border">
-          <img src={image} alt="Preview with made-up games" className="block w-full" />
+        <PictureFrame>
+          <img src={image} alt="Preview with made-up games" className="w-full" />
           {/* Two lines, so that one of them shows on any background */}
           {areas.map((area, at) => (
             <div
@@ -86,7 +86,7 @@ export function PreviewView({ look, image, problem, stretched }: Drawn & { look:
               }}
             />
           ))}
-        </div>
+        </PictureFrame>
       )}
       {image && look.auto_adjust && (
         <p className="text-sm text-muted">

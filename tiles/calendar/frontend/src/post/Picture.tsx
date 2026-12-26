@@ -1,4 +1,4 @@
-import { buttonClass, Message, Panel, SectionTitle } from "@skali/kit";
+import { buttonClass, Message, Panel, PictureFrame, SectionTitle } from "@skali/kit";
 
 interface PictureProps {
   /** The PNG in base64; null when there is none. */
@@ -34,11 +34,9 @@ export function Picture({ png, reason }: PictureProps) {
       <SectionTitle as="h2">Picture</SectionTitle>
       {source ? (
         <div className="flex flex-col items-start gap-3">
-          <img
-            src={source}
-            alt="The ticked games drawn on the background"
-            className="h-auto max-w-full rounded-2xl border border-border"
-          />
+          <PictureFrame>
+            <img src={source} alt="The ticked games drawn on the background" />
+          </PictureFrame>
           <a
             href={source}
             download="weekend-post.png"

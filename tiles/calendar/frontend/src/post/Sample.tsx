@@ -1,4 +1,4 @@
-import { Panel, SectionTitle } from "@skali/kit";
+import { Panel, PictureFrame, SectionTitle } from "@skali/kit";
 import { useState } from "react";
 
 interface SampleViewProps {
@@ -19,12 +19,13 @@ export function SampleView({ moduleId, missing, onMissing }: SampleViewProps) {
         <div className="flex flex-col items-start gap-3">
           {/* Said in words too: its games must not be posted as real ones */}
           <p>An example with made-up games.</p>
-          <img
-            src={`/api/modules/${moduleId}/weekend-post/sample`}
-            alt="Sample of the weekend post, with made-up games"
-            onError={onMissing}
-            className="h-auto max-w-full rounded-2xl border border-border"
-          />
+          <PictureFrame>
+            <img
+              src={`/api/modules/${moduleId}/weekend-post/sample`}
+              alt="Sample of the weekend post, with made-up games"
+              onError={onMissing}
+            />
+          </PictureFrame>
         </div>
       )}
     </Panel>
