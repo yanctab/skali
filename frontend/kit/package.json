@@ -9,7 +9,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@skali/client": "workspace:*"
+    "@skali/client": "workspace:*",
+    "lucide-react": "^1.95.0"
   },
   "peerDependencies": {
     "react": "^19.3.1"

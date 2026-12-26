@@ -3,11 +3,14 @@ import {
   Button,
   ConfirmDialog,
   FormField,
+  Heading,
+  List,
   Message,
   Panel,
   SectionTitle,
   TextArea,
   TextInput,
+  Timer,
 } from "@skali/kit";
 import { useState, type FormEvent } from "react";
 
@@ -145,7 +148,7 @@ export function SourceForm({ source, save, crawledTeams }: SourceFormProps) {
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
       <Panel>
-        <SectionTitle>Team list</SectionTitle>
+        <SectionTitle icon={<List size={20} />}>Team list</SectionTitle>
         <FormField
           label="Address of the team list"
           hint="The full address of the page that lists the teams, such as https://club.example/our-teams"
@@ -162,7 +165,7 @@ export function SourceForm({ source, save, crawledTeams }: SourceFormProps) {
       </Panel>
 
       <Panel>
-        <SectionTitle>Headings on a team's page</SectionTitle>
+        <SectionTitle icon={<Heading size={20} />}>Headings on a team's page</SectionTitle>
         <div className="grid gap-4 sm:grid-cols-2">
           <FormField
             label="Coach headings"
@@ -177,7 +180,7 @@ export function SourceForm({ source, save, crawledTeams }: SourceFormProps) {
       </Panel>
 
       <Panel>
-        <SectionTitle>Pace</SectionTitle>
+        <SectionTitle icon={<Timer size={20} />}>Pace</SectionTitle>
         <FormField label="Pause between requests, in seconds">
           <TextInput type="number" required min={0} step="any" {...input("pause")} />
         </FormField>

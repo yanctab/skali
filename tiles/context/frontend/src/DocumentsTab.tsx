@@ -1,5 +1,5 @@
 import { ApiError, type Client } from "@skali/client";
-import { Button, Message, Panel, Row, RowList, SectionTitle } from "@skali/kit";
+import { Button, FileText, FileUp, Message, Panel, Row, RowList, SectionTitle } from "@skali/kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DeleteDocument } from "./DeleteDocument";
 import { DocumentForm, fileTooLarge, refusal, type Draft } from "./DocumentForm";
@@ -51,7 +51,7 @@ interface ListProps {
 function List({ documents, last, open }: ListProps) {
   return sectionsOf(documents).map((section) => (
     <Panel key={section}>
-      <SectionTitle>{section}</SectionTitle>
+      <SectionTitle icon={<FileText size={20} />}>{section}</SectionTitle>
       <RowList>
         {documents
           .filter((document) => document.section === section)
@@ -251,12 +251,17 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
     </p>
   );
 
+  const notices = (
+    <>
+      {status}
+      {message && <Message>{message}</Message>}
+    </>
+  );
+
   if (question) {
     const { fileName, converted, documents: same } = question;
     return (
       <div className="flex flex-col gap-4">
-        {status}
-        {message && <Message>{message}</Message>}
         <SameName
           fileName={fileName}
           documents={same}
@@ -264,6 +269,7 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
           add={() => answer(() => newDocument(fileName, converted))}
           cancel={() => leave(null)}
         />
+        {notices}
       </div>
     );
   }
@@ -281,15 +287,15 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
       <div className="flex flex-col gap-4">
         {kind === "edit" && id !== null && (
           <div className="flex max-w-3xl flex-col gap-2">
-            {status}
-            {message && <Message>{message}</Message>}
             <Panel>
+              <SectionTitle icon={<FileUp size={20} />}>New edition</SectionTitle>
               <FileField
                 label="Replace with a new file"
                 hint="For a new edition of the document. You see its text before anything is changed. What you have typed below and not saved is dropped."
                 disabled={reading}
                 choose={(file) => replace(id, file)}
               />
+              {notices}
             </Panel>
           </div>
         )}
@@ -334,9 +340,8 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
 
   return (
     <div className="flex max-w-2xl flex-col gap-4">
-      {status}
-      {message && <Message>{message}</Message>}
       <Panel>
+        <SectionTitle icon={<FileUp size={20} />}>New document</SectionTitle>
         <FileField
           label="Add a document"
           hint="Word (.docx), ODT, PDF, Markdown (.md) or text (.txt), at most 20 MB. Pictures are left out, and you see the text before it is added."
@@ -344,6 +349,7 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
           disabled={reading}
           choose={add}
         />
+        {notices}
       </Panel>
       {documents?.length === 0 && (
         <p className="text-muted">No documents yet. Choose a file to add the first.</p>

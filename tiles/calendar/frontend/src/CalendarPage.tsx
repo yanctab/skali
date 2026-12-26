@@ -38,6 +38,8 @@ import { period, type View } from "./view";
 /** What tells the calendar pages of the tiles apart. */
 export interface Preset {
   title: string;
+  /** What the page is for, under the title. */
+  lead: string;
   /** What the routes of the tile's seasons and teams start with, under the module. */
   prefix: string;
   /** The route that reads the tile's list. */
@@ -309,6 +311,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
   return (
     <PageLayout
       title={preset.title}
+      lead={preset.lead}
       actions={
         editor && (
           <Button variant="accent" onClick={() => changes.onAdd(dayToAdd(view, start, date))}>
@@ -319,10 +322,6 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     >
       {/* No change is taken before the saved filter is in place: it would be lost */}
       <div className="flex flex-col gap-6" inert={!restored}>
-        {failed && (
-          <Message>The {preset.noun} could not be loaded. Reload the page to try again.</Message>
-        )}
-        {refused && <Message>{refused}</Message>}
         {form && (
           <Panel>
             <div className="flex flex-col gap-4">
@@ -345,16 +344,6 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
               />
             </div>
           </Panel>
-        )}
-        {deleting && (
-          <ConfirmDialog
-            destructive
-            confirmLabel={`Delete ${one}`}
-            onConfirm={() => remove(deleting)}
-            onCancel={() => setDeleting(null)}
-          >
-            Delete {deleting.title} on {dayName(day(deleting.starts_at))}? This cannot be undone.
-          </ConfirmDialog>
         )}
         <Panel>
           {preset.needsTeam && (
@@ -384,6 +373,21 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
             </div>
           </details>
         </Panel>
+        {/* Nothing stands above the first panel, where the band is */}
+        {failed && (
+          <Message>The {preset.noun} could not be loaded. Reload the page to try again.</Message>
+        )}
+        {refused && <Message>{refused}</Message>}
+        {deleting && (
+          <ConfirmDialog
+            destructive
+            confirmLabel={`Delete ${one}`}
+            onConfirm={() => remove(deleting)}
+            onCancel={() => setDeleting(null)}
+          >
+            Delete {deleting.title} on {dayName(day(deleting.starts_at))}? This cannot be undone.
+          </ConfirmDialog>
+        )}
         {waiting && <p>Pick a team above to see its events and the club's.</p>}
         {view === "list" && listed && events.length === 0 && (
           <p>
@@ -424,6 +428,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
 
 const club: Preset = {
   title: "Club calendar",
+  lead: "Everything that happens in the club.",
   prefix: "",
   list: "/events",
   noun: "events",
@@ -437,6 +442,7 @@ export function CalendarPage(props: TilePageProps) {
 
 export const teamCalendar: Preset = {
   title: "Team calendar",
+  lead: "What your teams have on, and the club events.",
   prefix: "/team",
   list: "/team/events",
   noun: "events",
@@ -453,6 +459,7 @@ export function TeamCalendarPage(props: TilePageProps) {
 
 const schedule: Preset = {
   title: "Game schedule",
+  lead: "The club's matches and cups.",
   prefix: "/games",
   list: "/games",
   noun: "games",

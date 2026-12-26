@@ -54,7 +54,7 @@
 }
 
 /*
- * A page whose content begins with a panel, also inside a wrapper or two: the
+ * A page whose content begins with a panel, also inside a few wrappers: the
  * panel then overlaps the band over it. Anything else first would be dark text
  * on the dark band, so it stays below. With tabs it is the view shown that
  * counts: the first, or one that comes after it while it is hidden.
@@ -65,12 +65,23 @@
     [data-page-body] > :first-child:not([hidden]) > .kit-panel:first-child,
     [data-page-body] > :first-child:not([hidden]) > :first-child > .kit-panel:first-child,
     [data-page-body]
+      > :first-child:not([hidden])
+      > :first-child
+      > :first-child
+      > .kit-panel:first-child,
+    [data-page-body]
       > [role="tabpanel"]:first-child[hidden]
       ~ [role="tabpanel"]:not([hidden])
       > .kit-panel:first-child,
     [data-page-body]
       > [role="tabpanel"]:first-child[hidden]
       ~ [role="tabpanel"]:not([hidden])
+      > :first-child
+      > .kit-panel:first-child,
+    [data-page-body]
+      > [role="tabpanel"]:first-child[hidden]
+      ~ [role="tabpanel"]:not([hidden])
+      > :first-child
       > :first-child
       > .kit-panel:first-child
   ) {

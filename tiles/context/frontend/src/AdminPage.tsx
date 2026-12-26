@@ -1,4 +1,12 @@
-import { Button, Message, PageLayout, Panel, type TilePageProps } from "@skali/kit";
+import {
+  Button,
+  Globe,
+  Message,
+  PageLayout,
+  Panel,
+  SectionTitle,
+  type TilePageProps,
+} from "@skali/kit";
 import { useCallback, useEffect, useState } from "react";
 import { CrawlStatus } from "./CrawlStatus";
 import { DeleteSource } from "./DeleteSource";
@@ -63,8 +71,12 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
   const shown = source ?? defaults;
   const svenskalag = (
     <div className="flex max-w-2xl flex-col gap-4">
+      {/* The source could not be read: there is no panel to say it in */}
+      {source === undefined && message && <Message>{message}</Message>}
       {source === null && !defaults && (
         <Panel>
+          <SectionTitle icon={<Globe size={20} />}>Website</SectionTitle>
+          {message && <Message>{message}</Message>}
           <p>
             No website is set up. Setting up starts from the usual sections and excludes of a
             Svenskalag site; you add its address.
@@ -96,6 +108,7 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
   return (
     <PageLayout
       title="Context settings"
+      lead="What the library holds, for people and their LLMs to read."
       tabs={{
         label: "Source, pages and documents",
         tabs: [
@@ -112,8 +125,6 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
           },
         ],
       }}
-    >
-      {message && <Message>{message}</Message>}
-    </PageLayout>
+    />
   );
 }

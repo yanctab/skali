@@ -21,7 +21,7 @@ interface PageLayoutProps {
 /**
  * A page: its title on a dark band under the menu bar, over its content, both
  * centred on a wide screen. A panel that comes first in the content overlaps the
- * band. It gives a page its outer spacing: the frontend around it adds none, so
+ * band; anything else stays below it, and the band is as high either way. It gives a page its outer spacing: the frontend around it adds none, so
  * that the band reaches the edges of the window.
  */
 export function PageLayout({ tabs, ...page }: PageLayoutProps) {
@@ -44,7 +44,9 @@ type Page = Omit<PageLayoutProps, "tabs">;
 // A function and not a component, so that a page without tabs is one element
 function layout({ title, actions, lead, foot, children }: Page, row?: ReactNode) {
   // A tab row stands on the band's foot, just above what overlaps it
-  const space = row ? "pt-8 group-panel-first/page:pb-21" : "py-8 group-panel-first/page:pb-23";
+  // The room is there whatever the content begins with, so that the band does not
+  // change height from one view to the next, or while the content is loading
+  const space = row ? "pt-8 pb-21" : "pt-8 pb-23";
   return (
     <div className="group/page">
       <div className={`surface-dark hero-glow px-4 sm:px-6 ${space}`}>
@@ -55,7 +57,7 @@ function layout({ title, actions, lead, foot, children }: Page, row?: ReactNode)
           </div>
           {lead && <p className="mt-2.5 max-w-160 text-tile-title/[1.55] opacity-86">{lead}</p>}
           {foot && <div className="mt-6">{foot}</div>}
-          {row && <div className="mt-6 group-panel-first/page:-mb-3">{row}</div>}
+          {row && <div className="mt-6 -mb-3">{row}</div>}
         </div>
       </div>
       <div className="relative px-4 pt-6 pb-14 group-panel-first/page:-mt-15 sm:px-6">

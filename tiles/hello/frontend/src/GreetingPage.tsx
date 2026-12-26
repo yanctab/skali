@@ -1,4 +1,4 @@
-import { Message, PageLayout, type TilePageProps } from "@skali/kit";
+import { Message, PageLayout, Panel, type TilePageProps } from "@skali/kit";
 import { useEffect, useState } from "react";
 
 export function GreetingPage({ client, moduleId }: TilePageProps) {
@@ -13,8 +13,12 @@ export function GreetingPage({ client, moduleId }: TilePageProps) {
   }, [client, moduleId]);
 
   return (
-    <PageLayout title="Hello">
-      {failed ? <Message>The greeting could not be loaded.</Message> : <p>{greeting}</p>}
+    <PageLayout title="Hello" lead="A greeting from this panel.">
+      <div className="max-w-md">
+        <Panel>
+          {failed ? <Message>The greeting could not be loaded.</Message> : <p>{greeting}</p>}
+        </Panel>
+      </div>
     </PageLayout>
   );
 }

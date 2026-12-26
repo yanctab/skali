@@ -167,6 +167,11 @@ as far as the hero asks, so that each is readable on its tint over the hero.
 | `IconChip tone="secondary"`         | A second kind of thing stands beside the first; keep one tone for one kind.                                                          |
 | `IconChip tone="accent"`            | A kind of thing should be noticed above the others.                                                                                  |
 
+The icons of a `SectionTitle`'s chip that a tile's pages use are the kit's
+too, such as `Archive` (drawn with `size={20}`): [`src/icons.ts`](src/icons.ts)
+lists them. A tile may import no icon library, so one it lacks is added there.
+Keep one icon to one kind of part.
+
 Under the pointer an `ArrowLink` is tinted and its arrow slides, and an
 `IconChip` in a link or button fills with the accent.
 

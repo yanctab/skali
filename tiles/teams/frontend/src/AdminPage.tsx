@@ -53,6 +53,7 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
   return (
     <PageLayout
       title="Teams settings"
+      lead="Which teams there are, and where they are read from."
       tabs={{
         label: "Teams settings",
         tabs: [
@@ -72,27 +73,30 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
           {
             id: "svenskalag",
             label: "Svenskalag",
-            content: answer && (
-              <div className="flex max-w-2xl flex-col gap-4">
-                <SyncStatus
-                  client={client}
-                  moduleId={moduleId}
-                  hasSource={answer.source !== null}
-                  teams={teams}
-                  reload={loadTeams}
-                />
-                <SourceForm
-                  source={answer.source ?? answer.defaults}
-                  save={save}
-                  crawledTeams={() => read().then((answer) => answer.crawled_teams)}
-                />
-              </div>
+            // Here and not above the tabs, where the band is
+            content: failed ? (
+              <Message>The settings could not be loaded. Reload the page.</Message>
+            ) : (
+              answer && (
+                <div className="flex max-w-2xl flex-col gap-4">
+                  <SyncStatus
+                    client={client}
+                    moduleId={moduleId}
+                    hasSource={answer.source !== null}
+                    teams={teams}
+                    reload={loadTeams}
+                  />
+                  <SourceForm
+                    source={answer.source ?? answer.defaults}
+                    save={save}
+                    crawledTeams={() => read().then((answer) => answer.crawled_teams)}
+                  />
+                </div>
+              )
             ),
           },
         ],
       }}
-    >
-      {failed && <Message>The settings could not be loaded. Reload the page.</Message>}
-    </PageLayout>
+    />
   );
 }

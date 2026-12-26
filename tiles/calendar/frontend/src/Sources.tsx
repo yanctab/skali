@@ -1,5 +1,14 @@
 import { ApiError, type Client } from "@skali/client";
-import { Badge, Button, ConfirmDialog, Hint, Message, Panel, SectionTitle } from "@skali/kit";
+import {
+  Badge,
+  Button,
+  CalendarDays,
+  ConfirmDialog,
+  Hint,
+  Message,
+  Panel,
+  SectionTitle,
+} from "@skali/kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SourceForm, type Source } from "./SourceForm";
 
@@ -46,9 +55,10 @@ export function SourcesTab({ client, moduleId }: TabProps) {
 
   return (
     <div className="flex max-w-2xl flex-col gap-4">
-      {failed && <Message>The sources could not be loaded. Reload the page.</Message>}
-      {sources?.length === 0 && (
-        <p>No sources yet. Add the club's Svenskalag calendar to fill the calendar.</p>
+      {sources?.length === 0 && !adding && (
+        <Panel>
+          <p>No sources yet. Add the club's Svenskalag calendar to fill the calendar.</p>
+        </Panel>
       )}
       {sources && (
         <SourceList
@@ -62,7 +72,9 @@ export function SourcesTab({ client, moduleId }: TabProps) {
       )}
       {adding ? (
         <Panel>
-          <SectionTitle as="h2">New source</SectionTitle>
+          <SectionTitle as="h2" icon={<CalendarDays size={20} />}>
+            New source
+          </SectionTitle>
           <SourceForm
             source={null}
             save={async (source) => {
@@ -77,6 +89,7 @@ export function SourcesTab({ client, moduleId }: TabProps) {
           <Button onClick={() => setAdding(true)}>Add source</Button>
         </div>
       )}
+      {failed && <Message>The sources could not be loaded. Reload the page.</Message>}
     </div>
   );
 }
@@ -149,7 +162,9 @@ function SourceCard({ source, save, remove }: CardProps) {
     <Panel>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
-          <SectionTitle as="h2">{source.name}</SectionTitle>
+          <SectionTitle as="h2" icon={<CalendarDays size={20} />}>
+            {source.name}
+          </SectionTitle>
           <div className="flex flex-wrap items-center gap-2">
             <Badge>{source.sync_daily ? "Syncs daily" : "By hand only"}</Badge>
             <Hint as="span">{count(source.events)}</Hint>
