@@ -28,6 +28,7 @@ import {
   noFilter,
   periodPath,
   startDay,
+  stillThere,
   type Filter,
   type Kind,
   type Season,
@@ -82,6 +83,39 @@ export async function readTeams(
   return [...teams].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 }
 
+function readSeasons(
+  client: TilePageProps["client"],
+  moduleId: string,
+  prefix: string,
+): Promise<Season[]> {
+  const path = `${prefix}/seasons`;
+  return client.readModule<{ seasons: Season[] }>(moduleId, path).then(({ seasons }) => seasons);
+}
+
+/**
+ * What a page opens with: the lists there are to pick from, and what was saved
+ * without what is no longer in them.
+ */
+export async function openCalendar(
+  client: TilePageProps["client"],
+  moduleId: string,
+  prefix: string,
+  saved: Pick<ReturnType<typeof savedCalendar>, "read">,
+) {
+  // Without one of them the rest of the page is still of use
+  const [shown, teams, seasons] = await Promise.all([
+    saved.read().catch(() => null),
+    readTeams(client, moduleId, prefix).catch(() => null),
+    readSeasons(client, moduleId, prefix).catch(() => null),
+  ]);
+  return {
+    shown: shown && { ...shown, filter: stillThere(shown.filter, teams, seasons) },
+    teams,
+    seasons,
+    failed: teams === null || seasons === null,
+  };
+}
+
 /** The calendar of one tile. */
 export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & { preset: Preset }) {
   const [listed, setListed] = useState<Listed | null>(null);
@@ -98,6 +132,8 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     () => savedCalendar(client, moduleId, tileId, preset.prefix),
     [client, moduleId, tileId, preset.prefix],
   );
+  // Set when there is nothing, or not all, to filter by
+  const [unlisted, setUnlisted] = useState(false);
   // Nothing of the events is read until it is known what was saved
   const [restored, setRestored] = useState(false);
   // The day that was gone to, in the views of a period; where the list starts until one is
@@ -138,35 +174,31 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     [client, moduleId, preset.list, preset.noun],
   );
 
-  // What there is to filter by. Without it the list is still of use
-  useEffect(() => {
-    readTeams(client, moduleId, preset.prefix).then(setTeams, () => setFailed(true));
-    client.readModule<{ seasons: Season[] }>(moduleId, `${preset.prefix}/seasons`).then(
-      ({ seasons }) => setSeasons(seasons),
-      () => setFailed(true),
-    );
-  }, [client, moduleId, preset.prefix, changed]);
-
   useEffect(() => {
     let wanted = true;
-    saved
-      .read()
-      .then(
-        (shown) => {
-          if (!wanted || !shown) return;
-          setFilter(shown.filter);
-          setView(shown.view);
-        },
-        // Without it the page opens as it does the first time
-        () => {},
-      )
-      .finally(() => {
-        if (wanted) setRestored(true);
-      });
+    openCalendar(client, moduleId, preset.prefix, saved).then((opened) => {
+      if (!wanted) return;
+      if (opened.shown) {
+        setFilter(opened.shown.filter);
+        setView(opened.shown.view);
+      }
+      setTeams(opened.teams);
+      setSeasons(opened.seasons ?? []);
+      setUnlisted(opened.failed);
+      setRestored(true);
+    });
     return () => {
       wanted = false;
     };
-  }, [saved]);
+  }, [client, moduleId, preset.prefix, saved]);
+
+  // A change made here can bring a team or a season, or take one away
+  useEffect(() => {
+    if (changed === 0) return;
+    const unread = () => setUnlisted(true);
+    readTeams(client, moduleId, preset.prefix).then(setTeams, unread);
+    readSeasons(client, moduleId, preset.prefix).then(setSeasons, unread);
+  }, [client, moduleId, preset.prefix, changed]);
 
   // As a text, so that the list is not read again when the seasons arrive
   const start = startDay(filter.season, seasons, today());
@@ -375,7 +407,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
           </details>
         </Panel>
         {/* Nothing stands above the first panel, where the band is */}
-        {failed && (
+        {(failed || unlisted) && (
           <Message>The {preset.noun} could not be loaded. Reload the page to try again.</Message>
         )}
         {refused && <Message>{refused}</Message>}

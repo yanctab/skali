@@ -27,6 +27,19 @@ export interface Filter {
 export const noFilter: Filter = { teams: [], season: "", kinds: [], origins: [], club: true };
 
 /**
+ * The filter without what is no longer there to pick: a team or a season that
+ * was saved and is gone. A list that could not be read drops nothing.
+ */
+export function stillThere(filter: Filter, teams: string[] | null, seasons: Season[] | null): Filter {
+  const gone = seasons !== null && !seasons.some(({ name }) => name === filter.season);
+  return {
+    ...filter,
+    teams: teams ? filter.teams.filter((team) => teams.includes(team)) : filter.teams,
+    season: gone ? "" : filter.season,
+  };
+}
+
+/**
  * What the closed filters are headed with: how many of them narrow the list.
  * The team of a page that asks for one is not counted.
  */
