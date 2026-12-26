@@ -46,7 +46,7 @@ fn those_of(answer: &Value, sent: &Value) -> Value {
 #[test]
 fn a_saved_look_is_read_back() {
     run(async {
-        let app = TestApp::new(tile_games::module()).await;
+        let app = TestApp::new(tile_calendar::module()).await;
         let admin = app.admin().await;
 
         let stored = app.send(&admin, "PUT", LOOK, look()).await;
@@ -62,7 +62,7 @@ fn a_saved_look_is_read_back() {
 #[test]
 fn the_panel_the_opponent_weight_and_the_rest_of_the_look_are_stored() {
     run(async {
-        let app = TestApp::new(tile_games::module()).await;
+        let app = TestApp::new(tile_calendar::module()).await;
         let admin = app.admin().await;
         let rest = json!({
             "panel_colour": "#102030", "panel_opacity": 60, "opponent_weight": "regular",
@@ -79,7 +79,7 @@ fn the_panel_the_opponent_weight_and_the_rest_of_the_look_are_stored() {
 #[test]
 fn a_value_that_is_not_valid_is_refused_naming_the_field() {
     run(async {
-        let app = TestApp::new(tile_games::module()).await;
+        let app = TestApp::new(tile_calendar::module()).await;
         let admin = app.admin().await;
 
         let mut refused = Vec::new();
@@ -125,7 +125,7 @@ fn a_value_that_is_not_valid_is_refused_naming_the_field() {
 #[test]
 fn the_preview_draws_the_unsaved_look_as_a_png() {
     run(async {
-        let app = TestApp::new(tile_games::module()).await;
+        let app = TestApp::new(tile_calendar::module()).await;
         let admin = app.admin().await;
         app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
 
@@ -147,7 +147,7 @@ fn the_preview_draws_the_unsaved_look_as_a_png() {
 #[test]
 fn the_saved_look_is_what_render_draws_on_the_page_and_the_command_line() {
     run(async {
-        let app = TestApp::new(tile_games::module()).await;
+        let app = TestApp::new(tile_calendar::module()).await;
         let (_, ids) = next_weekend(&app, &TWO).await;
         let admin = app.admin().await;
         app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
@@ -202,7 +202,7 @@ fn the_saved_look_is_what_render_draws_on_the_page_and_the_command_line() {
 #[test]
 fn auto_adjust_is_on_in_a_new_look_and_is_stored() {
     run(async {
-        let app = TestApp::new(tile_games::module()).await;
+        let app = TestApp::new(tile_calendar::module()).await;
         let admin = app.admin().await;
 
         let new = app.get(&admin, LOOK).await;
@@ -220,7 +220,7 @@ fn auto_adjust_is_on_in_a_new_look_and_is_stored() {
 #[test]
 fn with_auto_adjust_the_stored_area_sizes_and_weights_are_not_used() {
     run(async {
-        let app = TestApp::new(tile_games::module()).await;
+        let app = TestApp::new(tile_calendar::module()).await;
         let (_, ids) = next_weekend(&app, &TWO).await;
         let admin = app.admin().await;
         app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
@@ -251,7 +251,7 @@ fn with_auto_adjust_the_stored_area_sizes_and_weights_are_not_used() {
 #[test]
 fn the_preview_takes_1_to_12_made_up_games_and_refuses_another_number() {
     run(async {
-        let app = TestApp::new(tile_games::module()).await;
+        let app = TestApp::new(tile_calendar::module()).await;
         let admin = app.admin().await;
         app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
 

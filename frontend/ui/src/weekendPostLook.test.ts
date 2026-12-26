@@ -2,8 +2,12 @@ import { createClient } from "@skali/client";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { LookFields, saveLook, type Look } from "../../../tiles/games/frontend/src/post/Look";
-import { drawPreview, Preview, PreviewView } from "../../../tiles/games/frontend/src/post/Preview";
+import { LookFields, saveLook, type Look } from "../../../tiles/calendar/frontend/src/post/Look";
+import {
+  drawPreview,
+  Preview,
+  PreviewView,
+} from "../../../tiles/calendar/frontend/src/post/Preview";
 
 const look: Look = {
   area_left: 10,
@@ -37,12 +41,12 @@ it("sets the look in fields beside a preview with the list area outlined", async
     () => {},
   );
 
-  const drawn = await drawPreview(client, "games", look);
-  const refused = await saveLook(client, "games", look);
+  const drawn = await drawPreview(client, "calendar", look);
+  const refused = await saveLook(client, "calendar", look);
   const fields = renderToStaticMarkup(h(LookFields, { look, refused, onChange: () => {} }));
   const preview = renderToStaticMarkup(h(PreviewView, { look, ...drawn }));
 
-  const route = "/api/modules/games/admin/weekend-post";
+  const route = "/api/modules/calendar/admin/weekend-post";
   expect({
     sent,
     numbers: [...fields.matchAll(/type="number"[^>]*value="([^"]*)"/g)].map((found) => found[1]),
@@ -136,7 +140,7 @@ async function previewOf(width: number, height: number, auto_adjust: boolean) {
     () => {},
   );
   const shown = { ...look, auto_adjust };
-  const drawn = await drawPreview(client, "games", shown);
+  const drawn = await drawPreview(client, "calendar", shown);
   return renderToStaticMarkup(h(PreviewView, { look: shown, ...drawn }));
 }
 
@@ -174,9 +178,9 @@ it("draws the number of made-up games chosen, from 1 to 12", async () => {
     () => {},
   );
 
-  await drawPreview(client, "games", look, 9);
+  await drawPreview(client, "calendar", look, 9);
   const preview = renderToStaticMarkup(
-    h(Preview, { client, moduleId: "games", look, background: 0 }),
+    h(Preview, { client, moduleId: "calendar", look, background: 0 }),
   );
 
   expect({

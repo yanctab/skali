@@ -1,13 +1,14 @@
 //! The weekend post's home venues and next weekend's rows, through skali's
 //! real router.
 
-use chrono::{Datelike, NaiveDate, TimeDelta, Utc};
-use chrono_tz::Europe::Stockholm;
+mod common;
 
+use chrono::{NaiveDate, TimeDelta, Utc};
+use chrono_tz::Europe::Stockholm;
+use common::{Feed, ADMIN, URL};
 use skali_module_api::serde_json::{json, Value};
 use skali_testing::{run, Caller, TestApp};
 
-const ADMIN: &str = "admin@club.example";
 const SETTINGS: &str = "/admin/weekend-post/settings";
 const VENUES: &str = "/admin/weekend-post/venues";
 
@@ -25,47 +26,22 @@ fn event(uid: &str, date: NaiveDate, team: &str, opponent: &str, venue: &str) ->
     )
 }
 
-/// Stores the events, in the seasons around today: each takes those of its
-/// own half year.
+/// Stores the events, as a sync of the club's source does.
 async fn stored(app: &TestApp, events: &str) {
-    let file = std::env::temp_dir().join(format!(
-        "skali-post-rows-{}-{:?}.ics",
-        std::process::id(),
-        std::thread::current().id()
-    ));
-    std::fs::write(&file, format!("BEGIN:VCALENDAR\n{events}END:VCALENDAR\n")).unwrap();
-    let path = file.to_str().unwrap();
-    let mut seasons: Vec<(&str, String, String)> = [-7, 0, 70]
-        .map(|days| today() + TimeDelta::days(days))
-        .map(|date| {
-            let (half, short) = if date.month() <= 6 {
-                ("spring", "VT")
-            } else {
-                ("autumn", "HT")
-            };
-            let name = format!("{short}-{:02}", date.year() % 100);
-            (half, date.year().to_string(), name)
-        })
-        .to_vec();
-    seasons.dedup();
-    for (half, year, name) in &seasons {
-        for command in [
-            &["seasons", "add", "--half", half, "--year", year][..],
-            &[
-                "seasons",
-                "set-source",
-                name,
-                "--url",
-                "https://calendar.example/feed.ics",
-                "--team-suffix",
-                "Example Club",
-            ],
-            &["sync", name, "--file", path],
-        ] {
-            app.command(ADMIN, command).await.unwrap();
-        }
-    }
-    std::fs::remove_file(file).unwrap();
+    let feed = Feed::of(events);
+    let add = [
+        "source",
+        "add",
+        "club",
+        "--url",
+        URL,
+        "--team-suffix",
+        "Example Club",
+    ];
+    app.command(ADMIN, &add).await.unwrap();
+    app.command(ADMIN, &["sync", "club", "--file", feed.path()])
+        .await
+        .unwrap();
 }
 
 async fn save_venues(app: &TestApp, admin: &Caller, venues: Value) {
@@ -77,7 +53,7 @@ async fn save_venues(app: &TestApp, admin: &Caller, venues: Value) {
 #[test]
 fn the_saved_venues_are_tidied_and_the_coming_venues_are_counted() {
     run(async {
-        let app = TestApp::new(tile_games::module()).await;
+        let app = TestApp::new(tile_calendar::module()).await;
         let admin = app.admin().await;
         let on = |days| today() + TimeDelta::days(days);
         let events = [
@@ -114,7 +90,7 @@ fn the_saved_venues_are_tidied_and_the_coming_venues_are_counted() {
 #[test]
 fn next_weekends_home_games_are_answered_as_rows() {
     run(async {
-        let app = TestApp::new(tile_games::module()).await;
+        let app = TestApp::new(tile_calendar::module()).await;
         let admin = app.admin().await;
         let weekend = app.get(&admin, "/weekend-post/weekend").await.body;
         let saturday: NaiveDate = weekend["saturday"].as_str().unwrap().parse().unwrap();
@@ -159,9 +135,9 @@ fn next_weekends_home_games_are_answered_as_rows() {
 }
 
 #[test]
-fn the_rows_take_games_post_and_the_settings_and_venues_games_configure() {
+fn the_rows_take_calendar_post_and_the_settings_and_venues_calendar_configure() {
     run(async {
-        let app = TestApp::new(tile_games::module()).await;
+        let app = TestApp::new(tile_calendar::module()).await;
         let bob = app.user("bob@club.example").await;
         let visitor = app.anonymous();
         let ungranted = [

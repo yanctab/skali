@@ -12,14 +12,6 @@ chrono-tz = { version = "0.10", default-features = false }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 tokio = { version = "1", features = ["rt"] }
 tracing = "0.1"
-# The weekend post is an SVG drawn to PNG. Without "system-fonts", so that no
-# font of the machine can be read
-resvg = { version = "0.45", default-features = false, features = ["text", "raster-images"] }
-# The background goes into the SVG as base64, and its size is read from its header
-base64 = "0.22"
-imagesize = "0.13"
-# The widths of texts, for the layout
-ttf-parser = "0.25"
 
 [dev-dependencies]
 skali-testing = { path = "../../../backend/crates/testing" }

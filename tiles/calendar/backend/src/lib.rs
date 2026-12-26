@@ -1,5 +1,7 @@
 //! The `calendar` module. See the tile spec in `../../README.md`.
 
+use skali_module_api::axum::extract::DefaultBodyLimit;
+use skali_module_api::axum::handler::Handler;
 use skali_module_api::{Command, Module, Permission, Route, Rule, Tile, Visibility};
 
 mod api;
@@ -7,6 +9,7 @@ mod cli;
 mod events;
 mod fetch;
 mod ical;
+mod post;
 mod repo;
 mod season;
 mod source;
@@ -46,6 +49,14 @@ pub fn module() -> Module {
                 .available_with("calendar.sync")
                 .route("/calendar/sync"),
         )
+        .tile(
+            Tile::new("weekend-post")
+                .title("Weekend post")
+                .description("The coming weekend, ready to post")
+                .icon("image")
+                .available_with("calendar.post")
+                .route("/calendar/weekend-post"),
+        )
         // The others take a logged-in user by rule, so that neither can be granted
         // to the public; the grant of `calendar-admin` is left to admins.
         .permissions([
@@ -53,6 +64,7 @@ pub fn module() -> Module {
             Permission::new("sync", Rule::LoggedIn).tile("calendar-sync"),
             Permission::new("runs.read", Rule::LoggedIn).tile("calendar-sync"),
             Permission::new("configure", Rule::LoggedIn).tile("calendar-admin"),
+            Permission::new("post", Rule::Public).tile("weekend-post"),
         ])
         .routes([
             Route::get("/events", "read", api::read_events),
@@ -65,11 +77,67 @@ pub fn module() -> Module {
             Route::post("/admin/sources", "configure", api::create),
             Route::put("/admin/sources/{id}", "configure", api::update),
             Route::delete("/admin/sources/{id}", "configure", api::delete),
+            Route::get("/weekend-post/weekend", "post", post::weekend),
+            Route::get("/weekend-post", "post", post::routes::read_post),
+            Route::post("/weekend-post/render", "post", post::routes::render),
+            Route::get("/weekend-post/sample", "post", post::api::sample),
+            Route::get(
+                "/admin/weekend-post/settings",
+                "configure",
+                post::routes::read_settings,
+            ),
+            Route::put(
+                "/admin/weekend-post/settings",
+                "configure",
+                post::routes::put_settings,
+            ),
+            Route::get(
+                "/admin/weekend-post/look",
+                "configure",
+                post::routes::read_look,
+            ),
+            Route::put(
+                "/admin/weekend-post/look",
+                "configure",
+                post::routes::put_look,
+            ),
+            Route::post(
+                "/admin/weekend-post/preview",
+                "configure",
+                post::routes::preview,
+            ),
+            Route::post(
+                "/admin/weekend-post/sample",
+                "configure",
+                post::routes::save_sample,
+            ),
+            Route::get(
+                "/admin/weekend-post/venues",
+                "configure",
+                post::routes::venues,
+            ),
+            Route::get(
+                "/admin/weekend-post/background",
+                "configure",
+                post::api::background,
+            ),
+            Route::post(
+                "/admin/weekend-post/background",
+                "configure",
+                // axum's own limit for a body is below the picture's
+                post::api::put_background
+                    .layer(DefaultBodyLimit::max(post::image::MAX_BYTES + 1024)),
+            ),
         ])
-        .tools([tools::list_events(), tools::list_calendar_teams()])
+        .tools([
+            tools::list_events(),
+            tools::list_calendar_teams(),
+            tools::list_weekend_home_games(),
+        ])
         .commands([
             Command::new(cli::source_command(), "configure", cli::source),
             Command::new(cli::sync_command(), "sync", cli::sync),
+            Command::new(post::cli::post_command(), "configure", post::cli::post),
         ])
         .tick(tick::run)
         .migrations(skali_module_api::embed_migrations!("migrations"))

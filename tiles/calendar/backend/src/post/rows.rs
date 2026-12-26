@@ -5,14 +5,14 @@ use std::collections::HashMap;
 use chrono::{DateTime, FixedOffset, NaiveDate};
 use skali_module_api::serde::{Deserialize, Serialize};
 
-use crate::games::Listed;
+use crate::events::Listed;
 use crate::source::Status;
 
 #[cfg(test)]
 mod tests;
 
-/// What the rows need to know of a game. It reads a game as `games games
-/// --json` prints it, and ignores the other fields.
+/// What the rows need to know of a game. It reads a game written with the
+/// fields of the calendar's events, and ignores the others.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(crate = "skali_module_api::serde")]
 pub struct Input {
@@ -106,7 +106,11 @@ impl HomeGame {
     /// Our team, or both of an internal game.
     pub fn teams(&self) -> Vec<String> {
         let entries = std::iter::once(&self.entry).chain(&self.other);
-        entries.map(|entry| entry.team.clone()).collect()
+        // A feed's match without a team in its title has none
+        entries
+            .map(|entry| entry.team.clone())
+            .filter(|team| !team.is_empty())
+            .collect()
     }
 }
 
@@ -208,7 +212,9 @@ pub fn by_day(mut home: Vec<Input>) -> Vec<HomeDay> {
 /// cancelled entry is not one game with a scheduled one, and all-day entries,
 /// such as a cup two of our teams play in, stay one per team.
 fn twins(a: &Input, b: &Input) -> bool {
-    a.team != b.team
+    !a.team.is_empty()
+        && !b.team.is_empty()
+        && a.team != b.team
         && !a.all_day
         && !b.all_day
         && a.status == b.status

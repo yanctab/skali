@@ -77,7 +77,7 @@ impl From<Stored> for Settings {
 pub async fn load(db: &PgPool) -> Result<Settings, sqlx::Error> {
     let stored: Option<Stored> = sqlx::query_as(
         "SELECT home_venues, post_template, line_template, day_template
-         FROM games.post_settings WHERE id = 1",
+         FROM calendar.post_settings WHERE id = 1",
     )
     .fetch_optional(db)
     .await?;
@@ -87,7 +87,7 @@ pub async fn load(db: &PgPool) -> Result<Settings, sqlx::Error> {
 /// Saves what `change` gives and answers the settings as stored.
 pub async fn save(db: &PgPool, change: &Change) -> Result<Settings, sqlx::Error> {
     let stored: Stored = sqlx::query_as(
-        "INSERT INTO games.post_settings AS old
+        "INSERT INTO calendar.post_settings AS old
              (id, home_venues, post_template, line_template, day_template)
          VALUES (1, COALESCE($1, '{}'), $2, $3, $4)
          ON CONFLICT (id) DO UPDATE SET

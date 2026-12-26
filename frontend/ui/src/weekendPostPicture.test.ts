@@ -2,9 +2,9 @@ import { createClient } from "@skali/client";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { Picture } from "../../../tiles/games/frontend/src/post/Picture";
-import type { Post } from "../../../tiles/games/frontend/src/post/PostRows";
-import { writeText } from "../../../tiles/games/frontend/src/post/PostText";
+import { Picture } from "../../../tiles/calendar/frontend/src/post/Picture";
+import type { Post } from "../../../tiles/calendar/frontend/src/post/PostRows";
+import { writeText } from "../../../tiles/calendar/frontend/src/post/PostText";
 
 const row = {
   id: "7",
@@ -34,8 +34,8 @@ it("shows the picture of the ticked games to download, or why there is none", as
     renderToStaticMarkup(h(Picture, { png, reason }));
 
   // The text comes with or without a picture
-  const both = await writeText(client, "games", post, new Set());
-  const one = await writeText(client, "games", post, new Set(["9"]));
+  const both = await writeText(client, "calendar", post, new Set());
+  const one = await writeText(client, "calendar", post, new Set(["9"]));
   const drawn = shown("UE5H", null);
   const why = {
     no_background: "No background uploaded yet",

@@ -2,9 +2,9 @@ import { createClient } from "@skali/client";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import type { Post } from "../../../tiles/games/frontend/src/post/PostRows";
-import { PostText, writeText } from "../../../tiles/games/frontend/src/post/PostText";
-import { saveTemplates, TemplatesView } from "../../../tiles/games/frontend/src/post/Templates";
+import type { Post } from "../../../tiles/calendar/frontend/src/post/PostRows";
+import { PostText, writeText } from "../../../tiles/calendar/frontend/src/post/PostText";
+import { saveTemplates, TemplatesView } from "../../../tiles/calendar/frontend/src/post/Templates";
 
 const row = {
   id: "7+8",
@@ -38,10 +38,10 @@ it("edits the three templates, and writes the ticked games into a box to edit an
   );
 
   // The second game is unticked, then none is left to write about
-  const written = await writeText(client, "games", post, new Set(["9"]));
-  const changed = await writeText(client, "games", post, new Set());
-  const none = await writeText(client, "games", post, new Set(["7+8", "9"]));
-  const refused = await saveTemplates(client, "games", templates);
+  const written = await writeText(client, "calendar", post, new Set(["9"]));
+  const changed = await writeText(client, "calendar", post, new Set());
+  const none = await writeText(client, "calendar", post, new Set(["7+8", "9"]));
+  const refused = await saveTemplates(client, "calendar", templates);
   const fields = renderToStaticMarkup(
     h(TemplatesView, {
       templates,
@@ -55,8 +55,8 @@ it("edits the three templates, and writes the ticked games into a box to edit an
   );
   const box = renderToStaticMarkup(h(PostText, { text: "Games\n10:00", onText: nothing }));
 
-  const render = "POST /api/modules/games/weekend-post/render";
-  const settings = "PUT /api/modules/games/admin/weekend-post/settings";
+  const render = "POST /api/modules/calendar/weekend-post/render";
+  const settings = "PUT /api/modules/calendar/admin/weekend-post/settings";
   expect({
     written: [written, changed, none],
     sent,

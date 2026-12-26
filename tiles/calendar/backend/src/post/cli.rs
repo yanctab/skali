@@ -1,4 +1,4 @@
-//! `skali games post render`.
+//! `skali calendar post render`.
 
 use std::path::PathBuf;
 
@@ -13,11 +13,9 @@ use super::names::Language;
 use super::render::render_png;
 use super::rows::{rows, Input};
 use super::template::Templates;
-use super::{saved, settings};
-use crate::api;
-use crate::games::{Filter, Listed};
+use super::{games, saved, settings, weekend_of};
 
-/// `skali games post render`.
+/// `skali calendar post render`.
 pub fn post_command() -> Command {
     let option = |name: &'static str| Arg::new(name).long(name).allow_hyphen_values(true);
     let path = |name| option(name).value_parser(value_parser!(PathBuf));
@@ -30,8 +28,8 @@ pub fn post_command() -> Command {
         )
         .arg(path("out").required(true).help("Where to write the PNG"))
         .arg(path("games").help(
-            "Draw the games of this file, as `games games <season> --json` prints them, \
-             instead of the stored ones",
+            "Draw the games of this JSON file, `{\"games\": [...]}` with the fields of the \
+             calendar's events, instead of the stored ones",
         ))
         .arg(option("venues").help("The home venues, comma-separated. Default: the saved ones"))
         .arg(
@@ -142,15 +140,13 @@ async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
             .await
             .map_err(|_| "could not read the stored background")?
             .ok_or(
-                "there is no stored background: upload one in the games settings or give \
+                "there is no stored background: upload one in the calendar settings or give \
                  --background",
             )?,
     };
 
     let date = matches.get_one::<NaiveDate>("weekend").copied();
-    let (saturday, sunday) = super::weekend_of(ctx, date)
-        .await
-        .map_err(|_| "could not read the seasons")?;
+    let (saturday, sunday) = weekend_of(date);
     let games = match matches.get_one::<PathBuf>("games") {
         Some(file) => filed(file, saturday, sunday)?,
         None => stored(ctx, saturday, sunday).await?,
@@ -191,7 +187,7 @@ fn read(path: &PathBuf, what: &str) -> Result<Vec<u8>, String> {
 /// The games of the weekend among those of the file.
 fn filed(file: &PathBuf, from: NaiveDate, to: NaiveDate) -> Result<Vec<Input>, String> {
     let mut printed: Printed = serde_json::from_slice(&read(file, "the games file")?)
-        .map_err(|error| format!("the games file is not like `games --json` prints: {error}"))?;
+        .map_err(|error| format!("the games file cannot be read: {error}"))?;
     printed
         .games
         .retain(|game| (from..=to).contains(&game.starts_at.date_naive()));
@@ -206,17 +202,8 @@ struct Printed {
 
 /// The stored games of the weekend, of every status.
 async fn stored(ctx: &Ctx, from: NaiveDate, to: NaiveDate) -> Result<Vec<Input>, String> {
-    let filter = Filter {
-        from: Some(from),
-        to: Some(to),
-        ..Filter::default()
-    };
-    let games = api::games(ctx, &filter)
+    let games = games(ctx, from, to)
         .await
         .map_err(|_| "could not read the games")?;
-    Ok(games
-        .into_iter()
-        .map(Listed::from)
-        .map(Input::from)
-        .collect())
+    Ok(games.into_iter().map(Input::from).collect())
 }

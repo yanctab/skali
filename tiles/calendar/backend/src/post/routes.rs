@@ -21,9 +21,8 @@ use super::rows::{rows, Day, Input, Rows};
 use super::saved::{self, Fields};
 use super::settings::{self, Change, Settings};
 use super::template::Templates;
-use super::{image, sample, weekend, zone};
-use crate::api;
-use crate::games::{Filter, Listed};
+use super::{games, image, sample, weekend_of};
+use crate::zone;
 
 /// How far ahead the venues are counted.
 const COMING: Days = Days::new(56);
@@ -47,20 +46,10 @@ struct Weekend {
 }
 
 async fn next_weekend(ctx: &Ctx) -> Option<Weekend> {
-    let (Ok(zone), Ok(settings)) = (zone(ctx).await, settings::load(ctx.db()).await) else {
-        return None;
-    };
-    let (saturday, sunday) = weekend::next(Utc::now(), zone);
-    let filter = Filter {
-        from: Some(saturday),
-        to: Some(sunday),
-        ..Filter::default()
-    };
-    let games = api::games(ctx, &filter).await.ok()?;
-    let games = games
-        .into_iter()
-        .map(|stored| Input::from(Listed::from(stored)))
-        .collect();
+    let settings = settings::load(ctx.db()).await.ok()?;
+    let (saturday, sunday) = weekend_of(None);
+    let games = games(ctx, saturday, sunday).await.ok()?;
+    let games = games.into_iter().map(Input::from).collect();
     Some(Weekend {
         saturday,
         sunday,
@@ -265,7 +254,7 @@ pub async fn save_sample(ctx: Ctx) -> Response {
     if image::set_sample(ctx.db(), &png).await.is_err() {
         return failed();
     }
-    let action = "games.weekend_post.sample_saved";
+    let action = "calendar.weekend_post.sample_saved";
     if ctx.audit(action, None, json!({})).await.is_err() {
         return failed();
     }
@@ -294,7 +283,7 @@ pub async fn put_settings(ctx: Ctx, body: Result<Json<Change>, JsonRejection>) -
     };
     // Counts only: the log holds no names (ADR 0016)
     let details = json!({ "home_venues": settings.home_venues.len() });
-    let action = "games.weekend_post.settings_updated";
+    let action = "calendar.weekend_post.settings_updated";
     if ctx.audit(action, None, details).await.is_err() {
         return failed();
     }
@@ -323,7 +312,7 @@ pub async fn put_look(ctx: Ctx, body: Result<Json<Fields>, JsonRejection>) -> Re
     if saved::save(ctx.db(), &fields).await.is_err() {
         return failed();
     }
-    let action = "games.weekend_post.look_updated";
+    let action = "calendar.weekend_post.look_updated";
     if ctx.audit(action, None, json!({})).await.is_err() {
         return failed();
     }
@@ -333,19 +322,14 @@ pub async fn put_look(ctx: Ctx, body: Result<Json<Fields>, JsonRejection>) -> Re
 /// `GET /admin/weekend-post/venues`: the venues of the games of the next
 /// weeks, the most used first.
 pub async fn venues(ctx: Ctx) -> Response {
-    let today = api::today();
-    let filter = Filter {
-        from: Some(today),
-        to: Some(today + COMING),
-        ..Filter::default()
-    };
-    let Ok(games) = api::games(&ctx, &filter).await else {
+    let today = zone::today(Utc::now());
+    let Ok(games) = games(&ctx, today, today + COMING).await else {
         return failed();
     };
     let mut counts: HashMap<String, usize> = HashMap::new();
-    for stored in games {
-        if !stored.game.venue.is_empty() {
-            *counts.entry(stored.game.venue).or_default() += 1;
+    for game in games {
+        if !game.venue.is_empty() {
+            *counts.entry(game.venue).or_default() += 1;
         }
     }
     let mut counts: Vec<(String, usize)> = counts.into_iter().collect();

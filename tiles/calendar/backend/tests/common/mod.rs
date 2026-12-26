@@ -1,5 +1,6 @@
 //! What the integration tests of the calendar share.
 
+use chrono::NaiveDate;
 use skali_module_api::serde_json::{json, Value};
 use skali_testing::{Caller, TestApp};
 
@@ -8,6 +9,7 @@ pub const ADMIN: &str = "admin@club.example";
 pub const URL: &str = "https://127.0.0.1:1/feed.ics?key=private-key";
 
 /// The calendar with the module's tiles, and its admin.
+#[allow(dead_code)] // Not every test binary uses it
 pub async fn app() -> (TestApp, Caller) {
     let app = TestApp::new(tile_calendar::module()).await;
     let admin = app.admin().await;
@@ -57,4 +59,54 @@ impl Drop for Feed {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
     }
+}
+
+/// P12 and F11.
+#[allow(dead_code)] // Not every test binary uses it
+pub const TWO: [(&str, &str, &str); 2] = [("P12", "10", "North IF"), ("F11", "13", "South BK")];
+
+/// Next weekend's home games, all on the Saturday, each a team, an hour and an
+/// opponent. Answers the Saturday and the ids of their rows.
+#[allow(dead_code)]
+pub async fn next_weekend(app: &TestApp, games: &[(&str, &str, &str)]) -> (NaiveDate, Vec<String>) {
+    let admin = app.admin().await;
+    let weekend = app.get(&admin, "/weekend-post/weekend").await.body;
+    let saturday: NaiveDate = weekend["saturday"].as_str().unwrap().parse().unwrap();
+    let events: String = games
+        .iter()
+        .map(|(team, hour, opponent)| {
+            format!(
+                "BEGIN:VEVENT\nUID:{team}\n\
+                 SUMMARY:Match: Example Club - {opponent} // {team} Example Club\n\
+                 DTSTART;TZID=Europe/Stockholm:{}T{hour}0000\nLOCATION:Sport Hall\nEND:VEVENT\n",
+                saturday.format("%Y%m%d")
+            )
+        })
+        .collect();
+    let feed = Feed::of(&events);
+    for command in [
+        &[
+            "source",
+            "add",
+            "club",
+            "--url",
+            URL,
+            "--team-suffix",
+            "Example Club",
+        ][..],
+        &["sync", "club", "--file", feed.path()],
+    ] {
+        app.command(ADMIN, command).await.unwrap();
+    }
+    let venues = json!({ "home_venues": ["sport hall"] });
+    app.send(&admin, "PUT", "/admin/weekend-post/settings", venues)
+        .await;
+    let post = app.get(&admin, "/weekend-post").await.body;
+    let ids = post["days"][0]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row: &Value| row["id"].as_str().unwrap().to_string())
+        .collect();
+    (saturday, ids)
 }

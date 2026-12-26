@@ -2,9 +2,9 @@ import { createClient } from "@skali/client";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { Background, upload } from "../../../tiles/games/frontend/src/post/Background";
+import { Background, upload } from "../../../tiles/calendar/frontend/src/post/Background";
 
-const route = "/api/modules/games/admin/weekend-post/background";
+const route = "/api/modules/calendar/admin/weekend-post/background";
 
 it("uploads a chosen background, says why one is refused, and previews the stored one", async () => {
   const sent: string[] = [];
@@ -25,9 +25,9 @@ it("uploads a chosen background, says why one is refused, and previews the store
 
   const said = [];
   for (const file of [png, png, svg, big]) {
-    said.push(await upload(client, "games", file));
+    said.push(await upload(client, "calendar", file));
   }
-  const tab = renderToStaticMarkup(h(Background, { client, moduleId: "games" }));
+  const tab = renderToStaticMarkup(h(Background, { client, moduleId: "calendar" }));
 
   const unsupported = "That file is not a PNG, WebP or JPEG picture. Choose another one.";
   expect({
