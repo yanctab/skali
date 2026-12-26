@@ -15,6 +15,7 @@
 - Revised by: ADR 0028 (§3: the first shared code a module chooses to use is `skali-crawling`; it
   is not part of the contract)
 - Revised by: ADR 0030 (§2: the context also gives skali's timezone)
+- Revised by: ADR 0031 (§2: the context also sends mail; §3: mail is no longer the module's own)
 
 ## Context
 
@@ -56,14 +57,18 @@ The contract between skali and a module is:
   permission check, the module's own database, and the audit call (ADR 0018).
   (Revised by ADR 0030: the context also gives skali's timezone, `ctx.timezone()`, in routes,
   commands, tools and the tick.)
+  (Revised by ADR 0031: the context also sends mail, `ctx.mail().send(..)`, with no permission of
+  its own.)
 
 Nothing else is part of the contract now.
 
 ### 3. What a module brings itself, until it is reused
 
-- Settings, schedules and background work, mail, file storage and an outgoing HTTP client are
+- Settings, schedules and background work, file storage and an outgoing HTTP client are
   **not** in the contract. A module that needs one of them builds it as part of its own code, and
   may use third-party crates for it (ADR 0018).
+  (Revised by ADR 0031: mail is in the contract. skali has one mail sender; its second user is
+  the platform's own mails.)
 - When a second module needs the same thing, it moves into skali as shared code that a module
   chooses to use, through its own decision record. This is the rule ADR 0005 §10 already has
   for domain helpers, now applied to these parts too.
@@ -125,6 +130,7 @@ Nothing else is part of the contract now.
   reaching the admin's actions.
 - Negative: the first module that needs a schedule or mail builds it alone, and moving it into
   skali later is extra work.
+  (Revised by ADR 0031: mail is in skali before any module has built it.)
 - Negative: until something is shared, two modules may solve the same need in different ways.
 - Negative: the admin has no single place that lists what runs in the background.
 - Negative: splitting a module later means moving its tables; accepted, because guessing the
@@ -139,3 +145,8 @@ Nothing else is part of the contract now.
   the audit call into the contract, in the form it describes.)
 - ADR 0010: header line; "job runs" removed from the admin interface in §6.
 - `docs/vision.md`: the line about the consistent surface.
+
+## Edits made in other documents (2026-12-26)
+
+- By ADR 0031, in this record: header line; note in §2 that the context sends mail; mail taken
+  out of the list in §3; note in the consequences.

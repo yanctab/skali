@@ -36,6 +36,7 @@
 - **Forgot password:** "send me a link" by email; the link works once and expires after 30
   minutes. An administrator can also send a new link. Requires outgoing email (SMTP) from the
   backend. SMTP server, account, sender address and name are configuration (ADR 0003), not code.
+  These mails will be sent by skali's one mail sender (ADR 0031).
 - **Brute force protection:** rate limiting per account and per IP address with growing delays
   instead of a hard lockout (a hard lockout lets anyone lock out a coach by typing wrong
   passwords). Failed and successful logins go to the audit log.

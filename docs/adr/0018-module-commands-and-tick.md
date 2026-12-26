@@ -7,6 +7,8 @@
 - Revised by: ADR 0028 (§6: a module may also depend on skali's shared crates)
 - Revised by: ADR 0030 (§2: the tick's schedule stays a deployment value, and the tick has skali's
   timezone)
+- Revised by: ADR 0031 (§6: mail is skali's, sent through the contract; §1: `mail` is a reserved
+  name)
 
 ## Context
 
@@ -39,6 +41,7 @@
 - **A module id may not equal the name of a platform command**, such as `serve`, `migrate`,
   `admin`, `tick` or `help`. A build with such a module does not start, like any other fault in
   its set of modules.
+  (Revised by ADR 0031: `mail` is such a name, for `skali mail test`.)
 - **Nor may it equal the first part of the platform's own audit action names**, such as `theme`
   or `tile` (§4), so that a module's entries cannot look like the platform's.
 - Results go to stdout and logs to stderr (ADR 0009 §3). A refused or failed command ends with a
@@ -96,8 +99,10 @@
 
 ### 6. What stays the module's own
 
-- **Settings, mail and files** stay the module's own, as do schedules, run history and outgoing
+- **Settings and files** stay the module's own, as do schedules, run history and outgoing
   HTTP (ADR 0012 §3).
+  (Revised by ADR 0031: mail is not the module's own. skali has one mail sender, and a module
+  sends through `ctx.mail().send(..)`.)
 - `skali-module-api` is the only **skali** crate a module depends on. A module **may use
   third-party crates** for what it brings itself, such as an HTTP client.
   (Revised by ADR 0028: it may also depend on skali's shared crates.)
@@ -133,3 +138,8 @@ games, is refused the same command.
   lists command-line commands, says how background work is started and allows third-party crates;
   the note on ADR 0005 §4 and §9 in its own list of edits.
 - ADR 0005: header line.
+
+## Edits made in other documents (2026-12-26)
+
+- By ADR 0031, in this record: header line; note in §1 that `mail` is a reserved name; mail taken
+  out of §6.

@@ -23,6 +23,7 @@
   for now)
 - Revised by: ADR 0028 (§1: which shared crates a module may depend on; §10: the fetch of a page
   and the `robots.txt` reader are shared code in skali)
+- Revised by: ADR 0031 (§10: mail is shared code in skali, and the context sends it)
 - Date: 2026-12-19
 
 ## Context
@@ -207,6 +208,8 @@ skali stays small: structure, not domain features.
 - Login and access (ADR 0002), the admin interface, the module contract in this ADR,
   translations, audit; jobs, mail and file storage once more than one module needs them
   (ADR 0012).
+  (Revised by ADR 0031: mail is in skali. It has one mail sender, used by modules through the
+  context and, in time, by the platform's own mails.)
 - The **admin interface**: configures skali (users, groups, tiles, audit log). Part of
   the platform, not a tile.
 - **Generic tiles** in the skali repo, included per build variant (ADR 0010 §4, §5):
@@ -316,3 +319,7 @@ of the same parts.
 ## Open questions
 
 - Time registration requirements are assumptions until that project is specified.
+
+## Edits made in other documents (2026-12-26)
+
+- By ADR 0031, in this record: header line; note in §10 that mail is in skali.
