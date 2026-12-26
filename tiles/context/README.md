@@ -362,6 +362,12 @@ The search is Postgres full-text search with the `swedish` configuration, so tha
 `-word` work. A match in a title or heading ranks above one in the text; of equal matches the more
 recently changed page comes first. Only pages with status `ok` are found.
 
+The search page's extracts are plain text: the chunk's Markdown is read and its marks are left
+out, before the extract is cut from it, so that no half of a link or of a table row is left. A
+link and a picture keep their words, a table its cells, and a numbered list its numbers. What only
+looks like Markdown, such as `snake_case` or `2 * 3`, stays. The command and MCP give the extract
+in Markdown, as written.
+
 `skali context search "<query>" --as <email>` prints the hits. It takes `context.search`.
 
 | Option | Does |
@@ -400,7 +406,7 @@ Under `/api/modules/context`. Refusals are 400, 401, 403, 413, 415 or 429 with `
 | `PUT /admin/documents/{id}` with the same body | `context.configure` | `200 {"id": n}`; `400` or `413` as for adding; `404` with `no_document`. `file_name` and `fetched` are not changed |
 | `PUT /admin/documents/{id}?replace=true` with the same body | `context.configure` | the same, but [replaces](#replacing) the file: `file_name` is the body's and `fetched` is now |
 | `DELETE /admin/documents/{id}` | `context.configure` | `204`; `404` with `no_document` |
-| `GET /search?q=` | `context.search` | `200 {"hits": [...]}`: the hits of the [search](#search), one per page (its best chunk), at most 20; none without `q` |
+| `GET /search?q=` | `context.search` | `200 {"hits": [...]}`: the hits of the [search](#search), one per page (its best chunk), at most 20; none without `q`. Each `extract` is [plain text](#search) |
 | `GET /pages/{id}` | `context.search` | as `GET /admin/pages/{id}` |
 | `PUT /admin/source` with the source | `context.configure` | `200` with the source as stored; `400` with `start_url_invalid`, `other_url_invalid`, `pattern_invalid`, `interval_unknown`, `section_name_empty`, `section_name_twice`, `section_name_of_documents` or `source_invalid` (not of this shape) |
 

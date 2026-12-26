@@ -4,6 +4,8 @@ use chrono::{DateTime, Utc};
 use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, PgPool, Row};
 
+use crate::plain;
+
 /// A chunk that matches a search.
 #[derive(Debug, Serialize)]
 #[serde(crate = "skali_module_api::serde")]
@@ -24,6 +26,20 @@ pub struct Hit {
     pub uploaded: bool,
 }
 
+/// The SQL of the text around the match of the query `$wanted` in the text
+/// `$text`, on one line.
+macro_rules! extract {
+    ($text:literal, $wanted:literal) => {
+        concat!(
+            "btrim(regexp_replace(ts_headline('swedish', ",
+            $text,
+            ", ",
+            $wanted,
+            r#", 'StartSel="", StopSel="", MaxFragments=1, MinWords=15, MaxWords=35'), '\s+', ' ', 'g'))"#
+        )
+    };
+}
+
 /// The hits of a search that names no number, and the most one gives.
 const DEFAULT_HITS: u32 = 8;
 pub const MOST_HITS: u32 = 20;
@@ -36,7 +52,8 @@ pub async fn search(
     section: Option<&str>,
     max: Option<u32>,
 ) -> Result<Vec<Hit>, sqlx::Error> {
-    matching(db, query, section, max, false).await
+    let found = matching(db, query, section, max, false).await?;
+    Ok(found.into_iter().map(|(hit, _)| hit).collect())
 }
 
 /// As [`search`], but of each page only its best chunk, so that `max` counts
@@ -47,7 +64,34 @@ pub async fn pages(
     section: Option<&str>,
     max: Option<u32>,
 ) -> Result<Vec<Hit>, sqlx::Error> {
-    matching(db, query, section, max, true).await
+    let found = matching(db, query, section, max, true).await?;
+    Ok(found.into_iter().map(|(hit, _)| hit).collect())
+}
+
+/// As [`pages`] of every section, for a person to read: each extract is taken
+/// from the chunk as plain text, so that no mark is left in it, also not half
+/// of one.
+pub async fn readable_pages(
+    db: &PgPool,
+    query: &str,
+    max: Option<u32>,
+) -> Result<Vec<Hit>, sqlx::Error> {
+    let found = matching(db, query, None, max, true).await?;
+    let (mut hits, bodies): (Vec<Hit>, Vec<String>) = found.into_iter().unzip();
+    let texts: Vec<String> = bodies.iter().map(|body| plain::text(body)).collect();
+    let extracts: Vec<String> = sqlx::query_scalar(concat!(
+        "SELECT ",
+        extract!("body", "websearch_to_tsquery('swedish', $1)"),
+        " FROM unnest($2) WITH ORDINALITY AS plain(body, nth) ORDER BY nth"
+    ))
+    .bind(query)
+    .bind(texts)
+    .fetch_all(db)
+    .await?;
+    for (hit, extract) in hits.iter_mut().zip(extracts) {
+        hit.extract = extract;
+    }
+    Ok(hits)
 }
 
 async fn matching(
@@ -56,7 +100,7 @@ async fn matching(
     section: Option<&str>,
     max: Option<u32>,
     one_per_page: bool,
-) -> Result<Vec<Hit>, sqlx::Error> {
+) -> Result<Vec<(Hit, String)>, sqlx::Error> {
     let rows = sqlx::query(concat!(
         r#"WITH matched AS (
              SELECT page.id, chunk.title, chunk.headings, page.url, page.fetched, page.changed,
@@ -71,10 +115,10 @@ async fn matching(
                   websearch_to_tsquery('swedish', $1) AS wanted
              WHERE page.status = 'ok' AND chunk.search @@ wanted AND ($2 IS NULL OR page.section = $2)
          )
-         SELECT id, title, headings, url, fetched, changed, uploaded,
-             btrim(regexp_replace(ts_headline('swedish', body, wanted,
-                 'StartSel="", StopSel="", MaxFragments=1, MinWords=15, MaxWords=35'), '\s+', ' ', 'g')) AS extract,
+         SELECT id, title, headings, url, fetched, changed, uploaded, body,
 "#,
+        extract!("body", "wanted"),
+        " AS extract, ",
         stale!(),
         r#" AS stale
          FROM matched
@@ -90,7 +134,7 @@ async fn matching(
     .await?;
     rows.into_iter()
         .map(|row| {
-            Ok(Hit {
+            let hit = Hit {
                 id: row.try_get("id")?,
                 title: row.try_get("title")?,
                 heading_path: row
@@ -104,7 +148,8 @@ async fn matching(
                 changed: row.try_get("changed")?,
                 stale: row.try_get("stale")?,
                 uploaded: row.try_get("uploaded")?,
-            })
+            };
+            Ok((hit, row.try_get("body")?))
         })
         .collect()
 }

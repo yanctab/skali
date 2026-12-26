@@ -373,9 +373,9 @@ pub struct Asked {
 }
 
 /// `GET /search?q=`: the matching pages, each once with its best chunk, as
-/// many as a search gives at most.
+/// many as a search gives at most. Its extracts are plain text.
 pub async fn search_pages(ctx: Ctx, Query(asked): Query<Asked>) -> Response {
-    match search::pages(ctx.db(), &asked.q, None, Some(search::MOST_HITS)).await {
+    match search::readable_pages(ctx.db(), &asked.q, Some(search::MOST_HITS)).await {
         Ok(hits) => Json(json!({ "hits": hits })).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
