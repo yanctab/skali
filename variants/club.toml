@@ -1,2 +1,2 @@
 # Example: the tiles of a typical sports club (ADR 0025).
-tiles = ["games", "context", "teams"]
+tiles = ["games", "calendar", "context", "teams"]
