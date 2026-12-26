@@ -3,7 +3,7 @@
 mod common;
 
 use common::{app, Feed, ADMIN, URL};
-use skali_testing::{run, Caller, TestApp};
+use skali_testing::{json, run, Caller, TestApp};
 
 /// The calendar with a practice each of P12, F11 and P9 in 2098, and a club
 /// event.
@@ -63,5 +63,29 @@ fn the_team_calendar_takes_a_team_and_always_has_the_club_events() {
         ]
         .map(|(status, text)| (status, text.to_string()));
         assert_eq!(given, expected);
+    });
+}
+
+#[test]
+fn the_team_calendar_has_seasons_and_team_names_under_its_own_permission() {
+    run(async {
+        let (app, _) = with_events().await;
+        let member = app.user("member@club.example").await;
+        app.grant_to_user("team-calendar", "member@club.example")
+            .await;
+        let season = |name: &str, first: &str, last: &str, teams: &[&str]| json!({ "name": name, "starts_on": first, "ends_on": last, "teams": teams });
+        assert_eq!(
+            (
+                app.get(&member, "/team/seasons").await.body,
+                app.get(&member, "/team/teams").await.body,
+            ),
+            (
+                json!({ "seasons": [
+                    season("HT-98", "2098-07-01", "2098-12-31", &["F11", "P9"]),
+                    season("VT-98", "2098-01-01", "2098-06-30", &["P12"]),
+                ] }),
+                json!({ "teams": ["F11", "P12", "P9"] })
+            )
+        );
     });
 }
