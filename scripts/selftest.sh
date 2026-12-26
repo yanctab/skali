@@ -417,6 +417,7 @@ check "describe, admin, mail and run build the program only" program_only_builds
 
 refuses "admin forwards its arguments to skali admin" "needs --as" just admin club audit
 refuses "mail forwards its arguments to skali mail" "needs --as" just mail club test --to x@club.example
+refuses "mail says that it uses the local database" "using the local database" env -u SKALI_DATABASE_URL just mail club test --to x@club.example
 
 # one argument with a space stays one; the program answers before any database
 refuses "run passes its arguments to the program as they are" "unrecognized subcommand 'two words'" just run club "two words"

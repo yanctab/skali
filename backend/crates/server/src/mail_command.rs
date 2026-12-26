@@ -13,16 +13,10 @@ pub(crate) async fn test(state: &AppState, acting: &str, to: &str) -> Result<Str
     if !well_formed_address(to) {
         return Err("the address given with --to is not a well formed address".to_string());
     }
-    let sent = state.mailer.send(test_mail(to)).await;
-    let result = sent.and_then(|results| results.into_iter().try_for_each(|(_, result)| result));
-    // One line, as for a module's send, under skali's own name (ADR 0031 §3)
-    tracing::info!(
-        module = %PLATFORM_ID,
-        recipients = 1,
-        failed = u8::from(result.is_err()),
-        "mail sent"
-    );
-    result
+    // Logged as a module's send is, under skali's own name (ADR 0031 §3)
+    let mailer = crate::mail::logged(state.mailer.clone(), PLATFORM_ID);
+    let sent = mailer.send(test_mail(to)).await;
+    sent.and_then(|results| results.into_iter().try_for_each(|(_, result)| result))
         .map(|()| "The test mail was sent.".to_string())
         .map_err(|error| format!("the test mail was not sent: {error}"))
 }
@@ -216,29 +210,62 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_send_is_logged_as_skalis_own_with_no_address() {
-        let (_db, state) = deployment(Arc::new(Recording::default())).await;
-        let logged = Logged::default();
-        let writer = logged.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .with_ansi(false)
-            .with_max_level(tracing::Level::INFO)
-            .with_writer(move || writer.clone())
-            .finish();
-        let guard = tracing::subscriber::set_default(subscriber);
-        let _ = test(&state, ANN, TO).await;
-        drop(guard);
-        let text = logged.text();
-        let lines: Vec<&str> = text
-            .lines()
-            .filter(|line| line.contains("mail sent"))
-            .collect();
-        assert!(
-            lines.len() == 1
-                && lines[0].contains("module=skali recipients=1 failed=0")
-                && !text.contains('@'),
-            "{text}"
+    async fn a_send_is_logged_once_as_skalis_own_with_no_address() {
+        let mut lines = Vec::new();
+        let failing: Arc<dyn Mailer> = Arc::new(Failing(Err(MailError::NotConfigured)));
+        for mailer in [Arc::new(Recording::default()) as Arc<dyn Mailer>, failing] {
+            let (_db, state) = deployment(mailer).await;
+            let logged = Logged::default();
+            let writer = logged.clone();
+            let subscriber = tracing_subscriber::fmt()
+                .with_ansi(false)
+                .without_time()
+                .with_max_level(tracing::Level::INFO)
+                .with_writer(move || writer.clone())
+                .finish();
+            let guard = tracing::subscriber::set_default(subscriber);
+            let _ = test(&state, ANN, TO).await;
+            drop(guard);
+            let text = logged.text();
+            assert!(!text.contains('@'), "{text}");
+            lines.extend(
+                text.lines()
+                    .filter(|line| line.contains("mail"))
+                    .map(|line| line.trim_start().to_string()),
+            );
+        }
+        assert_eq!(
+            lines,
+            [
+                "INFO skali_server::mail: mail send done module=skali recipients=1 failed=0",
+                "WARN skali_server::mail: mail send done module=skali recipients=1 failed=1 \
+                 reasons=mail is not configured",
+            ]
         );
+    }
+
+    #[test]
+    fn the_help_names_every_mail_setting() {
+        let mut command = <crate::Cli as clap::CommandFactory>::command();
+        let test = command
+            .find_subcommand_mut("mail")
+            .and_then(|mail| mail.find_subcommand_mut("test"))
+            .unwrap();
+        let help = test.render_long_help().to_string();
+        for name in [
+            "HOST",
+            "PORT",
+            "TLS",
+            "USER",
+            "PASSWORD",
+            "FROM",
+            "FROM_NAME",
+        ] {
+            assert!(
+                help.contains(&format!("SKALI_SMTP_{name} ")),
+                "{name}: {help}"
+            );
+        }
     }
 
     #[test]

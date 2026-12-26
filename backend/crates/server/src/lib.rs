@@ -196,6 +196,17 @@ enum SettingsCommand {
 #[derive(Subcommand)]
 enum MailCommand {
     /// Send a short test mail and print what happened
+    ///
+    /// The mail settings are read from these environment variables:
+    ///
+    ///   SKALI_SMTP_HOST       the server's host name
+    ///   SKALI_SMTP_PORT       its port; 587 when unset
+    ///   SKALI_SMTP_TLS        starttls (when unset), tls or none
+    ///   SKALI_SMTP_USER       the user to sign in as, if the server asks for one
+    ///   SKALI_SMTP_PASSWORD   that user's password
+    ///   SKALI_SMTP_FROM       the address every mail is from
+    ///   SKALI_SMTP_FROM_NAME  the name shown with it
+    #[command(verbatim_doc_comment)]
     Test {
         /// The address to send it to
         #[arg(long)]
