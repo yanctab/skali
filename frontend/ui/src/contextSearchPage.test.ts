@@ -7,6 +7,8 @@ import {
   readAddress,
   SearchPage,
   searchAddress,
+  searcher,
+  type Searched,
   summary,
 } from "../../../tiles/context/frontend/src/SearchPage";
 
@@ -76,5 +78,34 @@ describe("the count of a context search", () => {
       "Nothing matches “fees”. Try fewer words or other ones.",
       "The 20 best results. Add a word to narrow the search.",
     ]);
+  });
+});
+
+describe("an empty context search", () => {
+  const nothing = { found: null, searching: false, failed: false };
+
+  /** What the page shows after searching for each of `words` in turn. */
+  async function shownAfter(status: number, ...words: string[]) {
+    let shown: Searched | undefined;
+    const searches = searcher(answering(status).client, "context", (now) => (shown = now));
+    for (const wanted of words) await searches.run(wanted);
+    return shown;
+  }
+
+  it("shows neither the hits nor the message of the search before it", async () => {
+    expect(await shownAfter(200, "fees", "")).toEqual(nothing);
+  });
+
+  it("shows no message of a search that did not go through", async () => {
+    expect(await shownAfter(500, "fees", "")).toEqual(nothing);
+  });
+
+  it("is not filled by a search still on its way", async () => {
+    let shown: Searched | undefined;
+    const searches = searcher(answering(200).client, "context", (now) => (shown = now));
+    const earlier = searches.run("fees");
+    await searches.run("");
+    await earlier;
+    expect(shown).toEqual(nothing);
   });
 });
