@@ -2,6 +2,7 @@ import { Message, Panel, SectionTitle, type TilePageProps } from "@skali/kit";
 import { useCallback, useEffect, useState } from "react";
 import { MailRecipients, type Recipient } from "./MailRecipients";
 import { MailSchedule, type Schedule } from "./MailSchedule";
+import { MailSendNow, type SentNow } from "./MailSendNow";
 import { MailSendings, type Sending } from "./MailSendings";
 
 const MAIL = "/admin/weekend-post/mail";
@@ -44,6 +45,9 @@ export function PostMailTab({ client, moduleId }: Pick<TilePageProps, "client" |
             save={(schedule) => client.writeModule(moduleId, "PUT", MAIL, schedule)}
           />
         )}
+        <MailSendNow
+          send={() => client.postModule<SentNow>(moduleId, `${MAIL}/send-to-me`, {})}
+        />
       </Panel>
       <Panel>
         <SectionTitle>Recipients</SectionTitle>
