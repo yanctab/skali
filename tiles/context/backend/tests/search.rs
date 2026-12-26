@@ -391,3 +391,34 @@ fn the_command_prints_an_uploaded_document_as_uploaded_and_with_the_address_it_h
         }
     });
 }
+
+#[test]
+fn the_search_pages_extract_is_plain_text_and_the_command_lines_is_as_written() {
+    run(async {
+        let (_site, app) = library_of(&[(
+            "Practice",
+            "<p>The <a href=\"/sida/2\">juniors</a> practise on bananas</p>\
+             <ul><li>Tuesdays</li><li>Fridays</li></ul>\
+             <table><tr><th>Group</th><th>Fee</th></tr><tr><td>Youth</td><td>900</td></tr></table>\
+             <h4>Good to know</h4><p>Write **early**, snake_case, 2 * 3 and # stay</p>",
+        )])
+        .await;
+        let bob = searcher(&app).await;
+        let web = app.get(&bob, "/search?q=bananas").await.body["hits"][0]["extract"].clone();
+        let command = hits(&app, &["bananas"]).await[0]["extract"].clone();
+        assert_eq!(
+            (web, command),
+            (
+                json!(
+                    "juniors practise on bananas Tuesdays Fridays Group Fee Youth 900 \
+                     Good to know Write early, snake_case, 2 * 3 and # stay"
+                ),
+                json!(
+                    "juniors practise on bananas - Tuesdays - Fridays | Group | Fee | \
+                     | --- | --- | | Youth | 900 | #### Good to know Write **early**, \
+                     snake_case, 2 * 3 and # stay"
+                ),
+            )
+        );
+    });
+}

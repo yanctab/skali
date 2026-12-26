@@ -11,7 +11,7 @@ import {
   TextInput,
   type TilePageProps,
 } from "@skali/kit";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { ChangedOn } from "./Listed";
 import { at, Reader, Source } from "./Reader";
 
@@ -37,10 +37,10 @@ interface Found {
   hits: Hit[];
 }
 
-function summary({ query, hits }: Found) {
-  if (hits.length === 0) return `No page matches “${query}”. Try fewer words or other ones.`;
-  if (hits.length === MOST) return `The ${MOST} best pages. Add a word to narrow the search.`;
-  return hits.length === 1 ? "1 page matches." : `${hits.length} pages match.`;
+export function summary({ query, hits }: { query: string; hits: unknown[] }) {
+  if (hits.length === 0) return `Nothing matches “${query}”. Try fewer words or other ones.`;
+  if (hits.length === MOST) return `The ${MOST} best results. Add a word to narrow the search.`;
+  return hits.length === 1 ? "1 result." : `${hits.length} results.`;
 }
 
 interface HitsProps {
@@ -123,18 +123,55 @@ export async function askAccess(client: Client, moduleId: string): Promise<void>
   await client.readModule(moduleId, "/search").catch(() => {});
 }
 
+/** What the page shows of its searching. */
+export interface Searched {
+  found: Found | null;
+  searching: boolean;
+  failed: boolean;
+}
+
+const NOT_SEARCHED: Searched = { found: null, searching: false, failed: false };
+
+/** The page's searches, one after the other: `show` is given what to show. */
+export function searcher(client: Client, moduleId: string, show: (now: Searched) => void) {
+  // The words of the last search, sent to the server unless there are none
+  let asked = "";
+  let shown = NOT_SEARCHED;
+  function change(next: Searched) {
+    shown = next;
+    show(next);
+  }
+  return {
+    asked: () => asked,
+    async run(wanted: string) {
+      asked = wanted;
+      if (!wanted) return change(NOT_SEARCHED);
+      change({ ...shown, searching: true, failed: false });
+      try {
+        const { hits } = await client.readModule<{ hits: Hit[] }>(
+          moduleId,
+          `/search?${new URLSearchParams({ q: wanted })}`,
+        );
+        // A later search has taken over
+        if (asked !== wanted) return;
+        change({ found: { query: wanted, hits }, searching: false, failed: false });
+      } catch {
+        if (asked !== wanted) return;
+        change({ found: null, searching: false, failed: true });
+      }
+    },
+  };
+}
+
 /** The page of the `context-search` tile: what the library has on some words. */
 export function SearchPage({ client, moduleId }: TilePageProps) {
   const [query, setQuery] = useState("");
-  const [found, setFound] = useState<Found | null>(null);
-  const [searching, setSearching] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [{ found, searching, failed }, setSearched] = useState(NOT_SEARCHED);
+  const searches = useMemo(() => searcher(client, moduleId, setSearched), [client, moduleId]);
   const [at, setAt] = useState(NOWHERE);
   const [last, setLast] = useState<number | null>(null);
   // The server has been asked whether this user may search
   const [ready, setReady] = useState(false);
-  // The words last sent to the server
-  const asked = useRef("");
 
   useEffect(() => {
     askAccess(client, moduleId).then(() => setReady(true));
@@ -153,28 +190,8 @@ export function SearchPage({ client, moduleId }: TilePageProps) {
   }, []);
 
   useEffect(() => {
-    if (ready && at.q && at.q !== asked.current) run(at.q);
+    if (ready && at.q !== searches.asked()) searches.run(at.q);
   }, [ready, at.q]);
-
-  async function run(wanted: string) {
-    asked.current = wanted;
-    setSearching(true);
-    setFailed(false);
-    try {
-      const { hits } = await client.readModule<{ hits: Hit[] }>(
-        moduleId,
-        `/search?${new URLSearchParams({ q: wanted })}`,
-      );
-      // A later search has taken over
-      if (asked.current !== wanted) return;
-      setFound({ query: wanted, hits });
-    } catch {
-      if (asked.current !== wanted) return;
-      setFound(null);
-      setFailed(true);
-    }
-    setSearching(false);
-  }
 
   // Not through the shell's router, which a tile page may not import (ADR 0014)
   function go(next: Address, how: "pushState" | "replaceState", state = window.history.state) {
@@ -185,10 +202,11 @@ export function SearchPage({ client, moduleId }: TilePageProps) {
   function search(event: FormEvent) {
     event.preventDefault();
     const wanted = query.trim();
-    if (!wanted || searching) return;
+    // An empty field clears the results, also of a search still on its way
+    if (wanted && searching) return;
     setLast(null);
     go({ q: wanted, page: null }, "replaceState");
-    run(wanted);
+    searches.run(wanted);
   }
 
   function open(page: number) {

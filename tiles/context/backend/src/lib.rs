@@ -33,6 +33,7 @@ mod library;
 mod links;
 mod office;
 mod pdf;
+mod plain;
 mod process;
 mod repo;
 mod run;
