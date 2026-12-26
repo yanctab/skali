@@ -24,10 +24,9 @@ pub async fn load(pool: &PgPool) -> Result<Settings, sqlx::Error> {
 
 /// The zone that applies. Failing to read it is an error, never the default.
 pub async fn timezone(pool: &PgPool) -> Result<String, sqlx::Error> {
-    let stored: Option<String> =
-        sqlx::query_scalar("SELECT timezone FROM skali.general_settings")
-            .fetch_one(pool)
-            .await?;
+    let stored: Option<String> = sqlx::query_scalar("SELECT timezone FROM skali.general_settings")
+        .fetch_one(pool)
+        .await?;
     Ok(applied(stored))
 }
 
