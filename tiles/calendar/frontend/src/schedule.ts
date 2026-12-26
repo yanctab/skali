@@ -35,14 +35,6 @@ export function today(): string {
   return new Date().toLocaleDateString("sv-SE");
 }
 
-/** The last day an event is on: one that ends at midnight ended the day before. */
-export function lastDay({ starts_at, ends_at }: CalendarEvent): string {
-  const end = new Date(`${day(ends_at)}T00:00:00Z`);
-  if (ends_at.slice(11, 19) === "00:00:00") end.setUTCDate(end.getUTCDate() - 1);
-  const last = end.toISOString().slice(0, 10);
-  return last > day(starts_at) ? last : day(starts_at);
-}
-
 /** A day in words, such as `Saturday 16 August`, with the year when it is not this one. */
 export function dayName(date: string): string {
   const words = new Intl.DateTimeFormat("en-GB", {

@@ -1,5 +1,5 @@
-import { Badge, Button, Panel, Row, RowList, SectionTitle } from "@skali/kit";
-import { byDay, clock, day, dayName, kindNames, lastDay, type CalendarEvent } from "./schedule";
+import { Badge, Button, Panel, Row, RowList, SectionTitle, lastDay } from "@skali/kit";
+import { byDay, clock, day, dayName, kindNames, type CalendarEvent } from "./schedule";
 
 interface EventListProps {
   /** The earliest first. */
@@ -57,7 +57,7 @@ export function EventList({
 
 function EventRow({ event }: { event: CalendarEvent }) {
   const cancelled = event.status === "cancelled";
-  const last = lastDay(event);
+  const last = lastDay(event.starts_at, event.ends_at);
   const gathers = !cancelled && event.gathers_at !== event.starts_at;
   const game = event.kind === "match" || event.kind === "cup";
   return (

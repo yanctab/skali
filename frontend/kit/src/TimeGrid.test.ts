@@ -1,0 +1,61 @@
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import * as kit from "./index";
+
+const week = [16, 17, 18, 19, 20, 21, 22].map((day) => `2027-08-${day}`);
+
+const event = (title: string, startsAt: string, endsAt: string, allDay = false) => ({
+  id: title,
+  title,
+  startsAt: `2027-08-${startsAt}:00+02:00`,
+  endsAt: `2027-08-${endsAt}:00+02:00`,
+  allDay,
+  kind: "Practice",
+  tone: "neutral" as const,
+});
+
+const grid = (...events: ReturnType<typeof event>[]) =>
+  renderToStaticMarkup(h(kit.TimeGrid, { days: week, events }));
+
+/** A declaration of the style of the block that is titled so. */
+function style(html: string, title: string, property: string): string | undefined {
+  const tag = new RegExp(`<div[^>]*title="[^"]*${title}[^"]*"[^>]*>`).exec(html)?.[0] ?? "";
+  return new RegExp(`[";]${property}:([^;"]*)`).exec(tag)?.[1];
+}
+
+describe("the time grid", () => {
+  it("sets events that overlap side by side, and others at full width", () => {
+    const html = grid(
+      event("Early", "16T10:00", "16T12:00"),
+      event("Late", "16T11:00", "16T13:00"),
+      event("Alone", "16T15:00", "16T16:00"),
+    );
+    const placed = ["Early", "Late", "Alone"].map((title) => [
+      style(html, title, "left"),
+      style(html, title, "width"),
+    ]);
+    expect(placed).toEqual([
+      ["0%", "50%"],
+      ["50%", "50%"],
+      ["0%", "100%"],
+    ]);
+  });
+
+  it("puts all-day events and events over more days in the row at the top", () => {
+    const html = grid(
+      event("Camp", "17T00:00", "20T00:00", true),
+      event("Cup", "21T09:00", "22T16:00"),
+      event("Night", "18T22:00", "19T00:00"),
+    );
+    const columns = ["Camp", "Cup", "Night"].map((title) => style(html, title, "grid-column"));
+    // The first column is the hours': the night that ends at midnight is no longer than its day
+    expect(columns).toEqual(["3 / 6", "7 / 9", undefined]);
+  });
+
+  it("shows the list in its place where a week has no room", () => {
+    const fallback = h("p", null, "The list");
+    const html = renderToStaticMarkup(h(kit.TimeGrid, { days: week, events: [], fallback }));
+    expect(html).toContain('<div class="@2xl:hidden"><p>The list</p></div>');
+  });
+});

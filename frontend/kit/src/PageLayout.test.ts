@@ -31,4 +31,17 @@ describe("PageLayout", () => {
     ]);
     expect(content).not.toContain('role="tablist"');
   });
+
+  it("opens the view the page picks, with its tabs on the band", () => {
+    const tabs = [
+      { id: "list", label: "List", content: "The list" },
+      { id: "week", label: "Week", content: "The week" },
+    ];
+    const chosen = { label: "Views", tabs, selected: "week", onSelect: () => {} };
+    const markup = renderToStaticMarkup(h(PageLayout, { title: "Calendar", tabs: chosen }));
+    const shown = [...markup.matchAll(/<div role="tabpanel"([^>]*)>([^<]*)</g)]
+      .filter(([, attributes]) => !attributes.includes("hidden"))
+      .map(([, , words]) => words);
+    expect(shown).toEqual(["The week"]);
+  });
 });

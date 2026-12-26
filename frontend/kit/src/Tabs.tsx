@@ -6,13 +6,17 @@ export interface Tab {
   content: ReactNode;
 }
 
-interface TabsProps {
+export interface TabsProps {
   /** What the tabs choose between, read out by screen readers. */
   label: string;
   /** At least one; the first is selected to begin with. */
   tabs: Tab[];
   /** The surface it is on: `dark` for the hero. */
   on?: keyof typeof looks;
+  /** The id of the selected tab, where the page chooses it too; give `onSelect` with it. */
+  selected?: string;
+  /** A tab was picked. */
+  onSelect?: (id: string) => void;
 }
 
 // The line under the row is a shadow, so that the selected tab's lies over it
@@ -46,10 +50,15 @@ export function Tabs(props: TabsProps) {
 }
 
 /** The row of tabs and their views apart, for a part that places each on its own. */
-export function useTabs({ label, tabs, on = "light" }: TabsProps) {
+export function useTabs({ label, tabs, on = "light", selected: chosen, onSelect }: TabsProps) {
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
-  const [selected, setSelected] = useState(tabs[0].id);
+  const [own, setOwn] = useState(tabs[0].id);
+  const selected = chosen ?? own;
+  const setSelected = (id: string) => {
+    setOwn(id);
+    onSelect?.(id);
+  };
 
   function move(event: KeyboardEvent<HTMLDivElement>) {
     const at = tabs.findIndex((tab) => tab.id === selected);
