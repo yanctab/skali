@@ -25,6 +25,7 @@ mod http;
 mod images;
 mod listing;
 mod logging;
+mod mail;
 mod mcp;
 mod mcp_limit;
 mod mcp_settings;
@@ -579,6 +580,7 @@ async fn cli_state(
             environment: config::Environment::Production,
             client_ip_header: None,
         },
+        mailer: crate::mail::not_configured(),
     })
 }
 
@@ -1522,6 +1524,7 @@ fn serve(
             layout: std::sync::Arc::new(panel),
             pool,
             config,
+            mailer: crate::mail::not_configured(),
         };
         axum::serve(
             listener,

@@ -71,13 +71,13 @@
 //!
 //! # The context
 //!
-//! A handler, command or tick that takes a [`Ctx`] gets five things: who is acting
+//! A handler, command or tick that takes a [`Ctx`] gets six things: who is acting
 //! ([`Ctx::actor`]), the permission check for a further action
 //! ([`Ctx::authorize`]), the database ([`Ctx::db`]), the audit log
-//! ([`Ctx::audit`]) and the display names of users by their ids
-//! ([`Ctx::display_names`]). The database is skali's one pool; a tile names its
-//! tables with its schema, which is its id (`hello.greeting`). sqlx is
-//! re-exported as [`sqlx`].
+//! ([`Ctx::audit`]), the display names of users by their ids
+//! ([`Ctx::display_names`]) and outgoing mail ([`Ctx::mail`], ADR 0031). The
+//! database is skali's one pool; a tile names its tables with its schema, which
+//! is its id (`hello.greeting`). sqlx is re-exported as [`sqlx`].
 
 use serde::{Deserialize, Serialize};
 
@@ -89,6 +89,7 @@ pub use sqlx;
 
 mod command;
 mod ctx;
+mod mail;
 mod tick;
 mod tool;
 
@@ -97,6 +98,7 @@ pub use ctx::{
     Actor, Audit, AuditError, Authorize, Ctx, Directory, DisplayNames, Refused, Scope, ScopedRole,
     User, UserId,
 };
+pub use mail::{Attachment, Mail, MailError, Mailer, Outgoing, Sent};
 pub use skali_module_api_macros::embed_migrations;
 pub use tick::{Tick, TickResult};
 pub use tool::{Tool, ToolResult};

@@ -35,6 +35,13 @@
 //! assert!(logs.text().contains("nothing was due"));
 //! ```
 //!
+//! No test sends mail: [`TestApp::outbox`] holds what the tile sent.
+//!
+//! ```ignore
+//! app.get(&admin, "/invite").await;
+//! assert_eq!(app.outbox()[0].to, ["ann@club.example"]);
+//! ```
+//!
 //! The database is the Postgres at `SKALI_DATABASE_URL`; `just test` sets
 //! it. Each [`TestApp`] has a database of its own, dropped with it.
 

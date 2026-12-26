@@ -200,6 +200,22 @@ pub(crate) async fn context(
     Ok(checks.into_ctx())
 }
 
+/// The context of an MCP tool call: that of [`context`], with a sender that
+/// refuses every mail, so that an LLM cannot cause one to be sent.
+pub(crate) async fn tool_context(
+    state: AppState,
+    principal: Principal,
+    module: String,
+    permission: &str,
+    ip: Option<IpAddr>,
+) -> Result<Ctx, ApiError> {
+    let state = AppState {
+        mailer: crate::mail::refused_to_tools(),
+        ..state
+    };
+    context(state, principal, module, permission, ip).await
+}
+
 /// The context of a module's tick, whose actor is the system. Only
 /// `skali tick` and the test support for it call this.
 pub(crate) fn system_context(state: AppState, module: String) -> Ctx {
@@ -265,7 +281,8 @@ impl Checks {
             checks.state.pool.clone(),
             checks.clone(),
             checks.clone(),
-            checks,
+            checks.clone(),
+            checks.state.mailer.clone(),
         )
     }
 

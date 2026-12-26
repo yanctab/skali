@@ -1,0 +1,126 @@
+//! Outgoing mail (ADR 0031): skali has one sender, and a module reaches it
+//! through [`Ctx::mail`](crate::Ctx::mail). It never holds SMTP settings.
+
+use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
+
+/// One mail to send. There is no From, Reply-To or HTML body to set: skali
+/// sends plain text, from the configured sender.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mail {
+    /// The addresses, 1 to 50 of them. Each gets a mail of its own.
+    pub to: Vec<String>,
+    pub subject: String,
+    /// The body, as plain text.
+    pub text: String,
+    /// At most 10 MB in all.
+    pub attachments: Vec<Attachment>,
+}
+
+/// One file sent with a mail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attachment {
+    /// The file name the recipient sees.
+    pub name: String,
+    /// The media type, such as `image/png`.
+    pub content_type: String,
+    pub bytes: Vec<u8>,
+}
+
+/// Why a mail was not sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MailError {
+    /// The deployment has no SMTP settings.
+    NotConfigured,
+    /// The mail has no address.
+    NoRecipients,
+    /// The mail has more than 50 addresses.
+    TooManyRecipients,
+    /// One of the addresses is not well formed. Which one is not said, so
+    /// that the error can be logged.
+    InvalidAddress,
+    /// The attachments are over 10 MB in all.
+    AttachmentsTooLarge,
+    /// The mail was sent from an MCP tool, which may not: an LLM cannot
+    /// have skali send mail.
+    NotAvailableToTools,
+}
+
+impl fmt::Display for MailError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            MailError::NotConfigured => "mail is not configured",
+            MailError::NoRecipients => "the mail has no address",
+            MailError::TooManyRecipients => "the mail has more than 50 addresses",
+            MailError::InvalidAddress => "an address of the mail is not well formed",
+            MailError::AttachmentsTooLarge => "the attachments are over 10 MB in all",
+            MailError::NotAvailableToTools => "mail is not available to MCP tools",
+        })
+    }
+}
+
+impl std::error::Error for MailError {}
+
+/// What a send ends with: a result per address, in the order given, or why
+/// nothing was sent.
+pub type Sent = Result<Vec<(String, Result<(), MailError>)>, MailError>;
+
+/// The mail sender, provided by skali. A tile uses it through
+/// [`Ctx::mail`](crate::Ctx::mail) and never implements it.
+pub trait Mailer: Send + Sync {
+    fn send<'a>(&'a self, mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>>;
+}
+
+/// The mail call of one context.
+pub struct Outgoing<'a>(pub(crate) &'a dyn Mailer);
+
+impl Outgoing<'_> {
+    /// Sends the mail at once, one to each address, with no queue and no
+    /// retry. What to do about a failure is the caller's. It checks no
+    /// permission: who may make a module send is decided by the route or
+    /// command that does.
+    pub async fn send(&self, mail: Mail) -> Sent {
+        check(&mail)?;
+        self.0.send(mail).await
+    }
+}
+
+const MOST_RECIPIENTS: usize = 50;
+const MOST_ATTACHMENT_BYTES: usize = 10 * 1024 * 1024;
+
+/// Refuses a mail that is not valid, before any of it is sent.
+fn check(mail: &Mail) -> Result<(), MailError> {
+    if mail.to.is_empty() {
+        return Err(MailError::NoRecipients);
+    }
+    if mail.to.len() > MOST_RECIPIENTS {
+        return Err(MailError::TooManyRecipients);
+    }
+    if !mail.to.iter().all(|address| well_formed(address)) {
+        return Err(MailError::InvalidAddress);
+    }
+    let attached: usize = mail.attachments.iter().map(|file| file.bytes.len()).sum();
+    if attached > MOST_ATTACHMENT_BYTES {
+        return Err(MailError::AttachmentsTooLarge);
+    }
+    Ok(())
+}
+
+/// Whether this is one bare address, `name@domain`: no display name, no
+/// list, no quoting and nothing that could start another header line.
+fn well_formed(address: &str) -> bool {
+    let Some((name, domain)) = address.split_once('@') else {
+        return false;
+    };
+    let plain = |c: char| !(c.is_whitespace() || c.is_control() || "()<>[]:;@\\,\"".contains(c));
+    let label = |label: &str| {
+        !label.is_empty()
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label.chars().all(|c| c.is_alphanumeric() || c == '-')
+    };
+    name.split('.')
+        .all(|part| !part.is_empty() && part.chars().all(plain))
+        && domain.split('.').all(label)
+}

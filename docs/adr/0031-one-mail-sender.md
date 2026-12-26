@@ -56,8 +56,9 @@ ctx.mail().send(Mail {
   tick. Who may make a module send is that module's own action and permission.
 - **No MCP tool may send mail, for now**, so that an LLM cannot cause a mail to be sent. skali
   keeps it so itself: the context it makes for an MCP tool call carries a sender that refuses
-  every mail with "mail is not available to MCP tools", and sends nothing. A module cannot get
-  round it. Tools get the same `Ctx` type as routes, so a type of their own would grow the
+  every mail with "mail is not available to MCP tools", and sends nothing. The refusal holds for
+  the context a tool call gets. A module that keeps the context of a route, a command or its tick
+  and sends with it from a tool breaks the contract; review catches that. Tools get the same `Ctx` type as routes, so a type of their own would grow the
   contract more than this rule needs. A later decision can change the rule.
 - `skali-testing` and the server's tests give the context a recording outbox, which a test reads
   back. Nothing is sent.

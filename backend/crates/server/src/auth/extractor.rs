@@ -133,6 +133,7 @@ mod tests {
                 environment: Environment::Development,
                 client_ip_header: None,
             },
+            mailer: crate::mail::not_configured(),
         }
     }
 

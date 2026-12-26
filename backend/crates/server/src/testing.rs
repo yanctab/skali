@@ -7,7 +7,7 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{header, Request};
 use chrono::Utc;
-use skali_module_api::{Ctx, Module};
+use skali_module_api::{Ctx, Mail, Module};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
@@ -15,6 +15,7 @@ use crate::auth::access::Grant;
 use crate::auth::{sessions, store, ScopedRole};
 use crate::config::{Config, Environment};
 use crate::http::{router, system_context, AppState};
+use crate::mail::Outbox;
 use crate::mcp_settings::{self, McpSettingsChange};
 pub use crate::recording::{record_logs, Logs};
 use crate::testdb::TestDb;
@@ -28,6 +29,7 @@ const ADMIN: &str = "admin@club.example";
 /// sets it).
 pub struct TestApp {
     state: AppState,
+    outbox: Arc<Outbox>,
     module: String,
     _db: TestDb,
 }
@@ -62,7 +64,9 @@ impl TestApp {
         store::record_tiles_seen(&pool, &modules)
             .await
             .expect("the tiles are recorded");
+        let outbox = Arc::new(Outbox::default());
         TestApp {
+            outbox: outbox.clone(),
             module: modules[0].id.clone(),
             state: AppState {
                 layout: Arc::new(PanelLayout::of_all(&modules)),
@@ -73,6 +77,7 @@ impl TestApp {
                     environment: Environment::Development,
                     client_ip_header: None,
                 },
+                mailer: outbox,
             },
             _db: db,
         }
@@ -81,6 +86,12 @@ impl TestApp {
     /// The database, to prepare or inspect the tile's data.
     pub fn db(&self) -> &PgPool {
         &self.state.pool
+    }
+
+    /// The mails the tile's routes, commands and tick have sent, oldest
+    /// first. Nothing was really sent: each address counts as a success.
+    pub fn outbox(&self) -> Vec<Mail> {
+        self.outbox.mails()
     }
 
     /// A visitor who is not logged in.

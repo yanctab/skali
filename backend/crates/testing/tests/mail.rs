@@ -1,0 +1,204 @@
+//! Mail a tile sends, read back from the test app's outbox (ADR 0031).
+
+use skali_module_api::axum::Json;
+use skali_module_api::{
+    Attachment, Ctx, Mail, MailError, Module, Permission, Route, Rule, Tile, Tool, ToolResult,
+};
+use skali_testing::{json, run, TestApp};
+
+/// What the route answers with: a result per address, or why nothing was sent.
+async fn sent(ctx: &Ctx, mail: Mail) -> Json<serde_json::Value> {
+    Json(match ctx.mail().send(mail).await {
+        Ok(results) => json!({ "results": results
+            .into_iter()
+            .map(|(address, result)| json!([address, result.is_ok()]))
+            .collect::<Vec<_>>() }),
+        Err(error) => json!({ "error": error.to_string() }),
+    })
+}
+
+fn news() -> Mail {
+    Mail {
+        to: vec![
+            "ann@club.example".to_string(),
+            "bob@club.example".to_string(),
+        ],
+        subject: "News".to_string(),
+        text: "Hello".to_string(),
+        attachments: vec![Attachment {
+            name: "news.txt".to_string(),
+            content_type: "text/plain".to_string(),
+            bytes: b"all of it".to_vec(),
+        }],
+    }
+}
+
+async fn send_news(ctx: Ctx) -> Json<serde_json::Value> {
+    sent(&ctx, news()).await
+}
+
+async fn send_news_tool(ctx: Ctx, _args: serde_json::Value) -> ToolResult {
+    let sent = ctx.mail().send(news()).await;
+    sent.map(|_| json!("sent"))
+        .map_err(|error| error.to_string())
+}
+
+fn notes() -> Module {
+    Module::new("notes")
+        .tile(Tile::new("notes").available_with("notes.tell"))
+        .permissions([
+            Permission::new("read", Rule::LoggedIn),
+            Permission::new("tell", Rule::Public),
+        ])
+        .routes([Route::get("/news", "read", send_news)])
+        .tools([Tool::new(
+            "send_news",
+            "Sends the news",
+            json!({ "type": "object" }),
+            "tell",
+            send_news_tool,
+        )])
+}
+
+#[test]
+fn a_mail_a_route_sends_is_in_the_outbox_with_a_result_per_address() {
+    run(async {
+        let app = TestApp::new(notes()).await;
+        let admin = app.admin().await;
+        let answer = app.get(&admin, "/news").await;
+        assert_eq!(
+            (answer.body, app.outbox()),
+            (
+                json!({ "results": [["ann@club.example", true], ["bob@club.example", true]] }),
+                vec![news()]
+            )
+        );
+    });
+}
+
+/// News to these addresses.
+fn to(addresses: &[&str]) -> Mail {
+    Mail {
+        to: addresses
+            .iter()
+            .map(|address| address.to_string())
+            .collect(),
+        ..news()
+    }
+}
+
+/// News with attachments of these sizes.
+fn carrying(sizes: &[usize]) -> Mail {
+    Mail {
+        attachments: sizes
+            .iter()
+            .map(|size| Attachment {
+                name: "big.bin".to_string(),
+                content_type: "application/octet-stream".to_string(),
+                bytes: vec![0; *size],
+            })
+            .collect(),
+        ..news()
+    }
+}
+
+const TEN_MB: usize = 10 * 1024 * 1024;
+
+#[test]
+fn a_mail_that_is_not_valid_is_refused_and_nothing_reaches_the_mailer() {
+    let fifty_one = vec!["ann@club.example"; 51];
+    let mut refused = vec![
+        (to(&[]), MailError::NoRecipients),
+        (to(&fifty_one), MailError::TooManyRecipients),
+        (
+            carrying(&[TEN_MB / 2, TEN_MB / 2 + 1]),
+            MailError::AttachmentsTooLarge,
+        ),
+    ];
+    for address in [
+        "",
+        "ann",
+        "ann@",
+        "@club.example",
+        "ann@@club.example",
+        "ann smith@club.example",
+        "ann@club..example",
+        "ann@club.example.",
+        "ann@-club.example",
+        ".ann@club.example",
+        "Ann <ann@club.example>",
+        "ann@club.example,bob@club.example",
+        "ann@club.example\r\nBcc: eve@club.example",
+    ] {
+        // One bad address refuses the whole mail
+        let mail = to(&["bob@club.example", address]);
+        refused.push((mail, MailError::InvalidAddress));
+    }
+    run(async {
+        let app = TestApp::new(notes()).await;
+        let ctx = app.system_context();
+        let (mails, expected): (Vec<_>, Vec<_>) = refused.into_iter().unzip();
+        let mut errors = Vec::new();
+        for mail in mails {
+            errors.push(ctx.mail().send(mail).await.err());
+        }
+        let expected: Vec<_> = expected.into_iter().map(Some).collect();
+        assert_eq!((errors, app.outbox()), (expected, Vec::new()));
+    });
+}
+
+#[test]
+fn fifty_addresses_and_attachments_of_ten_megabytes_are_sent() {
+    let fifty = vec!["ann.o'neil+news@mail.club-one.example"; 50];
+    let mail = Mail {
+        to: to(&fifty).to,
+        ..carrying(&[TEN_MB])
+    };
+    run(async {
+        let app = TestApp::new(notes()).await;
+        let sent = app.system_context().mail().send(mail).await;
+        assert_eq!(sent.map(|results| results.len()), Ok(50));
+    });
+}
+
+#[test]
+fn an_mcp_tool_may_not_send_mail() {
+    run(async {
+        let app = TestApp::new(notes()).await;
+        app.grant_to_public("notes").await;
+        app.mcp_settings(true, true).await;
+        let call = json!({ "name": "send_news", "arguments": {} });
+        let answer = app.mcp("tools/call", call).await;
+        let result = &answer.body["result"];
+        assert_eq!(
+            (
+                &result["content"][0]["text"],
+                &result["isError"],
+                app.outbox()
+            ),
+            (
+                &json!("mail is not available to MCP tools"),
+                &json!(true),
+                Vec::new()
+            )
+        );
+    });
+}
+
+#[test]
+fn a_mail_has_no_from_no_reply_to_and_no_html_body() {
+    // Without `..` this stops compiling when a mail gets another field
+    let Mail {
+        to,
+        subject,
+        text,
+        attachments,
+    } = news();
+    let mail = Mail {
+        to,
+        subject,
+        text,
+        attachments,
+    };
+    assert_eq!(mail, news());
+}
