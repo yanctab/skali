@@ -43,3 +43,24 @@ export function inWords(date: string, options: Intl.DateTimeFormatOptions): stri
     new Date(`${date}T00:00:00Z`),
   );
 }
+
+/** The day that many days after a day, or before it when negative. */
+export function addDays(date: string, days: number): string {
+  const day = new Date(`${date}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + days);
+  return day.toISOString().slice(0, 10);
+}
+
+/** The Monday of a day's week. */
+export function monday(date: string): string {
+  return addDays(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7));
+}
+
+/** The days of the whole weeks, Monday to Sunday, of a month such as `2027-08`. */
+export function monthDays(month: string): string[] {
+  const days: string[] = [];
+  for (let day = monday(`${month}-01`); ; day = addDays(day, 7)) {
+    if (day.slice(0, 7) > month) return days;
+    for (let index = 0; index < 7; index++) days.push(addDays(day, index));
+  }
+}

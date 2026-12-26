@@ -59,10 +59,12 @@ A link or button around a `Card` takes `cardTargetClass`, one around a
 A grid shows `GridEvent`s: each has a title, a time, a `kind` by name and the
 `tone` that colours it (`primary`, `secondary`, `accent` or `neutral`). Keep one
 tone for one kind. Times are shown as written, in no other timezone.
-`lastDay(startsAt, endsAt)` is the last day an event is on.
+`lastDay(startsAt, endsAt)` is the last day an event is on; `monday(date)` and
+`addDays(date, days)` give other days.
 
 | Component  | Surface | Use when |
 | ---------- | ------- | -------- |
+| `MonthGrid` | light  | A whole month is seen at once: each day shows its first `limit` events and "+N more", or a dot for each kind where it is narrow, and `onPickDay` is called when a day is tapped. It is a panel of its own. `monthDays(month)` gives the days it shows, to read the events of. |
 | `TimeGrid` | light   | The events of one day, or the seven of a week, are read against the hours. Overlapping ones sit side by side; all-day ones and those over more than a day sit in a row at the top. Give a week a `fallback`, such as a list by day, for where seven columns have no room. It is a panel of its own: don't put it in a `Panel`. |
 
 ## Buttons
