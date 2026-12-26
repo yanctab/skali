@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { MailRecipients, type Recipient } from "./MailRecipients";
 import { MailSchedule, type Schedule } from "./MailSchedule";
 import { MailSendNow, type SentNow } from "./MailSendNow";
+import { MailSendToAll, type Coming } from "./MailSendToAll";
 import { MailSendings, type Sending } from "./MailSendings";
 
 const MAIL = "/admin/weekend-post/mail";
@@ -46,6 +47,11 @@ export function PostMailTab({ client, moduleId }: Pick<TilePageProps, "client" |
           />
         )}
         <MailSendNow send={() => client.postModule<SentNow>(moduleId, `${MAIL}/send-to-me`, {})} />
+        <MailSendToAll
+          read={() => client.readModule<Coming>(moduleId, `${MAIL}/send-to-all`)}
+          send={(saw) => client.postModule(moduleId, `${MAIL}/send-to-all`, saw)}
+          sent={() => void load()}
+        />
       </Panel>
       <Panel>
         <SectionTitle>Recipients</SectionTitle>

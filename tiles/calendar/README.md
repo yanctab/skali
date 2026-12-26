@@ -89,7 +89,9 @@ with the number of stored home venues (`home_venues`) as its only detail. Saving
 `calendar.weekend_post.background_set` there, with its `content_type` and `size` as details.
 
 Saving the settings of the weekly mail puts `calendar.weekend_post.mail_settings_updated` in the
-audit log, with `enabled` and `weekday` as details. Adding and removing a recipient put
+audit log, with `enabled` and `weekday` as details. Sending to everyone puts
+`calendar.weekend_post.sent_to_everyone` there, with the numbers `recipients`, `sent` and `failed`
+and whether it was sent `again`. Adding and removing a recipient put
 `calendar.weekend_post.recipient_added` and `calendar.weekend_post.recipient_removed` there, with
 the recipient's id as target and no details, so no address.
 
@@ -334,6 +336,8 @@ They answer only a logged-in caller: a visitor is `401`, also on a tile granted 
 | `POST /admin/weekend-post/mail/recipients` with `{"address"}` | `calendar.configure` | `201 {"id", "address"}`, the address without spaces around it. `400 {"reason": "address_invalid"}` for what is not one bare `name@domain`; `409 {"reason": "recipient_taken"}` for one on the list, ignoring case, or `"recipients_full"` when there are 50 |
 | `DELETE /admin/weekend-post/mail/recipients/{id}` | `calendar.configure` | `204`; `404 {"reason": "not_found"}` |
 | `POST /admin/weekend-post/mail/send-to-me` | `calendar.configure` | [sends the post now](#send-now) to the caller's own address: `200 {"result", "reason"}`, `result` being `sent`, `failed` or `no_games` |
+| `GET /admin/weekend-post/mail/send-to-all` | `calendar.configure` | what [sending to everyone](#send-to-everyone) would do now: `200 {"saturday", "sunday", "recipients", "home_games", "sent_at", "under_way"}`, `recipients` a number and `sent_at` when the weekend's post went out, else `null` |
+| `POST /admin/weekend-post/mail/send-to-all` with `{"saturday", "sent_at"}` as the read gave them | `calendar.configure` | [sends to everyone](#send-to-everyone): `200 {"result", "reason"}`, `result` being `sent`, `partly_failed`, `failed`, `no_games` or `no_recipients`; `409 {"reason": "weekend_changed"}`, `"sent_since"` or `"sending_under_way"` when nothing was sent; `400 {"reason": "request_invalid"}` |
 | `GET /admin/weekend-post/mail/sendings` | `calendar.configure` | `200 {"sendings": [{"saturday", "result", "reason"}]}`, the last five weekly sendings, the latest weekend first; `reason` is `null` unless it failed for all or some |
 | `GET /admin/weekend-post/look` | `calendar.configure` | `200` with the fields of [the look](#the-look); until saved, the defaults |
 | `PUT /admin/weekend-post/look` with those fields | `calendar.configure` | `200` with the look as stored. The whole look is replaced: a field that is left out gets its default. `400 {"reason"}` for a value that is refused, see [the look](#the-look), and nothing is saved; `400 {"reason": "look_invalid"}` when not of this shape |
@@ -591,6 +595,17 @@ an address got nothing. For debugging it:
 just run demo calendar post send --as ann@club.example --to ann@club.example
 ```
 
+### Send to everyone
+
+**Send now to everyone** on the Post by mail tab mails the post of
+[the coming weekend](#the-clubs-timezone) to the list, after a question that says which weekend and
+how many recipients. It is the weekend's sending: it is listed among the last sendings, the weekly
+mail does not send it again, and it replaces a `no_games`, `no_recipients`, `failed` or interrupted
+one. When the post has already gone out (`sent` or `partly_failed`) the question says when, and
+sending again is up to the admin; those who got it before count as reached, so a failure then is
+tried again for those it missed only. A weekend without home games, or an empty list, sends and
+records nothing. A second press, or a press while the tick is sending, sends nothing.
+
 ## Pages
 
 | Route | Tile | Shows |
@@ -609,7 +624,8 @@ just run demo calendar post send --as ann@club.example --to ann@club.example
 **Post text** has the three templates of the post text, with their placeholders, and why one is refused; then the home venues, one a line, and below them the venues of the games of the next 8 weeks with their counts.
 
 **Post by mail** sets up the weekly mail: whether the post is mailed every week, on which day and
-with what subject, **Send now to me** ([send-now](#send-now)) with how it went, and the
+with what subject, **Send now to me** ([send-now](#send-now)) and **Send now to everyone**
+([send to everyone](#send-to-everyone)) with how it went, and the
 recipients, added one at a time and removed by row. **Last sendings**
 lists the last five weekends with how each went and, for a failed one, why. See
 [the weekly mail](#the-weekly-mail) for what is sent.
