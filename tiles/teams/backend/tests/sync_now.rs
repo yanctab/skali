@@ -11,10 +11,6 @@ use skali_module_api::serde_json::Value;
 use skali_module_api::sqlx;
 use skali_testing::{json, run, Caller, TestApp};
 
-/// The pause between requests, long enough for a sync to still be going
-/// when the answer that started it is read.
-const PAUSE: u64 = 100;
-
 /// A list of these teams, by name and path.
 fn list_of(teams: &[(&str, &str)]) -> String {
     let items: String = teams
@@ -53,22 +49,22 @@ async fn club() -> Site {
 }
 
 /// Saves a source with its list at `/our-teams` of `site`.
-async fn set_source(app: &TestApp, admin: &Caller, site: &Site, pause: u64) {
+async fn set_source(app: &TestApp, admin: &Caller, site: &Site) {
     let source = json!({
         "address": format!("{}/our-teams", site.address),
         "coach_headings": ["Coaches"],
         "other_headings": ["Contact"],
-        "pause_ms": pause
+        "pause_ms": 0
     });
     let saved = app.send(admin, "PUT", "/admin/source", source).await;
     assert_eq!(saved.status, 200);
 }
 
 /// The module with a source at `site`, and an admin.
-async fn app_reading(site: &Site, pause: u64) -> (TestApp, Caller) {
+async fn app_reading(site: &Site) -> (TestApp, Caller) {
     let app = TestApp::new(tile_teams::module()).await;
     let admin = app.admin().await;
-    set_source(&app, &admin, site, pause).await;
+    set_source(&app, &admin, site).await;
     (app, admin)
 }
 
@@ -95,10 +91,10 @@ async fn ended(app: &TestApp, caller: &Caller) -> Value {
     panic!("the sync does not end");
 }
 
-/// Waits for the site to be asked for `path`.
-async fn asked_for(site: &Site, path: &str) {
+/// Waits for the site to have been asked for `path` this many times.
+async fn asked_for(site: &Site, path: &str, times: usize) {
     for _ in 0..500 {
-        if site.requested().iter().any(|asked| asked == path) {
+        if times_asked(site, path) >= times {
             return;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -110,9 +106,9 @@ async fn asked_for(site: &Site, path: &str) {
 async fn stuck_at_b() -> (Site, TestApp, Caller) {
     let site = club().await;
     site.serve("/b", SILENT, "");
-    let (app, admin) = app_reading(&site, 0).await;
+    let (app, admin) = app_reading(&site).await;
     sync_now(&app, &admin).await;
-    asked_for(&site, "/b").await;
+    asked_for(&site, "/b", 1).await;
     (site, app, admin)
 }
 
@@ -134,9 +130,12 @@ fn a_run_that_is_going_says_how_far_it_has_come_to_any_admin() {
 fn sync_now_answers_while_the_sync_is_still_going_and_it_goes_on_to_its_end() {
     run(async {
         let site = club().await;
-        let (app, admin) = app_reading(&site, PAUSE).await;
+        site.hold("/b");
+        let (app, admin) = app_reading(&site).await;
         let (status, answer) = sync_now(&app, &admin).await;
         let going = latest(&app, &admin).await;
+        asked_for(&site, "/b", 1).await;
+        site.release("/b").await;
         let done = ended(&app, &admin).await;
         assert_eq!(
             (
@@ -196,7 +195,7 @@ fn a_run_says_what_it_changed_and_what_it_could_not_read() {
             200,
             &team_page(&["Coaches", "Anna Example", "", practice]),
         );
-        let (app, admin) = app_reading(&site, 0).await;
+        let (app, admin) = app_reading(&site).await;
         synced(&app, &admin).await;
         let list = list_of(&[("A2", "/a"), ("B", "/b"), ("C", "/c")]);
         site.serve("/our-teams", 200, &list);
@@ -245,7 +244,7 @@ fn a_run_says_what_it_changed_and_what_it_could_not_read() {
 fn a_run_names_who_started_it_also_when_that_account_is_deleted() {
     run(async {
         let site = club().await;
-        let (app, admin) = app_reading(&site, 0).await;
+        let (app, admin) = app_reading(&site).await;
         let other = app.user("other@club.example").await;
         app.grant_to_user("teams-admin", "other@club.example").await;
         synced(&app, &other).await;
@@ -293,7 +292,7 @@ fn starting_a_sync_is_audited_before_it_sets_out_without_names() {
 fn a_user_without_the_permission_is_refused_the_sync_and_the_runs() {
     run(async {
         let site = club().await;
-        let (app, _admin) = app_reading(&site, 0).await;
+        let (app, _admin) = app_reading(&site).await;
         let member = app.user("member@club.example").await;
         app.grant_to_user("teams", "member@club.example").await;
         assert_eq!(
@@ -313,7 +312,7 @@ fn a_teams_unread_lines_stay_together_when_earlier_runs_have_them_too() {
         let site = club().await;
         let lines = ["Coaches", "we meet outside", "bring your own ball"];
         site.serve("/a", 200, &team_page(&lines));
-        let (app, admin) = app_reading(&site, 0).await;
+        let (app, admin) = app_reading(&site).await;
         synced(&app, &admin).await;
         let latest = synced(&app, &admin).await;
         let id = admin_team(&app, &admin, "A").await["id"].clone();
@@ -363,7 +362,7 @@ fn times_asked(site: &Site, path: &str) -> usize {
 fn a_sync_leaves_a_removed_team_removed_and_does_not_fetch_its_page() {
     run(async {
         let site = club().await;
-        let (app, admin) = app_reading(&site, 0).await;
+        let (app, admin) = app_reading(&site).await;
         synced(&app, &admin).await;
         remove(&app, &admin, "B").await;
         let ran = synced(&app, &admin).await;
@@ -390,18 +389,17 @@ fn coaches(team: &Value) -> Vec<Value> {
 fn a_team_removed_while_a_sync_is_going_is_still_removed_with_what_it_had() {
     run(async {
         let site = club().await;
-        let (app, admin) = app_reading(&site, 0).await;
+        let (app, admin) = app_reading(&site).await;
         synced(&app, &admin).await;
         site.serve("/b", 200, &team_page(&["Coaches", "Cia Example"]));
-        set_source(&app, &admin, &site, PAUSE).await;
+        site.hold("/b");
         sync_now(&app, &admin).await;
         // Not before the sync has read which teams are removed: it is at the
-        // pages then
-        while times_asked(&site, "/a") < 2 {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        // pages then, and stays there until the page of B is let go
+        asked_for(&site, "/b", 2).await;
         remove(&app, &admin, "B").await;
         let going = latest(&app, &admin).await["status"].clone();
+        site.release("/b").await;
         ended(&app, &admin).await;
         let team = admin_team(&app, &admin, "B").await;
         assert_eq!(
@@ -415,7 +413,7 @@ fn a_team_removed_while_a_sync_is_going_is_still_removed_with_what_it_had() {
 fn a_restored_team_is_active_with_what_it_had_and_the_next_sync_updates_it() {
     run(async {
         let site = club().await;
-        let (app, admin) = app_reading(&site, 0).await;
+        let (app, admin) = app_reading(&site).await;
         synced(&app, &admin).await;
         let before = remove(&app, &admin, "B").await;
         site.serve("/b", 200, &team_page(&["Coaches", "Cia Example"]));
@@ -444,7 +442,7 @@ fn a_restored_team_is_active_with_what_it_had_and_the_next_sync_updates_it() {
 fn a_sync_leaves_manual_teams_as_they_are_also_one_named_as_a_listed_team() {
     run(async {
         let site = club().await;
-        let (app, admin) = app_reading(&site, 0).await;
+        let (app, admin) = app_reading(&site).await;
         synced(&app, &admin).await;
         let added = app
             .send(&admin, "POST", "/admin/teams", json!({ "name": "B" }))
@@ -469,7 +467,7 @@ fn a_sync_leaves_manual_teams_as_they_are_also_one_named_as_a_listed_team() {
 fn a_sync_that_adds_changes_or_removes_entries_leaves_the_manual_ones() {
     run(async {
         let site = club().await;
-        let (app, admin) = app_reading(&site, 0).await;
+        let (app, admin) = app_reading(&site).await;
         synced(&app, &admin).await;
         let team = admin_team(&app, &admin, "A").await["id"].clone();
         for (what, entry) in [
