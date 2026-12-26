@@ -21,6 +21,8 @@ mod commands;
 mod config;
 mod database;
 mod describe;
+#[cfg(test)]
+mod fake_smtp;
 mod http;
 mod images;
 mod listing;

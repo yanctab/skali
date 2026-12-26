@@ -49,6 +49,40 @@ impl Config {
     }
 }
 
+/// The SMTP server a deployment sends its mail through (ADR 0031).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Smtp {
+    pub host: String,
+    pub port: u16,
+    pub security: Security,
+    /// The address every mail is from, and answered to.
+    pub from: String,
+    pub from_name: Option<String>,
+}
+
+/// How the connection is protected. Only an encrypted one carries a login.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Security {
+    None,
+    StartTls(Option<Login>),
+    Tls(Option<Login>),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Login {
+    pub user: String,
+    pub password: String,
+}
+
+/// The password is left out, so that settings can be printed.
+impl std::fmt::Debug for Login {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Login")
+            .field("user", &self.user)
+            .finish_non_exhaustive()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

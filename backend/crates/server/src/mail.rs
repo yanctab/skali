@@ -4,7 +4,14 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use lettre::message::header::ContentType;
+use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart};
+use lettre::transport::smtp::client::AsyncSmtpConnection;
+use lettre::transport::smtp::extension::ClientId;
+use lettre::Message;
 use skali_module_api::{Mail, MailError, Mailer, Sent};
+
+use crate::config::Smtp;
 
 /// A sender that sends nothing and says why.
 struct Refusing(MailError);
@@ -18,6 +25,85 @@ impl Mailer for Refusing {
 /// The sender of a deployment without SMTP settings.
 pub(crate) fn not_configured() -> Arc<dyn Mailer> {
     Arc::new(Refusing(MailError::NotConfigured))
+}
+
+/// The sender of a deployment with these settings.
+pub(crate) fn sender(settings: Option<Smtp>) -> Arc<dyn Mailer> {
+    match settings {
+        Some(settings) => Arc::new(SmtpMailer { settings }),
+        None => not_configured(),
+    }
+}
+
+/// Sends through an SMTP server, one mail to each address.
+struct SmtpMailer {
+    settings: Smtp,
+}
+
+impl SmtpMailer {
+    /// The mail as it is sent to one address.
+    fn message(&self, mail: &Mail, to: &str) -> Result<Message, MailError> {
+        let address = |text: &str| text.parse().map_err(|_| MailError::InvalidAddress);
+        let sender = Mailbox::new(self.settings.from_name.clone(), address(&self.settings.from)?);
+        let builder = Message::builder()
+            .from(sender.clone())
+            .reply_to(sender)
+            .to(Mailbox::new(None, address(to)?))
+            .subject(mail.subject.clone());
+        let text = SinglePart::plain(mail.text.clone());
+        if mail.attachments.is_empty() {
+            builder.singlepart(text)
+        } else {
+            let mut parts = MultiPart::mixed().singlepart(text);
+            for file in &mail.attachments {
+                let content_type = ContentType::parse(&file.content_type)
+                    .map_err(|_| MailError::InvalidAttachment)?;
+                parts = parts.singlepart(
+                    Attachment::new(file.name.clone()).body(file.bytes.clone(), content_type),
+                );
+            }
+            builder.multipart(parts)
+        }
+        .map_err(|error| MailError::Failed(format!("the mail could not be made: {error}")))
+    }
+
+    async fn deliver(&self, message: &Message) -> Result<(), MailError> {
+        let failed = |error: lettre::transport::smtp::Error| MailError::Failed(error.to_string());
+        let mut connection = AsyncSmtpConnection::connect_tokio1(
+            (self.settings.host.as_str(), self.settings.port),
+            None,
+            &ClientId::default(),
+            None,
+            None,
+        )
+        .await
+        .map_err(failed)?;
+        connection
+            .send(message.envelope(), &message.formatted())
+            .await
+            .map_err(failed)?;
+        let _ = connection.quit().await;
+        Ok(())
+    }
+}
+
+impl Mailer for SmtpMailer {
+    fn send<'a>(&'a self, mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
+        Box::pin(async move {
+            // All are made before the first is sent: a mail that cannot be
+            // made is sent to no one
+            let messages = mail
+                .to
+                .iter()
+                .map(|to| self.message(&mail, to))
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut results = Vec::new();
+            for (to, message) in mail.to.iter().zip(&messages) {
+                results.push((to.clone(), self.deliver(message).await));
+            }
+            Ok(results)
+        })
+    }
 }
 
 /// The sender in the context of an MCP tool (ADR 0031 §2).
@@ -59,7 +145,8 @@ mod tests {
 
     use super::*;
 
-    use crate::config::{Config, Environment};
+    use crate::config::{Config, Environment, Security};
+    use crate::fake_smtp::FakeSmtp;
     use crate::http::AppState;
     use crate::testdb::TestDb;
     use crate::{run_from, Build};
@@ -174,5 +261,103 @@ mod tests {
             called,
             Err("mail is not available to MCP tools".to_string())
         );
+    }
+
+    /// The settings of an unencrypted server on this machine.
+    fn plain(port: u16) -> Smtp {
+        Smtp {
+            host: "127.0.0.1".to_string(),
+            port,
+            security: Security::None,
+            from: "panel@club.example".to_string(),
+            from_name: Some("Example Club".to_string()),
+        }
+    }
+
+    fn news(to: &[&str]) -> Mail {
+        Mail {
+            to: to.iter().map(|to| to.to_string()).collect(),
+            subject: "News".to_string(),
+            text: "Hello".to_string(),
+            attachments: Vec::new(),
+        }
+    }
+
+    const THREE: [&str; 3] = ["ann@club.example", "bo@club.example", "cy@club.example"];
+
+    #[tokio::test]
+    async fn a_mail_to_three_addresses_returns_a_result_for_each() {
+        let server = FakeSmtp::accepting().await;
+        let sent = sender(Some(plain(server.port))).send(news(&THREE)).await;
+        let delivered = THREE.map(|to| (to.to_string(), Ok(()))).to_vec();
+        assert_eq!(sent, Ok(delivered));
+    }
+
+    #[tokio::test]
+    async fn a_mail_to_three_addresses_is_three_mails_that_show_no_other_address() {
+        let server = FakeSmtp::accepting().await;
+        let _ = sender(Some(plain(server.port))).send(news(&THREE)).await;
+        let mails = server.mails();
+        let shown: Vec<(Vec<String>, Vec<&str>)> = mails
+            .iter()
+            .map(|mail| {
+                let shown = THREE
+                    .into_iter()
+                    .filter(|to| mail.data.contains(to))
+                    .collect();
+                (mail.recipients.clone(), shown)
+            })
+            .collect();
+        let own = THREE
+            .map(|to| (vec![to.to_string()], vec![to]))
+            .to_vec();
+        assert_eq!(shown, own);
+    }
+
+    #[tokio::test]
+    async fn a_mail_is_from_the_configured_sender_who_also_gets_the_answers() {
+        let server = FakeSmtp::accepting().await;
+        let _ = sender(Some(plain(server.port)))
+            .send(news(&["ann@club.example"]))
+            .await;
+        let data = server.mails()[0].data.clone();
+        let headers: Vec<&str> = data
+            .lines()
+            .filter(|line| line.starts_with("From:") || line.starts_with("Reply-To:"))
+            .collect();
+        assert_eq!(
+            headers,
+            [
+                "From: \"Example Club\" <panel@club.example>",
+                "Reply-To: \"Example Club\" <panel@club.example>",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_attachment_is_sent_with_its_name_and_content_type() {
+        let server = FakeSmtp::accepting().await;
+        let mail = Mail {
+            attachments: vec![skali_module_api::Attachment {
+                name: "post.png".to_string(),
+                content_type: "image/png".to_string(),
+                bytes: b"picture".to_vec(),
+            }],
+            ..news(&["ann@club.example"])
+        };
+        let _ = sender(Some(plain(server.port))).send(mail).await;
+        let data = server.mails()[0].data.clone();
+        let parts = [
+            "Content-Type: text/plain",
+            "Content-Type: image/png",
+            "filename=\"post.png\"",
+            // "picture" in base64, or as it is
+            "picture",
+        ];
+        let missing: Vec<&str> = parts
+            .into_iter()
+            .filter(|part| !data.contains(part))
+            .collect();
+        assert!(missing.is_empty(), "missing {missing:?} in {data}");
     }
 }
