@@ -19,22 +19,26 @@ go; use them rather than setting the three yourself.
 
 - **Light**: the `bg-page` background and the panels on it. Most admin pages
   and forms are here.
-- **Dark**: the band under the menu bar and the panel of tiles.
+- **Dark**: the band under the menu bar and the panel of tiles. What can be
+  used there is glass with depth; what cannot lies flat.
+
+A page whose content begins with a `Panel` has that panel overlap the band.
+Anything else first, such as a line of text or `Tabs`, stays below it.
 
 ## Page structure
 
-| Component         | Surface                               | Use when                                                                                                                                                                                            |
-| ----------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PageLayout`      | brings its own                        | Every page: `title` on the dark band, `actions` at the end of that row, the content below. Add no outer spacing around it.                                                                          |
-| `SectionTitle`    | either                                | A part of a page needs a heading: `as="h2"` (default) under the page's title, `as="h3"` within an `h2`'s part. Its `id` is for `aria-labelledby` or a `#` link.                                     |
-| `Eyebrow`         | `on="light"` (default) or `on="dark"` | A few words over a title say what kind of thing follows. Leave it out when the title says enough.                                                                                                   |
-| `Panel`           | light                                 | Things belong together: a form, a list, one thing of several.                                                                                                                                       |
-| `Panel clickable` | light                                 | The whole panel leads somewhere. `clickable` is only for a panel inside a link or a button, and such a panel must have it.                                                                          |
-| `Card`            | dark                                  | One of a grid of places to go. It takes `icon`, `title`, `description`, `sign`, `status`, `badge`, `disabled`, `switchedOff` and `selected`; to make it lead somewhere, put it in a link or button. |
-| `RowList`, `Row`  | light                                 | Like things are read one under the other, each led by a time or the like. `struck` for what is off; say so in a mark too.                                                                           |
-| `Summary`         | light                                 | A part of a page is opened only when asked for: `<Summary>` is the first child of a `<details>`, and its words the heading.                                                                         |
-| `Tabs`            | light                                 | One page has a few views of the same subject, and one is read at a time. A hidden view keeps what was typed in it.                                                                                  |
-| `Menu`            | dark                                  | Whose menu the bar holds: a button with the name and initials that opens links and actions, in groups. There is one, in the menu bar; a page does not add its own.                                  |
+| Component         | Surface                               | Use when                                                                                                                                                                                                                                                              |
+| ----------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PageLayout`      | brings its own                        | Every page: `title` on the dark band, `actions` at the end of that row, `lead`, a line on what the page is for, under it, and `foot` at the foot of the band, such as a few counts. The content goes below, its parts spaced for you. Add no outer spacing around it. |
+| `SectionTitle`    | either                                | A part of a page needs a heading: `as="h2"` (default) under the page's title, `as="h3"` within an `h2`'s part. Its `id` is for `aria-labelledby` or a `#` link. On a light surface, `icon` and `tone` draw an `IconChip` before it, to say what kind of part it is.   |
+| `Eyebrow`         | `on="light"` (default) or `on="dark"` | A few words over a title say what kind of thing follows, in sentence case. Leave it out when the title says enough.                                                                                                                                                   |
+| `Panel`           | light                                 | Things belong together on a light page: a form, a list, one thing of several.                                                                                                                                                                                         |
+| `Panel clickable` | light                                 | The whole panel leads somewhere. `clickable` is only for a panel inside a link or a button, and such a panel must have it.                                                                                                                                            |
+| `Card`            | dark                                  | One tile of a grid of places to go. It takes `icon`, `title`, `description`, `sign`, `status`, `badge`, `disabled`, `switchedOff` and `selected`; to make it lead somewhere, put it in a link or button. A `disabled` or `switchedOff` one lies flat.                 |
+| `RowList`, `Row`  | light                                 | Like things are read one under the other, each led by a time or the like. `Row` sets the look of the `lead` itself; a second, smaller line in it is `text-sm`. `struck` for what is off; say so in a mark too.                                                        |
+| `Summary`         | light                                 | A part of a page is opened only when asked for: `<Summary>` is the first child of a `<details>`, and its words the heading.                                                                                                                                           |
+| `Tabs`            | `on="light"` (default) or `on="dark"` | One page has a few views of the same subject, and one is read at a time. A hidden view keeps what was typed in it. `on="dark"` is for a dark surface.                                                                                                                 |
+| `Menu`            | dark                                  | Whose menu the bar holds: a button with the name and initials that opens links and actions, in groups. There is one, in the menu bar; a page does not add its own.                                                                                                    |
 
 A `Card`'s `badge` is a few words at its foot, drawn as a dark `Badge`, such
 as who has access.
