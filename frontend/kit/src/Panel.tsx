@@ -25,7 +25,7 @@ export function Panel({ children, clickable = false }: PanelProps) {
   // An atomic inline box: a link around it does not underline what is in it
   return (
     <Box
-      className={`surface-light inline-flex h-full w-full flex-col gap-3 rounded-3xl p-6 align-top shadow-lg ring-1 shadow-text/5 ring-border ${
+      className={`kit-panel surface-light inline-flex h-full w-full flex-col gap-3 rounded-3xl p-6 align-top shadow-lg ring-1 shadow-text/5 ring-border ${
         clickable ? lift : ""
       }`}
     >

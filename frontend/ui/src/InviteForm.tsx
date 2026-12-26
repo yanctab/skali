@@ -31,7 +31,7 @@ export function InviteForm({ onInvited }: { onInvited: (link: NewLink) => void }
   }
 
   return (
-    <section aria-labelledby={heading} className="mb-6">
+    <section aria-labelledby={heading}>
       <Panel>
         <SectionTitle id={heading}>Invite a user</SectionTitle>
         <form onSubmit={invite} className="flex flex-col gap-3 sm:flex-row sm:items-end">
