@@ -134,3 +134,16 @@ fn the_same_weekend_is_mailed_once_also_by_two_ticks_at_the_same_time() {
         assert_eq!(sent, 1);
     });
 }
+
+#[test]
+fn nothing_is_mailed_while_the_mail_is_off() {
+    run(async {
+        let app = mailing().await;
+        let admin = app.admin().await;
+        let off = json!({ "enabled": false });
+        app.send(&admin, "PUT", "/admin/weekend-post/mail", off)
+            .await;
+        let sent = tick_at(&app, "2098-08-10T03:00:00Z").await;
+        assert_eq!(sent, []);
+    });
+}

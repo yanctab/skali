@@ -11,6 +11,9 @@ use crate::zone;
 /// club's dates, until that weekend has started.
 pub async fn scheduled(ctx: &Ctx, now: DateTime<Utc>) -> Result<(), sqlx::Error> {
     let settings = mail_settings::load(ctx.db()).await?;
+    if !settings.enabled {
+        return Ok(());
+    }
     let today = now.with_timezone(&zone::of(ctx)).date_naive();
     let sending_day = weekend::last(settings.weekday, today);
     let (saturday, _) = weekend::after(sending_day);
