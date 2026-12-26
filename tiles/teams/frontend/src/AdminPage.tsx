@@ -1,4 +1,4 @@
-import { Message, PageLayout, Tabs, type TilePageProps } from "@skali/kit";
+import { Message, PageLayout, type TilePageProps } from "@skali/kit";
 import { useCallback, useEffect, useState } from "react";
 import { SourceForm, type Source } from "./SourceForm";
 import { SyncStatus } from "./SyncStatus";
@@ -51,48 +51,48 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
   }
 
   return (
-    <PageLayout title="Teams settings">
-      <div className="flex flex-col gap-4">
-        {failed && <Message>The settings could not be loaded. Reload the page.</Message>}
-        <Tabs
-          label="Teams settings"
-          tabs={[
-            {
-              id: "teams",
-              label: "Teams",
-              content: (
-                <TeamsTab
+    <PageLayout
+      title="Teams settings"
+      tabs={{
+        label: "Teams settings",
+        tabs: [
+          {
+            id: "teams",
+            label: "Teams",
+            content: (
+              <TeamsTab
+                client={client}
+                moduleId={moduleId}
+                teams={teams}
+                failed={teamsFailed}
+                reload={loadTeams}
+              />
+            ),
+          },
+          {
+            id: "svenskalag",
+            label: "Svenskalag",
+            content: answer && (
+              <div className="flex max-w-2xl flex-col gap-4">
+                <SyncStatus
                   client={client}
                   moduleId={moduleId}
+                  hasSource={answer.source !== null}
                   teams={teams}
-                  failed={teamsFailed}
                   reload={loadTeams}
                 />
-              ),
-            },
-            {
-              id: "svenskalag",
-              label: "Svenskalag",
-              content: answer && (
-                <div className="flex max-w-2xl flex-col gap-4">
-                  <SyncStatus
-                    client={client}
-                    moduleId={moduleId}
-                    hasSource={answer.source !== null}
-                    teams={teams}
-                    reload={loadTeams}
-                  />
-                  <SourceForm
-                    source={answer.source ?? answer.defaults}
-                    save={save}
-                    crawledTeams={() => read().then((answer) => answer.crawled_teams)}
-                  />
-                </div>
-              ),
-            },
-          ]}
-        />
-      </div>
+                <SourceForm
+                  source={answer.source ?? answer.defaults}
+                  save={save}
+                  crawledTeams={() => read().then((answer) => answer.crawled_teams)}
+                />
+              </div>
+            ),
+          },
+        ],
+      }}
+    >
+      {failed && <Message>The settings could not be loaded. Reload the page.</Message>}
     </PageLayout>
   );
 }
