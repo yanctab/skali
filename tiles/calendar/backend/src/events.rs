@@ -49,13 +49,33 @@ pub struct Filter {
     /// listed when one of them is in the period.
     pub from: Option<NaiveDate>,
     pub to: Option<NaiveDate>,
+    /// Only events that ended before this day. A page of them is taken from
+    /// the latest back.
+    pub before: Option<NaiveDate>,
+    /// How many to give at most; all of them when none.
+    pub limit: Option<i64>,
+    /// How many to pass over before the first one given.
+    pub offset: i64,
 }
 
-/// The stored events that the filter asks for, the earliest first.
-pub async fn list(db: impl PgExecutor<'_>, filter: &Filter) -> Result<Vec<Listed>, sqlx::Error> {
+/// One page of events.
+#[derive(Debug)]
+pub struct Page {
+    /// The earliest first.
+    pub events: Vec<Listed>,
+    /// Whether the filter has more of them beyond this page.
+    pub more: bool,
+}
+
+/// The stored events that the filter asks for.
+pub async fn list(db: impl PgExecutor<'_>, filter: &Filter) -> Result<Page, sqlx::Error> {
     let given = |values: Vec<String>| (!values.is_empty()).then_some(values);
     let kinds = filter.kinds.iter().map(|kind| kind.as_str().to_string());
-    let rows = sqlx::query(
+    let order = match filter.before {
+        Some(_) => "DESC",
+        None => "ASC",
+    };
+    let query = format!(
         "SELECT * FROM calendar.event
          WHERE ($1::text[] IS NULL OR team = ''
                 OR lower(team) IN (SELECT lower(asked) FROM unnest($1) AS asked))
@@ -66,8 +86,12 @@ pub async fn list(db: impl PgExecutor<'_>, filter: &Filter) -> Result<Vec<Listed
            AND ($5::date IS NULL OR (greatest(starts_at, ends_at - interval '1 microsecond')
                    AT TIME ZONE $7)::date >= $5)
            AND ($6::date IS NULL OR (starts_at AT TIME ZONE $7)::date <= $6)
-         ORDER BY starts_at, team, id",
-    )
+           AND ($8::date IS NULL OR (greatest(starts_at, ends_at - interval '1 microsecond')
+                   AT TIME ZONE $7)::date < $8)
+         ORDER BY starts_at {order}, team {order}, id {order}
+         LIMIT $9 OFFSET $10"
+    );
+    let rows = sqlx::query(&query)
     .bind(given(filter.teams.clone()))
     .bind(filter.club)
     .bind(given(kinds.collect()))
@@ -75,9 +99,20 @@ pub async fn list(db: impl PgExecutor<'_>, filter: &Filter) -> Result<Vec<Listed
     .bind(filter.from)
     .bind(filter.to)
     .bind(zone::club().name())
+    .bind(filter.before)
+    // One more than asked for tells whether there is more
+    .bind(filter.limit.map(|limit| limit + 1))
+    .bind(filter.offset)
     .fetch_all(db)
     .await?;
-    rows.into_iter().map(listed).collect()
+    let mut events = rows.into_iter().map(listed).collect::<Result<Vec<_>, _>>()?;
+    let limit = filter.limit.map_or(events.len(), |limit| limit as usize);
+    let more = events.len() > limit;
+    events.truncate(limit);
+    if filter.before.is_some() {
+        events.reverse();
+    }
+    Ok(Page { events, more })
 }
 
 /// The team, first day and last day of every stored event, in the club's

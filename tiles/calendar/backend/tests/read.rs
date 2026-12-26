@@ -184,3 +184,33 @@ fn teams_are_the_distinct_names_sorted() {
         );
     });
 }
+
+#[test]
+fn the_list_is_read_in_pages_forward_from_a_day_and_back_from_it() {
+    run(async {
+        let (app, admin) = with_events().await;
+        let day = "2098-09-01";
+        let asked = [
+            format!("from={day}&limit=2"),
+            format!("from={day}&limit=2&offset=2"),
+            format!("before={day}&limit=1"),
+            format!("before={day}&limit=1&offset=1"),
+        ];
+        let mut pages = Vec::new();
+        for query in asked {
+            let answer = app.get(&admin, &format!("/events?{query}")).await;
+            let more = answer.body["more"].as_bool();
+            pages.push((titles(&app, &admin, &query).await.join(", "), more));
+        }
+        let page = |titles: &str, more| (titles.to_string(), Some(more));
+        assert_eq!(
+            pages,
+            [
+                page("Open court, Photo day", true),
+                page("Winter cup", false),
+                page("Match: A - B", true),
+                page("Träning", false),
+            ]
+        );
+    });
+}

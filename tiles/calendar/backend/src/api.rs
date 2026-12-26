@@ -14,7 +14,7 @@ use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
-use crate::events::{Filter, Listed};
+use crate::events::{Filter, Page};
 use crate::source::{Invalid, Kind, Source, SourceRecord};
 use crate::sync::{self, By, Counts, Outcome, Preview, Run, SyncError, Trigger};
 use crate::{events, fetch, repo, season, zone};
@@ -78,7 +78,15 @@ pub struct Asked {
     pub origin: Option<String>,
     /// Whether club events are listed: they are unless this says not.
     pub club: Option<String>,
+    /// Only events that ended before this day.
+    pub before: Option<String>,
+    /// The size of a page, from 1 to [`MOST`]; everything without it.
+    pub limit: Option<String>,
+    pub offset: Option<String>,
 }
+
+/// The most events a page can hold.
+pub const MOST: i64 = 200;
 
 impl From<Vec<(String, String)>> for Asked {
     /// The parameters of a query; `team` and `kind` can be given again and
@@ -97,6 +105,9 @@ impl From<Vec<(String, String)>> for Asked {
                 "to" => asked.to = Some(value),
                 "origin" => asked.origin = Some(value),
                 "club" => asked.club = Some(value),
+                "before" => asked.before = Some(value),
+                "limit" => asked.limit = Some(value),
+                "offset" => asked.offset = Some(value),
                 _ => {}
             }
         }
@@ -112,6 +123,8 @@ pub enum ReadError {
     KindInvalid,
     OriginInvalid,
     ClubInvalid,
+    LimitInvalid,
+    OffsetInvalid,
     Database,
 }
 
@@ -152,7 +165,27 @@ fn filter(asked: Asked) -> Result<Filter, ReadError> {
         Some("false") => false,
         Some(_) => return Err(ReadError::ClubInvalid),
     };
+    let limit = asked
+        .limit
+        .map(|limit| {
+            let limit = limit.parse().ok();
+            limit
+                .filter(|limit| (1..=MOST).contains(limit))
+                .ok_or(ReadError::LimitInvalid)
+        })
+        .transpose()?;
+    let offset = match asked.offset {
+        Some(offset) => offset
+            .parse()
+            .ok()
+            .filter(|offset| *offset >= 0)
+            .ok_or(ReadError::OffsetInvalid)?,
+        None => 0,
+    };
     Ok(Filter {
+        before: day(asked.before)?,
+        limit,
+        offset,
         teams: asked.teams,
         club,
         kinds: kinds.collect::<Result<_, _>>()?,
@@ -163,7 +196,7 @@ fn filter(asked: Asked) -> Result<Filter, ReadError> {
 }
 
 /// The events a reader asked for, the earliest first.
-pub async fn events(ctx: &Ctx, asked: Asked) -> Result<Vec<Listed>, ReadError> {
+pub async fn events(ctx: &Ctx, asked: Asked) -> Result<Page, ReadError> {
     events::list(ctx.db(), &filter(asked)?)
         .await
         .map_err(|_| ReadError::Database)
@@ -173,12 +206,14 @@ pub async fn events(ctx: &Ctx, asked: Asked) -> Result<Vec<Listed>, ReadError> {
 pub async fn read_events(ctx: Ctx, Query(parameters): Query<Vec<(String, String)>>) -> Response {
     let refused = |reason| refused(StatusCode::BAD_REQUEST, reason);
     match events(&ctx, parameters.into()).await {
-        Ok(events) => Json(json!({ "events": events })).into_response(),
+        Ok(page) => Json(json!({ "events": page.events, "more": page.more })).into_response(),
         Err(ReadError::DateInvalid) => refused("date_invalid"),
         Err(ReadError::SeasonInvalid) => refused("season_invalid"),
         Err(ReadError::KindInvalid) => refused("kind_invalid"),
         Err(ReadError::OriginInvalid) => refused("origin_invalid"),
         Err(ReadError::ClubInvalid) => refused("club_invalid"),
+        Err(ReadError::LimitInvalid) => refused("limit_invalid"),
+        Err(ReadError::OffsetInvalid) => refused("offset_invalid"),
         Err(ReadError::Database) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
