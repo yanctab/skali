@@ -105,6 +105,10 @@ new_tile_joins_the_workspace() {
 check "new-tile lists the tile by name in Cargo.toml, and leaves a pattern as it is" new_tile_joins_the_workspace
 check "the new tile is in the variant repo, not in skali" test -f tiles/clubnews/backend/src/lib.rs -a ! -e skali/tiles/clubnews
 check "the new tile has an empty migrations folder that git keeps" test -d tiles/clubnews/backend/migrations -a -f tiles/clubnews/backend/migrations/.gitkeep
+new_tile_tracks_its_migrations() {
+    grep -qF 'cargo:rerun-if-changed=migrations' tiles/clubnews/backend/build.rs
+}
+check "the new tile's build.rs has cargo watch its migrations folder" new_tile_tracks_its_migrations
 new_tile_embeds_its_migrations() {
     grep -q 'skali_module_api::embed_migrations!("migrations")' tiles/clubnews/backend/src/lib.rs || return 1
     [[ "$(sed -n '/^\[dependencies\]/,/^$/p' tiles/clubnews/backend/Cargo.toml | grep -c '=')" == 1 ]] || return 1
@@ -305,16 +309,11 @@ check "just test --frontend runs no cargo tests and checks no variant" one_side_
 refuses "just test refuses an unknown target and names the valid ones" "valid targets: clubnews" just test nosuch
 check "just selftest does nothing in a variant repo" just selftest
 
-# The migrations-apply contract test, through the variant program. A new
-# file in a folder is not noticed by cargo, so the tile is touched to rebuild.
+# The migrations-apply contract test, through the variant program. No source
+# file is touched: a change in the folder alone must rebuild the tile.
 mig="tiles/clubnews/backend/migrations"
 tile_migration() { # tile_migration <file name> <sql>
     printf '%s\n' "$2" > "$mig/$1"
-    touch tiles/clubnews/backend/src/lib.rs
-}
-drop_tile_migrations() {
-    rm -f "$mig"/*.sql
-    touch tiles/clubnews/backend/src/lib.rs
 }
 
 # The migrations-apply contract test by itself, on the freshly built variant
@@ -337,7 +336,43 @@ tile_migration 0002_link.sql 'CREATE TABLE link (id integer PRIMARY KEY, greetin
 refuses "a foreign key to another tile's schema fails the tile's own test, which runs without the other tile" 'schema .*hello.* does not exist' just test clubnews
 refuses "a foreign key to another tile's schema fails the contract test and the message names the object" "hello.greeting" contract
 
-drop_tile_migrations
+rm "$mig/0002_link.sql"
+
+# The versions the program built now has for the tile
+embeds() { # embeds <[[version,description],...]>
+    local got
+    got="$(just describe club --json | jq -c '[.modules[] | select(.id == "clubnews") | .migrations[] | [.version, .description]]')" || return 1
+    [[ "$got" == "$1" ]] || { echo "expected $1, got $got"; return 1; }
+}
+# A file that is older than the last build, as `mv` can bring one
+echo 'SELECT 1;' > .old-migration
+touch -d '2000-01-01' .old-migration
+embeds_an_old_file() {
+    embeds '[[1,"create member"]]' && mv .old-migration "$mig/0002_old.sql" &&
+        embeds '[[1,"create member"],[2,"old"]]'
+}
+check "a migration put into the folder with an old time is built in" embeds_an_old_file
+embeds_a_renamed_file() {
+    mv "$mig/0002_old.sql" "$mig/0002_renamed.sql" && embeds '[[1,"create member"],[2,"renamed"]]'
+}
+check "a renamed migration is built in" embeds_a_renamed_file
+embeds_without_a_removed_file() {
+    rm "$mig/0002_renamed.sql" && embeds '[[1,"create member"]]'
+}
+check "a removed migration is no longer built in" embeds_without_a_removed_file
+# The generated app crate is always compiled: its files are written anew
+compiles_no_tile_again() {
+    skali/scripts/build.sh club --program-only > .built 2>&1 &&
+        grep -q 'Finished' .built && ! grep -q 'Compiling tile-' .built || { cat .built; return 1; }
+}
+check "without a change to the migrations no tile is compiled again" compiles_no_tile_again
+rm "$mig"/*.sql
+embeds_none() { embeds '[]'; }
+check "a migrations folder with only .gitkeep embeds nothing" embeds_none
+mv tiles/clubnews/backend/build.rs .build.rs
+refuses "a tile without a build.rs fails to build, and the message says what to add" \
+    "cargo:rerun-if-changed=migrations" just build club
+mv .build.rs tiles/clubnews/backend/build.rs
 
 setup_installs_psql() {
     grep -q 'need psql || sudo apt-get install -y postgresql-client' skali/scripts/setup.sh
@@ -858,14 +893,13 @@ program_carries_the_sql() {
 }
 check "the built program contains the SQL and does not read migration files at run time" program_carries_the_sql
 
-# cargo does not notice a new file in a folder, so make the tile rebuild
+# a generic tile, in the submodule, also sees a new file by itself
 misnamed_migration_stops_the_build() {
-    touch skali/tiles/hello/backend/migrations/Bad-Name.sql skali/tiles/hello/backend/src/lib.rs
+    touch skali/tiles/hello/backend/migrations/Bad-Name.sql
     just build club
 }
 refuses "a misnamed migration file fails the build and the message names it" "Bad-Name.sql" misnamed_migration_stops_the_build
 rm skali/tiles/hello/backend/migrations/Bad-Name.sql
-touch skali/tiles/hello/backend/src/lib.rs
 
 # cluster-trust: begin
 # The authority, the home folder and sudo are all stand-ins (system

@@ -10,6 +10,9 @@ use std::path::Path;
 /// The file-name convention is documented in `skali-module-api`. A file
 /// that does not follow it stops the build with a message naming the file.
 /// Hidden files (a `.gitkeep` that keeps an empty folder in git) are ignored.
+///
+/// The crate needs a `build.rs` that has cargo watch the folder; without it
+/// the build stops with a message that gives the file.
 #[proc_macro]
 pub fn embed_migrations(input: TokenStream) -> TokenStream {
     match expand(&input.to_string()) {
@@ -28,7 +31,25 @@ fn expand(input: &str) -> Result<String, String> {
         .ok_or("embed_migrations! takes the folder name as a string literal")?;
     let manifest = std::env::var("CARGO_MANIFEST_DIR")
         .map_err(|_| "embed_migrations! must run under cargo".to_string())?;
+    watched(Path::new(&manifest), folder)?;
     expand_dir(&Path::new(&manifest).join(folder))
+}
+
+/// Cargo only knows the files that `include_str!` read at the last build, and a
+/// proc macro on stable Rust cannot name a folder to watch. So the tile's
+/// `build.rs` has to, or a new migration would not rebuild the tile.
+fn watched(manifest: &Path, folder: &str) -> Result<(), String> {
+    let line = format!("cargo:rerun-if-changed={folder}");
+    let script = manifest.join("build.rs");
+    if std::fs::read_to_string(&script).is_ok_and(|text| text.contains(&line)) {
+        return Ok(());
+    }
+    Err(format!(
+        "embed_migrations! needs cargo to watch the folder, so that a new migration \
+         rebuilds the tile. Put this in {}:\n\n\
+         fn main() {{\n    println!(\"{line}\");\n}}\n",
+        script.display()
+    ))
 }
 
 /// The code for the migrations in `dir`: a `vec!` of `Migration`s in
@@ -121,6 +142,26 @@ mod tests {
             !code.contains(".gitkeep") && !code.contains(".DS_Store"),
             "{code}"
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_tile_whose_build_rs_does_not_watch_the_folder_is_refused() {
+        let dir = scratch("untracked");
+
+        assert!(watched(&dir, "migrations").is_err());
+        std::fs::write(dir.join("build.rs"), "fn main() {}").unwrap();
+        let message = watched(&dir, "migrations").unwrap_err();
+        assert!(
+            message.contains("cargo:rerun-if-changed=migrations"),
+            "{message}"
+        );
+        std::fs::write(
+            dir.join("build.rs"),
+            "fn main() { println!(\"cargo:rerun-if-changed=migrations\"); }",
+        )
+        .unwrap();
+        assert_eq!(watched(&dir, "migrations"), Ok(()));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
