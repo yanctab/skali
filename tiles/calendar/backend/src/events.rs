@@ -40,8 +40,8 @@ pub struct Filter {
     pub teams: Vec<String>,
     /// Whether club events, those without a team, are listed.
     pub club: bool,
-    /// Every kind when empty.
-    pub kinds: Vec<Kind>,
+    /// Every kind when none; none of them when the list is empty.
+    pub kinds: Option<Vec<Kind>>,
     /// `svenskalag` or `manual`.
     pub origin: Option<&'static str>,
     /// The first and last day of the period, both included, in the club's
@@ -70,7 +70,10 @@ pub struct Page {
 /// The stored events that the filter asks for.
 pub async fn list(db: impl PgExecutor<'_>, filter: &Filter) -> Result<Page, sqlx::Error> {
     let given = |values: Vec<String>| (!values.is_empty()).then_some(values);
-    let kinds = filter.kinds.iter().map(|kind| kind.as_str().to_string());
+    let kinds = filter.kinds.as_ref().map(|kinds| {
+        let names = kinds.iter().map(|kind| kind.as_str().to_string());
+        names.collect::<Vec<_>>()
+    });
     let order = match filter.before {
         Some(_) => "DESC",
         None => "ASC",
@@ -94,7 +97,7 @@ pub async fn list(db: impl PgExecutor<'_>, filter: &Filter) -> Result<Page, sqlx
     let rows = sqlx::query(&query)
         .bind(given(filter.teams.clone()))
         .bind(filter.club)
-        .bind(given(kinds.collect()))
+        .bind(kinds)
         .bind(filter.origin)
         .bind(filter.from)
         .bind(filter.to)

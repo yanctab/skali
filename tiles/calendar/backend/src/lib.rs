@@ -33,6 +33,14 @@ pub fn module() -> Module {
                 .route("/calendar"),
         )
         .tile(
+            Tile::new("games")
+                .title("Game schedule")
+                .description("The upcoming games of every team")
+                .icon("calendar-days")
+                .available_with("calendar.games.read")
+                .route("/calendar/games"),
+        )
+        .tile(
             Tile::new("calendar-admin")
                 .title("Calendar settings")
                 .description("Set up where the calendar comes from")
@@ -57,10 +65,12 @@ pub fn module() -> Module {
                 .available_with("calendar.post")
                 .route("/calendar/weekend-post"),
         )
-        // The others take a logged-in user by rule, so that neither can be granted
+        // Each reading tile has its own read action. The others than those and
+        // `post` take a logged-in user by rule, so that they cannot be granted
         // to the public; the grant of `calendar-admin` is left to admins.
         .permissions([
             Permission::new("read", Rule::Public).tile("calendar"),
+            Permission::new("games.read", Rule::Public).tile("games"),
             Permission::new("sync", Rule::LoggedIn).tile("calendar-sync"),
             Permission::new("runs.read", Rule::LoggedIn).tile("calendar-sync"),
             Permission::new("configure", Rule::LoggedIn).tile("calendar-admin"),
@@ -70,6 +80,7 @@ pub fn module() -> Module {
             Route::get("/events", "read", api::read_events),
             Route::get("/seasons", "read", api::read_seasons),
             Route::get("/teams", "read", api::read_teams),
+            Route::get("/games", "games.read", api::read_games),
             Route::get("/sync/sources", "sync", api::sync_list),
             Route::get("/sync/sources/{id}", "runs.read", api::sync_status),
             Route::post("/sync/sources/{id}", "sync", api::sync_now),

@@ -46,7 +46,7 @@ pub(crate) async fn games(
     let filter = Filter {
         teams: Vec::new(),
         club: true,
-        kinds: vec![Kind::Match, Kind::Cup],
+        kinds: Some(vec![Kind::Match, Kind::Cup]),
         origin: None,
         from: Some(from),
         to: Some(to),

@@ -226,3 +226,44 @@ fn the_list_is_read_in_pages_forward_from_a_day_and_back_from_it() {
         );
     });
 }
+
+#[test]
+fn games_are_only_matches_and_cups_whatever_kind_asks_for() {
+    run(async {
+        let (app, admin) = with_events().await;
+        let mut given = Vec::new();
+        for query in [
+            "",
+            "kind=practice",
+            "kind=event",
+            "kind=cup&kind=practice",
+        ] {
+            let answer = app.get(&admin, &format!("/games?{query}")).await;
+            let games = answer.body["games"].as_array();
+            let titles: Vec<&str> = games
+                .unwrap_or_else(|| panic!("{query}: {} {}", answer.status, answer.body))
+                .iter()
+                .map(|game| game["title"].as_str().unwrap())
+                .collect();
+            given.push(titles.join(", "));
+        }
+        assert_eq!(given, ["Match: A - B, Winter cup", "", "", "Winter cup"]);
+    });
+}
+
+#[test]
+fn every_game_carries_its_id_and_origin() {
+    run(async {
+        let (app, admin) = with_events().await;
+        let answer = app.get(&admin, "/games").await;
+        let games = answer.body["games"].as_array().expect("games");
+        let carried: Vec<(bool, &Value)> = games
+            .iter()
+            .map(|game| (game["id"].is_i64(), &game["origin"]))
+            .collect();
+        assert_eq!(
+            format!("{carried:?}"),
+            r#"[(true, String("svenskalag")), (true, String("svenskalag"))]"#
+        );
+    });
+}

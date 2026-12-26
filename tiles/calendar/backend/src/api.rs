@@ -182,13 +182,14 @@ fn filter(asked: Asked) -> Result<Filter, ReadError> {
             .ok_or(ReadError::OffsetInvalid)?,
         None => 0,
     };
+    let kinds = kinds.collect::<Result<Vec<_>, _>>()?;
     Ok(Filter {
         before: day(asked.before)?,
         limit,
         offset,
         teams: asked.teams,
         club,
-        kinds: kinds.collect::<Result<_, _>>()?,
+        kinds: (!kinds.is_empty()).then_some(kinds),
         origin,
         from,
         to,
@@ -202,11 +203,36 @@ pub async fn events(ctx: &Ctx, asked: Asked) -> Result<Page, ReadError> {
         .map_err(|_| ReadError::Database)
 }
 
+/// The kinds that are games: those of the game schedule.
+const GAMES: [Kind; 2] = [Kind::Match, Kind::Cup];
+
+/// The matches and cups a reader asked for, the earliest first. The kinds
+/// that are asked for narrow these two, and never add to them.
+pub async fn games(ctx: &Ctx, asked: Asked) -> Result<Page, ReadError> {
+    let mut filter = filter(asked)?;
+    let mut kinds = filter.kinds.unwrap_or_else(|| GAMES.to_vec());
+    kinds.retain(|kind| GAMES.contains(kind));
+    filter.kinds = Some(kinds);
+    events::list(ctx.db(), &filter)
+        .await
+        .map_err(|_| ReadError::Database)
+}
+
 /// `GET /events`.
 pub async fn read_events(ctx: Ctx, Query(parameters): Query<Vec<(String, String)>>) -> Response {
+    answered("events", events(&ctx, parameters.into()).await)
+}
+
+/// `GET /games`.
+pub async fn read_games(ctx: Ctx, Query(parameters): Query<Vec<(String, String)>>) -> Response {
+    answered("games", games(&ctx, parameters.into()).await)
+}
+
+/// A page of events under `name`, or why there is none.
+fn answered(name: &str, read: Result<Page, ReadError>) -> Response {
     let refused = |reason| refused(StatusCode::BAD_REQUEST, reason);
-    match events(&ctx, parameters.into()).await {
-        Ok(page) => Json(json!({ "events": page.events, "more": page.more })).into_response(),
+    match read {
+        Ok(page) => Json(json!({ name: page.events, "more": page.more })).into_response(),
         Err(ReadError::DateInvalid) => refused("date_invalid"),
         Err(ReadError::SeasonInvalid) => refused("season_invalid"),
         Err(ReadError::KindInvalid) => refused("kind_invalid"),
