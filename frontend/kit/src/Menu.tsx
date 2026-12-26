@@ -93,7 +93,7 @@ export function Menu({ label, address, link: Link, groups }: MenuProps) {
         aria-expanded={open}
         aria-controls={listId}
         onClick={() => setOpenedAt(open ? null : address)}
-        className="flex min-h-11 cursor-pointer items-center gap-2 rounded-full px-2 py-1.5 text-detail font-semibold text-on-hero transition-[background-color] duration-(--motion-duration) ease-(--motion-ease) hover:bg-on-hero/10 aria-expanded:bg-on-hero/10 sm:pr-3"
+        className="flex min-h-11 cursor-pointer items-center gap-2 rounded-full px-1.5 py-1.5 text-detail font-semibold text-on-hero transition-[background-color] duration-(--motion-duration) ease-(--motion-ease) hover:bg-on-hero/10 aria-expanded:bg-on-hero/10 sm:pr-3 sm:pl-2"
       >
         <span
           aria-hidden
