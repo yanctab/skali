@@ -46,8 +46,8 @@ export default defineConfig({
     dedupe: ["react", "react-dom"],
   },
   server: {
-    // `just dev` tells the server this is its public address, so the port
-    // is fixed: the server refuses writes from any other origin
+    // `just dev` overrides the port with that of SKALI_PUBLIC_URL. It stays
+    // strict: the server refuses writes from any other origin
     port: 5173,
     strictPort: true,
     // The browser's Origin header is passed on unchanged

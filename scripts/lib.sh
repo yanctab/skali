@@ -117,7 +117,8 @@ SKALI_DB_CONTAINER=skali-postgres
 SKALI_DB_PORT=54329
 SKALI_DB_LOCAL_URL="postgres://postgres:skali@localhost:$SKALI_DB_PORT/skali"
 
-# Where `just dev` serves the frontend; it proxies /api to the program.
+# Where `just dev` serves the frontend, unless SKALI_PUBLIC_URL says otherwise;
+# the frontend proxies /api to the program.
 SKALI_DEV_URL=http://localhost:5173
 
 # The Node and pnpm major versions of the frontend. CI must run the same.

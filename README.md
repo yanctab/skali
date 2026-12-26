@@ -123,7 +123,8 @@ just setup            install tools, the git hooks and the Claude Code plugins
 just build demo       build the demo variant: the program and the frontend
 just dev demo         build, start the local database, migrate it and serve: open
                       http://localhost:5173 (the program itself is on 127.0.0.1:8080);
-                      without a name it serves the repo's only variant, else demo
+                      without a name it serves the repo's only variant, else demo; a second
+                      copy runs on other ports, see below
 just admin-create demo ann@club.example   create an admin on the local database and print
                       the one-time setup link
 just admin demo audit --as ann@club.example   print the audit log (logins, logouts, link redemptions, admin actions) as JSON, newest
@@ -219,9 +220,9 @@ applies the pending migrations; `skali serve` refuses to start while any
 are pending; `skali describe` needs no database. `skali serve` and
 `skali admin create` also need `SKALI_PUBLIC_URL`, the address of the
 deployment, used to build links; `SKALI_ENVIRONMENT` is `development` or
-`production` (default). `just dev` sets `development` and
-`http://localhost:5173`, the frontend dev server, which passes `/api` on
-to the program. Behind a proxy, set `SKALI_CLIENT_IP_HEADER`
+`production` (default). `just dev` sets `development` and, unless it is
+set, `http://localhost:5173`, the frontend dev server, which passes `/api`
+on to the program. Behind a proxy, set `SKALI_CLIENT_IP_HEADER`
 (for example `X-Forwarded-For`) so the login throttle sees the client's
 address; when unset, forwarding headers are ignored. Requests that change
 something (POST, PUT, PATCH, DELETE) must carry an Origin (or, lacking it,
@@ -234,6 +235,41 @@ one-time setup link (the only link ever logged).
 curl http://127.0.0.1:8080/api/healthz
 curl http://127.0.0.1:8080/api/panel
 ```
+
+### A second copy
+
+`just dev` can run again next to a copy that is running, for example from
+another worktree to try out a pull request. The second copy needs ports and
+a database of its own. Create the database once:
+
+```
+just db-up
+psql postgres://postgres:skali@localhost:54329/skali -c 'CREATE DATABASE skali_second'
+```
+
+Then give these settings to every command of the second copy, in each
+terminal that runs one:
+
+```
+export SKALI_PUBLIC_URL=http://localhost:5174
+export SKALI_ADDR=127.0.0.1:8081
+export SKALI_DATABASE_URL=postgres://postgres:skali@localhost:54329/skali_second
+just dev demo
+```
+
+In a second terminal, with the same three `export` lines and while `just dev`
+runs (it migrates the database):
+
+```
+just seed demo
+just admin-create demo ann@club.example
+```
+
+The frontend is served on the port of `SKALI_PUBLIC_URL`, which must be
+`http://localhost:<port>`. A port that is taken stops `just dev`; it never
+picks another one. A browser shares the cookies of `localhost` between
+ports, so log in to the second copy in a private window or another browser
+profile, or it logs you out of the first one.
 
 ## The local cluster
 
