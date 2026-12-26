@@ -596,6 +596,15 @@ check "just deploy updates the open version pull request" updates_the_open_one
 # the branch and the pull requests are as `before` found them
 before() { git -C "$origin" for-each-ref refs/heads; cat "$state"/pulls/*.json; }
 
+says_nothing_about_replacing() {
+    two_releases && deploy v0.1.0 || return 1
+    local body
+    body="$(pull 3 .body)"
+    [[ "$body" != *replace* && "$body" != *"Merge it before"* && "$body" == *"Merging this is what deploys v0.1.0"* ]] ||
+        { echo "$body"; return 1; }
+}
+check "the pull request's text does not say that a release replaces it" says_nothing_about_replacing
+
 # refused <version> <text...>: `just deploy` fails, says it all and opens nothing
 refused() {
     local version="$1" was text
