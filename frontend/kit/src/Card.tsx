@@ -71,9 +71,7 @@ export function Card({
             {icon}
           </span>
         )}
-        <span className="min-w-0 flex-1 text-tile-title font-[650] break-words">
-          {title}
-        </span>
+        <span className="min-w-0 flex-1 text-tile-title font-[650] break-words">{title}</span>
         {sign && (
           <span aria-hidden className={`shrink-0 ${mark}`}>
             {sign}
@@ -81,9 +79,7 @@ export function Card({
         )}
       </span>
       {description && (
-        <span
-          className={`mt-1.5 text-detail break-words ${faded ? "" : "text-on-hero/80"}`}
-        >
+        <span className={`mt-1.5 text-detail break-words ${faded ? "" : "text-on-hero/80"}`}>
           {description}
         </span>
       )}
