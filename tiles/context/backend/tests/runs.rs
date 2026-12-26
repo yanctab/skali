@@ -74,8 +74,19 @@ fn a_run_records_who_started_it_how_it_went_and_what_it_counted() {
     });
 }
 
+/// How many advisory locks are held in the app's database.
+async fn held_locks(app: &TestApp) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'
+             AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+    )
+    .fetch_one(app.db())
+    .await
+    .unwrap()
+}
+
 #[test]
-fn the_last_20_runs_are_kept() {
+fn runs_follow_at_once_and_the_last_20_are_kept() {
     run(async {
         let site = Site::start().await;
         site.serve("/robots.txt", 200, "");
@@ -84,6 +95,8 @@ fn the_last_20_runs_are_kept() {
             app.command(ADMIN, &["crawl", "--page", "/sida/1"])
                 .await
                 .unwrap();
+            // The next one can start at once
+            assert_eq!(held_locks(&app).await, 0);
         }
         let kept: (i64, i64) = sqlx::query_as("SELECT count(*), min(id) FROM context.run")
             .fetch_one(app.db())

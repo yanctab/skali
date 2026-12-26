@@ -521,13 +521,26 @@ fn a_run_has_who_started_it_when_it_ran_and_how_it_ended() {
     });
 }
 
+/// How many advisory locks are held in the app's database.
+async fn held_locks(app: &TestApp) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'
+             AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+    )
+    .fetch_one(app.db())
+    .await
+    .unwrap()
+}
+
 #[test]
-fn the_last_20_runs_are_kept() {
+fn runs_follow_at_once_and_the_last_20_are_kept() {
     run(async {
         let (site, app) = club(LIST).await;
         site.serve("/our-teams", 500, "");
         for _ in 0..21 {
             sync(&app).await.unwrap_err();
+            // The next one can start at once
+            assert_eq!(held_locks(&app).await, 0);
         }
         assert_eq!(history(app.db()).await.unwrap().len(), 20);
     });

@@ -55,7 +55,7 @@ pub struct Going {
     /// A connection of its own, outside the pool, that holds the lock. It is
     /// closed when the run is dropped, which gives the lock up whatever
     /// happens to the run.
-    lock: PgConnection,
+    lock: Lock,
 }
 
 /// Why a run did not start.
@@ -73,6 +73,17 @@ impl From<sqlx::Error> for NotStarted {
 /// The lock of the one run that may be going. It is taken before the source
 /// is read, so that the source cannot be deleted from under the run.
 pub struct Lock(PgConnection);
+
+impl Lock {
+    /// Gives the lock up before the connection closes: the database notices a
+    /// closed one only a moment later, and would refuse a crawl until then.
+    pub async fn release(mut self) -> Result<(), sqlx::Error> {
+        sqlx::query(&format!("SELECT pg_advisory_unlock({LOCK})"))
+            .execute(&mut self.0)
+            .await?;
+        self.0.close().await
+    }
+}
 
 pub async fn lock(db: &PgPool) -> Result<Lock, NotStarted> {
     let mut lock = db.acquire().await?.detach();
@@ -101,7 +112,7 @@ pub async fn hold_back(transaction: &mut PgConnection) -> Result<bool, sqlx::Err
 /// Records that a run starts, and forgets the runs before the last ones.
 pub async fn record(
     db: &PgPool,
-    Lock(lock): Lock,
+    lock: Lock,
     started_by: Option<UserId>,
 ) -> Result<Going, sqlx::Error> {
     let id = sqlx::query_scalar("INSERT INTO context.run (started_by) VALUES ($1) RETURNING id")
@@ -178,9 +189,7 @@ impl Going {
             .bind(status)
             .execute(db)
             .await?;
-        // Closing gives the lock up too, but only once the database notices
-        self.lock.close().await?;
-        Ok(())
+        self.lock.release().await
     }
 }
 

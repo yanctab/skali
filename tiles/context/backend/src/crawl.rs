@@ -314,6 +314,9 @@ pub async fn start_scheduled(
     if let Ok(robots) = &robots {
         // When that cannot be told, the run is what finds out why
         if let Ok(true) = nothing_to_do(db, &plan.source, robots, options).await {
+            lock.release().await.map_err(|_| {
+                NotStarted::Refused("could not give up the lock of the crawl".to_string())
+            })?;
             return Ok(None);
         }
     }
