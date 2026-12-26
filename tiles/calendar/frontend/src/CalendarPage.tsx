@@ -1,7 +1,7 @@
 import { Message, PageLayout, Panel, Summary, type TilePageProps } from "@skali/kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CalendarViews } from "./CalendarViews";
-import { FilterControls } from "./FilterControls";
+import { FilterControls, TeamPicker } from "./FilterControls";
 import {
   eventsPath,
   noFilter,
@@ -27,6 +27,8 @@ export interface Preset {
   kinds?: Kind[];
   /** Set to false where there is no switch for the club events. */
   clubSwitch?: boolean;
+  /** Where nothing is read before a team is picked, in a picker of its own. */
+  needsTeam?: boolean;
   /** The view the page opens in. */
   view: View;
 }
@@ -46,12 +48,23 @@ interface Listed {
   more: boolean;
 }
 
+/** The names a tile's teams can be picked from, in the order a reader counts. */
+export async function readTeams(
+  client: TilePageProps["client"],
+  moduleId: string,
+  prefix: string,
+): Promise<string[]> {
+  const { teams } = await client.readModule<{ teams: string[] }>(moduleId, `${prefix}/teams`);
+  return [...teams].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+}
+
 /** The calendar of one tile. */
 export function Calendar({ client, moduleId, preset }: TilePageProps & { preset: Preset }) {
   const [listed, setListed] = useState<Listed | null>(null);
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState(noFilter);
-  const [teams, setTeams] = useState<string[]>([]);
+  // Null until they are read
+  const [teams, setTeams] = useState<string[] | null>(null);
   const [seasons, setSeasons] = useState<Season[]>([]);
   // Counts the lists asked for, so that an answer for an earlier one is dropped
   const list = useRef(0);
@@ -73,11 +86,7 @@ export function Calendar({ client, moduleId, preset }: TilePageProps & { preset:
 
   // What there is to filter by. Without it the list is still of use
   useEffect(() => {
-    client.readModule<{ teams: string[] }>(moduleId, `${preset.prefix}/teams`).then(
-      ({ teams }) =>
-        setTeams([...teams].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))),
-      () => setFailed(true),
-    );
+    readTeams(client, moduleId, preset.prefix).then(setTeams, () => setFailed(true));
     client.readModule<{ seasons: Season[] }>(moduleId, `${preset.prefix}/seasons`).then(
       ({ seasons }) => setSeasons(seasons),
       () => setFailed(true),
@@ -86,11 +95,16 @@ export function Calendar({ client, moduleId, preset }: TilePageProps & { preset:
 
   // As a text, so that the list is not read again when the seasons arrive
   const start = startDay(filter.season, seasons, today());
+  const waiting = preset.needsTeam === true && filter.teams.length === 0;
 
   useEffect(() => {
     const asked = ++list.current;
     loading.current = false;
     setFailed(false);
+    if (waiting) {
+      setListed(null);
+      return;
+    }
     read(filter, start, false, 0).then(
       ({ events, more }) => {
         if (asked !== list.current) return;
@@ -102,10 +116,11 @@ export function Calendar({ client, moduleId, preset }: TilePageProps & { preset:
         if (asked === list.current) setFailed(true);
       },
     );
-  }, [read, filter, start]);
+  }, [read, filter, start, waiting]);
 
   const date = picked ?? start;
-  const path = view === "list" ? null : periodPath(preset.list, period(view, date), filter);
+  const path =
+    view === "list" || waiting ? null : periodPath(preset.list, period(view, date), filter);
 
   useEffect(() => {
     if (!path) return;
@@ -168,12 +183,22 @@ export function Calendar({ client, moduleId, preset }: TilePageProps & { preset:
           <Message>The {preset.noun} could not be loaded. Reload the page to try again.</Message>
         )}
         <Panel>
+          {preset.needsTeam && (
+            <div className="mb-4">
+              <TeamPicker
+                teams={teams}
+                picked={filter.teams}
+                onPick={(teams) => change({ ...filter, teams })}
+              />
+            </div>
+          )}
           <details>
             <Summary>Filters</Summary>
             <div className="pt-4">
               <FilterControls
                 filter={filter}
-                teams={teams}
+                // A picker of its own stands above
+                teams={preset.needsTeam ? [] : (teams ?? [])}
                 seasons={seasons}
                 kinds={preset.kinds}
                 clubSwitch={preset.clubSwitch}
@@ -182,6 +207,7 @@ export function Calendar({ client, moduleId, preset }: TilePageProps & { preset:
             </div>
           </details>
         </Panel>
+        {waiting && <p>Pick a team above to see its events and the club's.</p>}
         {view === "list" && listed && events.length === 0 && (
           <p>
             {filtered
@@ -196,7 +222,11 @@ export function Calendar({ client, moduleId, preset }: TilePageProps & { preset:
           onDate={setPicked}
           noun={preset.noun}
           events={
-            view === "list" ? listed && events : inPeriod?.path === path ? inPeriod.events : null
+            view === "list"
+              ? listed && events
+              : inPeriod && inPeriod.path === path
+                ? inPeriod.events
+                : null
           }
           paging={
             listed
@@ -225,6 +255,22 @@ const club: Preset = {
 /** `/calendar`: every event of the club. */
 export function CalendarPage(props: TilePageProps) {
   return <Calendar {...props} preset={club} />;
+}
+
+export const teamCalendar: Preset = {
+  title: "Team calendar",
+  prefix: "/team",
+  list: "/team/events",
+  noun: "events",
+  needsTeam: true,
+  // The club events are always in it
+  clubSwitch: false,
+  view: "week",
+};
+
+/** `/calendar/team`: the picked teams' events and the club events. */
+export function TeamCalendarPage(props: TilePageProps) {
+  return <Calendar {...props} preset={teamCalendar} />;
 }
 
 const schedule: Preset = {

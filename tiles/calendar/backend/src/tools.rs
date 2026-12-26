@@ -131,9 +131,10 @@ fn refusal(error: ReadError) -> String {
         ReadError::OriginInvalid => "origin is svenskalag or manual".to_string(),
         ReadError::LimitInvalid => format!("limit is from 1 to {MOST}"),
         // The tool writes these two itself, or does not take them
-        ReadError::ClubInvalid | ReadError::OffsetInvalid | ReadError::Database => {
-            "the events could not be read".to_string()
-        }
+        ReadError::ClubInvalid
+        | ReadError::OffsetInvalid
+        | ReadError::TeamMissing
+        | ReadError::Database => "the events could not be read".to_string(),
     }
 }
 

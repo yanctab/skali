@@ -33,6 +33,14 @@ pub fn module() -> Module {
                 .route("/calendar"),
         )
         .tile(
+            Tile::new("team-calendar")
+                .title("Team calendar")
+                .description("Your teams' events and the club's")
+                .icon("calendar-days")
+                .available_with("calendar.team.read")
+                .route("/calendar/team"),
+        )
+        .tile(
             Tile::new("games")
                 .title("Game schedule")
                 .description("The upcoming games of every team")
@@ -70,6 +78,7 @@ pub fn module() -> Module {
         // to the public; the grant of `calendar-admin` is left to admins.
         .permissions([
             Permission::new("read", Rule::Public).tile("calendar"),
+            Permission::new("team.read", Rule::Public).tile("team-calendar"),
             Permission::new("games.read", Rule::Public).tile("games"),
             Permission::new("sync", Rule::LoggedIn).tile("calendar-sync"),
             Permission::new("runs.read", Rule::LoggedIn).tile("calendar-sync"),
@@ -80,6 +89,9 @@ pub fn module() -> Module {
             Route::get("/events", "read", api::read_events),
             Route::get("/seasons", "read", api::read_seasons),
             Route::get("/teams", "read", api::read_teams),
+            Route::get("/team/events", "team.read", api::read_team_events),
+            Route::get("/team/seasons", "team.read", api::read_seasons),
+            Route::get("/team/teams", "team.read", api::read_teams),
             Route::get("/games", "games.read", api::read_games),
             Route::get("/games/seasons", "games.read", api::read_game_seasons),
             Route::get("/games/teams", "games.read", api::read_game_teams),
