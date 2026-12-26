@@ -1,5 +1,5 @@
-import { Message, PageLayout, Panel, Summary, type TilePageProps } from "@skali/kit";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Button, Message, PageLayout, Panel, Summary, type TilePageProps } from "@skali/kit";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarViews } from "./CalendarViews";
 import { FilterControls, TeamPicker } from "./FilterControls";
 import {
@@ -11,6 +11,7 @@ import {
   type Kind,
   type Season,
 } from "./query";
+import { savedCalendar, type Shown } from "./savedFilter";
 import { today, type CalendarEvent } from "./schedule";
 import { period, type View } from "./view";
 
@@ -59,7 +60,7 @@ export async function readTeams(
 }
 
 /** The calendar of one tile. */
-export function Calendar({ client, moduleId, preset }: TilePageProps & { preset: Preset }) {
+export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & { preset: Preset }) {
   const [listed, setListed] = useState<Listed | null>(null);
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState(noFilter);
@@ -70,6 +71,12 @@ export function Calendar({ client, moduleId, preset }: TilePageProps & { preset:
   const list = useRef(0);
   const loading = useRef(false);
   const [view, setView] = useState(preset.view);
+  const saved = useMemo(
+    () => savedCalendar(client, moduleId, tileId, preset.prefix),
+    [client, moduleId, tileId, preset.prefix],
+  );
+  // Nothing of the events is read until it is known what was saved
+  const [restored, setRestored] = useState(false);
   // The day that was gone to, in the views of a period; where the list starts until one is
   const [picked, setPicked] = useState<string | null>(null);
   // What was last read of a period, with the path it was read from
@@ -93,11 +100,33 @@ export function Calendar({ client, moduleId, preset }: TilePageProps & { preset:
     );
   }, [client, moduleId, preset.prefix]);
 
+  useEffect(() => {
+    let wanted = true;
+    saved
+      .read()
+      .then(
+        (shown) => {
+          if (!wanted || !shown) return;
+          setFilter(shown.filter);
+          setView(shown.view);
+        },
+        // Without it the page opens as it does the first time
+        () => {},
+      )
+      .finally(() => {
+        if (wanted) setRestored(true);
+      });
+    return () => {
+      wanted = false;
+    };
+  }, [saved]);
+
   // As a text, so that the list is not read again when the seasons arrive
   const start = startDay(filter.season, seasons, today());
   const waiting = preset.needsTeam === true && filter.teams.length === 0;
 
   useEffect(() => {
+    if (!restored) return;
     const asked = ++list.current;
     loading.current = false;
     setFailed(false);
@@ -116,11 +145,13 @@ export function Calendar({ client, moduleId, preset }: TilePageProps & { preset:
         if (asked === list.current) setFailed(true);
       },
     );
-  }, [read, filter, start, waiting]);
+  }, [read, filter, start, waiting, restored]);
 
   const date = picked ?? start;
   const path =
-    view === "list" || waiting ? null : periodPath(preset.list, period(view, date), filter);
+    !restored || view === "list" || waiting
+      ? null
+      : periodPath(preset.list, period(view, date), filter);
 
   useEffect(() => {
     if (!path) return;
@@ -139,10 +170,29 @@ export function Calendar({ client, moduleId, preset }: TilePageProps & { preset:
     };
   }, [client, moduleId, preset.noun, path]);
 
+  /** A save that fails leaves the page as it is: the next change saves again. */
+  function save(shown: Shown | null) {
+    saved.save(shown).catch(() => {});
+  }
+
   /** A change of the season goes to where that season's list starts. */
   function change(changed: Filter) {
     if (changed.season !== filter.season) setPicked(null);
     setFilter(changed);
+    save({ filter: changed, view });
+  }
+
+  function changeView(changed: View) {
+    setView(changed);
+    save({ filter, view: changed });
+  }
+
+  /** Back to how the page opens the first time, with nothing saved. */
+  function reset() {
+    setPicked(null);
+    setFilter(noFilter);
+    setView(preset.view);
+    save(null);
   }
 
   /** Reads one more page, at one end of the list. */
@@ -178,7 +228,8 @@ export function Calendar({ client, moduleId, preset }: TilePageProps & { preset:
 
   return (
     <PageLayout title={preset.title}>
-      <div className="flex flex-col gap-6">
+      {/* No change is taken before the saved filter is in place: it would be lost */}
+      <div className="flex flex-col gap-6" inert={!restored}>
         {failed && (
           <Message>The {preset.noun} could not be loaded. Reload the page to try again.</Message>
         )}
@@ -194,7 +245,7 @@ export function Calendar({ client, moduleId, preset }: TilePageProps & { preset:
           )}
           <details>
             <Summary>Filters</Summary>
-            <div className="pt-4">
+            <div className="flex flex-col items-start gap-5 pt-4">
               <FilterControls
                 filter={filter}
                 // A picker of its own stands above
@@ -204,6 +255,9 @@ export function Calendar({ client, moduleId, preset }: TilePageProps & { preset:
                 clubSwitch={preset.clubSwitch}
                 onChange={change}
               />
+              <Button variant="secondary" size="sm" onClick={reset}>
+                Reset
+              </Button>
             </div>
           </details>
         </Panel>
@@ -217,7 +271,7 @@ export function Calendar({ client, moduleId, preset }: TilePageProps & { preset:
         )}
         <CalendarViews
           view={view}
-          onView={setView}
+          onView={changeView}
           date={date}
           onDate={setPicked}
           noun={preset.noun}

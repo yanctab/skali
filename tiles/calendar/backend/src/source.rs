@@ -143,7 +143,7 @@ fn no_link<S: Serializer>(source_ref: &str, serializer: S) -> Result<S::Ok, S::E
     serializer.serialize_str(if hidden { "[link]" } else { source_ref })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(crate = "skali_module_api::serde", rename_all = "lowercase")]
 pub enum Kind {
     Match,
