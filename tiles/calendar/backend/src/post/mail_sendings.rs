@@ -2,7 +2,7 @@
 
 use chrono::NaiveDate;
 use skali_module_api::serde::Serialize;
-use skali_module_api::sqlx::{self, PgConnection, PgPool};
+use skali_module_api::sqlx::{self, PgConnection, PgExecutor, PgPool};
 
 /// As many as the tab lists.
 const LAST: i64 = 5;
@@ -49,7 +49,11 @@ pub async fn claim(db: &mut PgConnection, saturday: NaiveDate) -> Result<bool, s
 }
 
 /// Records how the weekend's sending went.
-pub async fn finish(db: &PgPool, saturday: NaiveDate, result: &str) -> Result<(), sqlx::Error> {
+pub async fn finish<'e>(
+    db: impl PgExecutor<'e>,
+    saturday: NaiveDate,
+    result: &str,
+) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE calendar.post_sending SET result = $2, at = now()
          WHERE scheduled AND saturday = $1",

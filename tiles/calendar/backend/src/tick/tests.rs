@@ -245,3 +245,20 @@ fn only_one_who_may_configure_reads_the_last_five_sendings() {
         );
     });
 }
+
+/// 3 August 2098 is a Sunday, and the weekend after it has no games.
+#[test]
+fn a_weekend_with_no_home_games_is_recorded_and_not_mailed() {
+    run(async {
+        let app = mailing().await;
+        tick_at(&app, "2098-08-03T03:00:00Z").await;
+        let sent = tick_at(&app, "2098-08-04T03:00:00Z").await;
+        assert_eq!(
+            (sent, sendings(&app).await),
+            (
+                vec![],
+                json!([{ "saturday": "2098-08-09", "result": "no_games", "reason": null }])
+            )
+        );
+    });
+}

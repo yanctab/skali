@@ -32,9 +32,15 @@ pub async fn scheduled(ctx: &Ctx, now: DateTime<Utc>) -> Result<(), String> {
     if !mail_sendings::claim(&mut claim, saturday).await.map_err(failed)? {
         return Ok(());
     }
-    let mut mail = compose(ctx, &settings.subject_template, saturday, sunday)
+    let composed = compose(ctx, &settings.subject_template, saturday, sunday)
         .await
         .ok_or("could not make the weekend post")?;
+    let Some(mut mail) = composed else {
+        mail_sendings::finish(&mut *claim, saturday, "no_games")
+            .await
+            .map_err(failed)?;
+        return claim.commit().await.map_err(failed);
+    };
     let recipients = mail_recipients::list(ctx.db()).await.map_err(failed)?;
     mail.to = recipients
         .into_iter()
@@ -51,18 +57,28 @@ pub async fn scheduled(ctx: &Ctx, now: DateTime<Utc>) -> Result<(), String> {
 }
 
 /// The mail of a weekend, to nobody yet: every home game of it in the post.
-async fn compose(ctx: &Ctx, subject: &str, saturday: NaiveDate, sunday: NaiveDate) -> Option<Mail> {
+/// There is none for a weekend without home games, and `None` around that
+/// when the post cannot be made.
+async fn compose(
+    ctx: &Ctx,
+    subject: &str,
+    saturday: NaiveDate,
+    sunday: NaiveDate,
+) -> Option<Option<Mail>> {
     let weekend = routes::home_weekend(ctx, saturday, sunday).await?;
+    if weekend.listed.days.is_empty() {
+        return Some(None);
+    }
     let made = routes::make(ctx, &weekend.settings, weekend.listed.days).await?;
     let attachments = made.picture.ok().map(|bytes| Attachment {
         name: format!("hemmamatcher-{saturday}.png"),
         content_type: "image/png".to_string(),
         bytes,
     });
-    Some(Mail {
+    Some(Some(Mail {
         to: Vec::new(),
         subject: template::subject(subject, saturday, sunday),
         text: format!("{LEAD}\n\n{}", made.text),
         attachments: attachments.into_iter().collect(),
-    })
+    }))
 }
