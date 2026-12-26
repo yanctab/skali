@@ -394,3 +394,28 @@ fn a_send_that_partly_fails_is_tried_again_for_those_that_failed() {
         );
     });
 }
+
+#[test]
+fn a_recorded_failure_is_no_tick_error_but_a_database_failure_is() {
+    run(async {
+        let app = mailing().await;
+        set_address(&app, "not an address").await;
+        let ctx = app.system_context().await;
+        let feed = |_: &SourceRecord| async { Ok(home_games()) };
+        let now = "2098-08-10T03:00:00Z".parse().unwrap();
+        let recorded = run_due(&ctx, now, feed).await;
+        // From here on no result can be written
+        sqlx::query("ALTER TABLE calendar.post_sending ADD CHECK (result IS NULL) NOT VALID")
+            .execute(app.db())
+            .await
+            .unwrap();
+        let unrecorded = run_due(&ctx, now, feed).await;
+        assert_eq!(
+            (recorded, unrecorded),
+            (
+                Ok(()),
+                Err("could not mail the weekend post: the database failed".to_string())
+            )
+        );
+    });
+}
