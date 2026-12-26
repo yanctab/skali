@@ -11,7 +11,7 @@ use tokio_rustls::TlsAcceptor;
 
 use super::calendar;
 
-static CERTIFICATE: LazyLock<rcgen::CertifiedKey> = LazyLock::new(|| {
+static CERTIFICATE: LazyLock<rcgen::CertifiedKey<rcgen::KeyPair>> = LazyLock::new(|| {
     rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_string()])
         .expect("a certificate is made")
 });
@@ -46,7 +46,7 @@ pub struct Server {
 impl Server {
     /// Answers each request with what `respond` makes of its path.
     pub async fn start(respond: impl Fn(&str) -> Vec<u8> + Send + Sync + 'static) -> Server {
-        let key = PrivatePkcs8KeyDer::from(CERTIFICATE.key_pair.serialize_der());
+        let key = PrivatePkcs8KeyDer::from(CERTIFICATE.signing_key.serialize_der());
         // Ring, as reqwest uses; rustls marks it as without post-quantum keys
         #[allow(deprecated)]
         let provider = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());

@@ -244,7 +244,12 @@ fn rewritten(archive: &mut Archive, changed: &[(&str, String)]) -> zip::result::
     let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
     for index in 0..archive.len() {
         let file = archive.by_index_raw(index)?;
-        if changed.iter().all(|(name, _)| file.name() != *name) {
+        // A name that cannot be read is of no part that changes: it is copied
+        let own = file.name().ok();
+        if changed
+            .iter()
+            .all(|(name, _)| own.as_deref() != Some(*name))
+        {
             writer.raw_copy_file(file)?;
         }
     }
