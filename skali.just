@@ -148,6 +148,6 @@ package variant="":
 release:
     @"{{ skali_dir }}/scripts/release.sh"
 
-# open the version pull request that moves production to any release, older or newer (skali only)
-deploy version:
+# show what production runs and what is newer; with a version, open the pull request that moves it (skali only)
+deploy version="":
     @"{{ skali_dir }}/scripts/deploy.sh" "{{ version }}"

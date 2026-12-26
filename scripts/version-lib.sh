@@ -1,5 +1,6 @@
-# The version file and the pull request that changes it, shared by release.sh
-# and deploy.sh. Sourced, not run, after lib.sh.
+# The releases, shared by release.sh and deploy.sh, and the version file and the
+# pull request that changes it, which only deploy.sh writes. Sourced, not run,
+# after lib.sh.
 #
 # GITHUB_REPOSITORY  <owner>/<repo>, which gh is asked about
 
@@ -106,7 +107,7 @@ write_version_file() {
     gh release download "$1" --repo "$GITHUB_REPOSITORY" --pattern "$digests" --dir "$2" ||
         die "the digests of $1 could not be fetched"
     {
-        echo "# What production runs. Written by 'just release' or 'just deploy'; merging it is what deploys."
+        echo "# What production runs. Written by 'just deploy'; merging it is what deploys."
         echo "release: $1"
         cat "$2/$digests"
     } > "$2/version.yaml"
@@ -142,8 +143,7 @@ version_commit() {
     git -C "$REPO_DIR" commit-tree "$tree" -p origin/main -m "$1"
 }
 
-# propose <title> <folder> <open pull request or nothing> <why it may not open>:
-# puts version.yaml of the folder on the branch, and opens the pull request with
+# propose <title> <folder> <open pull request or nothing>: puts version.yaml of the folder on the branch, and opens the pull request with
 # the folder's text.md, or brings the open one up to date; prints its address
 propose() {
     local title="$1" work="$2" open="$3" commit
@@ -156,12 +156,6 @@ propose() {
         jq -r .url <<< "$open"
     else
         gh pr create --repo "$GITHUB_REPOSITORY" --head "$version_branch" --base main \
-            --title "$title" --body-file "$work/text.md" || die "the version pull request was not opened$4"
+            --title "$title" --body-file "$work/text.md" || die "the version pull request was not opened"
     fi
-}
-
-# replaced_after <newest release>: the sentence in the text of a version chosen
-# by hand that says until when the release job leaves it
-replaced_after() {
-    echo "The next release after $1 replaces this pull request"
 }

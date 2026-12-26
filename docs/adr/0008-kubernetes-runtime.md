@@ -125,8 +125,8 @@ building; the categories above are the commitment.
      then revert the commit.
    (Corrected by ADR 0027 §5: after any migration, also one the old version could live with, going
    back needs a restored database, because `skali migrate` refuses the newer one. Revised by ADR
-   0027 §2 and §3: a release opens a pull request that changes the version file, and merging it is
-   what deploys.)
+   0027 §2 and §3: after a release, a person opens a pull request that changes the version file,
+   and merging it is what deploys.)
 5. Updates without downtime can be introduced later as a rule for how new migrations are written
    (each one compatible with the previous version, removals in two steps). Nothing has to be
    rebuilt for that.

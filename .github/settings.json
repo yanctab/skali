@@ -84,7 +84,7 @@
         "pnpm/action-setup@*",
         "Swatinem/rust-cache@*"
       ],
-      "can_create_pull_requests": true
+      "can_create_pull_requests": false
     },
     "skali-claude-plugin": {
       "ci_check": "validate",

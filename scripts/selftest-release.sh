@@ -187,7 +187,6 @@ case "$1 $2" in
         if compgen -G "$pulls/*.json" > /dev/null; then jq -s . "$pulls"/*.json; else echo '[]'; fi
         ;;
     "pr create")
-        [[ ! -e "$STATE/fail-pr" ]] || { echo "GitHub Actions is not permitted to create pull requests" >&2; exit 1; }
         git ls-remote --exit-code --heads origin "$(field --head "$@")" > /dev/null || { echo "no branch" >&2; exit 1; }
         ! grep -q '"OPEN"' "$pulls"/*.json 2> /dev/null || { echo "there is one already" >&2; exit 1; }
         number="$(($(ls "$pulls" | wc -l) + 1))"
@@ -489,9 +488,45 @@ merge_version() {
     jq '.state = "MERGED"' "$open" > "$open.new" && mv "$open.new" "$open"
 }
 
-opens_the_first_one() {
+no_version_branch() { ! git -C "$origin" rev-parse --verify --quiet "refs/heads/$branch" > /dev/null; }
+
+opens_no_pull_request() {
     fresh
     release || return 1
+    merge "fix: a fault"
+    release || return 1
+    [[ "$(published)" == "v0.1.0 v0.1.1" && "$(pull_count)" == 0 ]] && no_version_branch &&
+        ! grep -q '^gh pr ' "$state/calls" || { pull_count; cat "$state/calls"; return 1; }
+}
+check "just release ends after the release: it opens no pull request and pushes no version branch" opens_no_pull_request
+
+# `just deploy <version>`, run by a person in a clone of their own
+person="$tmp/person"
+
+# deploy [<version>]
+deploy() {
+    rm -rf "$person"
+    git clone -q "$origin" "$person" || return 1
+    env -u GH_TOKEN -u GITHUB_REPOSITORY STATE="$state" PATH="$tmp/bin:$PATH" \
+        just --justfile "$person/justfile" --working-directory "$person" deploy "$@"
+}
+
+# released_and_merged <version>: releases, and a person moves production to it
+released_and_merged() {
+    release && deploy "$1" && merge_version
+}
+
+# Two releases, both merged: production runs v0.1.1
+two_releases() {
+    fresh
+    released_and_merged v0.1.0 || return 1
+    merge "fix: a fault"
+    released_and_merged v0.1.1
+}
+
+opens_the_first_one() {
+    fresh
+    release && deploy v0.1.0 || return 1
     [[ "$(pull_count)" == 1 && "$(pull 1 .title)" == "chore(release): production to v0.1.0" ]] ||
         { cat "$state/calls"; return 1; }
     [[ "$(git -C "$origin" rev-parse "$branch^")" == "$(git -C "$origin" rev-parse main)" &&
@@ -501,44 +536,18 @@ opens_the_first_one() {
         [[ "$(on_branch | sed -n '/^images:/,$p')" == "$(cat "$state/releases/v0.1.0/images.yaml")" ]] ||
         { on_branch; return 1; }
     pull 1 .body | grep -qi 'first version' && ! pull 1 .body | grep -qi migration || { pull 1 .body; return 1; }
-    [[ "$(grep -n -m 1 '^gh pr create' "$state/calls" | cut -d : -f 1)" -gt \
-        "$(grep -n -m 1 '^gh release edit' "$state/calls" | cut -d : -f 1)" ]] || { echo "before the release"; return 1; }
 }
-check "just release opens the version pull request, which changes only the version file" opens_the_first_one
-
-one_for_the_newest() {
-    merge "fix: a fault"
-    release || return 1
-    [[ "$(pull_count)" == 1 && "$(pull 1 .title)" == "chore(release): production to v0.1.1" ]] &&
-        on_branch | grep -qx 'release: v0.1.1' && pull 1 .body | grep -qi 'first version' ||
-        { pull_count; pull 1 .title; on_branch; return 1; }
-}
-check "there is only one version pull request, for the newest release" one_for_the_newest
-
-lists_all_since_production() {
-    fresh
-    release && merge_version || return 1
-    merge "fix: skipped"
-    release || return 1
-    merge "feat: newest"
-    release || return 1
-    local body
-    body="$(pull 2 .body)"
-    [[ "$(pull_count)" == 2 && "$body" == *"since v0.1.0"* && "$body" == *"fix: skipped"* &&
-        "$body" == *"feat: newest"* && "$body" != *"the start"* && "$body" != *"production to"* &&
-        "$body" != *[Mm]igration* ]] || { echo "$body"; return 1; }
-}
-check "it lists the changes since the version production runs, also of skipped versions" lists_all_since_production
+check "just deploy opens the first version pull request, which changes only the version file" opens_the_first_one
 
 warns_of_migrations() {
     fresh
-    release && merge_version || return 1
+    released_and_merged v0.1.0 || return 1
     merge "feat: scores"
     cat > "$state/migrations-v0.2.0" << 'JSON'
 {"migrations":[{"version":1,"description":"accounts","checksum":"aaa"}],
  "modules":[{"id":"calendar","migrations":[{"version":2,"description":"add scores","checksum":"bbb"}]}]}
 JSON
-    release || return 1
+    release && deploy v0.2.0 || return 1
     local body
     body="$(pull 2 .body)"
     [[ "$(head -n 1 <<< "$body")" == *"Warning"*"migration"* && "$body" == *"calendar: migration 2, add scores"* &&
@@ -546,78 +555,15 @@ JSON
 }
 check "a migration between the two versions is warned about at the top, and named" warns_of_migrations
 
-never_back() {
-    fresh
-    release || return 1
-    merge "fix: a fault"
-    release || return 1
-    local tip
-    tip="$(git -C "$origin" rev-parse "$branch")"
-    # an older run that sees only the older release
-    touch "$state/releases/v0.1.1/draft"
-    git -C "$origin" tag -d v0.1.1 > /dev/null
-    git -C "$origin" update-ref refs/heads/main "$(git -C "$origin" rev-parse v0.1.0)"
-    release || return 1
-    [[ "$(pull 1 .title)" == *v0.1.1 && "$(git -C "$origin" rev-parse "$branch")" == "$tip" ]] ||
-        { pull 1 .title; on_branch; return 1; }
-}
-check "an older run does not move the pull request back" never_back
-
-leaves_a_rollback() {
-    fresh
-    release && merge_version || return 1
-    merge "fix: a fault"
-    release && merge_version || return 1
-    # production goes back to the first release, by a pull request of a person
-    git -C "$source_repo" checkout -q HEAD~2 -- "$version_file"
-    git -C "$source_repo" commit -qm "chore(release): back to v0.1.0"
-    to_main
-    git -C "$source_repo" rev-parse HEAD >> "$state/passed"
-    release || return 1
-    [[ "$(pull_count)" == 2 ]] || { echo "opened again"; return 1; }
-}
-check "a version that was merged is not proposed again" leaves_a_rollback
-
 no_release_for_the_merge() {
     fresh
-    release && merge_version || return 1
+    released_and_merged v0.1.0 || return 1
     : > "$state/calls"
     release || return 1
     [[ -z "$(steps)" && "$(released_tags)" == v0.1.0 && "$(pull_count)" == 1 ]] ||
         { echo "steps: $(steps); tags: $(released_tags); pulls: $(pull_count)"; return 1; }
 }
-check "merging the version pull request gives no release and no new pull request" no_release_for_the_merge
-
-opens_only_the_missing_one() {
-    fresh
-    touch "$state/fail-pr"
-    ! release > "$tmp/run" 2>&1 || { echo "succeeded"; return 1; }
-    grep -q 'create pull requests' "$tmp/run" && [[ "$(published)" == v0.1.0 ]] || { cat "$tmp/run"; return 1; }
-    rm "$state/fail-pr"
-    : > "$state/calls"
-    release || return 1
-    [[ -z "$(steps)" && "$(pull_count)" == 1 ]] || { echo "steps: $(steps); pulls: $(pull_count)"; return 1; }
-}
-check "running a stopped run again opens the pull request if only that was missing" opens_only_the_missing_one
-
-# `just deploy <version>`, run by a person in a clone of their own
-person="$tmp/person"
-
-# deploy <version>
-deploy() {
-    rm -rf "$person"
-    git clone -q "$origin" "$person" || return 1
-    env -u GH_TOKEN -u GITHUB_REPOSITORY STATE="$state" PATH="$tmp/bin:$PATH" \
-        just --justfile "$person/justfile" --working-directory "$person" deploy "$1"
-}
-
-# Two releases, both merged: production runs v0.1.1
-two_releases() {
-    fresh
-    release && merge_version || return 1
-    merge "fix: a fault"
-    release && merge_version
-}
+check "merging the version pull request gives no release" no_release_for_the_merge
 
 goes_back() {
     two_releases || return 1
@@ -640,7 +586,7 @@ check "the digests are those of the file attached to the release" digests_of_the
 updates_the_open_one() {
     two_releases || return 1
     merge "fix: another fault"
-    release || return 1
+    release && deploy v0.1.2 || return 1
     deploy v0.1.0 || return 1
     [[ "$(pull_count)" == 3 && "$(pull 3 .title)" == *v0.1.0 && "$(pull 3 .state)" == OPEN ]] &&
         on_branch | grep -qx 'release: v0.1.0' || { pull_count; pull 3 .title; on_branch; return 1; }
@@ -649,6 +595,15 @@ check "just deploy updates the open version pull request" updates_the_open_one
 
 # the branch and the pull requests are as `before` found them
 before() { git -C "$origin" for-each-ref refs/heads; cat "$state"/pulls/*.json; }
+
+says_nothing_about_replacing() {
+    two_releases && deploy v0.1.0 || return 1
+    local body
+    body="$(pull 3 .body)"
+    [[ "$body" != *replace* && "$body" != *"Merge it before"* && "$body" == *"Merging this is what deploys v0.1.0"* ]] ||
+        { echo "$body"; return 1; }
+}
+check "the pull request's text does not say that a release replaces it" says_nothing_about_replacing
 
 # refused <version> <text...>: `just deploy` fails, says it all and opens nothing
 refused() {
@@ -673,7 +628,7 @@ check "for an older version the pull request says that it goes back, and what di
 
 goes_forward() {
     fresh
-    release && merge_version || return 1
+    released_and_merged v0.1.0 || return 1
     merge "fix: skipped"
     release || return 1
     merge "feat: newest"
@@ -689,13 +644,13 @@ check "for a newer version it lists the changes up to that version" goes_forward
 # production runs v0.2.0, which added a migration that v0.1.0 lacks
 needs_a_restore() {
     fresh
-    release && merge_version || return 1
+    released_and_merged v0.1.0 || return 1
     merge "feat: scores"
     cat > "$state/migrations-v0.2.0" << 'JSON'
 {"migrations":[{"version":1,"description":"accounts","checksum":"aaa"}],
  "modules":[{"id":"calendar","migrations":[{"version":2,"description":"add scores","checksum":"bbb"}]}]}
 JSON
-    release && merge_version || return 1
+    released_and_merged v0.2.0 || return 1
     refused v0.1.0 "calendar: migration 2, add scores" "restore" || return 1
     ! grep -q 'skali: migration 1' "$tmp/run" || { cat "$tmp/run"; return 1; }
 }
@@ -723,32 +678,98 @@ own_login() {
 }
 check "just deploy works as the one who runs it, without a token or a login of its own" own_login
 
-# production runs v0.1.0, the newest is v0.1.2, and a person has chosen v0.1.1
-chosen_by_hand() {
+leaves_the_open_one() {
     fresh
-    release && merge_version || return 1
+    release && deploy v0.1.0 || return 1
+    local was
+    was="$(git -C "$origin" rev-parse "$branch"; cat "$state"/pulls/*.json)"
+    merge "fix: a fault"
+    release || return 1
+    [[ "$(git -C "$origin" rev-parse "$branch"; cat "$state"/pulls/*.json)" == "$was" ]] ||
+        { echo "something was changed"; return 1; }
+}
+check "just release leaves a person's open version pull request as it is" leaves_the_open_one
+
+# `just deploy` without a version
+
+# shows <line...>: `just deploy` says each of those lines, and changes nothing:
+# no branch, no pull request, and nothing in the person's checkout
+shows() {
+    local was line
+    was="$(git -C "$origin" for-each-ref; cat "$state"/pulls/*.json 2> /dev/null)"
+    : > "$state/calls"
+    deploy > "$tmp/shown" 2>&1 || { cat "$tmp/shown"; return 1; }
+    for line in "$@"; do
+        grep -qxF -- "$line" "$tmp/shown" || { echo "not said: $line"; cat "$tmp/shown"; return 1; }
+    done
+    [[ "$(git -C "$origin" for-each-ref; cat "$state"/pulls/*.json 2> /dev/null)" == "$was" &&
+        -z "$(git -C "$person" status --porcelain)" &&
+        "$(git -C "$person" rev-parse HEAD)" == "$(git -C "$origin" rev-parse main)" ]] ||
+        { echo "something was changed"; return 1; }
+    ! grep -qE '^gh (pr|api|release (create|upload|edit))' "$state/calls" || { cat "$state/calls"; return 1; }
+}
+
+values=deploy/production/values.yaml
+
+shows_how_far_behind() {
+    fresh
+    merge "feat: production" "$values"
+    released_and_merged v0.1.0 || return 1
     merge "fix: a fault"
     release || return 1
     merge "fix: another fault"
     release || return 1
-    deploy v0.1.1
+    shows "production runs v0.1.0" "latest release: v0.1.2" "releases between them: 2, the latest included" \
+        "database migrations: none" "to deploy the latest: just deploy v0.1.2"
 }
-kept_without_a_new_release() {
-    chosen_by_hand || return 1
-    merge "docs: describe it" README.md
-    release || return 1
-    [[ "$(pull 2 .title)" == *v0.1.1 ]] && on_branch | grep -qx 'release: v0.1.1' || { pull 2 .title; return 1; }
-}
-check "the release job leaves a version chosen by hand while there is no new release" kept_without_a_new_release
+check "just deploy shows what production runs, how far behind it is and the command, and changes nothing" \
+    shows_how_far_behind
 
-next_release_updates_it() {
-    chosen_by_hand || return 1
-    merge "fix: a third fault"
+shows_migrations() {
+    fresh
+    released_and_merged v0.1.0 || return 1
+    merge "feat: scores"
+    cat > "$state/migrations-v0.2.0" << 'JSON'
+{"migrations":[{"version":1,"description":"accounts","checksum":"aaa"}],
+ "modules":[{"id":"calendar","migrations":[{"version":2,"description":"add scores","checksum":"bbb"}]}]}
+JSON
     release || return 1
-    [[ "$(pull_count)" == 2 && "$(pull 2 .title)" == *v0.1.3 ]] && on_branch | grep -qx 'release: v0.1.3' ||
-        { pull_count; pull 2 .title; return 1; }
+    shows "releases between them: 1, the latest included" \
+        "database migrations: yes, and going back past them means restoring the database" \
+        "- calendar: migration 2, add scores" "to deploy the latest: just deploy v0.2.0"
 }
-check "the next release updates the pull request as usual" next_release_updates_it
+check "just deploy says which database migrations the releases bring" shows_migrations
+
+shows_that_there_is_nothing_newer() {
+    two_releases || return 1
+    shows "production runs v0.1.1" "latest release: v0.1.1" "there is nothing newer to deploy" || return 1
+    ! grep -q 'just deploy' "$tmp/shown" || { cat "$tmp/shown"; return 1; }
+}
+check "just deploy says that there is nothing newer when production runs the latest release" \
+    shows_that_there_is_nothing_newer
+
+# the first releases are from before production's values file
+shows_the_first_version() {
+    fresh
+    release || return 1
+    merge "feat: production" "$values"
+    release || return 1
+    merge "fix: a fault"
+    release || return 1
+    shows "production has no version yet" "latest release: v0.2.1" \
+        "releases production can run: 2" \
+        "without $values, so production cannot run them: v0.1.0" \
+        "database migrations: no version to compare with" "to deploy the latest: just deploy v0.2.1"
+}
+check "just deploy without a version in production counts only releases with a values file, and names the others" \
+    shows_the_first_version
+
+shows_that_there_is_no_release() {
+    fresh
+    shows "production has no version yet" "there are no releases yet" || return 1
+    ! grep -q 'just deploy v' "$tmp/shown" || { cat "$tmp/shown"; return 1; }
+}
+check "just deploy says when there is no release yet" shows_that_there_is_no_release
 
 if ((failed)); then
     echo "$failed selftest check(s) failed."

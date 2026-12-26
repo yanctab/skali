@@ -152,6 +152,7 @@ just argocd-up        Argo CD runs the test environment and the rehearsal, see b
 just try [--recreate-database] [<number>...]
                       put the latest main, and pull requests, into the test environment
 just release          release what has changed on main; CI runs it, see below
+just deploy           show what production runs and what is newer; changes nothing
 just deploy v0.3.0    open the version pull request that moves production to that release
 just github-settings [repo] [--apply]
                       compare a GitHub repo's settings (default skali) with .github/settings.json
@@ -524,7 +525,8 @@ images by digest, and its text lists what is new. Only skali has releases; a var
 yet.
 
 CI's job `release` runs `just release` after the check has passed on a push to `main`; there is
-nothing to run by hand. Only that job may write packages and releases.
+nothing to run by hand. Only that job may write packages and releases. It ends after the release:
+production moves only when a person runs [`just deploy`](#another-release).
 
 - **Which commit.** The newest on `main` whose CI has passed, so several quick merges give one
   release, also when their CI runs finish in another order.
@@ -552,14 +554,13 @@ Until there is a public server it is rehearsed in the local cluster: the deploym
 `skali-demo-production` at <https://skali-demo-production.localhost>, with its own namespace,
 database and users. It shares nothing with the test environment.
 
-**It is updated by merging a pull request.** As its last step the release job opens one, from the
-branch `release/production`, that changes one file, `deploy/production/version.yaml`: the release by
-its tag, and both images by digest. There is only one; the release job makes it for the newest release. Its text lists
-what is new since the version production runs, and says at the top when there are database
-migrations, since going back past them means restoring the database. **Merging it is what deploys**,
-and gives no new release. GitHub asks you to approve its CI run, because a workflow opened it. A pull
-request that you close is not opened again for the same release. To go to another release, use
-[`just deploy`](#another-release).
+**It is updated by merging a pull request**, which a person opens with
+[`just deploy`](#another-release). The release job makes the release and stops there. The pull
+request comes from the branch `release/production` and changes one file,
+`deploy/production/version.yaml`: the release by its tag, and both images by digest. There is only
+one. Its text lists what is new since the version production runs, and says at the top when there
+are database migrations, since going back past them means restoring the database. **Merging it is
+what deploys**, and gives no new release.
 
 **Argo CD** looks at the file on `main` every few minutes and runs what it names, with the chart and
 the other values (`deploy/production/values.yaml`) of that release's tag. So a change to a setting of
@@ -571,17 +572,22 @@ cannot be read, and never the database.
 `just argocd-up` sets it up. It has no users until you make one:
 `just cluster-run demo-production admin create --email <email>`.
 
-The release job may open pull requests only when "Allow GitHub Actions to create and approve pull
-requests" is on, both in the organization's and in the repo's Actions settings; else its last step
-fails and says so.
-
 ### Another release
 
-`just deploy v0.3.0` opens the same pull request for any release, older or newer, or changes the one
-that is open. It changes only the version file, with the digests from that release's `images.yaml`,
-and **merging it is what deploys**. It works with your own login: `gh` must be logged in and you must
-be allowed to push to the repo's remote. To compare the migrations it runs both program images with
-Docker. It asks for no other token. Only skali has it.
+`just deploy` without a version changes nothing. It shows the version production runs (or that
+there is none yet), the latest release, how many releases lie between them, whether they bring
+database migrations, and the command to run. While production has no version yet, it counts the
+releases that production can run and names those from before `deploy/production/values.yaml`,
+which it cannot.
+
+`just deploy v0.3.0` opens the version pull request for any release, older or newer, the first one
+too, or changes the one that is open. It changes only the version file, with the digests from that
+release's `images.yaml`, and **merging it is what deploys**. A release made later leaves the pull
+request as it is.
+
+Both work with your own login: `gh` must be logged in, and to open the pull request you must be
+allowed to push to the repo's remote. To compare the migrations they run both program images with
+Docker. They ask for no other token. Only skali has them.
 
 For an older release the pull request says that it goes back, and lists the changes that disappear.
 It opens nothing, and says why, when:
@@ -591,9 +597,6 @@ It opens nothing, and says why, when:
   database, which comes with [the backups](https://github.com/yanctab/skali/issues/541);
 - there is no such release; it lists the latest ones;
 - production already runs it.
-
-**Merge a version that you chose by hand before the next release.** The next release updates the
-pull request as usual, so it then proposes the newest release again.
 
 ## Running the tick
 
