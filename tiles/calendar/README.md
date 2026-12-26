@@ -71,7 +71,7 @@ Schema `calendar`:
 | `post_settings` | the settings of the weekend post, at most one row (`id` is 1): `home_venues` (names), `post_template`, `line_template`, `day_template` (each empty until saved, which means the default), `look` (`jsonb`, see [The look](#the-look); empty until saved), `updated_at` |
 | `post_mail_settings` | the weekly mail of the weekend post, at most one row (`id` is 1): `enabled`, `weekday` (1 is Monday, 7 is Sunday), `subject_template`, `updated_at`. Until saved: off, Sunday and `Hemmamatcher helgen {datum}` |
 | `post_mail_recipient` | `id`, `address` (unique ignoring case), `created_at`; at most 50. Plain addresses, not skali users: deleting an account does not touch the list |
-| `post_sending` | `saturday` (of a weekend the post has been mailed for, one row each), `at` |
+| `post_sending` | one sending of a weekend's post: `id`, `saturday`, `scheduled` (true for the weekly mail, of which there is one per weekend), `result` (see [the weekly mail](#the-weekly-mail); empty while under way), `reason`, `reached` and `unreached` (ids of `post_mail_recipient`: who got the post, and who the last attempt could not send to), `at` |
 | `run` | `id`, `source_id` (deleted with the source), `trigger` (`manual` for the button, `cli` for the command, or `schedule` for the tick), `actor_user_id` (the user's id only, ADR 0016; empty for the tick), `started_at`, `finished_at`, `result` (`ok`, `failed` or `stopped`), `added`, `updated`, `cancelled`, `deleted`, `error` |
 
 `manual` events are written only as in [Manual events](#manual-events), and no sync touches them.
@@ -330,6 +330,7 @@ They answer only a logged-in caller: a visitor is `401`, also on a tile granted 
 | `PUT /admin/weekend-post/mail` with any of `enabled`, `weekday` and `subject_template` | `calendar.configure` | `200` with the settings as stored, without the recipients; a field that is left out stays as it was. `400 {"reason": "weekday_invalid"}` outside 1 (Monday) to 7 (Sunday), `"subject_empty"`, `"subject_brace_stray"` (a `{` or `}` that is not part of a placeholder, such as an unclosed `{datum`), `"subject_placeholder_unknown"` (the subject has only `{datum}`) or `"settings_invalid"` (not of this shape) |
 | `POST /admin/weekend-post/mail/recipients` with `{"address"}` | `calendar.configure` | `201 {"id", "address"}`, the address without spaces around it. `400 {"reason": "address_invalid"}` for what is not one bare `name@domain`; `409 {"reason": "recipient_taken"}` for one on the list, ignoring case, or `"recipients_full"` when there are 50 |
 | `DELETE /admin/weekend-post/mail/recipients/{id}` | `calendar.configure` | `204`; `404 {"reason": "not_found"}` |
+| `GET /admin/weekend-post/mail/sendings` | `calendar.configure` | `200 {"sendings": [{"saturday", "result", "reason"}]}`, the last five weekly sendings, the latest weekend first; `reason` is `null` unless it failed for all or some |
 | `GET /admin/weekend-post/look` | `calendar.configure` | `200` with the fields of [the look](#the-look); until saved, the defaults |
 | `PUT /admin/weekend-post/look` with those fields | `calendar.configure` | `200` with the look as stored. The whole look is replaced: a field that is left out gets its default. `400 {"reason"}` for a value that is refused, see [the look](#the-look), and nothing is saved; `400 {"reason": "look_invalid"}` when not of this shape |
 | `POST /admin/weekend-post/preview` with those fields and `games` | `calendar.configure` | `200 {"png_base64", "picture_refused"}`: a PNG in base64 of that look, saved or not, with `games` made-up games (a whole number from 1 to 12, `5` when left out; `400 {"reason": "games_out_of_range"}` for another number) on the stored background, and `picture_refused` as for [the post picture](#post-picture). It stores nothing. Refuses a look as `PUT` does |
@@ -547,9 +548,24 @@ Each [recipient](#data) gets a mail of its own:
 | Text | `Här är veckans inlägg om hemmamatcherna.`, a blank line, and the [post text](#post-text) of every home game of the weekend |
 | Attachment | the [picture](#post-picture) of the same games as `hemmamatcher-<the Saturday>.png`; none when there is no picture |
 
+A mail without a picture says why in a line of its own, before the post text:
+`Bilden kunde inte göras:` and `det finns ingen bakgrundsbild.`,
+`matcherna får inte plats i bildens textyta.` or `bilden gick inte att rita.`
+
 The post is made of the events stored at the time, with the saved templates, look and background.
-A mail that could not be sent is logged and not tried again. The exit code is non-zero when the
-post could not be made or the database fails, and the next tick tries again.
+Each weekend's sending is recorded with one of these results:
+
+| Result | When | Tried again |
+|---|---|---|
+| `sent` | every recipient got the mail | no |
+| `partly_failed` | some got it and some did not; the reason is the first failure's | by the next tick, to those that failed only, until the weekend starts |
+| `failed` | nobody got it; with the reason, such as `mail is not configured` | by the next tick, to the whole list, until the weekend starts |
+| `no_games` | the weekend has no home games; nothing is sent | no |
+| `no_recipients` | the list is empty; nothing is sent | no |
+
+A failure that is recorded is not an error of the tick. The exit code is non-zero when the post
+could not be made, and the next tick tries again, or when the database fails. A sending that the
+database or a stopped program left without a result is not tried again and not listed.
 
 ## Pages
 
@@ -569,7 +585,8 @@ post could not be made or the database fails, and the next tick tries again.
 **Post text** has the three templates of the post text, with their placeholders, and why one is refused; then the home venues, one a line, and below them the venues of the games of the next 8 weeks with their counts.
 
 **Post by mail** sets up the weekly mail: whether the post is mailed every week, on which day and
-with what subject, and the recipients, added one at a time and removed by row. See
+with what subject, and the recipients, added one at a time and removed by row. **Last sendings**
+lists the last five weekends with how each went and, for a failed one, why. See
 [the weekly mail](#the-weekly-mail) for what is sent.
 
 ## The calendar page

@@ -2,21 +2,27 @@ import { Message, Panel, SectionTitle, type TilePageProps } from "@skali/kit";
 import { useCallback, useEffect, useState } from "react";
 import { MailRecipients, type Recipient } from "./MailRecipients";
 import { MailSchedule, type Schedule } from "./MailSchedule";
+import { MailSendings, type Sending } from "./MailSendings";
 
 const MAIL = "/admin/weekend-post/mail";
 
 type Mail = Schedule & { recipients: Recipient[] };
 
-/** When the weekend post is mailed, and to whom. */
+/** When the weekend post is mailed, to whom, and how the last sendings went. */
 export function PostMailTab({ client, moduleId }: Pick<TilePageProps, "client" | "moduleId">) {
   const [mail, setMail] = useState<Mail | null>(null);
+  const [sendings, setSendings] = useState<Sending[] | null>(null);
   const [failed, setFailed] = useState(false);
 
   const load = useCallback(
     () =>
-      client.readModule<Mail>(moduleId, MAIL).then(
-        (read) => {
+      Promise.all([
+        client.readModule<Mail>(moduleId, MAIL),
+        client.readModule<{ sendings: Sending[] }>(moduleId, `${MAIL}/sendings`),
+      ]).then(
+        ([read, last]) => {
           setMail(read);
+          setSendings(last.sendings);
           setFailed(false);
         },
         () => setFailed(true),
@@ -54,6 +60,10 @@ export function PostMailTab({ client, moduleId }: Pick<TilePageProps, "client" |
             }}
           />
         )}
+      </Panel>
+      <Panel>
+        <SectionTitle>Last sendings</SectionTitle>
+        {sendings && <MailSendings sendings={sendings} />}
       </Panel>
     </div>
   );
