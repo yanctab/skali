@@ -382,3 +382,20 @@ fn list_weekend_home_games_refuses_a_weekend_that_is_not_a_date() {
         assert_eq!(answers, ["weekend is a date, as 2027-02-06"; 3]);
     });
 }
+
+#[test]
+fn list_weekend_home_games_gives_an_internal_game_once_with_both_teams() {
+    run(async {
+        let app = TestApp::new(tile_games::module()).await;
+        let admin = app.admin().await;
+        let (saturday, _) = august();
+        let events =
+            ["F11", "P12"].map(|team| event(team, saturday, "10", team, "Example Club 2"));
+        with_home_games(&app, &admin, &[saturday], &events).await;
+
+        let answer = home_games(&app, json!({ "weekend": saturday })).await;
+
+        let games = vec![("10:00".to_string(), json!(["F11", "P12"]), Value::Null)];
+        assert_eq!(told(&answer), [(json!(saturday), games)]);
+    });
+}
