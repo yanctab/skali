@@ -69,4 +69,34 @@ describe("the time grid", () => {
       slots().includes("<button"),
     ]).toEqual([true, 7 * 12, false]);
   });
+
+  it("draws more than two side by side as one button that opens their day", () => {
+    const events = ["First", "Second", "Third", "Fourth"].map((title) =>
+      event(title, "16T17:30", "16T19:00"),
+    );
+    const html = renderToStaticMarkup(h(kit.TimeGrid, { days: week, events, onPickDay: () => {} }));
+    expect([
+      html.includes('aria-label="4 events at 17:30, Monday 16 August: show the day"'),
+      events.filter(({ title }) => style(html, title, "width") !== undefined),
+    ]).toEqual([true, []]);
+  });
+
+  it("keeps every event side by side in a day view, however many there are", () => {
+    const events = ["First", "Second", "Third", "Fourth"].map((title) =>
+      event(title, "16T17:30", "16T19:00"),
+    );
+    const day = { days: ["2027-08-16"], events, onPickDay: () => {} };
+    const html = renderToStaticMarkup(h(kit.TimeGrid, day));
+    expect(events.map(({ title }) => style(html, title, "width"))).toEqual(events.map(() => "25%"));
+  });
+
+  it("writes the time on a line of its own where two of a week share a day", () => {
+    const html = grid(
+      event("First", "16T17:30", "16T19:00"),
+      event("Second", "16T17:30", "16T19:00"),
+      event("Alone", "17T17:30", "17T19:00"),
+    );
+    const ownLine = /class="mr-1 block [^"]*">17:30</g;
+    expect(html.match(ownLine)).toHaveLength(2);
+  });
 });

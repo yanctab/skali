@@ -79,6 +79,10 @@ function Body(props: CalendarViewsProps) {
     />
   );
   if (view === "list") return events && list(events, paging);
+  const showDay = (day: string) => {
+    onDate(day);
+    onView("day");
+  };
   return (
     <div className="flex flex-col gap-4">
       <PeriodBar view={view} date={date} onDate={onDate} />
@@ -87,10 +91,7 @@ function Body(props: CalendarViewsProps) {
           month={date.slice(0, 7)}
           events={(events ?? []).map((event) => gridEvent(event, false))}
           today={today()}
-          onPickDay={(day) => {
-            onDate(day);
-            onView("day");
-          }}
+          onPickDay={showDay}
         />
       ) : (
         <TimeGrid
@@ -98,6 +99,7 @@ function Body(props: CalendarViewsProps) {
           events={(events ?? []).map((event) => gridEvent(event, view === "day"))}
           today={today()}
           onPickTime={changes?.onAdd}
+          onPickDay={showDay}
           // Empty while the week is read, so that the columns don't flash by
           fallback={
             view !== "week" ? undefined : !events ? null : events.length > 0 ? (
