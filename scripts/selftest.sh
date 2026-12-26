@@ -253,7 +253,8 @@ check "the variant builds into the checkout's target tree" variant_build_shares_
 one_target_only() {
     local out
     out="$(just test clubnews 2>&1)" || { echo "$out"; return 1; }
-    grep -q 'All selected tests passed' <<< "$out" && ! grep -q 'ok   variant' <<< "$out" || { echo "$out"; return 1; }
+    grep -q 'No page tests were found for clubnews (its Rust tests passed)' <<< "$out" &&
+        ! grep -q 'ok   variant' <<< "$out" || { echo "$out"; return 1; }
 }
 check "just test <target> runs one tile's tests and checks no variant" one_target_only
 one_side_only() {
@@ -979,6 +980,8 @@ refuses "try is refused in a variant repo" "only skali itself has a test environ
 refuses "release in a variant repo says that it has none" "only skali itself has releases" just release
 refuses "deploy in a variant repo says that it has no releases" "only skali itself has releases" just deploy v0.1.0
 
+# the page tests of `just test <tile>`, in a temporary repo of its own
+skali/scripts/selftest-test.sh || failed=$((failed + 1))
 # clean and clean-worktrees, in temporary repos of their own
 skali/scripts/selftest-clean.sh || failed=$((failed + 1))
 # status, logs and a failed cluster-up, among stand-ins for the cluster's tools

@@ -14,6 +14,12 @@
 # --rust and --frontend run one side's tests. The variant checks go with the
 # Rust side, so --frontend leaves them out, as does --no-variants.
 #
+# A tile's page tests are the test files in frontend/ui/src that import from
+# the tile's frontend, found on every run. Only a file's own imports count: a
+# test that reaches a tile through another file, or only globs tile sources,
+# is not one of its page tests. A full run has them all anyway. A tile with no
+# page tests and no `test` script of its own is said to have none.
+#
 # The Rust tests run RUST_TEST_THREADS at a time, 4 unless the caller says
 # otherwise: every test has a database of its own, and with a thread per core
 # two runs at once use up the connections of one Postgres.
@@ -39,6 +45,16 @@ while (($#)); do
 done
 $run_rust || $run_frontend || die "--rust and --frontend exclude each other: $usage"
 
+# Prints the page tests of tile <id>, as paths in frontend/ui. The panel app is
+# skali's: a variant repo has none, and its own tiles have no page tests there.
+tile_page_tests() {
+    local ui="$REPO_DIR/frontend/ui"
+    [[ -d "$ui/src" ]] || return 0
+    # -z: an import may be broken over lines
+    (cd "$ui" && grep -rlzE --include='*.test.*' --include='*.spec.*' \
+        "(from|import)[[:space:]]*\(?[[:space:]]*[\"'](\.\./)+tiles/$1/frontend[/\"']" src || true) | sort
+}
+
 cargo_scope=(--workspace)
 # In a variant repo skali's crates are workspace members too: Cargo makes a
 # path dependency inside the workspace's folder one. Their tests are skali's,
@@ -53,12 +69,21 @@ if [[ "$REPO_DIR" != "$SKALI_DIR" ]]; then
     done
 fi
 frontend_scope=(--dir "$REPO_DIR" --recursive)
+page_tests=()
+untested_pages="" # the tile whose pages were asked for and have no tests
 if [[ -n "$target" ]]; then
     targets="$(test_targets)"
     grep -qx -- "$target" <<< "$targets" ||
         die "unknown target '$target'; valid targets: $(tr '\n' ' ' <<< "$targets")"
     check_variants=false
     if [[ -d "$REPO_DIR/tiles/$target" ]]; then
+        if $run_frontend; then
+            mapfile -t page_tests < <(tile_page_tests "$target")
+            own="$REPO_DIR/tiles/$target/frontend/package.json"
+            if ((!${#page_tests[@]})) && ! { [[ -f "$own" ]] && jq -e '.scripts.test' "$own" > /dev/null; }; then
+                untested_pages="$target"
+            fi
+        fi
         cargo_scope=(-p "tile-$target")
         [[ -f "$REPO_DIR/tiles/$target/backend/Cargo.toml" ]] || cargo_scope=()
         frontend_scope=(--dir "$REPO_DIR/tiles/$target/frontend")
@@ -91,13 +116,24 @@ if $run_rust; then
     fi
 fi
 
-if $run_frontend; then
+if $run_frontend || ((${#page_tests[@]})); then
     frontend_install
+fi
+if $run_frontend; then
     pnpm "${frontend_scope[@]}" run --if-present test
+fi
+if ((${#page_tests[@]})); then
+    pnpm --dir "$REPO_DIR/frontend/ui" exec vitest run "${page_tests[@]}"
 fi
 
 if ! $check_variants; then
-    echo "All selected tests passed."
+    if [[ -z "$untested_pages" ]]; then
+        echo "All selected tests passed."
+    elif $run_rust && ((${#cargo_scope[@]})); then
+        echo "No page tests were found for $untested_pages (its Rust tests passed)."
+    else
+        echo "No page tests were found for $untested_pages."
+    fi
     exit 0
 fi
 
