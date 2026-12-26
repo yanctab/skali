@@ -68,9 +68,7 @@ where
         }
     }
     // After the syncs, so that the post has what they brought
-    mail::scheduled(ctx, now)
-        .await
-        .map_err(|_| "could not mail the weekend post: the database failed".to_string())?;
+    mail::scheduled(ctx, now).await?;
     if unsynced.is_empty() {
         Ok(())
     } else {

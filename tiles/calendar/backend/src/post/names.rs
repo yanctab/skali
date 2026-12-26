@@ -24,6 +24,20 @@ const ENGLISH_DAYS: [&str; 7] = [
 const SWEDISH_MONTHS: [&str; 12] = [
     "jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec",
 ];
+const SWEDISH_FULL_MONTHS: [&str; 12] = [
+    "januari",
+    "februari",
+    "mars",
+    "april",
+    "maj",
+    "juni",
+    "juli",
+    "augusti",
+    "september",
+    "oktober",
+    "november",
+    "december",
+];
 const ENGLISH_MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
@@ -44,6 +58,11 @@ pub fn month_short(date: NaiveDate, language: Language) -> &'static str {
         Language::English => ENGLISH_MONTHS,
     };
     months[date.month0() as usize]
+}
+
+/// The name of the month in Swedish, as the mail's subject writes it.
+pub fn swedish_month(date: NaiveDate) -> &'static str {
+    SWEDISH_FULL_MONTHS[date.month0() as usize]
 }
 
 /// The word with a capital first letter.

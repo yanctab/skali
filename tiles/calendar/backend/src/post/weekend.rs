@@ -12,8 +12,8 @@ pub fn last(weekday: i16, today: NaiveDate) -> NaiveDate {
 
 /// The first Saturday and Sunday that start after `day`.
 pub fn after(day: NaiveDate) -> (NaiveDate, NaiveDate) {
-    // From a Saturday or a Sunday it is the next week's
-    let ahead = 6 - u64::from(day.weekday().number_from_monday() % 6);
+    // From a Saturday it is a week ahead, from a Sunday six days
+    let ahead = (11 - u64::from(day.weekday().num_days_from_monday())) % 7 + 1;
     let saturday = day + Days::new(ahead);
     (saturday, saturday + Days::new(1))
 }

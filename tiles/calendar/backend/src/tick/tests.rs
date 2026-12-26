@@ -147,3 +147,56 @@ fn nothing_is_mailed_while_the_mail_is_off() {
         assert_eq!(sent, []);
     });
 }
+
+/// A background of 320 by 240.
+const PNG: &[u8] = include_bytes!("../../tests/fixtures/background.png");
+
+#[test]
+fn the_mail_has_the_subject_the_post_text_and_the_picture() {
+    run(async {
+        let app = mailing().await;
+        let admin = app.admin().await;
+        let subject = json!({ "subject_template": "Matcher {datum}" });
+        app.send(&admin, "PUT", "/admin/weekend-post/mail", subject)
+            .await;
+        app.post_file(&admin, "/admin/weekend-post/background", PNG.to_vec())
+            .await;
+        let sent = tick_at(&app, "2098-08-10T03:00:00Z").await;
+        let [mail] = sent.as_slice() else {
+            panic!("not one mail: {}", sent.len());
+        };
+        let attached: Vec<_> = mail
+            .attachments
+            .iter()
+            .map(|file| {
+                (
+                    file.name.as_str(),
+                    file.content_type.as_str(),
+                    file.bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+                )
+            })
+            .collect();
+        assert_eq!(
+            (mail.subject.as_str(), mail.text.as_str(), attached),
+            (
+                "Matcher 16–17 augusti",
+                "Här är veckans inlägg om hemmamatcherna.\n\n\
+                 🏀 Helgens hemmamatcher! 🏀\n\n\
+                 Lördag 16 aug\n10:00 P12 – North IF\n\n\
+                 Söndag 17 aug\n13:00 F11 – South BK\n\n\
+                 Kom och heja! 📣",
+                vec![("hemmamatcher-2098-08-16.png", "image/png", true)]
+            )
+        );
+    });
+}
+
+#[test]
+fn on_a_sunday_the_post_is_that_of_six_and_seven_days_later() {
+    run(async {
+        let app = mailing().await;
+        let sent = tick_at(&app, "2098-08-10T03:00:00Z").await;
+        let games = ["North IF", "South BK", "East SK"].map(|game| sent[0].text.contains(game));
+        assert_eq!(games, [true, true, false]);
+    });
+}

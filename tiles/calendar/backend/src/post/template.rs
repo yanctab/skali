@@ -2,7 +2,7 @@
 
 use chrono::{Datelike, NaiveDate};
 
-use super::names::{capitalized, month_short, weekday, Language};
+use super::names::{capitalized, month_short, swedish_month, weekday, Language};
 use super::rows::{Day, Row};
 
 #[cfg(test)]
@@ -47,6 +47,23 @@ pub fn knows_subject(template: &str) -> bool {
         None
     });
     known
+}
+
+/// The subject of the weekly mail of a weekend. `{datum}` is its two days,
+/// as `3–4 januari`, in Swedish until an admin can choose the language (#350).
+pub fn subject(template: &str, saturday: NaiveDate, sunday: NaiveDate) -> String {
+    let month = if saturday.month() == sunday.month() {
+        String::new()
+    } else {
+        format!(" {}", swedish_month(saturday))
+    };
+    let dates = format!(
+        "{}{month}–{} {}",
+        saturday.day(),
+        sunday.day(),
+        swedish_month(sunday)
+    );
+    fill(template, |name| (name == "datum").then(|| dates.clone()))
 }
 
 /// A piece of a day heading.
