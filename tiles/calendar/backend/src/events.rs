@@ -24,6 +24,7 @@ pub struct Listed {
     pub home: Option<String>,
     pub away: Option<String>,
     pub series: Option<String>,
+    /// A match or a cup that was written without one is called by its teams.
     pub title: String,
     /// Times are told in the club's timezone.
     pub starts_at: DateTime<Tz>,
@@ -128,15 +129,26 @@ fn names(kinds: &[Kind]) -> Vec<String> {
     kinds.iter().map(|kind| kind.as_str().to_string()).collect()
 }
 
-/// The event with that id, and its description.
-pub async fn by_id(ctx: &Ctx, id: i64) -> Result<Option<(Listed, String)>, sqlx::Error> {
+/// An event with what only one who changes it reads.
+pub struct Stored {
+    pub event: Listed,
+    pub description: String,
+    /// The title as it was written: empty for a game called by its teams.
+    pub own_title: String,
+}
+
+/// The event with that id.
+pub async fn by_id(ctx: &Ctx, id: i64) -> Result<Option<Stored>, sqlx::Error> {
     let row = sqlx::query("SELECT * FROM calendar.event WHERE id = $1")
         .bind(id)
         .fetch_optional(ctx.db())
         .await?;
     row.map(|row| {
-        let description = row.try_get("description")?;
-        Ok((listed(row, zone::of(ctx))?, description))
+        Ok(Stored {
+            description: row.try_get("description")?,
+            own_title: row.try_get("title")?,
+            event: listed(row, zone::of(ctx))?,
+        })
     })
     .transpose()
 }
@@ -180,6 +192,12 @@ fn listed(row: PgRow, timezone: Tz) -> Result<Listed, sqlx::Error> {
         row.try_get::<DateTime<Utc>, _>(column)
             .map(|time| time.with_timezone(&timezone))
     };
+    let home: Option<String> = row.try_get("home")?;
+    let away: Option<String> = row.try_get("away")?;
+    let mut title: String = row.try_get("title")?;
+    if let (true, Some(home), Some(away)) = (title.is_empty(), &home, &away) {
+        title = format!("{home} – {away}");
+    }
     Ok(Listed {
         id: row.try_get("id")?,
         origin: row.try_get("origin")?,
@@ -194,10 +212,10 @@ fn listed(row: PgRow, timezone: Tz) -> Result<Listed, sqlx::Error> {
             _ => Status::Scheduled,
         },
         team: row.try_get("team")?,
-        home: row.try_get("home")?,
-        away: row.try_get("away")?,
+        home,
+        away,
         series: row.try_get("series")?,
-        title: row.try_get("title")?,
+        title,
         starts_at: time("starts_at")?,
         ends_at: time("ends_at")?,
         all_day: row.try_get("all_day")?,

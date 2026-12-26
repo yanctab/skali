@@ -22,6 +22,8 @@ use crate::{repo, svenskalag, zone};
 #[serde(crate = "skali_module_api::serde")]
 pub struct Input {
     pub kind: Kind,
+    /// May be left out of a match or a cup that has both its teams.
+    #[serde(default)]
     pub title: String,
     pub starts_at: String,
     pub ends_at: String,
@@ -51,6 +53,8 @@ pub struct Written {
     #[serde(flatten)]
     pub event: Listed,
     pub description: String,
+    /// The title as it was written, empty when the event is called by its teams.
+    pub own_title: String,
 }
 
 /// Why an event was not written.
@@ -74,11 +78,15 @@ const TIME: &str = "%Y-%m-%dT%H:%M";
 impl From<Written> for Input {
     /// What would write the event as it is.
     fn from(written: Written) -> Self {
-        let Written { event, description } = written;
+        let Written {
+            event,
+            description,
+            own_title,
+        } = written;
         let time = |time: DateTime<Tz>| time.format(TIME).to_string();
         Input {
             kind: event.kind,
-            title: event.title,
+            title: own_title,
             starts_at: time(event.starts_at),
             ends_at: time(event.ends_at),
             team: event.team,
@@ -101,10 +109,6 @@ fn time(written: &str, timezone: Tz) -> Result<DateTime<Tz>, Error> {
 }
 
 fn event(input: Input, timezone: Tz) -> Result<Event, Error> {
-    let title = input.title.trim().to_string();
-    if title.is_empty() {
-        return Err(Error::TitleEmpty);
-    }
     let starts_at = time(&input.starts_at, timezone)?;
     let ends_at = time(&input.ends_at, timezone)?;
     if ends_at < starts_at {
@@ -117,6 +121,13 @@ fn event(input: Input, timezone: Tz) -> Result<Event, Error> {
             .map(|value| value.trim().to_string())
             .filter(|value| game && !value.is_empty())
     };
+    let title = input.title.trim().to_string();
+    let home = of_game(input.home);
+    let away = of_game(input.away);
+    // A game can be called by its teams instead
+    if title.is_empty() && (home.is_none() || away.is_none()) {
+        return Err(Error::TitleEmpty);
+    }
     let gathers_at = match of_game(input.gathers_at) {
         Some(written) => time(&written, timezone)?,
         None => starts_at,
@@ -127,8 +138,8 @@ fn event(input: Input, timezone: Tz) -> Result<Event, Error> {
         status: Status::Scheduled,
         team: input.team.trim().to_string(),
         title,
-        home: of_game(input.home),
-        away: of_game(input.away),
+        home,
+        away,
         series: of_game(input.series),
         starts_at,
         ends_at,
@@ -148,11 +159,15 @@ async fn audit(ctx: &Ctx, action: &str, id: i64) -> Result<(), Error> {
 
 /// The event with that id, as it is written.
 pub async fn get_event(ctx: &Ctx, id: i64) -> Result<Written, Error> {
-    let (event, description) = events::by_id(ctx, id)
+    let stored = events::by_id(ctx, id)
         .await
         .map_err(|_| Error::Database)?
         .ok_or(Error::EventUnknown)?;
-    Ok(Written { event, description })
+    Ok(Written {
+        event: stored.event,
+        description: stored.description,
+        own_title: stored.own_title,
+    })
 }
 
 pub async fn add_event(ctx: &Ctx, input: Input) -> Result<Written, Error> {

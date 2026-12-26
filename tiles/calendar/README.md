@@ -103,7 +103,7 @@ added by hand is `scheduled` and never all day.
 | Field | Holds |
 |---|---|
 | `kind` | `match`, `cup`, `practice` or `event` |
-| `title` | required |
+| `title` | required, except for a match or a cup with both `home` and `away`: without one it is called "Home – Away" wherever a title is shown or given, and follows the teams when they change |
 | `starts_at`, `ends_at` | required, local times of the club's timezone such as `2027-08-16T18:00` (a space may stand for the `T`); the end is not before the start |
 | `team` | a known name or a new one; empty for a club event |
 | `venue`, `description` | free text |
@@ -275,7 +275,7 @@ A parameter that cannot be read is `400` with `date_invalid`, `season_invalid`, 
 
 | Route | Permission | Answers |
 |---|---|---|
-| `POST /events` with the fields of [a manual event](#manual-events) | `calendar.edit` | `201` with the event as [`GET /events`](#reading-events) gives it, and its `description` |
+| `POST /events` with the fields of [a manual event](#manual-events) | `calendar.edit` | `201` with the event as [`GET /events`](#reading-events) gives it, its `description` and `own_title`, the title as written: empty for a game called by its teams |
 | `GET /events/{id}` | `calendar.edit` | `200` with the same, of a manual event; the form reads it for the description |
 | `PUT /events/{id}` with all the fields | `calendar.edit` | replaces the event: `200` with it |
 | `DELETE /events/{id}` | `calendar.edit` | `204` |
@@ -432,7 +432,7 @@ date (day number and month) are in regular weight, the weekday in bold.
 | `skali calendar source add <name> --url <address> [--team-suffix] [--cup-word]… [--practice-word]… [--sync-daily true\|false]` | `calendar.configure` | adds a source |
 | `skali calendar source edit <name>` with any of those options and `[--name <new>]` | `calendar.configure` | changes what is given; the rest stays |
 | `skali calendar source remove <name> [--yes]` | `calendar.configure` | with `--yes` deletes the source; without it says what would go |
-| `skali calendar event add --title <title> --start <time> --end <time> [--kind] [--team] [--venue] [--description] [--home] [--away] [--series] [--gathering <time>]` | `calendar.edit` | adds a manual event; `--kind` is `event` unless given |
+| `skali calendar event add --start <time> --end <time> [--title] [--kind] [--team] [--venue] [--description] [--home] [--away] [--series] [--gathering <time>]` | `calendar.edit` | adds a manual event; `--kind` is `event` unless given; `--title` may be left out of a match or a cup with `--home` and `--away` |
 | `skali calendar event edit <id>` with any of those options | `calendar.edit` | changes what is given; the rest stays |
 | `skali calendar event delete <id>` | `calendar.edit` | deletes the manual event |
 | `skali calendar post render --out <path> [options]` | `calendar.configure` | draws the home games of a weekend on the background and prints the post text, see [post render](#post-render) |

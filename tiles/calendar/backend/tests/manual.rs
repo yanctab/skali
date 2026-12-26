@@ -354,3 +354,113 @@ fn a_game_takes_home_away_series_and_gathering_and_a_team_is_optional() {
         );
     });
 }
+
+/// A match between two teams, without a title.
+fn untitled() -> Value {
+    json!({
+        "kind": "match",
+        "title": " ",
+        "starts_at": "2098-09-05T13:00",
+        "ends_at": "2098-09-05T14:30",
+        "home": "Example Club",
+        "away": "North IF",
+    })
+}
+
+#[test]
+fn a_game_without_a_title_is_called_by_its_teams_everywhere() {
+    run(async {
+        let (app, admin) = app().await;
+        let added = app.send(&admin, "POST", "/events", untitled()).await;
+        let mut cup = untitled();
+        cup["kind"] = "cup".into();
+        cup.as_object_mut().unwrap().remove("title");
+        let cup = app.send(&admin, "POST", "/events", cup).await;
+        let path = format!("/events/{}", added.body["id"]);
+        let read = app.get(&admin, &path).await.body;
+        app.mcp_settings(true, true).await;
+        app.grant_to_public("calendar").await;
+        let mut titles = Vec::new();
+        for path in ["/events", "/games"] {
+            let list = app.get(&admin, path).await.body;
+            titles.push(list[&path[1..]][0]["title"].clone());
+        }
+        let params = json!({ "name": "list_events", "arguments": {} });
+        let told = app.mcp("tools/call", params).await.body;
+        let told = told["result"]["content"][0]["text"].as_str().unwrap();
+        let told: Value = serde_json::from_str(told).unwrap();
+        titles.push(told[0]["title"].clone());
+        titles.push(added.body["title"].clone());
+
+        let name = json!("Example Club – North IF");
+        assert_eq!(
+            (added.status, cup.status, titles, &read["own_title"]),
+            (201, 201, vec![name; 4], &json!(""))
+        );
+    });
+}
+
+#[test]
+fn the_name_of_a_game_without_a_title_follows_its_teams() {
+    run(async {
+        let (app, _) = app().await;
+        let add = [
+            "add",
+            "--kind",
+            "match",
+            "--start",
+            "2098-09-05 13:00",
+            "--end",
+            "2098-09-05 14:30",
+            "--home",
+            "Example Club",
+            "--away",
+            "North IF",
+            "--json",
+        ];
+        let added: Value = serde_json::from_str(&command(&app, &add).await).unwrap();
+        let id = added["id"].to_string();
+        let edit = ["edit", &id, "--away", "South BK", "--json"];
+        let edited: Value = serde_json::from_str(&command(&app, &edit).await).unwrap();
+        assert_eq!(
+            (&added["title"], &edited["title"]),
+            (
+                &json!("Example Club – North IF"),
+                &json!("Example Club – South BK")
+            )
+        );
+    });
+}
+
+#[test]
+fn another_kind_and_a_game_that_lacks_a_team_still_need_a_title() {
+    run(async {
+        let (app, admin) = app().await;
+        let mut refused = Vec::new();
+        for (field, value) in [("kind", "practice"), ("home", " "), ("away", "")] {
+            let mut event = untitled();
+            event[field] = value.into();
+            let answer = app.send(&admin, "POST", "/events", event).await;
+            refused.push((answer.status, answer.body["reason"].clone()));
+        }
+        let add = [
+            "event",
+            "add",
+            "--kind",
+            "cup",
+            "--start",
+            "2098-09-05 13:00",
+            "--end",
+            "2098-09-05 14:30",
+            "--home",
+            "Example Club",
+        ];
+        let by_command = app.command(ADMIN, &add).await;
+        let why = "the event needs a title; only a match or a cup with both --home and --away \
+                   can do without one";
+        assert_eq!(
+            (refused, by_command),
+            (vec![(400, json!("title_empty")); 3], Err(why.to_string()))
+        );
+    });
+}
