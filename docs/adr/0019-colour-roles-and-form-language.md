@@ -3,6 +3,9 @@
 - Status: Accepted
 - Date: 2026-12-23
 - Changes: ADR 0017 (§4), ADR 0014 (§3). See "Edits made in other documents" at the end.
+- Revised: 2026-12-26 (§5: lint also refuses a tile's own radius, shadow, font family and
+  arbitrary sizes and spacing, in `frontend/ui` too; §6: an agent reads `frontend/kit/DESIGN.md`
+  after loading the frontend-design skill)
 
 ## Context
 
