@@ -20,7 +20,8 @@ games.
 | `calendar-admin` | Calendar settings | `calendar-cog` | admins; it is meant to stay without grants | not at all (hidden) |
 
 The weekend post is a tile of this module because it only presents the events (ADR 0024). Its
-settings are on the "Post picture" and "Post text" tabs of `calendar-admin`, under `calendar.configure`.
+settings are on the "Post picture", "Post text" and "Post by mail" tabs of `calendar-admin`, under
+`calendar.configure`.
 
 ## Actions and permissions
 
@@ -61,6 +62,8 @@ Schema `calendar`:
 | `saved_filter` | `user_id` (the id only, ADR 0016), `tile_id`, `filter` (`jsonb`, see [The calendar page](#the-calendar-page)), `updated_at`; one row per user and tile |
 | `post_image` | `kind` (`background` or `sample`), `bytes`, `content_type`, `size`, `updated_at`; one row per kind |
 | `post_settings` | the settings of the weekend post, at most one row (`id` is 1): `home_venues` (names), `post_template`, `line_template`, `day_template` (each empty until saved, which means the default), `look` (`jsonb`, see [The look](#the-look); empty until saved), `updated_at` |
+| `post_mail_settings` | the weekly mail of the weekend post, at most one row (`id` is 1): `enabled`, `weekday` (1 is Monday, 7 is Sunday), `subject_template`, `updated_at`. Until saved: off, Sunday and `Hemmamatcher helgen {datum}` |
+| `post_mail_recipient` | `id`, `address` (unique ignoring case), `created_at`; at most 50. Plain addresses, not skali users: deleting an account does not touch the list |
 | `run` | `id`, `source_id` (deleted with the source), `trigger` (`manual` for the button, `cli` for the command, or `schedule` for the tick), `actor_user_id` (the user's id only, ADR 0016; empty for the tick), `started_at`, `finished_at`, `result` (`ok`, `failed` or `stopped`), `added`, `updated`, `cancelled`, `deleted`, `error` |
 
 `manual` events are written only as in [Manual events](#manual-events), and no sync touches them.
@@ -76,6 +79,11 @@ with the number of stored home venues (`home_venues`) as its only detail. Saving
 `calendar.weekend_post.look_updated` there and saving its sample
 `calendar.weekend_post.sample_saved`, both with no details. Uploading a background puts
 `calendar.weekend_post.background_set` there, with its `content_type` and `size` as details.
+
+Saving the settings of the weekly mail puts `calendar.weekend_post.mail_settings_updated` in the
+audit log, with `enabled` and `weekday` as details. Adding and removing a recipient put
+`calendar.weekend_post.recipient_added` and `calendar.weekend_post.recipient_removed` there, with
+the recipient's id as target and no details, so no address.
 
 ## Manual events
 
@@ -308,6 +316,10 @@ They answer only a logged-in caller: a visitor is `401`, also on a tile granted 
 | `POST /weekend-post/render` with `{"rows": ["123", "130+131"]}` | `calendar.post` | `200 {"text", "png_base64", "picture_refused"}`: the post text of those rows of next weekend, see [Post text](#post-text), and the picture of them, see [Post picture](#post-picture), which may be missing while the text is not; `409 {"reason": "rows_changed"}` when an id is not among its rows, as after a sync; `400 {"reason": "rows_invalid"}` when not of this shape |
 | `GET /admin/weekend-post/settings` | `calendar.configure` | `200 {"home_venues": [...], "post_template", "line_template", "day_template"}`; until saved, the venues are empty and the templates the defaults |
 | `PUT /admin/weekend-post/settings` with any of those fields | `calendar.configure` | `200` with the settings as stored; a field that is left out stays as it was. Spaces around a venue's name are removed, and blank names and repeats (ignoring case and extra spaces) are dropped. `400 {"reason": "post_placeholder_unknown"}`, `"line_placeholder_unknown"` or `"day_placeholder_unknown"` for a template with a placeholder it does not have, and nothing is saved; `400 {"reason": "settings_invalid"}` when not of this shape |
+| `GET /admin/weekend-post/mail` | `calendar.configure` | `200 {"enabled", "weekday", "subject_template", "recipients": [{"id", "address"}]}`, the recipients in the order they were added |
+| `PUT /admin/weekend-post/mail` with any of `enabled`, `weekday` and `subject_template` | `calendar.configure` | `200` with the settings as stored, without the recipients; a field that is left out stays as it was. `400 {"reason": "weekday_invalid"}` outside 1 (Monday) to 7 (Sunday), `"subject_empty"`, `"subject_placeholder_unknown"` (the subject has only `{datum}`) or `"settings_invalid"` (not of this shape) |
+| `POST /admin/weekend-post/mail/recipients` with `{"address"}` | `calendar.configure` | `201 {"id", "address"}`, the address without spaces around it. `400 {"reason": "address_invalid"}` for what is not one bare `name@domain`; `409 {"reason": "recipient_taken"}` for one on the list, ignoring case, or `"recipients_full"` when there are 50 |
+| `DELETE /admin/weekend-post/mail/recipients/{id}` | `calendar.configure` | `204`; `404 {"reason": "not_found"}` |
 | `GET /admin/weekend-post/look` | `calendar.configure` | `200` with the fields of [the look](#the-look); until saved, the defaults |
 | `PUT /admin/weekend-post/look` with those fields | `calendar.configure` | `200` with the look as stored. The whole look is replaced: a field that is left out gets its default. `400 {"reason"}` for a value that is refused, see [the look](#the-look), and nothing is saved; `400 {"reason": "look_invalid"}` when not of this shape |
 | `POST /admin/weekend-post/preview` with those fields and `games` | `calendar.configure` | `200 {"png_base64", "picture_refused"}`: a PNG in base64 of that look, saved or not, with `games` made-up games (a whole number from 1 to 12, `5` when left out; `400 {"reason": "games_out_of_range"}` for another number) on the stored background, and `picture_refused` as for [the post picture](#post-picture). It stores nothing. Refuses a look as `PUT` does |
@@ -525,7 +537,9 @@ The tick: see [Scheduled syncs](#scheduled-syncs).
 
 **Post text** has the three templates of the post text, with their placeholders, and why one is refused; then the home venues, one a line, and below them the venues of the games of the next 8 weeks with their counts.
 
-**Post by mail** only says that sending the post by mail is not ready yet.
+**Post by mail** sets up the weekly mail: whether the post is mailed every week, on which day and
+with what subject, and the recipients, added one at a time and removed by row. Nothing is sent
+yet.
 
 ## The calendar page
 

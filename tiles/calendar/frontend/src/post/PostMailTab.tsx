@@ -1,11 +1,59 @@
-import { Panel } from "@skali/kit";
+import { Message, Panel, SectionTitle, type TilePageProps } from "@skali/kit";
+import { useCallback, useEffect, useState } from "react";
+import { MailRecipients, type Recipient } from "./MailRecipients";
+import { MailSchedule, type Schedule } from "./MailSchedule";
 
-/** Where sending the post by mail will be set up. */
-export function PostMailTab() {
+const MAIL = "/admin/weekend-post/mail";
+
+type Mail = Schedule & { recipients: Recipient[] };
+
+/** When the weekend post is mailed, and to whom. */
+export function PostMailTab({ client, moduleId }: Pick<TilePageProps, "client" | "moduleId">) {
+  const [mail, setMail] = useState<Mail | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  const load = useCallback(
+    () =>
+      client.readModule<Mail>(moduleId, MAIL).then(
+        (read) => {
+          setMail(read);
+          setFailed(false);
+        },
+        () => setFailed(true),
+      ),
+    [client, moduleId],
+  );
+
+  useEffect(() => void load(), [load]);
+
   return (
-    <div className="max-w-2xl">
+    <div className="flex max-w-2xl flex-col gap-6">
+      {failed && <Message>The mail settings could not be loaded. Reload the page.</Message>}
       <Panel>
-        <p className="text-muted">Sending the weekend post by mail is not ready yet.</p>
+        <SectionTitle>Weekly mail</SectionTitle>
+        {/* Not before it is read: saving an untouched form would replace it */}
+        {mail && (
+          <MailSchedule
+            stored={mail}
+            save={(schedule) => client.writeModule(moduleId, "PUT", MAIL, schedule)}
+          />
+        )}
+      </Panel>
+      <Panel>
+        <SectionTitle>Recipients</SectionTitle>
+        {mail && (
+          <MailRecipients
+            recipients={mail.recipients}
+            add={async (address) => {
+              await client.writeModule(moduleId, "POST", `${MAIL}/recipients`, { address });
+              await load();
+            }}
+            remove={async (id) => {
+              await client.writeModule(moduleId, "DELETE", `${MAIL}/recipients/${id}`);
+              await load();
+            }}
+          />
+        )}
       </Panel>
     </div>
   );

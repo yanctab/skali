@@ -20,7 +20,11 @@ it("has four tabs, each with its own settings", () => {
     .map((view) => [...view.matchAll(/<h2[^>]*>([^<]*)</g)].map((heading) => heading[1]));
   expect([tabs, views.slice(1)]).toEqual([
     ["Sources", "Post picture", "Post text", "Post by mail"],
-    [["Background", "Look", "Sample"], ["Templates", "Venues"], []],
+    [
+      ["Background", "Look", "Sample"],
+      ["Templates", "Venues"],
+      ["Weekly mail", "Recipients"],
+    ],
   ]);
 });
 
