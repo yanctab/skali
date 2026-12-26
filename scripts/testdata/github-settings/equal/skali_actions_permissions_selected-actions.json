@@ -1,0 +1,12 @@
+{
+  "github_owned_allowed": false,
+  "verified_allowed": false,
+  "patterns_allowed": [
+    "pnpm/action-setup@*",
+    "actions/checkout@*",
+    "actions/setup-node@*",
+    "azure/setup-helm@*",
+    "extractions/setup-just@*",
+    "Swatinem/rust-cache@*"
+  ]
+}

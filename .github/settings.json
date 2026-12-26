@@ -1,0 +1,112 @@
+{
+  "owner": "yanctab",
+  "shared": {
+    "settings": {
+      "repository": {
+        "allow_squash_merge": true,
+        "allow_merge_commit": false,
+        "allow_rebase_merge": false,
+        "delete_branch_on_merge": true
+      },
+      "actions": {
+        "enabled": true,
+        "allowed_actions": "selected",
+        "sha_pinning_required": true
+      },
+      "selected_actions": {
+        "github_owned_allowed": false,
+        "verified_allowed": false
+      },
+      "workflow": {
+        "default_workflow_permissions": "read"
+      },
+      "fork_pr_approval": {
+        "approval_policy": "all_external_contributors"
+      },
+      "immutable_releases": {
+        "enabled": true
+      }
+    },
+    "rulesets": [
+      {
+        "name": "main",
+        "target": "branch",
+        "enforcement": "active",
+        "bypass_actors": [],
+        "conditions": { "ref_name": { "include": ["refs/heads/main"], "exclude": [] } },
+        "rules": [
+          { "type": "deletion" },
+          { "type": "non_fast_forward" },
+          { "type": "required_linear_history" },
+          {
+            "type": "pull_request",
+            "parameters": {
+              "allowed_merge_methods": ["squash"],
+              "required_approving_review_count": 0,
+              "dismiss_stale_reviews_on_push": false,
+              "require_code_owner_review": false,
+              "require_last_push_approval": false,
+              "required_review_thread_resolution": false
+            }
+          }
+        ]
+      },
+      {
+        "name": "release tags",
+        "target": "tag",
+        "enforcement": "active",
+        "bypass_actors": [],
+        "conditions": { "ref_name": { "include": ["refs/tags/v*"], "exclude": [] } },
+        "rules": [
+          { "type": "deletion" },
+          { "type": "non_fast_forward" },
+          { "type": "update" }
+        ]
+      }
+    ],
+    "ci_check_rule": {
+      "ruleset": "main",
+      "integration_id": 15368,
+      "parameters": {
+        "strict_required_status_checks_policy": false,
+        "do_not_enforce_on_create": false
+      }
+    }
+  },
+  "repos": {
+    "skali": {
+      "ci_check": "check",
+      "actions": [
+        "actions/checkout@*",
+        "actions/setup-node@*",
+        "azure/setup-helm@*",
+        "extractions/setup-just@*",
+        "pnpm/action-setup@*",
+        "Swatinem/rust-cache@*"
+      ],
+      "can_create_pull_requests": true
+    },
+    "skali-claude-plugin": {
+      "ci_check": "validate",
+      "actions": [
+        "actions/checkout@*",
+        "extractions/setup-just@*",
+        "softprops/action-gh-release@*"
+      ],
+      "can_create_pull_requests": false
+    },
+    "ywflow-claude-plugin": {
+      "ci_check": "validate",
+      "actions": [
+        "actions/checkout@*",
+        "softprops/action-gh-release@*"
+      ],
+      "can_create_pull_requests": false
+    },
+    "yanctab-claude-marketplace": {
+      "ci_check": null,
+      "actions": [],
+      "can_create_pull_requests": false
+    }
+  }
+}

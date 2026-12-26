@@ -931,6 +931,8 @@ skali/scripts/selftest-status.sh || failed=$((failed + 1))
 skali/scripts/selftest-argocd.sh || failed=$((failed + 1))
 # whether to release, the number and the steps of just release
 skali/scripts/selftest-release.sh || failed=$((failed + 1))
+# just github-settings, against recorded answers from GitHub
+skali/scripts/selftest-github-settings.sh || failed=$((failed + 1))
 
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) failed."
