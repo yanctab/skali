@@ -42,6 +42,9 @@ pub enum MailError {
     InvalidAddress,
     /// The attachments are over 10 MB in all.
     AttachmentsTooLarge,
+    /// The mail was sent from an MCP tool, which may not: an LLM cannot
+    /// have skali send mail.
+    NotAvailableToTools,
 }
 
 impl fmt::Display for MailError {
@@ -52,6 +55,7 @@ impl fmt::Display for MailError {
             MailError::TooManyRecipients => "the mail has more than 50 addresses",
             MailError::InvalidAddress => "an address of the mail is not well formed",
             MailError::AttachmentsTooLarge => "the attachments are over 10 MB in all",
+            MailError::NotAvailableToTools => "mail is not available to MCP tools",
         })
     }
 }

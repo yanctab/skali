@@ -24,7 +24,7 @@ use skali_module_api::{Module, Refused, Tool, ToolResult};
 use crate::auth::csrf::origin_of;
 use crate::auth::Principal;
 use crate::commands::account;
-use crate::http::{context, ApiError, AppState};
+use crate::http::{context, tool_context, ApiError, AppState};
 use crate::mcp_limit::{self, Limiter};
 use crate::mcp_settings;
 
@@ -69,7 +69,7 @@ impl McpServer {
             .into_iter()
             .find(|(_, tool)| tool.name == name)
             .ok_or_else(|| unknown_tool(name))?;
-        let ctx = context(
+        let ctx = tool_context(
             self.state.clone(),
             Principal::Anonymous,
             module.id.clone(),
@@ -358,7 +358,7 @@ pub(crate) async fn call(
         .map_err(|error| format!("the arguments are not JSON: {error}"))?;
     let principal = caller(state, acting).await?;
     let permission = tool.permission.as_str();
-    let ctx = context(
+    let ctx = tool_context(
         state.clone(),
         principal,
         module.id.clone(),

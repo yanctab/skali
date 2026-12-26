@@ -6,17 +6,23 @@ use std::sync::Arc;
 
 use skali_module_api::{Mail, MailError, Mailer, Sent};
 
-/// The sender of a deployment without SMTP settings: nothing is sent.
-struct NotConfigured;
+/// A sender that sends nothing and says why.
+struct Refusing(MailError);
 
-impl Mailer for NotConfigured {
+impl Mailer for Refusing {
     fn send<'a>(&'a self, _mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
-        Box::pin(async { Err(MailError::NotConfigured) })
+        Box::pin(async { Err(self.0.clone()) })
     }
 }
 
+/// The sender of a deployment without SMTP settings.
 pub(crate) fn not_configured() -> Arc<dyn Mailer> {
-    Arc::new(NotConfigured)
+    Arc::new(Refusing(MailError::NotConfigured))
+}
+
+/// The sender in the context of an MCP tool (ADR 0031 §2).
+pub(crate) fn refused_to_tools() -> Arc<dyn Mailer> {
+    Arc::new(Refusing(MailError::NotAvailableToTools))
 }
 
 /// The sender of a test: keeps each mail for the test to read, sends
@@ -49,10 +55,12 @@ mod tests {
     use std::process::ExitCode;
     use std::sync::Mutex;
 
-    use skali_module_api::{Module, Permission, Rule, Tile};
+    use skali_module_api::{Module, Permission, Rule, Tile, Tool};
 
     use super::*;
 
+    use crate::config::{Config, Environment};
+    use crate::http::AppState;
     use crate::testdb::TestDb;
     use crate::{run_from, Build};
 
@@ -110,6 +118,61 @@ mod tests {
                 format!("{:?}", ExitCode::SUCCESS),
                 "mail is not configured".to_string()
             )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_tool_run_from_the_command_line_may_not_send_mail_either() {
+        let tool = Tool::new(
+            "send_news",
+            "Sends the news",
+            serde_json::json!({ "type": "object" }),
+            "tell",
+            |ctx, _| async move {
+                let sent = ctx
+                    .mail()
+                    .send(Mail {
+                        to: vec!["ann@club.example".to_string()],
+                        subject: "News".to_string(),
+                        text: "Hello".to_string(),
+                        attachments: Vec::new(),
+                    })
+                    .await;
+                sent.map(|_| serde_json::Value::Null)
+                    .map_err(|error| error.to_string())
+            },
+        );
+        let modules = vec![Module::new("notes")
+            .tile(Tile::new("notes").available_with("notes.tell"))
+            .permissions([Permission::new("tell", Rule::Public)])
+            .tools([tool])];
+        let db = TestDb::new().await;
+        crate::database::migrate_command(Some(&db.url()), &modules)
+            .await
+            .unwrap();
+        let pool = db.pool().await;
+        crate::auth::store::record_tiles_seen(&pool, &modules)
+            .await
+            .unwrap();
+        let grant = crate::auth::access::Grant::Public;
+        assert!(crate::auth::store::add_grant(&pool, "notes", &grant)
+            .await
+            .unwrap());
+        let state = AppState {
+            layout: Arc::new(crate::PanelLayout::of_all(&modules)),
+            modules: Arc::new(modules),
+            pool,
+            config: Config {
+                public_url: String::new(),
+                environment: Environment::Production,
+                client_ip_header: None,
+            },
+            mailer: not_configured(),
+        };
+        let called = crate::mcp::call(&state, None, "send_news", "{}").await;
+        assert_eq!(
+            called,
+            Err("mail is not available to MCP tools".to_string())
         );
     }
 }

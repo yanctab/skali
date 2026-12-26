@@ -1,7 +1,9 @@
 //! Mail a tile sends, read back from the test app's outbox (ADR 0031).
 
 use skali_module_api::axum::Json;
-use skali_module_api::{Attachment, Ctx, Mail, MailError, Module, Permission, Route, Rule, Tile};
+use skali_module_api::{
+    Attachment, Ctx, Mail, MailError, Module, Permission, Route, Rule, Tile, Tool, ToolResult,
+};
 use skali_testing::{json, run, TestApp};
 
 /// What the route answers with: a result per address, or why nothing was sent.
@@ -35,11 +37,27 @@ async fn send_news(ctx: Ctx) -> Json<serde_json::Value> {
     sent(&ctx, news()).await
 }
 
+async fn send_news_tool(ctx: Ctx, _args: serde_json::Value) -> ToolResult {
+    let sent = ctx.mail().send(news()).await;
+    sent.map(|_| json!("sent"))
+        .map_err(|error| error.to_string())
+}
+
 fn notes() -> Module {
     Module::new("notes")
-        .tile(Tile::new("notes").available_with("notes.read"))
-        .permissions([Permission::new("read", Rule::LoggedIn)])
+        .tile(Tile::new("notes").available_with("notes.tell"))
+        .permissions([
+            Permission::new("read", Rule::LoggedIn),
+            Permission::new("tell", Rule::Public),
+        ])
         .routes([Route::get("/news", "read", send_news)])
+        .tools([Tool::new(
+            "send_news",
+            "Sends the news",
+            json!({ "type": "object" }),
+            "tell",
+            send_news_tool,
+        )])
 }
 
 #[test]
@@ -140,5 +158,29 @@ fn fifty_addresses_and_attachments_of_ten_megabytes_are_sent() {
         let app = TestApp::new(notes()).await;
         let sent = app.system_context().mail().send(mail).await;
         assert_eq!(sent.map(|results| results.len()), Ok(50));
+    });
+}
+
+#[test]
+fn an_mcp_tool_may_not_send_mail() {
+    run(async {
+        let app = TestApp::new(notes()).await;
+        app.grant_to_public("notes").await;
+        app.mcp_settings(true, true).await;
+        let call = json!({ "name": "send_news", "arguments": {} });
+        let answer = app.mcp("tools/call", call).await;
+        let result = &answer.body["result"];
+        assert_eq!(
+            (
+                &result["content"][0]["text"],
+                &result["isError"],
+                app.outbox()
+            ),
+            (
+                &json!("mail is not available to MCP tools"),
+                &json!(true),
+                Vec::new()
+            )
+        );
     });
 }
