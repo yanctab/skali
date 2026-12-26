@@ -3,10 +3,11 @@
 `@skali/kit` is what a page is designed from, a tile's or the panel app's
 ([ADR 0019](../../docs/adr/0019-colour-roles-and-form-language.md)). Choose
 from this list. A look it lacks is added to the kit, with its entry here; it
-is not made up on one page.
+is not made up on one page. Before writing any page, load the frontend-design
+skill, then read [`DESIGN.md`](DESIGN.md).
 
 The "use when" lines are recommendations. The design decision belongs to the
-frontend-design skill: load it before writing any page.
+frontend-design skill.
 
 The exports are those of [`src/index.ts`](src/index.ts); each component's
 file says what its props mean.
