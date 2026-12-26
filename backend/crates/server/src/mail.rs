@@ -3,6 +3,7 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 use lettre::message::header::ContentType;
 use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart};
@@ -10,6 +11,7 @@ use lettre::transport::smtp::client::AsyncSmtpConnection;
 use lettre::transport::smtp::extension::ClientId;
 use lettre::Message;
 use skali_module_api::{Mail, MailError, Mailer, Sent};
+use tokio::time::{timeout_at, Instant};
 
 use crate::config::Smtp;
 
@@ -64,6 +66,19 @@ pub(crate) fn sender(settings: Option<Smtp>) -> Arc<dyn Mailer> {
     }
 }
 
+/// The longest one mail may take (ADR 0031 §3).
+const MOST_PER_MAIL: Duration = Duration::from_secs(30);
+/// The longest skali waits for the goodbye of a server that has the mail.
+const MOST_FOR_GOODBYE: Duration = Duration::from_secs(2);
+
+/// Why one mail did not get to the server.
+enum Failure {
+    /// This address only: the call goes on.
+    Address(MailError),
+    /// The server: the rest of the call fails with this, untried.
+    Server(MailError),
+}
+
 /// Sends through an SMTP server, one mail to each address.
 struct SmtpMailer {
     settings: Smtp,
@@ -96,9 +111,46 @@ impl SmtpMailer {
         .map_err(|error| MailError::Failed(format!("the mail could not be made: {error}")))
     }
 
-    async fn deliver(&self, message: &Message) -> Result<(), MailError> {
-        let failed = |error: lettre::transport::smtp::Error| MailError::Failed(error.to_string());
-        let mut connection = AsyncSmtpConnection::connect_tokio1(
+    /// Sends one mail, in at most [`MOST_PER_MAIL`].
+    async fn deliver(&self, message: &Message) -> Result<(), Failure> {
+        let deadline = Instant::now() + MOST_PER_MAIL;
+        let Ok(handed_over) = timeout_at(deadline, self.hand_over(message)).await else {
+            return Err(Failure::Server(MailError::Failed(format!(
+                "the mail server did not answer in {} seconds",
+                MOST_PER_MAIL.as_secs()
+            ))));
+        };
+        let mut connection = handed_over?;
+        // The server has the mail: what becomes of the goodbye changes nothing
+        let goodbye = deadline.min(Instant::now() + MOST_FOR_GOODBYE);
+        let _ = timeout_at(goodbye, connection.quit()).await;
+        Ok(())
+    }
+
+    /// Connects and hands the mail to the server.
+    async fn hand_over(&self, message: &Message) -> Result<AsyncSmtpConnection, Failure> {
+        let mut connection = self.connect().await.map_err(|error| {
+            Failure::Server(MailError::Failed(format!(
+                "cannot connect to the mail server: {}",
+                without_addresses(&error)
+            )))
+        })?;
+        match connection
+            .send(message.envelope(), &message.formatted())
+            .await
+        {
+            Ok(_) => Ok(connection),
+            Err(error) => Err(Failure::Address(MailError::Failed(
+                match error.status() {
+                    Some(code) => format!("the mail server refused the mail ({code})"),
+                    None => format!("the mail was not sent: {error}"),
+                },
+            ))),
+        }
+    }
+
+    async fn connect(&self) -> Result<AsyncSmtpConnection, lettre::transport::smtp::Error> {
+        AsyncSmtpConnection::connect_tokio1(
             (self.settings.host.as_str(), self.settings.port),
             None,
             &ClientId::default(),
@@ -106,13 +158,15 @@ impl SmtpMailer {
             None,
         )
         .await
-        .map_err(failed)?;
-        connection
-            .send(message.envelope(), &message.formatted())
-            .await
-            .map_err(failed)?;
-        let _ = connection.quit().await;
-        Ok(())
+    }
+}
+
+/// An error of the connection as text. What the server answered may repeat an
+/// address, so of an answer only the code is given.
+fn without_addresses(error: &lettre::transport::smtp::Error) -> String {
+    match error.status() {
+        Some(code) => format!("the server answered {code}"),
+        None => error.to_string(),
     }
 }
 
@@ -127,8 +181,20 @@ impl Mailer for SmtpMailer {
                 .map(|to| self.message(&mail, to))
                 .collect::<Result<Vec<_>, _>>()?;
             let mut results = Vec::new();
+            let mut server_failed = None;
             for (to, message) in mail.to.iter().zip(&messages) {
-                results.push((to.clone(), self.deliver(message).await));
+                let result = match &server_failed {
+                    Some(error) => Err(MailError::clone(error)),
+                    None => match self.deliver(message).await {
+                        Ok(()) => Ok(()),
+                        Err(Failure::Address(error)) => Err(error),
+                        Err(Failure::Server(error)) => {
+                            server_failed = Some(error.clone());
+                            Err(error)
+                        }
+                    },
+                };
+                results.push((to.clone(), result));
             }
             Ok(results)
         })
@@ -440,6 +506,59 @@ mod tests {
         assert_eq!(
             logged.trim_start(),
             "INFO skali_server::mail: mail sent module=notes recipients=3 failed=1\n"
+        );
+    }
+
+    /// Every address of [`THREE`] failed, for this reason.
+    fn all_failed(why: &str) -> Sent {
+        let failed = THREE.map(|to| (to.to_string(), Err(MailError::Failed(why.to_string()))));
+        Ok(failed.to_vec())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_server_that_does_not_answer_fails_the_whole_call_after_30_seconds() {
+        let server = FakeSmtp::silent().await;
+        let started = tokio::time::Instant::now();
+        let mailer = sender(Some(plain(server.port)));
+        // So that a send without a limit fails the test instead of hanging it
+        let limit = std::time::Duration::from_secs(120);
+        let sent = tokio::time::timeout(limit, mailer.send(news(&THREE)))
+            .await
+            .expect("the send ends by itself");
+        let waited = started.elapsed().as_secs();
+        // The server's task runs in real time again, to count its connections
+        tokio::time::resume();
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert_eq!(
+            (waited, server.connections(), sent),
+            (30, 1, all_failed("the mail server did not answer in 30 seconds"))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_server_that_cannot_be_connected_to_is_tried_once_for_a_call() {
+        let server = FakeSmtp::closing().await;
+        let sent = sender(Some(plain(server.port))).send(news(&THREE)).await;
+        let Ok(results) = sent else {
+            panic!("no result for each address: {sent:?}");
+        };
+        let why = results[0].1.clone().unwrap_err().to_string();
+        assert!(why.starts_with("cannot connect to the mail server"), "{why}");
+        assert_eq!((server.connections(), Ok(results)), (1, all_failed(&why)));
+    }
+
+    #[tokio::test]
+    async fn a_refused_address_fails_alone_with_an_error_that_does_not_name_it() {
+        let server = FakeSmtp::refusing("bo@club.example").await;
+        let sent = sender(Some(plain(server.port))).send(news(&THREE)).await;
+        let refused = MailError::Failed("the mail server refused the mail (550)".to_string());
+        assert_eq!(
+            sent,
+            Ok(vec![
+                ("ann@club.example".to_string(), Ok(())),
+                ("bo@club.example".to_string(), Err(refused)),
+                ("cy@club.example".to_string(), Ok(())),
+            ])
         );
     }
 }

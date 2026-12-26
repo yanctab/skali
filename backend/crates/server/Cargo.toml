@@ -32,4 +32,6 @@ tower = { version = "0.5", features = ["util"], optional = true }
 testing = ["dep:tower"]
 
 [dev-dependencies]
+# Time that a test moves by itself, for the 30 seconds a mail gets
+tokio = { version = "1", features = ["test-util"] }
 tower = { version = "0.5", features = ["util"] }

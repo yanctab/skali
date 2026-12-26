@@ -18,9 +18,20 @@ pub(crate) struct Received {
 /// What the server was told, over all its connections.
 #[derive(Debug, Default)]
 struct Seen {
+    connections: usize,
+    /// What it does with a connection instead of conversing.
+    broken: Option<Broken>,
     /// The address whose `RCPT TO` is refused.
     refused: Option<String>,
     mails: Vec<Received>,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Broken {
+    /// Keeps the connection open and never says anything.
+    Silent,
+    /// Closes the connection at once.
+    Closing,
 }
 
 pub(crate) struct FakeSmtp {
@@ -43,6 +54,24 @@ impl FakeSmtp {
         .await
     }
 
+    /// Takes connections and never answers them.
+    pub async fn silent() -> FakeSmtp {
+        Self::start(Seen {
+            broken: Some(Broken::Silent),
+            ..Seen::default()
+        })
+        .await
+    }
+
+    /// Takes connections and closes them.
+    pub async fn closing() -> FakeSmtp {
+        Self::start(Seen {
+            broken: Some(Broken::Closing),
+            ..Seen::default()
+        })
+        .await
+    }
+
     async fn start(seen: Seen) -> FakeSmtp {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
@@ -51,11 +80,28 @@ impl FakeSmtp {
         let seen = Arc::new(Mutex::new(seen));
         let kept = seen.clone();
         tokio::spawn(async move {
+            let mut held = Vec::new();
             while let Ok((socket, _)) = listener.accept().await {
-                tokio::spawn(converse(socket, kept.clone()));
+                let broken = {
+                    let mut seen = kept.lock().unwrap();
+                    seen.connections += 1;
+                    seen.broken
+                };
+                match broken {
+                    None => {
+                        tokio::spawn(converse(socket, kept.clone()));
+                    }
+                    Some(Broken::Silent) => held.push(socket),
+                    Some(Broken::Closing) => drop(socket),
+                }
             }
         });
         FakeSmtp { port, seen }
+    }
+
+    /// How many times it has been connected to.
+    pub fn connections(&self) -> usize {
+        self.seen.lock().unwrap().connections
     }
 
     pub fn mails(&self) -> Vec<Received> {
