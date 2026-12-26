@@ -3,7 +3,7 @@
 
 // The ring takes the colour of the surface the control is on
 export const focusRing =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-color,var(--theme-primary))]";
+  "focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-color,var(--theme-primary))]";
 
 // Neither hover, on a disabled or an invalid control: the error stays in sight
 export const hoverBorder =
@@ -13,11 +13,9 @@ export const invalidBorder = "aria-invalid:border-danger user-invalid:border-dan
 
 export const controlMotion = "transition-colors duration-(--motion-duration) ease-(--motion-ease)";
 
-/** A box to write or choose in. */
+/** A box to write or choose in, a finger high; a `<select>` too, which is lower by itself. */
 export const fieldClass = [
-  "min-w-0 rounded-md border border-border bg-surface px-3 py-2 text-text",
-  // One line with its padding and border: a `<select>` is lower by itself
-  "min-h-[calc(1.5em+--spacing(4)+2px)]",
+  "min-h-11 min-w-0 rounded-field border border-field bg-surface px-3 py-2 text-base text-text",
   "disabled:opacity-60",
   controlMotion,
   focusRing,

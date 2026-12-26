@@ -19,12 +19,15 @@ const box = [
   invalidBorder,
 ].join(" ");
 
+// The whole row is the target, a finger high
+const row = "flex min-h-11 items-center gap-2.5 font-medium";
+
 /** A yes or no that is one of several, or that is sent with its form. */
 export function Checkbox({ label, ...props }: CheckboxProps) {
   const field = useField();
   return (
-    <label className="flex items-start gap-2">
-      <span className="relative mt-0.5 flex size-5 shrink-0">
+    <label className={row}>
+      <span className="relative flex size-5 shrink-0">
         {/* Forced colours take the fill away, so the browser draws the box there */}
         <input
           {...field}
@@ -49,7 +52,7 @@ export function Checkbox({ label, ...props }: CheckboxProps) {
 export function Switch({ label, ...props }: CheckboxProps) {
   const field = useField();
   return (
-    <label className="flex items-start gap-2">
+    <label className={row}>
       <span className="relative flex h-6 w-11 shrink-0">
         <input
           {...field}

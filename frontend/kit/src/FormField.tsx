@@ -31,8 +31,8 @@ export function FormField({ label, hint, error, children }: FormFieldProps) {
   const describedBy = [hintId, errorId].filter(Boolean).join(" ") || undefined;
   return (
     <div>
-      <label className="flex flex-col gap-1">
-        <span id={labelId} className="font-semibold">
+      <label className="flex flex-col gap-1.5">
+        <span id={labelId} className="font-[650]">
           {label}
         </span>
         <FieldContext
@@ -47,12 +47,12 @@ export function FormField({ label, hint, error, children }: FormFieldProps) {
       </label>
       {/* Outside the label: they describe the control and are not its name */}
       {hint && (
-        <p id={hintId} className="mt-1 text-sm text-muted">
+        <p id={hintId} className="mt-1.5 text-sm text-muted">
           {hint}
         </p>
       )}
       {error && (
-        <p id={errorId} className="mt-1 text-sm font-semibold text-danger">
+        <p id={errorId} className="mt-1.5 text-sm font-semibold text-danger">
           {error}
         </p>
       )}

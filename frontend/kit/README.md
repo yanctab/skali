@@ -53,6 +53,10 @@ A link around a `Panel` or a `Card` needs a class of its own, such as
 same look; `aria-disabled` keeps the keyboard focus on it, and you must then
 ignore its clicks.
 
+A button is round and flat: under the pointer its fill or tint changes and,
+except for `ghost` and `quiet`, it lifts. In `md` and `lg` it is at least a
+finger high.
+
 | Variant                       | Use when                                                                         |
 | ----------------------------- | -------------------------------------------------------------------------------- |
 | `variant="accent"`            | It is the one call to action of a view; don't put two side by side.              |
@@ -79,6 +83,11 @@ ignore its clicks.
 one of your own replaces the look. Wrap them to place them.
 
 ## Forms
+
+A box to write or choose in has the edge colour `field`, the radius
+`rounded-field` and is at least a finger high; `CopyField`'s box is the same.
+A `Checkbox` or `Switch` is a row a finger high, its box beside the middle of
+its words.
 
 | Component   | Use when                                                                                                                                              |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -154,6 +163,7 @@ thinned as in `bg-danger/10`.
 | `text`                                                                     | Ordinary text on a light surface.                                                  |
 | `muted`                                                                    | Text that helps and is not the matter itself, on a light surface.                  |
 | `border`                                                                   | Lines and edges on a light surface.                                                |
+| `field`                                                                    | The edge of a box to write or choose in.                                           |
 | `danger`                                                                   | Something is wrong or cannot be undone.                                            |
 | `hero`                                                                     | The dark surface.                                                                  |
 | `on-hero`                                                                  | Text on `hero`.                                                                    |
