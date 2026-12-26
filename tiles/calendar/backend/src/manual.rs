@@ -54,8 +54,29 @@ pub enum Error {
     NotAudited,
 }
 
+/// How a time is written.
+const TIME: &str = "%Y-%m-%dT%H:%M";
+
+impl From<Written> for Input {
+    /// What would write the event as it is.
+    fn from(written: Written) -> Self {
+        let Written { event, description } = written;
+        let time = |time: DateTime<Tz>| time.format(TIME).to_string();
+        Input {
+            kind: event.kind,
+            title: event.title,
+            starts_at: time(event.starts_at),
+            ends_at: time(event.ends_at),
+            team: event.team,
+            venue: event.venue,
+            description,
+        }
+    }
+}
+
+/// A space may stand for the `T`, as is easier to type in a command.
 fn time(written: &str) -> Result<DateTime<Tz>, Error> {
-    NaiveDateTime::parse_from_str(written, "%Y-%m-%dT%H:%M")
+    NaiveDateTime::parse_from_str(&written.replacen(' ', "T", 1), TIME)
         .ok()
         .and_then(|time| svenskalag::local(time, zone::club()))
         .ok_or(Error::TimeInvalid)

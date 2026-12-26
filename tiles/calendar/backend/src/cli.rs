@@ -11,10 +11,11 @@ use skali_module_api::serde_json::{self, json};
 use skali_module_api::{CommandResult, Ctx};
 
 use crate::api::{self, RemoveError, SaveError, SourceInput, SyncSourceError};
+use crate::manual;
 use crate::repo::Stored;
 use crate::source::{
-    default_practice_words, default_timezone, Event, Invalid, Reason, Source, SourceRecord, Status,
-    Svenskalag,
+    default_practice_words, default_timezone, Event, Invalid, Kind, Reason, Source, SourceRecord,
+    Status, Svenskalag,
 };
 use crate::sync::{Outcome, Preview, Run, SyncError, Trigger};
 
@@ -457,4 +458,138 @@ async fn remove(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
         "{}: removed, with its stored events ({}).",
         removed.name, removed.events
     ))
+}
+
+/// The options that say what an event is.
+fn event_options(command: Command) -> Command {
+    let option = |name: &'static str| Arg::new(name).long(name).allow_hyphen_values(true);
+    command
+        .arg(
+            option("kind")
+                .value_parser(["match", "cup", "practice", "event"])
+                .help("What it is (default: event)"),
+        )
+        .arg(option("title").help("What it is called"))
+        .arg(option("start").help("When it starts, as \"2027-08-16 18:00\" in the club's time"))
+        .arg(option("end").help("When it ends, written as the start"))
+        .arg(option("team").help("Whose it is; empty for a club event"))
+        .arg(option("venue").help("Where it is"))
+        .arg(option("description").help("What else there is to know"))
+}
+
+/// `skali calendar event add|edit|delete`.
+pub fn event_command() -> Command {
+    let id = || {
+        Arg::new("id")
+            .required(true)
+            .value_parser(value_parser!(i64))
+            .help("The event's id")
+    };
+    let mut add = event_options(Command::new("add").about("Add an event"));
+    for required in ["title", "start", "end"] {
+        add = add.mut_arg(required, |arg| arg.required(true));
+    }
+    let edit = event_options(
+        Command::new("edit")
+            .about("Change what is given of an event added in skali")
+            .arg(id()),
+    );
+    let delete = Command::new("delete")
+        .about("Delete an event added in skali")
+        .arg(id());
+    Command::new("event")
+        .about("The events added in skali")
+        .arg(flag("json", "Print JSON").global(true))
+        .subcommand_required(true)
+        .arg_required_else_help(true)
+        .subcommand(add)
+        .subcommand(edit)
+        .subcommand(delete)
+}
+
+pub async fn event(ctx: Ctx, matches: ArgMatches) -> CommandResult {
+    match matches.subcommand() {
+        Some(("add", matches)) => {
+            let unset = manual::Input {
+                kind: Kind::Event,
+                title: String::new(),
+                starts_at: String::new(),
+                ends_at: String::new(),
+                team: String::new(),
+                venue: String::new(),
+                description: String::new(),
+            };
+            let added = manual::add_event(&ctx, event_input(matches, unset))
+                .await
+                .map_err(not_written)?;
+            printed_event("added", added, matches.get_flag("json"))
+        }
+        Some(("edit", matches)) => {
+            let id = event_id(matches)?;
+            let old = manual::get_event(&ctx, id).await.map_err(not_written)?;
+            let edited = manual::edit_event(&ctx, id, event_input(matches, old.into()))
+                .await
+                .map_err(not_written)?;
+            printed_event("changed", edited, matches.get_flag("json"))
+        }
+        Some(("delete", matches)) => {
+            let id = event_id(matches)?;
+            manual::delete_event(&ctx, id).await.map_err(not_written)?;
+            if matches.get_flag("json") {
+                return Ok(json!({ "id": id }).to_string());
+            }
+            Ok(format!("Event {id} is deleted."))
+        }
+        _ => Err("event takes add, edit or delete".to_string()),
+    }
+}
+
+fn event_id(matches: &ArgMatches) -> Result<i64, String> {
+    matches
+        .get_one::<i64>("id")
+        .copied()
+        .ok_or_else(|| "the event's id is missing".to_string())
+}
+
+/// The event the options make of `from`: what is not given stays.
+fn event_input(matches: &ArgMatches, from: manual::Input) -> manual::Input {
+    let text = |id: &str, old: String| matches.get_one::<String>(id).cloned().unwrap_or(old);
+    manual::Input {
+        kind: match matches.get_one::<String>("kind").map(String::as_str) {
+            Some("match") => Kind::Match,
+            Some("cup") => Kind::Cup,
+            Some("practice") => Kind::Practice,
+            Some(_) => Kind::Event,
+            None => from.kind,
+        },
+        title: text("title", from.title),
+        starts_at: text("start", from.starts_at),
+        ends_at: text("end", from.ends_at),
+        team: text("team", from.team),
+        venue: text("venue", from.venue),
+        description: text("description", from.description),
+    }
+}
+
+/// As the route answers it, or a line with the id to change it by.
+fn printed_event(done: &str, written: manual::Written, as_json: bool) -> CommandResult {
+    if as_json {
+        return serde_json::to_string(&written).map_err(|error| error.to_string());
+    }
+    Ok(format!(
+        "Event {} is {done}: {}",
+        written.event.id, written.event.title
+    ))
+}
+
+fn not_written(error: manual::Error) -> String {
+    match error {
+        manual::Error::TimeInvalid => "write a time as \"2027-08-16 18:00\"",
+        manual::Error::EventUnknown => "no event has that id",
+        manual::Error::Database => "could not write the event",
+        manual::Error::NotAudited => {
+            "the event was written, but the audit log could not be written"
+        }
+    }
+    .to_string()
 }

@@ -2,8 +2,8 @@
 
 mod common;
 
-use common::app;
-use skali_module_api::serde_json::Value;
+use common::{app, ADMIN};
+use skali_module_api::serde_json::{self, Value};
 use skali_module_api::sqlx;
 use skali_testing::{json, run, TestApp};
 
@@ -85,4 +85,71 @@ fn adding_editing_and_deleting_need_calendar_edit_and_are_audited() {
             )
         );
     });
+}
+
+#[test]
+fn the_commands_give_the_same_results_as_the_routes() {
+    run(async {
+        let (app, admin) = app().await;
+        let by_route = app.send(&admin, "POST", "/events", practice()).await.body;
+        let added = command(
+            &app,
+            &[
+                "add",
+                "--kind",
+                "practice",
+                "--title",
+                "Extra practice",
+                "--start",
+                "2098-09-01 18:00",
+                "--end",
+                "2098-09-01 19:30",
+                "--team",
+                "P12",
+                "--venue",
+                "North Hall",
+                "--description",
+                "Bring a ball",
+                "--json",
+            ],
+        )
+        .await;
+        let added: Value = serde_json::from_str(&added).unwrap();
+        let id = added["id"].to_string();
+        let edited = command(&app, &["edit", &id, "--venue", "South Hall", "--json"]).await;
+        let edited: Value = serde_json::from_str(&edited).unwrap();
+        let read = app.get(&admin, &format!("/events/{id}")).await.body;
+        command(&app, &["delete", &id]).await;
+        let gone = app.command(ADMIN, &["event", "delete", &id]).await;
+
+        let without_id = |mut event: Value| {
+            event.as_object_mut().unwrap().remove("id");
+            event
+        };
+        let mut moved = by_route.clone();
+        moved["venue"] = "South Hall".into();
+        assert_eq!(
+            (
+                without_id(added),
+                without_id(edited.clone()),
+                edited,
+                gone,
+                audited(&app).await.len(),
+            ),
+            (
+                without_id(by_route),
+                without_id(moved),
+                read,
+                Err("no event has that id".to_string()),
+                4,
+            )
+        );
+    });
+}
+
+async fn command(app: &TestApp, args: &[&str]) -> String {
+    let args: Vec<&str> = std::iter::once("event")
+        .chain(args.iter().copied())
+        .collect();
+    app.command(ADMIN, &args).await.unwrap()
 }
