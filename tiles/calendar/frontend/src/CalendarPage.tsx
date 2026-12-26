@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarViews } from "./CalendarViews";
 import { EventForm } from "./EventForm";
 import {
+  dayToAdd,
   fieldsOf,
   mayEdit,
   newFields,
@@ -310,7 +311,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
       title={preset.title}
       actions={
         editor && (
-          <Button variant="accent" onClick={() => changes.onAdd(date)}>
+          <Button variant="accent" onClick={() => changes.onAdd(dayToAdd(view, start, date))}>
             Add {one}
           </Button>
         )

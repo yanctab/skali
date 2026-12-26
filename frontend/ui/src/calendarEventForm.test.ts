@@ -3,7 +3,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { CalendarViews } from "../../../tiles/calendar/frontend/src/CalendarViews";
-import { mayEdit, newFields, values } from "../../../tiles/calendar/frontend/src/eventFields";
+import { dayToAdd, mayEdit, newFields, values } from "../../../tiles/calendar/frontend/src/eventFields";
 import { noFilter, type Filter } from "../../../tiles/calendar/frontend/src/query";
 import type { CalendarEvent } from "../../../tiles/calendar/frontend/src/schedule";
 import { views } from "../../../tiles/calendar/frontend/src/view";
@@ -89,6 +89,15 @@ it("fills in the day, the time and the team of the view", () => {
     ["event", at("18:00"), at("19:00"), ""],
     ["match", at("18:00"), at("19:00"), ""],
     ["event", at("23:00"), "2098-09-04T00:00", ""],
+  ]);
+});
+
+it("adds on the day the list starts, whatever period was browsed before", () => {
+  expect(views.map((view) => dayToAdd(view, "2098-09-01", "2098-11-20"))).toEqual([
+    "2098-09-01",
+    "2098-11-20",
+    "2098-11-20",
+    "2098-11-20",
   ]);
 });
 
