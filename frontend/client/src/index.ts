@@ -223,6 +223,8 @@ export interface Client {
   resetTheme(): Promise<void>;
   /** For admins. */
   settings(): Promise<Settings>;
+  /** Refused with `timezone_unknown` for a name not in the tz database. */
+  updateSettings(change: Settings): Promise<void>;
   /** For admins, as is the one below. */
   mcpSettings(): Promise<McpSettings>;
   updateMcpSettings(change: McpSettingsChange): Promise<void>;
@@ -395,6 +397,7 @@ export function createClient(
     panel: () => get<Panel>("/api/panel"),
     theme: () => get<Theme>("/api/theme"),
     settings: () => get<Settings>("/api/admin/settings"),
+    updateSettings: (change) => write("/api/admin/settings", change, refused, "PUT"),
     mcpSettings: () => get<McpSettings>("/api/admin/mcp"),
     updateMcpSettings: (change) => write("/api/admin/mcp", change, refused, "PATCH"),
     updateTheme: (change) => write("/api/admin/theme", change, refused, "PATCH"),

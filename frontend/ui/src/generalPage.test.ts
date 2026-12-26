@@ -2,7 +2,7 @@ import type { Settings } from "@skali/client";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { GeneralSettingsView } from "./GeneralPage";
+import { GeneralSettingsView, saveTimezone } from "./GeneralPage";
 
 const settings: Settings = { timezone: "Europe/Stockholm" };
 
@@ -14,6 +14,8 @@ const view = (written = settings.timezone) =>
       written,
       now: new Date("2026-12-26T13:05:00Z"),
       onWrite: nothing,
+      waiting: false,
+      onSave: nothing,
     }),
   );
 
@@ -28,5 +30,18 @@ describe("the General page", () => {
 
   it("shows no time for a name that is not a zone", () => {
     expect(view("Europe/Atlan")).not.toContain("Local time there");
+  });
+
+  it("offers every tz name to search, UTC too", () => {
+    expect(view()).toMatch(/<input[^>]*list="[^"]+"[\s\S]*<option value="Pacific\/Auckland">/);
+    expect(view()).toContain('<option value="UTC">');
+  });
+
+  it("saves the chosen zone with the button", async () => {
+    expect(view()).toMatch(/<button type="submit"[^>]*><span>Save<\/span><\/button>/);
+
+    const sent: Settings[] = [];
+    await saveTimezone(async (change) => void sent.push(change), "Pacific/Auckland");
+    expect(sent).toEqual([{ timezone: "Pacific/Auckland" }]);
   });
 });

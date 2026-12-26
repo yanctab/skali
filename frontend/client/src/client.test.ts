@@ -656,3 +656,15 @@ test("the general settings are read from /api/admin/settings", async () => {
 
   expect(await createClient(fakeFetch).settings()).toEqual({ timezone: "Europe/Stockholm" });
 });
+
+test("the general settings are saved with a PUT to /api/admin/settings", async () => {
+  const calls: unknown[] = [];
+  const fakeFetch: typeof fetch = async (input, init) => {
+    calls.push([init?.method, String(input), init?.body]);
+    return new Response(null, { status: 204 });
+  };
+
+  await createClient(fakeFetch).updateSettings({ timezone: "Pacific/Auckland" });
+
+  expect(calls).toEqual([["PUT", "/api/admin/settings", '{"timezone":"Pacific/Auckland"}']]);
+});
