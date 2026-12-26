@@ -61,7 +61,13 @@ fn a_filter_is_saved_per_user_and_per_tile() {
         }
         assert_eq!(
             kept,
-            [json!("P12"), json!("F11"), json!("P9"), json!("F9"), Value::Null]
+            [
+                json!("P12"),
+                json!("F11"),
+                json!("P9"),
+                json!("F9"),
+                Value::Null
+            ]
         );
     });
 }
@@ -137,6 +143,9 @@ fn a_saved_filter_holds_nothing_of_the_user_but_the_id() {
         .fetch_one(app.db())
         .await
         .unwrap();
-        assert_eq!(row, json!({ "tile_id": "calendar", "filter": filter("P12") }));
+        assert_eq!(
+            row,
+            json!({ "tile_id": "calendar", "filter": filter("P12") })
+        );
     });
 }

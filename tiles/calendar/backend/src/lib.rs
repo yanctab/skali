@@ -97,14 +97,18 @@ pub fn module() -> Module {
             Route::get("/team/events", "team.read", api::read_team_events),
             Route::get("/team/seasons", "team.read", api::read_seasons),
             Route::get("/team/teams", "team.read", api::read_teams),
-            Route::get("/team/filter", "team.read", |ctx: Ctx| saved::read(ctx, "team-calendar")),
+            Route::get("/team/filter", "team.read", |ctx: Ctx| {
+                saved::read(ctx, "team-calendar")
+            }),
             Route::put("/team/filter", "team.read", |ctx: Ctx, body| {
                 saved::save(ctx, "team-calendar", body)
             }),
             Route::get("/games", "games.read", api::read_games),
             Route::get("/games/seasons", "games.read", api::read_game_seasons),
             Route::get("/games/teams", "games.read", api::read_game_teams),
-            Route::get("/games/filter", "games.read", |ctx: Ctx| saved::read(ctx, "games")),
+            Route::get("/games/filter", "games.read", |ctx: Ctx| {
+                saved::read(ctx, "games")
+            }),
             Route::put("/games/filter", "games.read", |ctx: Ctx, body| {
                 saved::save(ctx, "games", body)
             }),

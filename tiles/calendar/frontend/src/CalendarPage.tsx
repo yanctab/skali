@@ -60,12 +60,7 @@ export async function readTeams(
 }
 
 /** The calendar of one tile. */
-export function Calendar({
-  client,
-  moduleId,
-  tileId,
-  preset,
-}: TilePageProps & { preset: Preset }) {
+export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & { preset: Preset }) {
   const [listed, setListed] = useState<Listed | null>(null);
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState(noFilter);

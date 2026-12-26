@@ -358,8 +358,11 @@ pub async fn saved_filter(
             .bind(tile_id)
             .fetch_optional(db)
             .await?;
-    row.map(|row| row.try_get::<Json<SavedFilter>, _>("filter").map(|json| json.0))
-        .transpose()
+    row.map(|row| {
+        row.try_get::<Json<SavedFilter>, _>("filter")
+            .map(|json| json.0)
+    })
+    .transpose()
 }
 
 pub async fn save_filter(
