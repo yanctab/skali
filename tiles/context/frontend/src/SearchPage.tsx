@@ -37,10 +37,10 @@ interface Found {
   hits: Hit[];
 }
 
-function summary({ query, hits }: Found) {
-  if (hits.length === 0) return `No page matches “${query}”. Try fewer words or other ones.`;
-  if (hits.length === MOST) return `The ${MOST} best pages. Add a word to narrow the search.`;
-  return hits.length === 1 ? "1 page matches." : `${hits.length} pages match.`;
+export function summary({ query, hits }: { query: string; hits: unknown[] }) {
+  if (hits.length === 0) return `Nothing matches “${query}”. Try fewer words or other ones.`;
+  if (hits.length === MOST) return `The ${MOST} best results. Add a word to narrow the search.`;
+  return hits.length === 1 ? "1 result." : `${hits.length} results.`;
 }
 
 interface HitsProps {

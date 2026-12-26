@@ -7,6 +7,7 @@ import {
   readAddress,
   SearchPage,
   searchAddress,
+  summary,
 } from "../../../tiles/context/frontend/src/SearchPage";
 
 /** A client whose every request the server answers with `status`. */
@@ -54,5 +55,26 @@ describe("the address of the context search page", () => {
 
   it("opens no page for a page that is not a number", () => {
     expect(readAddress("?q=fees&page=../admin")).toEqual({ q: "fees", page: null });
+  });
+});
+
+describe("the count of a context search", () => {
+  const said = (...uploaded: boolean[]) =>
+    summary({ query: "fees", hits: uploaded.map((uploaded) => ({ uploaded })) });
+
+  it("is in words that fit pages, documents and both", () => {
+    expect([said(false, false), said(true, true), said(false, true), said(true)]).toEqual([
+      "2 results.",
+      "2 results.",
+      "2 results.",
+      "1 result.",
+    ]);
+  });
+
+  it("says of no hits and of as many as a search gives what to do next", () => {
+    expect([said(), said(...Array<boolean>(20).fill(true))]).toEqual([
+      "Nothing matches “fees”. Try fewer words or other ones.",
+      "The 20 best results. Add a word to narrow the search.",
+    ]);
   });
 });
