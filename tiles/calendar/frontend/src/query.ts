@@ -30,7 +30,11 @@ export const noFilter: Filter = { teams: [], season: "", kinds: [], origins: [],
  * The filter without what is no longer there to pick: a team or a season that
  * was saved and is gone. A list that could not be read drops nothing.
  */
-export function stillThere(filter: Filter, teams: string[] | null, seasons: Season[] | null): Filter {
+export function stillThere(
+  filter: Filter,
+  teams: string[] | null,
+  seasons: Season[] | null,
+): Filter {
   const gone = seasons !== null && !seasons.some(({ name }) => name === filter.season);
   return {
     ...filter,
