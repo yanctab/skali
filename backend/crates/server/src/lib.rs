@@ -32,6 +32,7 @@ mod migrate;
 mod panel_config;
 #[cfg(any(test, feature = "testing"))]
 mod recording;
+mod settings;
 #[cfg(any(test, feature = "testing"))]
 mod testdb;
 #[cfg(feature = "testing")]

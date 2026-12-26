@@ -33,6 +33,7 @@ use crate::images::{self, ImageError, ImageKind};
 use crate::mcp;
 use crate::mcp_limit::Limiter;
 use crate::mcp_settings::{self, ChangeError, McpSettings, McpSettingsChange};
+use crate::settings;
 use crate::theme::{self, Part, ThemeChange, ThemeError};
 use crate::PanelLayout;
 use routes::Routes;
@@ -120,6 +121,7 @@ fn platform_routes(routes: Routes) -> Routes {
         )
         .get("/api/admin/mcp", get_mcp_settings, RouteRule::Admin)
         .patch("/api/admin/mcp", change_mcp_settings, RouteRule::Admin)
+        .get("/api/admin/settings", get_settings, RouteRule::Admin)
         .get("/api/me", me, RouteRule::LoggedIn)
         .post("/api/auth/login", login, RouteRule::Public)
         .post("/api/auth/links/redeem", redeem_link, RouteRule::Public)
@@ -418,6 +420,10 @@ async fn change_mcp_settings(
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
+}
+
+async fn get_settings() -> Response {
+    Json(settings::load()).into_response()
 }
 
 async fn get_theme(State(state): State<AppState>) -> Response {
@@ -1517,6 +1523,7 @@ mod tests {
                 ),
                 ("GET".to_string(), "/api/admin/mcp", RouteRule::Admin),
                 ("PATCH".to_string(), "/api/admin/mcp", RouteRule::Admin),
+                ("GET".to_string(), "/api/admin/settings", RouteRule::Admin),
                 ("GET".to_string(), "/api/me", RouteRule::LoggedIn),
                 ("POST".to_string(), "/api/auth/login", RouteRule::Public),
                 (
@@ -2396,6 +2403,18 @@ mod tests {
             )
             .await
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_new_installation_has_the_timezone_europe_stockholm() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let settings = json_get(&state, "/api/admin/settings", &cookie).await;
+        assert_eq!(
+            settings,
+            serde_json::json!({ "timezone": "Europe/Stockholm" })
+        );
     }
 
     async fn state_with_admin(db: &crate::testdb::TestDb, password: &str) -> AppState {
