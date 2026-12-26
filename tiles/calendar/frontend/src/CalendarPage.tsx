@@ -24,6 +24,7 @@ import {
 import { FilterControls, TeamPicker } from "./FilterControls";
 import {
   eventsPath,
+  filtersLabel,
   noFilter,
   periodPath,
   startDay,
@@ -356,7 +357,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
             </div>
           )}
           <details>
-            <Summary>Filters</Summary>
+            <Summary>{filtersLabel(filter, preset)}</Summary>
             <div className="flex flex-col items-start gap-5 pt-4">
               <FilterControls
                 filter={filter}

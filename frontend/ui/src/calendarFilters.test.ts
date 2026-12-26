@@ -2,7 +2,13 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { FilterControls } from "../../../tiles/calendar/frontend/src/FilterControls";
-import { eventsPath, noFilter, startDay } from "../../../tiles/calendar/frontend/src/query";
+import {
+  eventsPath,
+  filtersLabel,
+  noFilter,
+  startDay,
+  type Filter,
+} from "../../../tiles/calendar/frontend/src/query";
 
 const seasons = [
   { name: "HT-98", starts_on: "2098-07-01", ends_on: "2098-12-31" },
@@ -45,4 +51,22 @@ it("asks for every origin when both or neither is ticked", () => {
 it("starts a season that is over at its first day, and another one today", () => {
   const starts = ["VT-98", "HT-98", ""].map((season) => startDay(season, seasons, "2098-09-01"));
   expect(starts).toEqual(["2098-01-01", "2098-09-01", "2098-09-01"]);
+});
+
+it("says in the closed part how many filters narrow the list", () => {
+  const all: Filter = {
+    teams: ["P12", "P9"],
+    season: "HT-27",
+    kinds: ["match", "cup"],
+    origins: ["manual"],
+    club: false,
+  };
+  expect([
+    filtersLabel(noFilter, {}),
+    filtersLabel({ ...noFilter, season: "HT-27", club: false }, {}),
+    filtersLabel(all, {}),
+    // The team calendar asks for its team
+    filtersLabel({ ...noFilter, teams: ["P12"] }, { needsTeam: true }),
+    filtersLabel(all, { needsTeam: true }),
+  ]).toEqual(["Filters", "Filters (2)", "Filters (5)", "Filters", "Filters (4)"]);
 });

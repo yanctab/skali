@@ -26,6 +26,30 @@ export interface Filter {
 
 export const noFilter: Filter = { teams: [], season: "", kinds: [], origins: [], club: true };
 
+/**
+ * What the closed filters are headed with: how many of them narrow the list.
+ * The team of a page that asks for one is not counted.
+ */
+export function filtersLabel(filter: Filter, page: { needsTeam?: boolean }): string {
+  const count = filterCount(filter, page);
+  return count > 0 ? `Filters (${count})` : "Filters";
+}
+
+/** Each filter counts once when something is chosen; club events when left out. */
+function filterCount(
+  { teams, season, kinds, origins, club }: Filter,
+  { needsTeam }: { needsTeam?: boolean },
+): number {
+  const chosen = [
+    !needsTeam && teams.length > 0,
+    season,
+    kinds.length > 0,
+    origins.length > 0,
+    !club,
+  ];
+  return chosen.filter(Boolean).length;
+}
+
 /** A season as `GET /seasons` answers it, as far as it is used here. */
 export interface Season {
   name: string;
