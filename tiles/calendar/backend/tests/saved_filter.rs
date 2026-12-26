@@ -64,3 +64,21 @@ fn a_filter_is_saved_per_user_and_per_tile() {
         );
     });
 }
+
+#[test]
+fn saving_no_filter_clears_the_saved_one() {
+    run(async {
+        let (app, admin) = app().await;
+        app.send(&admin, "PUT", "/filter", filter("P12")).await;
+        app.send(&admin, "PUT", "/team/filter", filter("F11")).await;
+        let reset = app.send(&admin, "PUT", "/filter", Value::Null).await;
+        assert_eq!(
+            (
+                reset.status,
+                saved(&app, &admin, "/filter").await,
+                saved(&app, &admin, "/team/filter").await
+            ),
+            (204, Value::Null, filter("F11"))
+        );
+    });
+}

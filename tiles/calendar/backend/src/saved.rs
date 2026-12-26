@@ -61,11 +61,12 @@ pub async fn read(ctx: Ctx, tile_id: &str) -> Response {
     }
 }
 
-/// `PUT .../filter` of the tile: the filter takes the place of the saved one.
+/// `PUT .../filter` of the tile: the filter takes the place of the saved one,
+/// and `null` clears it.
 pub async fn save(
     ctx: Ctx,
     tile_id: &str,
-    body: Result<Json<SavedFilter>, JsonRejection>,
+    body: Result<Json<Option<SavedFilter>>, JsonRejection>,
 ) -> Response {
     let user = match user_id(&ctx) {
         Ok(user) => user,
@@ -75,7 +76,11 @@ pub async fn save(
         let reason = json!({ "reason": "filter_invalid" });
         return (StatusCode::BAD_REQUEST, Json(reason)).into_response();
     };
-    match repo::save_filter(ctx.db(), user, tile_id, &filter).await {
+    let done = match filter {
+        Some(filter) => repo::save_filter(ctx.db(), user, tile_id, &filter).await,
+        None => repo::delete_filter(ctx.db(), user, tile_id).await,
+    };
+    match done {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(_) => failed(),
     }

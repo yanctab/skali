@@ -379,3 +379,12 @@ pub async fn save_filter(
     .await?;
     Ok(())
 }
+
+pub async fn delete_filter(db: &PgPool, user_id: UserId, tile_id: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM calendar.saved_filter WHERE user_id = $1 AND tile_id = $2")
+        .bind(user_id)
+        .bind(tile_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
