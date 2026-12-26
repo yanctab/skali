@@ -472,6 +472,41 @@ changed_config_is_rebuilt() {
 }
 check "a changed panel config is built in" changed_config_is_rebuilt
 
+# just dev's ports: begin
+# The selftest has ports of its own, since `just dev` refuses a taken one and a
+# copy may be running on this machine.
+free_port() {
+    node -e 'const server = require("net").createServer();
+        server.listen(0, "127.0.0.1", () => { console.log(server.address().port); server.close(); });'
+}
+SKALI_PUBLIC_URL="http://localhost:$(free_port)"
+SKALI_ADDR="127.0.0.1:$(free_port)"
+export SKALI_PUBLIC_URL SKALI_ADDR
+# holding <address> <port> <command...>: runs the command while the port is
+# listened on. A port that something else holds is taken all the same.
+holding() {
+    node -e 'const [host, port, command, ...args] = process.argv.slice(1);
+        const run = () => process.exit(require("child_process").spawnSync(command, args, { stdio: "inherit" }).status ?? 1);
+        require("net").createServer().once("error", run).listen(Number(port), host, run);' "$@"
+}
+# The variant cannot be built, so a message about the port came before the build
+printf 'tiles = ["nosuch"]\n' > variants/broken.toml
+port="$(free_port)"
+# localhost may be ::1 only
+refuses "just dev refuses a taken frontend port before it builds, and names the settings" \
+    "port $port, for the frontend, is taken.*SKALI_PUBLIC_URL.*SKALI_ADDR.*SKALI_DATABASE_URL" \
+    holding ::1 "$port" env SKALI_PUBLIC_URL="http://localhost:$port" just dev broken
+refuses "just dev refuses a taken program port" "port $port, for the program, is taken.*SKALI_ADDR" \
+    holding 127.0.0.1 "$port" env SKALI_ADDR="127.0.0.1:$port" just dev broken
+refuses "without SKALI_PUBLIC_URL the frontend's port is 5173" "port 5173, for the frontend" \
+    holding ::1 5173 env -u SKALI_PUBLIC_URL just dev broken
+for url in "http://club.example:5174" "https://localhost:5174" "http://localhost"; do
+    refuses "just dev refuses SKALI_PUBLIC_URL=$url" "cannot serve SKALI_PUBLIC_URL=$url" \
+        env SKALI_PUBLIC_URL="$url" just dev broken
+done
+rm variants/broken.toml
+# just dev's ports: end
+
 panel_config "$work/panel-club.json" "Example Club" nosuch nosuch
 for command in "build club" "describe club" "dev club"; do
     # no database: a dev that did not stop at the config must not serve
