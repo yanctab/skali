@@ -84,9 +84,7 @@ impl Smtp {
             (Some(host), Some(from)) => (host, from),
             (None, Some(_)) => return Err(partly("SKALI_SMTP_HOST is missing")),
             (Some(_), None) => return Err(partly("SKALI_SMTP_FROM is missing")),
-            (None, None) => {
-                return Err(partly("SKALI_SMTP_HOST and SKALI_SMTP_FROM are missing"))
-            }
+            (None, None) => return Err(partly("SKALI_SMTP_HOST and SKALI_SMTP_FROM are missing")),
         };
         let port = match set("PORT") {
             Some(port) => port
@@ -100,19 +98,18 @@ impl Smtp {
             (Some(_), None) => Err(partly("SKALI_SMTP_PASSWORD is missing")),
             (None, Some(_)) => Err(partly("SKALI_SMTP_USER is missing")),
         };
-        let security = match set("TLS").as_deref() {
-            None | Some("starttls") => Security::StartTls(login()?),
-            Some("tls") => Security::Tls(login()?),
-            Some("none") if set("USER").is_some() || set("PASSWORD").is_some() => {
-                return Err(
+        let security =
+            match set("TLS").as_deref() {
+                None | Some("starttls") => Security::StartTls(login()?),
+                Some("tls") => Security::Tls(login()?),
+                Some("none") if set("USER").is_some() || set("PASSWORD").is_some() => return Err(
                     "SKALI_SMTP_TLS is none, and a user or password is never sent unencrypted: \
                      leave out SKALI_SMTP_USER and SKALI_SMTP_PASSWORD, or use starttls or tls"
                         .to_string(),
-                )
-            }
-            Some("none") => Security::None,
-            Some(_) => return Err("SKALI_SMTP_TLS is not none, starttls or tls".to_string()),
-        };
+                ),
+                Some("none") => Security::None,
+                Some(_) => return Err("SKALI_SMTP_TLS is not none, starttls or tls".to_string()),
+            };
         Ok(Some(Smtp {
             host,
             port,
@@ -180,7 +177,10 @@ mod tests {
 
     #[test]
     fn with_no_tls_mode_or_port_skali_uses_starttls_on_587() {
-        let smtp = read(&[("HOST", "mail.club.example"), ("FROM", "panel@club.example")]);
+        let smtp = read(&[
+            ("HOST", "mail.club.example"),
+            ("FROM", "panel@club.example"),
+        ]);
         assert_eq!(
             smtp,
             Ok(Some(Smtp {
@@ -276,10 +276,7 @@ mod tests {
                 read(&[HOST, FROM, none, ("USER", "panel")]),
                 read(&[HOST, FROM, none, ("PASSWORD", "a-password")]),
             ],
-            [
-                Err(why.to_string()),
-                Err(why.to_string()),
-            ]
+            [Err(why.to_string()), Err(why.to_string()),]
         );
     }
 }

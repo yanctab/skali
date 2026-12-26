@@ -98,7 +98,10 @@ impl SmtpMailer {
     /// The mail as it is sent to one address.
     fn message(&self, mail: &Mail, to: &str) -> Result<Message, MailError> {
         let address = |text: &str| text.parse().map_err(|_| MailError::InvalidAddress);
-        let sender = Mailbox::new(self.settings.from_name.clone(), address(&self.settings.from)?);
+        let sender = Mailbox::new(
+            self.settings.from_name.clone(),
+            address(&self.settings.from)?,
+        );
         let builder = Message::builder()
             .from(sender.clone())
             .reply_to(sender)
@@ -150,12 +153,10 @@ impl SmtpMailer {
             .await
         {
             Ok(_) => Ok(connection),
-            Err(error) => Err(Failure::Address(MailError::Failed(
-                match error.status() {
-                    Some(code) => format!("the mail server refused the mail ({code})"),
-                    None => format!("the mail was not sent: {error}"),
-                },
-            ))),
+            Err(error) => Err(Failure::Address(MailError::Failed(match error.status() {
+                Some(code) => format!("the mail server refused the mail ({code})"),
+                None => format!("the mail was not sent: {error}"),
+            }))),
         }
     }
 
@@ -446,9 +447,7 @@ mod tests {
                 (mail.recipients.clone(), shown)
             })
             .collect();
-        let own = THREE
-            .map(|to| (vec![to.to_string()], vec![to]))
-            .to_vec();
+        let own = THREE.map(|to| (vec![to.to_string()], vec![to])).to_vec();
         assert_eq!(shown, own);
     }
 
@@ -574,7 +573,11 @@ mod tests {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         assert_eq!(
             (waited, server.connections(), sent),
-            (30, 1, all_failed("the mail server did not answer in 30 seconds"))
+            (
+                30,
+                1,
+                all_failed("the mail server did not answer in 30 seconds")
+            )
         );
     }
 
@@ -586,7 +589,10 @@ mod tests {
             panic!("no result for each address: {sent:?}");
         };
         let why = results[0].1.clone().unwrap_err().to_string();
-        assert!(why.starts_with("cannot connect to the mail server"), "{why}");
+        assert!(
+            why.starts_with("cannot connect to the mail server"),
+            "{why}"
+        );
         assert_eq!((server.connections(), Ok(results)), (1, all_failed(&why)));
     }
 

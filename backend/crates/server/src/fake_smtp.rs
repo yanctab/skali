@@ -127,9 +127,7 @@ impl FakeSmtp {
     }
 
     async fn start(seen: Seen) -> FakeSmtp {
-        let listener = TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("a free port");
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("a free port");
         let port = listener.local_addr().expect("an address").port();
         let seen = Arc::new(Mutex::new(seen));
         let kept = seen.clone();
@@ -199,10 +197,7 @@ async fn connection(socket: TcpStream, seen: Arc<Mutex<Seen>>) {
     }
 }
 
-async fn upgrade(
-    socket: Pin<Box<dyn Stream>>,
-    seen: &Mutex<Seen>,
-) -> Option<Pin<Box<dyn Stream>>> {
+async fn upgrade(socket: Pin<Box<dyn Stream>>, seen: &Mutex<Seen>) -> Option<Pin<Box<dyn Stream>>> {
     let socket = acceptor().accept(socket).await.ok()?;
     seen.lock().unwrap().commands.push("(TLS)".to_string());
     Some(Box::pin(socket))
@@ -224,7 +219,11 @@ async fn converse(
             socket.flush().await.ok()?;
         }
         let command = read_line(&mut socket).await?;
-        let verb = command.split([' ', ':']).next().unwrap_or("").to_uppercase();
+        let verb = command
+            .split([' ', ':'])
+            .next()
+            .unwrap_or("")
+            .to_uppercase();
         seen.lock().unwrap().commands.push(verb.clone());
         reply = Some(match verb.as_str() {
             "EHLO" => offers.to_string(),
