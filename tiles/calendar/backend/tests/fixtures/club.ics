@@ -1,0 +1,61 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Example Club//Made-up test feed//EN
+X-WR-CALNAME:Example Club
+X-ORIGINAL-URL:webcal://calendar.example/feed.ics?key=private-key
+BEGIN:VEVENT
+UID:match-1@calendar.example
+SUMMARY:Match: Example Club - Visiting Club (Autumn series) // P12 Example C
+ lub
+DTSTART;TZID=Europe/Stockholm:20980816T100000
+DTEND;TZID=Europe/Stockholm:20980816T113000
+LOCATION:Example Field\, pitch 2
+DESCRIPTION:Samling: kl 09:15\nShirts\; white\, socks: blue\nPath C:\\club
+URL:https://calendar.example/event/1?key=private-key
+END:VEVENT
+BEGIN:VEVENT
+UID:match-2@calendar.example
+SUMMARY:Match: Neighbour Club - Example Club (Autumn series) // F11 Example Club
+DTSTART:20980817T120000Z
+DTEND:20980817T130000Z
+STATUS:CANCELLED
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:Samling: kl 01:00
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:cup-1@calendar.example
+SUMMARY:Example Summer Cup // P12 Example Club
+DTSTART;VALUE=DATE:20980823
+DTEND;VALUE=DATE:20980825
+END:VEVENT
+BEGIN:VEVENT
+UID:match-3@calendar.example
+SUMMARY:Match: Example Club - Northern Club // F11 Example Club
+DTSTART:20981102T183000
+DESCRIPTION:Samling: North Hall\, Town\, kl 17:45\nBack at kl 21:00
+END:VEVENT
+BEGIN:VEVENT
+UID:cup-2@calendar.example
+SUMMARY:HÖSTTRÄFFEN // F11 Example Club
+DTSTART;VALUE=DATE:20980906
+END:VEVENT
+BEGIN:VEVENT
+UID:training-1@calendar.example
+SUMMARY:Träning // P12 Example Club
+DTSTART:20980818T180000
+DTEND:20980818T190000
+END:VEVENT
+BEGIN:VEVENT
+UID:match-4@calendar.example
+SUMMARY:Match: Example Club - Southern Club (Autumn series)
+DTSTART:20980913T100000
+END:VEVENT
+BEGIN:VEVENT
+UID:match-5@calendar.example
+SUMMARY:Match: Example Club - Western Club (Spring series) // P12 Example Cl
+ ub
+DTSTART:20990418T100000
+END:VEVENT
+END:VCALENDAR
