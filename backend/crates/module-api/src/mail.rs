@@ -97,7 +97,7 @@ fn check(mail: &Mail) -> Result<(), MailError> {
     if mail.to.len() > MOST_RECIPIENTS {
         return Err(MailError::TooManyRecipients);
     }
-    if !mail.to.iter().all(|address| well_formed(address)) {
+    if !mail.to.iter().all(|address| well_formed_address(address)) {
         return Err(MailError::InvalidAddress);
     }
     let attached: usize = mail.attachments.iter().map(|file| file.bytes.len()).sum();
@@ -108,8 +108,10 @@ fn check(mail: &Mail) -> Result<(), MailError> {
 }
 
 /// Whether this is one bare address, `name@domain`: no display name, no
-/// list, no quoting and nothing that could start another header line.
-fn well_formed(address: &str) -> bool {
+/// list, no quoting and nothing that could start another header line. It is
+/// the rule by which [`Outgoing::send`] refuses a whole mail, so a module
+/// that keeps addresses checks them with it before it keeps one.
+pub fn well_formed_address(address: &str) -> bool {
     let Some((name, domain)) = address.split_once('@') else {
         return false;
     };
