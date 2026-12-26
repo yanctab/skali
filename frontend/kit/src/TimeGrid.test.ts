@@ -99,4 +99,15 @@ describe("the time grid", () => {
     const ownLine = /class="mr-1 block [^"]*">17:30</g;
     expect(html.match(ownLine)).toHaveLength(2);
   });
+
+  it("makes two side by side one button where a day's column is too narrow", () => {
+    const events = ["First", "Second"].map((title) => event(title, "16T17:30", "16T19:00"));
+    const html = renderToStaticMarkup(h(kit.TimeGrid, { days: week, events, onPickDay: () => {} }));
+    // The CSS picks one of the two by the width of the column
+    expect([
+      html.split("@max-[9rem]:hidden").length - 1,
+      html.split("@min-[9rem]:hidden").length - 1,
+      html.includes('aria-label="2 events at 17:30, Monday 16 August: show the day"'),
+    ]).toEqual([2, 1, true]);
+  });
 });
