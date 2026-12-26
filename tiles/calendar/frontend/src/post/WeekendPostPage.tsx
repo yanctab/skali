@@ -1,4 +1,12 @@
-import { Button, Message, PageLayout, Panel, SectionTitle, type TilePageProps } from "@skali/kit";
+import {
+  Button,
+  KeyLines,
+  Message,
+  PageLayout,
+  Panel,
+  SectionTitle,
+  type TilePageProps,
+} from "@skali/kit";
 import { useEffect, useState } from "react";
 import { dayName } from "../schedule";
 import { Picture } from "./Picture";
@@ -98,10 +106,10 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
         {weekend && (
           <Panel>
             <SectionTitle as="h2">The post is about</SectionTitle>
-            <ul className="font-display text-2xl">
+            <KeyLines>
               <li>{dayName(weekend.saturday)}</li>
               <li>{dayName(weekend.sunday)}</li>
-            </ul>
+            </KeyLines>
             <div className="mt-4">
               <Button
                 variant="accent"

@@ -1,6 +1,7 @@
 import {
   Button,
   FormField,
+  LeadNote,
   Message,
   Panel,
   Row,
@@ -75,8 +76,8 @@ export function VenuesView(props: VenuesViewProps) {
                   key={venue}
                   lead={
                     <>
-                      <span className="text-lg font-semibold">{count}</span>
-                      <span className="text-sm text-muted">{count === 1 ? "game" : "games"}</span>
+                      {count}
+                      <LeadNote>{count === 1 ? "game" : "games"}</LeadNote>
                     </>
                   }
                   title={venue}

@@ -1,5 +1,5 @@
 import { ApiError, type Client } from "@skali/client";
-import { Badge, Button, ConfirmDialog, Message, Panel, SectionTitle } from "@skali/kit";
+import { Badge, Button, ConfirmDialog, Hint, Message, Panel, SectionTitle } from "@skali/kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SourceForm, type Source } from "./SourceForm";
 
@@ -150,10 +150,10 @@ function SourceCard({ source, save, remove }: CardProps) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           <SectionTitle as="h2">{source.name}</SectionTitle>
-          <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
+          <div className="flex flex-wrap items-center gap-2">
             <Badge>{source.sync_daily ? "Syncs daily" : "By hand only"}</Badge>
-            {count(source.events)}
-          </p>
+            <Hint as="span">{count(source.events)}</Hint>
+          </div>
         </div>
         {!editing && (
           <div ref={buttons} className="flex gap-2">

@@ -20,3 +20,18 @@ it("has the sources on the Sources tab, beside a tab for the weekend post", () =
     true,
   ]);
 });
+
+it("has its tabs on the band's foot", () => {
+  const client = createClient(
+    async () => Response.json({}),
+    () => {},
+    () => {},
+  );
+  const props = { client, moduleId: "calendar", tileId: "calendar-admin", params: {} };
+  const [band, content] = renderToStaticMarkup(h(AdminPage, props)).split("data-page-body");
+
+  expect([band.includes('role="tablist"'), content.includes('role="tablist"')]).toEqual([
+    true,
+    false,
+  ]);
+});

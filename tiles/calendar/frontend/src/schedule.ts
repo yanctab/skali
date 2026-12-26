@@ -1,3 +1,5 @@
+import type { GridEvent } from "@skali/kit";
+
 /** An event as `GET /events` answers it. */
 export interface CalendarEvent {
   id: number;
@@ -27,6 +29,14 @@ export const kindNames: Record<CalendarEvent["kind"], string> = {
   cup: "Cup",
   practice: "Practice",
   event: "Event",
+};
+
+/** One colour to each kind, wherever events are shown. */
+export const kindTones: Record<CalendarEvent["kind"], GridEvent["tone"]> = {
+  match: "primary",
+  cup: "secondary",
+  practice: "neutral",
+  event: "accent",
 };
 
 /** Today where the reader is, as `2027-08-16`. */

@@ -1,6 +1,6 @@
-import { Badge, Button, Panel, Row, RowList, SectionTitle, lastDay } from "@skali/kit";
+import { Badge, Button, LeadNote, Panel, Row, RowList, SectionTitle, lastDay } from "@skali/kit";
 import type { Changes } from "./eventFields";
-import { byDay, clock, day, dayName, kindNames, type CalendarEvent } from "./schedule";
+import { byDay, clock, day, dayName, kindNames, kindTones, type CalendarEvent } from "./schedule";
 
 interface EventListProps {
   /** The earliest first. */
@@ -66,22 +66,21 @@ function EventRow({ event, changes }: { event: CalendarEvent; changes?: Changes 
   const cancelled = event.status === "cancelled";
   const last = lastDay(event.starts_at, event.ends_at);
   const gathers = !cancelled && event.gathers_at !== event.starts_at;
-  const game = event.kind === "match" || event.kind === "cup";
   return (
     <Row
       struck={cancelled}
       lead={
         event.all_day ? (
-          <span className="font-semibold">All day</span>
+          "All day"
         ) : (
           <>
-            <span className="text-row-lead font-semibold">{clock(event.starts_at)}</span>
+            {clock(event.starts_at)}
             {/* The end of a later day is told with its day, beside */}
             {last === day(event.starts_at) && (
-              <span className="text-sm">
+              <LeadNote>
                 <span className="sr-only">to </span>
                 {clock(event.ends_at)}
-              </span>
+              </LeadNote>
             )}
           </>
         )
@@ -91,7 +90,7 @@ function EventRow({ event, changes }: { event: CalendarEvent; changes?: Changes 
         <>
           {cancelled && <Badge tone="danger">Cancelled</Badge>}
           {event.team && <Badge tone="primary">{event.team}</Badge>}
-          <Badge tone={game ? "secondary" : "neutral"}>{kindNames[event.kind]}</Badge>
+          <Badge tone={kindTones[event.kind]}>{kindNames[event.kind]}</Badge>
           {event.origin === "manual" && <Badge tone="accent">Added in skali</Badge>}
         </>
       }

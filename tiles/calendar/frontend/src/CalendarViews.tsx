@@ -10,7 +10,7 @@ import {
 } from "@skali/kit";
 import type { Changes } from "./eventFields";
 import { EventList } from "./EventList";
-import { kindNames, today, type CalendarEvent } from "./schedule";
+import { kindNames, kindTones, today, type CalendarEvent } from "./schedule";
 import { period, step, viewNames, views, type PeriodView, type View } from "./view";
 
 /** What the list view can read more of, at its two ends. */
@@ -36,14 +36,6 @@ interface CalendarViewsProps {
   changes?: Changes;
 }
 
-// One colour to each kind, in the grids
-const tones: Record<CalendarEvent["kind"], GridEvent["tone"]> = {
-  match: "primary",
-  cup: "secondary",
-  practice: "neutral",
-  event: "accent",
-};
-
 function gridEvent(event: CalendarEvent, withVenue: boolean): GridEvent {
   return {
     id: event.id,
@@ -53,7 +45,7 @@ function gridEvent(event: CalendarEvent, withVenue: boolean): GridEvent {
     endsAt: event.ends_at,
     allDay: event.all_day,
     kind: kindNames[event.kind],
-    tone: tones[event.kind],
+    tone: kindTones[event.kind],
     struck: event.status === "cancelled",
   };
 }

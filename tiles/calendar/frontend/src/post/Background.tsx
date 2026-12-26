@@ -1,5 +1,13 @@
 import { ApiError, type Client } from "@skali/client";
-import { FormField, Message, Panel, SectionTitle, TextInput, type TilePageProps } from "@skali/kit";
+import {
+  FormField,
+  Message,
+  Panel,
+  PictureFrame,
+  SectionTitle,
+  TextInput,
+  type TilePageProps,
+} from "@skali/kit";
 import { useState, type ChangeEvent } from "react";
 
 const path = "/admin/weekend-post/background";
@@ -66,13 +74,15 @@ export function Background({
       {missing ? (
         <p className="text-muted">No background yet. Upload one to draw the games on.</p>
       ) : (
-        <img
-          key={version}
-          src={`/api/modules/${moduleId}${path}?v=${version}`}
-          alt="The stored background"
-          onError={() => setMissing(true)}
-          className="max-h-64 max-w-full self-start rounded-2xl border border-border"
-        />
+        <PictureFrame>
+          <img
+            key={version}
+            src={`/api/modules/${moduleId}${path}?v=${version}`}
+            alt="The stored background"
+            onError={() => setMissing(true)}
+            className="max-h-64 max-w-full"
+          />
+        </PictureFrame>
       )}
       <FormField label="Upload a background" hint="PNG, WebP or JPEG, at most 5 MB.">
         <TextInput type="file" accept={types.join(",")} disabled={waiting} onChange={choose} />
