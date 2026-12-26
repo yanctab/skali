@@ -226,9 +226,7 @@ fn only_one_who_may_configure_reads_the_last_five_sendings() {
     run(async {
         let app = mailing().await;
         // Six Sundays in a row
-        for day in [
-            "07-06", "07-13", "07-20", "07-27", "08-03", "08-10",
-        ] {
+        for day in ["07-06", "07-13", "07-20", "07-27", "08-03", "08-10"] {
             tick_at(&app, &format!("2098-{day}T03:00:00Z")).await;
         }
         let bob = app.user("bob@club.example").await;
