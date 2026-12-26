@@ -475,6 +475,10 @@ fn event_options(command: Command) -> Command {
         .arg(option("team").help("Whose it is; empty for a club event"))
         .arg(option("venue").help("Where it is"))
         .arg(option("description").help("What else there is to know"))
+        .arg(option("home").help("Of a match or a cup: who plays at home"))
+        .arg(option("away").help("Of a match or a cup: who plays away"))
+        .arg(option("series").help("Of a match or a cup: its series"))
+        .arg(option("gathering").help("Of a match or a cup: when to gather, written as the start"))
 }
 
 /// `skali calendar event add|edit|delete`.
@@ -518,6 +522,10 @@ pub async fn event(ctx: Ctx, matches: ArgMatches) -> CommandResult {
                 team: String::new(),
                 venue: String::new(),
                 description: String::new(),
+                home: None,
+                away: None,
+                series: None,
+                gathers_at: None,
             };
             let added = manual::add_event(&ctx, event_input(matches, unset))
                 .await
@@ -554,6 +562,7 @@ fn event_id(matches: &ArgMatches) -> Result<i64, String> {
 /// The event the options make of `from`: what is not given stays.
 fn event_input(matches: &ArgMatches, from: manual::Input) -> manual::Input {
     let text = |id: &str, old: String| matches.get_one::<String>(id).cloned().unwrap_or(old);
+    let kept = |id: &str, old: Option<String>| matches.get_one::<String>(id).cloned().or(old);
     manual::Input {
         kind: match matches.get_one::<String>("kind").map(String::as_str) {
             Some("match") => Kind::Match,
@@ -568,6 +577,10 @@ fn event_input(matches: &ArgMatches, from: manual::Input) -> manual::Input {
         team: text("team", from.team),
         venue: text("venue", from.venue),
         description: text("description", from.description),
+        home: kept("home", from.home),
+        away: kept("away", from.away),
+        series: kept("series", from.series),
+        gathers_at: kept("gathering", from.gathers_at),
     }
 }
 
@@ -584,6 +597,8 @@ fn printed_event(done: &str, written: manual::Written, as_json: bool) -> Command
 
 fn not_written(error: manual::Error) -> String {
     match error {
+        manual::Error::TitleEmpty => "the title is empty",
+        manual::Error::EndBeforeStart => "the end is before the start",
         manual::Error::TimeInvalid => "write a time as \"2027-08-16 18:00\"",
         manual::Error::EventUnknown => "no event has that id",
         manual::Error::Imported => {
