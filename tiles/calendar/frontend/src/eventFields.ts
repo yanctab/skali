@@ -150,6 +150,8 @@ const refusals: Record<string, string> = {
 };
 
 export function refusal(error: unknown): string {
-  const reason = error instanceof ApiError ? error.reason : null;
-  return refusals[reason ?? ""] ?? "Could not save the change. Try again.";
+  const refused = error instanceof ApiError ? error : null;
+  // The grant to edit was taken away: trying again cannot help
+  if (refused?.status === 403) return "You may no longer change the calendar.";
+  return refusals[refused?.reason ?? ""] ?? "Could not save the change. Try again.";
 }

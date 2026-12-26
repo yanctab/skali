@@ -1,4 +1,4 @@
-import { createClient } from "@skali/client";
+import { ApiError, createClient } from "@skali/client";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
@@ -7,6 +7,7 @@ import {
   dayToAdd,
   newFields,
   readMayEdit,
+  refusal,
   values,
 } from "../../../tiles/calendar/frontend/src/eventFields";
 import { noFilter, type Filter } from "../../../tiles/calendar/frontend/src/query";
@@ -122,4 +123,8 @@ it("sends the gathering as a time of the day of the start, and a game's fields o
     ["Example Club", "2098-09-03T17:15"],
     [null, null],
   ]);
+});
+
+it("says that the reader may no longer change the calendar when a save is forbidden", () => {
+  expect(refusal(new ApiError(403, null))).toBe("You may no longer change the calendar.");
 });

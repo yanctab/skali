@@ -249,6 +249,7 @@ A run is `{"id", "trigger", "started_at", "finished_at", "result", "added", "upd
 | `GET /seasons` | `calendar.read` | `200 {"seasons": [{"name", "starts_on", "ends_on", "teams"}]}`: every half year that has an event, the newest first, with the team names in it, sorted. An event that lasts into a second half year counts in both |
 | `GET /teams` | `calendar.read` | `200 {"teams": [...]}`: the distinct team names on stored events, sorted |
 | `GET /may-edit` | `calendar.read` | `200 {"may_edit"}`: whether the caller has `calendar.edit`, which the page asks before it shows the controls |
+| `GET /timezone` | `calendar.read` | `200 {"timezone"}`: the zone the calendar tells times in (skali's), by which a page knows what day it is |
 
 An event is `{"id", "origin", "kind", "status", "team", "home", "away", "series", "title",
 "starts_at", "ends_at", "all_day", "gathers_at", "venue"}`, its times in the club's timezone. The
@@ -293,6 +294,7 @@ The team calendar's routes are its own, so that its grant opens nothing else.
 | `GET /team/seasons` | `calendar.team.read` | as `GET /seasons` |
 | `GET /team/teams` | `calendar.team.read` | as `GET /teams` |
 | `GET /team/may-edit` | `calendar.team.read` | as `GET /may-edit` |
+| `GET /team/timezone` | `calendar.team.read` | as `GET /timezone` |
 
 A grant of `team-calendar` lets its holder name any team, so it shows every event of every team and
 every club event; what it does not open is the routes of the other tiles.
@@ -307,6 +309,7 @@ The game schedule's routes are its own, so that its grant opens nothing else.
 | `GET /games/seasons` | `calendar.games.read` | as `GET /seasons`, counting matches and cups only |
 | `GET /games/teams` | `calendar.games.read` | as `GET /teams`, the teams with a match or a cup |
 | `GET /games/may-edit` | `calendar.games.read` | as `GET /may-edit` |
+| `GET /games/timezone` | `calendar.games.read` | as `GET /timezone` |
 
 ### Saved filters
 
@@ -593,12 +596,21 @@ cancelled event is struck through.
 Under "Filters" are the teams, the season, the kinds, where an event was added and whether club
 events show. Nothing ticked shows everything. A season that is over is listed from its first day, which is
 also where the other views then go.
+While "Filters" is closed it says how many filters narrow the list, as in "Filters (2)": teams,
+season, kinds and where an event was added count once each when something is chosen, and club events
+when they are left out. The team calendar's teams do not count.
+
+"Today" is the day in skali's timezone, which `GET /timezone` tells, not in the reader's: the day
+that is marked, the "Today" button and the day the list starts on.
+
 The filters and the view are saved, one of each to every user and tile, and are in place when the
 page is opened again: a logged-in user's on the server, a visitor's in the browser's local storage
 under the tile's id, both as `{"teams", "season", "kinds", "origins", "club_events", "view"}`. Each
 change is saved at once. "Reset", under "Filters", clears what is saved and goes back to how the
 page first opens. The date is not saved: a page opens on today, or on the first day of a saved
-season that is over. A visitor's saved filter is not moved to the server on login.
+season that is over. A saved team or season that the page no longer has to pick from is dropped as
+the page opens, and is gone from what is saved at the next change; when the teams or seasons cannot
+be read, nothing is dropped. A visitor's saved filter is not moved to the server on login.
 
 A holder of `calendar-edit` has "Add event" (in the game schedule "Add game") at the top of each
 of the three pages, and "Edit" and "Delete" on every event added in skali: on its row in the list
@@ -611,6 +623,7 @@ first.
 
 The team calendar is the same page. Its teams are picked above "Filters" rather than under it,
 it lists nothing until one is picked, and it has no switch for club events: they are always in it.
+An empty list, with no other filter on, says "Nothing planned for this team", or "these teams".
 
 The game schedule is the same page. It says "games" where the club calendar says "events", its
 "Kinds" are Match and Cup, and it has no switch for club events.

@@ -301,6 +301,13 @@ pub async fn may_edit(ctx: Ctx) -> Response {
     Json(json!({ "may_edit": may_edit })).into_response()
 }
 
+/// `GET /timezone` and its likes of the other views: the zone the calendar
+/// tells times in, by which a page knows what day it is there. skali's own
+/// route for it is for admins only.
+pub async fn timezone(ctx: Ctx) -> Response {
+    Json(json!({ "timezone": zone::of(&ctx).name() })).into_response()
+}
+
 /// `GET /games/teams`.
 pub async fn read_game_teams(ctx: Ctx) -> Response {
     listed("teams", events::teams(ctx.db(), Some(&GAMES)).await)

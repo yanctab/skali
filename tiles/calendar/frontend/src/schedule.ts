@@ -39,10 +39,18 @@ export const kindTones: Record<CalendarEvent["kind"], GridEvent["tone"]> = {
   event: "accent",
 };
 
-/** Today where the reader is, as `2027-08-16`. */
-export function today(): string {
+/**
+ * Today in the calendar's timezone, as `2027-08-16`. Where the reader is, when
+ * no zone is told or the browser does not know it.
+ */
+export function today(timezone?: string): string {
   // The Swedish way of writing a date is the ISO one
-  return new Date().toLocaleDateString("sv-SE");
+  const date = (timeZone?: string) => new Date().toLocaleDateString("sv-SE", { timeZone });
+  try {
+    return date(timezone);
+  } catch {
+    return date();
+  }
 }
 
 /** A day in words, such as `Saturday 16 August`, with the year when it is not this one. */

@@ -51,7 +51,6 @@ export function savedCalendar(
         : fromBrowser();
       if (!saved) return null;
       const { teams, season, kinds, origins, club_events: club, view } = saved;
-      // In the order of `noFilter`, which a filter is told from by its text
       return { filter: { teams, season, kinds, origins, club }, view };
     },
 

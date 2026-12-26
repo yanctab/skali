@@ -3,6 +3,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { pages } from "../../../tiles/calendar/frontend/src";
+import { openCalendar } from "../../../tiles/calendar/frontend/src/CalendarPage";
 import { savedCalendar } from "../../../tiles/calendar/frontend/src/savedFilter";
 
 const picked = {
@@ -100,4 +101,44 @@ it("has a reset beside the filters of every calendar", () => {
     return !renderToStaticMarkup(h(pages[route]!, props as TilePageProps)).includes(">Reset<");
   });
   expect(without).toEqual([]);
+});
+
+/** What a page opens with: `kept` saved, and the lists there are to pick from. */
+function opening(lists: { teams?: string[]; seasons?: string[] }) {
+  const { server, calendar } = page(true);
+  server.set("/games/filter", { ...kept, teams: ["P12", "F9"] });
+  const client = {
+    readModule: async (_module: string, path: string) => {
+      if (path === "/games/teams" && lists.teams) return { teams: lists.teams };
+      if (path === "/games/seasons" && lists.seasons) {
+        return { seasons: lists.seasons.map((name) => ({ name })) };
+      }
+      throw new Error("not read");
+    },
+  } as unknown as TilePageProps["client"];
+  const saved = calendar();
+  return { server, saved, opened: openCalendar(client, "calendar", "/games", saved) };
+}
+
+it("drops a saved team and season that are no longer there when the page opens", async () => {
+  const { opened } = opening({ teams: ["F9"], seasons: ["VT-99"] });
+  expect((await opened).shown?.filter).toEqual({ ...picked.filter, teams: ["F9"], season: "" });
+});
+
+it("keeps what was saved where the teams and seasons cannot be read", async () => {
+  const { opened } = opening({});
+  const { shown, failed } = await opened;
+  expect([shown?.filter, failed]).toEqual([{ ...picked.filter, teams: ["P12", "F9"] }, true]);
+});
+
+it("leaves the dropped ones out of what is saved at the next change", async () => {
+  const { server, saved, opened } = opening({ teams: ["F9"], seasons: ["VT-99"] });
+  const { filter } = (await opened).shown!;
+  await saved.save({ filter, view: "day" });
+  expect(server.get("/games/filter")).toEqual({
+    ...kept,
+    teams: ["F9"],
+    season: "",
+    view: "day",
+  });
 });
