@@ -111,11 +111,7 @@ fn listing(
 ) -> Asked {
     let given = |value: Option<String>| value.filter(|value| !value.is_empty());
     let season = given(season);
-    let from = given(from).or_else(|| {
-        season
-            .is_none()
-            .then(|| zone::today(ctx).to_string())
-    });
+    let from = given(from).or_else(|| season.is_none().then(|| zone::today(ctx).to_string()));
     Asked {
         season,
         from,

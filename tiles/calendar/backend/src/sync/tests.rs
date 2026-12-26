@@ -55,9 +55,16 @@ async fn sync_at(app: &TestApp, name: &str, now: &str, feed: Vec<u8>) -> Run {
     };
     let source = source(app, name).await;
     let ctx = app.system_context().await;
-    sync(ctx.db(), &source, async { Ok(feed) }, by, at(now), Stockholm)
-        .await
-        .unwrap()
+    sync(
+        ctx.db(),
+        &source,
+        async { Ok(feed) },
+        by,
+        at(now),
+        Stockholm,
+    )
+    .await
+    .unwrap()
 }
 
 /// The uids of a source's imported events, the earliest first.

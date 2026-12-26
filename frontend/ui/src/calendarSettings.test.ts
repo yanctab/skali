@@ -39,10 +39,7 @@ it("lists each source with its events and how it syncs, without the calendar add
 it("starts a new source with the default practice word and no timezone, synced daily", () => {
   const form = renderToStaticMarkup(h(SourceForm, { source: null, save: async () => {} }));
   const inputs = [...form.matchAll(/<input[^>]* value="([^"]*)"/g)].map((input) => input[1]);
-  expect([inputs, form.includes('checked=""')]).toEqual([
-    ["", "", "", "", "träning"],
-    true,
-  ]);
+  expect([inputs, form.includes('checked=""')]).toEqual([["", "", "", "", "träning"], true]);
   expect(form).not.toContain("Timezone");
 });
 

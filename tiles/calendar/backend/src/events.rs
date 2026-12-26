@@ -129,10 +129,7 @@ fn names(kinds: &[Kind]) -> Vec<String> {
 }
 
 /// The event with that id, and its description.
-pub async fn by_id(
-    ctx: &Ctx,
-    id: i64,
-) -> Result<Option<(Listed, String)>, sqlx::Error> {
+pub async fn by_id(ctx: &Ctx, id: i64) -> Result<Option<(Listed, String)>, sqlx::Error> {
     let row = sqlx::query("SELECT * FROM calendar.event WHERE id = $1")
         .bind(id)
         .fetch_optional(ctx.db())

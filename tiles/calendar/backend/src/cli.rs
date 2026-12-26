@@ -14,8 +14,7 @@ use crate::api::{self, RemoveError, SaveError, SourceInput, SyncSourceError};
 use crate::manual;
 use crate::repo::Stored;
 use crate::source::{
-    default_practice_words, Event, Invalid, Kind, Reason, Source, SourceRecord,
-    Status, Svenskalag,
+    default_practice_words, Event, Invalid, Kind, Reason, Source, SourceRecord, Status, Svenskalag,
 };
 use crate::sync::{Outcome, Preview, Run, SyncError, Trigger};
 

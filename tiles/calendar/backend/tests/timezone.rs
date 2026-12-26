@@ -63,7 +63,14 @@ fn today_and_next_weekend_follow_skalis_zone() {
         let dry = app
             .command(
                 ADMIN,
-                &["sync", "club", "--file", empty.path(), "--dry-run", "--json"],
+                &[
+                    "sync",
+                    "club",
+                    "--file",
+                    empty.path(),
+                    "--dry-run",
+                    "--json",
+                ],
             )
             .await
             .unwrap();
@@ -72,7 +79,10 @@ fn today_and_next_weekend_follow_skalis_zone() {
         assert_eq!(dry["from"], json!(today - TimeDelta::days(30)));
 
         // The post's venues are those of the games from today on
-        for (venue, date) in [("Yesterday Hall", today.pred_opt()), ("Today Hall", Some(today))] {
+        for (venue, date) in [
+            ("Yesterday Hall", today.pred_opt()),
+            ("Today Hall", Some(today)),
+        ] {
             let date = date.unwrap();
             let game = json!({
                 "kind": "match", "title": "Match", "venue": venue,
@@ -130,7 +140,10 @@ fn an_event_added_by_hand_and_the_run_log_are_told_in_skalis_zone() {
         let started = synced["runs"][0]["started_at"].as_str().unwrap();
         let now = Utc::now().with_timezone(&Pacific::Auckland);
         assert_eq!(
-            (added["starts_at"].as_str(), started.ends_with(&now.format("%:z").to_string())),
+            (
+                added["starts_at"].as_str(),
+                started.ends_with(&now.format("%:z").to_string())
+            ),
             (Some("2098-08-15T10:00:00+12:00"), true),
             "{started}"
         );
@@ -150,9 +163,6 @@ fn a_source_has_no_timezone_of_its_own() {
                 &["source", "edit", "club", "--timezone", "Europe/Helsinki"],
             )
             .await;
-        assert_eq!(
-            (added.body.get("timezone"), option.is_err()),
-            (None, true)
-        );
+        assert_eq!((added.body.get("timezone"), option.is_err()), (None, true));
     });
 }
