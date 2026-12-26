@@ -20,7 +20,7 @@ describe("buttonClass", () => {
       accent: "bg-accent",
       primary: "bg-primary",
       secondary: "bg-secondary",
-      ghost: "border-current",
+      ghost: "border-current/45",
       quiet: "text-primary-ink",
       danger: "bg-danger",
     };
@@ -43,5 +43,17 @@ describe("buttonClass", () => {
       }
     }
     expect(buttonClass("primary")).toBe(buttonClass("primary", "md"));
+  });
+
+  it("has the approved shape: round, flat, its label bold and a finger high", () => {
+    for (const variant of variants) {
+      const classes = buttonClass(variant).split(" ");
+      for (const name of ["rounded-full", "font-[650]", "min-h-11", "px-5", "text-base"]) {
+        expect(classes).toContain(name);
+      }
+      // Only the fill answers the pointer: no shadow and no line under it
+      expect(classes.filter((name) => /(shadow|after):?/.test(name))).toEqual([]);
+    }
+    expect(buttonClass("accent")).toContain("hover:bg-accent-hover");
   });
 });

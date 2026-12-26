@@ -12,31 +12,25 @@ const slide =
 
 const variants = {
   /** The one thing that stands out: at most one per view. */
-  accent: `border-transparent bg-accent text-on-accent shadow-md shadow-accent-glow not-disabled:not-aria-disabled:hover:shadow-xl not-disabled:not-aria-disabled:active:shadow-md ${lift}`,
+  accent: `border-transparent bg-accent text-on-accent not-disabled:not-aria-disabled:hover:bg-accent-hover ${lift}`,
   /** The main action of a form or a page. */
   primary: `border-transparent bg-primary text-on-primary not-disabled:not-aria-disabled:hover:bg-primary-hover ${lift}`,
   /** A second action beside the main one that still has to be seen. */
   secondary: `border-transparent bg-secondary text-on-secondary not-disabled:not-aria-disabled:hover:bg-secondary-hover ${lift}`,
   /** For dark surfaces and the band: takes their text colour. */
-  ghost: "border-current not-disabled:not-aria-disabled:hover:bg-current/12",
+  ghost: "border-current/45 not-disabled:not-aria-disabled:hover:bg-current/12",
   /** The least of them, on light surfaces: cancel, remove and the like. */
-  quiet: [
-    "relative border-transparent text-primary-ink",
-    "not-disabled:not-aria-disabled:hover:bg-primary-tint",
-    // The underline. Without motion it is there at once
-    "after:absolute after:inset-x-4 after:bottom-1 after:h-0.5 after:origin-left after:bg-current after:opacity-0",
-    "after:transition-[opacity,scale] after:duration-(--motion-duration) after:ease-(--motion-ease)",
-    "not-disabled:not-aria-disabled:hover:after:opacity-100",
-    "motion-safe:after:scale-x-0 motion-safe:not-disabled:not-aria-disabled:hover:after:scale-x-100",
-  ].join(" "),
+  quiet:
+    "border-transparent text-primary-ink not-disabled:not-aria-disabled:hover:bg-primary-tint",
   /** For what cannot be undone. */
   danger: `border-transparent bg-danger text-surface not-disabled:not-aria-disabled:hover:bg-[color-mix(in_srgb,var(--theme-danger)_85%,var(--theme-text))] ${lift}`,
 };
 
+// A finger high, also without a second line. `sm` is for where room is short
 const sizes = {
   sm: "px-3 py-1 text-sm",
-  md: "px-4 py-2",
-  lg: "px-6 py-3 text-lg",
+  md: "min-h-11 px-5 py-2 text-base",
+  lg: "min-h-11 px-6 py-3 text-lg",
 };
 
 export type ButtonVariant = keyof typeof variants;
@@ -44,7 +38,7 @@ export type ButtonSize = keyof typeof sizes;
 
 /** The look of a button, for a link that is to look like one. */
 export function buttonClass(variant: ButtonVariant, size: ButtonSize = "md"): string {
-  return `group inline-flex cursor-pointer items-center justify-center gap-2 rounded-full border font-semibold transition-[translate,box-shadow,background-color] duration-(--motion-duration) ease-(--motion-ease) disabled:cursor-default disabled:opacity-60 aria-disabled:cursor-default aria-disabled:opacity-60 ${sizes[size]} ${variants[variant]}`;
+  return `group inline-flex cursor-pointer items-center justify-center gap-2 rounded-full border font-[650] transition-[translate,background-color] duration-(--motion-duration) ease-(--motion-ease) disabled:cursor-default disabled:opacity-60 aria-disabled:cursor-default aria-disabled:opacity-60 ${sizes[size]} ${variants[variant]}`;
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
