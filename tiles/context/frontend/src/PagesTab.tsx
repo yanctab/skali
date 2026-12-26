@@ -1,7 +1,8 @@
 import type { Client } from "@skali/client";
 import { Button, Message, Panel, Row, RowList, SectionTitle } from "@skali/kit";
 import { useEffect, useState } from "react";
-import { at, dayMonth, type Listed, Reader, Source, Status } from "./Reader";
+import { ChangedOn } from "./Listed";
+import { at, type Listed, Reader, Source, Status } from "./Reader";
 
 /** Between two reads of the list, so that what a crawl stores turns up. */
 const AGAIN = 10_000;
@@ -27,17 +28,7 @@ function List({ pages, last, open }: ListProps) {
               .map((page) => (
                 <Row
                   key={page.id}
-                  lead={
-                    <>
-                      <span className="text-sm text-muted">Changed</span>
-                      <span className="font-semibold">
-                        {dayMonth.format(new Date(page.changed))}
-                      </span>
-                      <span className="text-sm text-muted">
-                        {new Date(page.changed).getFullYear()}
-                      </span>
-                    </>
-                  }
+                  lead={<ChangedOn changed={page.changed} />}
                   title={page.title || "Untitled"}
                   marks={
                     <>

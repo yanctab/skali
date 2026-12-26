@@ -1,5 +1,5 @@
 import { ApiError, type Client } from "@skali/client";
-import { Badge, Button, ConfirmDialog, Message, Panel, SectionTitle } from "@skali/kit";
+import { Badge, Button, ConfirmDialog, Hint, Message, Panel, SectionTitle } from "@skali/kit";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   dayName,
@@ -452,11 +452,13 @@ export function Roster({
       {delisted.length > 0 && (
         <Panel>
           <SectionTitle as="h2">Delisted teams</SectionTitle>
-          <p className="max-w-prose text-sm text-muted">
-            These are no longer on the team list, so members and LLMs do not see them. Remove one,
-            or keep it as a team of your own. One that comes back to the list is shown again by
-            itself.
-          </p>
+          <div className="max-w-prose">
+            <Hint>
+              These are no longer on the team list, so members and LLMs do not see them. Remove one,
+              or keep it as a team of your own. One that comes back to the list is shown again by
+              itself.
+            </Hint>
+          </div>
           <TeamRows
             teams={delisted}
             withGroup
@@ -525,9 +527,7 @@ export function Roster({
       {removed.length > 0 && (
         <Panel>
           <SectionTitle as="h2">Removed teams</SectionTitle>
-          <p className="text-sm text-muted">
-            Members and LLMs do not see these, and a sync does not read their pages.
-          </p>
+          <Hint>Members and LLMs do not see these, and a sync does not read their pages.</Hint>
           <TeamRows teams={removed} withGroup>
             {(team) => (
               <Button
@@ -598,7 +598,7 @@ function TeamRows({
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-6 gap-y-3 break-words md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.5fr)_9rem]">
                 <div className={choicesUnderName ? "col-span-2 md:col-span-1" : undefined}>
                   <p className="font-semibold">{team.name}</p>
-                  {withGroup && team.group && <p className="text-sm text-muted">{team.group}</p>}
+                  {withGroup && team.group && <Hint>{team.group}</Hint>}
                   {team.manual && <Badge>Added by hand</Badge>}
                   {choicesUnderName && (
                     <div className="mt-2 flex flex-wrap gap-y-1">{children(team)}</div>
@@ -681,7 +681,7 @@ function EntryList<T extends AdminCoach | AdminPractice>({
   const writes = team.status === "removed" ? undefined : entries;
   const ref = (entry: number | null): EntryRef => ({ kind, team: team.id, entry });
   return (
-    <div className="col-span-2 flex min-w-0 flex-col items-start gap-1 text-sm md:col-span-1">
+    <div className="col-span-2 flex min-w-0 flex-col items-start gap-1 md:col-span-1">
       {items.length === 0 ? (
         <p className="text-muted">{none}</p>
       ) : (

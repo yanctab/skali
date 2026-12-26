@@ -4,6 +4,8 @@ import {
   Button,
   Checkbox,
   Figures,
+  Hint,
+  LeadNote,
   Message,
   Panel,
   Row,
@@ -79,12 +81,16 @@ function Errors({ errors }: { errors: string[] }) {
   return (
     <details>
       <Summary>{errorCount(errors)}</Summary>
-      <ul className="mt-2 flex flex-col gap-1 text-sm break-words">
+      <ul className="mt-2 flex flex-col gap-1 break-words">
         {errors.slice(0, LISTED).map((error, index) => (
           <li key={index}>{error}</li>
         ))}
       </ul>
-      {more > 0 && <p className="mt-1 text-sm text-muted">and {more} more</p>}
+      {more > 0 && (
+        <div className="mt-1">
+          <Hint>and {more} more</Hint>
+        </div>
+      )}
     </details>
   );
 }
@@ -120,7 +126,7 @@ export function Latest({ run, now }: { run: Run; now: string }) {
       {/* Only the state: figures that change each second are not read out */}
       <p role="status" className="flex flex-wrap items-center gap-2">
         <Badge tone={tone}>{word}</Badge>
-        {run.ended && <span className="text-sm text-muted">{at(run.ended)}</span>}
+        {run.ended && <Hint as="span">{at(run.ended)}</Hint>}
       </p>
       {run.progress && (
         <>
@@ -131,11 +137,13 @@ export function Latest({ run, now }: { run: Run; now: string }) {
             ]}
           />
           <p>Running for {elapsed(run.started, now)}.</p>
-          <p className="text-sm break-all text-muted">
-            {run.progress.current_page
-              ? `Now at ${run.progress.current_page}`
-              : "Reading the site's robots.txt"}
-          </p>
+          <div className="break-all">
+            <Hint>
+              {run.progress.current_page
+                ? `Now at ${run.progress.current_page}`
+                : "Reading the site's robots.txt"}
+            </Hint>
+          </div>
         </>
       )}
       {(run.status === "done" || run.status === "done_with_errors") && <CountFigures run={run} />}
@@ -171,8 +179,8 @@ export function History({ runs }: { runs: Run[] }) {
               key={run.id}
               lead={
                 <>
-                  <span className="font-semibold">{clock.format(new Date(run.started))}</span>
-                  <span className="text-sm text-muted">{date.format(new Date(run.started))}</span>
+                  <span>{clock.format(new Date(run.started))}</span>
+                  <LeadNote>{date.format(new Date(run.started))}</LeadNote>
                 </>
               }
               title={

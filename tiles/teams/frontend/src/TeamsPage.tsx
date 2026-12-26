@@ -1,4 +1,6 @@
 import {
+  Hint,
+  LeadNote,
   Message,
   PageLayout,
   Panel,
@@ -99,7 +101,7 @@ function TeamPanel({ team, level }: { team: Team; level: "h2" | "h3" }) {
         <ul aria-label="Coaches" className="flex flex-col gap-1">
           {team.coaches.map((coach, index) => (
             <li key={index} className="break-words">
-              {coach.name} <span className="text-sm text-muted">{coach.role}</span>
+              {coach.name} <Hint as="span">{coach.role}</Hint>
             </li>
           ))}
         </ul>
@@ -125,11 +127,11 @@ function PracticeRow({ practice }: { practice: Practice }) {
     <Row
       lead={
         <>
-          <span className="text-lg font-semibold">{starts_at}</span>
-          <span className="text-sm">
+          <span>{starts_at}</span>
+          <LeadNote>
             <span className="sr-only">to </span>
             {ends_at}
-          </span>
+          </LeadNote>
         </>
       }
       title={weekday.charAt(0).toUpperCase() + weekday.slice(1)}

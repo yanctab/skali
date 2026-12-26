@@ -12,7 +12,8 @@ import {
   type TilePageProps,
 } from "@skali/kit";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { at, dayMonth, Reader, Source } from "./Reader";
+import { ChangedOn } from "./Listed";
+import { at, Reader, Source } from "./Reader";
 
 /** A page that matches, with its best chunk, as `GET /search` has it. */
 interface Hit {
@@ -56,13 +57,7 @@ export function Hits({ hits, last, open }: HitsProps) {
         {hits.map((hit) => (
           <Row
             key={hit.id}
-            lead={
-              <>
-                <span className="text-sm text-muted">Changed</span>
-                <span className="font-semibold">{dayMonth.format(new Date(hit.changed))}</span>
-                <span className="text-sm text-muted">{new Date(hit.changed).getFullYear()}</span>
-              </>
-            }
+            lead={<ChangedOn changed={hit.changed} />}
             title={hit.title || "Untitled"}
             marks={
               <>
@@ -80,7 +75,7 @@ export function Hits({ hits, last, open }: HitsProps) {
             }
           >
             {hit.heading_path.length > 0 && <p>Under {hit.heading_path.join(" › ")}</p>}
-            <p className="my-1 text-base text-text">{hit.extract}</p>
+            <p className="my-1 text-text">{hit.extract}</p>
             {hit.url && (
               <p>
                 <Source url={hit.url} />

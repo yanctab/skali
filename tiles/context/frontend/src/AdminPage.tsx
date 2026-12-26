@@ -1,4 +1,4 @@
-import { Button, Message, PageLayout, Panel, Tabs, type TilePageProps } from "@skali/kit";
+import { Button, Message, PageLayout, Panel, type TilePageProps } from "@skali/kit";
 import { useCallback, useEffect, useState } from "react";
 import { CrawlStatus } from "./CrawlStatus";
 import { DeleteSource } from "./DeleteSource";
@@ -63,10 +63,6 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
   const shown = source ?? defaults;
   const svenskalag = (
     <div className="flex max-w-2xl flex-col gap-4">
-      {/* There from the start, so that a screen reader hears it fill */}
-      <p role="status" className="empty:hidden">
-        {deleted && "The source and its pages are deleted."}
-      </p>
       {source === null && !defaults && (
         <Panel>
           <p>
@@ -90,30 +86,34 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
           onGone={gone}
         />
       )}
+      {/* There from the start, so that a screen reader hears it fill */}
+      <p role="status" className="empty:hidden">
+        {deleted && "The source and its pages are deleted."}
+      </p>
     </div>
   );
 
   return (
-    <PageLayout title="Context settings">
-      <div className="flex flex-col gap-4">
-        {message && <Message>{message}</Message>}
-        <Tabs
-          label="Source, pages and documents"
-          tabs={[
-            { id: "svenskalag", label: "Svenskalag", content: svenskalag },
-            {
-              id: "pages",
-              label: "Pages",
-              content: <PagesTab key={removals} client={client} moduleId={moduleId} />,
-            },
-            {
-              id: "documents",
-              label: "Documents",
-              content: <DocumentsTab client={client} moduleId={moduleId} />,
-            },
-          ]}
-        />
-      </div>
+    <PageLayout
+      title="Context settings"
+      tabs={{
+        label: "Source, pages and documents",
+        tabs: [
+          { id: "svenskalag", label: "Svenskalag", content: svenskalag },
+          {
+            id: "pages",
+            label: "Pages",
+            content: <PagesTab key={removals} client={client} moduleId={moduleId} />,
+          },
+          {
+            id: "documents",
+            label: "Documents",
+            content: <DocumentsTab client={client} moduleId={moduleId} />,
+          },
+        ],
+      }}
+    >
+      {message && <Message>{message}</Message>}
     </PageLayout>
   );
 }

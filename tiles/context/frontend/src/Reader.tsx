@@ -1,5 +1,5 @@
 import { ApiError, type Client } from "@skali/client";
-import { Badge, Button, Message, Panel, SectionTitle } from "@skali/kit";
+import { Badge, Button, Hint, Message, Panel, PlainText, SectionTitle } from "@skali/kit";
 import { useEffect, useState } from "react";
 
 /** A page of the library, as `GET /admin/pages` has it. */
@@ -57,27 +57,37 @@ export function Facts({ page }: { page: Listed }) {
     <dl className="flex flex-col gap-3">
       {page.url && (
         <div>
-          <dt className="text-sm text-muted">Source</dt>
+          <dt>
+            <Hint as="span">Source</Hint>
+          </dt>
           <dd>
             <Source url={page.url} />
           </dd>
         </div>
       )}
       <div>
-        <dt className="text-sm text-muted">Section</dt>
+        <dt>
+          <Hint as="span">Section</Hint>
+        </dt>
         <dd>{page.section || "No section"}</dd>
       </div>
       <div>
-        <dt className="text-sm text-muted">{page.uploaded ? "Uploaded" : "Fetched"}</dt>
+        <dt>
+          <Hint as="span">{page.uploaded ? "Uploaded" : "Fetched"}</Hint>
+        </dt>
         <dd>{at(page.fetched)}</dd>
       </div>
       <div>
-        <dt className="text-sm text-muted">Changed</dt>
+        <dt>
+          <Hint as="span">Changed</Hint>
+        </dt>
         <dd>{at(page.changed)}</dd>
       </div>
       {!page.uploaded && (
         <div>
-          <dt className="text-sm text-muted">Status</dt>
+          <dt>
+            <Hint as="span">Status</Hint>
+          </dt>
           <dd>
             <Status page={page} />
           </dd>
@@ -131,10 +141,8 @@ export function Reader({ client, moduleId, path, back, close }: ReaderProps) {
           <div className="min-w-0">
             <Panel>
               <SectionTitle>{page.title || "Untitled"}</SectionTitle>
-              <p className="text-sm text-muted">The text as an LLM gets it, in Markdown.</p>
-              <pre className="max-w-[80ch] font-body whitespace-pre-wrap break-words">
-                {page.markdown}
-              </pre>
+              <Hint>The text as an LLM gets it, in Markdown.</Hint>
+              <PlainText>{page.markdown}</PlainText>
             </Panel>
           </div>
         </div>

@@ -11,18 +11,39 @@ const sources = import.meta.glob<string>(["./**/*.tsx", "!**/*.test.*"], {
   eager: true,
 });
 
+// The tiles that are on the kit; their folders are outside the app's
+const tiles = import.meta.glob<string>(
+  "../../../tiles/{context,teams,hello}/frontend/src/**/*.tsx",
+  {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  },
+);
+
 /** The class names a source writes, without their variants. */
 function classes(source: string): string[] {
   return source.split(/[\s"'`{}]+/).map((word) => word.split(/:(?![^[]*\])/).pop()!);
 }
 
+/** Every refused class the files write, each after the file's name. */
+function ownLooks(files: Record<string, string>): string[] {
+  return Object.entries(files).flatMap(([path, source]) =>
+    classes(source)
+      .filter((name) => refused.test(name))
+      .map((name) => `${path}: ${name}`),
+  );
+}
+
 describe("the panel app", () => {
   it("has no look of its own: it is the kit's", () => {
-    const own = Object.entries(sources).flatMap(([path, source]) =>
-      classes(source)
-        .filter((name) => refused.test(name))
-        .map((name) => `${path}: ${name}`),
-    );
-    expect(own).toEqual([]);
+    expect(ownLooks(sources)).toEqual([]);
+  });
+});
+
+describe("the context, teams and hello tiles", () => {
+  it("have no look of their own: it is the kit's", () => {
+    expect(Object.keys(tiles).length).toBeGreaterThan(20);
+    expect(ownLooks(tiles)).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
-interface Tab {
+export interface Tab {
   id: string;
   label: string;
   content: ReactNode;
@@ -35,7 +35,18 @@ const looks = {
  * move between the tabs, and the Tab key goes on into the view. A view that is
  * not shown keeps what was typed in it.
  */
-export function Tabs({ label, tabs, on = "light" }: TabsProps) {
+export function Tabs(props: TabsProps) {
+  const { row, views } = useTabs(props);
+  return (
+    <div className="flex flex-col gap-4">
+      {row}
+      {views}
+    </div>
+  );
+}
+
+/** The row of tabs and their views apart, for a part that places each on its own. */
+export function useTabs({ label, tabs, on = "light" }: TabsProps) {
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState(tabs[0].id);
@@ -54,44 +65,43 @@ export function Tabs({ label, tabs, on = "light" }: TabsProps) {
     list.current?.querySelectorAll<HTMLElement>('[role="tab"]')[to].focus();
   }
 
-  return (
-    <div className="flex flex-col gap-4">
-      <div
-        ref={list}
-        role="tablist"
-        aria-label={label}
-        onKeyDown={move}
-        className={`flex gap-1 overflow-x-auto ${looks[on].row}`}
-      >
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            id={`${id}-tab-${tab.id}`}
-            aria-controls={`${id}-panel-${tab.id}`}
-            aria-selected={tab.id === selected}
-            tabIndex={tab.id === selected ? 0 : -1}
-            onClick={() => setSelected(tab.id)}
-            className={`min-h-11 shrink-0 cursor-pointer border-b-3 px-3.5 font-[650] whitespace-nowrap ease-(--motion-ease) focus-visible:-outline-offset-2 motion-safe:transition-colors motion-safe:duration-(--motion-duration) ${
-              looks[on][tab.id === selected ? "selected" : "other"]
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+  const row = (
+    <div
+      ref={list}
+      role="tablist"
+      aria-label={label}
+      onKeyDown={move}
+      className={`flex gap-1 overflow-x-auto ${looks[on].row}`}
+    >
       {tabs.map((tab) => (
-        <div
+        <button
           key={tab.id}
-          role="tabpanel"
-          id={`${id}-panel-${tab.id}`}
-          aria-labelledby={`${id}-tab-${tab.id}`}
-          hidden={tab.id !== selected}
+          type="button"
+          role="tab"
+          id={`${id}-tab-${tab.id}`}
+          aria-controls={`${id}-panel-${tab.id}`}
+          aria-selected={tab.id === selected}
+          tabIndex={tab.id === selected ? 0 : -1}
+          onClick={() => setSelected(tab.id)}
+          className={`min-h-11 shrink-0 cursor-pointer border-b-3 px-3.5 font-[650] whitespace-nowrap ease-(--motion-ease) focus-visible:-outline-offset-2 motion-safe:transition-colors motion-safe:duration-(--motion-duration) ${
+            looks[on][tab.id === selected ? "selected" : "other"]
+          }`}
         >
-          {tab.content}
-        </div>
+          {tab.label}
+        </button>
       ))}
     </div>
   );
+  const views = tabs.map((tab) => (
+    <div
+      key={tab.id}
+      role="tabpanel"
+      id={`${id}-panel-${tab.id}`}
+      aria-labelledby={`${id}-tab-${tab.id}`}
+      hidden={tab.id !== selected}
+    >
+      {tab.content}
+    </div>
+  ));
+  return { row, views };
 }
