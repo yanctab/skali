@@ -46,10 +46,13 @@ export function MailRecipients({ recipients, add, remove }: Props) {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const form = event.currentTarget;
     void change(
       async () => {
         await add(address);
         setAddress("");
+        // Else the emptied field that must be filled in shows as wrong
+        form.reset();
       },
       "Recipient added.",
       "Could not add the address. Try again.",

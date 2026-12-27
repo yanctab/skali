@@ -31,12 +31,13 @@ interface BadgeProps {
 
 /**
  * A word or two that mark something, such as a group someone is in, or that
- * something is switched off. It is not a button.
+ * something is switched off. It is not a button. A long one, such as a team's
+ * full name, wraps within its line rather than run out of it.
  */
 export function Badge({ children, tone = "neutral", on = "light" }: BadgeProps) {
   return (
     <span
-      className={`inline-flex w-fit items-center rounded-full px-2.5 py-px text-badge font-[650] whitespace-nowrap ${tones[tone][on]}`}
+      className={`inline-flex w-fit items-center rounded-full px-2.5 py-px text-badge font-[650] max-w-full break-words ${tones[tone][on]}`}
     >
       {children}
     </span>

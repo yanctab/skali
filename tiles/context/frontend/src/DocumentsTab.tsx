@@ -5,6 +5,7 @@ import { DeleteDocument } from "./DeleteDocument";
 import { DocumentForm, fileTooLarge, refusal, type Draft } from "./DocumentForm";
 import { FileField } from "./FileField";
 import { ChangedOn, type Listed } from "./Listed";
+import { bySection } from "./PagesTab";
 import { SameName } from "./SameName";
 
 /**
@@ -47,34 +48,32 @@ interface ListProps {
   open: (id: number) => void;
 }
 
-/** The documents by section, in the order the server gives them. */
+/** The documents by section, the sections and their documents in the chosen language's order. */
 function List({ documents, last, open }: ListProps) {
-  return sectionsOf(documents).map((section) => (
+  return bySection(documents).map(([section, inSection]) => (
     <Panel key={section}>
       <SectionTitle icon={<FileText size={20} />}>{section}</SectionTitle>
       <RowList>
-        {documents
-          .filter((document) => document.section === section)
-          .map((document) => (
-            <Row
-              key={document.id}
-              lead={<ChangedOn changed={document.changed} />}
-              title={document.title}
-              marks={
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  autoFocus={document.id === last}
-                  aria-label={`Open ${document.title}`}
-                  onClick={() => open(document.id)}
-                >
-                  Open
-                </Button>
-              }
-            >
-              <p>{document.file_name}</p>
-            </Row>
-          ))}
+        {inSection.map((document) => (
+          <Row
+            key={document.id}
+            lead={<ChangedOn changed={document.changed} />}
+            title={document.title}
+            marks={
+              <Button
+                variant="secondary"
+                size="sm"
+                autoFocus={document.id === last}
+                aria-label={`Open ${document.title}`}
+                onClick={() => open(document.id)}
+              >
+                Open
+              </Button>
+            }
+          >
+            <p>{document.file_name}</p>
+          </Row>
+        ))}
       </RowList>
     </Panel>
   ));
