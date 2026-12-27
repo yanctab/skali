@@ -14,8 +14,9 @@ file says what its props mean.
 
 ## Texts
 
-No text a person reads is written into a page: each module keeps its texts in
-`texts/{en,sv,index}.ts`, as the kit does in [`src/texts`](src/texts/en.ts)
+No text a person reads is written into a page, and `just lint` refuses one that
+is: each module keeps its texts in `texts/{en,sv,index}.ts`, as the kit does in
+[`src/texts`](src/texts/en.ts)
 ([ADR 0032](../../docs/adr/0032-interface-language.md)). `en.ts` is the master.
 `sv.ts` is typed `typeof en` and keeps its order, so that the type check refuses
 a missing, extra or misspelt text. `index.ts` joins them:

@@ -87,6 +87,11 @@ one needs a new decision record, not a quiet exception.
 - Any change to `frontend/` or `tiles/*/frontend` loads the
   frontend-design skill first, then reads `frontend/kit/DESIGN.md`, and
   keeps to the kit catalogue (`frontend/kit/README.md`). See ADR 0019.
+- No text a person reads or hears is written into a page: it goes into the
+  module's text files, as the kit catalogue says, and `just lint` refuses it.
+  The pages not moved yet are listed in `eslint-suppressions.json`, which only
+  gets shorter (`just fmt`): never add to it, by hand or by making it anew, to
+  get new text past lint. See ADR 0032.
 - Whenever a task needs a new external tool, add it to
   `scripts/setup.sh`.
 - The Rust version is pinned in `rust-toolchain.toml`, for development

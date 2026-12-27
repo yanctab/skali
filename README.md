@@ -92,6 +92,13 @@ take their colours from a theme of five roles (hero, primary, accent, secondary 
 `just lint` refuses hard-coded ones
 ([ADR 0019](docs/adr/0019-colour-roles-and-form-language.md)).
 
+`just lint` also refuses a text that is written into a page and not kept in a text file
+([ADR 0032](docs/adr/0032-interface-language.md)). Pages that are not moved yet are listed in
+`eslint-suppressions.json`, as a count for each file: a new text in a listed file fails lint, and so
+does a count higher than what is left. `just fmt` shortens the list and removes it when it is empty.
+A repo makes the list once, with `just lint --list-old-pages`, when it takes a version of skali with
+this check.
+
 Not there yet: the first real tile, context, login over MCP, and deployment beyond
 [the local cluster](#the-local-cluster). The order is in
 [ADR 0010](docs/adr/0010-single-frontend-built-in-tiles.md), section 5.
@@ -170,10 +177,12 @@ just cluster-run demo tick
 just cluster-trust    make this machine and your browsers trust its authority (asks for sudo)
 just describe demo    show what the build contains
 just tiles demo       list its tiles and whether the panel config has them
-just fmt              format the code, the frontend with Prettier
+just fmt              format the code, the frontend with Prettier, and shorten the list of
+                      pages with written-in texts
 just lint             format check and static analysis; for the frontend Prettier,
-                      ESLint (which keeps tile frontends to their imports) and the type check;
-                      for GitHub workflows zizmor
+                      ESLint (which keeps tile frontends to their imports and texts in their
+                      text files) and the type check; for GitHub workflows zizmor
+                      (--list-old-pages once: list the written-in texts that are there)
 just lint-file <path> fast check of one file
 just test             all tests; every variant's tile list and panel config checked,
                       and the test variant, which has every tile, built and checked,
