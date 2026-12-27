@@ -154,6 +154,10 @@ SKALI_AGE_VERSION=v1.4.0
 SKALI_AGE_SHA256_AMD64=63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd
 SKALI_AGE_SHA256_ARM64=2d6f8a8c3eb30f365103993601a71fce71e57eeccf6a4c43c42192f899eab436
 
+# The storage of the backups, outside the cluster (backup-storage.sh): RustFS,
+# by the digest of its release's image
+SKALI_RUSTFS_IMAGE=rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+
 # The local cluster: one per machine, shared by all variants and repos. What
 # belongs to it is in the user's own data folder, outside every repo: its
 # kubeconfig, and the certificate authority, which outlives the cluster.

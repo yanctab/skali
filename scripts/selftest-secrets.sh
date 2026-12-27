@@ -246,6 +246,61 @@ applies_the_rehearsals() {
 }
 check "in skali the rehearsal's secrets come from deploy/production" applies_the_rehearsals
 
+# just backup-storage-*: docker is a stand-in, which notes its arguments and what
+# it gets in its environment
+cat > "$tmp/bin/docker" << 'STUB'
+#!/usr/bin/env bash
+echo "docker $*" >> "$STATE/calls"
+case "$1 $2" in
+    "network inspect") [[ ! -e "$STATE/no-network" ]] ;;
+    "ps -aq") [[ ! -e "$STATE/container" ]] || echo 0123abc ;;
+    "run -d") env | grep '^RUSTFS' | sort > "$STATE/env"; touch "$STATE/container" "$STATE/volume" ;;
+    "rm -f") rm -f "$STATE/container" ;;
+    "volume rm") rm -f "$STATE/volume" ;;
+    "volume ls") [[ ! -e "$STATE/volume" ]] || echo skali-backup-storage ;;
+esac
+STUB
+chmod +x "$tmp/bin/docker"
+storage() { env PATH="$tmp/bin:$PATH" just "backup-storage-$1" "${@:2}"; }
+starts_with() { grep -E '^docker run ' "$STATE/calls" | tail -n 1; }
+
+reset_cluster
+starts() {
+    storage up club > "$tmp/said" 2>&1 || { cat "$tmp/said"; return 1; }
+    [[ "$(cat "$STATE/env")" == *"RUSTFS_ACCESS_KEY=club-backups"* ]] &&
+        [[ "$(cat "$STATE/env")" == *"RUSTFS_SECRET_KEY=not-a-real-secret-4711"* ]] &&
+        [[ "$(starts_with)" == *"-v skali-backup-storage:/data"*"rustfs/rustfs:1.1.0@sha256:"* ]]
+}
+check "backup-storage-up starts the pinned S3 server with the access of the secrets" starts
+unreachable_from_outside() {
+    [[ "$(starts_with)" == *"--network k3d-skali "* ]] &&
+        ! grep -E '^docker run .* (-p|-P|--publish|--publish-all|--network[ =]host|--net[ =]host)([ =]|$)' "$STATE/calls"
+}
+check "the storage is on the cluster's network only, with no port on this machine" unreachable_from_outside
+storage_shows_nothing() { ! grep -qF not-a-real-secret-4711 "$STATE/calls" "$tmp/said"; }
+check "backup-storage-up shows the secret neither in its output nor among any arguments" storage_shows_nothing
+keeps_the_data() {
+    storage up club && storage down && [[ -e "$STATE/volume" && ! -e "$STATE/container" ]] &&
+        ! grep -q '^docker volume rm' "$STATE/calls"
+}
+check "starting again and stopping the storage keep its data" keeps_the_data
+deletes_the_data() { storage up club && storage delete && [[ ! -e "$STATE/volume" && ! -e "$STATE/container" ]]; }
+check "backup-storage-delete deletes it" deletes_the_data
+# the only command in skali that removes that volume
+only_delete_removes_it() {
+    [[ "$(grep -l 'volume rm\|volume prune\|system prune' "$skali"/scripts/*.sh | grep -v selftest)" == "$skali/scripts/backup-storage.sh" ]]
+}
+check "no other script removes a volume" only_delete_removes_it
+reset_cluster
+touch "$STATE/no-network"
+refuses "backup-storage-up without the cluster's network says so" "run 'just cluster-up' first" storage up club
+check "and starts nothing" bash -c '! grep -q "^docker run" "$STATE/calls"'
+reset_cluster
+mv "$key" "$key.away"
+refuses "backup-storage-up without the age key says so" "the age key is missing: $key" storage up club
+check "and leaves a running storage alone" bash -c '! grep -q "^docker \(run\|rm\)" "$STATE/calls"'
+mv "$key.away" "$key"
+
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) of secrets failed."
     exit 1

@@ -96,6 +96,18 @@ secrets-edit deployment:
 secrets-apply deployment:
     @"{{ skali_dir }}/scripts/secrets.sh" apply "{{ deployment }}"
 
+# start the storage of the backups on this machine, with the access in a deployment's secrets
+backup-storage-up deployment:
+    @"{{ skali_dir }}/scripts/backup-storage.sh" up "{{ deployment }}"
+
+# stop the storage of the backups; what is in it is kept
+backup-storage-down:
+    @"{{ skali_dir }}/scripts/backup-storage.sh" down
+
+# delete the storage of the backups and every backup in it
+backup-storage-delete:
+    @"{{ skali_dir }}/scripts/backup-storage.sh" delete
+
 # create or update the local Kubernetes cluster and check its address; without a variant: the repo's only one, else demo; a deployment that Argo CD owns is left alone
 cluster-up variant="":
     @"{{ skali_dir }}/scripts/cluster.sh" up {{ variant }}
