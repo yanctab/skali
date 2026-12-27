@@ -18,6 +18,12 @@ interface RowProps {
   children?: ReactNode;
   /** The thing is off, such as cancelled: lead and title are struck through. Say so in a mark too. */
   struck?: boolean;
+  /**
+   * Set on a row that can be opened: its title is a button that calls this, and
+   * a tap anywhere on the row is a tap on it. A button of its own in `children`
+   * must be `relative`, to stay on top.
+   */
+  onOpen?: () => void;
 }
 
 /**
@@ -50,11 +56,11 @@ function narrowColons(node: ReactNode): ReactNode {
 }
 
 /** One row of a `RowList`. */
-export function Row({ lead, title, marks, children, struck = false }: RowProps) {
+export function Row({ lead, title, marks, children, struck = false, onOpen }: RowProps) {
   const off = struck ? "line-through text-muted" : "";
   const ink = struck ? off : "text-primary-ink";
   return (
-    <li className="flex gap-3.5 py-3.5 first:pt-0 last:pb-0">
+    <li className={`flex gap-3.5 py-3.5 first:pt-0 last:pb-0 ${onOpen ? "relative" : ""}`}>
       <div
         className={`flex w-19 shrink-0 flex-col font-display text-row-lead font-extrabold tabular-nums [&_.text-sm]:font-body [&_.text-sm]:font-normal ${ink}`}
       >
@@ -62,7 +68,19 @@ export function Row({ lead, title, marks, children, struck = false }: RowProps) 
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-          <p className={`font-[650] wrap-anywhere ${off}`}>{title}</p>
+          <p className={`font-[650] wrap-anywhere ${off}`}>
+            {onOpen ? (
+              <button
+                type="button"
+                onClick={onOpen}
+                className={`cursor-pointer text-left after:absolute after:inset-0 hover:underline ${off}`}
+              >
+                {title}
+              </button>
+            ) : (
+              title
+            )}
+          </p>
           {marks && <div className="flex flex-wrap items-center gap-2">{marks}</div>}
         </div>
         {children && <div className="text-detail wrap-anywhere text-muted">{children}</div>}

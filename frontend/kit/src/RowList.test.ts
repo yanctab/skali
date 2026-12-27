@@ -2,6 +2,7 @@ import { createElement as h, Fragment, type ReactElement, type ReactNode } from 
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import * as kit from "./index";
+import { buttons } from "./testButtons";
 
 /** Every class an element and what is inside it carry. */
 function classes(node: ReactNode): string[] {
@@ -51,6 +52,20 @@ describe("a second line in a row's lead", () => {
       "text-sm",
       "font-normal",
       "text-muted",
+    ]);
+  });
+});
+
+describe("a row that can be opened", () => {
+  it("has its title as a button that covers the row and calls onOpen", () => {
+    let opened = 0;
+    const row = kit.Row({ lead: "10:00", title: "Home - Away", onOpen: () => opened++ });
+    const [button, ...others] = buttons(row);
+    button!.props.onClick();
+    expect([opened, others, String(button!.props.className)]).toEqual([
+      1,
+      [],
+      expect.stringContaining("after:inset-0"),
     ]);
   });
 });

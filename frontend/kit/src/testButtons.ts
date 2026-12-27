@@ -1,6 +1,11 @@
 import type { ReactElement, ReactNode } from "react";
 
-type Button = ReactElement<{ "aria-label": string; onClick: () => void; children?: ReactNode }>;
+type Button = ReactElement<{
+  "aria-label": string;
+  className?: string;
+  onClick: () => void;
+  children?: ReactNode;
+}>;
 
 /** The buttons of an element and what is inside it, for components without hooks. */
 export function buttons(node: ReactNode): Button[] {
