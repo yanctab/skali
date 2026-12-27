@@ -50,7 +50,7 @@ refuses() {
 mkdir -p "$repo"
 rm -rf "$repo/skali" "$repo/tiles" "$repo/variants" "$repo/Cargo.toml" "$repo/.skali" "$repo/pnpm-lock.yaml" \
     "$repo"/panel-*.json "$repo/rust-toolchain.toml" "$repo/work \"here\"" "$repo/elsewhere" \
-    "$repo/deploy" "$repo/.github" "$repo/.git" "$repo/.gitignore"
+    "$repo/deploy" "$repo/.github" "$repo/.git" "$repo/.gitignore" "$repo/eslint-suppressions.json"
 mkdir -p "$repo/skali" "$repo/variants"
 (cd "$skali" && git ls-files -co --exclude-standard -z | xargs -0 cp --parents --preserve=timestamps -t "$repo/skali")
 printf "import 'skali/skali.just'\n" > "$repo/justfile"
@@ -236,6 +236,42 @@ refuses "a tile frontend with a look of its own fails lint" "'rounded-lg' is a l
 printf 'export const box = "flex gap-4 p-6 max-w-md";\n' > "$style_page"
 check "a tile frontend with layout classes passes lint" just lint
 rm "$style_page"
+# Lint refuses a text written into a page; the pages of before are on a list
+# that only gets shorter (ADR 0032)
+old_page="tiles/clubnews/frontend/src/old.tsx"
+old_texts() { # old_texts <text...>: the page with a paragraph for each
+    printf 'export const Old = () => (\n  <>\n'
+    printf '    <p>%s</p>\n' "$@"
+    printf '  </>\n);\n'
+}
+listed() { # listed <count>: the list has this many texts of the old page, and no more
+    jq -e --arg page "$old_page" --argjson count "$1" \
+        '. == {($page): {"skali/page-texts": {count: $count}}}' eslint-suppressions.json ||
+        { cat eslint-suppressions.json; return 1; }
+}
+fmt_makes_no_list() { just fmt && [[ ! -e eslint-suppressions.json ]]; }
+old_texts One Two > "$old_page"
+refuses "without a list of old pages, a written-in text fails lint" "'One' is a text written into the page" just lint
+check "fmt makes no list of old pages where there is none" fmt_makes_no_list
+list_the_old_pages() {
+    just lint --list-old-pages && listed 2 && just lint
+}
+check "just lint --list-old-pages lists a variant's pages, after which lint passes" list_the_old_pages
+refuses "a list of old pages is not made over an old one" "only gets shorter" just lint --list-old-pages
+old_texts One Two Three > "$old_page"
+refuses "a new text in a listed page fails lint" "'Three' is a text written into the page" just lint
+refuses "lint-file fails on a listed page that got a new text" "'Three' is a text written into the page" \
+    just lint-file "$PWD/$old_page"
+old_texts Two > "$old_page"
+check "lint-file passes on a listed page from which a text was moved" just lint-file "$PWD/$old_page"
+refuses "a list longer than what is left fails lint" "run 'just fmt'" just lint
+fmt_shortens_the_list() {
+    just fmt && listed 1 && just lint
+}
+check "fmt shortens the list of old pages" fmt_shortens_the_list
+rm "$old_page"
+fmt_removes_an_empty_list() { just fmt && [[ ! -e eslint-suppressions.json ]] && just lint; }
+check "fmt removes a list of old pages that is empty" fmt_removes_an_empty_list
 # Only the test variant, generated from the tiles of the variants, is built in
 # full (ADR 0029)
 rm -rf target/variant/club/frontend target/variant/skali-test/frontend

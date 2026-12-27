@@ -13,8 +13,13 @@ case "$file" in
     *.ts | *.tsx)
         # Installed only when missing: this runs after every edit
         [[ -x "$SKALI_LINT_DIR/node_modules/.bin/eslint" ]] || frontend_install
+        # From the repo's root: the paths in eslint-suppressions.json start
+        # there. A file with fewer texts than listed passes, so that a text
+        # can be moved; `just fmt` shortens the list.
+        file="$(realpath --no-symlinks "$file")"
+        cd "$REPO_DIR"
         frontend_prettier --log-level warn --check "$file"
-        frontend_eslint --no-warn-ignored "$file"
+        frontend_eslint --no-warn-ignored --pass-on-unpruned-suppressions "$file"
         ;;
     *.sh) bash -n "$file" ;;
     *.json) jq . "$file" > /dev/null ;;

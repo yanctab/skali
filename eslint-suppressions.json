@@ -1,0 +1,397 @@
+{
+  "frontend/ui/src/AccountPage.tsx": {
+    "skali/page-texts": {
+      "count": 7
+    }
+  },
+  "frontend/ui/src/GeneralPage.tsx": {
+    "skali/page-texts": {
+      "count": 12
+    }
+  },
+  "frontend/ui/src/GroupsPage.tsx": {
+    "skali/page-texts": {
+      "count": 42
+    }
+  },
+  "frontend/ui/src/InviteForm.tsx": {
+    "skali/page-texts": {
+      "count": 5
+    }
+  },
+  "frontend/ui/src/LoginPage.tsx": {
+    "skali/page-texts": {
+      "count": 8
+    }
+  },
+  "frontend/ui/src/McpPage.tsx": {
+    "skali/page-texts": {
+      "count": 21
+    }
+  },
+  "frontend/ui/src/MenuBar.tsx": {
+    "skali/page-texts": {
+      "count": 2
+    }
+  },
+  "frontend/ui/src/NotFoundPage.tsx": {
+    "skali/page-texts": {
+      "count": 3
+    }
+  },
+  "frontend/ui/src/NotPermittedPage.tsx": {
+    "skali/page-texts": {
+      "count": 3
+    }
+  },
+  "frontend/ui/src/PanelPage.tsx": {
+    "skali/page-texts": {
+      "count": 10
+    }
+  },
+  "frontend/ui/src/SetupLink.tsx": {
+    "skali/page-texts": {
+      "count": 4
+    }
+  },
+  "frontend/ui/src/SetupPage.tsx": {
+    "skali/page-texts": {
+      "count": 10
+    }
+  },
+  "frontend/ui/src/ThemePage.tsx": {
+    "skali/page-texts": {
+      "count": 75
+    }
+  },
+  "frontend/ui/src/TileEditBox.tsx": {
+    "skali/page-texts": {
+      "count": 31
+    }
+  },
+  "frontend/ui/src/UserGroups.tsx": {
+    "skali/page-texts": {
+      "count": 10
+    }
+  },
+  "frontend/ui/src/UserTiles.tsx": {
+    "skali/page-texts": {
+      "count": 23
+    }
+  },
+  "frontend/ui/src/UsersPage.tsx": {
+    "skali/page-texts": {
+      "count": 40
+    }
+  },
+  "frontend/ui/src/adminSections.ts": {
+    "skali/page-texts": {
+      "count": 8
+    }
+  },
+  "frontend/ui/src/backLink.ts": {
+    "skali/page-texts": {
+      "count": 1
+    }
+  },
+  "frontend/ui/src/cards.ts": {
+    "skali/page-texts": {
+      "count": 5
+    }
+  },
+  "frontend/ui/src/groupRefusals.ts": {
+    "skali/page-texts": {
+      "count": 7
+    }
+  },
+  "frontend/ui/src/passwordRefusals.ts": {
+    "skali/page-texts": {
+      "count": 5
+    }
+  },
+  "frontend/ui/src/themeVars.ts": {
+    "skali/page-texts": {
+      "count": 4
+    }
+  },
+  "frontend/ui/src/tileMarks.ts": {
+    "skali/page-texts": {
+      "count": 1
+    }
+  },
+  "frontend/ui/src/tileRefusals.ts": {
+    "skali/page-texts": {
+      "count": 5
+    }
+  },
+  "frontend/ui/src/userMenu.tsx": {
+    "skali/page-texts": {
+      "count": 3
+    }
+  },
+  "frontend/ui/src/userRefusals.ts": {
+    "skali/page-texts": {
+      "count": 7
+    }
+  },
+  "tiles/calendar/frontend/src/AdminPage.tsx": {
+    "skali/page-texts": {
+      "count": 7
+    }
+  },
+  "tiles/calendar/frontend/src/CalendarPage.tsx": {
+    "skali/page-texts": {
+      "count": 19
+    }
+  },
+  "tiles/calendar/frontend/src/CalendarViews.tsx": {
+    "skali/page-texts": {
+      "count": 8
+    }
+  },
+  "tiles/calendar/frontend/src/EventForm.tsx": {
+    "skali/page-texts": {
+      "count": 16
+    }
+  },
+  "tiles/calendar/frontend/src/EventList.tsx": {
+    "skali/page-texts": {
+      "count": 11
+    }
+  },
+  "tiles/calendar/frontend/src/FilterControls.tsx": {
+    "skali/page-texts": {
+      "count": 13
+    }
+  },
+  "tiles/calendar/frontend/src/Runs.tsx": {
+    "skali/page-texts": {
+      "count": 21
+    }
+  },
+  "tiles/calendar/frontend/src/SourceForm.tsx": {
+    "skali/page-texts": {
+      "count": 17
+    }
+  },
+  "tiles/calendar/frontend/src/Sources.tsx": {
+    "skali/page-texts": {
+      "count": 14
+    }
+  },
+  "tiles/calendar/frontend/src/SyncPage.tsx": {
+    "skali/page-texts": {
+      "count": 24
+    }
+  },
+  "tiles/calendar/frontend/src/eventFields.ts": {
+    "skali/page-texts": {
+      "count": 7
+    }
+  },
+  "tiles/calendar/frontend/src/post/Background.tsx": {
+    "skali/page-texts": {
+      "count": 10
+    }
+  },
+  "tiles/calendar/frontend/src/post/Look.tsx": {
+    "skali/page-texts": {
+      "count": 46
+    }
+  },
+  "tiles/calendar/frontend/src/post/LookSection.tsx": {
+    "skali/page-texts": {
+      "count": 6
+    }
+  },
+  "tiles/calendar/frontend/src/post/MailRecipients.tsx": {
+    "skali/page-texts": {
+      "count": 12
+    }
+  },
+  "tiles/calendar/frontend/src/post/MailSchedule.tsx": {
+    "skali/page-texts": {
+      "count": 19
+    }
+  },
+  "tiles/calendar/frontend/src/post/MailSendNow.tsx": {
+    "skali/page-texts": {
+      "count": 6
+    }
+  },
+  "tiles/calendar/frontend/src/post/MailSendToAll.tsx": {
+    "skali/page-texts": {
+      "count": 21
+    }
+  },
+  "tiles/calendar/frontend/src/post/MailSendings.tsx": {
+    "skali/page-texts": {
+      "count": 11
+    }
+  },
+  "tiles/calendar/frontend/src/post/Picture.tsx": {
+    "skali/page-texts": {
+      "count": 7
+    }
+  },
+  "tiles/calendar/frontend/src/post/PostMailTab.tsx": {
+    "skali/page-texts": {
+      "count": 5
+    }
+  },
+  "tiles/calendar/frontend/src/post/PostRows.tsx": {
+    "skali/page-texts": {
+      "count": 3
+    }
+  },
+  "tiles/calendar/frontend/src/post/PostText.tsx": {
+    "skali/page-texts": {
+      "count": 4
+    }
+  },
+  "tiles/calendar/frontend/src/post/Preview.tsx": {
+    "skali/page-texts": {
+      "count": 11
+    }
+  },
+  "tiles/calendar/frontend/src/post/Sample.tsx": {
+    "skali/page-texts": {
+      "count": 4
+    }
+  },
+  "tiles/calendar/frontend/src/post/SaveSample.tsx": {
+    "skali/page-texts": {
+      "count": 9
+    }
+  },
+  "tiles/calendar/frontend/src/post/Templates.tsx": {
+    "skali/page-texts": {
+      "count": 15
+    }
+  },
+  "tiles/calendar/frontend/src/post/Venues.tsx": {
+    "skali/page-texts": {
+      "count": 11
+    }
+  },
+  "tiles/calendar/frontend/src/post/WeekendPostPage.tsx": {
+    "skali/page-texts": {
+      "count": 8
+    }
+  },
+  "tiles/calendar/frontend/src/query.ts": {
+    "skali/page-texts": {
+      "count": 7
+    }
+  },
+  "tiles/calendar/frontend/src/schedule.ts": {
+    "skali/page-texts": {
+      "count": 4
+    }
+  },
+  "tiles/calendar/frontend/src/view.ts": {
+    "skali/page-texts": {
+      "count": 4
+    }
+  },
+  "tiles/context/frontend/src/AdminPage.tsx": {
+    "skali/page-texts": {
+      "count": 12
+    }
+  },
+  "tiles/context/frontend/src/CrawlStatus.tsx": {
+    "skali/page-texts": {
+      "count": 36
+    }
+  },
+  "tiles/context/frontend/src/DeleteDocument.tsx": {
+    "skali/page-texts": {
+      "count": 6
+    }
+  },
+  "tiles/context/frontend/src/DeleteSource.tsx": {
+    "skali/page-texts": {
+      "count": 11
+    }
+  },
+  "tiles/context/frontend/src/DocumentForm.tsx": {
+    "skali/page-texts": {
+      "count": 27
+    }
+  },
+  "tiles/context/frontend/src/DocumentsTab.tsx": {
+    "skali/page-texts": {
+      "count": 23
+    }
+  },
+  "tiles/context/frontend/src/Listed.tsx": {
+    "skali/page-texts": {
+      "count": 1
+    }
+  },
+  "tiles/context/frontend/src/PagesTab.tsx": {
+    "skali/page-texts": {
+      "count": 8
+    }
+  },
+  "tiles/context/frontend/src/Reader.tsx": {
+    "skali/page-texts": {
+      "count": 13
+    }
+  },
+  "tiles/context/frontend/src/SameName.tsx": {
+    "skali/page-texts": {
+      "count": 7
+    }
+  },
+  "tiles/context/frontend/src/SearchPage.tsx": {
+    "skali/page-texts": {
+      "count": 20
+    }
+  },
+  "tiles/context/frontend/src/SourceForm.tsx": {
+    "skali/page-texts": {
+      "count": 44
+    }
+  },
+  "tiles/teams/frontend/src/AdminPage.tsx": {
+    "skali/page-texts": {
+      "count": 6
+    }
+  },
+  "tiles/teams/frontend/src/EntryForm.tsx": {
+    "skali/page-texts": {
+      "count": 13
+    }
+  },
+  "tiles/teams/frontend/src/SourceForm.tsx": {
+    "skali/page-texts": {
+      "count": 19
+    }
+  },
+  "tiles/teams/frontend/src/SyncStatus.tsx": {
+    "skali/page-texts": {
+      "count": 61
+    }
+  },
+  "tiles/teams/frontend/src/TeamForm.tsx": {
+    "skali/page-texts": {
+      "count": 5
+    }
+  },
+  "tiles/teams/frontend/src/TeamsPage.tsx": {
+    "skali/page-texts": {
+      "count": 9
+    }
+  },
+  "tiles/teams/frontend/src/TeamsTab.tsx": {
+    "skali/page-texts": {
+      "count": 64
+    }
+  },
+  "tiles/teams/frontend/src/entries.ts": {
+    "skali/page-texts": {
+      "count": 11
+    }
+  }
+}

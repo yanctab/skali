@@ -52,9 +52,9 @@ build variant *flags:
 fmt:
     @"{{ skali_dir }}/scripts/fmt.sh"
 
-# format check and static analysis
-lint:
-    @"{{ skali_dir }}/scripts/lint.sh"
+# format check and static analysis (--list-old-pages once: list the pages that still have written-in text)
+lint *flags:
+    @"{{ skali_dir }}/scripts/lint.sh" {{ flags }}
 
 # fast check of one file
 lint-file path:

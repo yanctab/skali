@@ -11,6 +11,15 @@ if ((${#frontend[@]})); then
     frontend_install
     cd "$REPO_DIR"
     frontend_prettier --log-level warn --write "${frontend[@]}"
+    # The list of pages with written-in text is shortened, never made. What
+    # else ESLint finds (exit 1) is for lint to say.
+    if [[ -f eslint-suppressions.json ]]; then
+        frontend_eslint --no-error-on-unmatched-pattern --prune-suppressions "${frontend[@]}" \
+            > /dev/null || [[ $? == 1 ]]
+        if jq -e '. == {}' eslint-suppressions.json > /dev/null; then
+            rm eslint-suppressions.json
+        fi
+    fi
 fi
 
 echo "Formatted."
