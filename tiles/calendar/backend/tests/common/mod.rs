@@ -82,7 +82,10 @@ pub async fn next_weekend(app: &TestApp, games: &[(&str, &str, &str)]) -> (Naive
 #[allow(dead_code)]
 pub async fn mail_weekend(app: &TestApp, games: &[(&str, &str, &str)]) -> NaiveDate {
     let admin = app.admin().await;
-    let coming = app.get(&admin, "/admin/weekend-post/mail/send-to-all").await.body;
+    let coming = app
+        .get(&admin, "/admin/weekend-post/mail/send-to-all")
+        .await
+        .body;
     let saturday: NaiveDate = coming["saturday"].as_str().unwrap().parse().unwrap();
     games_on(app, saturday, games).await;
     saturday
