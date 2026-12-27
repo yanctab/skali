@@ -38,7 +38,9 @@ describe("a time in a row's lead", () => {
     const markup = renderToStaticMarkup(h(kit.Row, { lead, title: "Home - Away" }));
     const colon = '<span class="normal-nums">:</span>';
     // The lead is a column: a time must stay one part of it, or it breaks at the colon
-    expect(markup).toContain(`<span><span>10${colon}00</span></span><span>11${colon}30</span></div>`);
+    expect(markup).toContain(
+      `<span><span>10${colon}00</span></span><span>11${colon}30</span></div>`,
+    );
   });
 });
 
