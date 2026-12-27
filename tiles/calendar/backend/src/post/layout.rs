@@ -31,6 +31,16 @@ pub enum Side {
     Away,
 }
 
+impl Side {
+    /// As the routes and the command line write it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Side::Home => "home",
+            Side::Away => "away",
+        }
+    }
+}
+
 /// A rectangle in pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rect {

@@ -73,11 +73,15 @@ impl NotDrawn {
     pub fn message(self) -> String {
         match self {
             NotDrawn::TooMany => TOO_MANY.to_string(),
-            NotDrawn::TooWide { game, .. } => format!(
-                "the text of {game} is too wide for the area: untick the game, make the area \
-                 wider, choose a narrower font, or leave the club's name off the team with the \
-                 source's Team suffix"
-            ),
+            NotDrawn::TooWide { game, row, side } => {
+                let side = side.word();
+                format!(
+                    "the text of {game} is too wide for the area: give a shorter name with \
+                     --name {row}:{side}=<name>, untick the game, make the area wider, choose a \
+                     narrower font, or leave the club's name off the team with the source's \
+                     Team suffix"
+                )
+            }
             NotDrawn::Failed(cause) => cause,
         }
     }

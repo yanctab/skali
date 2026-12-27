@@ -1,5 +1,6 @@
 //! `skali calendar post render` and `send`.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use chrono::{NaiveDate, Utc};
@@ -12,7 +13,7 @@ use super::look::LookInput;
 use super::mail;
 use super::names::Language;
 use super::render::{render_png, NotDrawn};
-use super::rows::{rows, Input};
+use super::rows::{rename, rows, Input, Misnamed, Names, NAME_MOST};
 use super::template::Templates;
 use super::{games, saved, settings, weekend_of};
 
@@ -31,6 +32,10 @@ pub fn post_command() -> Command {
         .arg(path("games").help(
             "Draw the games of this JSON file, `{\"games\": [...]}` with the fields of the \
              calendar's events, instead of the stored ones",
+        ))
+        .arg(option("name").action(ArgAction::Append).help(
+            "A shorter name in this post only: <row>:home=<name> for our team or \
+             <row>:away=<name> for the opponent. May be given several times",
         ))
         .arg(option("venues").help("The home venues, comma-separated. Default: the saved ones"))
         .arg(
@@ -184,10 +189,15 @@ async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
         Some(file) => filed(file, saturday, sunday)?,
         None => stored(ctx, saturday, sunday).await?,
     };
-    let listed = rows(games, &venues);
+    let mut listed = rows(games, &venues);
     if listed.days.is_empty() {
         return Err("no home games at the venues this weekend".to_string());
     }
+    let names = shorter(matches.get_many::<String>("name").unwrap_or_default())?;
+    rename(&mut listed.days, &names).map_err(|misnamed| match misnamed {
+        Misnamed::Name => format!("a name in --name is 1 to {NAME_MOST} characters"),
+        Misnamed::Row(row) => format!("--name: there is no row {row} in the post"),
+    })?;
 
     let picture = render_png(
         &listed.days,
@@ -201,6 +211,28 @@ async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
     std::fs::write(path("out")?, picture)
         .map_err(|error| format!("could not write the picture: {}", error.kind()))?;
     Ok(templates.render(&listed.days, language))
+}
+
+/// The shorter names of `--name`, by row.
+fn shorter<'a>(
+    written: impl Iterator<Item = &'a String>,
+) -> Result<HashMap<String, Names>, &'static str> {
+    const WRITTEN: &str = "--name is written <row>:home=<name> or <row>:away=<name>";
+    let mut names: HashMap<String, Names> = HashMap::new();
+    for one in written {
+        let (row, rest) = one.split_once(':').ok_or(WRITTEN)?;
+        let (side, name) = rest.split_once('=').ok_or(WRITTEN)?;
+        if row.is_empty() {
+            return Err(WRITTEN);
+        }
+        let of_row = names.entry(row.to_string()).or_default();
+        match side {
+            "home" => of_row.home = Some(name.to_string()),
+            "away" => of_row.away = Some(name.to_string()),
+            _ => return Err(WRITTEN),
+        }
+    }
+    Ok(names)
 }
 
 /// The background of the file of `--background`.

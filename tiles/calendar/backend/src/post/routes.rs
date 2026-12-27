@@ -13,7 +13,6 @@ use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::serde_json::{json, Value};
 use skali_module_api::{sqlx, Ctx};
 
-use super::layout::Side;
 use super::look::{Look, LookInput};
 use super::names::Language;
 use super::render::{render_png, NotDrawn};
@@ -248,10 +247,7 @@ async fn draw(
             reason: "row_too_wide_for_area",
             game: Some(game),
             row: Some(row),
-            side: Some(match side {
-                Side::Home => "home",
-                Side::Away => "away",
-            }),
+            side: Some(side.word()),
         }),
         Ok(Err(NotDrawn::Failed(why))) => not_drawn(&why),
         Err(why) => not_drawn(&why.to_string()),
