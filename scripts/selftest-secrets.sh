@@ -288,7 +288,8 @@ deletes_the_data() { storage up club && storage delete && [[ ! -e "$STATE/volume
 check "backup-storage-delete deletes it" deletes_the_data
 # the only command in skali that removes that volume
 only_delete_removes_it() {
-    [[ "$(grep -l 'volume rm\|volume prune\|system prune' "$skali"/scripts/*.sh | grep -v selftest)" == "$skali/scripts/backup-storage.sh" ]]
+    # by file name: the folder skali is in may itself be named after the selftest
+    [[ "$(cd "$skali/scripts" && grep -l 'volume rm\|volume prune\|system prune' -- *.sh | grep -v '^selftest')" == backup-storage.sh ]]
 }
 check "no other script removes a volume" only_delete_removes_it
 reset_cluster
