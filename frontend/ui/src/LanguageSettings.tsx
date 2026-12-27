@@ -2,7 +2,6 @@
 
 import { ApiError, type SettingsChange } from "@skali/client";
 import { Button, FormField, Panel, SectionTitle, Select } from "@skali/kit";
-import { languageNames } from "@skali/kit/language";
 import { Languages } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { client } from "./client";
@@ -50,11 +49,8 @@ export function LanguageView(props: LanguageViewProps) {
             error={refusal ?? undefined}
           >
             <Select value={chosen} onChange={(event) => onChoose(event.target.value)}>
-              {Object.entries(languageNames).map(([code, name]) => (
-                <option key={code} value={code}>
-                  {name}
-                </option>
-              ))}
+              <option value="en">{generalTexts.english}</option>
+              <option value="sv">{generalTexts.swedish}</option>
             </Select>
           </FormField>
         </div>

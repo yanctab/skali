@@ -30,8 +30,6 @@ function, `myTexts.eventCount(3)`. Ask where the text is shown, never in a
 constant outside a component: the language is not known yet. Swedish words are
 those of [the terms](../../docs/swedish-terms.md). The kit's own parts write
 their own texts in the language in force.
-`languageNames`, from `@skali/kit/language`, gives each language by its own name,
-for a choice between them.
 
 A tile may have **one language only**, which is shown whatever the setting is.
 It has `en.ts`, the master file, and `index.ts` hands it to a form of its own:
