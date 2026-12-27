@@ -54,6 +54,7 @@ use std::process::ExitCode;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use skali_module_api::Module;
 
+use language::{Language, Source};
 use settings::SetError;
 
 pub use describe::describe;
@@ -194,6 +195,14 @@ enum SettingsCommand {
     /// Print skali's timezone, or set it when a name is given
     Timezone {
         /// A name in the tz database, e.g. Pacific/Auckland
+        name: Option<String>,
+        /// The Postgres to use; it must be migrated already
+        #[arg(long, env = "SKALI_DATABASE_URL")]
+        database_url: Option<String>,
+    },
+    /// Print the language in force and where it comes from, or choose it
+    Language {
+        /// en or sv
         name: Option<String>,
         /// The Postgres to use; it must be migrated already
         #[arg(long, env = "SKALI_DATABASE_URL")]
@@ -756,6 +765,23 @@ fn execute(
         }
         Command::Settings {
             acting,
+            command: SettingsCommand::Language { name, database_url },
+        } => {
+            let Some(acting) = acting else {
+                tracing::error!("this command needs --as <admin email>");
+                return ExitCode::FAILURE;
+            };
+            let result = block_on(settings_language(
+                database_url.as_deref(),
+                &acting,
+                name.as_deref(),
+                &modules,
+                &panel,
+            ));
+            print_result(result, "the settings command failed")
+        }
+        Command::Settings {
+            acting,
             command:
                 SettingsCommand::Mail {
                     database_url,
@@ -1190,6 +1216,36 @@ async fn settings_timezone(
     settings::timezone(&pool)
         .await
         .map_err(|error| error.to_string())
+}
+
+/// `skali settings language [<name>] --as <email>`: the language in force and
+/// where it comes from, after choosing it when a name is given.
+async fn settings_language(
+    database_url: Option<&str>,
+    acting: &str,
+    name: Option<&str>,
+    modules: &[Module],
+    layout: &PanelLayout,
+) -> Result<String, String> {
+    database::ensure_migrated(database_url, modules).await?;
+    let pool = database::pool(database_url).await?;
+    let admin = require_admin(&pool, acting).await?;
+    if let Some(name) = name {
+        let language = Language::from_code(name)
+            .ok_or_else(|| format!("there is no language {name}; choose en or sv"))?;
+        settings::set_language(&pool, admin.id, language, None)
+            .await
+            .map_err(|error| error.to_string())?;
+    }
+    let (language, source) = language::with_source(&pool, layout)
+        .await
+        .map_err(|error| error.to_string())?;
+    let source = match source {
+        Source::Admin => "chosen by an admin",
+        Source::PanelConfig => "from the panel config",
+        Source::Default => "the default",
+    };
+    Ok(format!("{} ({source})", language.code()))
 }
 
 /// `skali settings mail [set ...] --as <email>`: the mail settings in force,
@@ -3002,6 +3058,52 @@ mod tests {
                     ann,
                     serde_json::json!({ "from": "Europe/Stockholm", "to": "Pacific/Auckland" })
                 )]
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn settings_language_prints_the_language_and_its_source_and_sets_it() {
+        let (db, pool) = db_with_admin().await;
+        let url = db.url();
+        let run = |acting: &'static str, name: Option<&'static str>, config: &'static str| {
+            let url = url.clone();
+            async move {
+                let layout = panel_config::parse(config.as_bytes(), &[]).expect("a valid config");
+                settings_language(Some(&url), acting, name, &[], &layout).await
+            }
+        };
+        let ann = "ann@club.example";
+        let plain = r#"{"name": "Example Club"}"#;
+        let swedish = r#"{"name": "Example Club", "language": "sv"}"#;
+        let default = run(ann, None, plain).await;
+        let configured = run(ann, None, swedish).await;
+        let set = run(ann, Some("en"), swedish).await;
+        let unknown = run(ann, Some("xx"), swedish).await;
+        let refused = run("cy@club.example", Some("sv"), swedish).await;
+        let last = run(ann, None, swedish).await;
+        let filter = auth::audit::Filter {
+            action: Some("settings.language_set".to_string()),
+            limit: 50,
+            ..Default::default()
+        };
+        let entries: Vec<_> = auth::audit::list(&pool, &filter)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|entry| (entry.actor_user_id, entry.details))
+            .collect();
+        let ann = auth::store::find_user_id(&pool, ann).await.unwrap();
+        assert_eq!(
+            (default, configured, set, unknown, refused, last, entries),
+            (
+                Ok("en (the default)".to_string()),
+                Ok("sv (from the panel config)".to_string()),
+                Ok("en (chosen by an admin)".to_string()),
+                Err("there is no language xx; choose en or sv".to_string()),
+                Err("cy@club.example is not an admin".to_string()),
+                Ok("en (chosen by an admin)".to_string()),
+                vec![(ann, serde_json::json!({ "to": "en" }))]
             )
         );
     }

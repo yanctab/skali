@@ -34,6 +34,10 @@ An early skeleton. What works today:
   `skali settings timezone <name> --as <admin>`, on the General page at `/admin/general` or with
   `PUT /api/admin/settings` ([ADR 0030](docs/adr/0030-one-timezone.md)). A tile reads it
   with `ctx.timezone()`, as the calendar does;
+- one language for skali, English or Swedish: an admin chooses it on the General page, with
+  `skali settings language <name> --as <admin>` or with `PUT /api/admin/settings`. Until then it
+  is the panel config's `language`, else English
+  ([ADR 0032](docs/adr/0032-interface-language.md)). Resetting the theme leaves it;
 - build variants: `variants/<name>.toml` lists the tiles, and
   `just build <name>` builds a `skali` program with exactly those;
 - the program: `skali describe [--json]`, `skali serve` and
@@ -155,6 +159,9 @@ just run demo calendar source list --as ann@club.example
 just run demo settings timezone --as ann@club.example
                       print skali's timezone; give a tz database name, for example
                       `Pacific/Auckland`, to set it
+just run demo settings language --as ann@club.example
+                      print the language in force and where it comes from; give `en` or `sv` to
+                      choose it
 just run demo secret-key new
                       print a new key for SKALI_SECRET_KEY, which encrypts a stored mail
                       password
@@ -832,9 +839,10 @@ tile that is not in the build or one twice, names a language skali does
 not know, or has a blank section title.
 
 `language` is the language the deployment starts in, `en` or `sv`; without
-it that is English ([ADR 0032](docs/adr/0032-interface-language.md)). The
-texts of the kit follow it, and pages move over one at a time, so a Swedish
-panel is for now partly in English.
+it that is English, until an admin chooses one on the General page
+([ADR 0032](docs/adr/0032-interface-language.md)). The texts of the kit follow
+it, and pages move over one at a time, so a Swedish panel is for now partly in
+English.
 
 A tile may be left out. `just build` and `just dev` name such tiles, and
 the admin pages for users and groups mark them "Not on the
