@@ -1,0 +1,119 @@
+# Swedish terms
+
+The Swedish word for each term of skali's interface, so that every text file uses the same words
+([ADR 0032](adr/0032-interface-language.md)). This is the one document with Swedish in it, since the
+terms are its subject.
+
+**The developer has not approved the list yet.** A term marked **open (n)** is question n of the
+pull request that adds the list; the word given is the one proposed.
+
+## The platform
+
+| English | Swedish | Note |
+|---|---|---|
+| tile | ruta | **Open (7).** "Ruta" is what a person calls a square on a page. "Bricka" is the other choice, and sounds like a thing |
+| panel | startsida | **Open (8).** It is the page one starts on. "Panel" in Swedish reads as a control panel, as in an admin tool |
+| edit view | redigeringsläge | |
+| section (of the panel or the library) | avsnitt | Not "sektion", which in a club is a department, such as the football section |
+| group | grupp | |
+| user | användare | An account in skali |
+| member | medlem | Both of the organization and of a group |
+| admin (a person) | administratör | Written out; the menu heading "Admin" is "Administration" |
+| access (to a tile) | behörighet | "Vem får använda" where a sentence reads better. Not "åtkomst", which is the technical word |
+| the public | alla | The mark on a tile is "Öppen för alla" |
+| everyone (all logged-in users) | alla inloggade | So that it is not taken for the public |
+| admins only | bara administratörer | |
+| not permitted | saknar behörighet | |
+| switched off | avstängd | |
+| log in, log out | logga in, logga ut | |
+| account | konto | |
+| invite | bjuda in | |
+| setup link | lösenordslänk | **Open (10).** The link is where a password is chosen, for a new account and a forgotten one. "Aktiveringslänk" fits the first only |
+| password | lösenord | |
+| theme | tema | |
+| language | språk | |
+| timezone | tidszon | |
+| General (admin page) | Allmänt | |
+| audit log | händelselogg | |
+| settings | inställningar | "Calendar settings" is "Kalenderinställningar" |
+| save, cancel, delete, remove | spara, avbryt, radera, ta bort | "Radera" destroys; "ta bort" takes out of a list |
+
+## The context library
+
+| English | Swedish | Note |
+|---|---|---|
+| library | bibliotek | |
+| source | källa | |
+| crawl (verb, noun) | hämta, hämtning | The technical words ("krypa", "genomsöka") say nothing to a member |
+| page | sida | |
+| document | dokument | |
+| upload | ladda upp | |
+| search | sök | |
+| stale | inaktuell | "Up to date" is "aktuell" |
+
+## Calendar
+
+| English | Swedish | Note |
+|---|---|---|
+| calendar | kalender | |
+| event (any entry) | aktivitet | **Open (9).** It is Svenskalag's word. "Händelse" reads as something that happened; "evenemang" as a big arrangement |
+| event (the kind) | övrigt | The kind for what is no match, cup or practice |
+| match, game | match | One word for both |
+| game schedule | matchschema | |
+| cup | cup | |
+| practice | träning | |
+| kind (of an event) | typ | |
+| list, day, week, month (views) | lista, dag, vecka, månad | |
+| view (noun) | vy | |
+| today, previous, next | i dag, föregående, nästa | |
+| all day | heldag | |
+| filter | filter | |
+| season | säsong | The names `VT-26` and `HT-26` stay |
+| home team, away team | hemmalag, bortalag | |
+| series | serie | |
+| gathering | samling | As the calendar's own descriptions write it |
+| venue | plats | |
+| home venues | hemmaplaner | |
+| cancelled | inställd | |
+| sync (verb, noun) | synka, synkning | Shorter than "synkronisera", and common |
+| sync date | synkdatum | No page shows one today |
+| weekend post | helginlägg | "Inlägg" is what the mail of today calls it |
+| post picture, post text | inläggsbild, inläggstext | |
+| background | bakgrundsbild | |
+| template | mall | |
+
+## Teams
+
+| English | Swedish | Note |
+|---|---|---|
+| team | lag | |
+| coach | ledare | **Open (6).** See below |
+| practice times | träningstider | |
+| hall | hall | |
+| weekday | veckodag | |
+| team list | laglista | |
+| heading (on a team's page) | rubrik | |
+| delisted | saknas i laglistan | Says what happened; there is no good single word |
+| added by hand | tillagd för hand | |
+
+**Coach.** The Teams page lists under "Coaches" everyone that stands under the headings the admin
+names, which by default are "Tränare", "Assisterande tränare", "Coacher" and "Ledare".
+
+- **ledare** (proposed): the Swedish word for all adults who lead a team, team managers included,
+  so the list is never wrong. Each person's own role is still shown as the website writes it.
+- **tränare**: the closer translation of "coach", and what most visitors look for. It is wrong for
+  a team manager who stands in the same list.
+
+## Mail
+
+| English | Swedish | Note |
+|---|---|---|
+| mail (a message) | mejl | **Open (11).** "E-post" is kept for the address and the system: "e-postadress" |
+| email address | e-postadress | |
+| weekly mail | veckoutskick | |
+| send, send now | skicka, skicka nu | |
+| sending (noun) | utskick | |
+| sender | avsändare | |
+| recipient | mottagare | |
+| subject | ämne | |
+| attachment | bilaga | |
