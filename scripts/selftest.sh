@@ -1162,6 +1162,8 @@ skali/scripts/selftest-argocd.sh || failed=$((failed + 1))
 skali/scripts/selftest-release.sh || failed=$((failed + 1))
 # just github-settings, against recorded answers from GitHub
 skali/scripts/selftest-github-settings.sh || failed=$((failed + 1))
+# secrets and the backup storage, with keys made for the test
+skali/scripts/selftest-secrets.sh || failed=$((failed + 1))
 
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) failed."

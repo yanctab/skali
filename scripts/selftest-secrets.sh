@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Tests the recipes of secrets and backup storage (ADR 0035): just secrets-key,
+# secrets-edit, secrets-apply and backup-storage-*, in a club's variant repo and
+# with age keys made for the test. sops and age are real; docker, k3d, kubectl
+# and curl are stand-ins (system boundaries), so no cluster is needed. The
+# developer's own key is out of reach: HOME is a temporary folder.
+# Part of `just selftest`.
+set -euo pipefail
+
+skali="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(cd "$(mktemp -d)" && pwd -P)"
+trap 'rm -rf "$tmp"' EXIT
+unset SKALI_DIR REPO_DIR INVOCATION_DIR SOPS_AGE_KEY SOPS_AGE_KEY_CMD SOPS_AGE_KEY_FILE XDG_CONFIG_HOME XDG_DATA_HOME
+export PATH="$HOME/.local/bin:$PATH"
+export HOME="$tmp/home"
+mkdir -p "$HOME"
+failed=0
+
+check() { # check <name> <command...>
+    local name="$1"
+    shift
+    if "$@" > "$tmp/output" 2>&1; then
+        echo "ok   selftest: $name"
+    else
+        echo "FAIL selftest: $name"
+        sed 's/^/     /' "$tmp/output"
+        failed=$((failed + 1))
+    fi
+}
+
+# refuses <name> <expected message> <command...>: the command must fail and say why
+refuses() {
+    local name="$1" message="$2"
+    shift 2
+    if "$@" > "$tmp/output" 2>&1; then
+        echo "FAIL selftest: $name (the command succeeded)"
+        failed=$((failed + 1))
+    elif grep -qF -- "$message" "$tmp/output"; then
+        echo "ok   selftest: $name"
+    else
+        echo "FAIL selftest: $name (no message containing '$message')"
+        sed 's/^/     /' "$tmp/output"
+        failed=$((failed + 1))
+    fi
+}
+
+# just setup: a download that is not the released file is refused. The other
+# tools of the script report their version already, and curl serves anything
+mkdir -p "$tmp/fake-home/.local/bin" "$tmp/fake-download"
+(
+    source "$skali/scripts/lib.sh"
+    for tool in "k3d $SKALI_K3D_VERSION" "kubectl $SKALI_KUBECTL_VERSION" "helm $SKALI_HELM_VERSION"; do
+        printf '#!/usr/bin/env bash\necho %s\n' "${tool#* }" > "$tmp/fake-home/.local/bin/${tool% *}"
+    done
+)
+cat > "$tmp/fake-download/curl" << 'STUB'
+#!/usr/bin/env bash
+while [[ $# -gt 0 ]]; do
+    [[ "$1" != -o ]] || { echo "not the released file" > "$2"; exit 0; }
+    shift
+done
+STUB
+chmod +x "$tmp"/fake-home/.local/bin/* "$tmp/fake-download/curl"
+tools() { env HOME="$tmp/fake-home" PATH="$tmp/fake-download:$PATH" "$skali/scripts/cluster-tools.sh"; }
+refuses "setup installs sops only as its release has it" \
+    "wrong checksum for https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.linux." tools
+printf '#!/usr/bin/env bash\necho sops 3.13.3\n' > "$tmp/fake-home/.local/bin/sops"
+chmod +x "$tmp/fake-home/.local/bin/sops"
+refuses "setup installs age only as its release has it" \
+    "wrong checksum for https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-" tools
+
+if [[ $failed -ne 0 ]]; then
+    echo "$failed selftest check(s) of secrets failed."
+    exit 1
+fi

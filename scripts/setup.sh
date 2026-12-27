@@ -57,7 +57,8 @@ if ! id -nG "$USER" | tr ' ' '\n' | grep -qx docker; then
 fi
 
 # The local cluster: openssl makes its certificate authority; k3d, kubectl and
-# helm go into ~/.local/bin, which needs no sudo
+# helm go into ~/.local/bin, which needs no sudo, as do sops and age, which the
+# secrets are encrypted with
 need openssl || sudo apt-get install -y openssl
 "$SKALI_DIR/scripts/cluster-tools.sh"
 # Lint checks the GitHub workflows with it
