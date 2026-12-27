@@ -68,3 +68,15 @@ it("shows the picture of the ticked games to download, or why there is none", as
     ],
   });
 });
+
+it("names the game that is too wide for the area", () => {
+  const markup = renderToStaticMarkup(
+    h(Picture, {
+      png: null,
+      reason: "row_too_wide_for_area",
+      game: "Saturday 10:00 P12 – North IF",
+    }),
+  );
+
+  expect(markup).toContain("The text of Saturday 10:00 P12 – North IF is too wide for the area");
+});

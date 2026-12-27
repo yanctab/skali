@@ -46,11 +46,11 @@ fn the_answer_has_the_picture_as_a_png_of_the_backgrounds_size() {
 }
 
 #[test]
-fn a_list_too_long_for_the_area_gives_the_text_without_a_picture() {
+fn a_game_too_wide_for_the_area_is_named_in_place_of_the_picture() {
     run(async {
         let app = TestApp::new(tile_calendar::module()).await;
         // Too wide for the right half at any size of the font
-        let opponent = "North ".repeat(60);
+        let opponent = "Far ".repeat(60);
         let (_, ids) = next_weekend(&app, &[("P12", "10", &opponent)]).await;
         let admin = app.admin().await;
         app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
@@ -64,11 +64,18 @@ fn a_list_too_long_for_the_area_gives_the_text_without_a_picture() {
         assert_eq!(
             (
                 answer.status,
-                text.contains("North"),
+                text.contains("Far"),
                 &body["png_base64"],
-                &body["picture_refused"]
+                &body["picture_refused"],
+                &body["picture_refused_game"]
             ),
-            (200, true, &json!(null), &json!("too_many_games_for_area"))
+            (
+                200,
+                true,
+                &json!(null),
+                &json!("row_too_wide_for_area"),
+                &json!(format!("Saturday 10:00 P12 – {}", opponent.trim()))
+            )
         );
     });
 }

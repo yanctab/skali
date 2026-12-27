@@ -9,6 +9,8 @@ export interface Written {
   png_base64: string | null;
   /** Why there is no picture; null when there is one. */
   picture_refused: string | null;
+  /** The game whose row is too wide for the area. */
+  picture_refused_game?: string | null;
 }
 
 /**

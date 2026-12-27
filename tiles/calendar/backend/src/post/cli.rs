@@ -11,7 +11,7 @@ use super::image::{self, Image};
 use super::look::LookInput;
 use super::mail;
 use super::names::Language;
-use super::render::render_png;
+use super::render::{render_png, NotDrawn};
 use super::rows::{rows, Input};
 use super::template::Templates;
 use super::{games, saved, settings, weekend_of};
@@ -196,7 +196,8 @@ async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
         &background.bytes,
         &background.content_type,
         language,
-    )?;
+    )
+    .map_err(NotDrawn::message)?;
     std::fs::write(path("out")?, picture)
         .map_err(|error| format!("could not write the picture: {}", error.kind()))?;
     Ok(templates.render(&listed.days, language))

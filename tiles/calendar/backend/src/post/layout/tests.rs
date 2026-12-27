@@ -43,7 +43,7 @@ fn rows(count: usize) -> Vec<Row> {
 
 /// The size of the list of `count` rows, and whether all of it is inside the
 /// area; or why it is refused.
-fn laid_out(count: usize) -> Result<(f32, bool), &'static str> {
+fn laid_out(count: usize) -> Result<(f32, bool), Refused> {
     let rows = rows(count);
     let block = Block {
         heading: saturday(),
@@ -86,7 +86,7 @@ fn the_text_shrinks_as_rows_are_added_and_too_many_are_refused() {
 
     assert_eq!(
         (few > many, few_inside, many_inside, laid_out(60)),
-        (true, true, true, Err(TOO_MANY))
+        (true, true, true, Err(Refused::TooMany))
     );
 }
 
@@ -356,7 +356,7 @@ fn a_heading_without_a_weekday_is_all_in_the_date_weight() {
 
 /// The size of a list whose heading is far wider than its row, or why it is
 /// refused.
-fn long_heading(heading_size: u16) -> Result<f32, &'static str> {
+fn long_heading(heading_size: u16) -> Result<f32, Refused> {
     let rows = rows(1);
     let block = Block {
         heading: vec![part("Saturday", true), part(&" 6 Feb".repeat(7), false)],
@@ -378,7 +378,7 @@ fn the_text_shrinks_until_all_runs_of_the_widest_heading_fit() {
 
     assert_eq!(
         (width <= AREA.width, long_heading(200)),
-        (true, Err(TOO_MANY)),
+        (true, Err(Refused::TooMany)),
         "{size}"
     );
 }

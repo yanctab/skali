@@ -13,10 +13,9 @@ use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::serde_json::{json, Value};
 use skali_module_api::{sqlx, Ctx};
 
-use super::layout::TOO_MANY;
 use super::look::{Look, LookInput};
 use super::names::Language;
-use super::render::render_png;
+use super::render::{render_png, NotDrawn};
 use super::rows::{rows, Day, Input, Rows};
 use super::saved::{self, Fields};
 use super::settings::{self, Change, Settings};
@@ -127,6 +126,7 @@ pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Resp
         "text": made.text,
         "png_base64": picture.png_base64,
         "picture_refused": picture.picture_refused,
+        "picture_refused_game": picture.picture_refused_game,
     }))
     .into_response()
 }
@@ -135,7 +135,20 @@ pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Resp
 pub(super) struct Made {
     pub text: String,
     /// The picture as a PNG, or why there is none.
-    pub picture: Result<Vec<u8>, &'static str>,
+    pub picture: Result<Vec<u8>, Refusal>,
+}
+
+/// Why a post has no picture, as the routes answer it.
+pub(super) struct Refusal {
+    pub reason: &'static str,
+    /// The game whose row is too wide for the area.
+    pub game: Option<String>,
+}
+
+impl From<&'static str> for Refusal {
+    fn from(reason: &'static str) -> Self {
+        Refusal { reason, game: None }
+    }
 }
 
 /// The post of these days, with the saved templates, look and background;
@@ -156,13 +169,19 @@ pub(super) async fn make(ctx: &Ctx, settings: &Settings, days: Vec<Day>) -> Opti
 struct Drawn {
     png_base64: Option<String>,
     picture_refused: Option<&'static str>,
+    picture_refused_game: Option<String>,
 }
 
-impl From<Result<Vec<u8>, &'static str>> for Drawn {
-    fn from(drawn: Result<Vec<u8>, &'static str>) -> Self {
+impl From<Result<Vec<u8>, Refusal>> for Drawn {
+    fn from(drawn: Result<Vec<u8>, Refusal>) -> Self {
+        let (png, refusal) = match drawn {
+            Ok(png) => (Some(png), None),
+            Err(refusal) => (None, Some(refusal)),
+        };
         Drawn {
-            picture_refused: drawn.as_ref().err().copied(),
-            png_base64: drawn.ok().map(|png| STANDARD.encode(png)),
+            png_base64: png.map(|png| STANDARD.encode(png)),
+            picture_refused: refusal.as_ref().map(|refusal| refusal.reason),
+            picture_refused_game: refusal.and_then(|refusal| refusal.game),
         }
     }
 }
@@ -173,14 +192,14 @@ async fn draw(
     days: Vec<Day>,
     look: Look,
     templates: Templates,
-) -> Result<Result<Vec<u8>, &'static str>, sqlx::Error> {
+) -> Result<Result<Vec<u8>, Refusal>, sqlx::Error> {
     // A picture that could not be drawn: the cause is logged
     let not_drawn = |cause: &str| {
         tracing::warn!(cause, "the weekend post picture could not be drawn");
-        Err("render_failed")
+        Err("render_failed".into())
     };
     let Some(background) = image::background(ctx.db()).await? else {
-        return Ok(Err("no_background"));
+        return Ok(Err("no_background".into()));
     };
     // Drawing takes a while, so it is kept off the server's own threads
     let drawn = tokio::task::spawn_blocking(move || {
@@ -196,8 +215,12 @@ async fn draw(
     });
     Ok(match drawn.await {
         Ok(Ok(png)) => Ok(png),
-        Ok(Err(why)) if why == TOO_MANY => Err("too_many_games_for_area"),
-        Ok(Err(why)) => not_drawn(&why),
+        Ok(Err(NotDrawn::TooMany)) => Err("too_many_games_for_area".into()),
+        Ok(Err(NotDrawn::TooWide(game))) => Err(Refusal {
+            reason: "row_too_wide_for_area",
+            game: Some(game),
+        }),
+        Ok(Err(NotDrawn::Failed(why))) => not_drawn(&why),
         Err(why) => not_drawn(&why.to_string()),
     })
 }
@@ -265,7 +288,7 @@ pub async fn save_sample(ctx: Ctx) -> Response {
     let png = match draw(&ctx, sample::days(sample::USUAL), look, templates).await {
         Ok(Ok(png)) => png,
         // The sample there was stays
-        Ok(Err(reason)) => return refused(StatusCode::CONFLICT, reason),
+        Ok(Err(refusal)) => return refused(StatusCode::CONFLICT, refusal.reason),
         Err(_) => return failed(),
     };
     if image::set_sample(ctx.db(), &png).await.is_err() {

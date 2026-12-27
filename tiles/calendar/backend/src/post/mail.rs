@@ -407,7 +407,7 @@ async fn compose(
                 bytes,
             }),
         ),
-        Err(refused) => (format!("{LEAD}\n\n{}", no_picture(refused)), None),
+        Err(refused) => (format!("{LEAD}\n\n{}", no_picture(refused.reason)), None),
     };
     Some(Some(Mail {
         to: Vec::new(),
@@ -422,7 +422,9 @@ async fn compose(
 fn no_picture(refused: &str) -> String {
     let why = match refused {
         "no_background" => "det finns ingen bakgrundsbild",
-        "too_many_games_for_area" => "matcherna får inte plats i bildens textyta",
+        "too_many_games_for_area" | "row_too_wide_for_area" => {
+            "matcherna får inte plats i bildens textyta"
+        }
         _ => "bilden gick inte att rita",
     };
     format!("Bilden kunde inte göras: {why}.")

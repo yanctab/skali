@@ -9,6 +9,7 @@ const PREVIEW = "/admin/weekend-post/preview";
 const undrawn: Record<string, string> = {
   no_background: "No background yet. Upload one above to see the preview.",
   too_many_games_for_area: "The made-up games do not fit the area. Make it bigger.",
+  row_too_wide_for_area: "A made-up game is too wide for the area. Make it wider.",
   render_failed: "The preview could not be drawn. Upload the background again.",
 };
 

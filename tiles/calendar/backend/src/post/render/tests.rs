@@ -25,7 +25,7 @@ fn the_font_database_holds_the_bundled_fonts_and_no_other() {
 }
 
 /// The SVG of a list of one game, on a picture of 1000 by 500.
-fn one_game(look: &Look) -> Result<String, &'static str> {
+fn one_game(look: &Look) -> Result<String, String> {
     let rows = [Row {
         id: "1".to_string(),
         starts_at: chrono::DateTime::parse_from_rfc3339("2027-02-06T10:00:00+01:00").unwrap(),
@@ -42,7 +42,8 @@ fn one_game(look: &Look) -> Result<String, &'static str> {
     };
     let db = fontdb();
     let measure = measure(&db, look.font);
-    let layout = lay_out(&[block], look, (1000, 500), &measure)?;
+    let layout =
+        lay_out(&[block], look, (1000, 500), &measure).map_err(|why| format!("{why:?}"))?;
     Ok(svg(&layout, look, "bg", (1000, 500)))
 }
 
