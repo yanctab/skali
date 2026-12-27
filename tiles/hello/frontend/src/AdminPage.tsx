@@ -11,16 +11,14 @@ import {
   type TilePageProps,
 } from "@skali/kit";
 import { useEffect, useState, type FormEvent } from "react";
+import { helloTexts } from "./texts";
 
 /** Why the server refused a greeting, by its reason. */
-const refusals: Record<string, string> = {
-  text_empty: "The greeting cannot be empty.",
-  text_too_long: "The greeting is too long. Use at most 200 characters.",
-};
-
 function refusal(error: unknown): string {
   const reason = error instanceof ApiError ? error.reason : null;
-  return refusals[reason ?? ""] ?? "Could not change the greeting. Try again.";
+  if (reason === "text_empty") return helloTexts.emptyGreeting;
+  if (reason === "text_too_long") return helloTexts.greetingTooLong;
+  return helloTexts.changeFailed;
 }
 
 export function AdminPage({ client, moduleId }: TilePageProps) {
@@ -55,22 +53,24 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
   }
 
   return (
-    <PageLayout title="Hello settings" lead="Choose what the Hello page says.">
+    <PageLayout title={helloTexts.settingsTitle} lead={helloTexts.settingsLead}>
       <div className="max-w-md">
         <Panel>
-          <SectionTitle icon={<MessageSquare size={20} />}>The Hello page</SectionTitle>
-          {failed && <Message>The greeting could not be loaded.</Message>}
+          <SectionTitle icon={<MessageSquare size={20} />}>
+            {helloTexts.settingsSection}
+          </SectionTitle>
+          {failed && <Message>{helloTexts.loadFailed}</Message>}
           {greeting !== null && (
             <form onSubmit={submit} className="flex flex-col items-start gap-4">
               {message && <Message>{message}</Message>}
-              {done && <p role="status">The greeting is changed.</p>}
+              {done && <p role="status">{helloTexts.changed}</p>}
               <div className="w-full">
-                <FormField label="Greeting">
+                <FormField label={helloTexts.greetingLabel}>
                   <TextInput name="text" defaultValue={greeting} />
                 </FormField>
               </div>
               <Button type="submit" disabled={waiting}>
-                Change greeting
+                {helloTexts.change}
               </Button>
             </form>
           )}
