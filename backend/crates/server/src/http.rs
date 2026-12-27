@@ -474,9 +474,7 @@ async fn set_settings(
     if let Some(timezone) = &body.timezone {
         match settings::set_timezone(&state.pool, admin.id, timezone, Some(ip)).await {
             Ok(()) => {}
-            Err(SetError::TimezoneUnknown) => {
-                return ApiError::timezone_unknown().into_response()
-            }
+            Err(SetError::TimezoneUnknown) => return ApiError::timezone_unknown().into_response(),
             Err(SetError::Database(error)) => {
                 tracing::error!(%error, "could not set the timezone");
                 return StatusCode::INTERNAL_SERVER_ERROR.into_response();
@@ -484,7 +482,8 @@ async fn set_settings(
         }
     }
     if let Some(language) = language {
-        if let Err(error) = settings::set_language(&state.pool, admin.id, language, Some(ip)).await {
+        if let Err(error) = settings::set_language(&state.pool, admin.id, language, Some(ip)).await
+        {
             tracing::error!(%error, "could not set the language");
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
@@ -3981,7 +3980,12 @@ mod tests {
         let dropped = theme_as_visitor(&state).await["language"].clone();
         assert_eq!(
             (status, chosen, read, dropped),
-            (StatusCode::NO_CONTENT, json!("en"), json!("en"), json!("sv"))
+            (
+                StatusCode::NO_CONTENT,
+                json!("en"),
+                json!("en"),
+                json!("sv")
+            )
         );
     }
 
