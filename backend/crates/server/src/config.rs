@@ -58,12 +58,16 @@ pub struct Smtp {
     /// The address every mail is from, and answered to.
     pub from: String,
     pub from_name: Option<String>,
+    /// The server keeps the mail for someone to read, and delivers none.
+    pub test_inbox: bool,
 }
 
 impl Smtp {
     /// The settings in the `SKALI_SMTP_*` variables, as `variable` reads
     /// them; `None` when not one is set. An empty variable is not set. Settings
     /// that are only partly filled in are refused, with what is missing.
+    /// `SKALI_SMTP_TEST_INBOX` only says something of the others: alone it
+    /// sets nothing up.
     pub fn read(variable: impl Fn(&str) -> Option<String>) -> Result<Option<Smtp>, String> {
         let set =
             |name: &str| variable(&format!("SKALI_SMTP_{name}")).filter(|value| !value.is_empty());
@@ -80,7 +84,13 @@ impl Smtp {
             return Ok(None);
         }
         let port = set("PORT").map(|port| port.parse());
+        let test_inbox = match set("TEST_INBOX").as_deref() {
+            None | Some("false") => false,
+            Some("true") => true,
+            Some(_) => return Err("SKALI_SMTP_TEST_INBOX is not true or false".to_string()),
+        };
         let parts = Parts {
+            test_inbox,
             host: set("HOST"),
             port: port
                 .transpose()
@@ -146,6 +156,7 @@ impl Smtp {
             security,
             from,
             from_name: parts.from_name,
+            test_inbox: parts.test_inbox,
         })
     }
 }
@@ -159,6 +170,7 @@ pub(crate) struct Parts {
     pub password: Option<String>,
     pub from: Option<String>,
     pub from_name: Option<String>,
+    pub test_inbox: bool,
 }
 
 /// Why [`Parts`] make no settings; each caller says it in its own words.
@@ -261,6 +273,7 @@ mod tests {
                 security: Security::StartTls(None),
                 from: "panel@club.example".to_string(),
                 from_name: None,
+                test_inbox: false,
             }))
         );
     }
@@ -287,6 +300,7 @@ mod tests {
                 })),
                 from: "panel@club.example".to_string(),
                 from_name: Some("Example Club".to_string()),
+                test_inbox: false,
             }))
         );
     }

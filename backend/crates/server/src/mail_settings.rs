@@ -86,6 +86,7 @@ impl Stored {
             password: None,
             from: Some(self.from),
             from_name: self.from_name,
+            test_inbox: self.test_inbox,
         })
         .map_err(|why| format!("the stored mail settings are not usable: {why:?}"))
     }
@@ -117,7 +118,7 @@ impl From<&Smtp> for Stored {
             user: smtp.security.login().map(|login| login.user.clone()),
             from: smtp.from.clone(),
             from_name: smtp.from_name.clone(),
-            test_inbox: false,
+            test_inbox: smtp.test_inbox,
         }
     }
 }
@@ -163,6 +164,7 @@ fn checked(change: &MailChange) -> Result<Smtp, SetError> {
         password: None,
         from: given(&change.from),
         from_name: optional(&change.from_name),
+        test_inbox: change.test_inbox,
     })
     .map_err(|why| {
         SetError::Invalid(
@@ -227,10 +229,7 @@ pub async fn set(
 ) -> Result<(), SetError> {
     refuse_over(deployment)?;
     let smtp = checked(change)?;
-    let to = Stored {
-        test_inbox: change.test_inbox,
-        ..Stored::from(&smtp)
-    };
+    let to = Stored::from(&smtp);
     let mut tx = pool.begin().await?;
     // Locked, so that a change made at the same time cannot make `from` wrong
     let from = select(&mut *tx, "FOR UPDATE").await?;
@@ -260,7 +259,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use clap::Parser;
-    use skali_module_api::{Mail, Module, Permission, Rule, Tile};
+    use skali_module_api::{Mail, MailError, MailState, Module, Permission, Rule, Tile};
 
     use crate::auth::store;
     use crate::fake_smtp::FakeSmtp;
@@ -669,6 +668,84 @@ mod tests {
                     .to_vec(),
                 serde_json::json!({ "source": "none" })
             )
+        );
+    }
+
+    /// What `ctx.mail().state()` reads with these `SKALI_SMTP_*` variables.
+    async fn state(db: &TestDb, set: &[(&str, &str)]) -> Result<MailState, MailError> {
+        let smtp = crate::config::Smtp::read(|variable| {
+            set.iter()
+                .find(|(name, _)| variable == format!("SKALI_SMTP_{name}"))
+                .map(|(_, value)| value.to_string())
+        })
+        .unwrap();
+        let mailer = crate::mail::in_force(db.pool().await, smtp);
+        mailer.state().await
+    }
+
+    const DEPLOYMENT: [(&str, &str); 2] = [
+        ("HOST", "smtp.club.example"),
+        ("FROM", "panel@club.example"),
+    ];
+
+    #[tokio::test]
+    async fn the_deployment_marks_its_server_as_a_test_inbox() {
+        let db = deployment().await;
+        let marked = [&DEPLOYMENT[..], &[("TEST_INBOX", "true")]].concat();
+        let unmarked = [&DEPLOYMENT[..], &[("TEST_INBOX", "false")]].concat();
+        assert_eq!(
+            [
+                state(&db, &marked).await,
+                state(&db, &unmarked).await,
+                state(&db, &DEPLOYMENT).await,
+            ],
+            [
+                Ok(MailState::TestInbox),
+                Ok(MailState::Configured),
+                Ok(MailState::Configured),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_stored_setting_marks_the_server_as_a_test_inbox() {
+        let db = deployment().await;
+        let none = state(&db, &[]).await;
+        mail(&db, &SET).await.unwrap();
+        let unmarked = state(&db, &[]).await;
+        mail(&db, &[&SET[..], &["--test-inbox"]].concat())
+            .await
+            .unwrap();
+        assert_eq!(
+            [none, unmarked, state(&db, &[]).await],
+            [
+                Ok(MailState::NotConfigured),
+                Ok(MailState::Configured),
+                Ok(MailState::TestInbox),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_test_inbox_variable_alone_leaves_the_stored_settings_in_force() {
+        let db = deployment().await;
+        mail(&db, &SET).await.unwrap();
+        let alone = [("TEST_INBOX", "true")];
+        assert_eq!(state(&db, &alone).await, Ok(MailState::Configured));
+    }
+
+    #[test]
+    fn a_test_inbox_variable_that_is_not_true_or_false_is_refused() {
+        let read = crate::config::Smtp::read(|variable| {
+            [&DEPLOYMENT[..], &[("TEST_INBOX", "yes")]]
+                .concat()
+                .iter()
+                .find(|(name, _)| variable == format!("SKALI_SMTP_{name}"))
+                .map(|(_, value)| value.to_string())
+        });
+        assert_eq!(
+            read,
+            Err("SKALI_SMTP_TEST_INBOX is not true or false".to_string())
         );
     }
 }

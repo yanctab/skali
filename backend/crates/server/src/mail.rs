@@ -316,7 +316,12 @@ fn without_addresses(error: &lettre::transport::smtp::Error) -> String {
 
 impl Mailer for SmtpMailer {
     fn state(&self) -> StateRead<'_> {
-        Box::pin(async { Ok(MailState::Configured) })
+        Box::pin(async {
+            Ok(match self.settings.test_inbox {
+                true => MailState::TestInbox,
+                false => MailState::Configured,
+            })
+        })
     }
 
     fn send<'a>(&'a self, mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
@@ -530,6 +535,7 @@ mod tests {
             security: Security::None,
             from: "panel@club.example".to_string(),
             from_name: Some("Example Club".to_string()),
+            test_inbox: false,
         }
     }
 
