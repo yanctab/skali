@@ -1,6 +1,6 @@
 import { ApiError } from "@skali/client";
 import { Button, ConfirmDialog, Hint, Message } from "@skali/kit";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { SentNow } from "./MailSendNow";
 
 /** What sending to everyone would do now, as the route answers it. */
@@ -79,16 +79,29 @@ interface Props {
 
 /**
  * Mails the post the weekly mail sends next to the list, after saying what that does. It is the
- * danger button, as a mail to everyone cannot be taken back, so that it is not taken for Send now
- * to me.
+ * danger button, as a mail to everyone cannot be taken back, and has a panel of its own, so that it
+ * is not taken for Send now to me also where the theme's secondary colour is red.
  */
 export function MailSendToAll({ read, send, sent }: Props) {
   const [asked, setAsked] = useState<Coming | null>(null);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const wasAsked = useRef(false);
+
+  // The focus goes back to the button when the dialog has closed, also while
+  // it sends: else it is lost with the dialog and Tab starts over at the top
+  useEffect(() => {
+    if (asked) wasAsked.current = true;
+    else if (wasAsked.current) {
+      wasAsked.current = false;
+      button.current?.focus();
+    }
+  }, [asked]);
 
   async function ask() {
+    if (busy) return;
     setSaid(null);
     setFailed(null);
     setBusy(true);
@@ -126,10 +139,11 @@ export function MailSendToAll({ read, send, sent }: Props) {
   return (
     <div className="flex flex-col items-start gap-3">
       <Hint>
-        To everyone on the list, without waiting for the day to send. It counts as the
-        weekend&apos;s sending.
+        The post the weekly mail sends next, to everyone on the list, without waiting for the day to
+        send. It counts as the weekend&apos;s sending.
       </Hint>
-      <Button variant="danger" disabled={busy} onClick={() => void ask()}>
+      {/* aria-disabled, not disabled, so that it can keep and take back the focus */}
+      <Button ref={button} variant="danger" aria-disabled={busy} onClick={() => void ask()}>
         Send now to everyone
       </Button>
       {asked && shown && (
