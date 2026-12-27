@@ -7,6 +7,8 @@ const refusals: Record<string, string> = {
   no_background: "No background yet. Upload one above, then save the sample.",
   too_many_games_for_area:
     "The made-up games do not fit the area. Make it bigger and save the look.",
+  row_too_wide_for_area:
+    "A made-up game is too wide for the area. Make it wider and save the look.",
   render_failed: "The sample could not be drawn. Upload the background again.",
 };
 

@@ -7,7 +7,7 @@ import {
   SectionTitle,
   type TilePageProps,
 } from "@skali/kit";
-import { useEffect, useState } from "react";
+import { type ComponentProps, useEffect, useState } from "react";
 import { dayName } from "../schedule";
 import { Picture } from "./Picture";
 import { PostRows, type Post } from "./PostRows";
@@ -28,9 +28,7 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
   const [reading, setReading] = useState(false);
   const [unread, setUnread] = useState(false);
   const [text, setText] = useState<string | null>(null);
-  const [picture, setPicture] = useState<{ png: string | null; reason: string | null } | null>(
-    null,
-  );
+  const [picture, setPicture] = useState<ComponentProps<typeof Picture> | null>(null);
   const [unwritten, setUnwritten] = useState(false);
   const [changed, setChanged] = useState(false);
 
@@ -51,7 +49,13 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
         if (overtaken) return;
         if (answer !== "rows_changed") {
           setText(answer?.text ?? null);
-          setPicture(answer && { png: answer.png_base64, reason: answer.picture_refused });
+          setPicture(
+            answer && {
+              png: answer.png_base64,
+              reason: answer.picture_refused,
+              game: answer.picture_refused_game,
+            },
+          );
           return;
         }
         setChanged(true);

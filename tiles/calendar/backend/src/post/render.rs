@@ -9,10 +9,10 @@ use resvg::usvg::{self, fontdb, FontdbResolver};
 use resvg::{tiny_skia, usvg::Transform};
 
 use super::auto;
-use super::layout::{layout, Block, Item, Layout, Rect, RowStyle};
+use super::layout::{layout, Block, Item, Layout, Rect, Refused, RowStyle, TOO_MANY};
 use super::look::{chip_colour, chip_text, Area, Font, Look, Weight};
-use super::names::Language;
-use super::rows::Day;
+use super::names::{weekday, Language};
+use super::rows::{Day, Row};
 use super::template::Templates;
 
 #[cfg(test)]
@@ -53,6 +53,54 @@ pub fn fontdb() -> fontdb::Database {
 /// background.
 const SIZES: (f32, f32) = (0.016, 0.045);
 
+/// Why there is no picture.
+#[derive(Debug)]
+pub enum NotDrawn {
+    /// There are too many rows for the area.
+    TooMany,
+    /// The row of this game is wider than the area.
+    TooWide(String),
+    /// The drawing failed, for this cause.
+    Failed(String),
+}
+
+impl NotDrawn {
+    /// What the command line says.
+    pub fn message(self) -> String {
+        match self {
+            NotDrawn::TooMany => TOO_MANY.to_string(),
+            NotDrawn::TooWide(game) => format!(
+                "the text of {game} is too wide for the area: untick the game, make the area \
+                 wider, choose a narrower font, or leave the club's name off the team with the \
+                 source's Team suffix"
+            ),
+            NotDrawn::Failed(cause) => cause,
+        }
+    }
+}
+
+impl From<&str> for NotDrawn {
+    fn from(cause: &str) -> Self {
+        NotDrawn::Failed(cause.to_string())
+    }
+}
+
+/// A game as a message names it, such as `Saturday 10:00 P12 – North IF`.
+fn name(day: &Day, row: &Row) -> String {
+    let teams: Vec<&str> = row
+        .chips
+        .iter()
+        .chain(&row.opponent)
+        .map(|team| team.trim())
+        .collect();
+    format!(
+        "{} {} {}",
+        weekday(day.date, Language::English),
+        row.starts_at.format("%H:%M"),
+        teams.join(" – ")
+    )
+}
+
 /// The days drawn on the background, as a PNG of the background's size.
 pub fn render_png(
     days: &[Day],
@@ -61,7 +109,7 @@ pub fn render_png(
     background: &[u8],
     content_type: &str,
     language: Language,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, NotDrawn> {
     const UNREADABLE: &str = "the background could not be read as a picture";
     let size = imagesize::blob_size(background).map_err(|_| UNREADABLE)?;
     let (width, height) = (size.width as u32, size.height as u32);
@@ -76,7 +124,13 @@ pub fn render_png(
             rows: &day.rows,
         })
         .collect();
-    let layout = lay_out(&blocks, look, (width, height), &measure)?;
+    let layout =
+        lay_out(&blocks, look, (width, height), &measure).map_err(|refused| match refused {
+            Refused::TooMany => NotDrawn::TooMany,
+            Refused::TooWide { block, row } => {
+                NotDrawn::TooWide(name(&days[block], &days[block].rows[row]))
+            }
+        })?;
 
     let picture = format!("data:{content_type};base64,{}", STANDARD.encode(background));
     let fonts = db.clone();
@@ -100,13 +154,13 @@ pub fn render_png(
     };
     draw(&alone, &mut pixmap)?;
     if pixmap.data().iter().all(|byte| *byte == 0) {
-        return Err("the background could not be decoded".to_string());
+        return Err("the background could not be decoded".into());
     }
     pixmap.fill(tiny_skia::Color::TRANSPARENT);
     draw(&layout, &mut pixmap)?;
     pixmap
         .encode_png()
-        .map_err(|_| "could not write the picture".to_string())
+        .map_err(|_| "could not write the picture".into())
 }
 
 /// The list laid out on a picture of this size, as the look has it.
@@ -115,7 +169,7 @@ fn lay_out(
     look: &Look,
     (width, height): (u32, u32),
     measure: &dyn Fn(&str, Weight, f32) -> f32,
-) -> Result<Layout, &'static str> {
+) -> Result<Layout, Refused> {
     let short = width.min(height) as f32;
     let rows = blocks.iter().map(|block| block.rows.len()).sum();
     let (spacing, heading_size) = auto::sizes(look, rows);

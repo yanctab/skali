@@ -9,6 +9,16 @@ mod tests;
 
 pub const TOO_MANY: &str = "too many games for the area: untick some or make the area bigger";
 
+/// Why a list is not laid out, at the smallest size.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Refused {
+    /// The rows do not fit the area: there are too many of them, or a heading
+    /// is too wide.
+    TooMany,
+    /// This row of this block is wider than the area.
+    TooWide { block: usize, row: usize },
+}
+
 /// A rectangle in pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rect {
@@ -95,33 +105,33 @@ pub fn layout(
     style: impl Into<RowStyle>,
     (min, max): (f32, f32),
     measure: &dyn Fn(&str, Weight, f32) -> f32,
-) -> Result<Layout, &'static str> {
+) -> Result<Layout, Refused> {
     let style = style.into();
     let mut size = max.max(min);
     loop {
         let padding = if panel { size * PANEL_PADDING } else { 0.0 };
-        if let Some((mut items, bottom)) = place(blocks, inset(area, padding), size, style, measure)
-        {
-            let height = bottom + padding - area.y;
-            let down = if style.centred {
-                (area.height - height) / 2.0
-            } else {
-                0.0
-            };
-            for item in &mut items {
-                lower(item, down);
+        let placed = place(blocks, inset(area, padding), size, style, measure);
+        match placed {
+            Err(refused) if size <= min => return Err(refused),
+            Err(_) => size = (size * 0.97).max(min),
+            Ok((mut items, bottom)) => {
+                let height = bottom + padding - area.y;
+                let down = if style.centred {
+                    (area.height - height) / 2.0
+                } else {
+                    0.0
+                };
+                for item in &mut items {
+                    lower(item, down);
+                }
+                let panel = panel.then_some(Rect {
+                    y: area.y + down,
+                    height,
+                    ..area
+                });
+                return Ok(Layout { size, items, panel });
             }
-            let panel = panel.then_some(Rect {
-                y: area.y + down,
-                height,
-                ..area
-            });
-            return Ok(Layout { size, items, panel });
         }
-        if size <= min {
-            return Err(TOO_MANY);
-        }
-        size = (size * 0.97).max(min);
     }
 }
 
@@ -177,15 +187,15 @@ fn time(row: &Row) -> String {
     row.starts_at.format("%H:%M").to_string()
 }
 
-/// Everything at this size and where the list ends, or nothing when it does
-/// not fit the area.
+/// Everything at this size and where the list ends, or why it does not fit the
+/// area.
 fn place(
     blocks: &[Block],
     area: Rect,
     size: f32,
     style: RowStyle,
     measure: &dyn Fn(&str, Weight, f32) -> f32,
-) -> Option<(Vec<Item>, f32)> {
+) -> Result<(Vec<Item>, f32), Refused> {
     // The times make a column, so that the teams line up
     let times = blocks.iter().flat_map(|block| block.rows);
     let time_width = times
@@ -194,6 +204,8 @@ fn place(
     let right = area.x + area.width;
     let mut items = Vec::new();
     let mut widest = right;
+    // The first row that is wider than the area
+    let mut too_wide = None;
     let mut top = area.y;
     let text = |x, y, size, weight, text: &str| Item::Text {
         x,
@@ -218,7 +230,7 @@ fn place(
         widest = widest.max(x);
         top += height;
 
-        for row in block.rows {
+        for (number, row) in block.rows.iter().enumerate() {
             let height = size * ROW_HEIGHT * f32::from(style.spacing) / 100.0;
             let baseline = top + height / 2.0 + size * BASELINE;
             let mut x = area.x;
@@ -258,9 +270,20 @@ fn place(
                 items.push(text(x, baseline, size, style.opponent, opponent));
                 x += measure(opponent, style.opponent, size);
             }
-            widest = widest.max(x);
+            if x > right {
+                too_wide.get_or_insert(Refused::TooWide {
+                    block: at,
+                    row: number,
+                });
+            }
             top += height;
         }
     }
-    (widest <= right && top <= area.y + area.height).then_some((items, top))
+    if let Some(refused) = too_wide {
+        Err(refused)
+    } else if widest > right || top > area.y + area.height {
+        Err(Refused::TooMany)
+    } else {
+        Ok((items, top))
+    }
 }

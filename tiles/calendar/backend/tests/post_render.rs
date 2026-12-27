@@ -444,3 +444,54 @@ fn auto_adjust_changes_the_picture_and_takes_a_heading_size_of_its_own() {
         assert!(pictures[0] != pictures[1] && pictures[1] != pictures[2]);
     });
 }
+
+/// Three rows of a team with a long name: as wide as ordinary names get.
+fn long_names() -> String {
+    let games: Vec<String> = [(1, "10"), (2, "12"), (3, "14")]
+        .iter()
+        .map(|(id, hour)| {
+            format!(
+                r#"{{"id": {id}, "status": "scheduled", "team": "Boys 2011 white - Example",
+                "home": "Example Club Boys 2011 white - Example",
+                "away": "Northern Harbour Basketball Club Yellow", "series": null,
+                "starts_at": "2098-02-08T{hour}:00:00+01:00", "all_day": false,
+                "venue": "Sport Hall"}}"#
+            )
+        })
+        .collect();
+    format!(r#"{{"games": [{}]}}"#, games.join(","))
+}
+
+#[test]
+fn a_row_too_wide_for_the_area_is_refused_with_its_game_and_drawn_in_a_wider_one() {
+    run(async {
+        let dir = Dir::new();
+        let app = TestApp::new(tile_calendar::module()).await;
+        app.admin().await;
+        let games = dir.file("games.json");
+        std::fs::write(&games, long_names()).unwrap();
+        let out = dir.file("post.png");
+        let drawn_in = |area| {
+            let mut args = render(PNG, &out);
+            args.extend(["--games", &games, "--area", area]);
+            args
+        };
+
+        let narrow = app.command(ADMIN, &drawn_in("56,0,44,100")).await;
+        let wide = app.command(ADMIN, &drawn_in("50,0,50,100")).await;
+
+        assert_eq!(
+            (narrow, wide.is_ok()),
+            (
+                Err(
+                    "the text of Saturday 10:00 Boys 2011 white - Example – Northern Harbour \
+                     Basketball Club Yellow is too wide for the area: untick the game, make \
+                     the area wider, choose a narrower font, or leave the club's name off the \
+                     team with the source's Team suffix"
+                        .to_string()
+                ),
+                true
+            )
+        );
+    });
+}
