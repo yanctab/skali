@@ -33,6 +33,9 @@ cp -r "$skali/skali.just" "$skali/justfile" "$skali/scripts" "$repo/"
 cp -r "$skali/deploy/chart" "$skali/deploy/cluster" "$skali/deploy/images" "$repo/deploy/"
 cp -r "$skali/examples" "$repo/"
 if [[ -d "$skali/deploy/production" ]]; then cp -r "$skali/deploy/production" "$repo/deploy/"; fi
+# the club has released nothing yet, whatever skali's own main has; a check that
+# needs a version file commits one itself
+rm -f "$repo/deploy/production/version.yaml"
 cp "$skali/.gitignore" "$repo/"
 printf 'tiles = []\n' > "$repo/variants/demo.toml"
 printf 'tiles = []\n' > "$repo/variants/club.toml"
