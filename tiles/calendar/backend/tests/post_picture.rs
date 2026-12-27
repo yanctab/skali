@@ -113,6 +113,41 @@ fn a_row_too_wide_says_whether_the_home_or_the_away_name_is_too_wide() {
 }
 
 #[test]
+fn a_shorter_name_for_the_too_wide_side_is_drawn_and_written() {
+    run(async {
+        let app = TestApp::new(tile_calendar::module()).await;
+        let long = "Far ".repeat(60);
+        let games = [("P12", "10", long.trim()), ("F11", "13", "South BK")];
+        let (_, ids) = next_weekend(&app, &games).await;
+        let admin = app.admin().await;
+        app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
+        let names = json!({ &ids[0]: { "away": "Far IF" }, &ids[1]: { "home": "Girls" } });
+
+        let answer = app
+            .send(
+                &admin,
+                "POST",
+                RENDER,
+                json!({ "rows": ids, "names": names }),
+            )
+            .await;
+
+        let body = &answer.body;
+        let text = body["text"].as_str().unwrap_or_default();
+        assert_eq!(
+            (
+                body["png_base64"].is_string(),
+                text.contains("P12 – Far IF"),
+                text.contains("Girls – South BK"),
+                text.contains("Far Far")
+            ),
+            (true, true, true, false),
+            "{text}"
+        );
+    });
+}
+
+#[test]
 fn too_many_games_of_usual_length_are_still_said_to_be_too_many() {
     run(async {
         let app = TestApp::new(tile_calendar::module()).await;

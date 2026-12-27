@@ -65,6 +65,34 @@ pub struct Day {
     pub rows: Vec<Row>,
 }
 
+/// Shorter names for the two sides of a row, in one post only.
+#[derive(Debug, Default, Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Names {
+    /// The side drawn as our team.
+    pub home: Option<String>,
+    /// The side drawn as whom it meets.
+    pub away: Option<String>,
+}
+
+/// Puts the shorter names in the rows they are for, in the picture and the
+/// text made of these rows. A side the row does not have stays without.
+pub fn rename(days: &mut [Day], names: &HashMap<String, Names>) {
+    for row in days.iter_mut().flat_map(|day| &mut day.rows) {
+        let Some(Names { home, away }) = names.get(&row.id) else {
+            continue;
+        };
+        if let (Some(short), Some(team)) = (home, row.chips.first_mut()) {
+            team.clone_from(short);
+        }
+        // An internal game has a second team in place of an opponent
+        let other = row.opponent.as_mut().or(row.chips.get_mut(1));
+        if let (Some(short), Some(other)) = (away, other) {
+            other.clone_from(short);
+        }
+    }
+}
+
 /// The home games that are not in the post.
 #[derive(Debug, Default, PartialEq, Serialize)]
 #[serde(crate = "skali_module_api::serde")]

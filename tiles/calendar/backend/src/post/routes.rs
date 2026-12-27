@@ -17,7 +17,7 @@ use super::layout::Side;
 use super::look::{Look, LookInput};
 use super::names::Language;
 use super::render::{render_png, NotDrawn};
-use super::rows::{rows, Day, Input, Rows};
+use super::rows::{rename, rows, Day, Input, Names, Rows};
 use super::saved::{self, Fields};
 use super::settings::{self, Change, Settings};
 use super::template::Templates;
@@ -84,15 +84,19 @@ pub async fn read_post(ctx: Ctx) -> Response {
     .into_response()
 }
 
-/// The rows of the post that are ticked.
+/// The rows of the post that are ticked, and shorter names for some of them
+/// by their id.
 #[derive(Deserialize)]
 #[serde(crate = "skali_module_api::serde")]
 pub struct Ticked {
     rows: Vec<String>,
+    #[serde(default)]
+    names: HashMap<String, Names>,
 }
 
 /// `POST /weekend-post/render`: the text of the post with the ticked rows, and
-/// the picture of them on the stored background, or why there is none.
+/// the picture of them on the stored background, or why there is none. The
+/// shorter names are for this answer only, and are not stored.
 pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Response {
     let Ok(Json(ticked)) = body else {
         return refused(StatusCode::BAD_REQUEST, "rows_invalid");
@@ -103,6 +107,7 @@ pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Resp
     else {
         return failed();
     };
+    let names = ticked.names;
     let ticked: HashSet<&str> = ticked.rows.iter().map(String::as_str).collect();
     let coming: HashSet<&str> = listed
         .days
@@ -119,6 +124,7 @@ pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Resp
         day.rows.retain(|row| ticked.contains(row.id.as_str()));
     }
     days.retain(|day| !day.rows.is_empty());
+    rename(&mut days, &names);
     let Some(made) = make(&ctx, &settings, days).await else {
         return failed();
     };
