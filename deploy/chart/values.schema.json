@@ -59,6 +59,16 @@
         }
       }
     },
+    "secretKeySecret": {
+      "description": "The Secret, in the deployment's namespace, that holds SKALI_SECRET_KEY, the key skali encrypts the stored mail password with (made with `skali secret-key new`). skali does not make it. With none, no mail password can be stored.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "description": "The Secret's name.", "type": "string", "minLength": 1 },
+        "key": { "description": "The key in the Secret; secret-key when left out.", "type": "string", "minLength": 1 }
+      }
+    },
     "logLevel": { "description": "What skali logs: a level such as info or debug, or info,context=debug.", "type": "string", "minLength": 1 },
     "resources": {
       "description": "What each part asks for and may use of the machine.",

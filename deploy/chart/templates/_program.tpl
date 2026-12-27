@@ -34,6 +34,14 @@ env:
     value: json
   - name: SKALI_LOG
     value: {{ .Values.logLevel | quote }}
+  # The deployment's key for what skali stores encrypted (ADR 0033)
+  {{- with .Values.secretKeySecret }}
+  - name: SKALI_SECRET_KEY
+    valueFrom:
+      secretKeyRef:
+        name: {{ .name | quote }}
+        key: {{ .key | default "secret-key" | quote }}
+  {{- end }}
   # Mail (ADR 0031). Each setting that is given is passed on, also when others
   # are missing: skali then refuses to start and says which
   {{- with .Values.mail }}
