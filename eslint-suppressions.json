@@ -231,7 +231,7 @@
   },
   "tiles/calendar/frontend/src/post/Picture.tsx": {
     "skali/page-texts": {
-      "count": 7
+      "count": 6
     }
   },
   "tiles/calendar/frontend/src/post/PostMailTab.tsx": {
@@ -246,7 +246,7 @@
   },
   "tiles/calendar/frontend/src/post/PostText.tsx": {
     "skali/page-texts": {
-      "count": 4
+      "count": 3
     }
   },
   "tiles/calendar/frontend/src/post/Preview.tsx": {

@@ -382,3 +382,41 @@ fn the_text_shrinks_until_all_runs_of_the_widest_heading_fit() {
         "{size}"
     );
 }
+
+/// The side refused when this team meets this opponent.
+fn too_wide_side(team: &str, opponent: &str) -> Result<(), Refused> {
+    let mut rows = rows(1);
+    rows[0].chips = vec![team.to_string()];
+    rows[0].opponent = Some(opponent.to_string());
+    let block = Block {
+        heading: saturday(),
+        rows: &rows,
+    };
+    layout(
+        &[block],
+        AREA,
+        false,
+        Weight::Regular,
+        (20.0, 20.0),
+        &measure,
+    )
+    .map(|_| ())
+}
+
+#[test]
+fn the_wider_name_is_refused_also_when_the_home_name_alone_fits() {
+    // At a size of 20 a letter is 10 wide: the row is too wide either way
+    let (long, short) = ("Northern Harbour Yellow Boys", "South Basket");
+    let refused = |side| {
+        Err(Refused::TooWide {
+            block: 0,
+            row: 0,
+            side,
+        })
+    };
+
+    assert_eq!(
+        (too_wide_side(long, short), too_wide_side(short, long)),
+        (refused(Side::Home), refused(Side::Away))
+    );
+}

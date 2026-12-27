@@ -9,7 +9,7 @@ use resvg::usvg::{self, fontdb, FontdbResolver};
 use resvg::{tiny_skia, usvg::Transform};
 
 use super::auto;
-use super::layout::{layout, Block, Item, Layout, Rect, Refused, RowStyle, TOO_MANY};
+use super::layout::{layout, Block, Item, Layout, Rect, Refused, RowStyle, Side, TOO_MANY};
 use super::look::{chip_colour, chip_text, Area, Font, Look, Weight};
 use super::names::{weekday, Language};
 use super::rows::{Day, Row};
@@ -59,7 +59,11 @@ pub enum NotDrawn {
     /// There are too many rows for the area.
     TooMany,
     /// The row of this game is wider than the area.
-    TooWide(String),
+    TooWide {
+        game: String,
+        row: String,
+        side: Side,
+    },
     /// The drawing failed, for this cause.
     Failed(String),
 }
@@ -69,11 +73,15 @@ impl NotDrawn {
     pub fn message(self) -> String {
         match self {
             NotDrawn::TooMany => TOO_MANY.to_string(),
-            NotDrawn::TooWide(game) => format!(
-                "the text of {game} is too wide for the area: untick the game, make the area \
-                 wider, choose a narrower font, or leave the club's name off the team with the \
-                 source's Team suffix"
-            ),
+            NotDrawn::TooWide { game, row, side } => {
+                let side = side.word();
+                format!(
+                    "the text of {game} is too wide for the area: give a shorter name with \
+                     --name {row}:{side}=<name>, untick the game, make the area wider, choose a \
+                     narrower font, or leave the club's name off the team with the source's \
+                     Team suffix"
+                )
+            }
             NotDrawn::Failed(cause) => cause,
         }
     }
@@ -127,8 +135,13 @@ pub fn render_png(
     let layout =
         lay_out(&blocks, look, (width, height), &measure).map_err(|refused| match refused {
             Refused::TooMany => NotDrawn::TooMany,
-            Refused::TooWide { block, row } => {
-                NotDrawn::TooWide(name(&days[block], &days[block].rows[row]))
+            Refused::TooWide { block, row, side } => {
+                let day = &days[block];
+                NotDrawn::TooWide {
+                    game: name(day, &day.rows[row]),
+                    row: day.rows[row].id.clone(),
+                    side,
+                }
             }
         })?;
 

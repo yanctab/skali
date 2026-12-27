@@ -15,8 +15,30 @@ pub enum Refused {
     /// The rows do not fit the area: there are too many of them, or a heading
     /// is too wide.
     TooMany,
-    /// This row of this block is wider than the area.
-    TooWide { block: usize, row: usize },
+    /// This row of this block is wider than the area, and this name is the
+    /// one to shorten.
+    TooWide {
+        block: usize,
+        row: usize,
+        side: Side,
+    },
+}
+
+/// A side of a row: our team, or whom it meets.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Side {
+    Home,
+    Away,
+}
+
+impl Side {
+    /// As the routes and the command line write it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Side::Home => "home",
+            Side::Away => "away",
+        }
+    }
 }
 
 /// A rectangle in pixels.
@@ -251,8 +273,14 @@ fn place(
                 (item, x + width)
             };
             let mut chips = row.chips.iter();
+            // The widths of the two names, and whether the home one alone is
+            // past the edge
+            let (mut home, mut away) = (0.0, 0.0);
+            let mut home_past = false;
             if let Some(team) = chips.next() {
                 let (item, end) = chip(x, team);
+                home = end - x;
+                home_past = end > right;
                 items.push(item);
                 x = end;
             }
@@ -264,16 +292,25 @@ fn place(
             }
             if let Some(team) = second {
                 let (item, end) = chip(x, team);
+                away = end - x;
                 items.push(item);
                 x = end;
             } else if let Some(opponent) = &row.opponent {
                 items.push(text(x, baseline, size, style.opponent, opponent));
-                x += measure(opponent, style.opponent, size);
+                away = measure(opponent, style.opponent, size);
+                x += away;
             }
             if x > right {
+                // Shortening the wider name is what helps most
+                let side = if home_past || home > away {
+                    Side::Home
+                } else {
+                    Side::Away
+                };
                 too_wide.get_or_insert(Refused::TooWide {
                     block: at,
                     row: number,
+                    side,
                 });
             }
             top += height;

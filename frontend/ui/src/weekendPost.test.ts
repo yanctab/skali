@@ -19,7 +19,9 @@ const post: Post = {
 
 const nothing = () => {};
 const shown = (of: Post) =>
-  renderToStaticMarkup(h(PostRows, { post: of, unticked: new Set<string>(), onTick: nothing }));
+  renderToStaticMarkup(
+    h(PostRows, { post: of, unticked: new Set<string>(), onTick: nothing, onName: nothing }),
+  );
 
 it("shows the saved and the coming venues, and the games ticked or why there are none", () => {
   const venues = renderToStaticMarkup(

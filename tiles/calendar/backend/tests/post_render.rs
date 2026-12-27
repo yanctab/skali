@@ -485,13 +485,64 @@ fn a_row_too_wide_for_the_area_is_refused_with_its_game_and_drawn_in_a_wider_one
             (
                 Err(
                     "the text of Saturday 10:00 Boys 2011 white - Example – Northern Harbour \
-                     Basketball Club Yellow is too wide for the area: untick the game, make \
-                     the area wider, choose a narrower font, or leave the club's name off the \
-                     team with the source's Team suffix"
+                     Basketball Club Yellow is too wide for the area: give a shorter name with \
+                     --name 1:away=<name>, untick the game, make the area wider, choose a \
+                     narrower font, or leave the club's name off the team with the source's \
+                     Team suffix"
                         .to_string()
                 ),
                 true
             )
         );
+    });
+}
+
+#[test]
+fn with_name_the_row_is_drawn_and_written_with_the_shorter_name() {
+    run(async {
+        let dir = Dir::new();
+        let app = TestApp::new(tile_calendar::module()).await;
+        app.admin().await;
+        let games = dir.file("games.json");
+        std::fs::write(&games, long_names()).unwrap();
+        let out = dir.file("post.png");
+        let mut command = render(PNG, &out);
+        command.extend(["--games", &games, "--area", "56,0,44,100"]);
+        for name in ["1:away=North", "2:away=North", "3:away=North"] {
+            command.extend(["--name", name]);
+        }
+
+        let text = app.command(ADMIN, &command).await.unwrap();
+
+        assert!(
+            text.contains("– North") && !text.contains("Northern Harbour"),
+            "{text}"
+        );
+    });
+}
+
+#[test]
+fn a_malformed_name_or_one_for_no_row_is_refused() {
+    run(async {
+        let dir = Dir::new();
+        let app = with_games(&dir).await;
+        let out = dir.file("post.png");
+        let written = "--name is written <row>:home=<name> or <row>:away=<name>";
+
+        for (name, why) in [
+            ("North", written),
+            ("1=North", written),
+            ("1:side=North", written),
+            (":home=North", written),
+            ("1:home= ", "a name in --name is 1 to 60 characters"),
+            ("999:home=North", "--name: there is no row 999 in the post"),
+        ] {
+            let mut command = render(PNG, &out);
+            command.extend(["--name", name]);
+
+            let refused = app.command(ADMIN, &command).await;
+
+            assert_eq!(refused, Err(why.to_string()), "{name}");
+        }
     });
 }
