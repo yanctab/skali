@@ -45,3 +45,36 @@ fn a_fresh_install_has_mail_as_the_mailer_says_and_nothing_else() {
         );
     });
 }
+
+#[test]
+fn each_item_is_done_after_it_is_set() {
+    run(async {
+        let (app, admin) = app().await;
+        let png = include_bytes!("fixtures/background.png").to_vec();
+        app.post_file(&admin, "/admin/weekend-post/background", png)
+            .await;
+        let venues = json!({ "home_venues": ["Sport Hall", "North Hall"] });
+        app.send(&admin, "PUT", "/admin/weekend-post/settings", venues)
+            .await;
+        let recipient = json!({ "address": "post@club.example" });
+        app.send(
+            &admin,
+            "POST",
+            "/admin/weekend-post/mail/recipients",
+            recipient,
+        )
+        .await;
+
+        let answer = app.get(&admin, SETUP).await;
+
+        assert_eq!(
+            answer.body,
+            json!({
+                "mail": "configured",
+                "background": true,
+                "home_venues": 2,
+                "recipients": 1,
+            })
+        );
+    });
+}
