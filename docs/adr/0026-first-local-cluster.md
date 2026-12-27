@@ -7,7 +7,7 @@
   ADR 0003 (no `skali worker`, tags), ADR 0001 (no `skali worker`). See "Edits made in other
   documents" at the end.
 - Revised by: ADR 0027 (the tick guard of §7; what production means; Argo CD), ADR 0035 (§3:
-  secrets and backups; proposed)
+  secrets and backups)
 
 ## Context
 

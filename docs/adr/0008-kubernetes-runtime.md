@@ -7,7 +7,7 @@
 - Revised by: ADR 0026 (the first local cluster; no `worker`; migration in an init container, not a
   Job; image tags follow the content), ADR 0027 (releases and a version file; going back past a
   migration needs a restore), ADR 0035 (§2: Argo CD does not decrypt secrets, and the backup tool;
-  §5: what is built now and what waits; proposed)
+  §5: what is built now and what waits)
 
 ## Context
 

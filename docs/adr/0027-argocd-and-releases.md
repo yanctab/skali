@@ -6,7 +6,8 @@
   with `just deploy <version>`. A workflow may open pull requests only when "Allow GitHub Actions
   to create and approve pull requests" is on. That setting holds for every workflow in the repo and
   also lets workflows approve pull requests, which weakens rules that count approvals. It stays off.
-- Revised by: ADR 0035 (§5: how a database is restored and switched to; proposed)
+- Revised by: ADR 0035 (§5: how a database is restored and switched to; a real
+  deployment's version file is in its own private repo)
 - Changes: ADR 0008 (§1b: images locally; §2: image tags; §4: how a new version
   starts and going back), ADR 0026 (§7: the tick guard and what
   production means), ADR 0004 (images, environments). See "Edits made in other documents"
@@ -51,6 +52,9 @@
 - A release is made and nothing more. `just deploy` without a version changes nothing and shows
   what production runs and what is newer.
 - Not chosen: a production branch. It would be a second branch that drifts from `main`.
+
+(ADR 0035 P8: this file in skali's repo is the rehearsal's. A real deployment's version file, with
+its database's name, is in that deployment's own private repo.)
 
 ### 3. Releases
 

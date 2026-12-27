@@ -1,14 +1,16 @@
 # ADR 0035: Secrets, backups and restore
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-27
+- Decided: 2026-12-27, by the developer, on PR #771 (given through the session that orchestrates):
+  each proposal as recommended, with the addition on which repo holds a deployment's secrets (P8,
+  P9)
 - Changes: ADR 0008 (§2: who decrypts secrets, and which backup tool; §5: what is built now and what
   waits), ADR 0004 ("Secrets": decrypted on the developer's machine and put into the cluster, not
   copied to a server), ADR 0026 (§3: what the second step adds), ADR 0027 (§5: restoring is now
   decided). See "Edits made in other documents" at the end.
 
-The points under [Proposals](#proposals) are not settled. Setting the status to Accepted approves
-them as they then read.
+The points under [Proposals](#proposals) were approved as they read here.
 
 ## Context
 
@@ -224,18 +226,45 @@ stores files. Until then `just status` shows the age of the latest backup.
 - A restored database is used with the same key, so the stored mail password still works. If the
   key is lost, only the mail password is lost and is typed again (ADR 0033 §2).
 
+**Which repo holds the file.** skali's repo is public. Its sops files hold only the secrets of
+skali's own deployments: the demo (test) and the rehearsal of production.
+
+- **The secrets of a real deployment are never in skali's repo**, encrypted or not. They are in a
+  private repo of that deployment's own, which does not exist yet. An encrypted file in a public
+  repo stays readable by anyone who later gets the key, for as long as git keeps its history, and
+  its names and comments would name the organization (AGENTS.md: nothing in skali names a
+  customer).
+- **`just secrets-apply <deployment>` reads the file from the repo it is run in** (`REPO_DIR`, as
+  every recipe that a variant repo imports from `skali.just`), beside that deployment's values
+  file. Run in skali's repo it finds only the demo's and the rehearsal's. Run in the private repo
+  it finds that deployment's. It never looks in another repo, and it stops, naming the file, when
+  the deployment has none.
+- **The version file of ADR 0027 §2 goes with the deployment.** skali's repo keeps
+  `deploy/production/version.yaml` for the rehearsal. A real deployment's version file, with its
+  database's name (P4), is in its private repo, which Argo CD reads with a read-only deploy key
+  (ADR 0008 §1b). So `just deploy`, and the switch to a restored database, are a merged pull
+  request in that repo. Today `just deploy` refuses to run outside skali's repo; making it work in
+  a deployment's own repo, and keeping that repo's values in step with the chart of the release it
+  names (ADR 0027 §7), comes with the public server.
+- Argo CD's deploy key reads the private repo, so it sees the encrypted file, but never the key or
+  a plain secret.
+
 **Not proposed.** Keeping the key in the cluster only: a lost cluster loses it. Keeping it with
-the backups: one stolen place would hold both.
+the backups: one stolen place would hold both. A real deployment's encrypted secrets in skali's
+public repo: see above.
 
 ### P9. The age key
 
 **Proposal.**
 
-- One age key, made once by a recipe, outside every repo, where sops looks
-  by default (`~/.config/sops/age/keys.txt`, or `SOPS_AGE_KEY_FILE`), readable by its user only
+- One age key, made once by a recipe, outside every repo, where sops looks by default
+  (`~/.config/sops/age/keys.txt`, or `SOPS_AGE_KEY_FILE`), readable by its user only
   (confirmed: sops "age" docs).
 - A copy is kept in the developer's password manager (ADR 0004). Without the key, git's secrets
   cannot be read, and a lost cluster cannot be rebuilt.
+- Each repo names the keys its files are encrypted to in its own `.sops.yaml`. skali's public repo
+  and a deployment's private repo each have one, so a private repo can be given a key that
+  skali's repo never uses.
 - `just setup` installs sops and age at pinned versions (sops v3.13.3, age v1.4.0) with their
   checksums checked. sops publishes a checksum file; age publishes none, so skali keeps the
   checksums itself, as it does for other tools.
@@ -258,6 +287,8 @@ makes the older kind.
   in a password manager too.
 - Negative: until the public server the backups are on the same machine as the database.
 - Negative: going back past a migration loses what was written after the restored moment.
+- Negative: a real deployment needs a private repo of its own before it has secrets, and `just
+  deploy` has to learn to work there.
 - Negative: Argo CD's rights have to include the plugin's kinds (`ObjectStore`, `ScheduledBackup`).
 - A database made anew with `initdb` gets the locale of ADR 0026 §4. A restored one is a copy of
   the old and keeps its locale; to be shown in #536.
@@ -267,4 +298,4 @@ makes the older kind.
 - ADR 0008: header line; notes in §2 (secrets, backup tool) and §5.
 - ADR 0004: header note; a note at "Secrets".
 - ADR 0026: header line; a note in §3.
-- ADR 0027: header line; a note in §5.
+- ADR 0027: header line; notes in §2 and §5.
