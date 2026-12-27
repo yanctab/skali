@@ -154,3 +154,28 @@ fn saving_the_look_with_no_background_keeps_the_old_sample_and_says_why() {
         );
     });
 }
+
+#[test]
+fn saving_a_look_that_does_not_fit_keeps_the_old_sample_and_says_why() {
+    run(async {
+        let app = TestApp::new(tile_calendar::module()).await;
+        let admin = app.admin().await;
+        app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
+        app.send(&admin, "PUT", LOOK, look()).await;
+        let old = stored(&app).await;
+        let mut narrow = look();
+        narrow["area_width"] = json!(1);
+
+        let saved = app.send(&admin, "PUT", LOOK, narrow).await;
+
+        let read = app.get(&admin, LOOK).await;
+        assert_eq!(
+            (
+                saved.body["sample_refused"].clone(),
+                read.body["area_width"].clone()
+            ),
+            (json!("row_too_wide_for_area"), json!(1))
+        );
+        assert!(stored(&app).await == old);
+    });
+}
