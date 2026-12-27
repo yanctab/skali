@@ -151,6 +151,9 @@ just run demo calendar source list --as ann@club.example
 just run demo settings timezone --as ann@club.example
                       print skali's timezone; give a tz database name, for example
                       `Pacific/Auckland`, to set it
+just run demo settings mail --as ann@club.example
+                      print the mail settings in force and where they come from; `set` stores
+                      the mail server's and `clear` removes them ([Mail](#mail))
 just run demo mcp list
                       the MCP tools an anonymous caller may call, or with `--as` a user's;
                       `mcp call <tool> '<json>'` runs one
@@ -261,8 +264,9 @@ curl http://127.0.0.1:8080/api/panel
 
 ### Mail
 
-skali sends the mail of its modules through one SMTP server (ADR 0031), which is set with
-environment variables, for `skali serve`, `skali tick` and the modules' commands alike:
+skali sends the mail of its modules through one SMTP server (ADR 0031). Its settings are the
+deployment's or an admin's (ADR 0033), for `skali serve`, `skali tick` and the modules' commands
+alike. The deployment's are environment variables:
 
 | Variable | Meaning |
 | --- | --- |
@@ -273,8 +277,23 @@ environment variables, for `skali serve`, `skali tick` and the modules' commands
 | `SKALI_SMTP_PASSWORD` | that user's password |
 | `SKALI_SMTP_FROM` | the address every mail is from and answered to: one bare `name@domain` |
 | `SKALI_SMTP_FROM_NAME` | the name shown with it |
+| `SKALI_SMTP_TEST_INBOX` | `true` when the server keeps the mail for someone to read and delivers none; `false` when unset |
 
-With none of them set, skali starts and every send fails with `mail is not configured`. With them
+When any of them but `SKALI_SMTP_TEST_INBOX` is set, they are the settings, as a whole. When none
+is, the settings an admin has stored are used:
+
+```
+skali settings mail set --host smtp.club.example --from panel@club.example \
+    [--port 587] [--tls starttls] [--from-name "Example Club"] [--test-inbox] --as ann@club.example
+skali settings mail --as ann@club.example
+skali settings mail clear --as ann@club.example
+```
+
+A stored setting holds from the next send, without a restart. No password is stored yet, so a
+server that asks for a login is set in the deployment. `set` and `clear` are refused while the
+deployment's settings are in force.
+
+With neither, skali starts and every send fails with `mail is not configured`. With the variables
 only partly filled in (no host or no sender address, a user without a password, or a login together
 with `none`), or with a sender address that is not one bare address, skali does not start and says
 which setting is wrong. The server's certificate has to be
@@ -406,6 +425,7 @@ mail:
   user: panel@club.example
   from: panel@club.example
   fromName: Example Club
+  # testInbox: true when the server delivers no mail
   passwordSecret:
     name: mail
     key: password # also when left out
@@ -420,7 +440,8 @@ the file nor helm.
 
 **No mail leaves your machine.** `just cluster-up` installs Mailpit, a fake SMTP server with a web
 inbox (`deploy/cluster/mailpit.yaml`), and points the SMTP settings of what it installs at it. Every
-mail skali sends shows at <https://mailpit.localhost>, whoever it was addressed to. A values file's
+mail skali sends shows at <https://mailpit.localhost>, whoever it was addressed to, and skali is
+told that it is a test inbox (`SKALI_SMTP_TEST_INBOX`). A values file's
 own `mail` settings are left out there as a whole, and the file is not changed. The inbox needs no
 login, is shared by all local deployments, and is emptied when Mailpit's pod is replaced.
 
