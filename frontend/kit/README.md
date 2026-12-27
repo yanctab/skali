@@ -147,15 +147,16 @@ A box to write or choose in has the edge colour `field`, the radius
 A `Checkbox` or `Switch` is a row a finger high, its box beside the middle of
 its words.
 
-| Component   | Use when                                                                                                                                              |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `FormField` | A `TextInput`, `TextArea` or `Select` needs its `label`, which is always. `hint` says what helps to fill it in, `error` what is wrong with the value. |
-| `TextInput` | Something is typed.                                                                                                                                   |
-| `TextArea`  | Several lines are typed, such as a list with one value a line.                                                                                        |
-| `Select`    | One is chosen from a list; its children are `<option>`s.                                                                                              |
-| `Checkbox`  | A yes or no is one of several, or is sent with its form. It has its own `label`: don't put it in a `FormField`.                                       |
-| `Switch`    | A yes or no takes effect as soon as it is changed. It has its own `label`: don't put it in a `FormField`.                                             |
-| `CopyField` | A value is to be passed on, such as a link: read only, with a button that copies it. For light surfaces.                                              |
+| Component     | Use when                                                                                                                                              |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FormField`   | A `TextInput`, `TextArea` or `Select` needs its `label`, which is always. `hint` says what helps to fill it in, `error` what is wrong with the value. |
+| `TextInput`   | Something is typed.                                                                                                                                   |
+| `TextArea`    | Several lines are typed, such as a list with one value a line.                                                                                        |
+| `Select`      | One is chosen from a list; its children are `<option>`s.                                                                                              |
+| `MultiSelect` | Several are chosen from a long list, in a dropdown that narrows as one types. It has its own `label`.                                                 |
+| `Checkbox`    | A yes or no is one of several, or is sent with its form. It has its own `label`: don't put it in a `FormField`.                                       |
+| `Switch`      | A yes or no takes effect as soon as it is changed. It has its own `label`: don't put it in a `FormField`.                                             |
+| `CopyField`   | A value is to be passed on, such as a link: read only, with a button that copies it. For light surfaces.                                              |
 
 While a `Switch`'s change is saved, give it `aria-disabled` and ignore changes:
 `disabled` would take the keyboard focus off it. `disabled` is for a switch that

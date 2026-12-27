@@ -2,6 +2,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { MultiSelect } from "./index";
+import { matching } from "./MultiSelect";
 
 const options = ["Alpha", "Bravo", "Charlie", "Delta"];
 
@@ -25,5 +26,16 @@ describe("MultiSelect, closed", () => {
       shown(["Charlie", "Bravo"]),
       shown(["Delta", "Charlie", "Bravo"]),
     ]).toEqual(["Any", "Bravo", "Bravo, Charlie", "Bravo and 2 more"]);
+  });
+});
+
+describe("MultiSelect, narrowed", () => {
+  it("keeps what has the typed text in it, ignoring case, and all of it for none", () => {
+    expect([
+      matching(options, "AL"),
+      matching(options, " r "),
+      matching(options, "zz"),
+      matching(options, ""),
+    ]).toEqual([["Alpha"], ["Bravo", "Charlie"], [], options]);
   });
 });
