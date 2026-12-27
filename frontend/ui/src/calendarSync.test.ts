@@ -14,6 +14,8 @@ const run: Run = {
   cancelled: 1,
   deleted: 0,
   error: null,
+  skipped: [],
+  skipped_count: 0,
 };
 
 const show = (sync_daily: boolean) =>
@@ -48,4 +50,31 @@ it("shows the last runs with when, by what and how they ended", () => {
     runs.includes("Sync now"),
     runs.includes("no answer"),
   ]).toEqual([true, true, true, true, true]);
+});
+
+it("says how many events a sync skipped, with each one's date, title and reason", () => {
+  const runs = renderToStaticMarkup(
+    h(Runs, {
+      runs: [
+        {
+          ...run,
+          skipped: [
+            { title: "Utan tid", date: null, reason: "no_start" },
+            { title: "Weekly run", date: "2098-08-10", reason: "recurrence_not_understood" },
+          ],
+          skipped_count: 7,
+        },
+      ],
+    }),
+  );
+  expect([
+    runs.includes("7 events skipped"),
+    runs.includes("no date, Utan tid: no readable start"),
+    runs.includes("10 Aug 2098, Weekly run: recurrence not understood"),
+    runs.includes("and 5 more"),
+  ]).toEqual([true, true, true, true]);
+});
+
+it("says nothing of skipped events when there are none", () => {
+  expect(renderToStaticMarkup(h(Runs, { runs: [run] }))).not.toContain("skipped");
 });
