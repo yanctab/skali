@@ -157,31 +157,85 @@ impl Stored {
     }
 }
 
-/// The settings in force and where they come from, as JSON. Of a password
-/// only that there is one is said.
-pub(crate) async fn show(pool: &PgPool, deployment: &Deployment) -> Result<String, sqlx::Error> {
+/// Why stored settings leave mail not set up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Problem {
+    NoPassword,
+    PasswordUnreadable,
+}
+
+/// The settings in force, where they come from and whether a mail can be sent
+/// by them. Of a password only that there is one is said.
+#[derive(Debug, Serialize)]
+pub(crate) struct View {
+    /// `deployment`, `stored` or `none`.
+    source: &'static str,
+    /// What `ctx.mail()` says of the same settings (ADR 0033 §4).
+    state: &'static str,
+    settings: Option<Stored>,
+    password_set: bool,
+    problem: Option<Problem>,
+    /// Whether the deployment has a key, without which no password is stored.
+    key: bool,
+}
+
+pub(crate) async fn view(pool: &PgPool, deployment: &Deployment) -> Result<View, sqlx::Error> {
     let key = deployment.key.as_ref();
-    let deployment = deployment.smtp.as_ref();
-    let (source, settings) = match deployment {
-        Some(deployment) => ("deployment", Some(Stored::from(deployment))),
-        None => ("stored", stored(pool).await?),
+    let (source, settings, password_set, problem) = match &deployment.smtp {
+        // Of the deployment's settings there is nothing stored to say
+        Some(smtp) => (
+            "deployment",
+            Some(Stored::from(smtp)),
+            smtp.security.login().is_some(),
+            None,
+        ),
+        None => match stored(pool).await? {
+            None => ("none", None, false, None),
+            Some(settings) => {
+                let problem = if settings.lacks_password() {
+                    Some(Problem::NoPassword)
+                } else {
+                    let unreadable = settings.open_password(key).is_err();
+                    unreadable.then_some(Problem::PasswordUnreadable)
+                };
+                let password_set = settings.password.is_some();
+                ("stored", Some(settings), password_set, problem)
+            }
+        },
     };
-    let Some(settings) = settings else {
-        return Ok(serde_json::json!({ "source": "none" }).to_string());
+    let state = match (&settings, problem) {
+        (_, Some(Problem::PasswordUnreadable)) => "password_unreadable",
+        (None, _) | (_, Some(Problem::NoPassword)) => "not_configured",
+        (Some(settings), None) if settings.test_inbox => "test_inbox",
+        _ => "configured",
     };
-    let has_password = match deployment {
-        Some(smtp) => smtp.security.login().is_some(),
-        None => settings.password.is_some(),
+    Ok(View {
+        source,
+        state,
+        settings,
+        password_set,
+        problem,
+        key: key.is_some(),
+    })
+}
+
+/// [`view`] as the command prints it.
+pub(crate) async fn show(pool: &PgPool, deployment: &Deployment) -> Result<String, sqlx::Error> {
+    let view = view(pool, deployment).await?;
+    let Some(settings) = view.settings else {
+        return Ok(serde_json::json!({ "source": view.source }).to_string());
     };
     let mut shown = serde_json::json!(settings);
-    // Of the deployment's settings there is nothing stored to say
-    if deployment.is_none() && settings.lacks_password() {
-        shown["problem"] = "No password is stored. Type it again.".into();
-    } else if settings.open_password(key).is_err() {
-        shown["problem"] = TYPE_AGAIN.into();
+    if let Some(problem) = view.problem {
+        shown["problem"] = match problem {
+            Problem::NoPassword => "No password is stored. Type it again.",
+            Problem::PasswordUnreadable => TYPE_AGAIN,
+        }
+        .into();
     }
-    shown["source"] = source.into();
-    shown["password"] = serde_json::json!(has_password.then_some("a password is set"));
+    shown["source"] = view.source.into();
+    shown["password"] = serde_json::json!(view.password_set.then_some("a password is set"));
     Ok(shown.to_string())
 }
 

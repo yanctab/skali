@@ -147,6 +147,7 @@ mod tests {
                 client_ip_header: None,
             },
             mailer,
+            mail: Default::default(),
         };
         (db, state)
     }

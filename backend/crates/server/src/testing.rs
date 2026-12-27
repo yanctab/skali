@@ -79,6 +79,7 @@ impl TestApp {
                     client_ip_header: None,
                 },
                 mailer: outbox,
+                mail: Default::default(),
             },
             _db: db,
         }

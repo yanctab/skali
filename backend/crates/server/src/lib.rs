@@ -681,7 +681,7 @@ async fn cli_state(
     let deployment = mailer?;
     database::ensure_migrated(database_url, &modules).await?;
     let pool = database::pool(database_url).await?;
-    let mailer = mail::in_force(pool.clone(), deployment);
+    let mailer = mail::in_force(pool.clone(), deployment.clone());
     // A command builds no link and has no client, so it needs no address
     Ok(http::AppState {
         modules: std::sync::Arc::new(modules),
@@ -693,6 +693,7 @@ async fn cli_state(
             client_ip_header: None,
         },
         mailer,
+        mail: deployment,
     })
 }
 
@@ -1733,7 +1734,7 @@ fn serve(
         if let Some(link) = link {
             tracing::warn!(link = %link, "first admin setup link");
         }
-        let mailer = mail::in_force(pool.clone(), deployment);
+        let mailer = mail::in_force(pool.clone(), deployment.clone());
         // Listened for before the port opens, so that no request is served
         // by a process that the terminate signal would still kill
         let mut terminate =
@@ -1746,6 +1747,7 @@ fn serve(
             pool,
             config,
             mailer,
+            mail: deployment,
         };
         axum::serve(
             listener,

@@ -562,6 +562,7 @@ mod tests {
                 client_ip_header: None,
             },
             mailer: not_configured(),
+            mail: Default::default(),
         };
         let called = crate::mcp::call(&state, None, "send_news", "{}").await;
         assert_eq!(
@@ -729,6 +730,7 @@ mod tests {
                 client_ip_header: None,
             },
             mailer: sender(Some(plain(server.port))),
+            mail: Default::default(),
         };
         let ctx = crate::http::system_context(state, "notes".to_string())
             .await
