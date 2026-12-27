@@ -134,7 +134,7 @@ describe("what is no text of a page", () => {
   it("allows error messages for developers", async () => {
     const lines = constants([
       '() => { throw new Error("The panel was not loaded."); }',
-      '() => { throw new TypeError(`no page for ${name} here`); }',
+      "() => { throw new TypeError(`no page for ${name} here`); }",
       '() => console.error("Could not read the panel")',
     ]);
     expect(await refused(lines)).toEqual([]);
