@@ -14,7 +14,7 @@ export interface Setup {
 export type PostTab = "picture" | "text" | "mail";
 
 /** Where something missing is fixed; `note` says it to those who cannot. */
-type Fix = { label: string } & ({ tab: PostTab } | { href: string }) | { note: string };
+type Fix = ({ label: string } & ({ tab: PostTab } | { href: string })) | { note: string };
 
 interface Item {
   name: string;

@@ -57,7 +57,9 @@ it("links a missing mail server to the General page for an admin only", () => {
 
 it("sends each other missing item to its tab", () => {
   const fixes = setupItems(nothing, true).map(({ fix }) => fix && "tab" in fix && fix.tab);
-  const buttons = [...drawn(nothing).matchAll(/<button[^>]*><span>([^<]*)</g)].map((button) => button[1]);
+  const buttons = [...drawn(nothing).matchAll(/<button[^>]*><span>([^<]*)</g)].map(
+    (button) => button[1],
+  );
 
   expect([fixes, buttons]).toEqual([
     [false, "picture", "text", "mail"],
