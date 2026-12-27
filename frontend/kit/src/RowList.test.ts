@@ -1,4 +1,5 @@
-import type { ReactElement, ReactNode } from "react";
+import { createElement as h, Fragment, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import * as kit from "./index";
 
@@ -27,6 +28,17 @@ describe("the rows of a list", () => {
     const inked = (struck: boolean) =>
       classes(kit.Row({ ...row, struck })).includes("text-primary-ink");
     expect([inked(false), inked(true)]).toEqual([true, false]);
+  });
+});
+
+describe("a time in a row's lead", () => {
+  // The display face gives a colon the width of a digit among even figures
+  it("keeps its colon narrow and its figures even, also with more around it", () => {
+    const lead = h(Fragment, null, h("span", null, "10:00"), "11:30");
+    const markup = renderToStaticMarkup(h(kit.Row, { lead, title: "Home - Away" }));
+    const colon = '<span class="normal-nums">:</span>';
+    // The lead is a column: a time must stay one part of it, or it breaks at the colon
+    expect(markup).toContain(`<span><span>10${colon}00</span></span><span>11${colon}30</span></div>`);
   });
 });
 

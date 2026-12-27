@@ -6,6 +6,8 @@ import { TeamList, type Team } from "../../../tiles/teams/frontend/src/TeamsPage
 /** The words of the page, one piece for each element's text. */
 const words = (teams: Team[]) =>
   renderToStaticMarkup(h(TeamList, { teams }))
+    // A colon in a row's lead has a span of its own and is read with its time
+    .replaceAll('<span class="normal-nums">:</span>', ":")
     .split(/<[^>]*>/)
     .map((piece) => piece.trim())
     .filter((piece) => piece !== "");

@@ -26,7 +26,9 @@ const practice: CalendarEvent = {
 const list = (...events: CalendarEvent[]) =>
   renderToStaticMarkup(
     h(EventList, { events, more: false, earlier: true, onEarlier() {}, onMore() {} }),
-  );
+  )
+    // A colon in a row's lead has a span of its own and is read with its time
+    .replaceAll('<span class="normal-nums">:</span>', ":");
 
 it("groups the events by day, each row led by its time", () => {
   const html = list(practice, { ...practice, id: 2, starts_at: "2098-09-02T09:15:00+02:00" });

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Children, cloneElement, isValidElement, type ReactNode } from "react";
 
 /** Rows of like things, one under the other with a line between. For light surfaces. */
 export function RowList({ children }: { children: ReactNode }) {
@@ -20,6 +20,35 @@ interface RowProps {
   struck?: boolean;
 }
 
+/**
+ * The display face gives a colon the width of a digit among even figures, which
+ * reads as "10 : 00": each colon is set in its own width instead. A `LeadNote`
+ * is in the text face, which does not do that.
+ */
+function narrowColons(node: ReactNode): ReactNode {
+  return Children.map(node, (child) => {
+    if (typeof child === "string" && child.includes(":")) {
+      // In one span: the lead is a column, which would set each part on a line
+      return (
+        <span>
+          {child.split(/(:)/).map((part, index) =>
+            part === ":" ? (
+              <span key={index} className="normal-nums">
+                :
+              </span>
+            ) : (
+              part
+            ),
+          )}
+        </span>
+      );
+    }
+    if (!isValidElement<{ children?: ReactNode }>(child) || child.type === LeadNote) return child;
+    const { children } = child.props;
+    return children === undefined ? child : cloneElement(child, {}, narrowColons(children));
+  });
+}
+
 /** One row of a `RowList`. */
 export function Row({ lead, title, marks, children, struck = false }: RowProps) {
   const off = struck ? "line-through text-muted" : "";
@@ -29,7 +58,7 @@ export function Row({ lead, title, marks, children, struck = false }: RowProps) 
       <div
         className={`flex w-19 shrink-0 flex-col font-display text-row-lead font-extrabold tabular-nums [&_.text-sm]:font-body [&_.text-sm]:font-normal ${ink}`}
       >
-        {lead}
+        {narrowColons(lead)}
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
