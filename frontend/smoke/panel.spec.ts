@@ -253,3 +253,56 @@ test("Save on the General page keeps the keyboard focus while it saves", async (
   await expect(page.getByLabel("Timezone")).toHaveValue("Europe/Stockholm");
   expect(writes).toBe(1);
 });
+
+// Only a browser has the focus, the keys and the press elsewhere on the page
+test("teams are picked in a dropdown, by keyboard, and are found again", async ({ page }) => {
+  await logIn(page);
+  await expect(page.getByRole("banner").locator("button[aria-expanded]")).toBeVisible();
+  await page.evaluate(async () => {
+    for (const team of ["Herons", "Otters", "Ravens"]) {
+      const answer = await fetch("/api/modules/calendar/events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...{ kind: "event", title: `${team} meet`, team, venue: "", description: "" },
+          ...{ starts_at: "2099-01-05T18:00", ends_at: "2099-01-05T19:00" },
+          ...{ home: null, away: null, series: null, gathers_at: null },
+        }),
+      });
+      if (!answer.ok) throw new Error(await answer.text());
+    }
+  });
+  await page.goto("/calendar/team");
+  await page.getByRole("tab", { name: "List" }).click();
+  const control = page.getByRole("button", { name: /^Teams/ });
+  const list = page.getByRole("dialog", { name: "Teams" });
+  await expect(control).toHaveText("Pick teams");
+
+  await control.focus();
+  await page.keyboard.press("Enter");
+  await expect(list.getByRole("searchbox")).toBeFocused();
+  await page.keyboard.type("OTT");
+  await expect(list.getByRole("checkbox")).toHaveCount(1);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Space");
+  await expect(list.getByRole("checkbox", { name: "Otters" })).toBeChecked();
+  await expect(page.getByRole("button", { name: "Edit Otters meet" })).toBeVisible();
+  await list.getByRole("searchbox").fill("zz");
+  await expect(list.getByRole("status")).toHaveText("No match");
+  await list.getByRole("searchbox").fill("");
+  // Still open: a second one is picked, and its events follow at once
+  await list.getByRole("checkbox", { name: "Ravens" }).check();
+  await expect(page.getByRole("button", { name: "Edit Ravens meet" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(list).toBeHidden();
+  await expect(control).toBeFocused();
+
+  await page.reload();
+  await expect(control).toHaveText("Otters,Ravens");
+  await control.click();
+  await list.getByRole("button", { name: "Clear all" }).click();
+  await expect(control).toHaveText("Pick teams");
+  await expect(list).toBeVisible();
+  await page.getByRole("heading", { name: "Team calendar" }).click();
+  await expect(list).toBeHidden();
+});

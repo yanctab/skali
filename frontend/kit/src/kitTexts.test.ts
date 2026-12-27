@@ -73,4 +73,18 @@ describe("the kit's texts in Swedish", () => {
       expect(html).toContain(words);
     }
   });
+
+  it("says how many more are picked than the one named", () => {
+    const names = ["A-lag", "B-lag", "C-lag"];
+    const html = renderToStaticMarkup(
+      h(kit.MultiSelect, {
+        label: "Lag",
+        empty: "Alla",
+        options: names,
+        picked: names,
+        onPick() {},
+      }),
+    );
+    expect(html).toContain(">och 2 till<");
+  });
 });

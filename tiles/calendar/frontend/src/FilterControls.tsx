@@ -1,4 +1,4 @@
-import { Checkbox, FormField, Hint, Select, Switch } from "@skali/kit";
+import { Checkbox, FormField, Hint, MultiSelect, Select, Switch } from "@skali/kit";
 import type { ReactNode } from "react";
 import type { Filter, Kind, Origin, Season } from "./query";
 import { kindNames } from "./schedule";
@@ -28,12 +28,14 @@ export function FilterControls({
 }: FilterControlsProps) {
   const change = (part: Partial<Filter>) => onChange({ ...filter, ...part });
   return (
-    <div className="flex flex-col gap-5">
-      <Hint>Where nothing is ticked, everything is listed.</Hint>
+    // As wide as the panel, so that the teams' dropdown has room for its names
+    <div className="flex flex-col gap-5 self-stretch">
+      <Hint>Where nothing is picked, everything is listed.</Hint>
       {teams.length > 0 && (
-        <Choices
-          legend="Teams"
-          options={teams.map((team) => [team, team])}
+        <MultiSelect
+          label="Teams"
+          empty="All teams"
+          options={teams}
           picked={filter.teams}
           onPick={(teams) => change({ teams })}
         />
@@ -87,9 +89,10 @@ interface TeamPickerProps {
 export function TeamPicker({ teams, picked, onPick }: TeamPickerProps) {
   if (teams?.length === 0) return <p>There are no teams in the calendar yet.</p>;
   return (
-    <Choices
-      legend="Teams"
-      options={(teams ?? []).map((team) => [team, team])}
+    <MultiSelect
+      label="Teams"
+      empty="Pick teams"
+      options={teams ?? []}
       picked={picked}
       onPick={onPick}
     />

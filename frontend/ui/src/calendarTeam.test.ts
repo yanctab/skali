@@ -18,7 +18,7 @@ it("opens the team calendar in the week, with a team picker and no switch for cl
   expect([
     html.includes("Team calendar"),
     /aria-selected="true"[^>]*>Week</.test(html),
-    html.includes("Teams</legend>"),
+    html.includes(">Pick teams<"),
     html.includes("Show club events"),
   ]).toEqual([true, true, true, false]);
 });
@@ -36,7 +36,8 @@ it("fills the team picker from the team calendar's own team names", async () => 
     },
   } as unknown as TilePageProps["client"];
   const teams = await readTeams(client, "calendar", teamCalendar.prefix);
-  const html = renderToStaticMarkup(h(TeamPicker, { teams, picked: [], onPick() {} }));
+  const html = renderToStaticMarkup(h(TeamPicker, { teams, picked: ["P12", "P9"], onPick() {} }));
+  // In the order of the list, whatever order they were picked in
   expect([read, html.match(/P\d+/g)]).toEqual([["/team/teams"], ["P9", "P12"]]);
 });
 
@@ -57,4 +58,10 @@ it("says that nothing is planned for the chosen team or teams", () => {
     "No events match the filters.",
     "There are no upcoming games.",
   ]);
+});
+
+it("shows the teams of a picker in one closed control, with no box for each", () => {
+  const teams = Array.from({ length: 30 }, (_, at) => `Team ${at + 1}`);
+  const html = renderToStaticMarkup(h(TeamPicker, { teams, picked: [], onPick() {} }));
+  expect([html.includes('type="checkbox"'), html.includes("Team 1")]).toEqual([false, false]);
 });

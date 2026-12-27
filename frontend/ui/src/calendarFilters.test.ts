@@ -22,10 +22,18 @@ it("offers the teams, season, kinds, origins and club events", () => {
     h(FilterControls, { filter: noFilter, teams: ["F11", "P12"], seasons, onChange() {} }),
   );
   const offered = [
-    ...["F11", "P12", "All seasons", "HT-98", "VT-98"],
+    ...["All teams", "All seasons", "HT-98", "VT-98"],
     ...["Match", "Cup", "Practice", "Event", "Svenskalag", "Skali", "Show club events"],
   ];
   expect(offered.filter((text) => !html.includes(`${text}<`))).toEqual([]);
+});
+
+it("says which teams a saved filter has picked, in the closed control", () => {
+  const filter = { ...noFilter, teams: ["P12", "F11"] };
+  const html = renderToStaticMarkup(
+    h(FilterControls, { filter, teams: ["F11", "F13", "P12"], seasons, onChange() {} }),
+  );
+  expect([html.match(/F1\d|P12/g), html.includes("All teams")]).toEqual([["F11", "P12"], false]);
 });
 
 it("asks for what the filters say", () => {
