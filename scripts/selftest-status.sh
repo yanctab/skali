@@ -322,7 +322,8 @@ points_smtp_at_mailpit() {
     cp "$tmp/repo/deploy/demo/values.yaml" "$tmp/values-before"
     cluster_just cluster-up demo > "$tmp/said" 2>&1 || { cat "$tmp/said"; return 1; }
     [[ "$(smtp HOST)" == " 3 mailpit.mailpit.svc" && "$(smtp PORT)" == " 3 1025" &&
-        "$(smtp TLS)" == " 3 none" && "$(smtp FROM)" == " 3 skali@skali.localhost" ]] ||
+        "$(smtp TLS)" == " 3 none" && "$(smtp FROM)" == " 3 skali@skali.localhost" &&
+        "$(smtp TEST_INBOX)" == " 3 true" ]] ||
         { grep -A1 SKALI_SMTP "$state/rendered.yaml"; return 1; }
     ! grep -qE 'SKALI_SMTP_(USER|PASSWORD)' "$state/rendered.yaml" || { echo "the login was kept" && return 1; }
     cmp "$tmp/values-before" "$tmp/repo/deploy/demo/values.yaml"

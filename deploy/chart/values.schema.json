@@ -36,7 +36,7 @@
       }
     },
     "mail": {
-      "description": "The SMTP server that skali sends mail through; empty sends none. Settings that are only partly filled in keep skali from starting.",
+      "description": "The SMTP server that skali sends mail through; empty leaves it to the settings an admin has stored, and with neither no mail is sent. Any of these but testInbox takes precedence over the stored settings as a whole. Settings that are only partly filled in keep skali from starting.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -46,6 +46,7 @@
         "user": { "description": "The user to sign in as, if the server asks for one.", "type": "string" },
         "from": { "description": "The address every mail is from and answered to.", "type": "string" },
         "fromName": { "description": "The name shown with that address.", "type": "string" },
+        "testInbox": { "description": "The server keeps the mail for someone to read and delivers none.", "type": "boolean" },
         "passwordSecret": {
           "description": "The Secret, in the deployment's namespace, that holds the user's password. skali does not make it.",
           "type": "object",

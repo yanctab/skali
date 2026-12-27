@@ -24,9 +24,12 @@ tick:
   # timezone an admin sets in skali
   timeZone: Europe/Stockholm
 
-# the SMTP server that skali sends mail through; with nothing set, it sends none.
+# the SMTP server that skali sends mail through; with nothing set, the settings an
+# admin has stored are used, and with neither it sends none. Any setting here but
+# testInbox takes precedence over the stored settings as a whole (ADR 0033).
 # host and from are needed; port is 587 and tls starttls when left out (or tls, or
-# none); user goes with passwordSecret, which names a Secret that you make:
+# none); user goes with passwordSecret, which names a Secret that you make.
+# testInbox: true says that the server keeps the mail and delivers none:
 #   mail:
 #     host: smtp.club.example
 #     user: panel@club.example
