@@ -4,15 +4,14 @@ The Swedish word for each term of skali's interface, so that every text file use
 ([ADR 0032](adr/0032-interface-language.md)). This is the one document with Swedish in it, since the
 terms are its subject.
 
-**The developer has not approved the list yet.** A term marked **open (n)** is question n of the
-pull request that adds the list; the word given is the one proposed.
+Where a note says the developer chose, the other word was weighed and turned down.
 
 ## The platform
 
 | English | Swedish | Note |
 |---|---|---|
-| tile | ruta | **Open (7).** "Ruta" is what a person calls a square on a page. "Bricka" is the other choice, and sounds like a thing |
-| panel | startsida | **Open (8).** It is the page one starts on. "Panel" in Swedish reads as a control panel, as in an admin tool |
+| tile | tile | Chosen by the developer, over "ruta" and "bricka": it is skali's own word. Inflected as a common-gender loanword: en tile, tilen, tiles, tilesen. Compounds join without a hyphen: tileinställningar |
+| panel | panel | Chosen by the developer, over "startsida". Inflected as a Swedish word: en panel, panelen, paneler, panelerna |
 | edit view | redigeringsläge | |
 | section (of the panel or the library) | avsnitt | Not "sektion", which in a club is a department, such as the football section |
 | group | grupp | |
@@ -28,7 +27,7 @@ pull request that adds the list; the word given is the one proposed.
 | log in, log out | logga in, logga ut | |
 | account | konto | |
 | invite | bjuda in | |
-| setup link | lösenordslänk | **Open (10).** The link is where a password is chosen, for a new account and a forgotten one. "Aktiveringslänk" fits the first only |
+| setup link | lösenordslänk | Chosen by the developer. The link is where a password is chosen, for a new account and a forgotten one. "Aktiveringslänk" fits the first only |
 | password | lösenord | |
 | theme | tema | |
 | language | språk | |
@@ -56,7 +55,7 @@ pull request that adds the list; the word given is the one proposed.
 | English | Swedish | Note |
 |---|---|---|
 | calendar | kalender | |
-| event (any entry) | aktivitet | **Open (9).** It is Svenskalag's word. "Händelse" reads as something that happened; "evenemang" as a big arrangement |
+| event (any entry) | aktivitet | Chosen by the developer. It is Svenskalag's word. "Händelse" reads as something that happened; "evenemang" as a big arrangement |
 | event (the kind) | övrigt | The kind for what is no match, cup or practice |
 | match, game | match | One word for both |
 | game schedule | matchschema | |
@@ -87,7 +86,7 @@ pull request that adds the list; the word given is the one proposed.
 | English | Swedish | Note |
 |---|---|---|
 | team | lag | |
-| coach | ledare | **Open (6).** See below |
+| coach | ledare | Chosen by the developer. See below |
 | practice times | träningstider | |
 | hall | hall | |
 | weekday | veckodag | |
@@ -99,16 +98,16 @@ pull request that adds the list; the word given is the one proposed.
 **Coach.** The Teams page lists under "Coaches" everyone that stands under the headings the admin
 names, which by default are "Tränare", "Assisterande tränare", "Coacher" and "Ledare".
 
-- **ledare** (proposed): the Swedish word for all adults who lead a team, team managers included,
+- **ledare** (chosen): the Swedish word for all adults who lead a team, team managers included,
   so the list is never wrong. Each person's own role is still shown as the website writes it.
-- **tränare**: the closer translation of "coach", and what most visitors look for. It is wrong for
+- **tränare** (turned down): the closer translation of "coach", and what most visitors look for. It is wrong for
   a team manager who stands in the same list.
 
 ## Mail
 
 | English | Swedish | Note |
 |---|---|---|
-| mail (a message) | mejl | **Open (11).** "E-post" is kept for the address and the system: "e-postadress" |
+| mail (a message) | mejl | Chosen by the developer. "E-post" is kept for the address and the system: "e-postadress" |
 | email address | e-postadress | |
 | weekly mail | veckoutskick | |
 | send, send now | skicka, skicka nu | |

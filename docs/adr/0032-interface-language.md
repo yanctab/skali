@@ -1,6 +1,6 @@
 # ADR 0032: The language of the interface, and text files for it
 
-- Status: Proposed (the developer decides; see "For the developer to decide")
+- Status: Accepted
 - Date: 2026-12-27
 - Changes: ADR 0005 (§2: the module id is no translation namespace; §3: a tile's title and
   description; §4: no translation function; §7: where the language is chosen; §12 and §13: text
@@ -23,8 +23,6 @@
 
 ## Decision
 
-Parts marked **Proposal** were not settled when the language work was planned (issue #350).
-
 ### 1. One language per deployment
 
 - skali ships **English and Swedish**.
@@ -38,9 +36,9 @@ Parts marked **Proposal** were not settled when the language work was planned (i
 - The choice is stored **apart from the theme**, so that "Reset to defaults" leaves it alone. A
   change is audited with the new language. An unknown language is refused with a reason and nothing
   is stored.
-- **Proposal 4:** the choice is on the **General** page, beside the timezone (ADR 0030). The plan
+- The choice is on the **General** page, beside the timezone (ADR 0030). The plan
   was the Theme page, from before there was a General page.
-- **Proposal 5:** as for the timezone, there is also a command,
+- As for the timezone, there is also a command,
   `skali settings language [<name>] --as <admin>`.
 - The public theme answer, which every page fetches before it is drawn, also gives the language in
   force. No further request is needed.
@@ -103,16 +101,16 @@ Parts marked **Proposal** were not settled when the language work was planned (i
 
 Mail is the first text that skali writes for a person outside a page.
 
-- **Proposal 1:** what skali writes for people to read, a mail above all, is in **the language in
+- What skali writes for people to read, a mail above all, is in **the language in
   force when it is written**. It is not chosen per recipient: a recipient of the weekend post is a
   plain address, and skali has no language per user.
-- **Proposal 2:** there is **no translation function** in the context. The context gives the
+- There is **no translation function** in the context. The context gives the
   language only, `Ctx::language()`, as it gives the timezone (ADR 0030): a type of skali's own that
   only the server makes. A module keeps its server texts in its backend as **typed Rust, one value
   per language**, so that the compiler refuses a missing English or Swedish text. A further
   language may take English for what it lacks. A module with one language only does not ask. The
   platform's own mails (invitations, password links; ADR 0031 §5) do the same in the server.
-- **Proposal 3:** the **weekend post** follows the language in force: the mail, the names of days
+- The **weekend post** follows the language in force: the mail, the names of days
   and months in the post text and the picture, and the templates and the subject as long as none is
   saved. What an admin has saved is shown as written. This is built after the language setting, as
   an issue of its own; until then the post stays Swedish.
@@ -135,20 +133,6 @@ Mail is the first text that skali writes for a person outside a page.
   status.
 - Swedish words are those of [`docs/swedish-terms.md`](../swedish-terms.md).
 
-## For the developer to decide
-
-The numbers are those of the pull request's questions.
-
-| No. | Question | Proposed |
-|---|---|---|
-| 1 | Is a mail written in the language in force? (§7) | Yes |
-| 2 | `Ctx::language()` and typed Rust texts, and no translation function? (§7) | Yes |
-| 3 | Does the weekend post follow the language in force? (§7) | Yes. A Swedish deployment then has to have `sv` set before that is built |
-| 4 | General page or Theme page for the choice? (§1) | General |
-| 5 | A command for the language too? (§1) | Yes |
-
-The terms that are open are listed in `docs/swedish-terms.md`.
-
 ## Consequences
 
 - Positive: a Swedish organization gets a Swedish panel without a developer changing code.
@@ -158,9 +142,9 @@ The terms that are open are listed in `docs/swedish-terms.md`.
 - Negative: all languages are sent to every browser, for now.
 - Negative: until every page is moved, a Swedish panel is partly in English.
 - Negative: after a change of language, the panel config's texts need a new build to match.
-- Negative: with Proposal 2 the contract grows by a type and a method, and a module with mail keeps
+- Negative: the contract grows by a type and a method, and a module with mail keeps
   texts in two places.
-- Negative: with Proposal 3 a deployment with no language set gets the weekend post in English once
+- Negative: a deployment with no language set gets the weekend post in English once
   that is built.
 
 ## Alternatives considered
