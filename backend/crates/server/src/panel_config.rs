@@ -429,7 +429,10 @@ mod tests {
     fn the_language_is_kept_and_left_out_when_not_given() {
         let language = |json: &str| {
             let layout = parse(json.as_bytes(), &TILES).expect("a valid config");
-            serde_json::to_value(layout).unwrap().get("language").cloned()
+            serde_json::to_value(layout)
+                .unwrap()
+                .get("language")
+                .cloned()
         };
         assert_eq!(
             [

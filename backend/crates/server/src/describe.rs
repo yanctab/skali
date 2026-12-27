@@ -603,8 +603,9 @@ mod tests {
 
     #[test]
     fn the_text_shows_the_panel_configs_language() {
-        let panel = crate::panel_config::parse(br#"{"name": "Example Club", "language": "sv"}"#, &[])
-            .expect("a valid config");
+        let panel =
+            crate::panel_config::parse(br#"{"name": "Example Club", "language": "sv"}"#, &[])
+                .expect("a valid config");
         let modules = modules();
         let text = as_text(&describe(build("demo"), &modules, panel));
         assert!(
