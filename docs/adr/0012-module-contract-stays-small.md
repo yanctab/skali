@@ -11,12 +11,14 @@
 - Revised by: ADR 0020 (§2: the contract also holds MCP tools)
 - Revised by: ADR 0022 (§2: the contract also holds a lookup of display names)
 - Revised by: ADR 0024 (§4 and §7: a tile that only presents the data may stay in the data's
-  module; its configuration may be a tab of the admin tile)
+  module; its configuration may be a tab of the admin tile, or is an admin tile of its own once it
+  is more than one tab or includes sending)
 - Revised by: ADR 0028 (§3: the first shared code a module chooses to use is `skali-crawling`; it
   is not part of the contract)
 - Revised by: ADR 0030 (§2: the context also gives skali's timezone)
 - Revised by: ADR 0031 (§2: the context also sends mail; §3: mail is no longer the module's own)
 - Revised by: ADR 0032 (§2: the context also gives the language in force)
+- Revised by: ADR 0033 (§2: the context also says whether mail is set up)
 
 ## Context
 
@@ -60,6 +62,8 @@ The contract between skali and a module is:
   commands, tools and the tick.)
   (Revised by ADR 0031: the context also sends mail, `ctx.mail().send(..)`, with no permission of
   its own.)
+  (Revised by ADR 0033: the context also says whether mail is set up, `ctx.mail()`'s state, with
+  nothing secret in it.)
 
 Nothing else is part of the contract now.
 
