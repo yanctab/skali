@@ -1,0 +1,5 @@
+# What production runs. Written by 'just deploy'; merging it is what deploys.
+release: v0.26.0
+images:
+  program: "ghcr.io/yanctab/skali-demo@sha256:61b60305d2396a6031a1691786f083d696fb0dcdd70492d423cd7bd3a1ef7f4f"
+  site: "ghcr.io/yanctab/skali-demo-site@sha256:1110abc5605c508682df3b67e658895249eb4d7567354d913ff2f8bb58442051"
