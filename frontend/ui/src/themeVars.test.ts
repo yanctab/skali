@@ -6,7 +6,7 @@ const noImage = {
   "--theme-background-image": "none",
   "--theme-overlay": "transparent",
 };
-const plain = { background: "plain" as const, background_image: null };
+const plain = { background: "plain" as const, background_image: null, language: "en" };
 
 describe("theme variables", () => {
   it("derives the text colours and ink shades from the chosen colours", () => {
@@ -44,6 +44,7 @@ describe("theme variables", () => {
       secondary: null,
       page: null,
       logo: null,
+      language: "en",
       background: "image" as const,
       background_image: "/api/images/background?v=1",
     };
@@ -62,6 +63,7 @@ describe("theme variables", () => {
       secondary: null,
       page: null,
       logo: null,
+      language: "en",
       background: "plain" as const,
       background_image: "/api/images/background?v=1",
     };
@@ -121,7 +123,14 @@ describe("theme variables", () => {
 
 // The values are those of the approved design (PRD #568)
 describe("the tiles' glass and shadows", () => {
-  const roles = { accent: null, primary: null, secondary: null, page: null, logo: null };
+  const roles = {
+    accent: null,
+    primary: null,
+    secondary: null,
+    page: null,
+    logo: null,
+    language: "en",
+  };
 
   it("light the glass with a dark hero's text colour and shade it with the darkened hero", () => {
     const see = (colour: string, share: number) =>
