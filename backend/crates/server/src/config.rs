@@ -183,6 +183,13 @@ pub enum Security {
 }
 
 impl Security {
+    pub(crate) fn login(&self) -> Option<&Login> {
+        match self {
+            Security::None => None,
+            Security::StartTls(login) | Security::Tls(login) => login.as_ref(),
+        }
+    }
+
     /// The name it is set by.
     pub(crate) fn name(&self) -> &'static str {
         match self {

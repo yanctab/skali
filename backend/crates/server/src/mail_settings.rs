@@ -83,19 +83,41 @@ impl Stored {
     }
 }
 
-/// The settings and where they come from, as JSON.
-pub async fn show(pool: &PgPool) -> Result<String, sqlx::Error> {
-    let Some(stored) = stored(pool).await? else {
+/// The settings in force and where they come from, as JSON. Of a password
+/// only that there is one is said.
+pub async fn show(pool: &PgPool, deployment: Option<&Smtp>) -> Result<String, sqlx::Error> {
+    let (source, settings) = match deployment {
+        Some(deployment) => ("deployment", Some(Stored::from(deployment))),
+        None => ("stored", stored(pool).await?),
+    };
+    let Some(settings) = settings else {
         return Ok(serde_json::json!({ "source": "none" }).to_string());
     };
-    let mut shown = serde_json::json!(stored);
-    shown["source"] = "stored".into();
-    shown["password"] = serde_json::Value::Null;
+    let has_password = deployment.is_some_and(|smtp| smtp.security.login().is_some());
+    let mut shown = serde_json::json!(settings);
+    shown["source"] = source.into();
+    shown["password"] = serde_json::json!(has_password.then_some("a password is set"));
     Ok(shown.to_string())
+}
+
+impl From<&Smtp> for Stored {
+    fn from(smtp: &Smtp) -> Self {
+        Stored {
+            host: smtp.host.clone(),
+            port: i32::from(smtp.port),
+            tls: smtp.security.name().to_string(),
+            user: smtp.security.login().map(|login| login.user.clone()),
+            from: smtp.from.clone(),
+            from_name: smtp.from_name.clone(),
+            test_inbox: false,
+        }
+    }
 }
 
 #[derive(Debug)]
 pub enum SetError {
+    /// The deployment has settings, so the stored ones are not used.
+    DeploymentInForce,
     /// The settings break a rule; the text says which.
     Invalid(String),
     Database(sqlx::Error),
@@ -110,6 +132,10 @@ impl From<sqlx::Error> for SetError {
 impl fmt::Display for SetError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            SetError::DeploymentInForce => f.write_str(
+                "the mail settings are the deployment's (SKALI_SMTP_*), which is where they \
+                 are changed",
+            ),
             SetError::Invalid(why) => f.write_str(why),
             SetError::Database(error) => error.fmt(f),
         }
@@ -152,8 +178,32 @@ fn checked(change: &MailChange) -> Result<Smtp, SetError> {
     })
 }
 
+fn refuse_over(deployment: Option<&Smtp>) -> Result<(), SetError> {
+    match deployment {
+        Some(_) => Err(SetError::DeploymentInForce),
+        None => Ok(()),
+    }
+}
+
+/// Removes the stored settings.
+pub async fn clear(pool: &PgPool, deployment: Option<&Smtp>) -> Result<(), SetError> {
+    refuse_over(deployment)?;
+    sqlx::query(
+        "UPDATE skali.mail_settings SET host = NULL, port = NULL, tls = NULL, login_user = NULL,
+             from_address = NULL, from_name = NULL, test_inbox = false, updated_at = now()",
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// A change that is refused stores nothing.
-pub async fn set(pool: &PgPool, change: &MailChange) -> Result<(), SetError> {
+pub async fn set(
+    pool: &PgPool,
+    deployment: Option<&Smtp>,
+    change: &MailChange,
+) -> Result<(), SetError> {
+    refuse_over(deployment)?;
     let smtp = checked(change)?;
     sqlx::query(
         "UPDATE skali.mail_settings SET host = $1, port = $2, tls = $3, login_user = NULL,
@@ -324,7 +374,7 @@ mod tests {
                     // An admin stores the settings while the tick runs
                     if let Some(port) = port {
                         let pool = sqlx::PgPool::connect(&url).await.unwrap();
-                        super::set(&pool, &local(port)).await.unwrap();
+                        super::set(&pool, None, &local(port)).await.unwrap();
                         let sent = answer(ctx.mail().send(news).await);
                         seen.lock().unwrap().push(sent);
                     }
@@ -390,7 +440,7 @@ mod tests {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let (db, server) = runtime.block_on(async {
             let (db, server) = (ticking().await, FakeSmtp::accepting().await);
-            super::set(&db.pool().await, &local(server.port))
+            super::set(&db.pool().await, None, &local(server.port))
                 .await
                 .unwrap();
             (db, server)
@@ -418,5 +468,81 @@ mod tests {
             )
         );
         runtime.block_on(async { drop(db) });
+    }
+
+    /// The deployment's variables for the server on this port.
+    fn smtp_variables(port: u16) -> [(&'static str, String); 4] {
+        [
+            ("HOST", "127.0.0.1".to_string()),
+            ("PORT", port.to_string()),
+            ("TLS", "none".to_string()),
+            ("FROM", "deployment@club.example".to_string()),
+        ]
+    }
+
+    #[test]
+    fn with_deployment_settings_the_stored_ones_are_not_used() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let (db, deployment, stored) = runtime.block_on(async {
+            let db = ticking().await;
+            let deployment = FakeSmtp::accepting().await;
+            let stored = FakeSmtp::accepting().await;
+            super::set(&db.pool().await, None, &local(stored.port))
+                .await
+                .unwrap();
+            (db, deployment, stored)
+        });
+        tick(&db, &smtp_variables(deployment.port), None);
+        assert_eq!((deployment.mails().len(), stored.mails().len()), (1, 0));
+        runtime.block_on(async { drop(db) });
+    }
+
+    #[tokio::test]
+    async fn with_deployment_settings_set_and_clear_are_refused() {
+        let db = deployment().await;
+        let set = [("HOST", "smtp.club.example"), ("FROM", "panel@club.example")];
+        let refused = [
+            mail_as(&db, ANN, &set, &SET).await,
+            mail_as(&db, ANN, &set, &["clear"]).await,
+        ];
+        let why = "the mail settings are the deployment's (SKALI_SMTP_*), which is where they \
+                   are changed";
+        assert_eq!(refused, [Err(why.to_string()), Err(why.to_string())]);
+    }
+
+    #[tokio::test]
+    async fn the_deployment_s_settings_are_shown_as_such_without_the_password() {
+        let db = deployment().await;
+        let set = [
+            ("HOST", "smtp.club.example"),
+            ("USER", "panel"),
+            ("PASSWORD", "a-password"),
+            ("FROM", "panel@club.example"),
+        ];
+        assert_eq!(
+            json(mail_as(&db, ANN, &set, &[]).await),
+            serde_json::json!({
+                "source": "deployment",
+                "host": "smtp.club.example",
+                "port": 587,
+                "tls": "starttls",
+                "user": "panel",
+                "password": "a password is set",
+                "from": "panel@club.example",
+                "from_name": null,
+                "test_inbox": false,
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn clear_removes_the_stored_settings() {
+        let db = deployment().await;
+        mail(&db, &SET).await.unwrap();
+        mail(&db, &["clear"]).await.unwrap();
+        assert_eq!(
+            json(mail(&db, &[]).await),
+            serde_json::json!({ "source": "none" })
+        );
     }
 }

@@ -232,6 +232,8 @@ enum MailSettingsCommand {
         #[arg(long)]
         test_inbox: bool,
     },
+    /// Remove the stored settings
+    Clear,
 }
 
 #[derive(Subcommand)]
@@ -1173,14 +1175,17 @@ async fn settings_mail(
     database_url: Option<&str>,
     acting: &str,
     command: Option<MailSettingsCommand>,
-    _deployment: Option<config::Smtp>,
+    deployment: Option<config::Smtp>,
     modules: &[Module],
 ) -> Result<String, String> {
     database::ensure_migrated(database_url, modules).await?;
     let pool = database::pool(database_url).await?;
     require_admin(&pool, acting).await?;
-    if let Some(command) = command {
-        let MailSettingsCommand::Set {
+    let deployment = deployment.as_ref();
+    let changed = match command {
+        None => Ok(()),
+        Some(MailSettingsCommand::Clear) => mail_settings::clear(&pool, deployment).await,
+        Some(MailSettingsCommand::Set {
             host,
             port,
             tls,
@@ -1188,21 +1193,21 @@ async fn settings_mail(
             from,
             from_name,
             test_inbox,
-        } = command;
-        let change = mail_settings::MailChange {
-            host,
-            port,
-            tls,
-            user,
-            from,
-            from_name,
-            test_inbox,
-        };
-        mail_settings::set(&pool, &change)
-            .await
-            .map_err(|error| error.to_string())?;
-    }
-    mail_settings::show(&pool)
+        }) => {
+            let change = mail_settings::MailChange {
+                host,
+                port,
+                tls,
+                user,
+                from,
+                from_name,
+                test_inbox,
+            };
+            mail_settings::set(&pool, deployment, &change).await
+        }
+    };
+    changed.map_err(|error| error.to_string())?;
+    mail_settings::show(&pool, deployment)
         .await
         .map_err(|error| error.to_string())
 }
