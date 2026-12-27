@@ -60,6 +60,15 @@ pub fn module() -> Module {
                 .visibility(Visibility::Hidden),
         )
         .tile(
+            Tile::new("weekend-post-admin")
+                .title("Weekend post settings")
+                .description("Set how the weekend post looks, reads and is mailed")
+                .icon("palette")
+                .available_with("calendar.post.configure")
+                .route("/calendar/weekend-post-admin")
+                .visibility(Visibility::Hidden),
+        )
+        .tile(
             Tile::new("calendar-sync")
                 .title("Sync calendar")
                 .description("Fetch the latest events from the calendar")
@@ -96,6 +105,7 @@ pub fn module() -> Module {
             Permission::new("runs.read", Rule::LoggedIn).tile("calendar-sync"),
             Permission::new("configure", Rule::LoggedIn).tile("calendar-admin"),
             Permission::new("post", Rule::Public).tile("weekend-post"),
+            Permission::new("post.configure", Rule::LoggedIn).tile("weekend-post-admin"),
         ])
         .routes([
             Route::get("/events", "read", api::read_events),

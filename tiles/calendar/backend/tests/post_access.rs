@@ -6,7 +6,7 @@ mod common;
 use chrono::NaiveDate;
 use common::app;
 use skali_module_api::serde_json::Value;
-use skali_module_api::sqlx;
+use skali_module_api::{sqlx, Rule, Visibility};
 use skali_testing::{json, run, Answer, TestApp};
 
 fn refused(answer: Answer) -> (u16, Value) {
@@ -134,4 +134,41 @@ fn a_home_match_without_a_team_has_no_team_and_keeps_its_own_row() {
         rows.sort();
         assert_eq!(rows, [r#"["P12"] "South BK""#, r#"[] "North IF""#]);
     });
+}
+
+#[test]
+fn the_weekend_posts_settings_are_a_hidden_tile_of_their_own_in_the_panel_configs() {
+    let module = tile_calendar::module();
+    let tile = module
+        .tiles
+        .iter()
+        .find(|tile| tile.id == "weekend-post-admin")
+        .expect("the calendar has the tile");
+    let action = module
+        .permissions
+        .iter()
+        .find(|permission| permission.action == "post.configure")
+        .expect("the calendar has the action");
+    let placed = [
+        include_str!("../../../../panel-demo.json"),
+        include_str!("../../../../panel-club.json"),
+        include_str!("../../../../panel-skali.json"),
+    ]
+    .map(|config| config.contains(r#"{ "id": "weekend-post-admin", "visibility": "hidden" }"#));
+    assert_eq!(
+        (
+            tile.title.as_str(),
+            tile.available_with.as_deref(),
+            matches!(tile.visibility, Visibility::Hidden),
+            matches!(action.rule, Rule::LoggedIn) && action.tile.as_deref() == Some("weekend-post-admin"),
+            placed,
+        ),
+        (
+            "Weekend post settings",
+            Some("calendar.post.configure"),
+            true,
+            true,
+            [true; 3]
+        )
+    );
 }
