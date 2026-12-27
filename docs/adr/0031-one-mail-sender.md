@@ -11,6 +11,8 @@
   the settings at each send; §2: `ctx.mail()` also gives a read of the mail's state)
 - Revised by: ADR 0034 (§2: the mail call also sends to every admin, `send_to_admins`, without the
   module seeing their addresses)
+- Revised by: ADR 0033 (§2: `ctx.mail()` also gives the sender's address, to show a mail before
+  it is sent)
 
 ## Context
 
