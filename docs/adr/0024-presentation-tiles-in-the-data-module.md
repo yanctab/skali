@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-24
+- Revised: 2026-12-27 (§2: when the settings get an admin tile of their own; PRD #752)
 - Changes: ADR 0012 (§4: where a tile's admin-only configuration is; §7: when a module is split).
   See "Edits made in other documents" at the end.
 
@@ -17,8 +18,9 @@
 - A module of its own would need what ADR 0012 §7 leaves open: how one module declares that it
   needs another, and the functions the owner of the data offers it. A tile that only presents the
   games is too little to decide that on.
-- A second admin tile for its settings would put two "settings" cards beside each other for what
-  an admin sees as one thing, the games.
+- An admin looks for a setting under the name of what it sets. A few settings are found well
+  enough beside the data's own. Many of them, or the sending of mail, are not: nobody looks for
+  mail and look under the module's own settings.
 
 ## Decision
 
@@ -29,10 +31,12 @@ settings, may be a tile of that module. The weekend post is a tile of `calendar`
 games (it began in a module for the games alone, PRD #604), with its own panel entry, its own
 permission and so its own grant (ADR 0012 §5).
 
-### 2. Its configuration may be a tab of the module's admin tile
+### 2. Its configuration is a tab of the module's admin tile, or an admin tile of its own
 
-The admin-only configuration of such a tile may be a tab in the module's existing admin tile. It
-does not have to be a second admin tile. It takes the permission of that admin tile.
+The admin-only configuration of such a tile may be one tab in the module's existing admin tile,
+and then takes the permission of that admin tile. Once it is **more than one tab, or includes
+sending**, it gets **an admin tile of its own**, with a permission of its own, in the same module.
+The reason is that nobody looks for mail and look under the module's own settings.
 
 ### 3. What stays as it was
 
@@ -42,15 +46,18 @@ modules still waits for the decision record that ADR 0012 §7 asks for.
 ## Example
 
 Example Club's office is granted the weekend post and not the game schedule. It opens the tile and
-reads next weekend's days there. An admin sets how the post looks under Calendar settings, on the
-tab "Weekend post", beside the sources.
+reads next weekend's days there. An admin sets how the post looks under Weekend post settings, a
+tile of its own, since the post's settings are several tabs and include its mail. Calendar
+settings keeps the sources.
 
 ## Consequences
 
 - Positive: a new way to show data needs no contract between modules.
-- Positive: an admin finds everything about the games in one place.
+- Positive: an admin finds the settings of a presentation under its own name, and they can be
+  given to someone without the module's other settings.
 - Positive: the tile's grant is still its own, so who may make the post is decided apart from who
   may read the schedule.
+- Negative: a module may then have two admin tiles, and an admin has to know which holds what.
 - Negative: a variant cannot build the calendar without the weekend post; it can only leave the tile
   off or without grants.
 - Negative: should the weekend post get data of its own, moving it out of `calendar` means moving
@@ -61,3 +68,10 @@ tab "Weekend post", beside the sources.
 - ADR 0012: header line.
 - The games module's README: the tile, the permission, the route and the page. They are in
   `tiles/calendar/README.md` since PRD #604.
+
+## Edits made in other documents (2026-12-27)
+
+- ADR 0012: the header line of this record says when the configuration is a tile of its own.
+
+The calendar README and the other documents that name the tiles change with the slices of PRD #752
+that build them.

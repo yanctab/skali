@@ -4,16 +4,18 @@
 - Date: 2026-12-27
 - Decided: 2026-12-27, by the developer in PR #748: every open choice as recommended there, and
   as written here
+- Revised: 2026-12-27 (§1, §4 to §7: the test-inbox mark, and the contract's read of the mail's
+  state; PRD #752)
 - Changes: ADR 0031 (§1: the settings can also be stored by an admin, and the sender reads them
   at each send), ADR 0002 ("Two kinds of configuration" and "Decided": the SMTP password is no
   longer only a deployment secret), ADR 0003 ("Configuration": the SMTP settings move from the
-  deployment's list to both lists), ADR 0018 (§1: `secret-key` is a reserved name). See "Edits
-  made in other documents" at the end.
+  deployment's list to both lists), ADR 0018 (§1: `secret-key` is a reserved name), ADR 0012 (§2:
+  the context also says whether mail is set up). See "Edits made in other documents" at the end.
 
 ## Context
 
 - skali has one mail sender, which a module reaches through `ctx.mail()` (ADR 0031 §1 and §2).
-  That stays, and so does the contract: a tile does not see where the settings come from.
+  That stays: a tile does not see where the settings come from, nor what they are.
 - Today its settings are the deployment's: Helm values `mail.*`, with the password in a Secret,
   read as `SKALI_SMTP_*` (`backend/crates/server/src/config.rs`). The program reads them once, at
   start, and keeps one sender in its state. ADR 0031 §1, ADR 0002 and ADR 0003 say that they are
@@ -29,7 +31,8 @@
 - The tick is a process of its own: a CronJob starts a new pod for each run. The chart gives the
   API and the tick the same settings (`skali.program` in `deploy/chart/templates/_program.tpl`).
 - The local cluster points the chart's `mail` values at Mailpit, `mailpit.mailpit.svc:1025`
-  with no encryption (`deploy/cluster/argocd/application.yaml`, `scripts/cluster.sh`).
+  with no encryption (`deploy/cluster/argocd/application.yaml`, `scripts/cluster.sh`). A mail sent
+  there reaches nobody, and whoever sends it cannot see that.
 - skali has no key of its own today. Secrets in git are planned with sops and age (ADR 0004,
   #534), and the record on secrets and backups is still to be written (#542).
 
@@ -51,6 +54,12 @@
 - The two are **never mixed field by field.** A deployment's password with an admin's server
   would be the attack of §3: an admin could point skali at a server of their own and be sent the
   deployment's password.
+- The settings can carry a **test-inbox mark**: the server only catches mail, so nobody gets what
+  is sent to it. It is the stored setting "This is a test inbox", or the deployment value
+  `SKALI_SMTP_TEST_INBOX`, which the local cluster sets for Mailpit. It follows the settings'
+  source like every other setting. It changes nothing in how a mail is sent. As an exception to the
+  rule above, `SKALI_SMTP_TEST_INBOX` alone does not make the deployment's settings the ones in
+  force.
 - The stored settings are kept in a row of their own, `skali.mail_settings`, beside
   `skali.general_settings`, so that the timezone's reads never carry the password.
 
@@ -101,13 +110,23 @@
 - The deployment's settings are read at start, as today; a change to them still needs the pods to
   start again, as any change of Helm values does.
 - If the row cannot be read, the send fails with that error. There is no silent fallback.
-- The contract does not change. `ctx.mail()` sends through the same sender, MCP tools still get the
-  refusing sender (ADR 0031 §2), and `MailError` keeps its kinds.
+- **`ctx.mail()` gives a read of its state**, so that a tile can say before a send what would go
+  wrong or reach nobody. It is one of:
+  - `not_configured`: there are no settings;
+  - `test_inbox`: mail is set up, and the settings carry the test-inbox mark;
+  - `configured`: mail is set up;
+  - `password_unreadable`: the stored password does not decrypt (§2), so mail is not set up.
+
+  It holds nothing secret, and no server, user or address. Sending is as before: `ctx.mail()` sends
+  through the same sender, MCP tools still get the refusing sender (ADR 0031 §2), and `MailError`
+  keeps its kinds.
 
 ### 5. The General page has a Mail part
 
 - Beside the timezone: the settings, whether mail is set up and where the settings come from (the
   deployment, stored, or none), and why not when it is not.
+- It shows the test-inbox mark, and says that a mail to such a server reaches nobody. With the
+  stored settings, an admin sets and removes the mark here.
 - **"Send a test mail to me"** sends the test mail of `skali mail test` to the admin's own address,
   through the saved settings, and shows the result in words an admin can act on, such as "The
   server did not accept the user or the password" or "skali cannot reach
@@ -120,9 +139,9 @@
 - `skali settings mail --as <admin>` prints the settings in force and where they come from, with
   "a password is set" in place of the password.
 - `skali settings mail set --host … [--port …] [--tls none|starttls|tls] [--user …]
-  [--password-stdin] --from … [--from-name …] --as <admin>` stores them. The password is read
-  from standard input only, never from an argument, which the process list and the shell's
-  history would show.
+  [--password-stdin] --from … [--from-name …] [--test-inbox] --as <admin>` stores them. The
+  password is read from standard input only, never from an argument, which the process list and
+  the shell's history would show. `--test-inbox` sets the test-inbox mark.
 - `skali settings mail clear --as <admin>` removes the stored settings.
 - Both are refused while the deployment's settings are in force, and say so.
 - `skali mail test --to <address> --as <admin>` stays as it is and sends through whichever
@@ -131,8 +150,8 @@
 ### 7. Audit
 
 - Storing is audited as `settings.mail_set`, with `from` and `to` of server, port, encryption,
-  user, sender address and sender name, and `password` as `kept`, `set` or `cleared`. Clearing is
-  `settings.mail_cleared`. No entry holds the password.
+  user, sender address, sender name and the test-inbox mark, and `password` as `kept`, `set` or
+  `cleared`. Clearing is `settings.mail_cleared`. No entry holds the password.
 - A test mail is not audited, as no mail is (ADR 0031 §3).
 
 ### 8. Which servers may be reached
@@ -160,7 +179,9 @@
 ## Consequences
 
 - Positive: a club sets up mail itself, in the admin interface, and sees whether it works.
-- Positive: every tile uses it at once, with no restart and no change to the contract.
+- Positive: every tile uses it at once, with no restart and no change to how it sends.
+- Positive: a tile can tell the sender before a send that mail is not set up, or goes to a test
+  inbox.
 - Positive: a deployment that sets mail in Helm works as before, and the local cluster's Mailpit
   too.
 - Positive: a database dump or a backup does not give away the mail password.
@@ -186,3 +207,10 @@
 
 `deploy/chart/values.yaml` (the `mail` comment and the key's Secret) and `README.md` (mail in the
 local cluster, and the key) describe code, and change with the slices that build it.
+
+Added on 2026-12-27, with the test-inbox mark and the state read:
+
+- ADR 0012: header line; a note in §2 that the context also says whether mail is set up.
+- ADR 0031: header line.
+
+The module API's docs describe code, and get the state read with the slice that builds it.

@@ -8,7 +8,7 @@
   the end.
 - Revised by: ADR 0033 (§1: an admin may also store the settings on the General page, with the
   password encrypted; the deployment's settings, when given, are used as a whole; the sender reads
-  the settings at each send)
+  the settings at each send; §2: `ctx.mail()` also gives a read of the mail's state)
 
 ## Context
 
