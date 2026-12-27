@@ -441,7 +441,7 @@ date (day number and month) are in regular weight, the weekday in bold.
 | `skali calendar event edit <id>` with any of those options | `calendar.edit` | changes what is given; the rest stays |
 | `skali calendar event delete <id>` | `calendar.edit` | deletes the manual event |
 | `skali calendar post render --out <path> [options]` | `calendar.configure` | draws the home games of a weekend on the background and prints the post text, see [post render](#post-render) |
-| `skali calendar post send [--to <address>]` | `calendar.configure` | mails the coming weekend's post now, to `--to` or else to the recipients, and prints a line for each address; see [send-now](#send-now) |
+| `skali calendar post send [--to <address>]` | `calendar.configure` | mails the post of [the mail's weekend](#the-mails-weekend) now, to `--to` or else to the recipients, and prints a line for each address; see [send-now](#send-now) |
 | `skali calendar sync <name> [--file <feed>] [--dry-run] [--confirm] [--json]` | `calendar.sync` | syncs the source from its address, or from a saved file; `--dry-run` writes nothing and prints what would change |
 
 `source list`, `source add`, `source edit` and `source remove` take `--json`, and so do the `event`
@@ -582,11 +582,19 @@ Each weekend's sending is recorded with one of these results:
 A failure that is recorded is not an error of the tick. The exit code is non-zero when the post
 could not be made, and the next tick tries again, or when the database fails.
 
+### The mail's weekend
+
+Every send-now is about the weekend whose post the weekly mail sends at that moment, by
+[the club's dates](#the-clubs-timezone), or, on a day it sends none, the one it sends next: from
+Monday to Friday the coming weekend, on a Saturday or Sunday next weekend, not the one under way.
+It is the same whether the weekly mail is on or off. The `weekend-post` page keeps its own weekend,
+the current one on a Saturday or Sunday.
+
 ### Send now
 
 **Send now to me** on the Post by mail tab and `skali calendar post send` mail the post of
-[the coming weekend](#the-clubs-timezone) at once, on a Saturday or Sunday the current one, whether
-or not the weekly mail is on. The mail is that of [the weekly mail](#the-weekly-mail). It is
+[the mail's weekend](#the-mails-weekend) at once, whether or not the weekly mail is on. The mail is
+that of [the weekly mail](#the-weekly-mail). It is
 recorded as a send-now: it is not listed among the last sendings, and the weekend's weekly mail is
 still sent. A weekend without home games, or an empty list, sends nothing. The command fails when
 an address got nothing. For debugging it:
@@ -598,7 +606,7 @@ just run demo calendar post send --as ann@club.example --to ann@club.example
 ### Send to everyone
 
 **Send now to everyone** on the Post by mail tab mails the post of
-[the coming weekend](#the-clubs-timezone) to the list, after a question that says which weekend and
+[the mail's weekend](#the-mails-weekend) to the list, after a question that says which weekend and
 how many recipients. It is the weekend's sending: it is listed among the last sendings, the weekly
 mail does not send it again, and it replaces a `no_games`, `no_recipients`, `failed` or interrupted
 one. When the post has already gone out (`sent` or `partly_failed`) the question says when, and

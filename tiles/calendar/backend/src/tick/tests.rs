@@ -674,3 +674,88 @@ fn a_press_with_nothing_to_send_leaves_the_weekend_to_the_tick() {
         );
     });
 }
+
+/// 16 August 2098 is a Saturday, 17 August a Sunday. The weekly mail goes
+/// out on Sundays, so on both days it sends the post of 23–24 August.
+const SATURDAY: &str = "2098-08-16T09:00:00Z";
+const SUNDAY: &str = "2098-08-17T09:00:00Z";
+
+/// The Saturdays of the sendings, in the order they were recorded.
+async fn sent_saturdays(app: &TestApp) -> Vec<String> {
+    let rows: Vec<(String,)> =
+        sqlx::query_as("SELECT saturday::text FROM calendar.post_sending ORDER BY at")
+            .fetch_all(app.db())
+            .await
+            .unwrap();
+    rows.into_iter().map(|(saturday,)| saturday).collect()
+}
+
+#[test]
+fn on_a_saturday_send_now_sends_the_weekend_the_weekly_mail_sends_next() {
+    run(async {
+        let app = mailing().await;
+        sync_games(&app).await;
+        let ctx = app.system_context().await;
+        let now = SATURDAY.parse().unwrap();
+        let me = Some(ADMIN.to_string());
+        let sender = app.system_context().await;
+        let sent = mail::send_now(&ctx, now, me, |mail| async move {
+            sender.mail().send(mail).await
+        })
+        .await
+        .unwrap();
+        let shown = mail::coming(&ctx, now).await.unwrap();
+        assert_eq!(
+            (
+                sent.outcome.result,
+                sent_saturdays(&app).await,
+                shown.saturday.to_string(),
+                shown.sunday.to_string()
+            ),
+            (
+                "sent",
+                vec!["2098-08-23".to_string()],
+                "2098-08-23".to_string(),
+                "2098-08-24".to_string()
+            )
+        );
+    });
+}
+
+#[test]
+fn on_a_sunday_send_to_everyone_is_the_weekly_mails_sending_and_a_tick_sends_nothing_more() {
+    run(async {
+        let app = mailing().await;
+        sync_games(&app).await;
+        let ctx = app.system_context().await;
+        let now = SUNDAY.parse().unwrap();
+        let coming = mail::coming(&ctx, now).await.unwrap();
+        let shown = mail::Saw {
+            saturday: coming.saturday,
+            sent_at: coming.sent_at,
+        };
+        let send = |mail| async { ctx.mail().send(mail).await };
+        let pressed = match mail::send_to_all(&ctx, now, shown, send).await.unwrap() {
+            mail::ToAll::Sent { outcome, .. } => outcome.result,
+            mail::ToAll::Nothing(why) | mail::ToAll::Refused(why) => why,
+        };
+        let after_press = app.outbox().len();
+        let after_tick = tick_at(&app, SUNDAY).await.len();
+        assert_eq!(
+            (
+                coming.saturday.to_string(),
+                pressed,
+                after_press,
+                after_tick,
+                sendings(&app).await
+            ),
+            (
+                "2098-08-23".to_string(),
+                "sent",
+                1,
+                1,
+                json!([{ "saturday": "2098-08-23", "result": "sent", "reason": null }])
+            )
+        );
+    });
+}

@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{app, next_weekend, ADMIN, TWO};
+use common::{app, mail_weekend, ADMIN, TWO};
 use skali_module_api::serde_json::{self, Value};
 use skali_module_api::sqlx;
 use skali_testing::{json, run, Caller, TestApp};
@@ -253,7 +253,7 @@ const SEND_TO_ME: &str = "/admin/weekend-post/mail/send-to-me";
 fn send_now_to_me_mails_the_coming_weekends_post_to_the_acting_admin_only() {
     run(async {
         let (app, admin) = app().await;
-        next_weekend(&app, &TWO).await;
+        mail_weekend(&app, &TWO).await;
         add(&app, &admin, "someone@club.example").await;
         let answer = app.send(&admin, "POST", SEND_TO_ME, json!({})).await;
         let to: Vec<Vec<String>> = app.outbox().into_iter().map(|mail| mail.to).collect();
@@ -281,7 +281,7 @@ async fn weekly_sendings(app: &TestApp, admin: &Caller) -> Value {
 fn post_send_with_to_mails_that_address_only_and_not_as_the_weekends_sending() {
     run(async {
         let (app, admin) = app().await;
-        next_weekend(&app, &TWO).await;
+        mail_weekend(&app, &TWO).await;
         add(&app, &admin, "someone@club.example").await;
         let send = ["post", "send", "--to", "other@club.example"];
         let said = app.command(ADMIN, &send).await;
@@ -300,7 +300,7 @@ fn post_send_with_to_mails_that_address_only_and_not_as_the_weekends_sending() {
 fn post_send_without_to_mails_the_list_and_records_who_got_it() {
     run(async {
         let (app, admin) = app().await;
-        next_weekend(&app, &TWO).await;
+        mail_weekend(&app, &TWO).await;
         add(&app, &admin, "ann@club.example").await;
         add(&app, &admin, "bo@club.example").await;
         let said = app.command(ADMIN, &["post", "send"]).await;
@@ -331,7 +331,7 @@ fn post_send_without_to_mails_the_list_and_records_who_got_it() {
 fn post_send_to_an_address_that_cannot_be_mailed_fails_and_says_why() {
     run(async {
         let (app, _) = app().await;
-        next_weekend(&app, &TWO).await;
+        mail_weekend(&app, &TWO).await;
         let said = app
             .command(ADMIN, &["post", "send", "--to", "nonsense"])
             .await;
@@ -344,7 +344,7 @@ fn post_send_to_an_address_that_cannot_be_mailed_fails_and_says_why() {
 fn only_one_who_may_configure_sends_the_post_now() {
     run(async {
         let (app, _) = app().await;
-        next_weekend(&app, &TWO).await;
+        mail_weekend(&app, &TWO).await;
         let visitor = app.anonymous();
         let bob = app.user("bob@club.example").await;
         for tile in ["calendar", "calendar-sync", "calendar-edit", "weekend-post"] {
@@ -382,7 +382,7 @@ const SEND_TO_ALL: &str = "/admin/weekend-post/mail/send-to-all";
 fn send_to_everyone_says_the_weekend_and_how_many_then_mails_the_list_and_audits_numbers() {
     run(async {
         let (app, admin) = app().await;
-        let (saturday, _) = next_weekend(&app, &TWO).await;
+        let saturday = mail_weekend(&app, &TWO).await;
         add(&app, &admin, "ann@club.example").await;
         add(&app, &admin, "bo@club.example").await;
         let mut shown = app.get(&admin, SEND_TO_ALL).await.body;

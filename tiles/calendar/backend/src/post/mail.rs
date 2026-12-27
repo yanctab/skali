@@ -2,7 +2,7 @@
 
 use std::future::Future;
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Days, NaiveDate, Utc};
 use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::sqlx;
 use skali_module_api::{Attachment, Ctx, Mail, Sent};
@@ -36,11 +36,9 @@ where
         return Ok(());
     }
     let today = now.with_timezone(&zone::of(ctx)).date_naive();
-    let sending_day = weekend::last(settings.weekday, today);
-    let (saturday, sunday) = weekend::after(sending_day);
-    if today >= saturday {
+    let Some((saturday, sunday)) = weekly(settings.weekday, today) else {
         return Ok(());
-    }
+    };
     // Committed only when the mail is ready, so that a weekend whose mail
     // could not be made is left to the next tick
     let mut claim = ctx.db().begin().await.map_err(failed)?;
@@ -95,6 +93,26 @@ where
     Ok(())
 }
 
+/// The weekend whose post the weekly mail sends on `today` when it goes out
+/// on `weekday`, if it sends one that day: the first after the last
+/// `weekday`, until that weekend has started.
+fn weekly(weekday: i16, today: NaiveDate) -> Option<(NaiveDate, NaiveDate)> {
+    let (saturday, sunday) = weekend::after(weekend::last(weekday, today));
+    (today < saturday).then_some((saturday, sunday))
+}
+
+/// The weekend whose post a send-now sends at `now`, by the club's dates:
+/// the one the weekly mail sends that day or, if it sends none then, the one
+/// it sends next. On a Saturday or Sunday it is next weekend, not the one
+/// under way, whether or not the weekly mail is on.
+fn mail_weekend(ctx: &Ctx, weekday: i16, now: DateTime<Utc>) -> (NaiveDate, NaiveDate) {
+    let today = now.with_timezone(&zone::of(ctx)).date_naive();
+    // The mail's weekday comes within a week, and on it the mail sends one
+    (0..7)
+        .find_map(|ahead| weekly(weekday, today + Days::new(ahead)))
+        .unwrap_or_else(|| weekend::after(today))
+}
+
 /// A send-now: how it went, and for each address it was sent to why that one
 /// got nothing, when it did not.
 pub struct SentNow {
@@ -102,9 +120,9 @@ pub struct SentNow {
     pub addresses: Vec<(String, Option<String>)>,
 }
 
-/// Sends the post of the coming weekend now, to the address `to` or without
-/// one to the list, whether or not the weekly mail is on. It is recorded as
-/// a send-now, never as the weekend's sending.
+/// Sends the post of the weekend the weekly mail sends next now, to the
+/// address `to` or without one to the list, whether or not the weekly mail
+/// is on. It is recorded as a send-now, never as the weekend's sending.
 pub async fn send_now<F>(
     ctx: &Ctx,
     now: DateTime<Utc>,
@@ -117,7 +135,7 @@ where
     let failed =
         |_: sqlx::Error| "could not mail the weekend post: the database failed".to_string();
     let settings = mail_settings::load(ctx.db()).await.map_err(failed)?;
-    let (saturday, sunday) = weekend::next(now, zone::of(ctx));
+    let (saturday, sunday) = mail_weekend(ctx, settings.weekday, now);
     let composed = compose(ctx, &settings.subject_template, saturday, sunday)
         .await
         .ok_or("could not make the weekend post")?;
@@ -200,10 +218,12 @@ pub struct Coming {
     pub under_way: bool,
 }
 
-/// The coming weekend and what has been done about its post.
+/// The weekend the weekly mail sends next and what has been done about its
+/// post.
 pub async fn coming(ctx: &Ctx, now: DateTime<Utc>) -> Result<Coming, String> {
     let failed = |_: sqlx::Error| "could not read the sending: the database failed".to_string();
-    let (saturday, sunday) = weekend::next(now, zone::of(ctx));
+    let settings = mail_settings::load(ctx.db()).await.map_err(failed)?;
+    let (saturday, sunday) = mail_weekend(ctx, settings.weekday, now);
     let games = routes::home_weekend(ctx, saturday, sunday)
         .await
         .ok_or("could not read the games")?;
@@ -244,8 +264,8 @@ pub enum ToAll {
     },
 }
 
-/// Sends the post of the coming weekend to the whole list, as that weekend's
-/// sending: the tick does not send it again.
+/// Sends the post of the weekend the weekly mail sends next to the whole
+/// list, as that weekend's sending: the tick does not send it again.
 pub async fn send_to_all<F>(
     ctx: &Ctx,
     now: DateTime<Utc>,
@@ -258,7 +278,7 @@ where
     let failed =
         |_: sqlx::Error| "could not mail the weekend post: the database failed".to_string();
     let settings = mail_settings::load(ctx.db()).await.map_err(failed)?;
-    let (saturday, sunday) = weekend::next(now, zone::of(ctx));
+    let (saturday, sunday) = mail_weekend(ctx, settings.weekday, now);
     if saw.saturday != saturday {
         return Ok(ToAll::Refused("weekend_changed"));
     }
