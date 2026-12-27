@@ -21,6 +21,7 @@ import { SetupLink, type NewLink } from "./SetupLink";
 import type { Lists } from "./useGroupChange";
 import { UserGroups } from "./UserGroups";
 import { UserTiles } from "./UserTiles";
+import { byTitle } from "./groupMembers";
 import { queryUsers } from "./userQuery";
 import { userGone, userRefusal } from "./userRefusals";
 
@@ -218,9 +219,11 @@ function UserItem({ groups, ...props }: UserProps & { groups: Group[] }) {
               ) : (
                 <>
                   <span>Groups</span>
-                  {user.groups.map((name) => (
-                    <Badge key={name}>{name}</Badge>
-                  ))}
+                  {byTitle(groups)
+                    .filter((group) => user.groups.includes(group.name))
+                    .map(({ name }) => (
+                      <Badge key={name}>{name}</Badge>
+                    ))}
                 </>
               )}
             </p>
