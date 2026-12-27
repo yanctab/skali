@@ -10,6 +10,9 @@ publish = false
 skali-module-api = { path = "../module-api" }
 argon2 = "0.5"
 axum = "0.8"
+base64 = "0.22"
+# Encrypts what skali stores with the deployment's key (ADR 0033 §2)
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 chrono-tz = { version = "0.10", default-features = false }
 clap = { version = "4", features = ["derive", "env", "string"] }

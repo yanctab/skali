@@ -38,6 +38,7 @@ mod migrate;
 mod panel_config;
 #[cfg(any(test, feature = "testing"))]
 mod recording;
+mod secret_key;
 mod settings;
 #[cfg(any(test, feature = "testing"))]
 mod testdb;
@@ -153,6 +154,11 @@ enum Command {
         #[command(subcommand)]
         command: SettingsCommand,
     },
+    /// Make the deployment's secret key, SKALI_SECRET_KEY
+    SecretKey {
+        #[command(subcommand)]
+        command: SecretKeyCommand,
+    },
     /// Check the mail settings (needs --as)
     Mail {
         /// The admin acting, by email
@@ -222,6 +228,9 @@ enum MailSettingsCommand {
         /// The user to sign in as
         #[arg(long)]
         user: Option<String>,
+        /// Read that user's password from standard input
+        #[arg(long)]
+        password_stdin: bool,
         /// The address every mail is from
         #[arg(long)]
         from: String,
@@ -234,6 +243,12 @@ enum MailSettingsCommand {
     },
     /// Remove the stored settings
     Clear,
+}
+
+#[derive(Subcommand)]
+enum SecretKeyCommand {
+    /// Print a new random key: 32 bytes in base64
+    New,
 }
 
 #[derive(Subcommand)]
@@ -549,9 +564,8 @@ pub fn run(build: Build, modules: Vec<Module>) -> ExitCode {
     run_from(std::env::args_os(), variable, build, modules)
 }
 
-/// The deployment's mail settings, if it has any, or why they do not let
-/// skali start.
-type ConfiguredMail = Result<Option<config::Smtp>, String>;
+/// What the deployment says about mail, or why it does not let skali start.
+type ConfiguredMail = Result<mail_settings::Deployment, String>;
 
 /// [`run`] on the given arguments, the first being the program's name, and
 /// with the environment variables that are not arguments.
@@ -591,7 +605,7 @@ where
 
     let program = Cli::command().subcommands(modules.iter().filter_map(commands::subcommand));
     let program = hide_env_values(program);
-    let mail = config::Smtp::read(&variable);
+    let mail = mail_settings::Deployment::read(&variable);
     let matches = match program.try_get_matches_from(args) {
         Ok(matches) => matches,
         Err(error) => return print_usage(error),
@@ -706,6 +720,9 @@ fn execute(
     mailer: ConfiguredMail,
 ) -> ExitCode {
     match cli.command {
+        Command::SecretKey {
+            command: SecretKeyCommand::New,
+        } => print_result(Ok(secret_key::new_base64()), "no key was made"),
         Command::PanelNote => {
             let unlisted: Vec<&str> = panel
                 .unlisted(&modules)
@@ -750,7 +767,8 @@ fn execute(
             };
             let result = block_on(async {
                 let url = database_url.as_deref();
-                settings_mail(url, &acting, command, mailer?, &modules).await
+                let input = &mut std::io::stdin().lock();
+                settings_mail(url, &acting, command, input, mailer?, &modules).await
             });
             print_result(result, "the settings command failed")
         }
@@ -1179,13 +1197,14 @@ async fn settings_mail(
     database_url: Option<&str>,
     acting: &str,
     command: Option<MailSettingsCommand>,
-    deployment: Option<config::Smtp>,
+    input: &mut dyn std::io::Read,
+    deployment: mail_settings::Deployment,
     modules: &[Module],
 ) -> Result<String, String> {
     database::ensure_migrated(database_url, modules).await?;
     let pool = database::pool(database_url).await?;
     let admin = require_admin(&pool, acting).await?;
-    let deployment = deployment.as_ref();
+    let deployment = &deployment;
     let changed = match command {
         None => Ok(()),
         Some(MailSettingsCommand::Clear) => {
@@ -1196,15 +1215,18 @@ async fn settings_mail(
             port,
             tls,
             user,
+            password_stdin,
             from,
             from_name,
             test_inbox,
         }) => {
+            let password = password_stdin.then(|| read_password(input)).transpose()?;
             let change = mail_settings::MailChange {
                 host,
                 port,
                 tls,
                 user,
+                password,
                 from,
                 from_name,
                 test_inbox,
@@ -1216,6 +1238,20 @@ async fn settings_mail(
     mail_settings::show(&pool, deployment)
         .await
         .map_err(|error| error.to_string())
+}
+
+/// The password on standard input, without the newline that ends it.
+fn read_password(input: &mut dyn std::io::Read) -> Result<String, String> {
+    let mut text = String::new();
+    input
+        .read_to_string(&mut text)
+        .map_err(|error| format!("the password could not be read: {error}"))?;
+    let password = text.strip_suffix('\n').unwrap_or(&text);
+    let password = password.strip_suffix('\r').unwrap_or(password);
+    if password.is_empty() {
+        return Err("--password-stdin read no password".to_string());
+    }
+    Ok(password.to_string())
 }
 
 /// `skali admin users invite --as <email>`: the new user and the link, as JSON.
@@ -1855,13 +1891,38 @@ mod tests {
             None,
             Vec::new(),
             PanelLayout::of_all(&[]),
-            config::Smtp::read(|name| {
+            mail_settings::Deployment::read(|name| {
                 (name == "SKALI_SMTP_HOST").then(|| "mail.club.example".to_string())
             }),
         );
         assert_eq!(
             refused.map_err(|error| error.to_string()),
             Err("mail is only partly configured: SKALI_SMTP_FROM is missing".to_string())
+        );
+    }
+
+    #[test]
+    fn serve_does_not_start_with_a_secret_key_that_is_not_one() {
+        let unreachable = "postgres://skali@127.0.0.1:1/none".to_string();
+        let refused = serve(
+            "127.0.0.1:0".parse().unwrap(),
+            Some(unreachable),
+            Some("https://club.example".to_string()),
+            config::Environment::Production,
+            None,
+            None,
+            Vec::new(),
+            PanelLayout::of_all(&[]),
+            mail_settings::Deployment::read(|name| {
+                (name == "SKALI_SECRET_KEY").then(|| "not-a-key".to_string())
+            }),
+        );
+        assert_eq!(
+            refused.map_err(|error| error.to_string()),
+            Err(
+                "SKALI_SECRET_KEY is not 32 bytes in base64; make one with `skali secret-key new`"
+                    .to_string()
+            )
         );
     }
 

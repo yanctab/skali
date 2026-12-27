@@ -40,6 +40,13 @@ tick:
 #       key: password
 mail: {}
 
+# the Secret that holds SKALI_SECRET_KEY, the key skali encrypts a stored mail
+# password with (`skali secret-key new` makes one). You make the Secret; with
+# none, no password can be stored:
+#   secretKeySecret:
+#     name: skali
+#     key: secret-key
+
 # what skali logs: a level such as info or debug, or info,context=debug
 logLevel: info
 

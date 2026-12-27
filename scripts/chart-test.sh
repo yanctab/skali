@@ -174,6 +174,28 @@ has "$partly" 'name: SKALI_SMTP_FROM' "a sender address with no host does not re
 refuses mail.hots
 echo "ok   chart: passes partly filled mail settings on, and refuses an unknown one"
 
+# the deployment's key (ADR 0033): only with a Secret that is named, and then
+# in every container that runs skali
+! grep -q 'SKALI_SECRET_KEY' <<< "$api$tick" || die "chart: sets a secret key that no Secret was named for"
+# secret_key_of <args line> <yaml>: how that container gets the key
+secret_key_of() {
+    grep -A 4 -xF 'name: SKALI_SECRET_KEY' <<< "$(program "$2" "$1")"
+}
+for named in "deployment-key --set secretKeySecret.key=deployment-key" "secret-key"; do
+    read -r key flags <<< "$named"
+    # shellcheck disable=SC2086
+    api_key="$(rendered api.yaml --set secretKeySecret.name=skali $flags)" || exit 1
+    # shellcheck disable=SC2086
+    tick_key="$(rendered tick.yaml --set secretKeySecret.name=skali $flags)" || exit 1
+    expected=$'name: SKALI_SECRET_KEY\nvalueFrom:\nsecretKeyRef:\nname: "skali"\nkey: "'"$key"'"'
+    [[ "$(secret_key_of 'args: ["migrate"]' "$api_key")" == "$expected" &&
+        "$(secret_key_of 'args: ["serve"]' "$api_key")" == "$expected" &&
+        "$(secret_key_of 'args: ["tick"]' "$tick_key")" == "$expected" ]] ||
+        die "chart: api, migrate and tick must get SKALI_SECRET_KEY from the Secret, key $key"
+done
+refuses secretKeySecret.nmae
+echo "ok   chart: gives api, migrate and tick the secret key from a named Secret"
+
 # the schema is where a deployment looks up what it can set
 undescribed="$(jq -r '[paths(objects) as $path
     | select($path | length > 1 and .[-2] == "properties")

@@ -155,6 +155,9 @@ just run demo calendar source list --as ann@club.example
 just run demo settings timezone --as ann@club.example
                       print skali's timezone; give a tz database name, for example
                       `Pacific/Auckland`, to set it
+just run demo secret-key new
+                      print a new key for SKALI_SECRET_KEY, which encrypts a stored mail
+                      password
 just run demo settings mail --as ann@club.example
                       print the mail settings in force and where they come from; `set` stores
                       the mail server's and `clear` removes them ([Mail](#mail))
@@ -290,13 +293,23 @@ is, the settings an admin has stored are used:
 ```
 skali settings mail set --host smtp.club.example --from panel@club.example \
     [--port 587] [--tls starttls] [--from-name "Example Club"] [--test-inbox] --as ann@club.example
+skali settings mail set --host smtp.club.example --from panel@club.example \
+    --user panel@club.example --password-stdin --as ann@club.example < password-file
 skali settings mail --as ann@club.example
 skali settings mail clear --as ann@club.example
 ```
 
-A stored setting holds from the next send, without a restart. No password is stored yet, so a
-server that asks for a login is set in the deployment. `set` and `clear` are refused while the
-deployment's settings are in force.
+A stored setting holds from the next send, without a restart. `set` and `clear` are refused while
+the deployment's settings are in force.
+
+**A password** is read from standard input only, never from an argument, and is stored encrypted
+with the deployment's key, `SKALI_SECRET_KEY`: 32 random bytes in base64, given to every process
+that runs `skali` (`serve`, `tick` and the commands). Make one with `skali secret-key new`, and
+keep it apart from the backups: without it, or with another key, the password cannot be read, mail
+is not set up, and the password has to be typed again. A `SKALI_SECRET_KEY` that is not 32 bytes in
+base64 stops skali from starting. With no key, settings without a login can be stored, but not a
+password. A change of server, port, encryption or user clears the stored password unless the same
+change gives one; a change of the sender keeps it.
 
 With neither, skali starts and every send fails with `mail is not configured`. With the variables
 only partly filled in (no host or no sender address, a user without a password, or a login together
@@ -434,6 +447,16 @@ mail:
   passwordSecret:
     name: mail
     key: password # also when left out
+```
+
+An admin can instead store the mail server's settings in skali ([Mail](#mail)). To store a
+password too, the deployment names a Secret that holds its key, `skali secret-key new`'s output.
+skali does not make that Secret either:
+
+```yaml
+secretKeySecret:
+  name: skali
+  key: secret-key # also when left out
 ```
 
 `deploy/chart/values.yaml` holds the defaults and `deploy/chart/values.schema.json` describes each

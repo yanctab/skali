@@ -18,7 +18,8 @@ use sqlx::PgPool;
 use tokio::time::{timeout_at, Instant};
 
 use crate::config::{Security, Smtp};
-use crate::mail_settings;
+use crate::mail_settings::{self, Deployment};
+use crate::secret_key::Unreadable;
 
 /// A sender that sends nothing and says why.
 struct Refusing(MailError);
@@ -35,6 +36,43 @@ impl Mailer for Refusing {
                 refused => Err(refused.clone()),
             }
         })
+    }
+}
+
+/// The sender of a stored password that cannot be read: mail is not set up
+/// (ADR 0033 §2), and each send says why in the log.
+struct PasswordUnreadable(Unreadable);
+
+impl Mailer for PasswordUnreadable {
+    fn send<'a>(&'a self, _mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
+        Box::pin(async {
+            let why = self.0;
+            tracing::error!(
+                ?why,
+                "no mail can be sent: the stored password cannot be read"
+            );
+            Err(MailError::NotConfigured)
+        })
+    }
+
+    fn state(&self) -> StateRead<'_> {
+        Box::pin(async { Ok(MailState::PasswordUnreadable) })
+    }
+}
+
+/// The sender of a stored user whose password was cleared: mail is not set up.
+struct NoPassword;
+
+impl Mailer for NoPassword {
+    fn send<'a>(&'a self, _mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
+        Box::pin(async {
+            tracing::error!("no mail can be sent: the stored mail user has no password");
+            Err(MailError::NotConfigured)
+        })
+    }
+
+    fn state(&self) -> StateRead<'_> {
+        Box::pin(async { Ok(MailState::NotConfigured) })
     }
 }
 
@@ -136,25 +174,30 @@ pub(crate) fn sender(settings: Option<Smtp>) -> Arc<dyn Mailer> {
 
 /// The sender of a running skali. It reads the settings at each send, so
 /// that a change holds at once (ADR 0033 §4).
-pub(crate) fn in_force(pool: PgPool, deployment: Option<Smtp>) -> Arc<dyn Mailer> {
+pub(crate) fn in_force(pool: PgPool, deployment: Deployment) -> Arc<dyn Mailer> {
     Arc::new(InForce { pool, deployment })
 }
 
 struct InForce {
     pool: PgPool,
-    deployment: Option<Smtp>,
+    deployment: Deployment,
 }
 
 impl InForce {
     /// The sender of the settings in force now.
     async fn now(&self) -> Result<Arc<dyn Mailer>, MailError> {
-        let settings = mail_settings::in_force(&self.pool, self.deployment.as_ref())
+        let settings = mail_settings::in_force(&self.pool, &self.deployment)
             .await
             .map_err(|why| {
                 tracing::error!(error = %why, "no mail can be sent");
                 MailError::Failed(why)
             })?;
-        Ok(sender(settings))
+        Ok(match settings {
+            mail_settings::InForce::Settings(settings) => sender(Some(settings)),
+            mail_settings::InForce::Nothing => not_configured(),
+            mail_settings::InForce::NoPassword => Arc::new(NoPassword),
+            mail_settings::InForce::PasswordUnreadable(why) => Arc::new(PasswordUnreadable(why)),
+        })
     }
 }
 
