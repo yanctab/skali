@@ -16,7 +16,7 @@ use axum::routing::any;
 use axum::Extension;
 use axum::{Json, Router};
 use chrono::Utc;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 
 use crate::auth::access::Grant;
@@ -30,11 +30,12 @@ use crate::auth::ScopedRole;
 use crate::auth::{hashing, password_rules, sessions, store, throttle, Principal};
 use crate::config::Config;
 use crate::images::{self, ImageError, ImageKind};
+use crate::language::{self, Language};
 use crate::mcp;
 use crate::mcp_limit::Limiter;
 use crate::mcp_settings::{self, ChangeError, McpSettings, McpSettingsChange};
 use crate::settings::{self, SetError};
-use crate::theme::{self, Part, ThemeChange, ThemeError};
+use crate::theme::{self, Part, Theme, ThemeChange, ThemeError};
 use crate::PanelLayout;
 use routes::Routes;
 use skali_module_api::{Mailer, Module};
@@ -463,9 +464,21 @@ async fn set_settings(
     }
 }
 
+/// What every page reads before it is drawn: the theme, and the language.
+#[derive(Serialize)]
+struct PublicTheme {
+    #[serde(flatten)]
+    theme: Theme,
+    language: Language,
+}
+
 async fn get_theme(State(state): State<AppState>) -> Response {
     match theme::load(&state.pool).await {
-        Ok(theme) => Json(theme).into_response(),
+        Ok(theme) => Json(PublicTheme {
+            theme,
+            language: language::in_force(&state.layout),
+        })
+        .into_response(),
         Err(error) => {
             tracing::error!(%error, "could not load the theme");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -3534,6 +3547,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_theme_answer_gives_the_panel_configs_language_else_english() {
+        let db = crate::testdb::TestDb::new().await;
+        let mut state = state_with_admin(&db, "correct horse").await;
+        let without = theme_as_visitor(&state).await["language"].clone();
+        state.layout = Arc::new(
+            crate::panel_config::parse(br#"{"name": "Example Club", "language": "sv"}"#, &[])
+                .expect("a valid config"),
+        );
+        let with = theme_as_visitor(&state).await["language"].clone();
+        assert_eq!((without, with), (json!("en"), json!("sv")));
+    }
+
+    #[tokio::test]
     async fn colours_an_admin_sets_are_served_to_a_visitor() {
         let db = crate::testdb::TestDb::new().await;
         let state = state_with_admin(&db, "correct horse").await;
@@ -3550,7 +3576,7 @@ mod tests {
             (status, theme_as_visitor(&state).await),
             (
                 StatusCode::NO_CONTENT,
-                json!({ "hero": "#17402f", "accent": "#f5cf5b", "primary": null, "secondary": null, "page": null, "logo": null, "background_image": null, "background": "plain" })
+                json!({ "hero": "#17402f", "accent": "#f5cf5b", "primary": null, "secondary": null, "page": null, "logo": null, "background_image": null, "background": "plain", "language": "en" })
             )
         );
     }
@@ -3603,7 +3629,7 @@ mod tests {
                     refused("low_contrast_accent"),
                     refused("low_contrast_primary")
                 ],
-                json!({ "hero": null, "accent": null, "primary": null, "secondary": null, "page": null, "logo": null, "background_image": null, "background": "plain" })
+                json!({ "hero": null, "accent": null, "primary": null, "secondary": null, "page": null, "logo": null, "background_image": null, "background": "plain", "language": "en" })
             )
         );
     }
@@ -3735,7 +3761,7 @@ mod tests {
             (status, theme_as_visitor(&state).await),
             (
                 StatusCode::NO_CONTENT,
-                json!({ "hero": null, "accent": null, "primary": null, "secondary": null, "page": null, "logo": null, "background_image": null, "background": "plain" })
+                json!({ "hero": null, "accent": null, "primary": null, "secondary": null, "page": null, "logo": null, "background_image": null, "background": "plain", "language": "en" })
             )
         );
     }
