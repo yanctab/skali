@@ -5,6 +5,7 @@
 - Revised: 2026-12-22 (§2: a page may call another module's API)
 - Revised by: ADR 0019 (§3: the kit catalogue is the design vocabulary; lint refuses hard-coded
   colours)
+- Revised by: ADR 0032 (§3: a tile's text files, and lint refuses text written into a page)
 - Changes: ADR 0010 (how a tile's pages reach the build)
 
 ## Context
@@ -68,6 +69,10 @@ what the user may do, not which page asks:
   kit's components and variants and when to use each. Their colours and motion follow the theme
   and skali's form language (ADR 0019).
 - A page writes no colour of its own. `just lint` refuses a hard-coded colour (ADR 0019 §5).
+- (Added by ADR 0032: a tile keeps its texts in one file per language in its `frontend/` folder,
+  joined with the helper of `@skali/kit`, and a page asks for a text by name. A tile may have one
+  language only. `just lint` refuses text written into a page, and dates, numbers and comparisons
+  written without the kit's helpers.)
 
 ### 4. Pages and routes match
 

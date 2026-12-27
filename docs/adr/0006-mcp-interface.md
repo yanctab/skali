@@ -9,6 +9,7 @@
 - Revised by: ADR 0023 (§4 and §5, for this version: an upload keeps the Markdown and the file's
   name only; no visibility or "allowed for LLM" per document; a section instead of a kind;
   conversion in the request; `context.configure`)
+- Revised by: ADR 0032 (§4: the search follows the library's own language, not the interface's)
 - Date: 2026-12-19
 
 ## Context
@@ -140,6 +141,8 @@ for LLM" flag; spreadsheets, PowerPoint, HTML, images and OCR are not there yet.
 4. **Index:** the Markdown is split into sections by heading and indexed with Postgres full-text
    search (dictionary from the deployment's language). Semantic search (pgvector, needs an
    embedding model) can be added later without changing the MCP tools.
+   (Revised by ADR 0032: the dictionary follows the library's own language, which is separate from
+   the interface's. It stays Swedish for now.)
 
 **Second source: crawlers (ADR 0010 §5).** A crawler tile (first: `svenskalag`) fetches public
 web pages on a schedule, converts them to Markdown and stores them in the same library, each

@@ -16,6 +16,7 @@
   is not part of the contract)
 - Revised by: ADR 0030 (§2: the context also gives skali's timezone)
 - Revised by: ADR 0031 (§2: the context also sends mail; §3: mail is no longer the module's own)
+- Revised by: ADR 0032 (§2: the context also gives the language in force)
 
 ## Context
 

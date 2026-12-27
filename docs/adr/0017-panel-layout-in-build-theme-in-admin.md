@@ -9,6 +9,8 @@
   other documents" at the end.
 - Revised by: ADR 0019 (§4: the theme has five colour roles)
 - Revised by: ADR 0030 (§4: the timezone is a platform setting beside the look)
+- Revised by: ADR 0032 (§1: the panel config may give a starting language; §4: an admin's choice of
+  language goes on top and is no part of the theme)
 
 ## Context
 
@@ -37,6 +39,7 @@
   - the **order** of the sections and of the tiles. Tiles outside any section come first.
 - A tile entry may say whether the tile is shown as locked or left out (hidden) for someone who
   may not use it. Without that, the tile's declared visibility is used.
+- (Added by ADR 0032: the panel config may give the **starting language**.)
 - **The panel config has no users, groups or grants.** It has no field for them, and an unknown
   field is an error. Who may use a tile is never decided by a file in a repo.
 - The build looks for the file in the directory `just` was run from, then in the directory of the
@@ -94,6 +97,8 @@
   and the stored theme goes on top of them.
 - (Revised by ADR 0030: the **timezone** is a platform setting too, stored next to the theme. An
   admin sets it on the General page, not on the Theme page.)
+- (Added by ADR 0032: the **language** an admin chooses is a platform setting too. It goes on top of
+  the panel config's, is stored apart from the theme and is left alone by a reset of the theme.)
 
 ### 5. The `brand` tile is deferred
 

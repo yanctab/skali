@@ -24,6 +24,9 @@
 - Revised by: ADR 0028 (§1: which shared crates a module may depend on; §10: the fetch of a page
   and the `robots.txt` reader are shared code in skali)
 - Revised by: ADR 0031 (§10: mail is shared code in skali, and the context sends it)
+- Revised by: ADR 0032 (§2: the id is no translation namespace; §3: a tile's title and description
+  are plain text, with other languages beside; §4: no translation function; §7: where the language
+  is chosen; §12 and §13: typed text files, not Fluent files in the backend)
 - Date: 2026-12-19
 
 ## Context
@@ -94,6 +97,7 @@ pub fn module() -> Module {
 - `id`: a stable slug (`matchcalendar`). Used as URL prefix (`/api/modules/<id>`, ADR 0012), database schema
   name, permission prefix (`<id>.<action>`), settings key, job prefix, CLI subcommand, and
   translation namespace. Never changes once deployed.
+  (Revised by ADR 0032: there is no translation namespace; a module's text files are its own.)
 - Version from `Cargo.toml`, shown in the admin interface.
 - `depends_on([...])` for a module that uses another module's public Rust API (e.g. a future
   module reading Match calendar's teams). No hidden coupling through database tables.
@@ -104,6 +108,8 @@ pub fn module() -> Module {
 - Tile: id, title and description (translation keys), an optional Lucide icon (revised
   2026-12-22), the permission that makes it *available*, the page it opens (section 7), default
   visibility when not permitted (`Locked` or `Hidden`, ADR 0002), default sort order.
+  (Revised by ADR 0032: title and description are not translation keys but plain text, with other
+  languages beside it.)
 - Admin overrides per deployment: enabled, visibility, order, and optionally title/icon.
 - The panel API computes the state per visitor: available, login required, no permission,
   hidden.
@@ -126,6 +132,9 @@ All module code (HTTP handlers, jobs, CLI commands, MCP tools) receives the same
 | `clock()` | current time, fake in tests |
 | `t(...)` | UI texts in the deployment's language |
 | `files()` | stored files in S3-compatible object storage: DigitalOcean Spaces in production, a local S3 server in development (ADR 0008) |
+
+(Revised by ADR 0032: there is no `t(...)` and mail has no translated templates. The context gives
+the language in force, and a module keeps its server texts itself.)
 
 ### 5. Permissions
 
@@ -179,6 +188,8 @@ All module code (HTTP handlers, jobs, CLI commands, MCP tools) receives the same
   - **Panel page:** the tile grid with tile states.
 - The whole frontend uses one theme (skali's defaults, with the logo, colours and background an
   admin sets in the admin interface on top, ADR 0017) and the deployment's UI language.
+  (Revised by ADR 0032: the panel config may give the starting language, and an admin's choice goes
+  on top.)
 - UI code never lives in the tile's backend crate (ADR 0001 layering).
 
 ### 8. Settings
@@ -243,6 +254,9 @@ several tiles, it can be promoted into shared skali code later through its own A
 
 ### 12. Languages
 
+(Revised by ADR 0032: the texts are typed text files, one per language, in the frontend of the
+kit, the panel app and each tile. There are no Fluent files and no `t(...)`.)
+
 - **Only user-facing text is translated:** panel, tiles, login pages, admin UI, tile pages
   and emails to users (invitations, password reset,
   notifications).
@@ -275,6 +289,9 @@ tiles/matchcalendar/
     fixtures/          saved pages, iCal files, JSON for ingest tests
   frontend/            the tile's pages (TypeScript), built into skali's frontend
 ```
+
+(Revised by ADR 0032: there is no `backend/locales/`. A tile's texts are text files in
+`frontend/`.)
 
 `tiles/` is in the skali repo for generic tiles and in a customer's repo for tiles that exist
 only for that customer (ADR 0010 §3).
