@@ -81,6 +81,32 @@ fn a_game_too_wide_for_the_area_is_named_in_place_of_the_picture() {
 }
 
 #[test]
+fn too_many_games_of_usual_length_are_still_said_to_be_too_many() {
+    run(async {
+        let app = TestApp::new(tile_calendar::module()).await;
+        let (_, ids) = next_weekend(&app, &TWO).await;
+        let admin = app.admin().await;
+        app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
+        // Room for one line or so, and as wide as the right half
+        let look = json!({ "auto_adjust": false, "area_height": 5 });
+        app.send(&admin, "PUT", "/admin/weekend-post/look", look)
+            .await;
+
+        let answer = app
+            .send(&admin, "POST", RENDER, json!({ "rows": ids }))
+            .await;
+
+        assert_eq!(
+            (
+                &answer.body["picture_refused"],
+                &answer.body["picture_refused_game"]
+            ),
+            (&json!("too_many_games_for_area"), &json!(null))
+        );
+    });
+}
+
+#[test]
 fn without_a_background_there_is_no_picture_and_the_reason_is_given() {
     run(async {
         let app = TestApp::new(tile_calendar::module()).await;
