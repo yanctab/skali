@@ -25,6 +25,20 @@ it("has a button that sends the post to everyone", () => {
   expect(tab).toMatch(/<button[^>]*>(<span>)?Send now to everyone</);
 });
 
+it("sets Send now to everyone apart from Send now to me, as the danger button", () => {
+  const client = createClient(
+    async () => Response.json({}),
+    () => {},
+    () => {},
+  );
+  const tab = renderToStaticMarkup(h(PostMailTab, { client, moduleId: "calendar" }));
+  const look = (label: string) =>
+    new RegExp(`<button[^>]*class="([^"]*)"[^>]*>(?:<span>)?${label}<`).exec(tab)?.[1];
+
+  expect(look("Send now to everyone")).toContain("bg-danger");
+  expect(look("Send now to me")).not.toContain("bg-danger");
+});
+
 it("asks with the weekend and how many get it", () => {
   expect(question(coming)).toEqual({
     text: "Send the post for 16–17 August to 3 recipients? The weekly mail will not send it again.",

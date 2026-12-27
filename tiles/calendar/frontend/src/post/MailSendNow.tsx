@@ -8,7 +8,10 @@ export interface SentNow {
   reason: string | null;
 }
 
-/** Mails the coming weekend's post to the acting admin, to see what it looks like. */
+/**
+ * Mails the post the weekly mail sends next to the acting admin, to see what it looks like. On a
+ * Saturday or Sunday that is next weekend's.
+ */
 export function MailSendNow({ send }: { send: () => Promise<SentNow> }) {
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
@@ -22,7 +25,7 @@ export function MailSendNow({ send }: { send: () => Promise<SentNow> }) {
       const { result, reason } = await send();
       if (result === "sent") setSaid("Sent to your address.");
       else if (result === "no_games")
-        setSaid("The coming weekend has no home games, so nothing was sent.");
+        setSaid("The weekend the mail is about has no home games, so nothing was sent.");
       else setFailed(`Not sent: ${reason}.`);
     } catch {
       setFailed("Could not send the mail. Try again.");
@@ -33,8 +36,8 @@ export function MailSendNow({ send }: { send: () => Promise<SentNow> }) {
   return (
     <div className="flex flex-col items-start gap-3">
       <Hint>
-        See the mail before turning it on: the coming weekend&apos;s post, to your own address only,
-        with what is saved. The weekly mail is still sent.
+        See the mail before turning it on: the post the weekly mail sends next, to your own address
+        only, with what is saved. The weekly mail is still sent.
       </Hint>
       <Button variant="secondary" disabled={busy} onClick={() => void sendNow()}>
         Send now to me

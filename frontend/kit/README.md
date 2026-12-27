@@ -152,6 +152,7 @@ cannot be used at all, such as one for an image that is not uploaded yet.
 | `Hint`                      | A few small words help with what stands next to them, on a light surface. A field's own goes in `FormField`'s `hint`.                                   |
 | `ConfirmDialog`             | A question has to be answered before anything else. Render it to open it; `confirmLabel` names the action ("Delete group"), and Escape cancels.         |
 | `ConfirmDialog destructive` | Going ahead cannot be undone: the button is the danger one.                                                                                             |
+| `ConfirmDialog informOnly`  | There turns out to be nothing to decide, only something to tell, where a question was expected: one button, no Cancel.                                  |
 
 ## Links and marks
 

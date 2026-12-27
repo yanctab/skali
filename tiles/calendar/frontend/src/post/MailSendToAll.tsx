@@ -77,7 +77,11 @@ interface Props {
   sent: () => void;
 }
 
-/** Mails the coming weekend's post to the list, after saying what that does. */
+/**
+ * Mails the post the weekly mail sends next to the list, after saying what that does. It is the
+ * danger button, as a mail to everyone cannot be taken back, so that it is not taken for Send now
+ * to me.
+ */
 export function MailSendToAll({ read, send, sent }: Props) {
   const [asked, setAsked] = useState<Coming | null>(null);
   const [busy, setBusy] = useState(false);
@@ -125,12 +129,14 @@ export function MailSendToAll({ read, send, sent }: Props) {
         To everyone on the list, without waiting for the day to send. It counts as the
         weekend&apos;s sending.
       </Hint>
-      <Button variant="secondary" disabled={busy} onClick={() => void ask()}>
+      <Button variant="danger" disabled={busy} onClick={() => void ask()}>
         Send now to everyone
       </Button>
       {asked && shown && (
         <ConfirmDialog
           confirmLabel={shown.confirm ?? "OK"}
+          destructive={shown.confirm !== null}
+          informOnly={shown.confirm === null}
           onConfirm={shown.confirm ? () => void confirm(asked) : close}
           onCancel={close}
         >
