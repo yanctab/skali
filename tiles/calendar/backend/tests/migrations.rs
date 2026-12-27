@@ -62,3 +62,44 @@ fn the_timezone_of_a_stored_source_is_dropped() {
         assert_eq!(settings, r#"{"url": "https://calendar.example/a"}"#);
     });
 }
+
+#[test]
+fn whoever_holds_calendar_admin_is_given_weekend_post_admin_once() {
+    run(async {
+        let app = TestApp::new(tile_calendar::module()).await;
+        app.admin().await;
+        app.user("bob@club.example").await;
+        app.grant_to_user("calendar-admin", "bob@club.example")
+            .await;
+        app.grant_to_group("calendar-admin", "office").await;
+        // The migration runs before the tiles of its build are recorded
+        sqlx::raw_sql("DELETE FROM skali.tile_settings WHERE tile_id = 'weekend-post-admin'")
+            .execute(app.db())
+            .await
+            .unwrap();
+
+        let module = tile_calendar::module();
+        let give = module
+            .migrations
+            .iter()
+            .find(|migration| migration.description == "weekend post admin grants")
+            .expect("the calendar has a migration that gives the new tile");
+        for _ in 0..2 {
+            sqlx::raw_sql(&give.sql).execute(app.db()).await.unwrap();
+        }
+
+        let grants = |tile: &'static str| {
+            sqlx::query_as::<_, (String, Option<i64>, Option<i64>)>(
+                "SELECT grantee_kind, group_id, user_id FROM skali.tile_grants
+                 WHERE tile_id = $1 ORDER BY grantee_kind",
+            )
+            .bind(tile)
+            .fetch_all(app.db())
+        };
+        let given = grants("weekend-post-admin").await.unwrap();
+        assert_eq!(
+            (given.len(), given),
+            (2, grants("calendar-admin").await.unwrap())
+        );
+    });
+}

@@ -437,8 +437,8 @@ production gets none and sends no mail.
 **The inbox in a browser** needs `just cluster-trust` once, like every other `*.localhost` address
 of the cluster: Mailpit's certificate is signed by the cluster's own authority.
 
-**To see the weekend post arrive,** open the calendar's settings as an admin and, on the tab Post by
-mail, turn the weekly mail on, set the weekday to today's, and add a recipient (any address, such as
+**To see the weekend post arrive,** open Weekend post settings as an admin and, on the tab
+Recipients and weekly mail, turn the weekly mail on, set the weekday to today's, and add a recipient (any address, such as
 `someone@example.com`: it ends up in Mailpit). Then run the tick:
 
 ```

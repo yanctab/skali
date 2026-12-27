@@ -129,11 +129,6 @@
       "count": 7
     }
   },
-  "tiles/calendar/frontend/src/AdminPage.tsx": {
-    "skali/page-texts": {
-      "count": 7
-    }
-  },
   "tiles/calendar/frontend/src/CalendarPage.tsx": {
     "skali/page-texts": {
       "count": 19
@@ -226,7 +221,7 @@
   },
   "tiles/calendar/frontend/src/post/Picture.tsx": {
     "skali/page-texts": {
-      "count": 6
+      "count": 5
     }
   },
   "tiles/calendar/frontend/src/post/PostMailTab.tsx": {
@@ -236,7 +231,7 @@
   },
   "tiles/calendar/frontend/src/post/PostRows.tsx": {
     "skali/page-texts": {
-      "count": 3
+      "count": 2
     }
   },
   "tiles/calendar/frontend/src/post/PostText.tsx": {

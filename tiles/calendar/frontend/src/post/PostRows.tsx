@@ -129,11 +129,7 @@ interface PostRowsProps {
 /** The home games of the weekend to tick, each as its line in the post: time, team, opponent. */
 export function PostRows({ post, unticked, onTick, names = {}, refused, onName }: PostRowsProps) {
   if (!post.venues_set) {
-    return (
-      <p>
-        No home venues are set yet. An admin adds them on the Post text tab of Calendar settings.
-      </p>
-    );
+    return <p>{calendarTexts.noHomeVenues}</p>;
   }
   const left = leftOut(post.left_out);
   return (
