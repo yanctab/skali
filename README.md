@@ -595,6 +595,90 @@ for db in ~/.pki/nssdb ~/snap/chromium/current/.pki/nssdb \
 done
 ```
 
+## Secrets
+
+Secrets are in git, encrypted with [sops](https://github.com/getsops/sops) and
+[age](https://github.com/FiloSottile/age), and decrypted on your machine only
+([ADR 0035](docs/adr/0035-secrets-backups-and-restore.md)). Argo CD has neither the key nor the
+secrets. `just setup` installs sops and age in `~/.local/bin`.
+
+A deployment's secrets are the file `secrets.enc.env` beside its values file, in the repo the recipe
+is run in: `deploy/<variant>/secrets.enc.env` in a variant repo, and in skali
+`deploy/production/secrets.enc.env` for the rehearsal, `demo-production`. skali's repo is public and
+holds the secrets of its own deployments only; those of a real deployment belong in a private repo
+of that deployment. `.sops.yaml` in the root of a repo names the public keys its files are encrypted
+to:
+
+```yaml
+creation_rules:
+  - path_regex: \.enc\.env$
+    age: age1... # your public key: age-keygen -y ~/.config/sops/age/keys.txt
+```
+
+| Command | What it does |
+| --- | --- |
+| `just secrets-key` | makes this machine's age key, once; an existing one is never overwritten |
+| `just secrets-edit <deployment>` | opens the decrypted file in your editor (`SOPS_EDITOR` or `EDITOR`) and saves it encrypted; also makes a new file |
+| `just secrets-apply <deployment>` | decrypts it and puts it into `skali-<deployment>` in the local cluster; safe to run again |
+
+Secrets reach the cluster only when `just secrets-apply` is run, also after a change that is merged.
+The file holds the access to [the backup storage](#the-backup-storage), which becomes the Secret
+`backup-storage`, and nothing else yet; a name the recipe does not know is refused:
+
+```
+BACKUP_STORAGE_ACCESS_KEY_ID=skali-backups
+BACKUP_STORAGE_SECRET_ACCESS_KEY=<a long random text, such as openssl rand -hex 24 prints>
+```
+
+### Keep the age key safe
+
+The key is `~/.config/sops/age/keys.txt` (or the file `SOPS_AGE_KEY_FILE` names), readable by you
+only. **Without it the secrets in git cannot be read**, and a lost cluster cannot be rebuilt. Keep a
+copy in your password manager, once, right after `just secrets-key`:
+
+1. Make a secure note in your password manager, for example "skali age key".
+2. In a terminal of your own, not one that is recorded, shared or read by a coding agent, run
+   `cat ~/.config/sops/age/keys.txt`.
+3. Copy the whole output into the note and save it. The line that starts with `AGE-SECRET-KEY-` is
+   the key.
+4. Clear the terminal (`clear && printf '\033[3J'`), and copy some other text so that the key does
+   not stay in the clipboard.
+
+To put it back on a new machine, make the file with your editor, paste the note, and make it
+readable by you only:
+
+```
+mkdir -p ~/.config/sops/age && (umask 077 && touch ~/.config/sops/age/keys.txt)
+"${EDITOR:-nano}" ~/.config/sops/age/keys.txt
+```
+
+Never put the key in a repo, a mail or a chat.
+
+## The backup storage
+
+**It is on the same machine as the cluster, so it is a rehearsal and no protection:** a lost disk
+takes the database and its backups with it.
+
+It is [RustFS](https://github.com/rustfs/rustfs), an S3 server in one container,
+`skali-backup-storage`, on the cluster's Docker network only. It has no port on your machine and no
+other machine reaches it; in the cluster it is `http://skali-backup-storage:9000`. Nothing backs up
+to it yet.
+
+| Command | What it does |
+| --- | --- |
+| `just backup-storage-up <deployment>` | starts it with the access in the deployment's secrets; needs the cluster's network, so `just cluster-up` first |
+| `just backup-storage-down` | stops it and keeps what is in it |
+| `just backup-storage-delete` | deletes it and every backup in it |
+
+Its data is the Docker volume `skali-backup-storage`, which `just cluster-down` leaves alone and only
+`just backup-storage-delete` removes. It does not start by itself after a restart of the machine: run
+`just backup-storage-up` again. In the rehearsal:
+
+```
+just secrets-apply demo-production
+just backup-storage-up demo-production
+```
+
 ## The test environment
 
 ```
