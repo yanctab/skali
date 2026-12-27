@@ -89,7 +89,9 @@ pub enum Misnamed {
 
 /// Puts the shorter names in the rows they are for, in the picture and the
 /// text made of these rows. A side the row does not have stays without.
-pub fn rename(days: &mut [Day], names: &HashMap<String, Names>) -> Result<(), Misnamed> {
+///
+/// Answers how many names of the rows it has changed.
+pub fn rename(days: &mut [Day], names: &HashMap<String, Names>) -> Result<usize, Misnamed> {
     let written = names
         .values()
         .flat_map(|names| [&names.home, &names.away])
@@ -104,20 +106,23 @@ pub fn rename(days: &mut [Day], names: &HashMap<String, Names>) -> Result<(), Mi
     if let Some(id) = names.keys().find(|id| rows().all(|row| row.id != **id)) {
         return Err(Misnamed::Row(id.clone()));
     }
+    let mut changed = 0;
     for row in days.iter_mut().flat_map(|day| &mut day.rows) {
         let Some(Names { home, away }) = names.get(&row.id) else {
             continue;
         };
         if let (Some(short), Some(team)) = (home, row.chips.first_mut()) {
             *team = short.trim().to_string();
+            changed += 1;
         }
         // An internal game has a second team in place of an opponent
         let other = row.opponent.as_mut().or(row.chips.get_mut(1));
         if let (Some(short), Some(other)) = (away, other) {
             *other = short.trim().to_string();
+            changed += 1;
         }
     }
-    Ok(())
+    Ok(changed)
 }
 
 /// The home games that are not in the post.

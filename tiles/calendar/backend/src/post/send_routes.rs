@@ -9,8 +9,8 @@ use skali_module_api::axum::Json;
 use skali_module_api::serde_json::json;
 use skali_module_api::Ctx;
 
-use super::hand::{self, Asked, Stop};
-use super::mail::SentNow;
+use super::hand::{self, Asked, Stop, ToEveryone};
+use super::mail_sendings::{self, Outcome};
 use super::routes::{failed, refused};
 
 fn stopped(stop: Stop) -> Response {
@@ -54,8 +54,7 @@ pub async fn preview(ctx: Ctx, body: Result<Json<Asked>, JsonRejection>) -> Resp
     .into_response()
 }
 
-fn went(sent: SentNow) -> Response {
-    let outcome = sent.outcome;
+fn went(outcome: Outcome) -> Response {
     Json(json!({ "result": outcome.result, "reason": outcome.reason })).into_response()
 }
 
@@ -66,19 +65,41 @@ pub async fn send_to_me(ctx: Ctx, body: Result<Json<Asked>, JsonRejection>) -> R
     };
     let send = |mail| async { ctx.mail().send(mail).await };
     match hand::send_to_me(&ctx, asked, send).await {
-        Ok(sent) => went(sent),
+        Ok(sent) => went(sent.outcome),
         Err(stop) => stopped(stop),
     }
 }
 
 /// `POST /weekend-post/mail/send-to-all`.
-pub async fn send_to_all(ctx: Ctx, body: Result<Json<Asked>, JsonRejection>) -> Response {
-    let Ok(Json(asked)) = body else {
-        return refused(StatusCode::BAD_REQUEST, "rows_invalid");
+pub async fn send_to_all(ctx: Ctx, body: Result<Json<ToEveryone>, JsonRejection>) -> Response {
+    let Ok(Json(to)) = body else {
+        return refused(StatusCode::BAD_REQUEST, "request_invalid");
     };
     let send = |mail| async { ctx.mail().send(mail).await };
-    match hand::send_to_all(&ctx, asked, send).await {
-        Ok(sent) => went(sent),
+    match hand::send_to_all(&ctx, to, send).await {
+        Ok(outcome) => went(outcome),
         Err(stop) => stopped(stop),
     }
+}
+
+/// `GET /weekend-post/mail/sendings`: the last weekly sendings, with who sent
+/// each by hand.
+pub async fn sendings(ctx: Ctx) -> Response {
+    let Ok(sendings) = mail_sendings::last(ctx.db()).await else {
+        return failed();
+    };
+    let ids: Vec<_> = sendings.iter().filter_map(|one| one.sent_by).collect();
+    let Ok(names) = ctx.display_names(&ids).await else {
+        return failed();
+    };
+    let sendings: Vec<_> = sendings
+        .into_iter()
+        .map(|one| {
+            let by = one.sent_by.and_then(|id| names.get(&id));
+            let mut listed = json!(one);
+            listed["by"] = json!(by);
+            listed
+        })
+        .collect();
+    Json(json!({ "sendings": sendings })).into_response()
 }

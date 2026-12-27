@@ -186,7 +186,7 @@ pub fn module() -> Module {
             Route::get(
                 "/weekend-post/mail/sendings",
                 "post.send",
-                post::mail_routes::read_sendings,
+                post::send_routes::sendings,
             ),
             Route::get(
                 "/admin/weekend-post/setup",

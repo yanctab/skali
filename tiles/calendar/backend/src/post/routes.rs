@@ -107,7 +107,7 @@ pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Resp
         return failed();
     };
     let days = match ticked_days(listed.days, &ticked.rows, &ticked.names) {
-        Ok(days) => days,
+        Ok((days, _)) => days,
         Err((status, reason)) => return refused(status, reason),
     };
     let Some(made) = make(&ctx, &settings, days).await else {
@@ -125,13 +125,14 @@ pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Resp
     .into_response()
 }
 
-/// The ticked rows of these days, with the shorter names, or why the answer
+/// The ticked rows of these days, with the shorter names and how many of
+/// those there are, or why the answer
 /// is refused.
 pub(super) fn ticked_days(
     mut days: Vec<Day>,
     ticked: &[String],
     names: &HashMap<String, Names>,
-) -> Result<Vec<Day>, (StatusCode, &'static str)> {
+) -> Result<(Vec<Day>, usize), (StatusCode, &'static str)> {
     let ticked: HashSet<&str> = ticked.iter().map(String::as_str).collect();
     let coming: HashSet<&str> = days
         .iter()
@@ -146,14 +147,14 @@ pub(super) fn ticked_days(
         day.rows.retain(|row| ticked.contains(row.id.as_str()));
     }
     days.retain(|day| !day.rows.is_empty());
-    if let Err(misnamed) = rename(&mut days, names) {
+    let changed = rename(&mut days, names).map_err(|misnamed| {
         let reason = match misnamed {
             Misnamed::Name => "name_invalid",
             Misnamed::Row(_) => "name_row_not_in_post",
         };
-        return Err((StatusCode::BAD_REQUEST, reason));
-    }
-    Ok(days)
+        (StatusCode::BAD_REQUEST, reason)
+    })?;
+    Ok((days, changed))
 }
 
 /// A post made of the rows of some days.

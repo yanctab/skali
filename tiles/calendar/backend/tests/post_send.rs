@@ -3,9 +3,12 @@
 
 mod common;
 
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine;
 use chrono::NaiveDate;
 use common::{app, next_weekend, TWO};
-use skali_module_api::serde_json::Value;
+use skali_module_api::serde_json::{self, Value};
+use skali_module_api::{sqlx, MailState};
 use skali_testing::{json, run, Caller, TestApp};
 
 const PREVIEW: &str = "/weekend-post/mail/preview";
@@ -155,6 +158,268 @@ fn the_preview_without_a_background_says_why_there_is_no_picture() {
                 true,
                 &json!([{ "code": "no_background", "blocks": true }]),
             )
+        );
+    });
+}
+
+/// What a send answers: its status and why it was refused.
+async fn pressed(app: &TestApp, caller: &Caller, path: &str, body: &Value) -> (u16, Value) {
+    let answer = app.send(caller, "POST", path, body.clone()).await;
+    (answer.status, answer.body["reason"].clone())
+}
+
+/// How many sendings are recorded.
+async fn recorded(app: &TestApp) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM calendar.post_sending")
+        .fetch_one(app.db())
+        .await
+        .unwrap()
+}
+
+/// The answers to "to me" and "to everyone" of `body`, what was mailed and
+/// what was recorded.
+async fn both(app: &TestApp, admin: &Caller, body: Value) -> ([(u16, Value); 2], usize, i64) {
+    let answers = [
+        pressed(app, admin, TO_ME, &body).await,
+        pressed(app, admin, TO_ALL, &body).await,
+    ];
+    (answers, app.outbox().len(), recorded(app).await)
+}
+
+fn stopped(code: &str) -> ([(u16, Value); 2], usize, i64) {
+    let answer = (409, json!(code));
+    ([answer.clone(), answer], 0, 0)
+}
+
+#[test]
+fn mail_that_is_not_set_up_stops_every_send() {
+    run(async {
+        let (app, admin, saturday, rows) = ready().await;
+        let body = everyone(&rows, saturday);
+        app.set_mail_state(MailState::NotConfigured);
+        let none = both(&app, &admin, body.clone()).await;
+        app.set_mail_state(MailState::PasswordUnreadable);
+        let unreadable = both(&app, &admin, body).await;
+        assert_eq!(
+            (none, unreadable),
+            (
+                stopped("mail_not_configured"),
+                stopped("mail_password_unreadable")
+            )
+        );
+    });
+}
+
+#[test]
+fn a_post_without_rows_or_a_picture_is_not_sent() {
+    run(async {
+        let (app, admin, saturday, rows) = ready().await;
+        let no_rows = both(&app, &admin, everyone(&[], saturday)).await;
+        let long = "North ".repeat(10);
+        let mut too_wide = everyone(&rows, saturday);
+        too_wide["names"] = json!({ rows[0].as_str(): { "away": long } });
+        let checks = app.send(&admin, "POST", PREVIEW, too_wide.clone()).await;
+        let too_wide = both(&app, &admin, too_wide).await;
+        assert_eq!(
+            (no_rows, too_wide, &checks.body["checks"][0]["side"]),
+            (
+                stopped("no_rows"),
+                stopped("row_too_wide_for_area"),
+                &json!("away")
+            )
+        );
+    });
+}
+
+#[test]
+fn a_weekend_without_home_games_or_a_background_stops_every_send() {
+    run(async {
+        let (app, admin) = app().await;
+        add(&app, &admin, "ann@club.example").await;
+        let weekend = app.get(&admin, "/weekend-post/weekend").await.body;
+        let saturday = weekend["saturday"].as_str().unwrap().parse().unwrap();
+        let no_games = both(&app, &admin, everyone(&[], saturday)).await;
+        let (_, rows) = next_weekend(&app, &TWO).await;
+        let no_background = both(&app, &admin, everyone(&rows, saturday)).await;
+        assert_eq!(
+            (no_games, no_background),
+            (stopped("no_home_games"), stopped("no_background"))
+        );
+    });
+}
+
+#[test]
+fn an_empty_list_stops_a_send_to_everyone_and_not_one_to_me() {
+    run(async {
+        let (app, admin, saturday, rows) = ready().await;
+        let first = app.get(&admin, "/admin/weekend-post/mail").await.body;
+        let path = format!("{RECIPIENTS}/{}", first["recipients"][0]["id"]);
+        app.send(&admin, "DELETE", &path, json!({})).await;
+        let body = everyone(&rows, saturday);
+        let (answers, mailed, recorded) = both(&app, &admin, body).await;
+        assert_eq!(
+            (answers, mailed, recorded),
+            (
+                [(200, json!(null)), (409, json!("no_recipients"))],
+                1,
+                0
+            )
+        );
+    });
+}
+
+#[test]
+fn a_test_inbox_and_an_earlier_sending_are_told_and_stop_nothing() {
+    run(async {
+        let (app, _, saturday, rows) = ready().await;
+        app.set_mail_state(MailState::TestInbox);
+        let bob = poster(&app).await;
+        let body = everyone(&rows, saturday);
+        let first = pressed(&app, &bob, TO_ALL, &body).await.0;
+        let mut checks = app.send(&bob, "POST", PREVIEW, body.clone()).await.body["checks"].clone();
+        let sent_at = checks[1].as_object_mut().unwrap().remove("sent_at").unwrap();
+        let mut again = body;
+        again["sent_at"] = sent_at;
+        let second = pressed(&app, &bob, TO_ALL, &again).await.0;
+        assert_eq!(
+            (first, checks, second),
+            (
+                200,
+                json!([
+                    { "code": "test_inbox", "blocks": false },
+                    { "code": "sent_already", "blocks": false, "by": "bob", "reached": 1 },
+                ]),
+                200
+            )
+        );
+    });
+}
+
+#[test]
+fn a_sending_of_the_weekly_mail_is_said_to_be_by_nobody() {
+    run(async {
+        let (app, admin, saturday, rows) = ready().await;
+        sqlx::query(
+            "INSERT INTO calendar.post_sending (saturday, result, reached)
+             VALUES ($1, 'sent', '{1,2}')",
+        )
+        .bind(saturday)
+        .execute(app.db())
+        .await
+        .unwrap();
+        let body = json!({ "rows": rows });
+        let check = app.send(&admin, "POST", PREVIEW, body).await.body["checks"][0].clone();
+        assert_eq!(
+            (&check["code"], check.get("by"), &check["reached"]),
+            (&json!("sent_already"), Some(&json!(null)), &json!(2))
+        );
+    });
+}
+
+#[test]
+fn what_the_preview_shows_is_what_is_mailed() {
+    run(async {
+        let (app, admin, saturday, rows) = ready().await;
+        let mut body = everyone(&rows[..1], saturday);
+        body["names"] = json!({ rows[0].as_str(): { "away": "Norr" } });
+        body["text"] = json!("Words of my own");
+        let shown = app.send(&admin, "POST", PREVIEW, body.clone()).await.body;
+        app.send(&admin, "POST", TO_ALL, body).await;
+        let mail = app.outbox().remove(0);
+        let picture = shown["png_base64"].as_str().unwrap();
+        assert_eq!(
+            (
+                json!(mail.subject),
+                json!(mail.text),
+                BASE64.encode(&mail.attachments[0].bytes) == picture
+            ),
+            (shown["subject"].clone(), shown["text"].clone(), true)
+        );
+    });
+}
+
+#[test]
+fn a_text_over_5000_characters_is_refused() {
+    run(async {
+        let (app, admin, saturday, rows) = ready().await;
+        let mut body = everyone(&rows, saturday);
+        body["text"] = json!("ö".repeat(5001));
+        let mut answers = Vec::new();
+        for path in [PREVIEW, TO_ME, TO_ALL] {
+            answers.push(pressed(&app, &admin, path, &body).await);
+        }
+        body["text"] = json!("ö".repeat(5000));
+        let fits = pressed(&app, &admin, TO_ME, &body).await.0;
+        assert_eq!(
+            (answers, fits),
+            (vec![(400, json!("text_too_long")); 3], 200)
+        );
+    });
+}
+
+#[test]
+fn to_me_reaches_the_caller_only_and_to_everyone_is_recorded_with_who_sent_it() {
+    run(async {
+        let (app, _, saturday, rows) = ready().await;
+        let bob = poster(&app).await;
+        let body = everyone(&rows, saturday);
+        app.send(&bob, "POST", TO_ME, body.clone()).await;
+        let to: Vec<_> = app.outbox().into_iter().map(|mail| mail.to).collect();
+        let after_me = recorded(&app).await;
+        app.send(&bob, "POST", TO_ALL, body).await;
+        let sendings = app.get(&bob, SENDINGS).await.body["sendings"].clone();
+        assert_eq!(
+            (to, after_me, sendings),
+            (
+                vec![vec![BOB.to_string()]],
+                0,
+                json!([{ "saturday": saturday, "result": "sent", "reason": null, "by": "bob" }])
+            )
+        );
+    });
+}
+
+#[test]
+fn the_audit_says_who_sent_to_everyone_how_many_names_were_changed_and_sends_to_me() {
+    run(async {
+        let (app, _, saturday, rows) = ready().await;
+        let bob = poster(&app).await;
+        let mut body = everyone(&rows, saturday);
+        body["names"] = json!({ rows[0].as_str(): { "away": "Norr", "home": "P" } });
+        app.send(&bob, "POST", TO_ME, body.clone()).await;
+        app.send(&bob, "POST", TO_ALL, body).await;
+        let bob_id: i64 = sqlx::query_scalar("SELECT id FROM skali.users WHERE email = $1")
+            .bind(BOB)
+            .fetch_one(app.db())
+            .await
+            .unwrap();
+        let entries: Vec<(String, String)> = sqlx::query_as(
+            "SELECT action, details::text FROM skali.audit_log
+             WHERE action LIKE 'calendar.weekend_post.sent%' ORDER BY id",
+        )
+        .fetch_all(app.db())
+        .await
+        .unwrap();
+        let entries: Vec<(String, Value)> = entries
+            .into_iter()
+            .map(|(action, details)| (action, serde_json::from_str(&details).unwrap()))
+            .collect();
+        assert_eq!(
+            entries,
+            [
+                ("calendar.weekend_post.sent_to_me".to_string(), json!({})),
+                (
+                    "calendar.weekend_post.sent_to_everyone".to_string(),
+                    json!({
+                        "recipients": 1,
+                        "sent": 1,
+                        "failed": 0,
+                        "again": false,
+                        "by": bob_id,
+                        "names_changed": 2
+                    })
+                ),
+            ]
         );
     });
 }

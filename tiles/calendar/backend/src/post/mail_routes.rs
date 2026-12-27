@@ -87,15 +87,10 @@ pub async fn send_to_all(ctx: Ctx, body: Result<Json<Saw>, JsonRejection>) -> Re
             recipients,
             failed: missed,
         }) => {
-            // Numbers only: the log holds no address (ADR 0016)
-            let details = json!({
-                "recipients": recipients,
-                "sent": recipients - missed,
-                "failed": missed,
-                "again": again,
-            });
-            let action = "calendar.weekend_post.sent_to_everyone";
-            if ctx.audit(action, None, details).await.is_err() {
+            if mail::audit_to_everyone(&ctx, recipients, missed, again, 0)
+                .await
+                .is_err()
+            {
                 return failed();
             }
             Json(json!({ "result": outcome.result, "reason": outcome.reason })).into_response()

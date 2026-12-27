@@ -376,6 +376,14 @@ fn only_one_who_may_configure_sends_the_post_now() {
     });
 }
 
+async fn admin_id(app: &TestApp) -> i64 {
+    sqlx::query_scalar("SELECT id FROM skali.users WHERE email = $1")
+        .bind(ADMIN)
+        .fetch_one(app.db())
+        .await
+        .unwrap()
+}
+
 const SEND_TO_ALL: &str = "/admin/weekend-post/mail/send-to-all";
 
 #[test]
@@ -418,7 +426,14 @@ fn send_to_everyone_says_the_weekend_and_how_many_then_mails_the_list_and_audits
                     "ann@club.example".to_string(),
                     "bo@club.example".to_string()
                 ]],
-                json!({ "recipients": 2, "sent": 2, "failed": 0, "again": false })
+                json!({
+                    "recipients": 2,
+                    "sent": 2,
+                    "failed": 0,
+                    "again": false,
+                    "by": admin_id(&app).await,
+                    "names_changed": 0
+                })
             )
         );
     });

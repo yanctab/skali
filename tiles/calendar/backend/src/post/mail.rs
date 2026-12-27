@@ -4,6 +4,7 @@ use std::future::Future;
 
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use skali_module_api::serde::{Deserialize, Serialize};
+use skali_module_api::serde_json::json;
 use skali_module_api::sqlx;
 use skali_module_api::{Attachment, Ctx, Mail, Sent};
 
@@ -228,7 +229,9 @@ pub async fn coming(ctx: &Ctx, now: DateTime<Utc>) -> Result<Coming, String> {
         .await
         .ok_or("could not read the games")?;
     let recipients = mail_recipients::list(ctx.db()).await.map_err(failed)?;
-    let (sent_at, under_way) = mail_sendings::state(ctx.db(), saturday)
+    let mail_sendings::State {
+        sent_at, under_way, ..
+    } = mail_sendings::state(ctx.db(), saturday)
         .await
         .map_err(failed)?;
     Ok(Coming {
@@ -297,20 +300,41 @@ where
     if ids.is_empty() {
         return Ok(ToAll::Nothing("no_recipients"));
     }
-    let claimed = mail_sendings::claim_again(ctx.db(), saturday, saw.sent_at)
+    send_as_weekends(ctx, saturday, saw.sent_at, mail, &ids, addresses, send).await
+}
+
+/// Sends the mail to the recipients `ids` as the sending of the weekend that
+/// starts on `saturday`, by the one acting. `seen` is when the sender saw that
+/// it had gone out.
+pub(super) async fn send_as_weekends<F>(
+    ctx: &Ctx,
+    saturday: NaiveDate,
+    seen: Option<DateTime<Utc>>,
+    mail: Mail,
+    ids: &[i64],
+    addresses: Vec<String>,
+    send: impl FnOnce(Mail) -> F,
+) -> Result<ToAll, String>
+where
+    F: Future<Output = Sent>,
+{
+    let failed =
+        |_: sqlx::Error| "could not mail the weekend post: the database failed".to_string();
+    let by = ctx.actor().user().map(|user| user.id);
+    let claimed = mail_sendings::claim_again(ctx.db(), saturday, seen, by)
         .await
         .map_err(failed)?;
     let Some(before) = claimed else {
-        let (_, under_way) = mail_sendings::state(ctx.db(), saturday)
+        let state = mail_sendings::state(ctx.db(), saturday)
             .await
             .map_err(failed)?;
-        return Ok(ToAll::Refused(if under_way {
+        return Ok(ToAll::Refused(if state.under_way {
             "sending_under_way"
         } else {
             "sent_since"
         }));
     };
-    let sent = send_to(mail, &ids, addresses, send).await;
+    let sent = send_to(mail, ids, addresses, send).await;
     let failures = sent
         .addresses
         .iter()
@@ -335,6 +359,27 @@ where
         recipients: ids.len(),
         failed: failures,
     })
+}
+
+/// Says in the audit log that the post was sent to everyone: numbers, and the
+/// sender by id, as the log holds no address or name (ADR 0016).
+pub(super) async fn audit_to_everyone(
+    ctx: &Ctx,
+    recipients: usize,
+    failed: usize,
+    again: bool,
+    names_changed: usize,
+) -> Result<(), ()> {
+    let details = json!({
+        "recipients": recipients,
+        "sent": recipients - failed,
+        "failed": failed,
+        "again": again,
+        "by": ctx.actor().user().map(|user| user.id),
+        "names_changed": names_changed,
+    });
+    let action = "calendar.weekend_post.sent_to_everyone";
+    ctx.audit(action, None, details).await.map_err(|_| ())
 }
 
 /// The outcome when nothing was to be sent.
