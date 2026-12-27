@@ -13,6 +13,16 @@ pub enum Language {
     Sv,
 }
 
+impl Language {
+    /// As the panel config and the API write it.
+    pub fn code(self) -> &'static str {
+        match self {
+            Language::En => "en",
+            Language::Sv => "sv",
+        }
+    }
+}
+
 /// The panel config's language, else English.
 pub fn in_force(layout: &PanelLayout) -> Language {
     layout.language.unwrap_or(Language::En)
