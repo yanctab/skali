@@ -148,6 +148,71 @@ fn a_shorter_name_for_the_too_wide_side_is_drawn_and_written() {
 }
 
 #[test]
+fn the_shorter_names_are_not_stored() {
+    run(async {
+        let app = TestApp::new(tile_calendar::module()).await;
+        let (saturday, ids) = next_weekend(&app, &TWO).await;
+        let admin = app.admin().await;
+        let names = json!({ &ids[0]: { "home": "Shorter", "away": "Briefer" } });
+
+        app.send(
+            &admin,
+            "POST",
+            RENDER,
+            json!({ "rows": ids, "names": names }),
+        )
+        .await;
+
+        let post = app.get(&admin, "/weekend-post").await.body.to_string();
+        let events = format!("/events?from={saturday}&to={saturday}");
+        let events = app.get(&admin, &events).await.body.to_string();
+        assert_eq!(
+            [&post, &events].map(|kept| (
+                kept.contains("P12"),
+                kept.contains("North IF"),
+                kept.contains("Shorter") || kept.contains("Briefer")
+            )),
+            [(true, true, false); 2]
+        );
+    });
+}
+
+#[test]
+fn a_blank_or_long_name_or_one_for_a_row_not_in_the_post_is_refused() {
+    run(async {
+        let app = TestApp::new(tile_calendar::module()).await;
+        let (_, ids) = next_weekend(&app, &TWO).await;
+        let admin = app.admin().await;
+        let app = &app;
+        let render = |rows: Vec<String>, names: Value| {
+            let admin = &admin;
+            async move {
+                let body = json!({ "rows": rows, "names": names });
+                let answer = app.send(admin, "POST", RENDER, body).await;
+                (answer.status, answer.body["reason"].clone())
+            }
+        };
+        let of = |name: &str| json!({ &ids[0]: { "away": name } });
+        let invalid = (400, json!("name_invalid"));
+
+        assert_eq!(
+            (
+                render(ids.clone(), of("  ")).await,
+                render(ids.clone(), of(&"å".repeat(61))).await,
+                render(ids.clone(), of(&"å".repeat(60))).await.0,
+                render(vec![ids[1].clone()], of("North")).await,
+            ),
+            (
+                invalid.clone(),
+                invalid,
+                200,
+                (400, json!("name_row_not_in_post"))
+            )
+        );
+    });
+}
+
+#[test]
 fn too_many_games_of_usual_length_are_still_said_to_be_too_many() {
     run(async {
         let app = TestApp::new(tile_calendar::module()).await;

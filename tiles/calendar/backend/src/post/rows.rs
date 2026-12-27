@@ -75,22 +75,49 @@ pub struct Names {
     pub away: Option<String>,
 }
 
+/// The most characters a shorter name has.
+pub const NAME_MOST: usize = 60;
+
+/// Why the shorter names are not used.
+#[derive(Debug, PartialEq)]
+pub enum Misnamed {
+    /// A name is blank or longer than `NAME_MOST`.
+    Name,
+    /// No row of the post has this id.
+    Row(String),
+}
+
 /// Puts the shorter names in the rows they are for, in the picture and the
 /// text made of these rows. A side the row does not have stays without.
-pub fn rename(days: &mut [Day], names: &HashMap<String, Names>) {
+pub fn rename(days: &mut [Day], names: &HashMap<String, Names>) -> Result<(), Misnamed> {
+    let written = names
+        .values()
+        .flat_map(|names| [&names.home, &names.away])
+        .flatten();
+    for name in written {
+        let letters = name.trim().chars().count();
+        if letters == 0 || letters > NAME_MOST {
+            return Err(Misnamed::Name);
+        }
+    }
+    let rows = || days.iter().flat_map(|day| &day.rows);
+    if let Some(id) = names.keys().find(|id| rows().all(|row| row.id != **id)) {
+        return Err(Misnamed::Row(id.clone()));
+    }
     for row in days.iter_mut().flat_map(|day| &mut day.rows) {
         let Some(Names { home, away }) = names.get(&row.id) else {
             continue;
         };
         if let (Some(short), Some(team)) = (home, row.chips.first_mut()) {
-            team.clone_from(short);
+            *team = short.trim().to_string();
         }
         // An internal game has a second team in place of an opponent
         let other = row.opponent.as_mut().or(row.chips.get_mut(1));
         if let (Some(short), Some(other)) = (away, other) {
-            other.clone_from(short);
+            *other = short.trim().to_string();
         }
     }
+    Ok(())
 }
 
 /// The home games that are not in the post.

@@ -17,7 +17,7 @@ use super::layout::Side;
 use super::look::{Look, LookInput};
 use super::names::Language;
 use super::render::{render_png, NotDrawn};
-use super::rows::{rename, rows, Day, Input, Names, Rows};
+use super::rows::{rename, rows, Day, Input, Misnamed, Names, Rows};
 use super::saved::{self, Fields};
 use super::settings::{self, Change, Settings};
 use super::template::Templates;
@@ -124,7 +124,13 @@ pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Resp
         day.rows.retain(|row| ticked.contains(row.id.as_str()));
     }
     days.retain(|day| !day.rows.is_empty());
-    rename(&mut days, &names);
+    if let Err(misnamed) = rename(&mut days, &names) {
+        let reason = match misnamed {
+            Misnamed::Name => "name_invalid",
+            Misnamed::Row(_) => "name_row_not_in_post",
+        };
+        return refused(StatusCode::BAD_REQUEST, reason);
+    }
     let Some(made) = make(&ctx, &settings, days).await else {
         return failed();
     };
