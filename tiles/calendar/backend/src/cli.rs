@@ -462,7 +462,11 @@ fn event_options(command: Command) -> Command {
                 .value_parser(["match", "cup", "practice", "event"])
                 .help("What it is (default: event)"),
         )
-        .arg(option("title").help("What it is called"))
+        .arg(
+            option("title").help(
+                "What it is called; a match or a cup with --home and --away can do without one",
+            ),
+        )
         .arg(option("start").help("When it starts, as \"2027-08-16 18:00\" in the club's time"))
         .arg(option("end").help("When it ends, written as the start"))
         .arg(option("team").help("Whose it is; empty for a club event"))
@@ -483,7 +487,7 @@ pub fn event_command() -> Command {
             .help("The event's id")
     };
     let mut add = event_options(Command::new("add").about("Add an event"));
-    for required in ["title", "start", "end"] {
+    for required in ["start", "end"] {
         add = add.mut_arg(required, |arg| arg.required(true));
     }
     let edit = event_options(
@@ -590,7 +594,10 @@ fn printed_event(done: &str, written: manual::Written, as_json: bool) -> Command
 
 fn not_written(error: manual::Error) -> String {
     match error {
-        manual::Error::TitleEmpty => "the title is empty",
+        manual::Error::TitleEmpty => {
+            "the event needs a title; only a match or a cup with both --home and --away \
+             can do without one"
+        }
         manual::Error::EndBeforeStart => "the end is before the start",
         manual::Error::TimeInvalid => "write a time as \"2027-08-16 18:00\"",
         manual::Error::EventUnknown => "no event has that id",

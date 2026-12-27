@@ -1,6 +1,6 @@
 import { Button, FormField, Message, Select, TextArea, TextInput } from "@skali/kit";
 import { useId, useState, type ComponentProps, type FormEvent } from "react";
-import { isGame, movedTo, refusal, values, type EventFields } from "./eventFields";
+import { calledByTeams, isGame, movedTo, refusal, values, type EventFields } from "./eventFields";
 import type { Kind } from "./query";
 import { kindNames } from "./schedule";
 
@@ -14,6 +14,8 @@ interface EventFormProps {
   submit: string;
   save: (event: ReturnType<typeof values>) => Promise<void>;
   cancel: () => void;
+  /** Given for an event that is there: asks to delete it. */
+  remove?: () => void;
 }
 
 /** An event or a game, written by hand. */
@@ -24,6 +26,7 @@ export function EventForm({
   submit,
   save,
   cancel,
+  remove,
 }: EventFormProps) {
   const [fields, setFields] = useState(initial);
   const [message, setMessage] = useState<string | null>(null);
@@ -60,9 +63,12 @@ export function EventForm({
   return (
     <form onSubmit={send} className="flex max-w-2xl flex-col gap-4">
       {message && <Message>{message}</Message>}
-      <FormField label="Title">
+      <FormField
+        label="Title"
+        hint={isGame(fields.kind) ? "Can be left empty when both teams are filled in." : undefined}
+      >
         {/* The form opens above what was tapped: the focus brings it into view */}
-        <TextInput autoFocus required {...input("title")} />
+        <TextInput autoFocus required={!calledByTeams(fields)} {...input("title")} />
       </FormField>
       <div className="grid gap-4 sm:grid-cols-2">
         <FormField label="Kind">
@@ -119,6 +125,14 @@ export function EventForm({
         <Button variant="quiet" onClick={cancel}>
           Cancel
         </Button>
+        {/* Away from the two that are used most */}
+        {remove && (
+          <span className="ml-auto">
+            <Button variant="quiet" onClick={remove}>
+              Delete
+            </Button>
+          </span>
+        )}
       </div>
     </form>
   );

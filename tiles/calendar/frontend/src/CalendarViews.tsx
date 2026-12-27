@@ -39,8 +39,11 @@ interface CalendarViewsProps {
   changes?: Changes;
 }
 
-function gridEvent(event: CalendarEvent, withVenue: boolean): GridEvent {
+function gridEvent(event: CalendarEvent, withVenue: boolean, changes?: Changes): GridEvent {
+  // Only what was added in skali can be changed
+  const own = event.origin === "manual" ? changes : undefined;
   return {
+    onOpen: own && (() => own.onEdit(event)),
     id: event.id,
     title: event.home && event.away ? `${event.home} – ${event.away}` : event.title,
     detail: [event.team, withVenue && event.venue].filter(Boolean).join(", "),
@@ -75,7 +78,7 @@ export function CalendarViews(props: CalendarViewsProps) {
 /**
  * A ref for the title of a picked day: it takes the focus once, so that the Tab
  * key goes on from there. The title and not an event of the day: it is there
- * before the events are read, and an event of the grid takes no focus.
+ * before the events are read, and most events of a grid take no focus.
  */
 export function focusPicked(picked: RefObject<boolean>) {
   return (title: HTMLElement | null) => {
@@ -115,14 +118,14 @@ function Body(props: CalendarViewsProps & { picked: RefObject<boolean> }) {
       {view === "month" ? (
         <MonthGrid
           month={date.slice(0, 7)}
-          events={(events ?? []).map((event) => gridEvent(event, false))}
+          events={(events ?? []).map((event) => gridEvent(event, false, changes))}
           today={now}
           onPickDay={showDay}
         />
       ) : (
         <TimeGrid
           days={daysOf(view, date)}
-          events={(events ?? []).map((event) => gridEvent(event, view === "day"))}
+          events={(events ?? []).map((event) => gridEvent(event, view === "day", changes))}
           today={now}
           onPickTime={changes?.onAdd}
           onPickDay={showDay}

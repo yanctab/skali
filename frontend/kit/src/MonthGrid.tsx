@@ -1,4 +1,14 @@
-import { clockOf, dayOf, inWords, lastDay, monthDays, tones, type GridEvent } from "./calendar";
+import {
+  clockOf,
+  dayOf,
+  inWords,
+  lastDay,
+  longDay,
+  monthDays,
+  openName,
+  tones,
+  type GridEvent,
+} from "./calendar";
 import { Panel } from "./Panel";
 
 interface MonthGridProps {
@@ -17,8 +27,9 @@ interface MonthGridProps {
 /**
  * A month in whole weeks. A day shows its first events in the colours of their
  * kinds and how many more there are; where it is narrow, a dot for each kind.
- * The whole day is a button. A key under the grid names the colours. It is a
- * panel of its own. For light surfaces.
+ * The whole day is a button, and on it an event that can be opened is one of
+ * its own. A key under the grid names the colours. It is a panel of its own.
+ * For light surfaces.
  */
 export function MonthGrid({ month, events, today, limit = 3, onPickDay }: MonthGridProps) {
   const days = monthDays(month);
@@ -41,55 +52,52 @@ export function MonthGrid({ month, events, today, limit = 3, onPickDay }: MonthG
           {days.map((day) => {
             const onThatDay = on(day);
             const count = `${onThatDay.length} ${onThatDay.length === 1 ? "event" : "events"}`;
-            const words = inWords(day, { weekday: "long", day: "numeric", month: "long" });
             const outside = day.slice(0, 7) !== month;
+            // The day's button lies under what is written on it, which lets
+            // the pointer through to it but for the events that are buttons
             return (
-              <button
+              <div
                 key={day}
-                type="button"
-                aria-label={[
-                  words.replace(",", ""),
-                  day === today && "today",
-                  onThatDay.length > 0 && count,
-                ]
-                  .filter(Boolean)
-                  .join(", ")}
-                onClick={() => onPickDay(day)}
-                className={`flex min-h-16 min-w-0 cursor-pointer flex-col items-stretch gap-1 rounded-field border-t border-border p-1 text-left ease-(--motion-ease) hover:bg-primary-tint motion-safe:transition-colors motion-safe:duration-(--motion-duration) @2xl:min-h-28 ${outside ? "text-muted" : "text-text"}`}
+                className={`relative flex min-w-0 flex-col ${outside ? "text-muted" : "text-text"}`}
               >
-                <span
-                  className={`flex size-7 items-center justify-center self-center rounded-full font-semibold tabular-nums @2xl:self-start ${day === today ? "bg-primary text-on-primary" : ""}`}
-                >
-                  {Number(day.slice(8))}
-                </span>
-                <span className="hidden flex-col gap-0.5 @2xl:flex">
-                  {onThatDay.slice(0, limit).map((event) => (
-                    <span
-                      key={event.id}
-                      className={`truncate rounded-field border-l-3 px-1 text-badge ${tones[event.tone].fill} ${tones[event.tone].edge} ${event.struck ? "text-muted line-through" : ""}`}
-                    >
-                      {!event.allDay && dayOf(event.startsAt) === day && (
-                        <span className="mr-1 font-semibold tabular-nums">
-                          {clockOf(event.startsAt)}
-                        </span>
-                      )}
-                      {event.title}
-                    </span>
-                  ))}
-                  {onThatDay.length > limit && (
-                    <span className="px-1 text-badge font-semibold">
-                      +{onThatDay.length - limit} more
-                    </span>
-                  )}
-                </span>
-                <span aria-hidden className="flex flex-wrap justify-center gap-1 @2xl:hidden">
-                  {[...new Map(onThatDay.map(({ kind, tone }) => [kind, tone]))].map(
-                    ([kind, tone]) => (
-                      <span key={kind} className={`size-2 rounded-full ${tones[tone].dot}`} />
-                    ),
-                  )}
-                </span>
-              </button>
+                <button
+                  type="button"
+                  aria-label={[
+                    longDay(day),
+                    day === today && "today",
+                    onThatDay.length > 0 && count,
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
+                  onClick={() => onPickDay(day)}
+                  className="absolute inset-0 cursor-pointer rounded-field border-t border-border ease-(--motion-ease) hover:bg-primary-tint motion-safe:transition-colors motion-safe:duration-(--motion-duration)"
+                />
+                <div className="pointer-events-none relative flex min-h-16 flex-col items-stretch gap-1 p-1 @2xl:min-h-28">
+                  <span
+                    aria-hidden
+                    className={`flex size-7 items-center justify-center self-center rounded-full font-semibold tabular-nums @2xl:self-start ${day === today ? "bg-primary text-on-primary" : ""}`}
+                  >
+                    {Number(day.slice(8))}
+                  </span>
+                  <span className="hidden flex-col gap-0.5 @2xl:flex">
+                    {onThatDay.slice(0, limit).map((event) => (
+                      <Chip key={event.id} event={event} day={day} />
+                    ))}
+                    {onThatDay.length > limit && (
+                      <span aria-hidden className="px-1 text-badge font-semibold">
+                        +{onThatDay.length - limit} more
+                      </span>
+                    )}
+                  </span>
+                  <span aria-hidden className="flex flex-wrap justify-center gap-1 @2xl:hidden">
+                    {[...new Map(onThatDay.map(({ kind, tone }) => [kind, tone]))].map(
+                      ([kind, tone]) => (
+                        <span key={kind} className={`size-2 rounded-full ${tones[tone].dot}`} />
+                      ),
+                    )}
+                  </span>
+                </div>
+              </div>
             );
           })}
         </div>
@@ -105,5 +113,35 @@ export function MonthGrid({ month, events, today, limit = 3, onPickDay }: MonthG
         )}
       </Panel>
     </div>
+  );
+}
+
+/** An event on a day, on one line; one that can be opened is a button. */
+function Chip({ event, day }: { event: GridEvent; day: string }) {
+  const time = !event.allDay && dayOf(event.startsAt) === day ? clockOf(event.startsAt) : "";
+  const box = `truncate rounded-field border-l-3 px-1 text-badge ${tones[event.tone].fill} ${tones[event.tone].edge} ${event.struck ? "text-muted line-through" : ""}`;
+  const words = (
+    <>
+      {time && <span className="mr-1 font-semibold tabular-nums">{time}</span>}
+      {event.title}
+    </>
+  );
+  if (!event.onOpen) {
+    // The day's button says how many there are
+    return (
+      <span aria-hidden className={box}>
+        {words}
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      aria-label={openName(time, event, day)}
+      onClick={event.onOpen}
+      className={`pointer-events-auto block w-full cursor-pointer text-left hover:brightness-95 ${box}`}
+    >
+      {words}
+    </button>
   );
 }

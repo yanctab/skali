@@ -16,6 +16,8 @@ export interface GridEvent {
   tone: "primary" | "secondary" | "accent" | "neutral";
   /** The event is off, such as cancelled. */
   struck?: boolean;
+  /** Set on an event that can be opened: it is then a button that calls this. */
+  onOpen?: () => void;
 }
 
 /** The colours of a kind: the faint fill of an event, its edge and its dot. */
@@ -36,6 +38,20 @@ export function lastDay(startsAt: string, endsAt: string): string {
   const last = end.toISOString().slice(0, 10);
   return last > dayOf(startsAt) ? last : dayOf(startsAt);
 }
+
+/** What is said of an event, on one line; `time` is empty for none. */
+export const inOneLine = (time: string, event: GridEvent) =>
+  [time, event.title, event.detail, event.kind, event.struck && "Cancelled"]
+    .filter(Boolean)
+    .join(", ");
+
+/** A day with its weekday and month, such as in the name of a button. */
+export const longDay = (day: string) =>
+  inWords(day, { weekday: "long", day: "numeric", month: "long" }).replace(",", "");
+
+/** The name of the button that opens an event, on the day it is tapped. */
+export const openName = (time: string, event: GridEvent, day: string) =>
+  `Open ${inOneLine(time, event)}, ${longDay(day)}`;
 
 /** A day written as the options say. */
 export function inWords(date: string, options: Intl.DateTimeFormatOptions): string {

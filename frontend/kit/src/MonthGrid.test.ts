@@ -1,7 +1,8 @@
-import { createElement as h, type ReactElement, type ReactNode } from "react";
+import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import * as kit from "./index";
+import { buttons } from "./testButtons";
 
 const event = (title: string, day: number, kind = "Practice") => ({
   id: title,
@@ -24,22 +25,10 @@ const month = (
 
 const many = ["One", "Two", "Three", "Four", "Five"].map((title) => event(title, 16));
 
-/** The buttons of an element and what is inside it. */
-function buttons(node: ReactNode): ReactElement<{ "aria-label": string; onClick: () => void }>[] {
-  if (Array.isArray(node)) return node.flatMap(buttons);
-  if (!node || typeof node !== "object" || !("props" in node)) return [];
-  const element = node as ReactElement<{
-    "aria-label": string;
-    onClick: () => void;
-    children?: ReactNode;
-  }>;
-  if (element.type === "button") return [element];
-  return buttons(element.props.children);
-}
-
 /** The markup of one day's cell. */
 function cell(html: string, label: string): string {
-  return new RegExp(`<button[^>]*aria-label="${label}[^"]*".*?</button>`).exec(html)?.[0] ?? "";
+  const cells = html.split('<div class="relative');
+  return cells.find((part) => part.includes(`aria-label="${label}`)) ?? "";
 }
 
 describe("the month grid", () => {
@@ -68,10 +57,22 @@ describe("the month grid", () => {
   it("shows a dot for each kind in place of the events where it is narrow", () => {
     const events = [event("One", 16), event("Two", 16), event("Three", 16, "Match")];
     const html = cell(renderToStaticMarkup(h(kit.MonthGrid, month(events))), "Monday 16 August");
-    const dots = /<span aria-hidden="true" class="[^"]*@2xl:hidden[^"]*">(.*?)<\/span><\/button>/;
+    const dots = /<span aria-hidden="true" class="[^"]*@2xl:hidden[^"]*">(.*?)<\/span><\/div>/;
     expect([
       dots.exec(html)?.[1]!.match(/rounded-full/g)?.length,
       /class="hidden [^"]*@2xl:flex/.test(html),
     ]).toEqual([2, true]);
+  });
+
+  it("opens an event that can be opened, and the day by a tap elsewhere on it", () => {
+    const picked: string[] = [];
+    const events = [{ ...event("Own", 16), onOpen: () => picked.push("Own") }, event("Other", 16)];
+    const found = buttons(kit.MonthGrid(month(events, (day) => picked.push(day))));
+    const of16 = found.filter((button) => button.props["aria-label"].includes("16 August"));
+    for (const button of of16) button.props.onClick();
+    expect([of16.map((button) => button.props["aria-label"]), picked]).toEqual([
+      ["Monday 16 August, 2 events", "Open 18:00, Own, Practice, Monday 16 August"],
+      ["2027-08-16", "Own"],
+    ]);
   });
 });
