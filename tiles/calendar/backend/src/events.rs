@@ -10,7 +10,8 @@ use crate::source::{Kind, Status};
 use crate::zone;
 
 /// An event as the read API and the MCP tools answer it: nothing of its
-/// source, and not the description, which is free text of many people.
+/// source, and not the description, which is free text of many people and is
+/// read one event at a time, by [`description`].
 #[derive(Debug, Serialize)]
 #[serde(crate = "skali_module_api::serde")]
 pub struct Listed {
@@ -151,6 +152,23 @@ pub async fn by_id(ctx: &Ctx, id: i64) -> Result<Option<Stored>, sqlx::Error> {
         })
     })
     .transpose()
+}
+
+/// The description of the event with that id, if it is of one of these kinds,
+/// or of any kind when none.
+pub async fn description(
+    db: impl PgExecutor<'_>,
+    id: i64,
+    kinds: Option<&[Kind]>,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT description FROM calendar.event
+         WHERE id = $1 AND ($2::text[] IS NULL OR kind = ANY($2))",
+    )
+    .bind(id)
+    .bind(kinds.map(names))
+    .fetch_optional(db)
+    .await
 }
 
 /// The team, first day and last day of every stored event of these kinds, or

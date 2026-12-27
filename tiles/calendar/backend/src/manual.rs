@@ -212,7 +212,8 @@ pub async fn delete_event(ctx: &Ctx, id: i64) -> Result<(), Error> {
 }
 
 /// `GET /events/{id}`: of an event added by hand only, for the form that
-/// changes it. An imported one's description is given to no one.
+/// changes it. The details of any event read its description by a route of
+/// their own.
 pub async fn read(ctx: Ctx, Path(id): Path<i64>) -> Response {
     let found = match manual_only(&ctx, id).await {
         Ok(()) => get_event(&ctx, id).await,
