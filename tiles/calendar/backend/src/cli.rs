@@ -14,7 +14,8 @@ use crate::api::{self, RemoveError, SaveError, SourceInput, SyncSourceError};
 use crate::manual;
 use crate::repo::Stored;
 use crate::source::{
-    default_practice_words, Event, Invalid, Kind, Reason, Source, SourceRecord, Status, Svenskalag,
+    default_practice_words, Event, Invalid, Kind, Reason, Skipped, Source, SourceRecord, Status,
+    Svenskalag,
 };
 use crate::sync::{Outcome, Preview, Run, SyncError, Trigger};
 
@@ -114,17 +115,18 @@ fn sync_refused(error: SyncError) -> String {
 /// What a sync that ran says: an error when it changed nothing.
 fn synced(source: &str, run: &Run, as_json: bool) -> CommandResult {
     let counts = run.counts;
+    let skipped = skipped_lines(&run.skipped);
     let why = run.error.as_deref().unwrap_or_default();
     match run.result {
         Outcome::Stopped => Err(format!(
             "{source}: stopped, nothing is changed: {why}. It would add {}, update {}, \
-             cancel {} and delete {}. Run it with --confirm if that is right.",
+             cancel {} and delete {}. Run it with --confirm if that is right.{skipped}",
             counts.added, counts.updated, counts.cancelled, counts.deleted
         )),
         Outcome::Failed => Err(format!("{source}: failed, nothing is changed: {why}")),
         Outcome::Ok if as_json => serde_json::to_string(run).map_err(|error| error.to_string()),
         Outcome::Ok => Ok(format!(
-            "{source}: synced: {} added, {} updated, {} cancelled, {} deleted.",
+            "{source}: synced: {} added, {} updated, {} cancelled, {} deleted.{skipped}",
             counts.added, counts.updated, counts.cancelled, counts.deleted
         )),
     }
@@ -175,10 +177,23 @@ fn preview_text(source: &str, preview: &Preview) -> String {
              is right."
         );
     }
-    if !feed.skipped.is_empty() {
+    text.push_str(&skipped_lines(&feed.skipped));
+    let _ = write!(
+        text,
+        "\nLeft out, from before the window: {}.",
+        feed.outside_window
+    );
+    text
+}
+
+/// The events that could not be read, each with its date, title and reason;
+/// empty when there are none.
+fn skipped_lines(skipped: &[Skipped]) -> String {
+    let mut text = String::new();
+    if !skipped.is_empty() {
         text.push_str("\nSkipped:");
     }
-    for skipped in &feed.skipped {
+    for skipped in skipped {
         let date = skipped.date.map(|date| date.to_string());
         let reason = match skipped.reason {
             Reason::NoStart => "no readable start",
@@ -189,11 +204,6 @@ fn preview_text(source: &str, preview: &Preview) -> String {
         let date = date.as_deref().unwrap_or("no date");
         let _ = write!(text, "\n  {date}  {}: {reason}", skipped.title);
     }
-    let _ = write!(
-        text,
-        "\nLeft out, from before the window: {}.",
-        feed.outside_window
-    );
     text
 }
 

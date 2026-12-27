@@ -151,7 +151,7 @@ pub enum Status {
 }
 
 /// An event that was left out.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(crate = "skali_module_api::serde")]
 pub struct Skipped {
     /// Empty when the event has no uid.
@@ -162,7 +162,7 @@ pub struct Skipped {
     pub reason: Reason,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(crate = "skali_module_api::serde", rename_all = "snake_case")]
 pub enum Reason {
     NoStart,

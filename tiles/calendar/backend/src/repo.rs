@@ -11,7 +11,7 @@ use skali_module_api::sqlx::{
 use skali_module_api::UserId;
 
 use crate::saved::SavedFilter;
-use crate::source::{Event, Kind, Source, SourceRecord, Status};
+use crate::source::{Event, Kind, Skipped, Source, SourceRecord, Status};
 use crate::sync::{By, Counts, Outcome, Run};
 
 const SOURCE_COLUMNS: &str = "id, name, kind, settings, sync_daily,
@@ -342,12 +342,12 @@ pub async fn insert_run(
     source_id: i64,
     by: By,
     (started_at, finished_at): (DateTime<Utc>, DateTime<Utc>),
-    (result, counts, error): (Outcome, Counts, Option<&str>),
+    (result, counts, skipped, error): (Outcome, Counts, &[Skipped], Option<&str>),
 ) -> Result<Run, sqlx::Error> {
     let row = sqlx::query(
         "INSERT INTO calendar.run (source_id, trigger, actor_user_id, started_at, finished_at,
-             result, added, updated, cancelled, deleted, error)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+             result, added, updated, cancelled, deleted, error, skipped)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          RETURNING *",
     )
     .bind(source_id)
@@ -361,6 +361,7 @@ pub async fn insert_run(
     .bind(counts.cancelled)
     .bind(counts.deleted)
     .bind(error)
+    .bind(Json(skipped))
     .fetch_one(db)
     .await?;
     run(row)
@@ -385,6 +386,7 @@ fn run(row: PgRow) -> Result<Run, sqlx::Error> {
             deleted: row.try_get("deleted")?,
         },
         error: row.try_get("error")?,
+        skipped: row.try_get::<Json<Vec<Skipped>>, _>("skipped")?.0,
     })
 }
 

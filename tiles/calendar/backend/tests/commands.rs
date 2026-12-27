@@ -174,3 +174,31 @@ fn a_dry_run_says_why_a_recurring_event_is_skipped() {
         );
     });
 }
+
+/// A calendar with a match, and one on the day after it without a start.
+fn with_an_unreadable_event() -> Feed {
+    Feed::of(
+        "BEGIN:VEVENT\nUID:a\nSUMMARY:Match // F11\nDTSTART:20980810T100000\nEND:VEVENT\n\
+         BEGIN:VEVENT\nUID:b\nSUMMARY:Utan tid // F11\nEND:VEVENT\n",
+    )
+}
+
+const SKIPPED: &str = "\nSkipped:\n  no date  Utan tid // F11: no readable start";
+
+#[test]
+fn a_sync_prints_the_events_it_skipped_as_a_dry_run_does() {
+    run(async {
+        let (app, _) = app().await;
+        command(&app, &["source", "add", "club", "--url", URL]).await;
+        let feed = with_an_unreadable_event();
+        let dry = command(&app, &["sync", "club", "--file", feed.path(), "--dry-run"]).await;
+        let synced = command(&app, &["sync", "club", "--file", feed.path()]).await;
+        assert_eq!(
+            (dry.contains(SKIPPED), synced),
+            (
+                true,
+                format!("club: synced: 1 added, 0 updated, 0 cancelled, 0 deleted.{SKIPPED}")
+            )
+        );
+    });
+}
