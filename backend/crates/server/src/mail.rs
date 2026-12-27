@@ -57,6 +57,22 @@ impl Mailer for PasswordUnreadable {
     }
 }
 
+/// The sender of a stored user whose password was cleared: mail is not set up.
+struct NoPassword;
+
+impl Mailer for NoPassword {
+    fn send<'a>(&'a self, _mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
+        Box::pin(async {
+            tracing::error!("no mail can be sent: the stored mail user has no password");
+            Err(MailError::NotConfigured)
+        })
+    }
+
+    fn state(&self) -> StateRead<'_> {
+        Box::pin(async { Ok(MailState::NotConfigured) })
+    }
+}
+
 /// The sender of a deployment without SMTP settings.
 pub(crate) fn not_configured() -> Arc<dyn Mailer> {
     Arc::new(Refusing(MailError::NotConfigured))
@@ -176,6 +192,7 @@ impl InForce {
         Ok(match settings {
             mail_settings::InForce::Settings(settings) => sender(Some(settings)),
             mail_settings::InForce::Nothing => not_configured(),
+            mail_settings::InForce::NoPassword => Arc::new(NoPassword),
             mail_settings::InForce::PasswordUnreadable(why) => Arc::new(PasswordUnreadable(why)),
         })
     }

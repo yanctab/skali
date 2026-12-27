@@ -95,6 +95,8 @@ pub(crate) enum InForce {
     Nothing,
     /// The stored password cannot be read, so mail is not set up.
     PasswordUnreadable(Unreadable),
+    /// A user is stored and its password was cleared: not set up either.
+    NoPassword,
 }
 
 /// The settings a send made now goes by: the deployment's when it has any,
@@ -118,6 +120,10 @@ impl Stored {
             .expect("texts and a number serialize")
     }
 
+    fn lacks_password(&self) -> bool {
+        self.user.is_some() && self.password.is_none()
+    }
+
     /// The stored password, if there is one, or why it cannot be read.
     fn open_password(&self, key: Option<&SecretKey>) -> Result<Option<String>, Unreadable> {
         let Some(sealed) = &self.password else {
@@ -134,6 +140,9 @@ impl Stored {
             Ok(password) => password,
             Err(why) => return Ok(InForce::PasswordUnreadable(why)),
         };
+        if self.lacks_password() {
+            return Ok(InForce::NoPassword);
+        }
         Smtp::from_parts(Parts {
             host: Some(self.host),
             port: u16::try_from(self.port).ok(),
@@ -166,7 +175,10 @@ pub(crate) async fn show(pool: &PgPool, deployment: &Deployment) -> Result<Strin
         None => settings.password.is_some(),
     };
     let mut shown = serde_json::json!(settings);
-    if settings.open_password(key).is_err() {
+    // Of the deployment's settings there is nothing stored to say
+    if deployment.is_none() && settings.lacks_password() {
+        shown["problem"] = "No password is stored. Type it again.".into();
+    } else if settings.open_password(key).is_err() {
         shown["problem"] = TYPE_AGAIN.into();
     }
     shown["source"] = source.into();
@@ -218,7 +230,9 @@ impl fmt::Display for SetError {
 }
 
 /// The settings `change` makes, or why it is refused, in the command's words.
-fn checked(change: &MailChange) -> Result<Smtp, SetError> {
+/// With `replaces_password` a user may come without one: there is a stored
+/// password that the change keeps or clears.
+fn checked(change: &MailChange, replaces_password: bool) -> Result<Smtp, SetError> {
     let given = |text: &str| Some(text.to_string()).filter(|text| !text.is_empty());
     let optional = |text: &Option<String>| text.as_deref().and_then(given);
     Smtp::from_parts(Parts {
@@ -226,7 +240,10 @@ fn checked(change: &MailChange) -> Result<Smtp, SetError> {
         port: change.port,
         tls: change.tls.clone(),
         user: optional(&change.user),
-        password: change.password.clone(),
+        // What stands in for the stored one is only checked, never stored
+        password: change.password.clone().or_else(|| {
+            (replaces_password && optional(&change.user).is_some()).then(String::new)
+        }),
         from: given(&change.from),
         from_name: optional(&change.from_name),
         test_inbox: change.test_inbox,
@@ -292,9 +309,14 @@ pub(crate) async fn set(
     ip: Option<IpAddr>,
 ) -> Result<(), SetError> {
     refuse_over(deployment)?;
-    let smtp = checked(change)?;
+    let mut tx = pool.begin().await?;
+    // Locked, so that a change made at the same time cannot make `from` wrong
+    let from = select(&mut *tx, "FOR UPDATE").await?;
+    let stored_password = from.as_ref().and_then(|from| from.password.as_ref());
+    let smtp = checked(change, stored_password.is_some())?;
     let mut to = Stored::from(&smtp);
-    if let Some(login) = smtp.security.login() {
+    let new_login = smtp.security.login().filter(|_| change.password.is_some());
+    if let Some(login) = new_login {
         let key = deployment.key.as_ref().ok_or_else(|| {
             SetError::Invalid(
                 "the deployment has no key (SKALI_SECRET_KEY), so a password cannot be stored; \
@@ -303,10 +325,15 @@ pub(crate) async fn set(
             )
         })?;
         to.password = Some(key.seal(&login.password, &to.bound()));
+    } else if from.as_ref().is_some_and(|from| from.bound() == to.bound()) {
+        // The same server, port, encryption and user: it still opens
+        to.password = stored_password.cloned();
     }
-    let mut tx = pool.begin().await?;
-    // Locked, so that a change made at the same time cannot make `from` wrong
-    let from = select(&mut *tx, "FOR UPDATE").await?;
+    let password = match (&to.password, stored_password) {
+        _ if change.password.is_some() => "set",
+        (None, Some(_)) => "cleared",
+        _ => "kept",
+    };
     sqlx::query(
         "UPDATE skali.mail_settings SET host = $1, port = $2, tls = $3, login_user = $4,
              from_address = $5, from_name = $6, test_inbox = $7, password = $8,
@@ -322,7 +349,7 @@ pub(crate) async fn set(
     .bind(&to.password)
     .execute(&mut *tx)
     .await?;
-    let details = serde_json::json!({ "from": from, "to": to });
+    let details = serde_json::json!({ "from": from, "to": to, "password": password });
     let action = "settings.mail_set";
     audit::record(&mut *tx, Actor::User(actor), action, None, details, ip).await?;
     tx.commit().await?;
@@ -576,6 +603,76 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(read_with(&db, &with_key(KEY)).await, unreadable());
+    }
+
+    /// What the newest `settings.mail_set` says became of the password.
+    async fn password_audited(db: &TestDb) -> serde_json::Value {
+        audited(db, "settings.mail_set").await[0].1["password"].clone()
+    }
+
+    #[tokio::test]
+    async fn another_server_port_encryption_or_user_without_a_password_clears_it() {
+        let db = deployment().await;
+        let from = ["--from", "panel@club.example"];
+        let host = ["--host", "smtp.club.example"];
+        let user = ["--user", "panel"];
+        let changes = [
+            [&["set", "--host", "smtp.elsewhere.example"][..], &from, &user].concat(),
+            [&["set"][..], &host, &from, &user, &["--port", "2525"]].concat(),
+            [&["set"][..], &host, &from, &user, &["--tls", "tls"]].concat(),
+            [&["set"][..], &host, &from, &["--user", "other"]].concat(),
+            SET.to_vec(),
+        ];
+        let mut cleared = Vec::new();
+        for args in changes {
+            set_password(&db, &[]).await.unwrap();
+            run(&db, ANN, &with_key(KEY), "", &args).await.unwrap();
+            cleared.push((stored_bytes(&db).await, password_audited(&db).await));
+        }
+        assert_eq!(cleared, vec![(None, serde_json::json!("cleared")); 5]);
+    }
+
+    #[tokio::test]
+    async fn another_sender_keeps_the_password() {
+        let db = deployment().await;
+        set_password(&db, &[]).await.unwrap();
+        let set = password_audited(&db).await;
+        let args = [
+            "set",
+            "--host",
+            "smtp.club.example",
+            "--user",
+            "panel",
+            "--from",
+            "board@club.example",
+            "--from-name",
+            "Example Club",
+        ];
+        run(&db, ANN, &with_key(KEY), "", &args).await.unwrap();
+        assert_eq!(
+            (set, password_audited(&db).await, login(&db, KEY).await),
+            (
+                serde_json::json!("set"),
+                serde_json::json!("kept"),
+                Some(("panel".to_string(), PASSWORD.to_string()))
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn with_the_password_cleared_from_under_a_user_mail_is_not_set_up() {
+        let db = deployment().await;
+        set_password(&db, &[]).await.unwrap();
+        let args = [&SET[..], &["--user", "panel", "--port", "2525"]].concat();
+        run(&db, ANN, &with_key(KEY), "", &args).await.unwrap();
+        assert_eq!(
+            read_with(&db, &with_key(KEY)).await,
+            (
+                Ok(MailState::NotConfigured),
+                Some(MailError::NotConfigured),
+                serde_json::json!("No password is stored. Type it again.")
+            )
+        );
     }
 
     async fn mail(db: &TestDb, args: &[&str]) -> Result<String, String> {
@@ -895,12 +992,19 @@ mod tests {
         after["port"] = 2525.into();
         after["from_name"] = "Example Club".into();
         let ann = ann(&db).await;
+        let kept = "kept";
         // Newest first
         assert_eq!(
             audited(&db, "settings.mail_set").await,
             vec![
-                (ann, serde_json::json!({ "from": before, "to": after })),
-                (ann, serde_json::json!({ "from": null, "to": before })),
+                (
+                    ann,
+                    serde_json::json!({ "from": before, "to": after, "password": kept })
+                ),
+                (
+                    ann,
+                    serde_json::json!({ "from": null, "to": before, "password": kept })
+                ),
             ]
         );
     }
