@@ -7,6 +7,7 @@ import {
   SectionTitle,
   Summary,
   type TilePageProps,
+  compareNames,
 } from "@skali/kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarViews } from "./CalendarViews";
@@ -82,7 +83,7 @@ export async function readTeams(
   prefix: string,
 ): Promise<string[]> {
   const { teams } = await client.readModule<{ teams: string[] }>(moduleId, `${prefix}/teams`);
-  return [...teams].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  return [...teams].sort(compareNames);
 }
 
 function readSeasons(
