@@ -286,13 +286,13 @@ test("teams are picked in a dropdown, by keyboard, and are found again", async (
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Space");
   await expect(list.getByRole("checkbox", { name: "Otters" })).toBeChecked();
-  await expect(page.getByText("Otters meet")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit Otters meet" })).toBeVisible();
   await list.getByRole("searchbox").fill("zz");
   await expect(list.getByRole("status")).toHaveText("No match");
   await list.getByRole("searchbox").fill("");
   // Still open: a second one is picked, and its events follow at once
   await list.getByRole("checkbox", { name: "Ravens" }).check();
-  await expect(page.getByText("Ravens meet")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit Ravens meet" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(list).toBeHidden();
   await expect(control).toBeFocused();
