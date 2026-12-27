@@ -18,6 +18,14 @@ spec:
         - ../../examples/demo/values.yaml
         # only on `test`
         - ../../examples/demo/test-images.yaml
+      # Its mail goes to the local cluster's Mailpit, which needs no login: set
+      # here, where `just argocd-up` applies it, and not on `test`
+      valuesObject:
+        mail:
+          host: mailpit.mailpit.svc
+          port: 1025
+          tls: none
+          from: skali@skali.localhost
   destination:
     server: https://kubernetes.default.svc
     namespace: skali-demo

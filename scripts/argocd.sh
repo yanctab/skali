@@ -3,8 +3,9 @@
 # is from then on the test environment (ADR 0027). The deployment that
 # `just cluster-up` made is taken over as it is: Argo CD applies the same objects
 # in place, and only Helm's records of them are removed. Never `helm uninstall`,
-# which would delete the database. It also sets up the rehearsal of production,
-# which follows the version file on main. Safe to run again.
+# which would delete the database. The demo's mail goes to Mailpit. It also sets
+# up the rehearsal of production, which follows the version file on main and
+# sends no mail. Safe to run again.
 source "$(dirname "$0")/try.sh"
 
 manifests="$SKALI_DIR/deploy/cluster/argocd"
@@ -86,6 +87,8 @@ up() {
     create_authority
     install_cert_manager
     install_cloudnative_pg
+    # before the demo is handed over, which sends its mail there
+    install_mailpit
     install_argocd
 
     # the project does not allow Argo CD to make a namespace

@@ -117,6 +117,16 @@ install_cloudnative_pg() {
         tool_failed CloudNativePG cnpg-system
 }
 
+# Mailpit, a fake SMTP server with a web inbox, apart from the skali chart: the
+# local deployments send their mail to it
+install_mailpit() {
+    kube apply -f "$SKALI_DIR/deploy/cluster/mailpit.yaml" &&
+        kube -n mailpit rollout status deployment/mailpit --timeout=5m ||
+        tool_failed Mailpit mailpit
+    answers https://mailpit.localhost/ > /dev/null ||
+        tool_failed "Mailpit's inbox at https://mailpit.localhost" mailpit
+}
+
 # answers <url>: prints what it answers with, checked against the authority
 answers() {
     local check=(curl --fail --max-time 10 --cacert "$SKALI_AUTHORITY_DIR/ca.crt" "$1")

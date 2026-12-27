@@ -230,6 +230,17 @@ if [[ -f "$STATE/helm-fails" && " $* " == *" --install $(cat "$STATE/helm-fails"
     echo "Error: context deadline exceeded" >&2
     exit 1
 fi
+# what an install of skali-demo would apply: the same files and values, rendered
+if [[ " $* " == *" --install skali-demo "* ]]; then
+    while [[ "$1" != --install ]]; do shift; done
+    values=()
+    for ((i = 4; i <= $#; i++)); do
+        case "${!i}" in
+            -f | --set | --set-string | --set-json) next=$((i + 1)) && values+=("${!i}" "${!next}") ;;
+        esac
+    done
+    "$REAL_HELM" template "$2" "$3" "${values[@]}" > "$STATE/rendered.yaml"
+fi
 STUB
 chmod +x "$tmp/bin/"*
 printf '#!/usr/bin/env bash\necho program=skali-demo:test\necho site=skali-demo-site:test\n' \
@@ -285,6 +296,38 @@ a_values_file_sets_the_address() {
     says '^skali is at https://panel\.localhost$'
 }
 check "cluster-up ends with the address of the values file, checked" a_values_file_sets_the_address
+
+installs_mailpit() {
+    healthy
+    cluster_just cluster-up demo > "$tmp/said" 2>&1 || { cat "$tmp/said"; return 1; }
+    says '^Mails sent here show in Mailpit at https://mailpit\.localhost$' || return 1
+    grep -q -- ' apply -f .*/deploy/cluster/mailpit\.yaml$' "$state/kubectl-calls" &&
+        grep -q -- ' rollout status deployment/mailpit ' "$state/kubectl-calls" ||
+        { cat "$state/kubectl-calls" && return 1; }
+}
+check "cluster-up installs Mailpit, waits for it and shows its inbox" installs_mailpit
+
+# smtp <variable>: how many containers have it, and with what; api's migration,
+# api and tick make three
+smtp() {
+    grep -A1 -- "name: SKALI_SMTP_$1\$" "$state/rendered.yaml" | sed -n 's/^ *value: "\(.*\)"$/\1/p' |
+        uniq -c | tr -s ' '
+}
+# The values file's own mail server, with a login that Mailpit would not take
+points_smtp_at_mailpit() {
+    healthy
+    printf 'address: panel.localhost\n' > "$tmp/repo/deploy/demo/values.yaml"
+    printf '%s\n' 'mail:' '  host: smtp.club.example' '  user: panel@club.example' \
+        '  from: panel@club.example' '  passwordSecret:' '    name: mail' >> "$tmp/repo/deploy/demo/values.yaml"
+    cp "$tmp/repo/deploy/demo/values.yaml" "$tmp/values-before"
+    cluster_just cluster-up demo > "$tmp/said" 2>&1 || { cat "$tmp/said"; return 1; }
+    [[ "$(smtp HOST)" == " 3 mailpit.mailpit.svc" && "$(smtp PORT)" == " 3 1025" &&
+        "$(smtp TLS)" == " 3 none" && "$(smtp FROM)" == " 3 skali@skali.localhost" ]] ||
+        { grep -A1 SKALI_SMTP "$state/rendered.yaml"; return 1; }
+    ! grep -qE 'SKALI_SMTP_(USER|PASSWORD)' "$state/rendered.yaml" || { echo "the login was kept" && return 1; }
+    cmp "$tmp/values-before" "$tmp/repo/deploy/demo/values.yaml"
+}
+check "cluster-up points api and tick at Mailpit, also over the values file's mail server" points_smtp_at_mailpit
 
 # refuses <message> <recipe args...>: the recipe ends non-zero and says why,
 # having asked the local cluster's kubeconfig or nothing
