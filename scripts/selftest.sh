@@ -87,6 +87,32 @@ new_tile_names_both_files() {
     tail -n 2 .new-tile-output | tr '\n' ' ' | grep -q 'variants/.*panel config, panel-<variant>.json'
 }
 check "new-tile ends by naming the variant file and the panel config" new_tile_names_both_files
+new_tile_has_one_language() {
+    local texts=tiles/clubnews/frontend/src/texts
+    [[ -f "$texts/en.ts" && ! -e "$texts/sv.ts" ]] && grep -q 'oneLanguageTexts(en)' "$texts/index.ts"
+}
+check "a new tile of a variant repo has its texts in one language" new_tile_has_one_language
+# In skali itself, which the copy is for this one command
+in_skali() { # in_skali <script> [args...]
+    local script="$1"
+    shift
+    REPO_DIR="$repo/skali" SKALI_DIR="$repo/skali" "skali/scripts/$script" "$@"
+}
+new_tile_of_skali_has_both_languages() {
+    local texts=skali/tiles/clubpoll/frontend/src/texts status=0
+    cp skali/Cargo.toml .skali-workspace
+    in_skali new-tile.sh clubpoll &&
+        [[ -f "$texts/en.ts" && -f "$texts/sv.ts" ]] && grep -qF 'texts({ en, sv })' "$texts/index.ts" || status=1
+    mv .skali-workspace skali/Cargo.toml
+    rm -rf skali/tiles/clubpoll
+    return "$status"
+}
+check "a new tile of skali has its texts in English and Swedish" new_tile_of_skali_has_both_languages
+mkdir -p skali/tiles/halfdone/frontend/src/texts
+touch skali/tiles/halfdone/frontend/src/texts/en.ts
+refuses "just test in skali fails on a tile whose texts lack a language" \
+    "tiles/halfdone/frontend/src/texts/sv.ts is missing" in_skali test.sh
+rm -r skali/tiles/halfdone
 new_tile_joins_the_workspace() {
     local copy status=0
     printf '[workspace]\nresolver = "2"\nmembers = [\n    "tiles/clubnews/backend",\n]\n' | diff - Cargo.toml || return 1
@@ -277,6 +303,18 @@ new_tile_page_is_built() {
         { echo "the new tile's page is not in the built frontend"; return 1; }
 }
 check "a variant tile with a frontend folder builds" new_tile_page_is_built
+# The panel app sees the tiles' pages as a declared module only, so the build
+# type-checks each tile itself
+cp tiles/clubnews/frontend/src/texts/en.ts .texts
+echo 'export const wrong: number = "text";' >> tiles/clubnews/frontend/src/texts/en.ts
+refuses "a type error in the texts of the variant's own tile stops the build" \
+    "clubnews/frontend/src/texts/en.ts.*error TS" just build club
+mv .texts tiles/clubnews/frontend/src/texts/en.ts
+cp skali/tiles/hello/frontend/src/texts/sv.ts .texts
+sed -i '/^  lead:/d' skali/tiles/hello/frontend/src/texts/sv.ts
+refuses "a text that a tile of skali's lacks in Swedish stops the build" \
+    "hello/frontend/src/texts/sv.ts.*error TS" just build club
+mv .texts skali/tiles/hello/frontend/src/texts/sv.ts
 # skali/ has a pnpm-workspace.yaml of its own, which Vite takes as the root
 dev_server_serves_the_variants_pages() {
     (cd skali/frontend/ui && REPO_DIR="$repo" node --input-type=module -e '

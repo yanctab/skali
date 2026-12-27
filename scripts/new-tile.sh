@@ -13,7 +13,7 @@ while IFS= read -r root; do
 done < <(tile_roots)
 
 tile="$REPO_DIR/tiles/$id"
-mkdir -p "$tile/backend/src" "$tile/backend/migrations" "$tile/backend/tests" "$tile/frontend/src"
+mkdir -p "$tile/backend/src" "$tile/backend/migrations" "$tile/backend/tests" "$tile/frontend/src/texts"
 touch "$tile/backend/migrations/.gitkeep"
 api="$(realpath --relative-to="$tile/backend" "$SKALI_DIR/backend/crates/module-api")"
 testing="$(realpath --relative-to="$tile/backend" "$SKALI_DIR/backend/crates/testing")"
@@ -72,7 +72,7 @@ None.
 
 ## Pages
 
-In \`frontend/\` (ADR 0014).
+In \`frontend/\` (ADR 0014). Their texts are in \`frontend/src/texts/\` (ADR 0032).
 
 | Route | Tile | Page |
 |---|---|---|
@@ -211,9 +211,48 @@ export const pages: TilePages = {
 };
 TS
 
+texts="$tile/frontend/src/texts"
+cat > "$texts/en.ts" << TS
+export const en = {
+  title: "$id",
+  loadFailed: "The page could not be loaded.",
+  aboutTile: (tile: string) => \`This is the \${tile} tile.\`,
+};
+TS
+
+# skali's tiles have every language; a variant's own start with one
+if [[ "$REPO_DIR" == "$SKALI_DIR" ]]; then
+    cat > "$texts/sv.ts" << TS
+import type { en } from "./en";
+
+export const sv: typeof en = {
+  title: "$id",
+  loadFailed: "Sidan kunde inte läsas in.",
+  aboutTile: (tile) => \`Det här är tilen \${tile}.\`,
+};
+TS
+    cat > "$texts/index.ts" << TS
+import { texts } from "@skali/kit";
+import { en } from "./en";
+import { sv } from "./sv";
+
+export const ${id}Texts = texts({ en, sv });
+TS
+else
+    cat > "$texts/index.ts" << TS
+import { oneLanguageTexts } from "@skali/kit";
+import { en } from "./en";
+
+// One language, shown whatever the setting is. For a second one, add its file
+// and join the two with \`texts\` (skali's frontend/kit/README.md).
+export const ${id}Texts = oneLanguageTexts(en);
+TS
+fi
+
 cat > "$tile/frontend/src/AboutPage.tsx" << TSX
 import { Message, PageLayout, type TilePageProps } from "@skali/kit";
 import { useEffect, useState } from "react";
+import { ${id}Texts } from "./texts";
 
 /** A first page to build on: what \`GET /about\` answers. */
 export function AboutPage({ client, moduleId }: TilePageProps) {
@@ -225,9 +264,9 @@ export function AboutPage({ client, moduleId }: TilePageProps) {
   }, [client, moduleId]);
 
   return (
-    <PageLayout title="$id">
-      {failed && <Message>The page could not be loaded.</Message>}
-      {about && <p>This is the {about.tile} tile.</p>}
+    <PageLayout title={${id}Texts.title}>
+      {failed && <Message>{${id}Texts.loadFailed}</Message>}
+      {about && <p>{${id}Texts.aboutTile(about.tile)}</p>}
     </PageLayout>
   );
 }

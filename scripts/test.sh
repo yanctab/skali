@@ -4,8 +4,8 @@
 # the test variant, which has every tile, is built in full and asked to
 # describe itself, which must list exactly its tiles, and its page registry
 # must hold exactly their pages. In the skali repo the test variant is the
-# demo, which must list every tile, and a full run ends with the chart test
-# (chart-test.sh) and the browser smoke test (smoke.sh). A variant repo's
+# demo, which must list every tile, and whose tiles' texts must be in both
+# languages; a full run ends with the chart test (chart-test.sh) and the browser smoke test (smoke.sh). A variant repo's
 # test variant is generated, in .skali/test/.
 #
 #   test.sh [target] [--rust | --frontend] [--no-variants]
@@ -104,6 +104,16 @@ if $check_variants && [[ "$REPO_DIR" == "$SKALI_DIR" ]]; then
         grep -qx -- "$id" <<< "$in_demo" || missing+=" $id"
     done
     [[ -z "$missing" ]] || die "variants/demo.toml must list every tile in tiles/; missing:$missing"
+
+    # skali's tiles with text files have every language (ADR 0032); the type
+    # check then finds a text that one file lacks
+    for texts in "$REPO_DIR"/tiles/*/frontend/src/texts; do
+        [[ -d "$texts" ]] || continue
+        for language in en sv; do
+            [[ -f "$texts/$language.ts" ]] ||
+                die "${texts#"$REPO_DIR"/}/$language.ts is missing: skali's tiles have both languages"
+        done
+    done
 fi
 
 # The crates' tests and the variant checks need the database

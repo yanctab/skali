@@ -51,6 +51,13 @@ vite_flags=()
     cd "$SKALI_DIR/frontend/ui"
     # to stderr: tsc reports type errors on stdout, which callers discard
     node_modules/.bin/tsc --noEmit >&2
+    # the app knows the tiles' pages as a declared module only, so each tile
+    # of the variant is checked by itself
+    for id in $(build_tiles "$variant"); do
+        for project in "$(find_tile "$id")"/frontend/tsconfig*.json; do
+            [[ ! -f "$project" ]] || "$SKALI_LINT_DIR/node_modules/.bin/tsc" --noEmit -p "$project" >&2
+        done
+    done
     SKALI_PAGES="$pages" node_modules/.bin/vite build --outDir "$REPO_DIR/target/variant/$variant/frontend" --emptyOutDir "${vite_flags[@]}"
 )
 echo "built: target/variant/$variant/frontend"
