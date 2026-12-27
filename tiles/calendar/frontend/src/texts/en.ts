@@ -19,6 +19,14 @@ export const en = {
   pictureTab: "Picture",
   textTab: "Text and venues",
   mailTab: "Recipients and weekly mail",
+  lookSaved: "Look saved.",
+  lookAndSampleSaved: "Look saved and sample updated.",
+  sampleNoBackground: "No background yet, so the sample was not drawn. Upload one above.",
+  sampleTooMany:
+    "The made-up games do not fit the area, so the sample was not updated. Make the area bigger and save the look again.",
+  sampleTooWide:
+    "A made-up game is too wide for the area, so the sample was not updated. Make the area wider and save the look again.",
+  sampleNotDrawn: "The sample could not be drawn. Upload the background again.",
   noBackground:
     "No background uploaded yet. An admin needs to upload one on the Picture tab of Weekend post settings.",
   noHomeVenues:

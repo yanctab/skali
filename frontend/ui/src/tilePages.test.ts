@@ -12,7 +12,6 @@ import {
 } from "../../../tiles/calendar/frontend/src/CalendarPage";
 import { Background } from "../../../tiles/calendar/frontend/src/post/Background";
 import { LookSection } from "../../../tiles/calendar/frontend/src/post/LookSection";
-import { SaveSample } from "../../../tiles/calendar/frontend/src/post/SaveSample";
 import { Templates } from "../../../tiles/calendar/frontend/src/post/Templates";
 import { Venues } from "../../../tiles/calendar/frontend/src/post/Venues";
 import { WeekendPostPage } from "../../../tiles/calendar/frontend/src/post/WeekendPostPage";
@@ -207,11 +206,6 @@ describe("the panels of the settings pages and the login page have their icon", 
     [
       "Weekend post settings, the look",
       () => render(LookSection, { client, moduleId: "calendar", background: 0 }),
-      1,
-    ],
-    [
-      "Weekend post settings, the sample",
-      () => render(SaveSample, { client, moduleId: "calendar" }),
       1,
     ],
     [

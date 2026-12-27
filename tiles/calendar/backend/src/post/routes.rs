@@ -299,35 +299,33 @@ pub async fn preview(ctx: Ctx, body: Result<Json<Previewed>, JsonRejection>) -> 
     }
 }
 
-/// `POST /admin/weekend-post/sample`: the saved look drawn with the made-up
-/// games of the preview, and stored as the sample.
-pub async fn save_sample(ctx: Ctx) -> Response {
-    let Ok(Ok(look)) = saved::load(ctx.db())
-        .await
-        .map(|fields| fields.look(LookInput::default()))
-    else {
-        return failed();
-    };
-    let Ok(settings) = settings::load(ctx.db()).await else {
-        return failed();
-    };
-    let Ok(templates) = settings.templates() else {
-        return failed();
-    };
-    let png = match draw(&ctx, sample::days(sample::USUAL), look, templates).await {
-        Ok(Ok(png)) => png,
+/// The look drawn with the made-up games of the preview, and stored as the
+/// sample; why there is no new one, when it cannot be drawn. `None` when
+/// something cannot be read or stored.
+async fn redraw_sample(ctx: &Ctx, look: Look) -> Option<Option<Refusal>> {
+    let settings = settings::load(ctx.db()).await.ok()?;
+    let templates = settings.templates().ok()?;
+    let days = sample::days(sample::USUAL);
+    let png = match draw(ctx, days, look, templates).await.ok()? {
+        Ok(png) => png,
         // The sample there was stays
-        Ok(Err(refusal)) => return refused(StatusCode::CONFLICT, refusal.reason),
-        Err(_) => return failed(),
+        Err(refusal) => return Some(Some(refusal)),
     };
-    if image::set_sample(ctx.db(), &png).await.is_err() {
-        return failed();
-    }
+    image::set_sample(ctx.db(), &png).await.ok()?;
     let action = "calendar.weekend_post.sample_saved";
-    if ctx.audit(action, None, json!({})).await.is_err() {
-        return failed();
-    }
-    StatusCode::NO_CONTENT.into_response()
+    ctx.audit(action, None, json!({})).await.ok()?;
+    Some(None)
+}
+
+/// Draws the sample anew with the saved look, after what it is drawn on has
+/// changed. With no saved look there is none to draw, and one that cannot be
+/// drawn leaves the sample as it was. `None` as for `redraw_sample`.
+pub(super) async fn redraw_saved_sample(ctx: &Ctx) -> Option<()> {
+    let Some(fields) = saved::saved(ctx.db()).await.ok()? else {
+        return Some(());
+    };
+    let look = fields.look(LookInput::default()).ok()?;
+    redraw_sample(ctx, look).await.map(|_| ())
 }
 
 /// `GET /admin/weekend-post/settings`.
@@ -367,7 +365,8 @@ pub async fn read_look(ctx: Ctx) -> Response {
     }
 }
 
-/// `PUT /admin/weekend-post/look`.
+/// `PUT /admin/weekend-post/look`: stores the look and draws the sample with
+/// it. The answer is the look, and why there is no new sample, if so.
 pub async fn put_look(ctx: Ctx, body: Result<Json<Fields>, JsonRejection>) -> Response {
     let Ok(Json(mut fields)) = body else {
         return refused(StatusCode::BAD_REQUEST, "look_invalid");
@@ -385,7 +384,12 @@ pub async fn put_look(ctx: Ctx, body: Result<Json<Fields>, JsonRejection>) -> Re
     if ctx.audit(action, None, json!({})).await.is_err() {
         return failed();
     }
-    Json(fields).into_response()
+    let Some(refusal) = redraw_sample(&ctx, look).await else {
+        return failed();
+    };
+    let mut answer = json!(fields);
+    answer["sample_refused"] = json!(refusal.map(|refusal| refusal.reason));
+    Json(answer).into_response()
 }
 
 /// `GET /admin/weekend-post/venues`: the venues of the games of the next
