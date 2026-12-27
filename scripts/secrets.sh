@@ -4,6 +4,8 @@
 #
 #   secrets.sh key                  make this machine's age key, once
 #   secrets.sh edit <deployment>    open its secrets in an editor, and encrypt them again
+#   secrets.sh apply <deployment>   put them into its namespace skali-<deployment> of the
+#                                   local cluster, as Kubernetes Secrets
 #
 # A deployment's secrets are the file secrets.enc.env beside its values file, in
 # the repo the recipe is run in (REPO_DIR). .sops.yaml there names the public keys
@@ -58,8 +60,31 @@ This line, with your public key from 'age-keygen -y $SKALI_AGE_KEY_FILE', is eno
     esac
 }
 
+apply_secrets() {
+    local deployment="$1" namespace="skali-$1" manifest state found
+    require jq k3d kubectl
+    read_storage_access "$deployment"
+    manifest="$(storage_access | jq --arg namespace "$namespace" '{
+        apiVersion: "v1", kind: "Secret", type: "Opaque",
+        metadata: {name: "backup-storage", namespace: $namespace},
+        data: map_values(@base64)}')"
+
+    state="$(cluster_state)" || exit 1
+    [[ "$state" == running ]] || die "there is no local cluster that runs: run 'just cluster-up' first"
+    # the local cluster's kubeconfig only, never the user's current one
+    export KUBECACHEDIR="$SKALI_CLUSTER_DIR/cache"
+    local kube=(kubectl --kubeconfig "$SKALI_CLUSTER_DIR/kubeconfig" --request-timeout=30s)
+    found="$("${kube[@]}" get namespace "$namespace" --ignore-not-found -o name)" ||
+        die "the local cluster does not answer: run 'just cluster-up'"
+    [[ -n "$found" ]] || "${kube[@]}" create namespace "$namespace"
+    # applied on the server, which keeps no copy of the secret in an annotation
+    printf '%s\n' "$manifest" |
+        "${kube[@]}" apply --server-side --field-manager=skali-secrets --force-conflicts -f -
+}
+
 case "${1:-}" in
     key) make_key ;;
     edit) edit_secrets "${2:-}" ;;
-    *) die "usage: secrets.sh key | edit <deployment>" ;;
+    apply) apply_secrets "${2:-}" ;;
+    *) die "usage: secrets.sh key | edit <deployment> | apply <deployment>" ;;
 esac

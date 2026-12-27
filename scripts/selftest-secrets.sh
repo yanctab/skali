@@ -147,6 +147,105 @@ check "no plain copy is left when the editor fails" stopped 'exit 1'
 check "no plain copy is left when the terminal is closed" stopped 'kill -HUP 0'
 check "no plain copy is left when sops is killed" stopped 'kill -KILL $PPID; sleep 0.2'
 
+# just secrets-apply, among stand-ins for the cluster's tools. Every argument of
+# the programs that see the secrets is noted, as the process list shows it
+export STATE="$tmp/state"
+mkdir -p "$STATE" "$tmp/bin"
+cat > "$tmp/bin/k3d" << 'STUB'
+#!/usr/bin/env bash
+if [[ -e "$STATE/no-cluster" ]]; then echo '[]'; else echo '[{"name":"skali","serversRunning":1}]'; fi
+STUB
+cat > "$tmp/bin/kubectl" << 'STUB'
+#!/usr/bin/env bash
+all="$*"
+echo "kubectl $all" >> "$STATE/calls"
+case "$all" in
+    *"get namespace "*) name="${all#*get namespace }" && name="${name%% *}"
+        [[ ! -e "$STATE/namespace-$name" ]] || echo "namespace/$name" ;;
+    *"create namespace "*) name="${all##*create namespace }" && touch "$STATE/namespace-${name%% *}" ;;
+    *" apply "*) cat > "$STATE/applied" && echo "secret/backup-storage serverside-applied" ;;
+esac
+STUB
+# the real programs, their arguments noted on the way
+for program in jq sops base64 age-keygen; do
+    printf '#!/usr/bin/env bash\necho "%s $*" >> "$STATE/calls"\nexec %s "$@"\n' \
+        "$program" "$(command -v "$program")" > "$tmp/bin/$program"
+done
+chmod +x "$tmp"/bin/*
+apply() { env PATH="$tmp/bin:$PATH" just secrets-apply "$@"; }
+applied() { # applied <jq filter>: what kubectl was given
+    jq -r "$1" "$STATE/applied"
+}
+# nothing that changes the cluster was run
+untouched() { [[ ! -e "$STATE/applied" ]] && ! grep -q '^kubectl .*\(create\|apply\|delete\|patch\)' "$STATE/calls"; }
+reset_cluster() { rm -rf "$STATE" && mkdir -p "$STATE" && : > "$STATE/calls"; }
+
+reset_cluster
+applies() {
+    apply club > "$tmp/said" 2>&1 || { cat "$tmp/said"; return 1; }
+    [[ -e "$STATE/namespace-skali-club" ]] &&
+        [[ "$(applied '[.kind, .metadata.namespace, .metadata.name] | join(" ")')" == "Secret skali-club backup-storage" ]] &&
+        [[ "$(applied '.data.ACCESS_KEY_ID | @base64d')" == club-backups ]] &&
+        [[ "$(applied '.data.ACCESS_SECRET_KEY | @base64d')" == not-a-real-secret-4711 ]]
+}
+check "secrets-apply makes the namespace and puts the secret into it" applies
+again() {
+    apply club && [[ "$(grep -c '^kubectl .* create namespace' "$STATE/calls")" == 1 ]]
+}
+check "secrets-apply is safe to run again" again
+shows_nothing() {
+    local secret
+    for secret in not-a-real-secret-4711 "$(printf not-a-real-secret-4711 | command base64)" AGE-SECRET-KEY; do
+        ! grep -qF -- "$secret" "$STATE/calls" "$tmp/said" || { echo "$secret shows"; return 1; }
+    done
+}
+check "secrets-apply shows the secret neither in its output nor among any arguments" shows_nothing
+# Argo CD removes and shows only what it has marked as its own, or what that owns
+not_argocds() {
+    [[ "$(applied '.metadata | [.labels, .annotations, .ownerReferences] | map(select(. != null)) | length')" == 0 ]] &&
+        ! grep -q 'kind: Secret' "$skali"/deploy/cluster/argocd/*.yaml
+}
+check "the secret is not one that Argo CD manages" not_argocds
+
+reset_cluster
+refuses "secrets-apply without a file names it" "$repo/deploy/demo-production/secrets.enc.env" apply demo-production
+check "and changes nothing: skali's own file is never read from a variant repo" untouched
+reset_cluster
+mv "$key" "$key.away"
+refuses "secrets-apply without the age key says which file is missing" "the age key is missing: $key" apply club
+check "without the key it changes nothing" untouched
+reset_cluster
+age-keygen -o "$key" 2> /dev/null
+refuses "secrets-apply with another key says which key is missing" \
+    "encrypted to $(command age-keygen -y "$key.away" | cut -c1-24)" apply club
+check "with another key it changes nothing" untouched
+mv "$key.away" "$key"
+reset_cluster
+cp "$secrets" "$tmp/kept"
+CONTENT="$access"$'\nMISPELLED=not-a-real-secret-4711' just secrets-edit club > /dev/null
+refuses "secrets-apply refuses a name it does not know" "MISPELLED" apply club
+check "and changes nothing then" untouched
+CONTENT="BACKUP_STORAGE_ACCESS_KEY_ID=club-backups" just secrets-edit club > /dev/null
+refuses "secrets-apply refuses a file that lacks a value" "BACKUP_STORAGE_SECRET_ACCESS_KEY" apply club
+cp "$tmp/kept" "$secrets"
+reset_cluster
+touch "$STATE/no-cluster"
+refuses "secrets-apply without a cluster says so" "there is no local cluster" apply club
+
+# In skali's own repo the rehearsal's secrets are in deploy/production
+own="$tmp/own"
+mkdir -p "$own/deploy/production"
+cp -r "$skali/skali.just" "$skali/scripts" "$own/"
+printf "import 'skali.just'\n" > "$own/justfile"
+cp .sops.yaml "$own/"
+cp "$secrets" "$own/deploy/production/secrets.enc.env"
+reset_cluster
+applies_the_rehearsals() {
+    env -C "$own" PATH="$tmp/bin:$PATH" just secrets-apply demo-production &&
+        [[ "$(applied .metadata.namespace)" == skali-demo-production ]]
+}
+check "in skali the rehearsal's secrets come from deploy/production" applies_the_rehearsals
+
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) of secrets failed."
     exit 1
