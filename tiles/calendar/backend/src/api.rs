@@ -15,7 +15,7 @@ use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
 use crate::events::{Filter, Page};
-use crate::source::{Invalid, Kind, Source, SourceRecord, Status};
+use crate::source::{Invalid, Kind, Skipped, Source, SourceRecord, Status};
 use crate::sync::{self, By, Counts, Outcome, Preview, Run, SyncError, Trigger};
 use crate::{events, fetch, repo, season, zone};
 
@@ -328,9 +328,14 @@ pub async fn sources(ctx: &Ctx) -> Result<Vec<SourceRecord>, sqlx::Error> {
 
 /// The kind only goes into the audit log: the settings can carry a private
 /// key.
-async fn audit(ctx: &Ctx, action: &str, source: &SourceRecord) -> Result<(), ()> {
+///
+/// `skipped` is how many events a sync could not read; their titles stay out.
+async fn audit(ctx: &Ctx, action: &str, source: &SourceRecord, skipped: usize) -> Result<(), ()> {
     let id = source.id.to_string();
-    let details = json!({ "source": source.source.kind() });
+    let mut details = json!({ "source": source.source.kind() });
+    if skipped > 0 {
+        details["skipped"] = json!(skipped);
+    }
     ctx.audit(action, Some(("source", &id)), details)
         .await
         .map_err(|_| ())
@@ -359,7 +364,7 @@ pub async fn create_source(ctx: &Ctx, input: SourceInput) -> Result<SourceRecord
     let created = repo::insert_source(ctx.db(), &name, &source, sync_daily)
         .await
         .map_err(not_saved)?;
-    audit(ctx, "calendar.source.created", &created)
+    audit(ctx, "calendar.source.created", &created, 0)
         .await
         .map_err(|()| SaveError::NotAudited)?;
     Ok(created)
@@ -376,7 +381,7 @@ pub async fn update_source(
         .await
         .map_err(not_saved)?
         .ok_or(SaveError::SourceUnknown)?;
-    audit(ctx, "calendar.source.updated", &updated)
+    audit(ctx, "calendar.source.updated", &updated, 0)
         .await
         .map_err(|()| SaveError::NotAudited)?;
     Ok(updated)
@@ -398,7 +403,7 @@ pub async fn remove_source(ctx: &Ctx, id: i64) -> Result<SourceRecord, RemoveErr
         .map_err(not_deleted)?
         .ok_or(RemoveError::SourceUnknown)?;
     transaction.commit().await.map_err(not_deleted)?;
-    audit(ctx, "calendar.source.deleted", &removed)
+    audit(ctx, "calendar.source.deleted", &removed, 0)
         .await
         .map_err(|()| RemoveError::NotAudited)?;
     Ok(removed)
@@ -440,7 +445,7 @@ pub async fn sync_source(
     let run = sync::sync(ctx.db(), source, feed, by, Utc::now(), zone::of(ctx))
         .await
         .map_err(SyncSourceError::Sync)?;
-    audit(ctx, "calendar.source.synced", source)
+    audit(ctx, "calendar.source.synced", source, run.skipped.len())
         .await
         .map_err(|()| SyncSourceError::NotAudited)?;
     Ok(run)
@@ -476,9 +481,18 @@ pub struct ListedRun {
     #[serde(flatten)]
     pub counts: Counts,
     pub error: Option<String>,
+    /// The first of the events that could not be read.
+    pub skipped: Vec<Skipped>,
+    /// How many could not be read.
+    pub skipped_count: usize,
 }
 
-fn listed_run(run: Run, timezone: Tz) -> ListedRun {
+/// How many skipped events a listed run names.
+const NAMED_SKIPPED: usize = 20;
+
+fn listed_run(mut run: Run, timezone: Tz) -> ListedRun {
+    let skipped_count = run.skipped.len();
+    run.skipped.truncate(NAMED_SKIPPED);
     ListedRun {
         id: run.id,
         trigger: run.trigger,
@@ -487,6 +501,8 @@ fn listed_run(run: Run, timezone: Tz) -> ListedRun {
         result: run.result,
         counts: run.counts,
         error: run.error,
+        skipped: run.skipped,
+        skipped_count,
     }
 }
 

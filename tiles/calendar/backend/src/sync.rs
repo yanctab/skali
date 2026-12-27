@@ -11,7 +11,7 @@ use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, Connection, PgConnection, PgExecutor, PgPool};
 
 use crate::repo::{self, Stored};
-use crate::source::{Event, Feed, SourceRecord, Status};
+use crate::source::{Event, Feed, Skipped, SourceRecord, Status};
 
 /// Who or what started a sync.
 #[derive(Debug, Clone, Copy)]
@@ -85,6 +85,8 @@ pub struct Run {
     #[serde(flatten)]
     pub counts: Counts,
     pub error: Option<String>,
+    /// The events of the feed that could not be read.
+    pub skipped: Vec<Skipped>,
 }
 
 /// What a feed changes of the stored events.
@@ -242,11 +244,11 @@ pub async fn sync(
     let run = match done {
         Ok(run) => run,
         Err(undone) => {
-            let (outcome, counts, error) = match undone {
-                Undone::Stopped(counts, why) => (Outcome::Stopped, counts, why),
-                Undone::Failed(why) => (Outcome::Failed, Counts::default(), why),
+            let (outcome, counts, skipped, error) = match undone {
+                Undone::Stopped(counts, skipped, why) => (Outcome::Stopped, counts, skipped, why),
+                Undone::Failed(why) => (Outcome::Failed, Counts::default(), Vec::new(), why),
             };
-            let ended = (outcome, counts, Some(error.as_str()));
+            let ended = (outcome, counts, skipped.as_slice(), Some(error.as_str()));
             let times = (now, finished(now, clock));
             repo::insert_run(&mut *transaction, source.id, by, times, ended)
                 .await
@@ -325,7 +327,7 @@ async fn compare(
 
 /// Why a sync left the events as they were.
 enum Undone {
-    Stopped(Counts, String),
+    Stopped(Counts, Vec<Skipped>, String),
     Failed(String),
 }
 
@@ -351,7 +353,7 @@ async fn apply(
         .map_err(Undone::Failed)?;
     let changes = compare(&mut *transaction, source, &events, timezone).await?;
     if let Some(why) = changes.stop(&events).filter(|_| !by.confirmed) {
-        return Err(Undone::Stopped(changes.counts(), why));
+        return Err(Undone::Stopped(changes.counts(), events.skipped, why));
     }
     let ids = |stored: &[Stored]| stored.iter().map(|stored| stored.id).collect::<Vec<_>>();
     repo::delete_events(transaction, &ids(&changes.deleted)).await?;
@@ -363,7 +365,12 @@ async fn apply(
     for event in &changes.added {
         repo::insert_event(transaction, source.id, origin, event, now).await?;
     }
-    let ended = (Outcome::Ok, changes.counts(), None);
+    let ended = (
+        Outcome::Ok,
+        changes.counts(),
+        events.skipped.as_slice(),
+        None,
+    );
     let times = (now, finished(now, clock));
     let run = repo::insert_run(&mut *transaction, source.id, by, times, ended).await?;
     Ok(run)

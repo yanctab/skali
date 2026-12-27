@@ -52,7 +52,8 @@ where
         match sync::sync(ctx.db(), &source, feed_of(&source), by, now, zone::of(ctx)).await {
             Ok(run) => {
                 let result = run.result.as_str();
-                tracing::info!(source = name, result, "scheduled sync");
+                let skipped = run.skipped.len();
+                tracing::info!(source = name, result, skipped, "scheduled sync");
             }
             // Deleted since it was read: nothing is left to do
             Err(SyncError::SourceUnknown) => {}
