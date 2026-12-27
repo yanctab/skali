@@ -1,12 +1,14 @@
 # ADR 0033: The mail settings are set on the General page, once for every tile
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-27
+- Decided: 2026-12-27, by the developer in PR #748: every open choice as recommended there, and
+  as written here
 - Changes: ADR 0031 (§1: the settings can also be stored by an admin, and the sender reads them
   at each send), ADR 0002 ("Two kinds of configuration" and "Decided": the SMTP password is no
   longer only a deployment secret), ADR 0003 ("Configuration": the SMTP settings move from the
-  deployment's list to both lists). See "Edits to make in other documents" at the end; none is
-  made while this record is proposed.
+  deployment's list to both lists), ADR 0018 (§1: `secret-key` is a reserved name). See "Edits
+  made in other documents" at the end.
 
 ## Context
 
@@ -174,15 +176,13 @@
 - Negative: the first admin's setup link is mailed only with the deployment's settings.
 - Negative: a module id may no longer be `secret-key`, the name of the new command (ADR 0018 §1).
 
-## Edits to make in other documents
+## Edits made in other documents
 
-When this record is accepted:
+- ADR 0031: header line; a note in §1 that an admin may store the settings, used as a whole, and
+  that the sender reads them at each send.
+- ADR 0002: header line; notes in "Two kinds of configuration" and "Decided".
+- ADR 0003: header line; a note in "Configuration".
+- ADR 0018: header line; a note in §1 that `secret-key` is a reserved name.
 
-- ADR 0031: header line; §1 the settings are the deployment's or stored by an admin (this
-  record), and the sender reads them at each send.
-- ADR 0002: header line; "Two kinds of configuration" and "Decided": the SMTP settings may be
-  stored by an admin, with the password encrypted.
-- ADR 0003: "Configuration": the SMTP settings are in both lists, with a pointer to this record.
-- ADR 0018 §1: `secret-key` is a reserved name.
-- `deploy/chart/values.yaml`: the `mail` comment, and the new value for the key's Secret.
-- `README.md`: mail in the local cluster, and the key.
+`deploy/chart/values.yaml` (the `mail` comment and the key's Secret) and `README.md` (mail in the
+local cluster, and the key) describe code, and change with the slices that build it.

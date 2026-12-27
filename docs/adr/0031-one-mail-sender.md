@@ -6,6 +6,9 @@
   ADR 0012 (§2: the context gets a mail call; §3: mail leaves the list of what a module brings
   itself), ADR 0005 (§10: mail is shared code in skali). See "Edits made in other documents" at
   the end.
+- Revised by: ADR 0033 (§1: an admin may also store the settings on the General page, with the
+  password encrypted; the deployment's settings, when given, are used as a whole; the sender reads
+  the settings at each send)
 
 ## Context
 
@@ -26,6 +29,9 @@
 - Its settings are **deployment configuration, not code** (ADR 0002): SMTP host, port, TLS mode
   (none, STARTTLS or TLS), user, sender address and sender name are Helm values, and the password
   is in a Secret, read as an environment variable. They are not edited in the admin interface.
+  (Revised by ADR 0033: an admin may also store them on the General page. When any
+  `SKALI_SMTP_*` variable is set, the deployment's settings are used as a whole and the page
+  cannot change them.)
 - **Mail is encrypted unless someone chooses otherwise.** With no TLS mode set, skali uses
   STARTTLS, and with no port set, port 587 (the submission port). With mode `none`, skali never
   sends a user or a password.

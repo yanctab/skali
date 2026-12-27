@@ -7,6 +7,8 @@
   granted tile; groups are the global roles)
 - Revised by: ADR 0017 (the panel's layout is not database configuration; a tile can be granted
   to a single user)
+- Revised by: ADR 0033 (the SMTP settings, password included, may also be stored by an admin on
+  the General page, with the password encrypted)
 - Date: 2026-12-19
 
 ## Context
@@ -85,7 +87,8 @@
   everything a club would change lives in the database and is edited in skali (the admin
   interface or the tile's page). The panel's layout (sections, order, visibility, name and
   header) is neither: it is not database configuration but part of the build, in the variant's
-  panel config (ADR 0017).
+  panel config (ADR 0017). (Revised by ADR 0033: the SMTP settings may instead be stored by an
+  admin, with the password encrypted by the deployment's key.)
 - **Seed data for development and tests:** `just db-seed` loads example users (admin, coach,
   board member, user without roles) with known passwords. Refused when the environment is
   production.
@@ -154,3 +157,4 @@ Tile-level roles are not enough: "coach" must mean "coach *of this team*".
 - The first administrator is chosen per deployment (bootstrap, see above).
 - Locked tiles are shown to visitors by default; a tile can be configured as hidden instead.
 - Mail sender, SMTP account and all other mail settings are configuration (ADR 0003).
+  (Revised by ADR 0033: or stored by an admin on the General page.)

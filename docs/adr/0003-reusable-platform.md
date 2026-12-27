@@ -7,6 +7,7 @@
   tile, which is deferred; the panel's name and layout are in the variant's panel config)
 - Revised by: ADR 0025 (example variants beside the demo; where a tile starts and when it moves)
 - Revised by: ADR 0026 (there is no `skali worker`; image tags follow the content, not the commit)
+- Revised by: ADR 0033 (the SMTP settings may also be stored by an admin)
 - Date: 2026-12-19 (revised: separate repos, skali as submodule)
 
 ## Context
@@ -153,7 +154,9 @@ docs/
 
 - **Deployment settings and secrets** (environment variables / secret files): database URL,
   public base URL, SMTP host, port, TLS mode, username, password, sender address and name,
-  session and cookie settings, bootstrap admin email.
+  session and cookie settings, bootstrap admin email. (Revised by ADR 0033: the SMTP settings may
+  instead be stored by an admin on the General page, with the password encrypted by the
+  deployment's key, `SKALI_SECRET_KEY`, which is itself a deployment secret.)
 - **Club/user settings** (database, edited in the browser): contact details, tiles on or off,
   module settings, job schedules, users and roles, and the look.
 - **Panel config** (a file per variant, read at build time): the panel's name, header, sections
