@@ -236,6 +236,19 @@ refuses "a tile frontend with a look of its own fails lint" "'rounded-lg' is a l
 printf 'export const box = "flex gap-4 p-6 max-w-md";\n' > "$style_page"
 check "a tile frontend with layout classes passes lint" just lint
 rm "$style_page"
+# Lint refuses writing a date without the kit's helpers; the list of old pages
+# covers that too (ADR 0032)
+call_page="tiles/clubnews/frontend/src/when.ts"
+printf 'export const when = new Date().toLocaleString();\n' > "$call_page"
+refuses "writing a date without the kit's helpers fails lint" "'toLocaleString' does not follow" just lint
+list_the_old_calls() {
+    just lint --list-old-pages &&
+        jq -e --arg page "$call_page" '. == {($page): {"skali/locale-calls": {count: 1}}}' \
+            eslint-suppressions.json &&
+        just lint
+}
+check "just lint --list-old-pages lists a variant's locale calls too" list_the_old_calls
+rm "$call_page" eslint-suppressions.json
 # Lint refuses a text written into a page; the pages of before are on a list
 # that only gets shorter (ADR 0032)
 old_page="tiles/clubnews/frontend/src/old.tsx"

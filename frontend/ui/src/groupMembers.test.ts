@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { groupMembers, missingFromMembership } from "./groupMembers";
+import { byTitle, groupMembers, missingFromMembership, nonMembers } from "./groupMembers";
 
 const user = (id: number, email: string) => ({
   id,
@@ -37,4 +37,26 @@ test("a membership change calls no user deleted when the users could not be read
 
   expect(missingFromMembership(1, "board", null, [board])).toBeNull();
   expect(missingFromMembership(1, "coaches", null, [board])).toBe("group");
+});
+
+test("members and those who can be added are in the order of the names shown", () => {
+  const users = [
+    user(1, "cy@club.example"),
+    user(2, "bo@club.example"),
+    user(3, "di@club.example"),
+  ];
+  const ann = user(4, "ann@club.example");
+  const board = { name: "board", title: "Board", members: [1, 2], tiles: [] };
+
+  expect([groupMembers(board, [...users, ann]), nonMembers(board, [...users, ann])]).toEqual([
+    [users[1], users[0]],
+    [ann, users[2]],
+  ]);
+});
+
+test("groups are in the order of their titles, not of their names", () => {
+  const group = (name: string, title: string) => ({ name, title, members: [], tiles: [] });
+  const [youth, board] = [group("a-youth", "Youth"), group("z-board", "Board")];
+
+  expect(byTitle([youth, board])).toEqual([board, youth]);
 });

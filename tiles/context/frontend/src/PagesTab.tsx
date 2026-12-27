@@ -1,5 +1,14 @@
 import type { Client } from "@skali/client";
-import { Button, FileText, Message, Panel, Row, RowList, SectionTitle } from "@skali/kit";
+import {
+  Button,
+  FileText,
+  Message,
+  Panel,
+  Row,
+  RowList,
+  SectionTitle,
+  compareNames,
+} from "@skali/kit";
 import { useEffect, useState } from "react";
 import { ChangedOn } from "./Listed";
 import { at, type Listed, Reader, Source, Status } from "./Reader";
@@ -14,43 +23,50 @@ interface ListProps {
   open: (id: number) => void;
 }
 
-/** The pages by section, in the order the server gives them. */
+/** The pages under their sections, both sorted by name. */
+export function bySection(pages: Listed[]): [string, Listed[]][] {
+  const sections = [...new Set(pages.map((page) => page.section))].sort(compareNames);
+  return sections.map((section) => [
+    section,
+    pages
+      .filter((page) => page.section === section)
+      .sort((a, b) => compareNames(a.title, b.title) || a.id - b.id),
+  ]);
+}
+
 function List({ pages, last, open }: ListProps) {
-  const sections = [...new Set(pages.map((page) => page.section))];
   return (
     <div className="flex max-w-2xl flex-col gap-4">
-      {sections.map((section) => (
+      {bySection(pages).map(([section, inSection]) => (
         <Panel key={section}>
           <SectionTitle icon={<FileText size={20} />}>{section || "No section"}</SectionTitle>
           <RowList>
-            {pages
-              .filter((page) => page.section === section)
-              .map((page) => (
-                <Row
-                  key={page.id}
-                  lead={<ChangedOn changed={page.changed} />}
-                  title={page.title || "Untitled"}
-                  marks={
-                    <>
-                      <Status page={page} />
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        autoFocus={page.id === last}
-                        aria-label={`Open ${page.title || page.url}`}
-                        onClick={() => open(page.id)}
-                      >
-                        Open
-                      </Button>
-                    </>
-                  }
-                >
-                  <p>
-                    <Source url={page.url} />
-                  </p>
-                  <p>Fetched {at(page.fetched)}</p>
-                </Row>
-              ))}
+            {inSection.map((page) => (
+              <Row
+                key={page.id}
+                lead={<ChangedOn changed={page.changed} />}
+                title={page.title || "Untitled"}
+                marks={
+                  <>
+                    <Status page={page} />
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      autoFocus={page.id === last}
+                      aria-label={`Open ${page.title || page.url}`}
+                      onClick={() => open(page.id)}
+                    >
+                      Open
+                    </Button>
+                  </>
+                }
+              >
+                <p>
+                  <Source url={page.url} />
+                </p>
+                <p>Fetched {at(page.fetched)}</p>
+              </Row>
+            ))}
           </RowList>
         </Panel>
       ))}

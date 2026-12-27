@@ -12,6 +12,7 @@ import {
   RowList,
   SectionTitle,
   Summary,
+  dateFormat,
 } from "@skali/kit";
 import { useEffect, useRef, useState } from "react";
 import { entryRefusal, writeEntry, type EntryValues, type Kind, type Wrong } from "./entries";
@@ -81,8 +82,8 @@ const statuses = {
 const WHILE_RUNNING = 1500;
 const WHILE_IDLE = 10_000;
 
-const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
-const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+const date = dateFormat({ day: "numeric", month: "short" });
+const clock = dateFormat({ hour: "2-digit", minute: "2-digit" });
 const at = (time: string) => `${date.format(new Date(time))} ${clock.format(new Date(time))}`;
 
 function elapsed(from: string, to: string): string {

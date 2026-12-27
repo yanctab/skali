@@ -9,6 +9,7 @@ import {
   tones,
   type GridEvent,
 } from "./calendar";
+import { capitalised } from "./format";
 import { Panel } from "./Panel";
 import { kitTexts } from "./texts";
 
@@ -47,7 +48,7 @@ export function MonthGrid({ month, events, today, limit = 3, onPickDay }: MonthG
         <div className="grid grid-cols-7 gap-px">
           {days.slice(0, 7).map((day) => (
             <p key={day} aria-hidden className="pb-1 text-center text-sm text-muted">
-              {inWords(day, { weekday: "short" })}
+              {capitalised(inWords(day, { weekday: "short" }))}
             </p>
           ))}
           {days.map((day) => {

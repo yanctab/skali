@@ -2,6 +2,7 @@
 import js from "@eslint/js";
 import { defineConfig } from "eslint/config";
 import tseslint from "typescript-eslint";
+import { localeCalls } from "./localeCalls.js";
 import { pageTexts } from "./pageTexts.js";
 import { themeColours } from "./themeColours.js";
 import { themeStyles } from "./themeStyles.js";
@@ -16,6 +17,7 @@ export default defineConfig(
     plugins: {
       skali: {
         rules: {
+          "locale-calls": localeCalls,
           "page-texts": pageTexts,
           "tile-imports": tileImports,
           "theme-colours": themeColours,
@@ -24,6 +26,7 @@ export default defineConfig(
       },
     },
     rules: {
+      "skali/locale-calls": "error",
       "skali/page-texts": "error",
       "skali/tile-imports": "error",
       "skali/theme-colours": "error",

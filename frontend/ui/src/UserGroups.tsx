@@ -2,6 +2,7 @@ import type { Group, UserSummary } from "@skali/client";
 import { Badge, Button, FormField, Message, Select, Summary } from "@skali/kit";
 import type { FormEvent } from "react";
 import { client } from "./client";
+import { byTitle } from "./groupMembers";
 import { useGroupChange, type Lists } from "./useGroupChange";
 
 interface UserGroupsProps {
@@ -15,8 +16,9 @@ interface UserGroupsProps {
 /** The groups one account is in, with adding and removing. */
 export function UserGroups({ user, groups, onChanged, onGone }: UserGroupsProps) {
   const { message, waiting, change } = useGroupChange(onChanged, onGone);
-  const own = groups.filter((group) => user.groups.includes(group.name));
-  const others = groups.filter((group) => !user.groups.includes(group.name));
+  const sorted = byTitle(groups);
+  const own = sorted.filter((group) => user.groups.includes(group.name));
+  const others = sorted.filter((group) => !user.groups.includes(group.name));
 
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

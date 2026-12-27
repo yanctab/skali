@@ -1,5 +1,15 @@
 import { ApiError, type Client } from "@skali/client";
-import { Badge, Button, FileText, Hint, Message, Panel, PlainText, SectionTitle } from "@skali/kit";
+import {
+  Badge,
+  Button,
+  FileText,
+  Hint,
+  Message,
+  Panel,
+  PlainText,
+  SectionTitle,
+  dateFormat,
+} from "@skali/kit";
 import { useEffect, useState } from "react";
 
 /** A page of the library, as `GET /admin/pages` has it. */
@@ -25,8 +35,8 @@ const statuses = {
   stale: { word: "Stale", tone: "accent" },
 } as const;
 
-export const dayMonth = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
-const full = new Intl.DateTimeFormat("en-GB", {
+export const dayMonth = dateFormat({ day: "numeric", month: "short" });
+const full = dateFormat({
   day: "numeric",
   month: "short",
   year: "numeric",

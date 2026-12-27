@@ -1,4 +1,4 @@
-import { addDays, monday, monthDays } from "@skali/kit";
+import { addDays, capitalised, inWords, monday, monthDays } from "@skali/kit";
 import { dayName } from "./schedule";
 
 export const views = ["list", "day", "week", "month"] as const;
@@ -45,9 +45,5 @@ export function step(view: PeriodView, date: string, by: 1 | -1): string {
 }
 
 function monthName(date: string): string {
-  return new Intl.DateTimeFormat("en-GB", {
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(`${date}T00:00:00Z`));
+  return capitalised(inWords(date, { month: "long", year: "numeric" }));
 }

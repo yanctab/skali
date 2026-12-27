@@ -17,7 +17,7 @@ import {
 import { Users } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { client } from "./client";
-import { groupMembers, nonMembers } from "./groupMembers";
+import { byTitle, groupMembers, nonMembers } from "./groupMembers";
 import { groupGone } from "./groupRefusals";
 import { Reveal } from "./Reveal";
 import { useSession } from "./session";
@@ -401,16 +401,17 @@ export function GroupsPage() {
       )}
       {answer?.groups.length === 0 && <p>No groups yet.</p>}
       <ul aria-label="Groups" className="flex flex-col gap-3">
-        {answer?.groups.map((group) => (
-          <GroupItem
-            key={group.name}
-            group={group}
-            users={answer.users}
-            tiles={answer.tiles}
-            onChanged={reload}
-            onGone={setGone}
-          />
-        ))}
+        {answer &&
+          byTitle(answer.groups).map((group) => (
+            <GroupItem
+              key={group.name}
+              group={group}
+              users={answer.users}
+              tiles={answer.tiles}
+              onChanged={reload}
+              onGone={setGone}
+            />
+          ))}
       </ul>
     </PageLayout>
   );

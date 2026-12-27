@@ -47,8 +47,8 @@ describe("the kit's texts in Swedish", () => {
       "Heldag",
       "i dag",
       "3 aktiviteter",
-      "Lägg till kl. 16:00, Monday 16 August",
-      "3 aktiviteter kl. 17:30, Monday 16 August: visa dagen",
+      "Lägg till kl. 16:00, måndag 16 augusti",
+      "3 aktiviteter kl. 17:30, måndag 16 augusti: visa dagen",
       "Inställd",
     ]) {
       expect(html).toContain(words);
@@ -66,9 +66,9 @@ describe("the kit's texts in Swedish", () => {
       }),
     );
     for (const words of [
-      "Monday 16 August, i dag, 2 aktiviteter",
+      "måndag 16 augusti, i dag, 2 aktiviteter",
       "+1 fler",
-      "Öppna 17:30, A-lag, Träning, Inställd, Monday 16 August",
+      "Öppna 17:30, A-lag, Träning, Inställd, måndag 16 augusti",
     ]) {
       expect(html).toContain(words);
     }

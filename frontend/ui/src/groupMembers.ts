@@ -1,13 +1,20 @@
 import type { Group, UserSummary } from "@skali/client";
+import { compareNames } from "@skali/kit";
+import { byName } from "./userQuery";
 
-/** The group's members as people, in the users' order. An id without a user is left out. */
-export function groupMembers(group: Group, users: UserSummary[]): UserSummary[] {
-  return users.filter((user) => group.members.includes(user.id));
+/** The groups in the order of their titles. */
+export function byTitle(groups: Group[]): Group[] {
+  return [...groups].sort((a, b) => compareNames(a.title, b.title) || compareNames(a.name, b.name));
 }
 
-/** The users the group can still take, in the users' order. */
+/** The group's members as people, by name. An id without a user is left out. */
+export function groupMembers(group: Group, users: UserSummary[]): UserSummary[] {
+  return users.filter((user) => group.members.includes(user.id)).sort(byName);
+}
+
+/** The users the group can still take, by name. */
 export function nonMembers(group: Group, users: UserSummary[]): UserSummary[] {
-  return users.filter((user) => !group.members.includes(user.id));
+  return users.filter((user) => !group.members.includes(user.id)).sort(byName);
 }
 
 /**

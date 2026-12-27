@@ -10,6 +10,7 @@ import {
   Panel,
   Select,
   TextInput,
+  dateFormat,
 } from "@skali/kit";
 import { useEffect, useState } from "react";
 import { client } from "./client";
@@ -20,6 +21,7 @@ import { SetupLink, type NewLink } from "./SetupLink";
 import type { Lists } from "./useGroupChange";
 import { UserGroups } from "./UserGroups";
 import { UserTiles } from "./UserTiles";
+import { byTitle } from "./groupMembers";
 import { queryUsers } from "./userQuery";
 import { userGone, userRefusal } from "./userRefusals";
 
@@ -191,7 +193,15 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
 function UserItem({ groups, ...props }: UserProps & { groups: Group[] }) {
   const { user, onChanged, onGone } = props;
   const lastLogin =
-    user.last_login_at === null ? "Never" : new Date(user.last_login_at).toLocaleString();
+    user.last_login_at === null
+      ? "Never"
+      : dateFormat({
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        }).format(new Date(user.last_login_at));
   return (
     <li className="break-words">
       <Panel>
@@ -209,9 +219,11 @@ function UserItem({ groups, ...props }: UserProps & { groups: Group[] }) {
               ) : (
                 <>
                   <span>Groups</span>
-                  {user.groups.map((name) => (
-                    <Badge key={name}>{name}</Badge>
-                  ))}
+                  {byTitle(groups)
+                    .filter((group) => user.groups.includes(group.name))
+                    .map(({ name }) => (
+                      <Badge key={name}>{name}</Badge>
+                    ))}
                 </>
               )}
             </p>

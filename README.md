@@ -99,6 +99,10 @@ does a count higher than what is left. `just fmt` shortens the list and removes 
 A repo makes the list once, with `just lint --list-old-pages`, when it takes a version of skali with
 this check.
 
+The same goes for writing a date or a number and comparing names: `just lint` refuses `Intl`,
+`toLocaleString` and its relatives, and `localeCompare` outside the kit's helpers, so that they
+follow the chosen language. `just lint --list-old-pages` lists these too.
+
 Not there yet: the first real tile, context, login over MCP, and deployment beyond
 [the local cluster](#the-local-cluster). The order is in
 [ADR 0010](docs/adr/0010-single-frontend-built-in-tiles.md), section 5.
@@ -178,11 +182,12 @@ just cluster-trust    make this machine and your browsers trust its authority (a
 just describe demo    show what the build contains
 just tiles demo       list its tiles and whether the panel config has them
 just fmt              format the code, the frontend with Prettier, and shorten the list of
-                      pages with written-in texts
+                      pages with written-in texts or their own locale calls
 just lint             format check and static analysis; for the frontend Prettier,
                       ESLint (which keeps tile frontends to their imports and texts in their
                       text files) and the type check; for GitHub workflows zizmor
-                      (--list-old-pages once: list the written-in texts that are there)
+                      (--list-old-pages once: list the written-in texts and locale
+                      calls that are there)
 just lint-file <path> fast check of one file
 just test             all tests; every variant's tile list and panel config checked,
                       and the test variant, which has every tile, built and checked,

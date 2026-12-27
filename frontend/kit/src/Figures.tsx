@@ -1,3 +1,5 @@
+import { formatNumber } from "./format";
+
 const looks = {
   light: { row: "gap-3", box: "", label: "text-muted", zero: "text-muted" },
   // On the dark each count stands on a piece of glass of its own
@@ -32,7 +34,7 @@ export function Figures({ figures, on = "light" }: FiguresProps) {
           <dd
             className={`font-display text-figure font-extrabold tabular-nums ${value === 0 ? look.zero : ""}`}
           >
-            {value}
+            {formatNumber(value)}
           </dd>
         </div>
       ))}

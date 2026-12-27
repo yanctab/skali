@@ -23,6 +23,7 @@ import {
 } from "@skali/kit";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { client } from "./client";
+import { byTitle } from "./groupMembers";
 import { groupGone } from "./groupRefusals";
 import { tileRefusal } from "./tileRefusals";
 import { queryUsers } from "./userQuery";
@@ -238,9 +239,10 @@ export function TileEditBox(props: TileEditBoxProps) {
         <legend className="mb-2 font-semibold">Groups</legend>
         {!groups && <Message>The groups could not be loaded.</Message>}
         {groups?.length === 0 && <p>No groups yet.</p>}
-        {groups?.map((group) => (
-          <div key={group.name}>{tick(tile, { group: group.name }, group.title)}</div>
-        ))}
+        {groups &&
+          byTitle(groups).map((group) => (
+            <div key={group.name}>{tick(tile, { group: group.name }, group.title)}</div>
+          ))}
       </fieldset>
     );
   }

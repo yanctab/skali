@@ -1,4 +1,4 @@
-import { Badge, LeadNote, Row, RowList } from "@skali/kit";
+import { Badge, LeadNote, Row, RowList, inWords } from "@skali/kit";
 
 /** One sync, as the log has it. The counts of a stopped one are of what it did not do. */
 export interface Run {
@@ -52,12 +52,7 @@ function said({ result, added, updated, cancelled, deleted, error }: Run): strin
 }
 
 function shortDate(time: string, year?: "numeric"): string {
-  return new Intl.DateTimeFormat("en-GB", {
-    day: "numeric",
-    month: "short",
-    year,
-    timeZone: "UTC",
-  }).format(new Date(`${time.slice(0, 10)}T00:00:00Z`));
+  return inWords(time.slice(0, 10), { day: "numeric", month: "short", year });
 }
 
 /** The events a sync could not read, when there are any. */

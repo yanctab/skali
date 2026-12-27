@@ -1,4 +1,4 @@
-import type { GridEvent } from "@skali/kit";
+import { capitalised, inWords, isoDay, type GridEvent } from "@skali/kit";
 
 /** An event as `GET /events` answers it. */
 export interface CalendarEvent {
@@ -44,26 +44,23 @@ export const kindTones: Record<CalendarEvent["kind"], GridEvent["tone"]> = {
  * no zone is told or the browser does not know it.
  */
 export function today(timezone?: string): string {
-  // The Swedish way of writing a date is the ISO one
-  const date = (timeZone?: string) => new Date().toLocaleDateString("sv-SE", { timeZone });
   try {
-    return date(timezone);
+    return isoDay(new Date(), timezone);
   } catch {
-    return date();
+    return isoDay(new Date());
   }
 }
 
 /** A day in words, such as `Saturday 16 August`, with the year when it is not this one. */
 export function dayName(date: string): string {
-  const words = new Intl.DateTimeFormat("en-GB", {
+  const words = inWords(date, {
     weekday: "long",
     day: "numeric",
     month: "long",
     year: date.slice(0, 4) === today().slice(0, 4) ? undefined : "numeric",
-    timeZone: "UTC",
-  }).format(new Date(`${date}T00:00:00Z`));
+  });
   // A year brings a comma with it: left out, so that all headings read alike
-  return words.replace(",", "");
+  return capitalised(words.replace(",", ""));
 }
 
 /** The events under the day each starts on; they come in time order. */

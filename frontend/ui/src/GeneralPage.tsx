@@ -3,6 +3,7 @@
 import { ApiError, type Settings } from "@skali/client";
 import {
   Button,
+  dateFormat,
   FormField,
   Hint,
   Message,
@@ -32,7 +33,7 @@ export function knownZone(written: string): string | null {
 function localTime(timeZone: string, now: Date): string | null {
   let format;
   try {
-    format = new Intl.DateTimeFormat("en-GB", {
+    format = dateFormat({
       timeZone,
       weekday: "long",
       day: "numeric",
