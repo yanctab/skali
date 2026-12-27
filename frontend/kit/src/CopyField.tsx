@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Button } from "./Button";
 import { fieldClass } from "./control";
+import { kitTexts } from "./texts";
 
 interface CopyFieldProps {
   label: string;
@@ -46,8 +47,8 @@ export function CopyField({ label, value, note }: CopyFieldProps) {
         <Button onClick={() => void copy()}>
           {/* Both words in one cell, so that the button is as wide with either */}
           <span className="grid justify-items-center">
-            <span className={word(copied !== value)}>Copy</span>
-            <span className={word(copied === value)}>Copied</span>
+            <span className={word(copied !== value)}>{kitTexts.copy}</span>
+            <span className={word(copied === value)}>{kitTexts.copied}</span>
           </span>
         </Button>
       </div>

@@ -2,6 +2,8 @@
 // local time as written, such as `2027-08-16T10:00:00+02:00`: it is shown as
 // it stands, not in the reader's timezone. A day is `2027-08-16`.
 
+import { kitTexts } from "./texts";
+
 /** An event as a calendar grid shows it. */
 export interface GridEvent {
   id: number | string;
@@ -41,7 +43,7 @@ export function lastDay(startsAt: string, endsAt: string): string {
 
 /** What is said of an event, on one line; `time` is empty for none. */
 export const inOneLine = (time: string, event: GridEvent) =>
-  [time, event.title, event.detail, event.kind, event.struck && "Cancelled"]
+  [time, event.title, event.detail, event.kind, event.struck && kitTexts.cancelled]
     .filter(Boolean)
     .join(", ");
 
@@ -51,7 +53,7 @@ export const longDay = (day: string) =>
 
 /** The name of the button that opens an event, on the day it is tapped. */
 export const openName = (time: string, event: GridEvent, day: string) =>
-  `Open ${inOneLine(time, event)}, ${longDay(day)}`;
+  kitTexts.openEvent(inOneLine(time, event), longDay(day));
 
 /** A day written as the options say. */
 export function inWords(date: string, options: Intl.DateTimeFormatOptions): string {
