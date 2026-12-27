@@ -127,7 +127,12 @@ fn saving_the_look_with_no_background_keeps_the_old_sample_and_says_why() {
                 read.body["font"].clone(),
                 stored(&app).await
             ),
-            (200, json!("no_background"), json!("Oswald"), b"old".to_vec())
+            (
+                200,
+                json!("no_background"),
+                json!("Oswald"),
+                b"old".to_vec()
+            )
         );
     });
 }

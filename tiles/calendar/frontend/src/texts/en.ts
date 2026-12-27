@@ -21,8 +21,7 @@ export const en = {
   mailTab: "Recipients and weekly mail",
   lookSaved: "Look saved.",
   lookAndSampleSaved: "Look saved and sample updated.",
-  sampleNoBackground:
-    "No background yet, so the sample was not drawn. Upload one above.",
+  sampleNoBackground: "No background yet, so the sample was not drawn. Upload one above.",
   sampleTooMany:
     "The made-up games do not fit the area, so the sample was not updated. Make the area bigger and save the look again.",
   sampleTooWide:
