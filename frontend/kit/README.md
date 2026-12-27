@@ -221,6 +221,22 @@ beside it.
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Figures` | What happened or what there is comes down to a few counts that are read side by side, such as what a sync added and deleted. `on="light"` (default) or `on="dark"`, where each count stands on glass, such as in `PageLayout`'s `foot`. |
 
+## Dates, numbers and names
+
+A page writes and compares through these, so that they follow the chosen
+language: English is British, and Swedish sorts Å, Ä and Ö last. `just lint`
+refuses `Intl`, `toLocaleString` and its relatives, and `localeCompare`
+anywhere else.
+
+| Export         | Use when                                                                                                            |
+| -------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `dateFormat`   | A date or a time is written: `dateFormat({ day: "numeric", month: "short" }).format(date)`, with `Intl`'s options. |
+| `inWords`      | The same for a day as a string, such as `2027-08-16`, which no timezone moves.                                      |
+| `formatNumber` | A number is written. `Figures` does it itself.                                                                      |
+| `compareNames` | Names or titles are sorted; 2 comes before 10.                                                                      |
+| `capitalised`  | A day or a month stands as a heading: Swedish writes them in lower case.                                            |
+| `isoDay`       | The day it is in a timezone is wanted as `2027-08-16`, in every language.                                           |
+
 ## Tile pages
 
 | Export          | Use when                                                                                    |

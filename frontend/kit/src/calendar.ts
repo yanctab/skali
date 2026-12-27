@@ -2,6 +2,7 @@
 // local time as written, such as `2027-08-16T10:00:00+02:00`: it is shown as
 // it stands, not in the reader's timezone. A day is `2027-08-16`.
 
+import { dateFormat } from "./format";
 import { kitTexts } from "./texts";
 
 /** An event as a calendar grid shows it. */
@@ -57,9 +58,7 @@ export const openName = (time: string, event: GridEvent, day: string) =>
 
 /** A day written as the options say. */
 export function inWords(date: string, options: Intl.DateTimeFormatOptions): string {
-  return new Intl.DateTimeFormat("en-GB", { ...options, timeZone: "UTC" }).format(
-    new Date(`${date}T00:00:00Z`),
-  );
+  return dateFormat({ ...options, timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
 }
 
 /** The day that many days after a day, or before it when negative. */

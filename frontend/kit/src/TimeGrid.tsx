@@ -10,6 +10,7 @@ import {
   tones,
   type GridEvent,
 } from "./calendar";
+import { capitalised } from "./format";
 import { Panel } from "./Panel";
 import { kitTexts } from "./texts";
 
@@ -138,7 +139,7 @@ export function TimeGrid({ days, events, today, fallback, onPickTime, onPickDay 
               className={`flex flex-col items-center text-sm ${day === today ? "text-primary-ink" : "text-muted"}`}
               style={{ gridColumn: index + 2 }}
             >
-              {inWords(day, { weekday: "short" })}
+              {capitalised(inWords(day, { weekday: "short" }))}
               <span
                 className={`flex size-9 items-center justify-center rounded-full font-display text-row-lead font-extrabold tabular-nums ${day === today ? "bg-primary text-on-primary" : "text-text"}`}
               >
