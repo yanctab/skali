@@ -13,6 +13,7 @@ use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::serde_json::{json, Value};
 use skali_module_api::{sqlx, Ctx};
 
+use super::layout::Side;
 use super::look::{Look, LookInput};
 use super::names::Language;
 use super::render::{render_png, NotDrawn};
@@ -127,6 +128,8 @@ pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Resp
         "png_base64": picture.png_base64,
         "picture_refused": picture.picture_refused,
         "picture_refused_game": picture.picture_refused_game,
+        "picture_refused_side": picture.picture_refused_side,
+        "picture_refused_row": picture.picture_refused_row,
     }))
     .into_response()
 }
@@ -143,11 +146,20 @@ pub(super) struct Refusal {
     pub reason: &'static str,
     /// The game whose row is too wide for the area.
     pub game: Option<String>,
+    /// The id of that row.
+    pub row: Option<String>,
+    /// Which of its names is to be shortened: `home` or `away`.
+    pub side: Option<&'static str>,
 }
 
 impl From<&'static str> for Refusal {
     fn from(reason: &'static str) -> Self {
-        Refusal { reason, game: None }
+        Refusal {
+            reason,
+            game: None,
+            row: None,
+            side: None,
+        }
     }
 }
 
@@ -170,6 +182,8 @@ struct Drawn {
     png_base64: Option<String>,
     picture_refused: Option<&'static str>,
     picture_refused_game: Option<String>,
+    picture_refused_side: Option<&'static str>,
+    picture_refused_row: Option<String>,
 }
 
 impl From<Result<Vec<u8>, Refusal>> for Drawn {
@@ -181,6 +195,8 @@ impl From<Result<Vec<u8>, Refusal>> for Drawn {
         Drawn {
             png_base64: png.map(|png| STANDARD.encode(png)),
             picture_refused: refusal.as_ref().map(|refusal| refusal.reason),
+            picture_refused_side: refusal.as_ref().and_then(|refusal| refusal.side),
+            picture_refused_row: refusal.as_ref().and_then(|refusal| refusal.row.clone()),
             picture_refused_game: refusal.and_then(|refusal| refusal.game),
         }
     }
@@ -216,9 +232,14 @@ async fn draw(
     Ok(match drawn.await {
         Ok(Ok(png)) => Ok(png),
         Ok(Err(NotDrawn::TooMany)) => Err("too_many_games_for_area".into()),
-        Ok(Err(NotDrawn::TooWide(game))) => Err(Refusal {
+        Ok(Err(NotDrawn::TooWide { game, row, side })) => Err(Refusal {
             reason: "row_too_wide_for_area",
             game: Some(game),
+            row: Some(row),
+            side: Some(match side {
+                Side::Home => "home",
+                Side::Away => "away",
+            }),
         }),
         Ok(Err(NotDrawn::Failed(why))) => not_drawn(&why),
         Err(why) => not_drawn(&why.to_string()),

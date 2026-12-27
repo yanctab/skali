@@ -5,7 +5,7 @@ mod common;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use common::{next_weekend, TWO};
-use skali_module_api::serde_json::json;
+use skali_module_api::serde_json::{json, Value};
 use skali_testing::{record_logs, run, TestApp};
 
 const BACKGROUND: &str = "/admin/weekend-post/background";
@@ -80,6 +80,38 @@ fn a_game_too_wide_for_the_area_is_named_in_place_of_the_picture() {
     });
 }
 
+/// Why the picture of one game of these teams is refused, and the side.
+async fn refused_side(team: &str, opponent: &str) -> (Value, Value) {
+    let app = TestApp::new(tile_calendar::module()).await;
+    let (_, ids) = next_weekend(&app, &[(team, "10", opponent)]).await;
+    let admin = app.admin().await;
+    app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
+    let answer = app
+        .send(&admin, "POST", RENDER, json!({ "rows": ids }))
+        .await;
+    (
+        answer.body["picture_refused"].clone(),
+        answer.body["picture_refused_side"].clone(),
+    )
+}
+
+#[test]
+fn a_row_too_wide_says_whether_the_home_or_the_away_name_is_too_wide() {
+    run(async {
+        let long = "Far ".repeat(60);
+        let long = long.trim();
+        let too_wide = json!("row_too_wide_for_area");
+
+        assert_eq!(
+            (
+                refused_side(long, "North IF").await,
+                refused_side("P12", long).await
+            ),
+            ((too_wide.clone(), json!("home")), (too_wide, json!("away")))
+        );
+    });
+}
+
 #[test]
 fn too_many_games_of_usual_length_are_still_said_to_be_too_many() {
     run(async {
@@ -99,9 +131,14 @@ fn too_many_games_of_usual_length_are_still_said_to_be_too_many() {
         assert_eq!(
             (
                 &answer.body["picture_refused"],
-                &answer.body["picture_refused_game"]
+                &answer.body["picture_refused_game"],
+                &answer.body["picture_refused_side"]
             ),
-            (&json!("too_many_games_for_area"), &json!(null))
+            (
+                &json!("too_many_games_for_area"),
+                &json!(null),
+                &json!(null)
+            )
         );
     });
 }
