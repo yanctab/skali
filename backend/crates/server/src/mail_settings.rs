@@ -32,12 +32,12 @@ impl Deployment {
 }
 
 /// What an admin asks to have stored: all the settings at once.
-#[derive(Debug)]
 pub struct MailChange {
     pub host: String,
     pub port: Option<u16>,
     pub tls: Option<String>,
     pub user: Option<String>,
+    pub password: Option<String>,
     pub from: String,
     pub from_name: Option<String>,
     pub test_inbox: bool,
@@ -53,9 +53,13 @@ struct Stored {
     from: String,
     from_name: Option<String>,
     test_inbox: bool,
+    /// Encrypted, and never shown.
+    #[serde(skip)]
+    password: Option<Vec<u8>>,
 }
 
-const COLUMNS: &str = "host, port, tls, login_user, from_address, from_name, test_inbox";
+const COLUMNS: &str =
+    "host, port, tls, login_user, from_address, from_name, test_inbox, password";
 
 async fn stored(pool: &PgPool) -> Result<Option<Stored>, sqlx::Error> {
     select(pool, "").await
@@ -78,6 +82,7 @@ async fn select(executor: impl PgExecutor<'_>, lock: &str) -> Result<Option<Stor
         from: row.try_get("from_address")?,
         from_name: row.try_get("from_name")?,
         test_inbox: row.try_get("test_inbox")?,
+        password: row.try_get("password")?,
     }))
 }
 
@@ -93,18 +98,33 @@ pub(crate) async fn in_force(
     let stored = stored(pool)
         .await
         .map_err(|error| format!("the mail settings could not be read: {error}"))?;
-    stored.map(Stored::smtp).transpose()
+    stored
+        .map(|stored| stored.smtp(deployment.key.as_ref()))
+        .transpose()
 }
 
 impl Stored {
+    /// What the password is encrypted for: it opens for no other server.
+    fn bound(&self) -> Vec<u8> {
+        serde_json::to_vec(&(&self.host, self.port, &self.tls, &self.user))
+            .expect("texts and a number serialize")
+    }
+
     /// The stored settings by the same rules as when they were stored.
-    fn smtp(self) -> Result<Smtp, String> {
+    fn smtp(self, key: Option<&SecretKey>) -> Result<Smtp, String> {
+        let password = match (&self.password, key) {
+            (Some(sealed), Some(key)) => Some(
+                key.open(sealed, &self.bound())
+                    .map_err(|why| format!("the stored password cannot be read: {why:?}"))?,
+            ),
+            _ => None,
+        };
         Smtp::from_parts(Parts {
             host: Some(self.host),
             port: u16::try_from(self.port).ok(),
             tls: Some(self.tls),
             user: self.user,
-            password: None,
+            password,
             from: Some(self.from),
             from_name: self.from_name,
             test_inbox: self.test_inbox,
@@ -124,7 +144,10 @@ pub(crate) async fn show(pool: &PgPool, deployment: &Deployment) -> Result<Strin
     let Some(settings) = settings else {
         return Ok(serde_json::json!({ "source": "none" }).to_string());
     };
-    let has_password = deployment.is_some_and(|smtp| smtp.security.login().is_some());
+    let has_password = match deployment {
+        Some(smtp) => smtp.security.login().is_some(),
+        None => settings.password.is_some(),
+    };
     let mut shown = serde_json::json!(settings);
     shown["source"] = source.into();
     shown["password"] = serde_json::json!(has_password.then_some("a password is set"));
@@ -141,6 +164,7 @@ impl From<&Smtp> for Stored {
             from: smtp.from.clone(),
             from_name: smtp.from_name.clone(),
             test_inbox: smtp.test_inbox,
+            password: None,
         }
     }
 }
@@ -182,8 +206,7 @@ fn checked(change: &MailChange) -> Result<Smtp, SetError> {
         port: change.port,
         tls: change.tls.clone(),
         user: optional(&change.user),
-        // Not stored yet, so a user is refused
-        password: None,
+        password: change.password.clone(),
         from: given(&change.from),
         from_name: optional(&change.from_name),
         test_inbox: change.test_inbox,
@@ -195,9 +218,7 @@ fn checked(change: &MailChange) -> Result<Smtp, SetError> {
                 Unusable::NoSender => "--from is missing",
                 Unusable::NoHostNorSender => "--host and --from are missing",
                 Unusable::BadSender => "--from is not one bare address, as name@domain",
-                Unusable::NoPassword => {
-                    "--user goes with a password, and storing one is not supported yet"
-                }
+                Unusable::NoPassword => "--user goes with a password: give --password-stdin",
                 Unusable::NoUser => "a password goes with --user",
                 Unusable::UnencryptedLogin => {
                     "--tls is none, and a user or password is never sent unencrypted: \
@@ -229,7 +250,8 @@ pub(crate) async fn clear(
     let mut tx = pool.begin().await?;
     sqlx::query(
         "UPDATE skali.mail_settings SET host = NULL, port = NULL, tls = NULL, login_user = NULL,
-             from_address = NULL, from_name = NULL, test_inbox = false, updated_at = now()",
+             from_address = NULL, from_name = NULL, test_inbox = false, password = NULL,
+             updated_at = now()",
     )
     .execute(&mut *tx)
     .await?;
@@ -251,13 +273,18 @@ pub(crate) async fn set(
 ) -> Result<(), SetError> {
     refuse_over(deployment)?;
     let smtp = checked(change)?;
-    let to = Stored::from(&smtp);
+    let mut to = Stored::from(&smtp);
+    to.password = match (smtp.security.login(), &deployment.key) {
+        (Some(login), Some(key)) => Some(key.seal(&login.password, &to.bound())),
+        _ => None,
+    };
     let mut tx = pool.begin().await?;
     // Locked, so that a change made at the same time cannot make `from` wrong
     let from = select(&mut *tx, "FOR UPDATE").await?;
     sqlx::query(
         "UPDATE skali.mail_settings SET host = $1, port = $2, tls = $3, login_user = $4,
-             from_address = $5, from_name = $6, test_inbox = $7, updated_at = now()",
+             from_address = $5, from_name = $6, test_inbox = $7, password = $8,
+             updated_at = now()",
     )
     .bind(&to.host)
     .bind(to.port)
@@ -266,6 +293,7 @@ pub(crate) async fn set(
     .bind(&to.from)
     .bind(&to.from_name)
     .bind(to.test_inbox)
+    .bind(&to.password)
     .execute(&mut *tx)
     .await?;
     let details = serde_json::json!({ "from": from, "to": to });
@@ -310,6 +338,25 @@ mod tests {
         set: &[(&str, &str)],
         args: &[&str],
     ) -> Result<String, String> {
+        run(db, acting, &prefixed(set), "", args).await
+    }
+
+    /// These variables, each `SKALI_SMTP_<name>`.
+    fn prefixed<'a>(set: &[(&str, &'a str)]) -> Vec<(String, &'a str)> {
+        set.iter()
+            .map(|(name, value)| (format!("SKALI_SMTP_{name}"), *value))
+            .collect()
+    }
+
+    /// `skali settings mail <args> --as <acting>`, with these variables and
+    /// this on standard input.
+    async fn run(
+        db: &TestDb,
+        acting: &str,
+        set: &[(String, &str)],
+        stdin: &str,
+        args: &[&str],
+    ) -> Result<String, String> {
         let line = [&["skali", "settings", "mail"], args].concat();
         let cli = Cli::try_parse_from(line).map_err(|error| error.to_string())?;
         let Command::Settings {
@@ -319,12 +366,111 @@ mod tests {
         else {
             panic!("not a mail settings command");
         };
-        let deployment = super::Deployment::read(|variable| {
+        let deployment = keyed(set)?;
+        crate::settings_mail(
+            Some(&db.url()),
+            acting,
+            command,
+            &mut stdin.as_bytes(),
+            deployment,
+            &[],
+        )
+        .await
+    }
+
+    /// The deployment with these variables.
+    fn keyed(set: &[(String, &str)]) -> Result<super::Deployment, String> {
+        super::Deployment::read(|variable| {
             set.iter()
-                .find(|(name, _)| variable == format!("SKALI_SMTP_{name}"))
+                .find(|(name, _)| variable == name)
                 .map(|(_, value)| value.to_string())
-        })?;
-        crate::settings_mail(Some(&db.url()), acting, command, deployment, &[]).await
+        })
+    }
+
+    const KEY: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+    const PASSWORD: &str = "s3cret-password";
+
+    fn with_key(key: &str) -> Vec<(String, &str)> {
+        vec![("SKALI_SECRET_KEY".to_string(), key)]
+    }
+
+    /// `set` with the user panel and [`PASSWORD`] on standard input, with
+    /// [`KEY`], and these further arguments.
+    async fn set_password(db: &TestDb, more: &[&str]) -> Result<String, String> {
+        let login = ["--user", "panel", "--password-stdin"];
+        let args = [&SET[..], &login, more].concat();
+        run(db, ANN, &with_key(KEY), &format!("{PASSWORD}\n"), &args).await
+    }
+
+    /// The stored password, as its bytes are in the database.
+    async fn stored_bytes(db: &TestDb) -> Option<Vec<u8>> {
+        sqlx::query_scalar("SELECT password FROM skali.mail_settings")
+            .fetch_one(&db.pool().await)
+            .await
+            .unwrap()
+    }
+
+    /// The login a send made with this key would use.
+    async fn login(db: &TestDb, key: &str) -> Option<(String, String)> {
+        let deployment = keyed(&with_key(key)).unwrap();
+        let smtp = super::in_force(&db.pool().await, &deployment)
+            .await
+            .unwrap()?;
+        let login = smtp.security.login()?;
+        Some((login.user.clone(), login.password.clone()))
+    }
+
+    #[tokio::test]
+    async fn a_password_from_standard_input_is_stored_encrypted_for_the_sends() {
+        let db = deployment().await;
+        set_password(&db, &[]).await.unwrap();
+        let bytes = stored_bytes(&db).await.expect("a stored password");
+        let in_clear = bytes
+            .windows(PASSWORD.len())
+            .any(|window| window == PASSWORD.as_bytes());
+        assert_eq!(
+            (in_clear, login(&db, KEY).await),
+            (false, Some(("panel".to_string(), PASSWORD.to_string())))
+        );
+    }
+
+    #[tokio::test]
+    async fn the_password_is_in_no_answer_error_log_line_or_audit_entry() {
+        let logs = crate::recording::record_logs();
+        let db = deployment().await;
+        let server = FakeSmtp::closing().await;
+        let port = server.port.to_string();
+        let mut said = vec![
+            set_password(&db, &["--port", &port]).await,
+            set_password(&db, &["--tls", "none"]).await,
+            run(&db, ANN, &with_key(KEY), "", &[]).await,
+        ];
+        let deployment = keyed(&with_key(KEY)).unwrap();
+        let mailer = crate::mail::in_force(db.pool().await, deployment);
+        let sent = mailer
+            .send(Mail {
+                to: vec!["bo@club.example".to_string()],
+                subject: "News".to_string(),
+                text: "Hello".to_string(),
+                attachments: Vec::new(),
+            })
+            .await;
+        said.push(Ok(format!("{sent:?}")));
+        said.push(Ok(format!(
+            "{:?}",
+            audited(&db, "settings.mail_set").await
+        )));
+        said.push(Ok(logs.text()));
+        let shown = run(&db, ANN, &with_key(KEY), "", &[]).await;
+        assert_eq!(
+            (
+                said.iter()
+                    .filter(|text| format!("{text:?}").contains(PASSWORD))
+                    .count(),
+                json(shown)["password"].clone()
+            ),
+            (0, serde_json::json!("a password is set"))
+        );
     }
 
     async fn mail(db: &TestDb, args: &[&str]) -> Result<String, String> {
@@ -392,7 +538,7 @@ mod tests {
                 [
                     "--from is missing",
                     "--host is missing",
-                    "--user goes with a password, and storing one is not supported yet",
+                    "--user goes with a password: give --password-stdin",
                     "--tls is none, and a user or password is never sent unencrypted: \
                      leave out --user, or use starttls or tls",
                     "--tls is not none, starttls or tls",
@@ -445,6 +591,7 @@ mod tests {
             port: Some(port),
             tls: Some("none".to_string()),
             user: None,
+            password: None,
             from: "panel@club.example".to_string(),
             from_name: None,
             test_inbox: false,

@@ -302,6 +302,12 @@ pub(crate) fn platform_migrations() -> Vec<Migration> {
             );
             INSERT INTO skali.mail_settings DEFAULT VALUES;",
         ),
+        Migration::new(
+            21,
+            "give the mail settings a password",
+            // Encrypted with SKALI_SECRET_KEY (ADR 0033 §2); NULL is none
+            "ALTER TABLE skali.mail_settings ADD COLUMN password bytea;",
+        ),
     ]
 }
 
@@ -732,8 +738,8 @@ mod tests {
             migrate(&mut second, &modules)
         );
         let applied = a.unwrap().applied.len() + b.unwrap().applied.len();
-        // the platform's migrations 1 to 20 and the club's migration 1
-        assert_eq!(applied, 21);
+        // the platform's migrations 1 to 21 and the club's migration 1
+        assert_eq!(applied, 22);
     }
 
     #[tokio::test]
@@ -771,6 +777,7 @@ mod tests {
             ("skali", 18, "give the MCP settings a rate limit"),
             ("skali", 19, "create the general settings"),
             ("skali", 20, "create the mail settings"),
+            ("skali", 21, "give the mail settings a password"),
             ("club", 1, "create teams"),
             ("shop", 1, "create items"),
         ]
@@ -803,7 +810,7 @@ mod tests {
                 true
             )
         );
-        assert_eq!(rows.len(), 21);
+        assert_eq!(rows.len(), 22);
     }
 
     #[tokio::test]

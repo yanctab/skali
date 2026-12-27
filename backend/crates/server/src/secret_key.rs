@@ -1,10 +1,17 @@
 //! The deployment's key for what skali stores encrypted (ADR 0033 §2).
 
 use base64::prelude::{Engine, BASE64_STANDARD};
+use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use rand::rngs::SysRng;
 use rand::TryRng;
+use sha2::{Digest, Sha256};
 
 const LENGTH: usize = 32;
+/// The first byte of what [`SecretKey::seal`] makes: how the rest is laid out.
+const VERSION: u8 = 1;
+const ID_LENGTH: usize = 8;
+const NONCE_LENGTH: usize = 24;
 
 /// The key in `SKALI_SECRET_KEY`.
 #[derive(Clone)]
@@ -14,6 +21,60 @@ pub(crate) struct SecretKey([u8; LENGTH]);
 impl std::fmt::Debug for SecretKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("SecretKey")
+    }
+}
+
+/// Why what was sealed cannot be opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unreadable {
+    NoKey,
+    OtherKey,
+    /// Changed, or bound to something else.
+    NotDecrypted,
+}
+
+impl SecretKey {
+    /// Tells one key from another without giving it away.
+    fn id(&self) -> [u8; ID_LENGTH] {
+        let mut id = [0u8; ID_LENGTH];
+        id.copy_from_slice(&Sha256::digest(self.0)[..ID_LENGTH]);
+        id
+    }
+
+    /// `text` encrypted, to be opened only with the same `bound`: the
+    /// version, the key's id, a random nonce and the ciphertext.
+    pub fn seal(&self, text: &str, bound: &[u8]) -> Vec<u8> {
+        let nonce = random::<NONCE_LENGTH>();
+        let payload = Payload {
+            msg: text.as_bytes(),
+            aad: bound,
+        };
+        let encrypted = XChaCha20Poly1305::new(&self.0.into())
+            .encrypt(&XNonce::from(nonce), payload)
+            .expect("a short text encrypts");
+        [&[VERSION][..], &self.id(), &nonce, &encrypted].concat()
+    }
+
+    /// The text of what [`SecretKey::seal`] made with this key and `bound`.
+    pub fn open(&self, sealed: &[u8], bound: &[u8]) -> Result<String, Unreadable> {
+        let (version, rest) = sealed.split_first().ok_or(Unreadable::NotDecrypted)?;
+        if *version != VERSION || rest.len() < ID_LENGTH + NONCE_LENGTH {
+            return Err(Unreadable::NotDecrypted);
+        }
+        let (id, rest) = rest.split_at(ID_LENGTH);
+        if id != self.id() {
+            return Err(Unreadable::OtherKey);
+        }
+        let (nonce, encrypted) = rest.split_at(NONCE_LENGTH);
+        let nonce: [u8; NONCE_LENGTH] = nonce.try_into().map_err(|_| Unreadable::NotDecrypted)?;
+        let payload = Payload {
+            msg: encrypted,
+            aad: bound,
+        };
+        let text = XChaCha20Poly1305::new(&self.0.into())
+            .decrypt(&XNonce::from(nonce), payload)
+            .map_err(|_| Unreadable::NotDecrypted)?;
+        String::from_utf8(text).map_err(|_| Unreadable::NotDecrypted)
     }
 }
 
