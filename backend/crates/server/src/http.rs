@@ -28,10 +28,10 @@ use crate::auth::links::{self, Purpose};
 use crate::auth::panel::panel_for;
 use crate::auth::ScopedRole;
 use crate::auth::{hashing, password_rules, sessions, store, throttle, Principal};
-use crate::config::Config;
+use crate::config::{Config, Unusable};
 use crate::images::{self, ImageError, ImageKind};
 use crate::language::{self, Language};
-use crate::mail_settings;
+use crate::mail_settings::{self, MailChange, SetError as MailSetError};
 use crate::mcp;
 use crate::mcp_limit::Limiter;
 use crate::mcp_settings::{self, ChangeError, McpSettings, McpSettingsChange};
@@ -130,6 +130,7 @@ fn platform_routes(routes: Routes) -> Routes {
         .get("/api/admin/settings", get_settings, RouteRule::Admin)
         .put("/api/admin/settings", set_settings, RouteRule::Admin)
         .get("/api/admin/mail", get_mail, RouteRule::Admin)
+        .put("/api/admin/mail", set_mail, RouteRule::Admin)
         .get("/api/me", me, RouteRule::LoggedIn)
         .post("/api/auth/login", login, RouteRule::Public)
         .post("/api/auth/links/redeem", redeem_link, RouteRule::Public)
@@ -473,6 +474,45 @@ async fn get_mail(State(state): State<AppState>) -> Response {
         Ok(mail) => Json(mail).into_response(),
         Err(error) => {
             tracing::error!(%error, "could not load the mail settings");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// Stores all the settings at once. A password that is left out, or empty,
+/// is not typed: the stored one is kept if it is for the same server.
+async fn set_mail(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Json(mut change): Json<MailChange>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    change.password = change.password.filter(|password| !password.is_empty());
+    match mail_settings::set(&state.pool, &state.mail, admin.id, &change, Some(ip)).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(MailSetError::DeploymentInForce) => ApiError::mail_set_by_deployment().into_response(),
+        Err(MailSetError::Invalid(why)) => {
+            let reason = match why {
+                Unusable::NoHost => "mail_no_host",
+                Unusable::NoSender => "mail_no_sender",
+                Unusable::NoHostNorSender => "mail_no_host_nor_sender",
+                Unusable::BadSender => "mail_bad_sender",
+                Unusable::NoPassword => "mail_no_password",
+                Unusable::NoUser => "mail_no_user",
+                Unusable::UnencryptedLogin => "mail_unencrypted_login",
+                Unusable::UnknownTls => "mail_unknown_tls",
+            };
+            ApiError::mail_refused(reason).into_response()
+        }
+        Err(MailSetError::NoKey) => ApiError::mail_refused("mail_no_key").into_response(),
+        Err(MailSetError::Database(error)) => {
+            tracing::error!(%error, "could not set the mail settings");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -1592,6 +1632,7 @@ mod tests {
                 ("GET".to_string(), "/api/admin/settings", RouteRule::Admin),
                 ("PUT".to_string(), "/api/admin/settings", RouteRule::Admin),
                 ("GET".to_string(), "/api/admin/mail", RouteRule::Admin),
+                ("PUT".to_string(), "/api/admin/mail", RouteRule::Admin),
                 ("GET".to_string(), "/api/me", RouteRule::LoggedIn),
                 ("POST".to_string(), "/api/auth/login", RouteRule::Public),
                 (
@@ -2713,6 +2754,208 @@ mod tests {
             (
                 &serde_json::json!("password_unreadable"),
                 &serde_json::json!("password_unreadable")
+            )
+        );
+    }
+
+    async fn put_mail(
+        state: &AppState,
+        cookie: &str,
+        body: serde_json::Value,
+    ) -> (StatusCode, serde_json::Value) {
+        send_json(state, "PUT", "/api/admin/mail", cookie, body).await
+    }
+
+    /// Settings with a login, as the page sends them.
+    fn mail_change() -> serde_json::Value {
+        serde_json::json!({
+            "host": "smtp.club.example",
+            "port": 587,
+            "tls": "starttls",
+            "user": "panel",
+            "password": MAIL_PASSWORD,
+            "from": "panel@club.example",
+            "from_name": "Example Club",
+            "test_inbox": false,
+        })
+    }
+
+    #[tokio::test]
+    async fn the_admin_stores_mail_settings_and_keeps_an_untouched_password() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = mail_state(&db, &[("SKALI_SECRET_KEY", SECRET_KEY)]).await;
+        let cookie = ann_cookie(&state).await;
+        let stored = put_mail(&state, &cookie, mail_change()).await.0;
+        let mut change = mail_change();
+        change.as_object_mut().unwrap().remove("password");
+        change["from_name"] = "The Club".into();
+        let changed = put_mail(&state, &cookie, change).await.0;
+        let mail = json_get(&state, "/api/admin/mail", &cookie).await;
+        assert_eq!(
+            (
+                stored,
+                changed,
+                &mail["settings"]["from_name"],
+                &mail["password_set"],
+                &mail["state"]
+            ),
+            (
+                StatusCode::NO_CONTENT,
+                StatusCode::NO_CONTENT,
+                &serde_json::json!("The Club"),
+                &serde_json::json!(true),
+                &serde_json::json!("configured")
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn storing_mail_settings_is_audited_without_the_password() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = mail_state(&db, &[("SKALI_SECRET_KEY", SECRET_KEY)]).await;
+        let cookie = ann_cookie(&state).await;
+        put_mail(&state, &cookie, mail_change()).await;
+        let ann = id_of(&state, "ann@club.example").await;
+        let path = "/api/admin/audit?action=settings.mail_set";
+        let log = json_get(&state, path, &cookie).await;
+        let entry = &log["entries"][0];
+        assert_eq!(
+            (
+                &entry["actor_user_id"],
+                &entry["details"]["to"]["host"],
+                &entry["details"]["password"],
+                log.to_string().contains(MAIL_PASSWORD)
+            ),
+            (
+                &serde_json::json!(ann),
+                &serde_json::json!("smtp.club.example"),
+                &serde_json::json!("set"),
+                false
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn the_next_send_goes_by_the_settings_the_admin_stored() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = mail_state(&db, &[]).await;
+        let cookie = ann_cookie(&state).await;
+        let server = crate::fake_smtp::FakeSmtp::accepting().await;
+        let change = serde_json::json!({
+            "host": "127.0.0.1",
+            "port": server.port,
+            "tls": "none",
+            "from": "panel@club.example",
+        });
+        put_mail(&state, &cookie, change).await;
+        let mail = skali_module_api::Mail {
+            to: vec!["bo@club.example".to_string()],
+            subject: "News".to_string(),
+            text: "Hello".to_string(),
+            attachments: Vec::new(),
+        };
+        state.mailer.send(mail).await.unwrap();
+        assert_eq!(server.mails().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn refused_mail_settings_say_why_and_store_nothing() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = mail_state(&db, &[]).await;
+        let cookie = ann_cookie(&state).await;
+        let with = |name: &str, value: &str| {
+            let mut change = mail_change();
+            change[name] = value.into();
+            change
+        };
+        let mut refused = Vec::new();
+        for change in [
+            with("host", ""),
+            with("from", ""),
+            with("from", "the club"),
+            with("password", ""),
+            with("user", ""),
+            with("tls", "none"),
+            with("tls", "ssl"),
+            // The deployment has no key
+            mail_change(),
+        ] {
+            let (status, body) = put_mail(&state, &cookie, change).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            refused.push(body["reason"].as_str().unwrap().to_string());
+        }
+        let mail = json_get(&state, "/api/admin/mail", &cookie).await;
+        assert_eq!(
+            (refused, &mail["source"]),
+            (
+                [
+                    "mail_no_host",
+                    "mail_no_sender",
+                    "mail_bad_sender",
+                    "mail_no_password",
+                    "mail_no_user",
+                    "mail_unencrypted_login",
+                    "mail_unknown_tls",
+                    "mail_no_key",
+                ]
+                .map(str::to_string)
+                .to_vec(),
+                &serde_json::json!("none")
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn only_an_admin_reads_or_changes_the_mail_settings() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = mail_state(&db, &[]).await;
+        let bob = cookie_of(&state, "bob@club.example").await;
+        let path = "/api/admin/mail";
+        let read = get_with_cookie(&state, path, Some(&bob)).await.0;
+        let change = put_mail(&state, &bob, mail_change()).await.0;
+        let anonymous = get_with_cookie(&state, path, None).await.0;
+        let anonymous_change = put_mail(&state, "", mail_change()).await.0;
+        assert_eq!(
+            [read, change, anonymous, anonymous_change],
+            [
+                StatusCode::FORBIDDEN,
+                StatusCode::FORBIDDEN,
+                StatusCode::UNAUTHORIZED,
+                StatusCode::UNAUTHORIZED
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_deployments_mail_settings_are_read_and_cannot_be_changed() {
+        let db = crate::testdb::TestDb::new().await;
+        let deployment = [
+            ("SKALI_SMTP_HOST", "mail.club.example"),
+            ("SKALI_SMTP_USER", "panel"),
+            ("SKALI_SMTP_PASSWORD", MAIL_PASSWORD),
+            ("SKALI_SMTP_FROM", "panel@club.example"),
+        ];
+        let state = mail_state(&db, &deployment).await;
+        let cookie = ann_cookie(&state).await;
+        let refused = put_mail(&state, &cookie, mail_change()).await;
+        let mail = json_get(&state, "/api/admin/mail", &cookie).await;
+        assert_eq!(
+            (
+                refused,
+                &mail["source"],
+                &mail["settings"]["host"],
+                &mail["password_set"],
+                mail.to_string().contains(MAIL_PASSWORD)
+            ),
+            (
+                (
+                    StatusCode::CONFLICT,
+                    serde_json::json!({ "reason": "mail_set_by_deployment" })
+                ),
+                &serde_json::json!("deployment"),
+                &serde_json::json!("mail.club.example"),
+                &serde_json::json!(true),
+                false
             )
         );
     }
