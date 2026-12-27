@@ -4,8 +4,9 @@
 #   lint.sh [--list-old-pages]
 #
 # --list-old-pages makes eslint-suppressions.json: the written-in texts that the
-# pages have today, as a count for each file (ADR 0032). Lint then allows those,
-# and `just fmt` shortens the list as pages are moved.
+# pages have today, and their dates, numbers and comparisons without the kit's
+# helpers, as a count for each file (ADR 0032). Lint then allows those, and
+# `just fmt` shortens the list as pages are moved.
 source "$(dirname "$0")/lib.sh"
 
 eslint_flags=()
@@ -13,7 +14,7 @@ for flag in "$@"; do
     [[ "$flag" == --list-old-pages ]] || die "usage: just lint [--list-old-pages]"
     [[ ! -e "$REPO_DIR/eslint-suppressions.json" ]] ||
         die "eslint-suppressions.json is there already, and only gets shorter: run 'just fmt'. To make it anew, delete it first"
-    eslint_flags=(--suppress-rule skali/page-texts)
+    eslint_flags=(--suppress-rule skali/page-texts --suppress-rule skali/locale-calls)
 done
 
 # The GitHub workflows, at zizmor's default policy: every action is pinned to a
