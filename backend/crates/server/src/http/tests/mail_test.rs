@@ -147,3 +147,41 @@ async fn a_server_without_the_encryption_asked_for_is_told_as_such() {
     let state = sending_to(&db, &server, &[("SKALI_SMTP_TLS", "starttls")]).await;
     assert_eq!(failure(&state).await, failed("encryption"));
 }
+
+#[tokio::test]
+async fn the_test_mail_is_logged_as_skalis_send_is_not_audited_and_gives_no_password_away() {
+    let logs = crate::recording::record_logs();
+    let db = crate::testdb::TestDb::new().await;
+    let server = FakeSmtp::refusing_login().await;
+    let login = [
+        ("SKALI_SMTP_TLS", "starttls"),
+        ("SKALI_SMTP_USER", "panel"),
+        ("SKALI_SMTP_PASSWORD", MAIL_PASSWORD),
+    ];
+    let state = sending_to(&db, &server, &login).await;
+    let audited = |state: AppState| async move {
+        let cookie = ann_cookie(&state).await;
+        let log = json_get(&state, "/api/admin/audit", &cookie).await;
+        let entries = log["entries"].as_array().unwrap();
+        entries
+            .iter()
+            .filter(|entry| entry["action"].to_string().contains("mail"))
+            .count()
+    };
+    let answer = test_mail(&state).await.1.to_string();
+    let logged = logs.text();
+    let line = logged
+        .lines()
+        .find(|line| line.contains("mail send done"))
+        .unwrap_or_default();
+    assert_eq!(
+        (
+            line.contains("\"module\":\"skali\""),
+            line.contains("ann@club.example"),
+            logged.contains(MAIL_PASSWORD) || answer.contains(MAIL_PASSWORD),
+            audited(state).await
+        ),
+        (true, false, false, 0),
+        "{line}"
+    );
+}
