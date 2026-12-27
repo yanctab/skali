@@ -285,6 +285,23 @@ pub(crate) fn platform_migrations() -> Vec<Migration> {
             );
             INSERT INTO skali.general_settings DEFAULT VALUES;",
         ),
+        Migration::new(
+            20,
+            "create the mail settings",
+            // A NULL host is nothing stored
+            "CREATE TABLE skali.mail_settings (
+                one_row boolean PRIMARY KEY DEFAULT true CHECK (one_row),
+                host text,
+                port integer,
+                tls text,
+                login_user text,
+                from_address text,
+                from_name text,
+                test_inbox boolean NOT NULL DEFAULT false,
+                updated_at timestamptz
+            );
+            INSERT INTO skali.mail_settings DEFAULT VALUES;",
+        ),
     ]
 }
 
@@ -715,8 +732,8 @@ mod tests {
             migrate(&mut second, &modules)
         );
         let applied = a.unwrap().applied.len() + b.unwrap().applied.len();
-        // the platform's migrations 1 to 19 and the club's migration 1
-        assert_eq!(applied, 20);
+        // the platform's migrations 1 to 20 and the club's migration 1
+        assert_eq!(applied, 21);
     }
 
     #[tokio::test]
@@ -753,6 +770,7 @@ mod tests {
             ("skali", 17, "create the MCP settings"),
             ("skali", 18, "give the MCP settings a rate limit"),
             ("skali", 19, "create the general settings"),
+            ("skali", 20, "create the mail settings"),
             ("club", 1, "create teams"),
             ("shop", 1, "create items"),
         ]
@@ -785,7 +803,7 @@ mod tests {
                 true
             )
         );
-        assert_eq!(rows.len(), 20);
+        assert_eq!(rows.len(), 21);
     }
 
     #[tokio::test]

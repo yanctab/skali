@@ -30,6 +30,7 @@ mod listing;
 mod logging;
 mod mail;
 mod mail_command;
+mod mail_settings;
 mod mcp;
 mod mcp_limit;
 mod mcp_settings;
@@ -192,13 +193,54 @@ enum SettingsCommand {
         #[arg(long, env = "SKALI_DATABASE_URL")]
         database_url: Option<String>,
     },
+    /// Print the mail settings in force, or store or remove the stored ones
+    ///
+    /// The deployment's settings, the SKALI_SMTP_* variables, are used as a
+    /// whole when any of them is set; the stored ones are not used then.
+    Mail {
+        /// The Postgres to use; it must be migrated already
+        #[arg(long, env = "SKALI_DATABASE_URL", global = true)]
+        database_url: Option<String>,
+        #[command(subcommand)]
+        command: Option<MailSettingsCommand>,
+    },
+}
+
+#[derive(Subcommand)]
+enum MailSettingsCommand {
+    /// Store the mail server's settings, all of them at once
+    Set {
+        /// The server's host name
+        #[arg(long)]
+        host: String,
+        /// Its port (587 when left out)
+        #[arg(long)]
+        port: Option<u16>,
+        /// none, starttls or tls (starttls when left out)
+        #[arg(long)]
+        tls: Option<String>,
+        /// The user to sign in as
+        #[arg(long)]
+        user: Option<String>,
+        /// The address every mail is from
+        #[arg(long)]
+        from: String,
+        /// The name shown with that address
+        #[arg(long)]
+        from_name: Option<String>,
+        /// The server keeps the mail for someone to read, and delivers none
+        #[arg(long)]
+        test_inbox: bool,
+    },
+    /// Remove the stored settings
+    Clear,
 }
 
 #[derive(Subcommand)]
 enum MailCommand {
     /// Send a short test mail and print what happened
     ///
-    /// The mail settings are read from these environment variables:
+    /// The deployment's mail settings are read from these environment variables:
     ///
     ///   SKALI_SMTP_HOST       the server's host name
     ///   SKALI_SMTP_PORT       its port; 587 when unset
@@ -207,6 +249,10 @@ enum MailCommand {
     ///   SKALI_SMTP_PASSWORD   that user's password
     ///   SKALI_SMTP_FROM       the address every mail is from
     ///   SKALI_SMTP_FROM_NAME  the name shown with it
+    ///   SKALI_SMTP_TEST_INBOX true when the server delivers no mail
+    ///
+    /// With none of them set, the stored settings are used, which
+    /// `skali settings mail` prints.
     #[command(verbatim_doc_comment)]
     Test {
         /// The address to send it to
@@ -503,8 +549,9 @@ pub fn run(build: Build, modules: Vec<Module>) -> ExitCode {
     run_from(std::env::args_os(), variable, build, modules)
 }
 
-/// The sender of mail, or why the mail settings do not let skali start.
-type ConfiguredMail = Result<std::sync::Arc<dyn skali_module_api::Mailer>, String>;
+/// The deployment's mail settings, if it has any, or why they do not let
+/// skali start.
+type ConfiguredMail = Result<Option<config::Smtp>, String>;
 
 /// [`run`] on the given arguments, the first being the program's name, and
 /// with the environment variables that are not arguments.
@@ -544,18 +591,18 @@ where
 
     let program = Cli::command().subcommands(modules.iter().filter_map(commands::subcommand));
     let program = hide_env_values(program);
-    let mailer = mail::from_variables(variable);
+    let mail = config::Smtp::read(&variable);
     let matches = match program.try_get_matches_from(args) {
         Ok(matches) => matches,
         Err(error) => return print_usage(error),
     };
     if let Some((name, matches)) = matches.subcommand() {
         if modules.iter().any(|module| module.id == name) {
-            return module_command(name, matches, modules, panel, mailer);
+            return module_command(name, matches, modules, panel, mail);
         }
     }
     match Cli::from_arg_matches(&matches) {
-        Ok(cli) => execute(cli, build, modules, panel, mailer),
+        Ok(cli) => execute(cli, build, modules, panel, mail),
         Err(error) => print_usage(error),
     }
 }
@@ -617,9 +664,10 @@ async fn cli_state(
     panel: PanelLayout,
     mailer: ConfiguredMail,
 ) -> Result<http::AppState, String> {
-    let mailer = mailer?;
+    let deployment = mailer?;
     database::ensure_migrated(database_url, &modules).await?;
     let pool = database::pool(database_url).await?;
+    let mailer = mail::in_force(pool.clone(), deployment);
     // A command builds no link and has no client, so it needs no address
     Ok(http::AppState {
         modules: std::sync::Arc::new(modules),
@@ -686,6 +734,24 @@ fn execute(
                 name.as_deref(),
                 &modules,
             ));
+            print_result(result, "the settings command failed")
+        }
+        Command::Settings {
+            acting,
+            command:
+                SettingsCommand::Mail {
+                    database_url,
+                    command,
+                },
+        } => {
+            let Some(acting) = acting else {
+                tracing::error!("this command needs --as <admin email>");
+                return ExitCode::FAILURE;
+            };
+            let result = block_on(async {
+                let url = database_url.as_deref();
+                settings_mail(url, &acting, command, mailer?, &modules).await
+            });
             print_result(result, "the settings command failed")
         }
         Command::Mail {
@@ -1103,6 +1169,51 @@ async fn settings_timezone(
             })?;
     }
     settings::timezone(&pool)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// `skali settings mail [set ...] --as <email>`: the mail settings in force,
+/// as JSON, after the change when one is asked for.
+async fn settings_mail(
+    database_url: Option<&str>,
+    acting: &str,
+    command: Option<MailSettingsCommand>,
+    deployment: Option<config::Smtp>,
+    modules: &[Module],
+) -> Result<String, String> {
+    database::ensure_migrated(database_url, modules).await?;
+    let pool = database::pool(database_url).await?;
+    let admin = require_admin(&pool, acting).await?;
+    let deployment = deployment.as_ref();
+    let changed = match command {
+        None => Ok(()),
+        Some(MailSettingsCommand::Clear) => {
+            mail_settings::clear(&pool, deployment, admin.id, None).await
+        }
+        Some(MailSettingsCommand::Set {
+            host,
+            port,
+            tls,
+            user,
+            from,
+            from_name,
+            test_inbox,
+        }) => {
+            let change = mail_settings::MailChange {
+                host,
+                port,
+                tls,
+                user,
+                from,
+                from_name,
+                test_inbox,
+            };
+            mail_settings::set(&pool, deployment, admin.id, &change, None).await
+        }
+    };
+    changed.map_err(|error| error.to_string())?;
+    mail_settings::show(&pool, deployment)
         .await
         .map_err(|error| error.to_string())
 }
@@ -1566,7 +1677,7 @@ fn serve(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let public_url = public_url
         .ok_or("SKALI_PUBLIC_URL is not set; it must be the address of the deployment")?;
-    let mailer = mailer?;
+    let deployment = mailer?;
     let config = config::Config {
         public_url,
         environment,
@@ -1586,6 +1697,7 @@ fn serve(
         if let Some(link) = link {
             tracing::warn!(link = %link, "first admin setup link");
         }
+        let mailer = mail::in_force(pool.clone(), deployment);
         // Listened for before the port opens, so that no request is served
         // by a process that the terminate signal would still kill
         let mut terminate =
@@ -1743,7 +1855,7 @@ mod tests {
             None,
             Vec::new(),
             PanelLayout::of_all(&[]),
-            mail::from_variables(|name| {
+            config::Smtp::read(|name| {
                 (name == "SKALI_SMTP_HOST").then(|| "mail.club.example".to_string())
             }),
         );

@@ -26,6 +26,7 @@ spec:
           port: 1025
           tls: none
           from: skali@skali.localhost
+          testInbox: true
   destination:
     server: https://kubernetes.default.svc
     namespace: skali-demo

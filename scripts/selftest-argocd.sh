@@ -344,6 +344,7 @@ mails_to_mailpit() {
         { echo "Mailpit was not installed first"; cat "$state/calls"; return 1; }
     grep -qF 'host: mailpit.mailpit.svc' "$state/application.yaml" &&
         grep -qF 'port: 1025' "$state/application.yaml" && grep -qF 'tls: none' "$state/application.yaml" &&
+        grep -qF 'testInbox: true' "$state/application.yaml" &&
         ! grep -qiE 'user|password' "$state/application.yaml" || { cat "$state/application.yaml"; return 1; }
     ! grep -qiE 'mail|smtp' "$state/production.yaml" || { echo "the rehearsal has mail"; return 1; }
 }

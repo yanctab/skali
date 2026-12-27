@@ -2,7 +2,8 @@
 
 use skali_module_api::axum::Json;
 use skali_module_api::{
-    Attachment, Ctx, Mail, MailError, Module, Permission, Route, Rule, Tile, Tool, ToolResult,
+    Attachment, Ctx, Mail, MailError, MailState, Module, Permission, Route, Rule, Tile, Tool,
+    ToolResult,
 };
 use skali_testing::{json, run, TestApp};
 
@@ -43,6 +44,13 @@ async fn send_news_tool(ctx: Ctx, _args: serde_json::Value) -> ToolResult {
         .map_err(|error| error.to_string())
 }
 
+async fn mail_state_tool(ctx: Ctx, _args: serde_json::Value) -> ToolResult {
+    let state = ctx.mail().state().await;
+    state
+        .map(|state| json!(format!("{state:?}")))
+        .map_err(|error| error.to_string())
+}
+
 fn notes() -> Module {
     Module::new("notes")
         .tile(Tile::new("notes").available_with("notes.tell"))
@@ -51,13 +59,22 @@ fn notes() -> Module {
             Permission::new("tell", Rule::Public),
         ])
         .routes([Route::get("/news", "read", send_news)])
-        .tools([Tool::new(
-            "send_news",
-            "Sends the news",
-            json!({ "type": "object" }),
-            "tell",
-            send_news_tool,
-        )])
+        .tools([
+            Tool::new(
+                "send_news",
+                "Sends the news",
+                json!({ "type": "object" }),
+                "tell",
+                send_news_tool,
+            ),
+            Tool::new(
+                "mail_state",
+                "Says whether mail is set up",
+                json!({ "type": "object" }),
+                "tell",
+                mail_state_tool,
+            ),
+        ])
 }
 
 #[test]
@@ -201,4 +218,33 @@ fn a_mail_has_no_from_no_reply_to_and_no_html_body() {
         attachments,
     };
     assert_eq!(mail, news());
+}
+
+#[test]
+fn a_tile_reads_whether_mail_is_set_up() {
+    run(async {
+        let app = TestApp::new(notes()).await;
+        let ctx = app.system_context().await;
+        let at_start = ctx.mail().state().await;
+        app.set_mail_state(MailState::NotConfigured);
+        assert_eq!(
+            (at_start, ctx.mail().state().await),
+            (Ok(MailState::Configured), Ok(MailState::NotConfigured))
+        );
+    });
+}
+
+#[test]
+fn an_mcp_tool_may_not_read_whether_mail_is_set_up_either() {
+    run(async {
+        let app = TestApp::new(notes()).await;
+        app.grant_to_public("notes").await;
+        app.mcp_settings(true, true).await;
+        let call = json!({ "name": "mail_state", "arguments": {} });
+        let answer = app.mcp("tools/call", call).await;
+        assert_eq!(
+            answer.body["result"]["content"][0]["text"],
+            json!("mail is not available to MCP tools")
+        );
+    });
 }

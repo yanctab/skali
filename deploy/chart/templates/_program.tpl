@@ -37,7 +37,7 @@ env:
   # Mail (ADR 0031). Each setting that is given is passed on, also when others
   # are missing: skali then refuses to start and says which
   {{- with .Values.mail }}
-  {{- range $setting, $value := dict "HOST" .host "PORT" .port "TLS" .tls "USER" .user "FROM" .from "FROM_NAME" .fromName }}
+  {{- range $setting, $value := dict "HOST" .host "PORT" .port "TLS" .tls "USER" .user "FROM" .from "FROM_NAME" .fromName "TEST_INBOX" .testInbox }}
   {{- if $value }}
   - name: SKALI_SMTP_{{ $setting }}
     value: {{ $value | quote }}

@@ -151,13 +151,13 @@ echo "ok   chart: sets up no mail for the examples"
 
 mail=(--set mail.host=smtp.club.example --set mail.port=2525 --set mail.tls=tls
     --set mail.user=panel --set mail.from=panel@club.example
-    --set-string 'mail.fromName=Example Club'
+    --set-string 'mail.fromName=Example Club' --set mail.testInbox=true
     --set mail.passwordSecret.name=mail --set mail.passwordSecret.key=smtp-password)
 api_mail="$(rendered api.yaml "${mail[@]}")" || exit 1
 tick_mail="$(rendered tick.yaml "${mail[@]}")" || exit 1
 for container in "$(program "$api_mail" 'args: ["serve"]')" "$(program "$tick_mail" 'args: ["tick"]')"; do
     for setting in HOST=smtp.club.example PORT=2525 TLS=tls USER=panel FROM=panel@club.example \
-        'FROM_NAME=Example Club'; do
+        'FROM_NAME=Example Club' TEST_INBOX=true; do
         [[ "$(grep -A 1 -xF "name: SKALI_SMTP_${setting%%=*}" <<< "$container")" == \
         "name: SKALI_SMTP_${setting%%=*}"$'\n'"value: \"${setting#*=}\"" ]] ||
             die "chart: api and tick must have SKALI_SMTP_${setting%%=*}"

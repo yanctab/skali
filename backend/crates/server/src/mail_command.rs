@@ -51,7 +51,7 @@ mod tests {
     use std::process::ExitCode;
     use std::sync::{Arc, Mutex};
 
-    use skali_module_api::{MailError, Mailer, Sent};
+    use skali_module_api::{MailError, Mailer, Sent, StateRead};
 
     use super::*;
     use crate::auth::store;
@@ -65,6 +65,10 @@ mod tests {
     struct Recording(Mutex<Vec<Mail>>);
 
     impl Mailer for Recording {
+        fn state(&self) -> StateRead<'_> {
+            unreachable!("the test mail does not read the state")
+        }
+
         fn send<'a>(&'a self, mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
             Box::pin(async move {
                 let results = mail.to.iter().map(|to| (to.clone(), Ok(()))).collect();
@@ -78,6 +82,10 @@ mod tests {
     struct Failing(Sent);
 
     impl Mailer for Failing {
+        fn state(&self) -> StateRead<'_> {
+            unreachable!("the test mail does not read the state")
+        }
+
         fn send<'a>(&'a self, _mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
             Box::pin(async { self.0.clone() })
         }

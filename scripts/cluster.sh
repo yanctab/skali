@@ -55,7 +55,7 @@ up() {
     local error hint=""
     # local deployments send to Mailpit. The values file's mail is removed first
     # as a whole: a login left of it would keep skali from starting
-    local mail='mail={"host":"mailpit.mailpit.svc","port":1025,"tls":"none","from":"skali@skali.localhost"}'
+    local mail='mail={"host":"mailpit.mailpit.svc","port":1025,"tls":"none","from":"skali@skali.localhost","testInbox":true}'
     # stderr is kept apart, to see why helm gave up
     if ! { error="$(helm_cluster upgrade --install "$name" "$SKALI_DIR/deploy/chart" \
         --namespace "$name" --create-namespace -f "$file" \

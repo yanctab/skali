@@ -13,10 +13,12 @@ use lettre::transport::smtp::client::Certificate;
 use lettre::transport::smtp::client::{AsyncSmtpConnection, TlsParameters};
 use lettre::transport::smtp::extension::ClientId;
 use lettre::Message;
-use skali_module_api::{Mail, MailError, Mailer, Sent};
+use skali_module_api::{Mail, MailError, MailState, Mailer, Sent, StateRead};
+use sqlx::PgPool;
 use tokio::time::{timeout_at, Instant};
 
 use crate::config::{Security, Smtp};
+use crate::mail_settings;
 
 /// A sender that sends nothing and says why.
 struct Refusing(MailError);
@@ -24,6 +26,15 @@ struct Refusing(MailError);
 impl Mailer for Refusing {
     fn send<'a>(&'a self, _mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
         Box::pin(async { Err(self.0.clone()) })
+    }
+
+    fn state(&self) -> StateRead<'_> {
+        Box::pin(async {
+            match &self.0 {
+                MailError::NotConfigured => Ok(MailState::NotConfigured),
+                refused => Err(refused.clone()),
+            }
+        })
     }
 }
 
@@ -47,6 +58,10 @@ struct Logging {
 }
 
 impl Mailer for Logging {
+    fn state(&self) -> StateRead<'_> {
+        self.mailer.state()
+    }
+
     fn send<'a>(&'a self, mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
         Box::pin(async move {
             let recipients = mail.to.len();
@@ -116,6 +131,40 @@ pub(crate) fn sender(settings: Option<Smtp>) -> Arc<dyn Mailer> {
             root: None,
         }),
         None => not_configured(),
+    }
+}
+
+/// The sender of a running skali. It reads the settings at each send, so
+/// that a change holds at once (ADR 0033 §4).
+pub(crate) fn in_force(pool: PgPool, deployment: Option<Smtp>) -> Arc<dyn Mailer> {
+    Arc::new(InForce { pool, deployment })
+}
+
+struct InForce {
+    pool: PgPool,
+    deployment: Option<Smtp>,
+}
+
+impl InForce {
+    /// The sender of the settings in force now.
+    async fn now(&self) -> Result<Arc<dyn Mailer>, MailError> {
+        let settings = mail_settings::in_force(&self.pool, self.deployment.as_ref())
+            .await
+            .map_err(|why| {
+                tracing::error!(error = %why, "no mail can be sent");
+                MailError::Failed(why)
+            })?;
+        Ok(sender(settings))
+    }
+}
+
+impl Mailer for InForce {
+    fn send<'a>(&'a self, mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
+        Box::pin(async move { self.now().await?.send(mail).await })
+    }
+
+    fn state(&self) -> StateRead<'_> {
+        Box::pin(async move { self.now().await?.state().await })
     }
 }
 
@@ -266,6 +315,15 @@ fn without_addresses(error: &lettre::transport::smtp::Error) -> String {
 }
 
 impl Mailer for SmtpMailer {
+    fn state(&self) -> StateRead<'_> {
+        Box::pin(async {
+            Ok(match self.settings.test_inbox {
+                true => MailState::TestInbox,
+                false => MailState::Configured,
+            })
+        })
+    }
+
     fn send<'a>(&'a self, mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
         Box::pin(async move {
             // All are made before the first is sent: a mail that cannot be
@@ -296,14 +354,6 @@ impl Mailer for SmtpMailer {
     }
 }
 
-/// The sender that the `SKALI_SMTP_*` variables ask for, or why skali must
-/// not start with them.
-pub(crate) fn from_variables(
-    variable: impl Fn(&str) -> Option<String>,
-) -> Result<Arc<dyn Mailer>, String> {
-    Ok(sender(Smtp::read(variable)?))
-}
-
 /// The sender in the context of an MCP tool (ADR 0031 §2).
 pub(crate) fn refused_to_tools() -> Arc<dyn Mailer> {
     Arc::new(Refusing(MailError::NotAvailableToTools))
@@ -313,12 +363,23 @@ pub(crate) fn refused_to_tools() -> Arc<dyn Mailer> {
 /// nothing, and answers that every address got it.
 #[cfg(feature = "testing")]
 #[derive(Default)]
-pub(crate) struct Outbox(std::sync::Mutex<Vec<Mail>>);
+pub(crate) struct Outbox {
+    mails: std::sync::Mutex<Vec<Mail>>,
+    /// What a test says the state is; configured when it says nothing.
+    state: std::sync::Mutex<Option<MailState>>,
+}
 
 #[cfg(feature = "testing")]
 impl Outbox {
     pub(crate) fn mails(&self) -> Vec<Mail> {
-        self.0.lock().expect("the outbox is not poisoned").clone()
+        self.mails
+            .lock()
+            .expect("the outbox is not poisoned")
+            .clone()
+    }
+
+    pub(crate) fn set_state(&self, state: MailState) {
+        *self.state.lock().expect("the outbox is not poisoned") = Some(state);
     }
 }
 
@@ -326,11 +387,16 @@ impl Outbox {
 impl Mailer for Outbox {
     fn send<'a>(&'a self, mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
         let results = mail.to.iter().map(|to| (to.clone(), Ok(()))).collect();
-        self.0
+        self.mails
             .lock()
             .expect("the outbox is not poisoned")
             .push(mail);
         Box::pin(async { Ok(results) })
+    }
+
+    fn state(&self) -> StateRead<'_> {
+        let state = *self.state.lock().expect("the outbox is not poisoned");
+        Box::pin(async move { Ok(state.unwrap_or(MailState::Configured)) })
     }
 }
 
@@ -469,6 +535,7 @@ mod tests {
             security: Security::None,
             from: "panel@club.example".to_string(),
             from_name: Some("Example Club".to_string()),
+            test_inbox: false,
         }
     }
 
