@@ -151,6 +151,28 @@ export interface MailSettings {
   key: boolean;
 }
 
+/** What became of the test mail an admin asked for. */
+export interface MailTest {
+  /** Why it was not sent; null when it was. */
+  failure:
+    | "not_configured"
+    | "password_unreadable"
+    | "unreachable"
+    | "encryption"
+    | "login"
+    | "refused"
+    | "timed_out"
+    | "not_sent"
+    | null;
+  /** The three digits of a refusal. */
+  code: string | null;
+  /** The admin's own address. */
+  to: string;
+  /** The server in force, as `host:port`. */
+  server: string | null;
+  test_inbox: boolean;
+}
+
 /** All the mail settings at once. */
 export interface MailSettingsChange {
   host: string;
@@ -269,6 +291,8 @@ export interface Client {
   mailSettings(): Promise<MailSettings>;
   /** Refused with a reason that begins with `mail_`. */
   updateMailSettings(change: MailSettingsChange): Promise<void>;
+  /** Sends a test mail to oneself, by the settings in force. */
+  sendTestMail(): Promise<MailTest>;
   /** For admins, as is the one below. */
   mcpSettings(): Promise<McpSettings>;
   updateMcpSettings(change: McpSettingsChange): Promise<void>;
@@ -446,6 +470,7 @@ export function createClient(
     updateSettings: (change) => write("/api/admin/settings", change, refused, "PUT"),
     mailSettings: () => get<MailSettings>("/api/admin/mail"),
     updateMailSettings: (change) => write("/api/admin/mail", change, refused, "PUT"),
+    sendTestMail: async () => (await (await send("/api/admin/mail/test")).json()) as MailTest,
     mcpSettings: () => get<McpSettings>("/api/admin/mcp"),
     updateMcpSettings: (change) => write("/api/admin/mcp", change, refused, "PATCH"),
     updateTheme: (change) => write("/api/admin/theme", change, refused, "PATCH"),

@@ -19,8 +19,9 @@ import {
   TextInput,
 } from "@skali/kit";
 import { Mail } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { client } from "./client";
+import { MailTestPart } from "./MailTest";
 import { mailTexts } from "./texts/mail";
 
 /** What the fields hold. */
@@ -156,6 +157,8 @@ interface MailSettingsViewProps {
   saved: boolean;
   onWrite: (draft: MailDraft) => void;
   onSave: (event: FormEvent<HTMLFormElement>) => void;
+  /** What stands below the form. */
+  children?: ReactNode;
 }
 
 export function MailSettingsView(props: MailSettingsViewProps) {
@@ -256,6 +259,7 @@ export function MailSettingsView(props: MailSettingsViewProps) {
           </div>
         )}
       </form>
+      {props.children}
     </Panel>
   );
 }
@@ -323,7 +327,9 @@ export function MailSettingsPart() {
           setSaved(false);
         }}
         onSave={(event) => void save(event)}
-      />
+      >
+        <MailTestPart settings={mail} />
+      </MailSettingsView>
       {message && <Message>{message}</Message>}
     </>
   );

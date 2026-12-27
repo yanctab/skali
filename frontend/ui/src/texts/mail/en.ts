@@ -41,4 +41,22 @@ export const en = {
   noUser: "A password goes with a user. Type the user.",
   badPort: "The port is a number from 1 to 65535.",
   byDeployment: "The deployment sets mail now, so it cannot be changed here. Reload the page.",
+  sendTest: "Send a test mail to me",
+  testHint: "It is sent with the saved settings.",
+  testSending: "Sending the test mail.",
+  testSent: (to: string) => `The test mail was sent to ${to}.`,
+  testCaught: (to: string) =>
+    `The test mail to ${to} went to the test inbox. Nobody gets it in their own mail.`,
+  testNotConfigured: "No mail server is set up. Save one, then send the test again.",
+  testUnreachable: (server: string) =>
+    `skali cannot reach ${server}. Check the server and the port.`,
+  testEncryption: (server: string) =>
+    `skali cannot make an encrypted connection to ${server}. Check the encryption, the port and the server's certificate.`,
+  testLogin: "The server did not accept the user or the password.",
+  testRefused: (code: string) =>
+    `The server refused the address (${code}). Check the sender address and your own.`,
+  testTimedOut: (server: string) =>
+    `${server} did not answer in time. Check the server and the port.`,
+  testNotSent: "The test mail was not sent. Try again.",
+  testUnanswered: "Could not send the test mail. Try again.",
 };

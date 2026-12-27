@@ -43,4 +43,20 @@ export const sv: typeof en = {
   noUser: "Ett lösenord hör till en användare. Skriv användaren.",
   badPort: "Porten är ett tal mellan 1 och 65535.",
   byDeployment: "Driftsättningen ställer nu in mejlen, så de kan inte ändras här. Ladda om sidan.",
+  sendTest: "Skicka ett provmejl till mig",
+  testHint: "Det skickas med de sparade inställningarna.",
+  testSending: "Skickar provmejlet.",
+  testSent: (to) => `Provmejlet skickades till ${to}.`,
+  testCaught: (to) =>
+    `Provmejlet till ${to} gick till testinkorgen. Ingen får det i sin egen e-post.`,
+  testNotConfigured: "Ingen mejlserver är inställd. Spara en och skicka sedan provmejlet igen.",
+  testUnreachable: (server) => `skali når inte ${server}. Kontrollera servern och porten.`,
+  testEncryption: (server) =>
+    `skali kan inte upprätta en krypterad anslutning till ${server}. Kontrollera krypteringen, porten och serverns certifikat.`,
+  testLogin: "Servern godtog inte användaren eller lösenordet.",
+  testRefused: (code) =>
+    `Servern avvisade adressen (${code}). Kontrollera avsändaradressen och din egen.`,
+  testTimedOut: (server) => `${server} svarade inte i tid. Kontrollera servern och porten.`,
+  testNotSent: "Provmejlet skickades inte. Försök igen.",
+  testUnanswered: "Kunde inte skicka provmejlet. Försök igen.",
 };
