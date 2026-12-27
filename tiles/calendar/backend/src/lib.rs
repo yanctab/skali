@@ -107,6 +107,7 @@ pub fn module() -> Module {
             Permission::new("runs.read", Rule::LoggedIn).tile("calendar-sync"),
             Permission::new("configure", Rule::LoggedIn).tile("calendar-admin"),
             Permission::new("post", Rule::Public).tile("weekend-post"),
+            Permission::new("post.send", Rule::LoggedIn).tile("weekend-post"),
             Permission::new("post.configure", Rule::LoggedIn).tile("weekend-post-admin"),
         ])
         .routes([
@@ -167,6 +168,26 @@ pub fn module() -> Module {
             Route::get("/weekend-post", "post", post::routes::read_post),
             Route::post("/weekend-post/render", "post", post::routes::render),
             Route::get("/weekend-post/sample", "post", post::api::sample),
+            Route::post(
+                "/weekend-post/mail/preview",
+                "post.send",
+                post::send_routes::preview,
+            ),
+            Route::post(
+                "/weekend-post/mail/send-to-me",
+                "post.send",
+                post::send_routes::send_to_me,
+            ),
+            Route::post(
+                "/weekend-post/mail/send-to-all",
+                "post.send",
+                post::send_routes::send_to_all,
+            ),
+            Route::get(
+                "/weekend-post/mail/sendings",
+                "post.send",
+                post::mail_routes::read_sendings,
+            ),
             Route::get(
                 "/admin/weekend-post/setup",
                 "post.configure",

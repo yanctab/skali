@@ -2,7 +2,9 @@
 
 pub(crate) mod api;
 mod auto;
+mod checks;
 pub(crate) mod cli;
+mod hand;
 pub(crate) mod image;
 mod layout;
 mod look;
@@ -17,6 +19,7 @@ pub(crate) mod routes;
 pub(crate) mod rows;
 mod sample;
 mod saved;
+pub(crate) mod send_routes;
 pub(crate) mod settings;
 mod template;
 mod weekend;

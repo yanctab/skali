@@ -12,7 +12,7 @@ use super::{mail_recipients, mail_settings, routes, template, weekend};
 use crate::zone;
 
 /// The line of the mail before the post text.
-const LEAD: &str = "Här är veckans inlägg om hemmamatcherna.";
+pub(super) const LEAD: &str = "Här är veckans inlägg om hemmamatcherna.";
 
 /// Sends the post of the first weekend after the mail's last weekday, by the
 /// club's dates, until that weekend has started. A mail that was not sent is
@@ -178,7 +178,7 @@ where
 }
 
 /// Sends the mail to `addresses`, the recipients `ids`.
-async fn send_to<F>(
+pub(super) async fn send_to<F>(
     mut mail: Mail,
     ids: &[i64],
     addresses: Vec<String>,
@@ -419,7 +419,7 @@ async fn compose(
 
 /// The line that says why the mail has no picture, from the reason the
 /// drawing gave.
-fn no_picture(refused: &str) -> String {
+pub(super) fn no_picture(refused: &str) -> String {
     let why = match refused {
         "no_background" => "det finns ingen bakgrundsbild",
         "too_many_games_for_area" | "row_too_wide_for_area" => {

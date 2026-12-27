@@ -38,13 +38,13 @@ pub(super) fn refused(status: StatusCode, reason: &str) -> Response {
 /// The home games of a weekend as the rows of the post, and the settings
 /// they were made with.
 pub(super) struct Weekend {
-    saturday: NaiveDate,
-    sunday: NaiveDate,
+    pub saturday: NaiveDate,
+    pub sunday: NaiveDate,
     pub listed: Rows,
     pub settings: Settings,
 }
 
-async fn next_weekend(ctx: &Ctx) -> Option<Weekend> {
+pub(super) async fn next_weekend(ctx: &Ctx) -> Option<Weekend> {
     let (saturday, sunday) = weekend_of(ctx, None);
     home_weekend(ctx, saturday, sunday).await
 }
@@ -106,30 +106,10 @@ pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Resp
     else {
         return failed();
     };
-    let names = ticked.names;
-    let ticked: HashSet<&str> = ticked.rows.iter().map(String::as_str).collect();
-    let coming: HashSet<&str> = listed
-        .days
-        .iter()
-        .flat_map(|day| &day.rows)
-        .map(|row| row.id.as_str())
-        .collect();
-    // A sync can take a game away while the page still lists it
-    if !ticked.is_subset(&coming) {
-        return refused(StatusCode::CONFLICT, "rows_changed");
-    }
-    let mut days = listed.days;
-    for day in &mut days {
-        day.rows.retain(|row| ticked.contains(row.id.as_str()));
-    }
-    days.retain(|day| !day.rows.is_empty());
-    if let Err(misnamed) = rename(&mut days, &names) {
-        let reason = match misnamed {
-            Misnamed::Name => "name_invalid",
-            Misnamed::Row(_) => "name_row_not_in_post",
-        };
-        return refused(StatusCode::BAD_REQUEST, reason);
-    }
+    let days = match ticked_days(listed.days, &ticked.rows, &ticked.names) {
+        Ok(days) => days,
+        Err((status, reason)) => return refused(status, reason),
+    };
     let Some(made) = make(&ctx, &settings, days).await else {
         return failed();
     };
@@ -143,6 +123,37 @@ pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Resp
         "picture_refused_row": picture.picture_refused_row,
     }))
     .into_response()
+}
+
+/// The ticked rows of these days, with the shorter names, or why the answer
+/// is refused.
+pub(super) fn ticked_days(
+    mut days: Vec<Day>,
+    ticked: &[String],
+    names: &HashMap<String, Names>,
+) -> Result<Vec<Day>, (StatusCode, &'static str)> {
+    let ticked: HashSet<&str> = ticked.iter().map(String::as_str).collect();
+    let coming: HashSet<&str> = days
+        .iter()
+        .flat_map(|day| &day.rows)
+        .map(|row| row.id.as_str())
+        .collect();
+    // A sync can take a game away while the page still lists it
+    if !ticked.is_subset(&coming) {
+        return Err((StatusCode::CONFLICT, "rows_changed"));
+    }
+    for day in &mut days {
+        day.rows.retain(|row| ticked.contains(row.id.as_str()));
+    }
+    days.retain(|day| !day.rows.is_empty());
+    if let Err(misnamed) = rename(&mut days, names) {
+        let reason = match misnamed {
+            Misnamed::Name => "name_invalid",
+            Misnamed::Row(_) => "name_row_not_in_post",
+        };
+        return Err((StatusCode::BAD_REQUEST, reason));
+    }
+    Ok(days)
 }
 
 /// A post made of the rows of some days.
