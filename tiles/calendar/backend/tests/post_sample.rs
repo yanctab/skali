@@ -1,12 +1,33 @@
 //! The sample of the weekend post, through skali's real router.
 
-use skali_module_api::serde_json::json;
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+use skali_module_api::serde_json::{json, Value};
 use skali_module_api::sqlx;
 use skali_testing::{run, TestApp};
 
 const BACKGROUND: &str = "/admin/weekend-post/background";
 const SAMPLE: &str = "/weekend-post/sample";
 const SAVE: &str = "/admin/weekend-post/sample";
+
+const LOOK: &str = "/admin/weekend-post/look";
+const PREVIEW: &str = "/admin/weekend-post/preview";
+
+/// A look that differs from the default one.
+fn look() -> Value {
+    json!({
+        "area_left": 10, "area_top": 15, "area_width": 80, "area_height": 70,
+        "font": "Oswald", "colour1": "#f4a582", "auto_adjust": false,
+    })
+}
+
+/// The bytes of the stored sample.
+async fn stored(app: &TestApp) -> Vec<u8> {
+    sqlx::query_scalar("SELECT bytes FROM calendar.post_image WHERE kind = 'sample'")
+        .fetch_one(app.db())
+        .await
+        .unwrap()
+}
 
 /// A background of 320 by 240.
 const PNG: &[u8] = include_bytes!("fixtures/background.png");
@@ -85,5 +106,22 @@ fn saving_again_replaces_the_sample() {
                 .await
                 .unwrap();
         assert_eq!((again, rows), (204, 1));
+    });
+}
+
+#[test]
+fn saving_the_look_stores_a_sample_drawn_with_that_look() {
+    run(async {
+        let app = TestApp::new(tile_calendar::module()).await;
+        let admin = app.admin().await;
+        app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
+
+        app.send(&admin, "PUT", LOOK, look()).await;
+
+        let drawn = app.send(&admin, "POST", PREVIEW, look()).await;
+        let drawn = STANDARD
+            .decode(drawn.body["png_base64"].as_str().unwrap())
+            .unwrap();
+        assert!(stored(&app).await == drawn);
     });
 }

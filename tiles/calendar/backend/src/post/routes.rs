@@ -299,8 +299,25 @@ pub async fn preview(ctx: Ctx, body: Result<Json<Previewed>, JsonRejection>) -> 
     }
 }
 
-/// `POST /admin/weekend-post/sample`: the saved look drawn with the made-up
-/// games of the preview, and stored as the sample.
+/// The look drawn with the made-up games of the preview, and stored as the
+/// sample; why there is no new one, when it cannot be drawn. `None` when
+/// something cannot be read or stored.
+async fn redraw_sample(ctx: &Ctx, look: Look) -> Option<Option<Refusal>> {
+    let settings = settings::load(ctx.db()).await.ok()?;
+    let templates = settings.templates().ok()?;
+    let days = sample::days(sample::USUAL);
+    let png = match draw(ctx, days, look, templates).await.ok()? {
+        Ok(png) => png,
+        // The sample there was stays
+        Err(refusal) => return Some(Some(refusal)),
+    };
+    image::set_sample(ctx.db(), &png).await.ok()?;
+    let action = "calendar.weekend_post.sample_saved";
+    ctx.audit(action, None, json!({})).await.ok()?;
+    Some(None)
+}
+
+/// `POST /admin/weekend-post/sample`: the saved look drawn as the sample.
 pub async fn save_sample(ctx: Ctx) -> Response {
     let Ok(Ok(look)) = saved::load(ctx.db())
         .await
@@ -308,26 +325,11 @@ pub async fn save_sample(ctx: Ctx) -> Response {
     else {
         return failed();
     };
-    let Ok(settings) = settings::load(ctx.db()).await else {
-        return failed();
-    };
-    let Ok(templates) = settings.templates() else {
-        return failed();
-    };
-    let png = match draw(&ctx, sample::days(sample::USUAL), look, templates).await {
-        Ok(Ok(png)) => png,
-        // The sample there was stays
-        Ok(Err(refusal)) => return refused(StatusCode::CONFLICT, refusal.reason),
-        Err(_) => return failed(),
-    };
-    if image::set_sample(ctx.db(), &png).await.is_err() {
-        return failed();
+    match redraw_sample(&ctx, look).await {
+        Some(None) => StatusCode::NO_CONTENT.into_response(),
+        Some(Some(refusal)) => refused(StatusCode::CONFLICT, refusal.reason),
+        None => failed(),
     }
-    let action = "calendar.weekend_post.sample_saved";
-    if ctx.audit(action, None, json!({})).await.is_err() {
-        return failed();
-    }
-    StatusCode::NO_CONTENT.into_response()
 }
 
 /// `GET /admin/weekend-post/settings`.
@@ -383,6 +385,9 @@ pub async fn put_look(ctx: Ctx, body: Result<Json<Fields>, JsonRejection>) -> Re
     }
     let action = "calendar.weekend_post.look_updated";
     if ctx.audit(action, None, json!({})).await.is_err() {
+        return failed();
+    }
+    if redraw_sample(&ctx, look).await.is_none() {
         return failed();
     }
     Json(fields).into_response()
