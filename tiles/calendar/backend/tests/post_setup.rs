@@ -4,7 +4,7 @@
 mod common;
 
 use common::app;
-use skali_testing::run;
+use skali_testing::{json, run};
 
 const SETUP: &str = "/admin/weekend-post/setup";
 
@@ -24,5 +24,24 @@ fn only_a_holder_of_post_configure_reads_the_setup() {
         ];
 
         assert_eq!(answers, [401, 403, 200]);
+    });
+}
+
+#[test]
+fn a_fresh_install_has_mail_as_the_mailer_says_and_nothing_else() {
+    run(async {
+        let (app, admin) = app().await;
+
+        let answer = app.get(&admin, SETUP).await;
+
+        assert_eq!(
+            answer.body,
+            json!({
+                "mail": "configured",
+                "background": false,
+                "home_venues": 0,
+                "recipients": 0,
+            })
+        );
     });
 }

@@ -11,7 +11,7 @@ use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
 use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::serde_json::{json, Value};
-use skali_module_api::{sqlx, Ctx};
+use skali_module_api::{sqlx, Ctx, MailState};
 
 use super::look::{Look, LookInput};
 use super::names::Language;
@@ -358,8 +358,16 @@ pub async fn put_settings(ctx: Ctx, body: Result<Json<Change>, JsonRejection>) -
 }
 
 /// `GET /admin/weekend-post/setup`: what is set for the first post.
-pub async fn setup() -> Response {
-    Json(json!({})).into_response()
+pub async fn setup(ctx: Ctx) -> Response {
+    let Ok(state) = ctx.mail().state().await else {
+        return failed();
+    };
+    let mail = match state {
+        MailState::Configured => "configured",
+        _ => "missing",
+    };
+    Json(json!({ "mail": mail, "background": false, "home_venues": 0, "recipients": 0 }))
+        .into_response()
 }
 
 /// `GET /admin/weekend-post/look`.
