@@ -29,7 +29,7 @@ export function FilterControls({
   const change = (part: Partial<Filter>) => onChange({ ...filter, ...part });
   return (
     <div className="flex flex-col gap-5">
-      <Hint>Where nothing is ticked, everything is listed.</Hint>
+      <Hint>Where nothing is picked, everything is listed.</Hint>
       {teams.length > 0 && (
         <MultiSelect
           label="Teams"

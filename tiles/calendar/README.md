@@ -657,8 +657,13 @@ cancelled event is struck through.
 - A month shows each day's first three events and "+N more", or on a narrow screen a dot for each
   kind, with a key that names the colours. A tap on a day opens it in the day view.
 
-Under "Filters" are the teams, the season, the kinds, where an event was added and whether club
-events show. Nothing ticked shows everything. A season that is over is listed from its first day, which is
+Teams are picked in a dropdown, several at a time. Closed, it is one line: the names of one or two,
+else the first and how many more. Open, it is a list with a box for each team, a field that narrows
+it as you type, and "Clear all". The team calendar has it at the top of the page and lists nothing
+until a team is picked; on the club calendar and the game schedule it is under "Filters".
+
+Under "Filters" are also the season, the kinds, where an event was added and whether club
+events show. Nothing picked or ticked shows everything. A season that is over is listed from its first day, which is
 also where the other views then go.
 While "Filters" is closed it says how many filters narrow the list, as in "Filters (2)": teams,
 season, kinds and where an event was added count once each when something is chosen, and club events
