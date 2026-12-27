@@ -13,6 +13,7 @@ const nothingStored: Theme = {
   logo: null,
   background: "plain",
   background_image: null,
+  language: "en",
 };
 
 describe("theme draft", () => {
