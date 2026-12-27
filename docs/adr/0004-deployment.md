@@ -16,6 +16,9 @@
 > **Revised by ADR 0027:** images are published by releases, not on every push; there is a test
 > environment and a rehearsal of production.
 >
+> **Revised by ADR 0035:** secrets are decrypted on the developer's machine and put into the
+> cluster as Kubernetes Secrets; Argo CD neither holds the key nor sees them.
+>
 > **After ADR 0010** the public site is outside skali. What this ADR says about the existing
 > existing public site and its news-feed proxy therefore concerns that site's own hosting,
 > not skali.
@@ -122,6 +125,8 @@ Related recipes: `just server-bootstrap`, `just status`, `just logs`, `just roll
 - `just secrets-edit prod` opens the decrypted file in an editor and re-encrypts on save.
 - The deploy decrypts locally (or in CI) and copies the plain file to the server with mode 600;
   never in an image or in the repo in plain text.
+  (Revised by ADR 0035 §3: a recipe decrypts them on the developer's machine and puts them into
+  the cluster; not in CI, and not in Argo CD.)
 - The age key is stored in a password manager and on the NAS, not only on one laptop.
 - Non-secret settings: `deploy/<env>/config.env` in plain text.
 

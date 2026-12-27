@@ -6,7 +6,8 @@
   about hosting, region, images in GHCR, CI as just recipes and sops + age stays.
 - Revised by: ADR 0026 (the first local cluster; no `worker`; migration in an init container, not a
   Job; image tags follow the content), ADR 0027 (releases and a version file; going back past a
-  migration needs a restore)
+  migration needs a restore), ADR 0035 (§2: Argo CD does not decrypt secrets, and the backup tool;
+  §5: what is built now and what waits; proposed)
 
 ## Context
 
@@ -92,6 +93,10 @@ digest.)
 Exact plugin and chart choices (which sops plugin, which metrics database) are checked when
 building; the categories above are the commitment.
 
+(Revised by ADR 0035 §3: Argo CD does not decrypt secrets; they are decrypted on the developer's
+machine and put into the cluster. Its P1: the backups are made by CloudNativePG's Barman Cloud
+plugin.)
+
 ### 3. How a deployment looks
 
 - One **namespace** per deployment (`club-prod`, `skali-demo`, ...) with: `site`, `api`,
@@ -143,6 +148,10 @@ No SSH access is needed to deploy. `just` keeps the human/agent interface: `just
 - Cluster state is in git (Argo CD); rebuild = `just cluster-bootstrap` + Argo CD sync + restore.
 - `just db-restore <deployment> local` and a quarterly restore test stay; alert when the latest backup
   is older than 36 hours.
+
+(Revised by ADR 0035: a restore makes a new database, and the switch is a merge (§2). Its P7: the
+weekly dumps, the copy to another place, the restore into a local database, the alert and the
+quarterly test wait for the public server; until then `just status` shows the backup's age.)
 
 ### 6. Monitoring
 
