@@ -72,14 +72,14 @@ Schema `calendar`:
 | `post_mail_settings` | the weekly mail of the weekend post, at most one row (`id` is 1): `enabled`, `weekday` (1 is Monday, 7 is Sunday), `subject_template`, `updated_at`. Until saved: off, Sunday and `Hemmamatcher helgen {datum}` |
 | `post_mail_recipient` | `id`, `address` (unique ignoring case), `created_at`; at most 50. Plain addresses, not skali users: deleting an account does not touch the list |
 | `post_sending` | one sending of a weekend's post: `id`, `saturday`, `scheduled` (true for the weekly mail, of which there is one per weekend; false for a [send-now](#send-now), whose `reached` and `unreached` stay empty when it went to one address), `result` (see [the weekly mail](#the-weekly-mail); empty while under way or when interrupted), `reason`, `reached` and `unreached` (ids of `post_mail_recipient`: who got the post, and who the last attempt could not send to), `at` |
-| `run` | `id`, `source_id` (deleted with the source), `trigger` (`manual` for the button, `cli` for the command, or `schedule` for the tick), `actor_user_id` (the user's id only, ADR 0016; empty for the tick), `started_at`, `finished_at`, `result` (`ok`, `failed` or `stopped`), `added`, `updated`, `cancelled`, `deleted`, `error` |
+| `run` | `id`, `source_id` (deleted with the source), `trigger` (`manual` for the button, `cli` for the command, or `schedule` for the tick), `actor_user_id` (the user's id only, ADR 0016; empty for the tick), `started_at`, `finished_at`, `result` (`ok`, `failed` or `stopped`), `added`, `updated`, `cancelled`, `deleted`, `error`, `skipped` (`jsonb`: the events of the feed that could not be read, each with `title`, `date` and `reason`) |
 
 `manual` events are written only as in [Manual events](#manual-events), and no sync touches them.
 
 Adding, changing and deleting a source put `calendar.source.created`, `calendar.source.updated` and
 `calendar.source.deleted` in skali's audit log, and a sync that a user starts puts
 `calendar.source.synced` there, whatever its result. Each has the source's id as target and its
-kind as the only detail. A dry run, a sync that is refused before it becomes a run and a sync by
+kind as detail; a sync that skipped events also has their number, `skipped`, and no title. A dry run, a sync that is refused before it becomes a run and a sync by
 the tick leave no entry.
 
 Saving the weekend post's settings puts `calendar.weekend_post.settings_updated` in the audit log,
@@ -208,6 +208,11 @@ the source's events stored in the window changes nothing and is logged as `stopp
 counts of what it would have done, unless it is confirmed. A feed that cannot be had or parsed, and
 a write that fails, change nothing and are logged as `failed`.
 
+A sync that reads its feed names the events it skipped, also when it is stopped: the command prints
+them under "Skipped", as a dry run does, and the run keeps them. The run log says how many they are
+and shows the date, title and reason of the first twenty. Server log lines and the audit log have
+only the number.
+
 One sync of a source runs at a time: a second one is refused and leaves no run. A sync started on
 the page runs to its end also when the page is closed.
 
@@ -241,7 +246,10 @@ A source is written as `{"name", "sync_daily", "kind": "svenskalag", "url", "tea
 | `POST /sync/sources/{id}` with `{"confirm": false}` | `calendar.sync` | fetches and syncs the source: `200` with the run, whether its `result` is `ok`, `failed` or `stopped`; `409 {"reason": "sync_running"}`; `404 {"reason": "source_unknown"}`. `confirm` lets it delete more than half. The counts of a `stopped` run are of what it did not do |
 
 A run is `{"id", "trigger", "started_at", "finished_at", "result", "added", "updated",
-"cancelled", "deleted", "error"}`, its times in the club's timezone.
+"cancelled", "deleted", "error", "skipped", "skipped_count"}`, its times in the club's timezone.
+`skipped` is the first twenty of the events that could not be read, each `{"title", "date",
+"reason"}`, `date` being `null` when the event has no readable start and `reason` `no_start`,
+`no_uid`, `same_uid` or `recurrence_not_understood`; `skipped_count` is how many there are.
 
 ### Reading events
 
@@ -442,7 +450,7 @@ date (day number and month) are in regular weight, the weekday in bold.
 | `skali calendar event delete <id>` | `calendar.edit` | deletes the manual event |
 | `skali calendar post render --out <path> [options]` | `calendar.configure` | draws the home games of a weekend on the background and prints the post text, see [post render](#post-render) |
 | `skali calendar post send [--to <address>]` | `calendar.configure` | mails the post of [the mail's weekend](#the-mails-weekend) now, to `--to` or else to the recipients, and prints a line for each address; see [send-now](#send-now) |
-| `skali calendar sync <name> [--file <feed>] [--dry-run] [--confirm] [--json]` | `calendar.sync` | syncs the source from its address, or from a saved file; `--dry-run` writes nothing and prints what would change |
+| `skali calendar sync <name> [--file <feed>] [--dry-run] [--confirm] [--json]` | `calendar.sync` | syncs the source from its address, or from a saved file; `--dry-run` writes nothing and prints what would change. Both print the events they skipped |
 
 `source list`, `source add`, `source edit` and `source remove` take `--json`, and so do the `event`
 commands, which then print what the routes answer.
@@ -623,7 +631,7 @@ records nothing. A second press, or a press while the tick is sending, sends not
 | `/calendar/games` | `games` | the game schedule: [the calendar page](#the-calendar-page), opening in its list, with the matches and cups only. Calls `/games...` only |
 | `/calendar/admin` | `calendar-admin` | four tabs: Sources (the sources, with add, change and delete), Post picture, Post text and Post by mail, see [The settings tabs of the weekend post](#the-settings-tabs-of-the-weekend-post) |
 | `/calendar/weekend-post` | `weekend-post` | the Saturday and Sunday of next weekend. Before **Generate**, the sample picture saved by an admin, or "No sample yet". **Generate** lists its home games by day, each with a checkbox, all ticked, and says how many were left out. Below them is the post text of the ticked games, in a box to edit, with **Copy**; it is written anew when a tick changes, and edits are not saved. Below it is the [picture](#post-picture) of the ticked games with **Download PNG**, drawn anew when a tick changes; without a background the page says that an admin needs to upload one, and when the list does not fit the area or the picture cannot be drawn the page says so in its place. The text and **Copy** are there in every case. When a listed game is no longer among the weekend's, the list is read again and the page says so. Says so when there is no home game at our venues, and when no home venue is set yet. Calls `/weekend-post...` only |
-| `/calendar/sync` | `calendar-sync` | each source with "Sync now", whether it syncs daily and its last runs |
+| `/calendar/sync` | `calendar-sync` | each source with "Sync now", whether it syncs daily and its last runs, with the events each skipped |
 
 ## The settings tabs of the weekend post
 

@@ -229,3 +229,26 @@ fn the_run_log_names_twenty_skipped_events_and_counts_all() {
         );
     });
 }
+
+#[test]
+fn the_audit_entry_of_a_sync_has_how_many_events_were_skipped_and_no_title() {
+    run(async {
+        let (app, _) = app().await;
+        command(&app, &["source", "add", "club", "--url", URL]).await;
+        let feed = with_an_unreadable_event();
+        command(&app, &["sync", "club", "--file", feed.path()]).await;
+        let entry: String = sqlx::query_scalar(
+            "SELECT to_json(a)::text FROM skali.audit_log a
+             WHERE to_json(a)::text LIKE '%calendar.source.synced%'",
+        )
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+        let entry = entry.replace(' ', "");
+        assert_eq!(
+            (entry.contains("\"skipped\":1"), entry.contains("Utan")),
+            (true, false),
+            "{entry}"
+        );
+    });
+}

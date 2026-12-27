@@ -2,7 +2,7 @@
 
 use skali_module_api::serde_json::{json, Value};
 use skali_module_api::{sqlx, Mail, MailError};
-use skali_testing::{run, TestApp};
+use skali_testing::{record_logs, run, TestApp};
 
 use super::*;
 use crate::repo;
@@ -43,6 +43,42 @@ fn every_source_that_syncs_daily_is_synced_once_by_the_schedule() {
                 ("b".to_string(), vec![]),
                 ("c".to_string(), synced)
             ]
+        );
+    });
+}
+
+#[test]
+fn the_tick_logs_how_many_events_were_skipped_and_no_title() {
+    let logs = record_logs();
+    run(async {
+        let app = TestApp::new(crate::module()).await;
+        app.admin().await;
+        app.command(ADMIN, &["source", "add", "a", "--url", URL])
+            .await
+            .unwrap();
+        let ctx = app.system_context().await;
+        let now = "2098-08-01T03:00:00Z".parse().unwrap();
+        run_due(&ctx, now, |_| async {
+            Ok(
+                b"BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:x\nSUMMARY:Utan tid\nEND:VEVENT\nEND:VCALENDAR\n"
+                    .to_vec(),
+            )
+        })
+        .await
+        .unwrap();
+        let logged = logs.text();
+        assert_eq!(
+            (
+                logged.contains("\"skipped\":1"),
+                logged.contains("Utan tid")
+            ),
+            (true, false),
+            "{}",
+            logged
+                .lines()
+                .filter(|line| line.contains("scheduled sync"))
+                .collect::<Vec<_>>()
+                .join("\n")
         );
     });
 }
