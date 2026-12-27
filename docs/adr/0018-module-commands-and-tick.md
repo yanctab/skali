@@ -9,6 +9,7 @@
   timezone)
 - Revised by: ADR 0031 (§6: mail is skali's, sent through the contract; §1: `mail` is a reserved
   name)
+- Revised by: ADR 0033 (§1: `secret-key` is a reserved name)
 
 ## Context
 
@@ -42,6 +43,7 @@
   `admin`, `tick` or `help`. A build with such a module does not start, like any other fault in
   its set of modules.
   (Revised by ADR 0031: `mail` is such a name, for `skali mail test`.)
+  (Revised by ADR 0033: `secret-key` is such a name, for `skali secret-key new`.)
 - **Nor may it equal the first part of the platform's own audit action names**, such as `theme`
   or `tile` (§4), so that a module's entries cannot look like the platform's.
 - Results go to stdout and logs to stderr (ADR 0009 §3). A refused or failed command ends with a
@@ -143,3 +145,7 @@ games, is refused the same command.
 
 - By ADR 0031, in this record: header line; note in §1 that `mail` is a reserved name; mail taken
   out of §6.
+
+## Edits made in other documents (2026-12-27)
+
+- By ADR 0033, in this record: header line; note in §1 that `secret-key` is a reserved name.
