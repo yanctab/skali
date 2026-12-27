@@ -1,10 +1,13 @@
 //! The mail server an admin has stored for skali (ADR 0033).
 
 use std::fmt;
+use std::net::IpAddr;
 
 use serde::Serialize;
-use sqlx::{PgPool, Row};
+use sqlx::{PgExecutor, PgPool, Row};
 
+use crate::auth::audit::{self, Actor};
+use crate::auth::store::UserId;
 use crate::config::{Parts, Smtp, Unusable};
 
 /// What an admin asks to have stored: all the settings at once.
@@ -31,25 +34,30 @@ struct Stored {
     test_inbox: bool,
 }
 
+const COLUMNS: &str = "host, port, tls, login_user, from_address, from_name, test_inbox";
+
 async fn stored(pool: &PgPool) -> Result<Option<Stored>, sqlx::Error> {
-    sqlx::query(
-        "SELECT host, port, tls, login_user, from_address, from_name, test_inbox
-             FROM skali.mail_settings WHERE host IS NOT NULL",
-    )
-    .fetch_optional(pool)
-    .await?
-    .map(|row| {
-        Ok(Stored {
-            host: row.try_get("host")?,
-            port: row.try_get("port")?,
-            tls: row.try_get("tls")?,
-            user: row.try_get("login_user")?,
-            from: row.try_get("from_address")?,
-            from_name: row.try_get("from_name")?,
-            test_inbox: row.try_get("test_inbox")?,
-        })
-    })
-    .transpose()
+    select(pool, "").await
+}
+
+/// The stored settings, read with `lock` at the end of the statement.
+async fn select(executor: impl PgExecutor<'_>, lock: &str) -> Result<Option<Stored>, sqlx::Error> {
+    // The row is there always, and locked with nothing stored too
+    let row = sqlx::query(&format!("SELECT {COLUMNS} FROM skali.mail_settings {lock}"))
+        .fetch_one(executor)
+        .await?;
+    let Some(host) = row.try_get("host")? else {
+        return Ok(None);
+    };
+    Ok(Some(Stored {
+        host,
+        port: row.try_get("port")?,
+        tls: row.try_get("tls")?,
+        user: row.try_get("login_user")?,
+        from: row.try_get("from_address")?,
+        from_name: row.try_get("from_name")?,
+        test_inbox: row.try_get("test_inbox")?,
+    }))
 }
 
 /// The settings a send made now goes by: the deployment's when it has any,
@@ -185,38 +193,64 @@ fn refuse_over(deployment: Option<&Smtp>) -> Result<(), SetError> {
     }
 }
 
-/// Removes the stored settings.
-pub async fn clear(pool: &PgPool, deployment: Option<&Smtp>) -> Result<(), SetError> {
+/// Removes the stored settings. The change and its audit entry are written
+/// together.
+pub async fn clear(
+    pool: &PgPool,
+    deployment: Option<&Smtp>,
+    actor: UserId,
+    ip: Option<IpAddr>,
+) -> Result<(), SetError> {
     refuse_over(deployment)?;
+    let mut tx = pool.begin().await?;
     sqlx::query(
         "UPDATE skali.mail_settings SET host = NULL, port = NULL, tls = NULL, login_user = NULL,
              from_address = NULL, from_name = NULL, test_inbox = false, updated_at = now()",
     )
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+    let details = serde_json::json!({});
+    let action = "settings.mail_cleared";
+    audit::record(&mut *tx, Actor::User(actor), action, None, details, ip).await?;
+    tx.commit().await?;
     Ok(())
 }
 
-/// A change that is refused stores nothing.
+/// A change that is refused stores nothing. The change and its audit entry are
+/// written together.
 pub async fn set(
     pool: &PgPool,
     deployment: Option<&Smtp>,
+    actor: UserId,
     change: &MailChange,
+    ip: Option<IpAddr>,
 ) -> Result<(), SetError> {
     refuse_over(deployment)?;
     let smtp = checked(change)?;
+    let to = Stored {
+        test_inbox: change.test_inbox,
+        ..Stored::from(&smtp)
+    };
+    let mut tx = pool.begin().await?;
+    // Locked, so that a change made at the same time cannot make `from` wrong
+    let from = select(&mut *tx, "FOR UPDATE").await?;
     sqlx::query(
-        "UPDATE skali.mail_settings SET host = $1, port = $2, tls = $3, login_user = NULL,
-             from_address = $4, from_name = $5, test_inbox = $6, updated_at = now()",
+        "UPDATE skali.mail_settings SET host = $1, port = $2, tls = $3, login_user = $4,
+             from_address = $5, from_name = $6, test_inbox = $7, updated_at = now()",
     )
-    .bind(&smtp.host)
-    .bind(i32::from(smtp.port))
-    .bind(smtp.security.name())
-    .bind(&smtp.from)
-    .bind(&smtp.from_name)
-    .bind(change.test_inbox)
-    .execute(pool)
+    .bind(&to.host)
+    .bind(to.port)
+    .bind(&to.tls)
+    .bind(&to.user)
+    .bind(&to.from)
+    .bind(&to.from_name)
+    .bind(to.test_inbox)
+    .execute(&mut *tx)
     .await?;
+    let details = serde_json::json!({ "from": from, "to": to });
+    let action = "settings.mail_set";
+    audit::record(&mut *tx, Actor::User(actor), action, None, details, ip).await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -374,7 +408,7 @@ mod tests {
                     // An admin stores the settings while the tick runs
                     if let Some(port) = port {
                         let pool = sqlx::PgPool::connect(&url).await.unwrap();
-                        super::set(&pool, None, &local(port)).await.unwrap();
+                        store(&pool, port).await;
                         let sent = answer(ctx.mail().send(news).await);
                         seen.lock().unwrap().push(sent);
                     }
@@ -396,12 +430,20 @@ mod tests {
         }
     }
 
+    /// Stores [`local`] as Ann.
+    async fn store(pool: &sqlx::PgPool, port: u16) {
+        let ann = store::find_user_id(pool, ANN).await.unwrap().unwrap();
+        super::set(pool, None, ann, &local(port), None)
+            .await
+            .unwrap();
+    }
+
+    async fn store_as_ann(db: &TestDb, port: u16) {
+        store(&db.pool().await, port).await;
+    }
+
     /// What the sends of one `skali tick` answered, with these variables.
-    fn tick(
-        db: &TestDb,
-        set: &[(&str, String)],
-        later: Option<u16>,
-    ) -> (String, Vec<String>) {
+    fn tick(db: &TestDb, set: &[(&str, String)], later: Option<u16>) -> (String, Vec<String>) {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let module = || mailing(db.url(), &seen, later);
         let build = Build {
@@ -423,7 +465,7 @@ mod tests {
 
     /// A migrated database for [`mailing`], with the admin Ann.
     async fn ticking() -> TestDb {
-        let db = TestDb::new().await;
+        let db = deployment().await;
         let notes = mailing(db.url(), &Arc::default(), None);
         crate::database::migrate_command(Some(&db.url()), &[notes])
             .await
@@ -440,9 +482,7 @@ mod tests {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let (db, server) = runtime.block_on(async {
             let (db, server) = (ticking().await, FakeSmtp::accepting().await);
-            super::set(&db.pool().await, None, &local(server.port))
-                .await
-                .unwrap();
+            store_as_ann(&db, server.port).await;
             (db, server)
         });
         let (code, sent) = tick(&db, &[], None);
@@ -462,10 +502,7 @@ mod tests {
         let (_, sent) = tick(&db, &[], Some(server.port));
         assert_eq!(
             (sent, server.mails().len()),
-            (
-                vec!["mail is not configured".to_string(), delivered()],
-                1
-            )
+            (vec!["mail is not configured".to_string(), delivered()], 1)
         );
         runtime.block_on(async { drop(db) });
     }
@@ -487,9 +524,7 @@ mod tests {
             let db = ticking().await;
             let deployment = FakeSmtp::accepting().await;
             let stored = FakeSmtp::accepting().await;
-            super::set(&db.pool().await, None, &local(stored.port))
-                .await
-                .unwrap();
+            store_as_ann(&db, stored.port).await;
             (db, deployment, stored)
         });
         tick(&db, &smtp_variables(deployment.port), None);
@@ -500,7 +535,10 @@ mod tests {
     #[tokio::test]
     async fn with_deployment_settings_set_and_clear_are_refused() {
         let db = deployment().await;
-        let set = [("HOST", "smtp.club.example"), ("FROM", "panel@club.example")];
+        let set = [
+            ("HOST", "smtp.club.example"),
+            ("FROM", "panel@club.example"),
+        ];
         let refused = [
             mail_as(&db, ANN, &set, &SET).await,
             mail_as(&db, ANN, &set, &["clear"]).await,
@@ -543,6 +581,94 @@ mod tests {
         assert_eq!(
             json(mail(&db, &[]).await),
             serde_json::json!({ "source": "none" })
+        );
+    }
+
+    /// The entries of this action: who did it and the details.
+    async fn audited(db: &TestDb, action: &str) -> Vec<(Option<store::UserId>, serde_json::Value)> {
+        let filter = crate::auth::audit::Filter {
+            action: Some(action.to_string()),
+            limit: 50,
+            ..Default::default()
+        };
+        crate::auth::audit::list(&db.pool().await, &filter)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|entry| (entry.actor_user_id, entry.details))
+            .collect()
+    }
+
+    async fn ann(db: &TestDb) -> Option<store::UserId> {
+        store::find_user_id(&db.pool().await, ANN).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn setting_is_audited_with_every_setting_before_and_after() {
+        let db = deployment().await;
+        mail(&db, &SET).await.unwrap();
+        let again = [&SET[..], &["--port", "2525", "--from-name", "Example Club"]].concat();
+        mail(&db, &again).await.unwrap();
+        let before = serde_json::json!({
+            "host": "smtp.club.example",
+            "port": 587,
+            "tls": "starttls",
+            "user": null,
+            "from": "panel@club.example",
+            "from_name": null,
+            "test_inbox": false,
+        });
+        let mut after = before.clone();
+        after["port"] = 2525.into();
+        after["from_name"] = "Example Club".into();
+        let ann = ann(&db).await;
+        // Newest first
+        assert_eq!(
+            audited(&db, "settings.mail_set").await,
+            vec![
+                (ann, serde_json::json!({ "from": before, "to": after })),
+                (ann, serde_json::json!({ "from": null, "to": before })),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn clearing_is_audited() {
+        let db = deployment().await;
+        mail(&db, &SET).await.unwrap();
+        mail(&db, &["clear"]).await.unwrap();
+        assert_eq!(
+            audited(&db, "settings.mail_cleared").await,
+            vec![(ann(&db).await, serde_json::json!({}))]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_account_that_is_not_an_active_admin_changes_nothing() {
+        let db = deployment().await;
+        let pool = db.pool().await;
+        store::create_or_get_user(&pool, "cy@club.example", None)
+            .await
+            .unwrap();
+        let dee = store::create_or_get_user(&pool, "dee@club.example", None)
+            .await
+            .unwrap();
+        store::set_admin(&pool, dee).await.unwrap();
+        store::set_status(&pool, dee, store::Status::Disabled)
+            .await
+            .unwrap();
+        let mut refused = Vec::new();
+        for acting in ["cy@club.example", "dee@club.example"] {
+            refused.push(mail_as(&db, acting, &[], &SET).await);
+        }
+        assert_eq!(
+            (refused, json(mail(&db, &[]).await)),
+            (
+                ["cy", "dee"]
+                    .map(|who| Err(format!("{who}@club.example is not an admin")))
+                    .to_vec(),
+                serde_json::json!({ "source": "none" })
+            )
         );
     }
 }

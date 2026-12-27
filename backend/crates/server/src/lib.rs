@@ -1180,11 +1180,13 @@ async fn settings_mail(
 ) -> Result<String, String> {
     database::ensure_migrated(database_url, modules).await?;
     let pool = database::pool(database_url).await?;
-    require_admin(&pool, acting).await?;
+    let admin = require_admin(&pool, acting).await?;
     let deployment = deployment.as_ref();
     let changed = match command {
         None => Ok(()),
-        Some(MailSettingsCommand::Clear) => mail_settings::clear(&pool, deployment).await,
+        Some(MailSettingsCommand::Clear) => {
+            mail_settings::clear(&pool, deployment, admin.id, None).await
+        }
         Some(MailSettingsCommand::Set {
             host,
             port,
@@ -1203,7 +1205,7 @@ async fn settings_mail(
                 from_name,
                 test_inbox,
             };
-            mail_settings::set(&pool, deployment, &change).await
+            mail_settings::set(&pool, deployment, admin.id, &change, None).await
         }
     };
     changed.map_err(|error| error.to_string())?;
