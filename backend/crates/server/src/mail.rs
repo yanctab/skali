@@ -19,6 +19,7 @@ use tokio::time::{timeout_at, Instant};
 
 use crate::config::{Security, Smtp};
 use crate::mail_settings::{self, Deployment};
+use crate::secret_key::Unreadable;
 
 /// A sender that sends nothing and says why.
 struct Refusing(MailError);
@@ -35,6 +36,24 @@ impl Mailer for Refusing {
                 refused => Err(refused.clone()),
             }
         })
+    }
+}
+
+/// The sender of a stored password that cannot be read: mail is not set up
+/// (ADR 0033 §2), and each send says why in the log.
+struct PasswordUnreadable(Unreadable);
+
+impl Mailer for PasswordUnreadable {
+    fn send<'a>(&'a self, _mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
+        Box::pin(async {
+            let why = self.0;
+            tracing::error!(?why, "no mail can be sent: the stored password cannot be read");
+            Err(MailError::NotConfigured)
+        })
+    }
+
+    fn state(&self) -> StateRead<'_> {
+        Box::pin(async { Ok(MailState::PasswordUnreadable) })
     }
 }
 
@@ -154,7 +173,11 @@ impl InForce {
                 tracing::error!(error = %why, "no mail can be sent");
                 MailError::Failed(why)
             })?;
-        Ok(sender(settings))
+        Ok(match settings {
+            mail_settings::InForce::Settings(settings) => sender(Some(settings)),
+            mail_settings::InForce::Nothing => not_configured(),
+            mail_settings::InForce::PasswordUnreadable(why) => Arc::new(PasswordUnreadable(why)),
+        })
     }
 }
 
