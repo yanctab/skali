@@ -19,6 +19,7 @@ async fn sending_to(
         ("SKALI_SMTP_TLS", "none"),
         ("SKALI_SMTP_FROM", "panel@club.example"),
     ];
+    set.retain(|(name, _)| !more.iter().any(|(other, _)| other == name));
     set.extend_from_slice(more);
     mail_state(db, &set).await
 }
@@ -83,4 +84,66 @@ async fn only_an_admin_sends_the_test_mail() {
         (other.0, anonymous.0, server.connections()),
         (StatusCode::FORBIDDEN, StatusCode::UNAUTHORIZED, 0)
     );
+}
+
+/// What the answer says of a send that failed: why, and the code.
+async fn failure(state: &AppState) -> (serde_json::Value, serde_json::Value) {
+    let (status, answer) = test_mail(state).await;
+    assert_eq!(status, StatusCode::OK);
+    (answer["failure"].clone(), answer["code"].clone())
+}
+
+fn failed(why: &str) -> (serde_json::Value, serde_json::Value) {
+    (why.into(), serde_json::Value::Null)
+}
+
+#[tokio::test]
+async fn with_no_mail_server_the_test_says_that_none_is_set_up() {
+    let db = crate::testdb::TestDb::new().await;
+    let state = mail_state(&db, &[]).await;
+    assert_eq!(failure(&state).await, failed("not_configured"));
+}
+
+#[tokio::test]
+async fn a_password_stored_with_another_key_is_said_to_be_unreadable() {
+    let db = crate::testdb::TestDb::new().await;
+    let mut state = mail_state(&db, &[("SKALI_SECRET_KEY", SECRET_KEY)]).await;
+    store_mail(&state).await;
+    state.mail.key = None;
+    state.mailer = crate::mail::in_force(state.pool.clone(), state.mail.clone());
+    assert_eq!(failure(&state).await, failed("password_unreadable"));
+}
+
+#[tokio::test]
+async fn a_server_that_cannot_be_reached_is_named() {
+    let db = crate::testdb::TestDb::new().await;
+    let server = FakeSmtp::closing().await;
+    let state = sending_to(&db, &server, &[]).await;
+    let answer = test_mail(&state).await.1;
+    assert_eq!(
+        (&answer["failure"], &answer["server"]),
+        (
+            &serde_json::json!("unreachable"),
+            &serde_json::json!(format!("127.0.0.1:{}", server.port))
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_refused_address_is_told_with_the_code_and_no_server_text() {
+    let db = crate::testdb::TestDb::new().await;
+    let server = FakeSmtp::refusing("ann@club.example").await;
+    let state = sending_to(&db, &server, &[]).await;
+    assert_eq!(
+        failure(&state).await,
+        (serde_json::json!("refused"), serde_json::json!("550"))
+    );
+}
+
+#[tokio::test]
+async fn a_server_without_the_encryption_asked_for_is_told_as_such() {
+    let db = crate::testdb::TestDb::new().await;
+    let server = FakeSmtp::accepting().await;
+    let state = sending_to(&db, &server, &[("SKALI_SMTP_TLS", "starttls")]).await;
+    assert_eq!(failure(&state).await, failed("encryption"));
 }

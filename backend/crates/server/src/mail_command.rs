@@ -10,6 +10,7 @@ use skali_module_api::{well_formed_address, Mail, MailError, PLATFORM_ID};
 
 use crate::auth::Principal;
 use crate::http::{ApiError, AppState};
+use crate::mail::{cause, Cause};
 use crate::mail_settings::{self, InForce};
 
 /// `skali mail test --to <to> --as <acting>`: sends the test mail and says
@@ -69,9 +70,24 @@ pub(crate) async fn send_to_me(State(state): State<AppState>, principal: Princip
         _ => (None, false),
     };
     let sent = send_test_mail(&state, &admin.email).await;
+    let (failure, code) = match &sent {
+        Ok(()) => (None, None),
+        Err(MailError::NotConfigured) => match in_force {
+            InForce::PasswordUnreadable(_) => (Some("password_unreadable"), None),
+            _ => (Some("not_configured"), None),
+        },
+        Err(error) => match cause(error) {
+            Cause::TimedOut => (Some("timed_out"), None),
+            Cause::Unreachable => (Some("unreachable"), None),
+            Cause::Encryption => (Some("encryption"), None),
+            Cause::Login => (Some("login"), None),
+            Cause::Refused(code) => (Some("refused"), Some(code)),
+            Cause::NotMade | Cause::Other => (Some("not_sent"), None),
+        },
+    };
     Json(TestResult {
-        failure: sent.err().map(|_| "not_sent"),
-        code: None,
+        failure,
+        code,
         to: admin.email,
         server,
         test_inbox,

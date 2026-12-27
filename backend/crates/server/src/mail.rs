@@ -1,5 +1,6 @@
 //! The mail sender a module reaches through its context (ADR 0031).
 
+use std::error::Error as _;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -130,33 +131,66 @@ impl Mailer for Logging {
     }
 }
 
-/// Why a mail failed, short enough for the log and with nothing of the
-/// server's own text, which may hold an address.
-fn reason(error: &MailError) -> String {
+/// Why a mail failed, told apart by the text of [`MailError::Failed`].
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Cause {
+    TimedOut,
+    Unreachable,
+    /// No encrypted connection could be made as the settings ask.
+    Encryption,
+    /// The server did not accept the user or the password.
+    Login,
+    /// With the three digits of the server's answer.
+    Refused(String),
+    NotMade,
+    Other,
+}
+
+pub(crate) fn cause(error: &MailError) -> Cause {
     let MailError::Failed(text) = error else {
-        return match error {
-            MailError::NotConfigured => "mail is not configured",
-            MailError::NotAvailableToTools => "not available to MCP tools",
-            _ => "not a valid mail",
-        }
-        .to_string();
+        return Cause::Other;
     };
     let code = text
         .strip_prefix(REFUSED)
         .and_then(|rest| rest.strip_suffix(')'))
         .filter(|code| code.len() == 3 && code.bytes().all(|b| b.is_ascii_digit()));
+    let begins = |prefix: &str| text.starts_with(prefix);
     match code {
-        Some(code) => format!("refused ({code})"),
-        None if text.starts_with(TIMED_OUT) => "timed out".to_string(),
-        None if text.starts_with(CANNOT_CONNECT) => "cannot connect".to_string(),
-        None if text.starts_with(NOT_MADE) => "could not be made".to_string(),
-        None => "not sent".to_string(),
+        Some(code) => Cause::Refused(code.to_string()),
+        None if begins(TIMED_OUT) => Cause::TimedOut,
+        None if begins(CANNOT_CONNECT) => Cause::Unreachable,
+        None if begins(CANNOT_ENCRYPT) => Cause::Encryption,
+        None if begins(NO_LOGIN) => Cause::Login,
+        None if begins(NOT_MADE) => Cause::NotMade,
+        None => Cause::Other,
     }
 }
 
-/// The beginnings of the texts of [`MailError::Failed`] that [`reason`] tells apart.
+/// [`cause`] as the log says it: short, and with nothing of the server's own
+/// text, which may hold an address.
+fn reason(error: &MailError) -> String {
+    let why = match error {
+        MailError::Failed(_) => match cause(error) {
+            Cause::Refused(code) => return format!("refused ({code})"),
+            Cause::TimedOut => "timed out",
+            Cause::Unreachable => "cannot connect",
+            Cause::Encryption => "cannot encrypt",
+            Cause::Login => "login not accepted",
+            Cause::NotMade => "could not be made",
+            Cause::Other => "not sent",
+        },
+        MailError::NotConfigured => "mail is not configured",
+        MailError::NotAvailableToTools => "not available to MCP tools",
+        _ => "not a valid mail",
+    };
+    why.to_string()
+}
+
+/// The beginnings of the texts of [`MailError::Failed`] that [`cause`] tells apart.
 const TIMED_OUT: &str = "the mail server did not answer in";
 const CANNOT_CONNECT: &str = "cannot connect to the mail server";
+const CANNOT_ENCRYPT: &str = "cannot make an encrypted connection to the mail server";
+const NO_LOGIN: &str = "the mail server did not accept the login";
 const REFUSED: &str = "the mail server refused the mail (";
 const NOT_MADE: &str = "the mail could not be made";
 
@@ -293,12 +327,7 @@ impl SmtpMailer {
 
     /// Connects and hands the mail to the server.
     async fn hand_over(&self, message: &Message) -> Result<AsyncSmtpConnection, Failure> {
-        let mut connection = self.connect().await.map_err(|error| {
-            Failure::Server(MailError::Failed(format!(
-                "{CANNOT_CONNECT}: {}",
-                without_addresses(&error)
-            )))
-        })?;
+        let mut connection = self.connect().await.map_err(Failure::Server)?;
         match connection
             .send(message.envelope(), &message.formatted())
             .await
@@ -313,24 +342,42 @@ impl SmtpMailer {
 
     /// A connection that is encrypted and logged in as the settings say. A
     /// server that cannot do so is told nothing more.
-    async fn connect(&self) -> Result<AsyncSmtpConnection, lettre::transport::smtp::Error> {
+    async fn connect(&self) -> Result<AsyncSmtpConnection, MailError> {
         let server = (self.settings.host.as_str(), self.settings.port);
         let hello = ClientId::default();
         let (from_the_start, on_request, login) = match &self.settings.security {
             Security::None => (None, None, None),
-            Security::StartTls(login) => (None, Some(self.tls()?), login.as_ref()),
-            Security::Tls(login) => (Some(self.tls()?), None, login.as_ref()),
+            Security::StartTls(login) => (None, Some(self.tls()), login.as_ref()),
+            Security::Tls(login) => (Some(self.tls()), None, login.as_ref()),
         };
+        let failed = |what: &str, error: lettre::transport::smtp::Error| {
+            MailError::Failed(format!("{what}: {}", without_addresses(&error)))
+        };
+        let no_tls = |error| failed(CANNOT_ENCRYPT, error);
+        let from_the_start = from_the_start.transpose().map_err(no_tls)?;
+        let on_request = on_request.transpose().map_err(no_tls)?;
         let mut connection =
-            AsyncSmtpConnection::connect_tokio1(server, None, &hello, from_the_start, None).await?;
+            AsyncSmtpConnection::connect_tokio1(server, None, &hello, from_the_start, None)
+                .await
+                .map_err(|error| match of_encryption(&error) {
+                    true => failed(CANNOT_ENCRYPT, error),
+                    false => failed(CANNOT_CONNECT, error),
+                })?;
         if let Some(tls) = on_request {
-            connection.starttls(tls, &hello).await?;
+            connection.starttls(tls, &hello).await.map_err(no_tls)?;
         }
         if let Some(login) = login {
             let credentials = Credentials::new(login.user.clone(), login.password.clone());
             connection
                 .auth(&[Mechanism::Plain, Mechanism::Login], &credentials)
-                .await?;
+                .await
+                // An answer, or no way to log in that skali knows
+                .map_err(
+                    |error| match error.status().is_some() || error.is_client() {
+                        true => failed(NO_LOGIN, error),
+                        false => failed(CANNOT_CONNECT, error),
+                    },
+                )?;
         }
         Ok(connection)
     }
@@ -346,6 +393,18 @@ impl SmtpMailer {
         };
         tls.build_rustls()
     }
+}
+
+/// Whether the connection failed at its encryption. A handshake fails as an
+/// error of the connection, with the TLS library's refusal as invalid data.
+fn of_encryption(error: &lettre::transport::smtp::Error) -> bool {
+    let invalid_data = |source: &(dyn std::error::Error + 'static)| {
+        source
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|error| error.kind() == std::io::ErrorKind::InvalidData)
+    };
+    let mut sources = std::iter::successors(error.source(), |error| (*error).source());
+    error.is_tls() || sources.any(invalid_data)
 }
 
 /// An error of the connection as text. What the server answered may repeat an
@@ -922,6 +981,42 @@ mod tests {
             .filter(|command| command != "EHLO")
             .collect();
         assert_eq!(told, Vec::<String>::new());
+    }
+
+    /// Why one mail to Ann through this sender failed.
+    async fn why(mailer: &SmtpMailer) -> Option<Cause> {
+        let sent = mailer.send(news(&["ann@club.example"])).await;
+        let results = sent.expect("a result for each address");
+        results[0].1.as_ref().err().map(cause)
+    }
+
+    #[tokio::test]
+    async fn a_login_that_is_not_accepted_is_told_from_a_server_out_of_reach() {
+        let server = FakeSmtp::refusing_login().await;
+        let mailer = trusting(server.port, Security::StartTls(login()));
+        assert_eq!(why(&mailer).await, Some(Cause::Login));
+    }
+
+    #[tokio::test]
+    async fn a_certificate_that_is_not_trusted_fails_the_encryption() {
+        let mut causes = Vec::new();
+        for (encryption, security) in [
+            (Encryption::FromTheStart, Security::Tls(login())),
+            (Encryption::OnRequest, Security::StartTls(login())),
+        ] {
+            let server = FakeSmtp::encrypted(encryption).await;
+            let mut mailer = trusting(server.port, security);
+            mailer.root = None;
+            causes.push(why(&mailer).await);
+        }
+        assert_eq!(causes, [Some(Cause::Encryption), Some(Cause::Encryption)]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_server_that_does_not_answer_is_a_timeout() {
+        let server = FakeSmtp::silent().await;
+        let mailer = trusting(server.port, Security::None);
+        assert_eq!(why(&mailer).await, Some(Cause::TimedOut));
     }
 
     #[tokio::test]
