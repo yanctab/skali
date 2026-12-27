@@ -1,5 +1,6 @@
 // The build check of the tile frontend contract (ADR 0014, section 4):
 // a tile's pages against the routes its backend declares.
+/* eslint-disable skali/page-texts -- what the build says to a developer */
 
 /** A module as `describe --json` gives it, as far as the check reads it. */
 export interface DescribedModule {

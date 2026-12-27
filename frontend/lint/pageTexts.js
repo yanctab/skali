@@ -26,22 +26,41 @@ const LETTER = /\p{L}/u;
 // A capitalised word by itself, such as `Public` or `Saving…`
 const ONE_WORD = /^\p{Lu}\p{Ll}+[.!?…:]?$/u;
 // A word as prose has it: no part of a class name, an address or a code word
-const PLAIN = /^[("'“‘]*(\p{L}+(['’]\p{L}+)?|\d+|\{\})[)"'”’.,:;!?…]*$/u;
+const PLAIN = /^[("'“‘]*(\p{L}+(['’]\p{L}+)*|\d+|\{\})[)"'”’.,:;!?…]*$/u;
+// A word with hyphens, which only a sentence is read with: in a string that is
+// none, it is as likely a class name
+const HYPHENED = /^[("'“‘]*\p{L}+(-\p{L}+)+[)"'”’.,:;!?…]*$/u;
 // Stands for what a template puts in
 const PUT_IN = "{}";
+// A sentence starts with a capital or what is put in, or ends as one does
+const SENTENCE = /^(\p{Lu}|\{\})|\p{L}[.!?…]$/u;
+// A class name or the like: lower case, with a sign that no word has
+const CLASS_NAME = /^[^\p{Lu}]*[-/_:[\]][^\p{Lu}]*$/u;
 
 /** Whether the string reads as words for a person, wherever it is kept. */
 function readsAsWords(text) {
-  const words = text.trim().split(/\s+/);
-  if (words.length === 1) return ONE_WORD.test(words[0]);
-  const plain = words.map((word) => PLAIN.test(word));
-  // A sentence starts with a capital; one without has plain words only
-  if (!/^\p{Lu}/u.test(words[0]) && !plain.every(Boolean)) return false;
+  const trimmed = text.trim();
+  const words = trimmed.split(/\s+/);
+  if (words.length === 1) return ONE_WORD.test(trimmed);
+  const sentence = SENTENCE.test(trimmed);
+  const plain = words.map((word) => PLAIN.test(word) || (sentence && HYPHENED.test(word)));
+  // What is no sentence has plain words only, and is no list, such as a selector
+  if (!sentence) {
+    if (!plain.every(Boolean)) return false;
+    if (words.slice(0, -1).every((word) => word.endsWith(","))) return false;
+  }
   return words.some(
     (word, at) =>
       plain[at] && plain[at + 1] && LETTER.test(`${word}${words[at + 1]}`.replaceAll(PUT_IN, "")),
   );
 }
+
+/** Whether every word of the string is a class name. */
+const isClassNames = (text) =>
+  text
+    .trim()
+    .split(/\s+/)
+    .every((word) => CLASS_NAME.test(word));
 
 const nameOf = (node) => node?.name ?? node?.value;
 
@@ -114,7 +133,9 @@ export const pageTexts = {
     function check(node, text) {
       const written = text.replaceAll(PUT_IN, "");
       if (!LETTER.test(written) || isCode(node)) return;
-      if (shown(node) || readsAsWords(text)) report(node, text);
+      // A key such as `label` also names the classes of a label
+      const classes = node.parent.type === "Property" && isClassNames(text);
+      if ((shown(node) && !classes) || readsAsWords(text)) report(node, text);
     }
 
     return {

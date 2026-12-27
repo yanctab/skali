@@ -66,6 +66,8 @@ describe("text written into a page", () => {
       '"1 user"',
       '{ match: "Match" }',
       '() => "Admins only"',
+      '() => "All logged-in users"',
+      "(part) => `${part}: write # and six digits.`",
     ]);
     expect(await refused(lines)).toEqual(lines);
   });
@@ -111,6 +113,8 @@ describe("what is no text of a page", () => {
         '(event) => event.key === "Escape"',
         '(key) => { switch (key) { case "Enter": return 1; } return 0; }',
         '(headers) => headers["Authorization"]',
+        '{ label: "text-muted", title: "text-on-hero/78" }',
+        '(card) => card.closest("a, button, input")',
       ]),
       'export type Key = "Home" | "End";',
     ];
