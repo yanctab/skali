@@ -98,8 +98,9 @@ takes_the_named_file() {
     SOPS_AGE_KEY_FILE="$tmp/named/key" just secrets-key > /dev/null && [[ -f "$tmp/named/key" ]]
 }
 check "secrets-key makes the file that SOPS_AGE_KEY_FILE names" takes_the_named_file
+git init -q "$tmp/some-repo"
 refuses "a key inside a repo is refused" "inside a git repository" \
-    env SOPS_AGE_KEY_FILE="$skali/target/key-in-a-repo" just secrets-key
+    env SOPS_AGE_KEY_FILE="$tmp/some-repo/not/yet/key" just secrets-key
 
 # just secrets-edit, in the club's repo and with its own key
 mkdir -p deploy/club
