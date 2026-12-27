@@ -274,7 +274,9 @@ impl Ctx {
         self.directory.display_names(ids).await
     }
 
-    /// Outgoing mail: `ctx.mail().send(Mail { .. }).await`.
+    /// Outgoing mail: `ctx.mail().send(Mail { .. }).await`. Whether mail is
+    /// set up is read with `ctx.mail().state().await`, which gives a
+    /// [`MailState`](crate::MailState).
     pub fn mail(&self) -> Outgoing<'_> {
         Outgoing(self.mailer.as_ref())
     }

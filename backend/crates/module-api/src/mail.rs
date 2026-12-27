@@ -73,10 +73,31 @@ impl std::error::Error for MailError {}
 /// nothing was sent.
 pub type Sent = Result<Vec<(String, Result<(), MailError>)>, MailError>;
 
+/// Whether mail is set up, as `ctx.mail().state()` reads it: for a tile to
+/// say to its user what becomes of a mail. It holds nothing of the settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MailState {
+    /// Nothing is set up: a send fails with [`MailError::NotConfigured`].
+    NotConfigured,
+    /// The server is a test inbox: it keeps each mail for someone to read,
+    /// and delivers none to its address.
+    TestInbox,
+    /// Mail is set up and is sent to its addresses.
+    Configured,
+    /// The stored password cannot be read with the deployment's key, so mail
+    /// is not set up (ADR 0033 §2).
+    PasswordUnreadable,
+}
+
+/// What a read of the [`MailState`] ends with.
+pub type StateRead<'a> = Pin<Box<dyn Future<Output = Result<MailState, MailError>> + Send + 'a>>;
+
 /// The mail sender, provided by skali. A tile uses it through
 /// [`Ctx::mail`](crate::Ctx::mail) and never implements it.
 pub trait Mailer: Send + Sync {
     fn send<'a>(&'a self, mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>>;
+
+    fn state(&self) -> StateRead<'_>;
 }
 
 /// The mail call of one context.
@@ -90,6 +111,13 @@ impl Outgoing<'_> {
     pub async fn send(&self, mail: Mail) -> Sent {
         check(&mail)?;
         self.0.send(mail).await
+    }
+
+    /// Whether mail is set up now: an admin can change it at any time, so
+    /// read it when it is shown and do not keep it. An error means that it
+    /// could not be read, or that the caller is an MCP tool.
+    pub async fn state(&self) -> Result<MailState, MailError> {
+        self.0.state().await
     }
 }
 

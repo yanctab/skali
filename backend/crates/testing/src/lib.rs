@@ -42,6 +42,13 @@
 //! assert_eq!(app.outbox()[0].to, ["ann@club.example"]);
 //! ```
 //!
+//! `ctx.mail().state()` reads `Configured`, and [`TestApp::set_mail_state`]
+//! sets what it reads, for what a tile says when mail is not set up.
+//!
+//! ```ignore
+//! app.set_mail_state(MailState::TestInbox);
+//! ```
+//!
 //! The database is the Postgres at `SKALI_DATABASE_URL`; `just test` sets
 //! it. Each [`TestApp`] has a database of its own, dropped with it.
 

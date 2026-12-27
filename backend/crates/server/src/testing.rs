@@ -7,7 +7,7 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{header, Request};
 use chrono::Utc;
-use skali_module_api::{Ctx, Mail, Module};
+use skali_module_api::{Ctx, Mail, MailState, Module};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
@@ -93,6 +93,12 @@ impl TestApp {
     /// first. Nothing was really sent: each address counts as a success.
     pub fn outbox(&self) -> Vec<Mail> {
         self.outbox.mails()
+    }
+
+    /// Sets what `ctx.mail().state()` reads; `Configured` until then. It
+    /// changes nothing else: what is sent still gets to the outbox.
+    pub fn set_mail_state(&self, state: MailState) {
+        self.outbox.set_state(state);
     }
 
     /// A visitor who is not logged in.
