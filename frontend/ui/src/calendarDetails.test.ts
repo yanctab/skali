@@ -161,7 +161,8 @@ it("has edit and delete for those who may, of an event added in skali only", () 
 });
 
 it("reads the description through the routes of the tile", async () => {
-  const readModule = vi.fn(async (_module: string, _path: string) => ({ description: "Words" }));
+  type Read = (moduleId: string, path: string) => Promise<{ description: string }>;
+  const readModule = vi.fn<Read>(async () => ({ description: "Words" }));
   const client = { readModule } as never;
   const read = await Promise.all(
     ["", "/team", "/games"].map((prefix) => readDescription(client, "calendar", prefix, 7)),

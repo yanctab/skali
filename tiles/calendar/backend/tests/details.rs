@@ -5,7 +5,7 @@ mod common;
 
 use common::{app, Feed, ADMIN, URL};
 use skali_module_api::serde_json::Value;
-use skali_testing::{json, run, Caller, TestApp};
+use skali_testing::{json, record_logs, run, Caller, TestApp};
 
 /// What the three calendar tiles read an event's description from, before
 /// its id.
@@ -169,4 +169,38 @@ fn no_mcp_tool_gives_a_description() {
         }
         assert_eq!((told, answered), (Vec::<Value>::new(), 2));
     });
+}
+
+#[test]
+fn no_description_is_logged() {
+    // On one thread, so that the lines are caught
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let logged = runtime.block_on(async {
+        let calendar = calendar().await;
+        let app = &calendar.app;
+        app.mcp_settings(true, true).await;
+        app.grant_to_public("calendar").await;
+        let admin = app.admin().await;
+        let visitor = app.anonymous();
+        let logs = record_logs();
+        for caller in [&admin, &visitor] {
+            for id in [calendar.imported, calendar.manual] {
+                description(app, caller, "/events", id).await;
+            }
+        }
+        let params = json!({ "name": "list_events", "arguments": {} });
+        app.mcp("tools/call", params).await;
+        logs.text()
+    });
+    // Lines were caught: the queries log their SQL, which names the column
+    assert_eq!(
+        (
+            logged.contains("SELECT description FROM calendar.event"),
+            logged.contains(SECRET)
+        ),
+        (true, false)
+    );
 }
