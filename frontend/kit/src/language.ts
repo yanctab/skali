@@ -2,8 +2,13 @@
 // page loads this as `@skali/kit/language`, without the rest of the kit, so
 // that the language is set before anything asks for a text.
 
-/** The languages skali ships; the server knows the same. */
-const languages: readonly string[] = ["en", "sv"];
+/**
+ * The languages skali ships, each by its own name, which is the same whatever the
+ * interface is in. The server knows the same.
+ */
+export const languageNames: Readonly<Record<string, string>> = { en: "English", sv: "Svenska" };
+
+const languages = Object.keys(languageNames);
 
 let chosen: string | undefined;
 

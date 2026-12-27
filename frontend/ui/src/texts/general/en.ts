@@ -11,4 +11,9 @@ export const en = {
   save: "Save",
   saved: "Saved.",
   saveFailed: "Could not save the timezone. Try again.",
+  language: "Language",
+  languageHint: "Everyone sees the pages in this language, the login page too.",
+  saveLanguage: "Save language",
+  unknownLanguage: "That language is not known. Reload the page and choose again.",
+  languageSaveFailed: "Could not save the language. Try again.",
 };

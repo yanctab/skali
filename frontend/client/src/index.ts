@@ -124,7 +124,11 @@ export interface ThemeChange {
 export interface Settings {
   /** An IANA name, such as `Europe/Stockholm`. */
   timezone: string;
+  /** The language in force, such as `sv`. */
+  language: string;
 }
+
+export type SettingsChange = Partial<Settings>;
 
 /** How skali serves MCP; for admins. */
 /** How the connection to the mail server is protected. */
@@ -285,8 +289,11 @@ export interface Client {
   resetTheme(): Promise<void>;
   /** For admins. */
   settings(): Promise<Settings>;
-  /** Refused with `timezone_unknown` for a name not in the tz database. */
-  updateSettings(change: Settings): Promise<void>;
+  /**
+   * What is left out stays as it is. Refused with `timezone_unknown` for a name not in
+   * the tz database, and with `language_unknown`.
+   */
+  updateSettings(change: SettingsChange): Promise<void>;
   /** For admins, as is the one below. */
   mailSettings(): Promise<MailSettings>;
   /** Refused with a reason that begins with `mail_`. */
