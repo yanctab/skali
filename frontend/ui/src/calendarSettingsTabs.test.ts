@@ -1,5 +1,5 @@
 import { createClient } from "@skali/client";
-import { createElement as h, type ComponentType } from "react";
+import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { pages } from "../../../tiles/calendar/frontend/src";
@@ -12,14 +12,7 @@ const client = createClient(
 
 /** The page at `route` as the panel draws it, for the tile `tileId`. */
 const drawn = (route: string, tileId: string) =>
-  renderToStaticMarkup(
-    h(pages[route] as ComponentType<Record<string, unknown>>, {
-      client,
-      moduleId: "calendar",
-      tileId,
-      params: {},
-    }),
-  );
+  renderToStaticMarkup(h(pages[route], { client, moduleId: "calendar", tileId, params: {} }));
 const calendarSettings = () => drawn("/calendar/admin", "calendar-admin");
 const postSettings = () => drawn("/calendar/weekend-post-admin", "weekend-post-admin");
 

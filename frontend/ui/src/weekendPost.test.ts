@@ -44,9 +44,12 @@ it("shows the saved and the coming venues, and the games ticked or why there are
     ticked: list.match(/<input[^>]*checked=""/g)?.length,
     list: ["10:00", "F11", "P12", "BK", "1 cup game left out"].map((is) => list.includes(is)),
     none: none.includes("No home games at our venues this weekend"),
-    unset: [unset.includes(
-      "No home venues are set yet. An admin adds them on the Text and venues tab of Weekend post settings.",
-    ), unset.includes("No home games")],
+    unset: [
+      unset.includes(
+        "No home venues are set yet. An admin adds them on the Text and venues tab of Weekend post settings.",
+      ),
+      unset.includes("No home games"),
+    ],
   }).toEqual({
     venues: [true, true, true],
     ticked: 2,

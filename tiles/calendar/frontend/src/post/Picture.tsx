@@ -16,9 +16,7 @@ interface PictureProps {
 /** What stands in place of the picture, by the server's reason. */
 function Missing({ reason, game, side }: Omit<PictureProps, "png">) {
   if (reason === "no_background") {
-    return (
-      <p className="text-muted">{calendarTexts.noBackground}</p>
-    );
+    return <p className="text-muted">{calendarTexts.noBackground}</p>;
   }
   return <Message>{said(reason, game, side)}</Message>;
 }

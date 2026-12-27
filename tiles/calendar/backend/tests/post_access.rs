@@ -160,7 +160,8 @@ fn the_weekend_posts_settings_are_a_hidden_tile_of_their_own_in_the_panel_config
             tile.title.as_str(),
             tile.available_with.as_deref(),
             matches!(tile.visibility, Visibility::Hidden),
-            matches!(action.rule, Rule::LoggedIn) && action.tile.as_deref() == Some("weekend-post-admin"),
+            matches!(action.rule, Rule::LoggedIn)
+                && action.tile.as_deref() == Some("weekend-post-admin"),
             placed,
         ),
         (

@@ -219,7 +219,11 @@ describe("the panels of the settings pages and the login page have their icon", 
       () => render(Templates, { client, moduleId: "calendar" }),
       1,
     ],
-    ["Weekend post settings, the venues", () => render(Venues, { client, moduleId: "calendar" }), 1],
+    [
+      "Weekend post settings, the venues",
+      () => render(Venues, { client, moduleId: "calendar" }),
+      1,
+    ],
     ["Hello settings", () => render(HelloAdmin, page), 1],
   ])("%s", (_, markup, titles) => {
     expect(headings(markup())).toEqual({ titles, chips: titles });
