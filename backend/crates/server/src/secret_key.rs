@@ -94,9 +94,7 @@ pub(crate) fn new_base64() -> String {
 
 /// The key in `SKALI_SECRET_KEY`, as `variable` reads it; `None` when it is
 /// empty or unset. Why it is refused never repeats it.
-pub(crate) fn read(
-    variable: impl Fn(&str) -> Option<String>,
-) -> Result<Option<SecretKey>, String> {
+pub(crate) fn read(variable: impl Fn(&str) -> Option<String>) -> Result<Option<SecretKey>, String> {
     let Some(value) = variable("SKALI_SECRET_KEY").filter(|value| !value.is_empty()) else {
         return Ok(None);
     };

@@ -47,7 +47,10 @@ impl Mailer for PasswordUnreadable {
     fn send<'a>(&'a self, _mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
         Box::pin(async {
             let why = self.0;
-            tracing::error!(?why, "no mail can be sent: the stored password cannot be read");
+            tracing::error!(
+                ?why,
+                "no mail can be sent: the stored password cannot be read"
+            );
             Err(MailError::NotConfigured)
         })
     }

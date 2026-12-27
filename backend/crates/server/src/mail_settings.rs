@@ -61,8 +61,7 @@ struct Stored {
     password: Option<Vec<u8>>,
 }
 
-const COLUMNS: &str =
-    "host, port, tls, login_user, from_address, from_name, test_inbox, password";
+const COLUMNS: &str = "host, port, tls, login_user, from_address, from_name, test_inbox, password";
 
 async fn stored(pool: &PgPool) -> Result<Option<Stored>, sqlx::Error> {
     select(pool, "").await
@@ -241,9 +240,10 @@ fn checked(change: &MailChange, replaces_password: bool) -> Result<Smtp, SetErro
         tls: change.tls.clone(),
         user: optional(&change.user),
         // What stands in for the stored one is only checked, never stored
-        password: change.password.clone().or_else(|| {
-            (replaces_password && optional(&change.user).is_some()).then(String::new)
-        }),
+        password: change
+            .password
+            .clone()
+            .or_else(|| (replaces_password && optional(&change.user).is_some()).then(String::new)),
         from: given(&change.from),
         from_name: optional(&change.from_name),
         test_inbox: change.test_inbox,
@@ -510,10 +510,7 @@ mod tests {
             })
             .await;
         said.push(Ok(format!("{sent:?}")));
-        said.push(Ok(format!(
-            "{:?}",
-            audited(&db, "settings.mail_set").await
-        )));
+        said.push(Ok(format!("{:?}", audited(&db, "settings.mail_set").await)));
         said.push(Ok(logs.text()));
         let shown = run(&db, ANN, &with_key(KEY), "", &[]).await;
         assert_eq!(
@@ -541,9 +538,11 @@ mod tests {
                 json(mail(&db, &[]).await)["source"].clone()
             ),
             (
-                Err("the deployment has no key (SKALI_SECRET_KEY), so a password cannot be \
+                Err(
+                    "the deployment has no key (SKALI_SECRET_KEY), so a password cannot be \
                      stored; make one with `skali secret-key new`"
-                    .to_string()),
+                        .to_string()
+                ),
                 serde_json::json!({ "source": "none" }),
                 serde_json::json!("stored")
             )
@@ -558,7 +557,11 @@ mod tests {
     async fn read_with(
         db: &TestDb,
         set: &[(String, &str)],
-    ) -> (Result<MailState, MailError>, Option<MailError>, serde_json::Value) {
+    ) -> (
+        Result<MailState, MailError>,
+        Option<MailError>,
+        serde_json::Value,
+    ) {
         let mailer = crate::mail::in_force(db.pool().await, keyed(set).unwrap());
         let sent = mailer
             .send(Mail {
@@ -572,7 +575,11 @@ mod tests {
         (mailer.state().await, sent.err(), shown["problem"].clone())
     }
 
-    fn unreadable() -> (Result<MailState, MailError>, Option<MailError>, serde_json::Value) {
+    fn unreadable() -> (
+        Result<MailState, MailError>,
+        Option<MailError>,
+        serde_json::Value,
+    ) {
         (
             Ok(MailState::PasswordUnreadable),
             Some(MailError::NotConfigured),
@@ -617,7 +624,12 @@ mod tests {
         let host = ["--host", "smtp.club.example"];
         let user = ["--user", "panel"];
         let changes = [
-            [&["set", "--host", "smtp.elsewhere.example"][..], &from, &user].concat(),
+            [
+                &["set", "--host", "smtp.elsewhere.example"][..],
+                &from,
+                &user,
+            ]
+            .concat(),
             [&["set"][..], &host, &from, &user, &["--port", "2525"]].concat(),
             [&["set"][..], &host, &from, &user, &["--tls", "tls"]].concat(),
             [&["set"][..], &host, &from, &["--user", "other"]].concat(),

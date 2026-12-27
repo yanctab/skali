@@ -1220,9 +1220,7 @@ async fn settings_mail(
             from_name,
             test_inbox,
         }) => {
-            let password = password_stdin
-                .then(|| read_password(input))
-                .transpose()?;
+            let password = password_stdin.then(|| read_password(input)).transpose()?;
             let change = mail_settings::MailChange {
                 host,
                 port,
