@@ -37,12 +37,18 @@ describe("user query", () => {
     expect(queryUsers(users, { search: "", status: "invited" })).toEqual([bo]);
   });
 
-  it("sorts by email then id, however the users came", () => {
+  it("sorts by the name shown, then email and id, however the users came", () => {
+    const zoe = user(5, "a@club.example", "Zoe Ek");
+    // Without a name the email is what is shown
+    const bare = user(6, "bea@club.example", " ");
     // The server has unique emails; the id settles a tie all the same
     const twin = { ...ann, id: 4 };
     expect({
-      one: queryUsers([cy, twin, bo, ann], { search: "" }),
-      other: queryUsers([ann, bo, twin, cy], { search: "" }),
-    }).toEqual({ one: [ann, twin, bo, cy], other: [ann, twin, bo, cy] });
+      one: queryUsers([zoe, cy, twin, bare, bo, ann], { search: "" }),
+      other: queryUsers([ann, bo, bare, twin, cy, zoe], { search: "" }),
+    }).toEqual({
+      one: [ann, twin, bare, bo, cy, zoe],
+      other: [ann, twin, bare, bo, cy, zoe],
+    });
   });
 });

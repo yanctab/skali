@@ -228,14 +228,14 @@ language: English is British, and Swedish sorts Å, Ä and Ö last. `just lint`
 refuses `Intl`, `toLocaleString` and its relatives, and `localeCompare`
 anywhere else.
 
-| Export         | Use when                                                                                                            |
-| -------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Export         | Use when                                                                                                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `dateFormat`   | A date or a time is written: `dateFormat({ day: "numeric", month: "short" }).format(date)`, with `Intl`'s options. |
-| `inWords`      | The same for a day as a string, such as `2027-08-16`, which no timezone moves.                                      |
-| `formatNumber` | A number is written. `Figures` does it itself.                                                                      |
-| `compareNames` | Names or titles are sorted; 2 comes before 10.                                                                      |
-| `capitalised`  | A day or a month stands as a heading: Swedish writes them in lower case.                                            |
-| `isoDay`       | The day it is in a timezone is wanted as `2027-08-16`, in every language.                                           |
+| `inWords`      | The same for a day as a string, such as `2027-08-16`, which no timezone moves.                                     |
+| `formatNumber` | A number is written. `Figures` does it itself.                                                                     |
+| `compareNames` | Names or titles are sorted; 2 comes before 10.                                                                     |
+| `capitalised`  | A day or a month stands as a heading: Swedish writes them in lower case.                                           |
+| `isoDay`       | The day it is in a timezone is wanted as `2027-08-16`, in every language.                                          |
 
 ## Tile pages
 

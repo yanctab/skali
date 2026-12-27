@@ -10,6 +10,7 @@ import {
   Panel,
   Select,
   TextInput,
+  dateFormat,
 } from "@skali/kit";
 import { useEffect, useState } from "react";
 import { client } from "./client";
@@ -191,7 +192,15 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
 function UserItem({ groups, ...props }: UserProps & { groups: Group[] }) {
   const { user, onChanged, onGone } = props;
   const lastLogin =
-    user.last_login_at === null ? "Never" : new Date(user.last_login_at).toLocaleString();
+    user.last_login_at === null
+      ? "Never"
+      : dateFormat({
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        }).format(new Date(user.last_login_at));
   return (
     <li className="break-words">
       <Panel>
