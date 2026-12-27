@@ -31,7 +31,7 @@ pub struct Attachment {
 /// Why a mail was not sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MailError {
-    /// The deployment has no SMTP settings.
+    /// Mail is not set up: neither the deployment nor an admin has settings.
     NotConfigured,
     /// The mail has no address.
     NoRecipients,
