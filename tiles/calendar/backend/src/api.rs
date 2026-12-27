@@ -15,7 +15,7 @@ use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
 use crate::events::{Filter, Page};
-use crate::source::{Invalid, Kind, Source, SourceRecord, Status};
+use crate::source::{Invalid, Kind, Skipped, Source, SourceRecord, Status};
 use crate::sync::{self, By, Counts, Outcome, Preview, Run, SyncError, Trigger};
 use crate::{events, fetch, repo, season, zone};
 
@@ -476,9 +476,18 @@ pub struct ListedRun {
     #[serde(flatten)]
     pub counts: Counts,
     pub error: Option<String>,
+    /// The first of the events that could not be read.
+    pub skipped: Vec<Skipped>,
+    /// How many could not be read.
+    pub skipped_count: usize,
 }
 
-fn listed_run(run: Run, timezone: Tz) -> ListedRun {
+/// How many skipped events a listed run names.
+const NAMED_SKIPPED: usize = 20;
+
+fn listed_run(mut run: Run, timezone: Tz) -> ListedRun {
+    let skipped_count = run.skipped.len();
+    run.skipped.truncate(NAMED_SKIPPED);
     ListedRun {
         id: run.id,
         trigger: run.trigger,
@@ -487,6 +496,8 @@ fn listed_run(run: Run, timezone: Tz) -> ListedRun {
         result: run.result,
         counts: run.counts,
         error: run.error,
+        skipped: run.skipped,
+        skipped_count,
     }
 }
 

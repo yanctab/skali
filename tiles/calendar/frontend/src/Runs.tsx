@@ -12,12 +12,30 @@ export interface Run {
   cancelled: number;
   deleted: number;
   error: string | null;
+  /** The first of the events that could not be read. */
+  skipped: SkippedEvent[];
+  skipped_count: number;
+}
+
+export interface SkippedEvent {
+  title: string;
+  /** Absent when the event has no start that can be read. */
+  date: string | null;
+  reason: "no_start" | "no_uid" | "same_uid" | "recurrence_not_understood";
 }
 
 const triggers: Record<Run["trigger"], string> = {
   manual: "Sync now",
   cli: "Command",
   schedule: "Daily",
+};
+
+// In the words of the command
+const reasons: Record<SkippedEvent["reason"], string> = {
+  no_start: "no readable start",
+  no_uid: "no uid",
+  same_uid: "the uid of an earlier event",
+  recurrence_not_understood: "recurrence not understood",
 };
 
 const results: Record<Run["result"], string> = {
@@ -33,12 +51,34 @@ function said({ result, added, updated, cancelled, deleted, error }: Run): strin
   return `Why: ${error}. It would have been ${counts}.`;
 }
 
-function shortDate(time: string): string {
+function shortDate(time: string, year?: "numeric"): string {
   return new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
     month: "short",
+    year,
     timeZone: "UTC",
   }).format(new Date(`${time.slice(0, 10)}T00:00:00Z`));
+}
+
+/** The events a sync could not read, when there are any. */
+function Skipped({ skipped, skipped_count }: Run) {
+  if (skipped_count === 0) return null;
+  const leftOut = skipped_count - skipped.length;
+  return (
+    <>
+      <p className="pt-1">
+        {skipped_count} {skipped_count === 1 ? "event" : "events"} skipped:
+      </p>
+      <ul>
+        {skipped.map(({ title, date, reason }, index) => (
+          <li key={index}>
+            {`${date ? shortDate(date, "numeric") : "no date"}, ${title}: ${reasons[reason]}`}
+          </li>
+        ))}
+        {leftOut > 0 && <li>and {leftOut} more</li>}
+      </ul>
+    </>
+  );
 }
 
 /** The last syncs of a source, the latest first. */
@@ -64,6 +104,7 @@ export function Runs({ runs }: { runs: Run[] }) {
           }
         >
           {said(run)}
+          <Skipped {...run} />
         </Row>
       ))}
     </RowList>

@@ -202,3 +202,30 @@ fn a_sync_prints_the_events_it_skipped_as_a_dry_run_does() {
         );
     });
 }
+
+#[test]
+fn the_run_log_names_twenty_skipped_events_and_counts_all() {
+    run(async {
+        let (app, admin) = app().await;
+        command(&app, &["source", "add", "club", "--url", URL]).await;
+        let events: String = (1..=21)
+            .map(|n| format!("BEGIN:VEVENT\nUID:{n}\nSUMMARY:Utan tid {n}\nEND:VEVENT\n"))
+            .collect();
+        let feed = Feed::of(&events);
+        command(&app, &["sync", "club", "--file", feed.path()]).await;
+        let logged = app.get(&admin, "/sync/sources/1").await.body["runs"][0].clone();
+        let named = logged["skipped"].as_array().map(Vec::len);
+        assert_eq!(
+            (
+                named,
+                logged["skipped_count"].as_u64(),
+                &logged["skipped"][0]
+            ),
+            (
+                Some(20),
+                Some(21),
+                &serde_json::json!({"title": "Utan tid 1", "date": null, "reason": "no_start"})
+            )
+        );
+    });
+}
