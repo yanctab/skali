@@ -2,6 +2,7 @@ import { createClient } from "@skali/client";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
+import { PostPictureTab } from "../../../tiles/calendar/frontend/src/post/PostPictureTab";
 import { SampleView } from "../../../tiles/calendar/frontend/src/post/Sample";
 import { saveLook, type Look } from "../../../tiles/calendar/frontend/src/post/Look";
 import { LookSaved } from "../../../tiles/calendar/frontend/src/post/LookSaved";
@@ -46,4 +47,16 @@ it("says whether saving the look updated the sample", async () => {
     said: [true, true],
     updated: true,
   });
+});
+
+it("has no panel of its own for the sample on the Picture tab", () => {
+  const client = createClient(
+    async () => Response.json({}),
+    () => {},
+    () => {},
+  );
+
+  const tab = renderToStaticMarkup(h(PostPictureTab, { client, moduleId: "calendar" }));
+
+  expect([tab.includes("Save as sample"), tab.includes(">Sample<")]).toEqual([false, false]);
 });

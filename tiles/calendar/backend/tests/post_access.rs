@@ -175,7 +175,7 @@ fn the_weekend_posts_settings_are_a_hidden_tile_of_their_own_in_the_panel_config
 }
 
 /// Every route of the weekend post's settings.
-const SETTINGS_ROUTES: [(&str, &str); 17] = [
+const SETTINGS_ROUTES: [(&str, &str); 16] = [
     ("GET", "/admin/weekend-post/settings"),
     ("PUT", "/admin/weekend-post/settings"),
     ("GET", "/admin/weekend-post/mail"),
@@ -189,7 +189,6 @@ const SETTINGS_ROUTES: [(&str, &str); 17] = [
     ("GET", "/admin/weekend-post/look"),
     ("PUT", "/admin/weekend-post/look"),
     ("POST", "/admin/weekend-post/preview"),
-    ("POST", "/admin/weekend-post/sample"),
     ("GET", "/admin/weekend-post/venues"),
     ("GET", "/admin/weekend-post/background"),
     ("POST", "/admin/weekend-post/background"),
@@ -214,7 +213,7 @@ fn a_grant_of_weekend_post_admin_opens_every_setting_and_not_the_sources() {
     run(async {
         assert_eq!(
             let_in_with("weekend-post-admin").await,
-            (vec![true; 17], 403)
+            (vec![true; 16], 403)
         );
     });
 }
@@ -222,13 +221,13 @@ fn a_grant_of_weekend_post_admin_opens_every_setting_and_not_the_sources() {
 #[test]
 fn a_grant_of_calendar_admin_opens_no_setting_of_the_weekend_post() {
     run(async {
-        assert_eq!(let_in_with("calendar-admin").await, (vec![false; 17], 200));
+        assert_eq!(let_in_with("calendar-admin").await, (vec![false; 16], 200));
     });
 }
 
 #[test]
 fn a_grant_of_weekend_post_opens_no_setting() {
     run(async {
-        assert_eq!(let_in_with("weekend-post").await, (vec![false; 17], 403));
+        assert_eq!(let_in_with("weekend-post").await, (vec![false; 16], 403));
     });
 }

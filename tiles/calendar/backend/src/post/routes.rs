@@ -328,21 +328,6 @@ pub(super) async fn redraw_saved_sample(ctx: &Ctx) -> Option<()> {
     redraw_sample(ctx, look).await.map(|_| ())
 }
 
-/// `POST /admin/weekend-post/sample`: the saved look drawn as the sample.
-pub async fn save_sample(ctx: Ctx) -> Response {
-    let Ok(Ok(look)) = saved::load(ctx.db())
-        .await
-        .map(|fields| fields.look(LookInput::default()))
-    else {
-        return failed();
-    };
-    match redraw_sample(&ctx, look).await {
-        Some(None) => StatusCode::NO_CONTENT.into_response(),
-        Some(Some(refusal)) => refused(StatusCode::CONFLICT, refusal.reason),
-        None => failed(),
-    }
-}
-
 /// `GET /admin/weekend-post/settings`.
 pub async fn read_settings(ctx: Ctx) -> Response {
     match settings::load(ctx.db()).await {

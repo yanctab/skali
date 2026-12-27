@@ -39,7 +39,7 @@ it("has three tabs for the weekend post, each with its own settings", () => {
   expect([tabsOf(page), views]).toEqual([
     ["Picture", "Text and venues", "Recipients and weekly mail"],
     [
-      ["Background", "Look", "Sample"],
+      ["Background", "Look"],
       ["Templates", "Venues"],
       ["Weekly mail", "Recipients", "Send to everyone now", "Last sendings"],
     ],

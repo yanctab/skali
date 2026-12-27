@@ -221,11 +221,6 @@ pub fn module() -> Module {
                 "post.configure",
                 post::routes::preview,
             ),
-            Route::post(
-                "/admin/weekend-post/sample",
-                "post.configure",
-                post::routes::save_sample,
-            ),
             Route::get(
                 "/admin/weekend-post/venues",
                 "post.configure",
