@@ -313,6 +313,31 @@ pub async fn read_game_teams(ctx: Ctx) -> Response {
     listed("teams", events::teams(ctx.db(), Some(&GAMES)).await)
 }
 
+/// `GET /events/{id}/description` and its like of the team calendar.
+pub async fn read_description(ctx: Ctx, Path(id): Path<i64>) -> Response {
+    described(&ctx, id, None).await
+}
+
+/// `GET /games/events/{id}/description`: of a match or a cup only.
+pub async fn read_game_description(ctx: Ctx, Path(id): Path<i64>) -> Response {
+    described(&ctx, id, Some(&GAMES)).await
+}
+
+/// The description of an event, to a logged-in user only: it is free text of
+/// many people. A visitor is answered as for an event without one, and not
+/// refused, which would send the page away as one that is not permitted.
+async fn described(ctx: &Ctx, id: i64, kinds: Option<&[Kind]>) -> Response {
+    let read = match ctx.actor().user() {
+        Some(_) => events::description(ctx.db(), id, kinds).await,
+        None => Ok(Some(String::new())),
+    };
+    match read {
+        Ok(Some(description)) => Json(json!({ "description": description })).into_response(),
+        Ok(None) => refused(StatusCode::NOT_FOUND, "event_unknown"),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
 /// What was read, under `name`.
 fn listed(name: &str, read: Result<impl Serialize, sqlx::Error>) -> Response {
     match read {

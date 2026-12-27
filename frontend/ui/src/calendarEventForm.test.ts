@@ -68,6 +68,7 @@ function opens(view: (typeof views)[number], holder: boolean): string[] {
       date: "2098-09-01",
       events: [imported, added],
       changes: holder ? changes : undefined,
+      onOpen() {},
       onView() {},
       onDate() {},
     }),
@@ -75,13 +76,15 @@ function opens(view: (typeof views)[number], holder: boolean): string[] {
   return [...html.matchAll(/aria-label="Open ([^"]*)"/g)].map(([, name]) => name!);
 }
 
-it("opens an event added in skali from the day, week and month grid, for holders only", () => {
-  const name = "18:00, Added practice, P12, Practice, Monday 1 September";
+it("opens every event from the day, week and month grid, for everyone", () => {
+  const name = (title: string) => `18:00, ${title}, P12, Practice, Monday 1 September`;
+  const both = [name("Imported practice"), name("Added practice")];
+  const inDay = both.map((named) => named.replace("P12,", "P12, North Hall,"));
   const grids = ["day", "week", "month"] as const;
   expect(grids.map((view) => [opens(view, true), opens(view, false)])).toEqual([
-    [[name.replace("P12,", "P12, North Hall,")], []],
-    [[name], []],
-    [[name], []],
+    [inDay, inDay],
+    [both, both],
+    [both, both],
   ]);
 });
 

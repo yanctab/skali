@@ -11,6 +11,7 @@ import {
 } from "@skali/kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarViews } from "./CalendarViews";
+import { OpenedEvent, readDescription } from "./EventDetails";
 import { EventForm } from "./EventForm";
 import {
   dayToAdd,
@@ -161,6 +162,8 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     asked: number;
   } | null>(null);
   const [deleting, setDeleting] = useState<CalendarEvent | null>(null);
+  // The event whose details are shown
+  const [details, setDetails] = useState<CalendarEvent | null>(null);
   // What went wrong with a change that has no form to say it in
   const [refused, setRefused] = useState<string | null>(null);
   // Counts the changes made here, so that everything is read again after one
@@ -177,6 +180,11 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
       () => {},
     );
   }, [client, moduleId, preset.prefix]);
+
+  const description = useCallback(
+    (id: number) => readDescription(client, moduleId, preset.prefix, id),
+    [client, moduleId, preset.prefix],
+  );
 
   const read = useCallback(
     async (filter: Filter, start: string, earlier: boolean, offset: number) => {
@@ -340,6 +348,19 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     },
   };
 
+  // The details close first, and the focus is back on the event they were of
+  const fromDetails: Changes = {
+    ...changes,
+    onEdit(event) {
+      setDetails(null);
+      changes.onEdit(event);
+    },
+    onDelete(event) {
+      setDetails(null);
+      changes.onDelete(event);
+    },
+  };
+
   /** Closes the form and reads everything again, with the change in it. */
   function done() {
     setForm(null);
@@ -448,6 +469,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
           view={view}
           onView={changeView}
           changes={editor ? changes : undefined}
+          onOpen={setDetails}
           date={date}
           onDate={setPicked}
           noun={preset.noun}
@@ -470,6 +492,15 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
               : undefined
           }
         />
+        {details && (
+          <OpenedEvent
+            key={details.id}
+            event={details}
+            read={description}
+            changes={editor ? fromDetails : undefined}
+            onClose={() => setDetails(null)}
+          />
+        )}
       </div>
     </PageLayout>
   );

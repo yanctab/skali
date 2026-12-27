@@ -10,6 +10,7 @@ export { Card, cardTargetClass } from "./Card";
 export { Checkbox, Switch } from "./Checkbox";
 export { ConfirmDialog } from "./ConfirmDialog";
 export { CopyField } from "./CopyField";
+export { Dialog } from "./Dialog";
 export { Eyebrow } from "./Eyebrow";
 export { Figures } from "./Figures";
 export { FormField } from "./FormField";

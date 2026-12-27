@@ -115,6 +115,7 @@ pub fn module() -> Module {
             Route::get("/events/{id}", "edit", manual::read),
             Route::put("/events/{id}", "edit", manual::update),
             Route::delete("/events/{id}", "edit", manual::delete),
+            Route::get("/events/{id}/description", "read", api::read_description),
             Route::get("/filter", "read", |ctx: Ctx| saved::read(ctx, "calendar")),
             Route::put("/filter", "read", |ctx: Ctx, body| {
                 saved::save(ctx, "calendar", body)
@@ -124,6 +125,11 @@ pub fn module() -> Module {
             Route::get("/may-edit", "read", api::may_edit),
             Route::get("/timezone", "read", api::timezone),
             Route::get("/team/events", "team.read", api::read_team_events),
+            Route::get(
+                "/team/events/{id}/description",
+                "team.read",
+                api::read_description,
+            ),
             Route::get("/team/seasons", "team.read", api::read_seasons),
             Route::get("/team/teams", "team.read", api::read_teams),
             Route::get("/team/may-edit", "team.read", api::may_edit),
@@ -135,6 +141,11 @@ pub fn module() -> Module {
                 saved::save(ctx, "team-calendar", body)
             }),
             Route::get("/games", "games.read", api::read_games),
+            Route::get(
+                "/games/events/{id}/description",
+                "games.read",
+                api::read_game_description,
+            ),
             Route::get("/games/seasons", "games.read", api::read_game_seasons),
             Route::get("/games/teams", "games.read", api::read_game_teams),
             Route::get("/games/may-edit", "games.read", api::may_edit),
