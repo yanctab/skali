@@ -3,7 +3,8 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { SampleView } from "../../../tiles/calendar/frontend/src/post/Sample";
-import { saveSample } from "../../../tiles/calendar/frontend/src/post/SaveSample";
+import { saveLook, type Look } from "../../../tiles/calendar/frontend/src/post/Look";
+import { LookSaved } from "../../../tiles/calendar/frontend/src/post/LookSaved";
 import { WeekendPostPage } from "../../../tiles/calendar/frontend/src/post/WeekendPostPage";
 
 it("shows the sample before Generate, or that there is none", () => {
@@ -25,25 +26,24 @@ it("shows the sample before Generate, or that there is none", () => {
   }).toEqual({ page: true, missing: [true, false] });
 });
 
-it("saves the sample, or says why none was saved", async () => {
-  const sent: string[] = [];
+it("says whether saving the look updated the sample", async () => {
   const client = createClient(
-    async (path, init) => {
-      sent.push(`${init?.method} ${String(path)}`);
-      return sent.length === 1
-        ? new Response(null, { status: 204 })
-        : Response.json({ reason: "no_background" }, { status: 409 });
-    },
+    async () => Response.json({ sample_refused: "no_background" }),
     () => {},
     () => {},
   );
 
-  const saved = await saveSample(client, "calendar");
-  const refused = await saveSample(client, "calendar");
+  const saved = await saveLook(client, "calendar", {} as Look);
+  const said = renderToStaticMarkup(h(LookSaved, { sample: saved.sample }));
+  const updated = renderToStaticMarkup(h(LookSaved, { sample: null }));
 
-  expect({ sent: sent[0], saved, refused }).toEqual({
-    sent: "POST /api/modules/calendar/admin/weekend-post/sample",
-    saved: null,
-    refused: "No background yet. Upload one above, then save the sample.",
+  expect({
+    saved,
+    said: [said.includes("Look saved."), said.includes("No background yet")],
+    updated: updated.includes("Look saved and sample updated."),
+  }).toEqual({
+    saved: { refused: null, sample: "no_background" },
+    said: [true, true],
+    updated: true,
   });
 });

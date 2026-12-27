@@ -1,6 +1,7 @@
 import { Button, Message, Palette, Panel, SectionTitle, type TilePageProps } from "@skali/kit";
 import { useEffect, useState, type FormEvent } from "react";
 import { LOOK, LookFields, saveLook, type Look } from "./Look";
+import { LookSaved } from "./LookSaved";
 import { Preview } from "./Preview";
 
 interface LookSectionProps extends Pick<TilePageProps, "client" | "moduleId"> {
@@ -12,7 +13,8 @@ interface LookSectionProps extends Pick<TilePageProps, "client" | "moduleId"> {
 export function LookSection({ client, moduleId, background }: LookSectionProps) {
   const [look, setLook] = useState<Look | null>(null);
   const [saving, setSaving] = useState(false);
-  const [said, setSaid] = useState("");
+  // Set once the look is saved
+  const [saved, setSaved] = useState<{ sample: string | null } | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
 
@@ -27,14 +29,14 @@ export function LookSection({ client, moduleId, background }: LookSectionProps) 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!look) return;
-    setSaid("");
+    setSaved(null);
     setRefused(null);
     setFailed(null);
     setSaving(true);
     try {
-      const reason = await saveLook(client, moduleId, look);
-      setRefused(reason);
-      if (!reason) setSaid("Look saved.");
+      const { refused, sample } = await saveLook(client, moduleId, look);
+      setRefused(refused);
+      if (!refused) setSaved({ sample });
     } catch {
       setFailed("Could not save the look. Try again.");
     }
@@ -57,7 +59,7 @@ export function LookSection({ client, moduleId, background }: LookSectionProps) 
                 refused={refused}
                 onChange={(written) => {
                   setLook(written);
-                  setSaid("");
+                  setSaved(null);
                 }}
               />
             </div>
@@ -66,9 +68,7 @@ export function LookSection({ client, moduleId, background }: LookSectionProps) 
             <Button type="submit" disabled={saving}>
               Save look
             </Button>
-            <p role="status" className={said ? "" : "sr-only"}>
-              {said}
-            </p>
+            {saved && <LookSaved sample={saved.sample} />}
           </form>
         </div>
       ) : (

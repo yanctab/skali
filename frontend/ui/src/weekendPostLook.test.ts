@@ -42,7 +42,7 @@ it("sets the look in fields beside a preview with the list area outlined", async
   );
 
   const drawn = await drawPreview(client, "calendar", look);
-  const refused = await saveLook(client, "calendar", look);
+  const { refused } = await saveLook(client, "calendar", look);
   const fields = renderToStaticMarkup(h(LookFields, { look, refused, onChange: () => {} }));
   const preview = renderToStaticMarkup(h(PreviewView, { look, ...drawn }));
 

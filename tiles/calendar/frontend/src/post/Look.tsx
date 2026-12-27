@@ -71,13 +71,18 @@ export function refusalText(reason: string | null): string | undefined {
   return refusals[reason ?? ""]?.said;
 }
 
-/** Saves the look; the server's reason when it refuses a field, or null. */
+/**
+ * Saves the look. `refused` is the server's reason when it refuses a field, and
+ * `sample` why the saved look has no new sample; each is null otherwise.
+ */
 export async function saveLook(client: Client, moduleId: string, look: Look) {
   try {
-    await client.writeModule(moduleId, "PUT", LOOK, look);
-    return null;
+    const answer = await client.putModule<{ sample_refused: string | null }>(moduleId, LOOK, look);
+    return { refused: null, sample: answer.sample_refused };
   } catch (error) {
-    if (error instanceof ApiError && refusalText(error.reason)) return error.reason;
+    if (error instanceof ApiError && refusalText(error.reason)) {
+      return { refused: error.reason, sample: null };
+    }
     throw error;
   }
 }

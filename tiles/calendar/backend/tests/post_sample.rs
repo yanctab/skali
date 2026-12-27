@@ -125,3 +125,32 @@ fn saving_the_look_stores_a_sample_drawn_with_that_look() {
         assert!(stored(&app).await == drawn);
     });
 }
+
+#[test]
+fn saving_the_look_with_no_background_keeps_the_old_sample_and_says_why() {
+    run(async {
+        let app = TestApp::new(tile_calendar::module()).await;
+        let admin = app.admin().await;
+        // A background cannot be taken away, so the old sample is put there
+        sqlx::query(
+            "INSERT INTO calendar.post_image (kind, bytes, content_type, size)
+             VALUES ('sample', 'old', 'image/png', 3)",
+        )
+        .execute(app.db())
+        .await
+        .unwrap();
+
+        let saved = app.send(&admin, "PUT", LOOK, look()).await;
+
+        let read = app.get(&admin, LOOK).await;
+        assert_eq!(
+            (
+                saved.status,
+                saved.body["sample_refused"].clone(),
+                read.body["font"].clone(),
+                stored(&app).await
+            ),
+            (200, json!("no_background"), json!("Oswald"), b"old".to_vec())
+        );
+    });
+}

@@ -249,6 +249,8 @@ export interface Client {
   ): Promise<void>;
   /** A POST to a module whose answer says what happened; `path` as for `readModule`. */
   postModule<T>(moduleId: string, path: string, body: unknown): Promise<T>;
+  /** The same for a PUT. */
+  putModule<T>(moduleId: string, path: string, body: unknown): Promise<T>;
   /**
    * Sends a file as it is to a module's route, such as one to be converted,
    * and gives the answer; `path` as for `readModule`.
@@ -415,6 +417,8 @@ export function createClient(
       write(modulePath(moduleId, path), body, refused, method),
     postModule: async <T>(moduleId: string, path: string, body: unknown) =>
       (await (await send(modulePath(moduleId, path), body)).json()) as T,
+    putModule: async <T>(moduleId: string, path: string, body: unknown) =>
+      (await (await send(modulePath(moduleId, path), body, refused, "PUT")).json()) as T,
     sendFile: async <T>(moduleId: string, path: string, file: Blob) =>
       (await (await send(modulePath(moduleId, path), file)).json()) as T,
     me,

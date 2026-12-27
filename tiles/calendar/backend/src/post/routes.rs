@@ -369,7 +369,8 @@ pub async fn read_look(ctx: Ctx) -> Response {
     }
 }
 
-/// `PUT /admin/weekend-post/look`.
+/// `PUT /admin/weekend-post/look`: stores the look and draws the sample with
+/// it. The answer is the look, and why there is no new sample, if so.
 pub async fn put_look(ctx: Ctx, body: Result<Json<Fields>, JsonRejection>) -> Response {
     let Ok(Json(mut fields)) = body else {
         return refused(StatusCode::BAD_REQUEST, "look_invalid");
@@ -387,10 +388,12 @@ pub async fn put_look(ctx: Ctx, body: Result<Json<Fields>, JsonRejection>) -> Re
     if ctx.audit(action, None, json!({})).await.is_err() {
         return failed();
     }
-    if redraw_sample(&ctx, look).await.is_none() {
+    let Some(refusal) = redraw_sample(&ctx, look).await else {
         return failed();
-    }
-    Json(fields).into_response()
+    };
+    let mut answer = json!(fields);
+    answer["sample_refused"] = json!(refusal.map(|refusal| refusal.reason));
+    Json(answer).into_response()
 }
 
 /// `GET /admin/weekend-post/venues`: the venues of the games of the next

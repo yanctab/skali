@@ -22,6 +22,15 @@ export const sv: typeof en = {
   pictureTab: "Bild",
   textTab: "Text och hemmaplaner",
   mailTab: "Mottagare och veckoutskick",
+  lookSaved: "Utseendet sparades.",
+  lookAndSampleSaved: "Utseendet sparades och exempelbilden uppdaterades.",
+  sampleNoBackground:
+    "Det finns ingen bakgrundsbild än, så exempelbilden ritades inte. Ladda upp en ovanför.",
+  sampleTooMany:
+    "De påhittade matcherna får inte plats på ytan, så exempelbilden uppdaterades inte. Gör ytan större och spara utseendet igen.",
+  sampleTooWide:
+    "En påhittad match är för bred för ytan, så exempelbilden uppdaterades inte. Gör ytan bredare och spara utseendet igen.",
+  sampleNotDrawn: "Exempelbilden kunde inte ritas. Ladda upp bakgrundsbilden igen.",
   noBackground:
     "Ingen bakgrundsbild har laddats upp än. En admin behöver ladda upp en under fliken Bild i Inställningar för helginlägget.",
   noHomeVenues:
