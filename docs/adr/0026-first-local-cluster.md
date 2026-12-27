@@ -6,7 +6,8 @@
   `migrate` Job, network policies later; §4: how a new version starts), ADR 0004 (cargo-chef, tags),
   ADR 0003 (no `skali worker`, tags), ADR 0001 (no `skali worker`). See "Edits made in other
   documents" at the end.
-- Revised by: ADR 0027 (the tick guard of §7; what production means; Argo CD)
+- Revised by: ADR 0027 (the tick guard of §7; what production means; Argo CD), ADR 0035 (§3:
+  secrets and backups)
 
 ## Context
 
@@ -63,6 +64,9 @@ cluster.
 
 (ADR 0027: Argo CD is decided there. `just cluster-up` leaves a deployment that Argo CD owns alone.
 Secrets and backups get a decision record of their own.)
+
+(ADR 0035: secrets in git with sops and age, put into the cluster by a recipe; backups by
+CloudNativePG's Barman Cloud plugin to an S3 server outside the cluster, RustFS locally.)
 
 ### 4. The database's locale is always set explicitly
 
