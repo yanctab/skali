@@ -14,6 +14,7 @@ import {
 import { Clock } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { client } from "./client";
+import { generalTexts } from "./texts/general";
 
 /** The names to choose from; the browser leaves out `UTC`. */
 const timezones = [...Intl.supportedValuesOf("timeZone"), "UTC"];
@@ -56,7 +57,7 @@ export async function saveTimezone(
     return null;
   } catch (error) {
     if (error instanceof ApiError && error.reason === "timezone_unknown") {
-      return "That timezone is not known. Choose one from the list.";
+      return generalTexts.unknownTimezone;
     }
     throw error;
   }
@@ -80,13 +81,13 @@ export function GeneralSettingsView(props: GeneralSettingsViewProps) {
   const time = zone && localTime(zone, now);
   return (
     <Panel>
-      <SectionTitle icon={<Clock size={20} />}>Time</SectionTitle>
+      <SectionTitle icon={<Clock size={20} />}>{generalTexts.time}</SectionTitle>
       <form onSubmit={onSave} className="flex flex-col gap-5">
         <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
           <div className="w-full max-w-sm">
             <FormField
-              label="Timezone"
-              hint="To see other choices, clear the field and type a city, such as Auckland."
+              label={generalTexts.timezone}
+              hint={generalTexts.timezoneHint}
               error={refusal ?? undefined}
             >
               <TextInput
@@ -106,14 +107,14 @@ export function GeneralSettingsView(props: GeneralSettingsViewProps) {
           </div>
           {time && (
             <div className="flex flex-col gap-1.5">
-              <Hint>Local time there</Hint>
+              <Hint>{generalTexts.localTime}</Hint>
               <p className="font-semibold">{time}</p>
             </div>
           )}
         </div>
         <div>
           <Button type="submit" aria-disabled={waiting}>
-            Save
+            {generalTexts.save}
           </Button>
         </div>
       </form>
@@ -148,7 +149,7 @@ export function GeneralPage() {
         setSettings(stored);
         setWritten(stored.timezone);
       })
-      .catch(() => setMessage("Could not load the settings. Reload the page."));
+      .catch(() => setMessage(generalTexts.loadFailed));
   }, []);
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -172,14 +173,14 @@ export function GeneralPage() {
       setWritten(stored.timezone);
       setSaved(true);
     } catch {
-      setMessage("Could not save the timezone. Try again.");
+      setMessage(generalTexts.saveFailed);
     } finally {
       setWaiting(false);
     }
   }
 
   return (
-    <PageLayout title="General" lead="Settings that every tile goes by.">
+    <PageLayout title={generalTexts.title} lead={generalTexts.lead}>
       <div className="flex max-w-3xl flex-col gap-5">
         {settings ? (
           <GeneralSettingsView
@@ -195,11 +196,11 @@ export function GeneralPage() {
             onSave={(event) => void save(event)}
           />
         ) : (
-          <Panel>{message ? <Message>{message}</Message> : <p>Loading the settings.</p>}</Panel>
+          <Panel>{message ? <Message>{message}</Message> : <p>{generalTexts.loading}</p>}</Panel>
         )}
         {settings && message && <Message>{message}</Message>}
         {/* Always there, so that screen readers notice when it gets its text */}
-        <p role="status">{saved && "Saved."}</p>
+        <p role="status">{saved && generalTexts.saved}</p>
       </div>
     </PageLayout>
   );
