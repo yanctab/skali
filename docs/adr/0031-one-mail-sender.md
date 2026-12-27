@@ -9,6 +9,8 @@
 - Revised by: ADR 0033 (§1: an admin may also store the settings on the General page, with the
   password encrypted; the deployment's settings, when given, are used as a whole; the sender reads
   the settings at each send; §2: `ctx.mail()` also gives a read of the mail's state)
+- Revised by: ADR 0034 (§2: the mail call also sends to every admin, `send_to_admins`, without the
+  module seeing their addresses)
 
 ## Context
 
@@ -66,6 +68,8 @@ ctx.mail().send(Mail {
   the context a tool call gets. A module that keeps the context of a route, a command or its tick
   and sends with it from a tool breaks the contract; review catches that. Tools get the same `Ctx` type as routes, so a type of their own would grow the
   contract more than this rule needs. A later decision can change the rule.
+- (Revised by ADR 0034: `ctx.mail().send_to_admins(..)` sends the same kind of mail to every
+  admin, one each, and gives back how many it reached, never their addresses.)
 - `skali-testing` and the server's tests give the context a recording outbox, which a test reads
   back. Nothing is sent.
 
@@ -116,3 +120,8 @@ ctx.mail().send(Mail {
   consequences.
 - ADR 0005: header line; §10 mail is shared code in skali.
 - ADR 0002: a pointer from the SMTP requirement to this record.
+
+## Edits made in other documents (2026-12-27)
+
+- By ADR 0034, in this record: header line; note in §2 that the mail call also sends to the
+  admins.

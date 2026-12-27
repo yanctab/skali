@@ -19,6 +19,8 @@
 - Revised by: ADR 0031 (§2: the context also sends mail; §3: mail is no longer the module's own)
 - Revised by: ADR 0032 (§2: the context also gives the language in force)
 - Revised by: ADR 0033 (§2: the context also says whether mail is set up)
+- Revised by: ADR 0034 (§2: the contract also holds a tile's note on its card; the context also
+  gives a page's address)
 
 ## Context
 
@@ -64,6 +66,9 @@ The contract between skali and a module is:
   its own.)
   (Revised by ADR 0033: the context also says whether mail is set up, `ctx.mail()`'s state, with
   nothing secret in it.)
+  (Revised by ADR 0034: a module may give a tile a note, read by the server when it builds the
+  panel, `Module::tile_note(..)`; the context also gives a page's public address,
+  `ctx.page_url(..)`.)
 
 Nothing else is part of the contract now.
 
@@ -155,3 +160,8 @@ Nothing else is part of the contract now.
 
 - By ADR 0031, in this record: header line; note in §2 that the context sends mail; mail taken
   out of the list in §3; note in the consequences.
+
+## Edits made in other documents (2026-12-27)
+
+- By ADR 0034, in this record: header line; note in §2 that the contract also holds a tile's note
+  and the context gives a page's address.
