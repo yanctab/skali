@@ -274,10 +274,16 @@ pub(crate) async fn set(
     refuse_over(deployment)?;
     let smtp = checked(change)?;
     let mut to = Stored::from(&smtp);
-    to.password = match (smtp.security.login(), &deployment.key) {
-        (Some(login), Some(key)) => Some(key.seal(&login.password, &to.bound())),
-        _ => None,
-    };
+    if let Some(login) = smtp.security.login() {
+        let key = deployment.key.as_ref().ok_or_else(|| {
+            SetError::Invalid(
+                "the deployment has no key (SKALI_SECRET_KEY), so a password cannot be stored; \
+                 make one with `skali secret-key new`"
+                    .to_string(),
+            )
+        })?;
+        to.password = Some(key.seal(&login.password, &to.bound()));
+    }
     let mut tx = pool.begin().await?;
     // Locked, so that a change made at the same time cannot make `from` wrong
     let from = select(&mut *tx, "FOR UPDATE").await?;
@@ -470,6 +476,29 @@ mod tests {
                 json(shown)["password"].clone()
             ),
             (0, serde_json::json!("a password is set"))
+        );
+    }
+
+    #[tokio::test]
+    async fn with_no_key_a_password_is_refused_and_settings_without_a_login_are_stored() {
+        let db = deployment().await;
+        let args = [&SET[..], &["--user", "panel", "--password-stdin"]].concat();
+        let refused = run(&db, ANN, &[], PASSWORD, &args).await;
+        let stored_then = json(mail(&db, &[]).await);
+        mail(&db, &SET).await.unwrap();
+        assert_eq!(
+            (
+                refused,
+                stored_then,
+                json(mail(&db, &[]).await)["source"].clone()
+            ),
+            (
+                Err("the deployment has no key (SKALI_SECRET_KEY), so a password cannot be \
+                     stored; make one with `skali secret-key new`"
+                    .to_string()),
+                serde_json::json!({ "source": "none" }),
+                serde_json::json!("stored")
+            )
         );
     }
 
