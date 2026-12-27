@@ -30,6 +30,7 @@ mod listing;
 mod logging;
 mod mail;
 mod mail_command;
+mod mail_settings;
 mod mcp;
 mod mcp_limit;
 mod mcp_settings;
@@ -191,6 +192,45 @@ enum SettingsCommand {
         /// The Postgres to use; it must be migrated already
         #[arg(long, env = "SKALI_DATABASE_URL")]
         database_url: Option<String>,
+    },
+    /// Print the mail settings in force, or store or remove the stored ones
+    ///
+    /// The deployment's settings, the SKALI_SMTP_* variables, are used as a
+    /// whole when any of them is set; the stored ones are not used then.
+    Mail {
+        /// The Postgres to use; it must be migrated already
+        #[arg(long, env = "SKALI_DATABASE_URL", global = true)]
+        database_url: Option<String>,
+        #[command(subcommand)]
+        command: Option<MailSettingsCommand>,
+    },
+}
+
+#[derive(Subcommand)]
+enum MailSettingsCommand {
+    /// Store the mail server's settings, all of them at once
+    Set {
+        /// The server's host name
+        #[arg(long)]
+        host: String,
+        /// Its port (587 when left out)
+        #[arg(long)]
+        port: Option<u16>,
+        /// none, starttls or tls (starttls when left out)
+        #[arg(long)]
+        tls: Option<String>,
+        /// The user to sign in as
+        #[arg(long)]
+        user: Option<String>,
+        /// The address every mail is from
+        #[arg(long)]
+        from: String,
+        /// The name shown with that address
+        #[arg(long)]
+        from_name: Option<String>,
+        /// The server keeps the mail for someone to read, and delivers none
+        #[arg(long)]
+        test_inbox: bool,
     },
 }
 
@@ -544,7 +584,9 @@ where
 
     let program = Cli::command().subcommands(modules.iter().filter_map(commands::subcommand));
     let program = hide_env_values(program);
-    let mailer = mail::from_variables(variable);
+    let mailer = mail::from_variables(&variable);
+    // Settings that are partly filled in are refused where a sender is made
+    let deployment_mail = config::Smtp::read(&variable).ok().flatten();
     let matches = match program.try_get_matches_from(args) {
         Ok(matches) => matches,
         Err(error) => return print_usage(error),
@@ -555,7 +597,7 @@ where
         }
     }
     match Cli::from_arg_matches(&matches) {
-        Ok(cli) => execute(cli, build, modules, panel, mailer),
+        Ok(cli) => execute(cli, build, modules, panel, mailer, deployment_mail),
         Err(error) => print_usage(error),
     }
 }
@@ -656,6 +698,7 @@ fn execute(
     modules: Vec<Module>,
     panel: PanelLayout,
     mailer: ConfiguredMail,
+    deployment_mail: Option<config::Smtp>,
 ) -> ExitCode {
     match cli.command {
         Command::PanelNote => {
@@ -684,6 +727,27 @@ fn execute(
                 database_url.as_deref(),
                 &acting,
                 name.as_deref(),
+                &modules,
+            ));
+            print_result(result, "the settings command failed")
+        }
+        Command::Settings {
+            acting,
+            command:
+                SettingsCommand::Mail {
+                    database_url,
+                    command,
+                },
+        } => {
+            let Some(acting) = acting else {
+                tracing::error!("this command needs --as <admin email>");
+                return ExitCode::FAILURE;
+            };
+            let result = block_on(settings_mail(
+                database_url.as_deref(),
+                &acting,
+                command,
+                deployment_mail,
                 &modules,
             ));
             print_result(result, "the settings command failed")
@@ -1103,6 +1167,46 @@ async fn settings_timezone(
             })?;
     }
     settings::timezone(&pool)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// `skali settings mail [set ...] --as <email>`: the mail settings in force,
+/// as JSON, after the change when one is asked for.
+async fn settings_mail(
+    database_url: Option<&str>,
+    acting: &str,
+    command: Option<MailSettingsCommand>,
+    _deployment: Option<config::Smtp>,
+    modules: &[Module],
+) -> Result<String, String> {
+    database::ensure_migrated(database_url, modules).await?;
+    let pool = database::pool(database_url).await?;
+    require_admin(&pool, acting).await?;
+    if let Some(command) = command {
+        let MailSettingsCommand::Set {
+            host,
+            port,
+            tls,
+            user,
+            from,
+            from_name,
+            test_inbox,
+        } = command;
+        let change = mail_settings::MailChange {
+            host,
+            port,
+            tls,
+            user,
+            from,
+            from_name,
+            test_inbox,
+        };
+        mail_settings::set(&pool, &change)
+            .await
+            .map_err(|error| error.to_string())?;
+    }
+    mail_settings::show(&pool)
         .await
         .map_err(|error| error.to_string())
 }

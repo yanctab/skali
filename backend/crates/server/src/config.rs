@@ -79,48 +79,99 @@ impl Smtp {
         if names.iter().all(|name| set(name).is_none()) {
             return Ok(None);
         }
-        let partly = |why: &str| format!("mail is only partly configured: {why}");
-        let (host, from) = match (set("HOST"), set("FROM")) {
-            (Some(host), Some(from)) => (host, from),
-            (None, Some(_)) => return Err(partly("SKALI_SMTP_HOST is missing")),
-            (Some(_), None) => return Err(partly("SKALI_SMTP_FROM is missing")),
-            (None, None) => return Err(partly("SKALI_SMTP_HOST and SKALI_SMTP_FROM are missing")),
-        };
-        if !skali_module_api::well_formed_address(&from) {
-            return Err("SKALI_SMTP_FROM is not one bare address, as name@domain".to_string());
-        }
-        let port = match set("PORT") {
-            Some(port) => port
-                .parse()
+        let port = set("PORT").map(|port| port.parse());
+        let parts = Parts {
+            host: set("HOST"),
+            port: port
+                .transpose()
                 .map_err(|_| "SKALI_SMTP_PORT is not a port number")?,
-            None => 587,
+            tls: set("TLS"),
+            user: set("USER"),
+            password: set("PASSWORD"),
+            from: set("FROM"),
+            from_name: set("FROM_NAME"),
         };
-        let login = || match (set("USER"), set("PASSWORD")) {
-            (Some(user), Some(password)) => Ok(Some(Login { user, password })),
-            (None, None) => Ok(None),
-            (Some(_), None) => Err(partly("SKALI_SMTP_PASSWORD is missing")),
-            (None, Some(_)) => Err(partly("SKALI_SMTP_USER is missing")),
-        };
-        let security =
-            match set("TLS").as_deref() {
-                None | Some("starttls") => Security::StartTls(login()?),
-                Some("tls") => Security::Tls(login()?),
-                Some("none") if set("USER").is_some() || set("PASSWORD").is_some() => return Err(
+        Smtp::from_parts(parts).map(Some).map_err(|why| {
+            let partly = |why: &str| format!("mail is only partly configured: {why}");
+            match why {
+                Unusable::NoHost => partly("SKALI_SMTP_HOST is missing"),
+                Unusable::NoSender => partly("SKALI_SMTP_FROM is missing"),
+                Unusable::NoHostNorSender => {
+                    partly("SKALI_SMTP_HOST and SKALI_SMTP_FROM are missing")
+                }
+                Unusable::NoPassword => partly("SKALI_SMTP_PASSWORD is missing"),
+                Unusable::NoUser => partly("SKALI_SMTP_USER is missing"),
+                Unusable::BadSender => {
+                    "SKALI_SMTP_FROM is not one bare address, as name@domain".to_string()
+                }
+                Unusable::UnencryptedLogin => {
                     "SKALI_SMTP_TLS is none, and a user or password is never sent unencrypted: \
                      leave out SKALI_SMTP_USER and SKALI_SMTP_PASSWORD, or use starttls or tls"
-                        .to_string(),
-                ),
-                Some("none") => Security::None,
-                Some(_) => return Err("SKALI_SMTP_TLS is not none, starttls or tls".to_string()),
-            };
-        Ok(Some(Smtp {
+                        .to_string()
+                }
+                Unusable::UnknownTls => "SKALI_SMTP_TLS is not none, starttls or tls".to_string(),
+            }
+        })
+    }
+
+    /// The settings these parts make, by the rules that hold wherever they
+    /// come from.
+    pub(crate) fn from_parts(parts: Parts) -> Result<Smtp, Unusable> {
+        let (host, from) = match (parts.host, parts.from) {
+            (Some(host), Some(from)) => (host, from),
+            (None, Some(_)) => return Err(Unusable::NoHost),
+            (Some(_), None) => return Err(Unusable::NoSender),
+            (None, None) => return Err(Unusable::NoHostNorSender),
+        };
+        if !skali_module_api::well_formed_address(&from) {
+            return Err(Unusable::BadSender);
+        }
+        let has_login = parts.user.is_some() || parts.password.is_some();
+        let login = || match (parts.user, parts.password) {
+            (Some(user), Some(password)) => Ok(Some(Login { user, password })),
+            (None, None) => Ok(None),
+            (Some(_), None) => Err(Unusable::NoPassword),
+            (None, Some(_)) => Err(Unusable::NoUser),
+        };
+        let security = match parts.tls.as_deref() {
+            None | Some("starttls") => Security::StartTls(login()?),
+            Some("tls") => Security::Tls(login()?),
+            Some("none") if has_login => return Err(Unusable::UnencryptedLogin),
+            Some("none") => Security::None,
+            Some(_) => return Err(Unusable::UnknownTls),
+        };
+        Ok(Smtp {
             host,
-            port,
+            port: parts.port.unwrap_or(587),
             security,
             from,
-            from_name: set("FROM_NAME"),
-        }))
+            from_name: parts.from_name,
+        })
     }
+}
+
+/// What mail settings are made of, as given: by the variables or by an admin.
+pub(crate) struct Parts {
+    pub host: Option<String>,
+    pub port: Option<u16>,
+    pub tls: Option<String>,
+    pub user: Option<String>,
+    pub password: Option<String>,
+    pub from: Option<String>,
+    pub from_name: Option<String>,
+}
+
+/// Why [`Parts`] make no settings; each caller says it in its own words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unusable {
+    NoHost,
+    NoSender,
+    NoHostNorSender,
+    BadSender,
+    NoPassword,
+    NoUser,
+    UnencryptedLogin,
+    UnknownTls,
 }
 
 /// How the connection is protected. Only an encrypted one carries a login.
@@ -129,6 +180,17 @@ pub enum Security {
     None,
     StartTls(Option<Login>),
     Tls(Option<Login>),
+}
+
+impl Security {
+    /// The name it is set by.
+    pub(crate) fn name(&self) -> &'static str {
+        match self {
+            Security::None => "none",
+            Security::StartTls(_) => "starttls",
+            Security::Tls(_) => "tls",
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
