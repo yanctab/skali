@@ -92,7 +92,11 @@ export function VenuesView(props: VenuesViewProps) {
   );
 }
 
-export function Venues({ client, moduleId }: Pick<TilePageProps, "client" | "moduleId">) {
+export function Venues({
+  client,
+  moduleId,
+  onSaved,
+}: Pick<TilePageProps, "client" | "moduleId"> & { onSaved?: () => void }) {
   const [text, setText] = useState<string | null>(null);
   const [coming, setComing] = useState<Coming[] | null>(null);
   const [saving, setSaving] = useState(false);
@@ -121,6 +125,7 @@ export function Venues({ client, moduleId }: Pick<TilePageProps, "client" | "mod
       const stored = await client.readModule<Settings>(moduleId, SETTINGS);
       setText(stored.home_venues.join("\n"));
       setSaid("Venues saved.");
+      onSaved?.();
     } catch {
       setFailed("Could not save the venues. Try again.");
     }

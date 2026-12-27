@@ -1,3 +1,4 @@
+import { createClient } from "@skali/client";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
@@ -6,6 +7,7 @@ import {
   setupItems,
   type Setup,
 } from "../../../tiles/calendar/frontend/src/post/SetupList";
+import { SettingsView } from "../../../tiles/calendar/frontend/src/post/WeekendPostSettingsPage";
 
 const nothing: Setup = { mail: "missing", background: false, home_venues: 0, recipients: 0 };
 
@@ -61,4 +63,56 @@ it("sends each other missing item to its tab", () => {
     [false, "picture", "text", "mail"],
     ["Upload a background", "Add venues", "Add recipients"],
   ]);
+});
+
+const everything: Setup = { mail: "configured", background: true, home_venues: 2, recipients: 14 };
+
+const page = (setup: Setup) => {
+  const client = createClient(
+    async () => Response.json({}),
+    () => {},
+    () => {},
+  );
+  return renderToStaticMarkup(
+    h(SettingsView, {
+      client,
+      moduleId: "calendar",
+      setup,
+      isAdmin: true,
+      failed: false,
+      selected: "picture",
+      onSelect: () => {},
+      onChanged: () => {},
+    }),
+  );
+};
+
+/** What each tab is called, with what is said of it. */
+const tabs = (markup: string) =>
+  [...markup.matchAll(/<button[^>]*role="tab"[^>]*>(.*?)<\/button>/g)].map((tab) =>
+    tab[1].replace(/<[^>]+>/g, ""),
+  );
+
+it("has a dot on each tab that something is missing on, and none for the mail server", () => {
+  const marked = page({ ...everything, mail: "missing", background: false, recipients: 0 });
+
+  expect(tabs(marked)).toEqual([
+    "Picture, something is missing",
+    "Text and venues",
+    "Recipients and weekly mail, something is missing",
+  ]);
+});
+
+it("folds to one line with four done marks when all is done", () => {
+  const said = read(drawn(everything));
+
+  expect(said).toContain("Everything is set up|Mail server|Background|Home venues|Recipients|");
+  expect(said).not.toContain("Before the first post");
+});
+
+it("stands first on the page, before the tabs' views", () => {
+  const [, content] = page(everything).split("data-page-body");
+
+  expect(content.indexOf("Everything is set up")).toBeGreaterThan(-1);
+  expect(content.indexOf("Everything is set up")).toBeLessThan(content.indexOf('role="tabpanel"'));
 });

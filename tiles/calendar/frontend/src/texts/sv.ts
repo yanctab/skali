@@ -42,6 +42,9 @@ export const sv: typeof en = {
   uploadBackground: "Ladda upp en bakgrundsbild",
   addVenues: "Lägg till hemmaplaner",
   addRecipients: "Lägg till mottagare",
+  setupAllDone: "Allt är klart",
+  somethingMissing: "något saknas",
+  setupUnread: "Listan över vad som återstår kunde inte läsas. Ladda om sidan.",
   lookSaved: "Utseendet sparades.",
   lookAndSampleSaved: "Utseendet sparades och exempelbilden uppdaterades.",
   sampleNoBackground:

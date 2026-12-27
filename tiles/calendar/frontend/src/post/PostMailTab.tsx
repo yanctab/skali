@@ -11,7 +11,11 @@ const MAIL = "/admin/weekend-post/mail";
 type Mail = Schedule & { recipients: Recipient[] };
 
 /** When the weekend post is mailed, to whom, and how the last sendings went. */
-export function PostMailTab({ client, moduleId }: Pick<TilePageProps, "client" | "moduleId">) {
+export function PostMailTab({
+  client,
+  moduleId,
+  onChanged,
+}: Pick<TilePageProps, "client" | "moduleId"> & { onChanged?: () => void }) {
   const [mail, setMail] = useState<Mail | null>(null);
   const [sendings, setSendings] = useState<Sending[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -56,10 +60,12 @@ export function PostMailTab({ client, moduleId }: Pick<TilePageProps, "client" |
             add={async (address) => {
               await client.writeModule(moduleId, "POST", `${MAIL}/recipients`, { address });
               await load();
+              onChanged?.();
             }}
             remove={async (id) => {
               await client.writeModule(moduleId, "DELETE", `${MAIL}/recipients/${id}`);
               await load();
+              onChanged?.();
             }}
           />
         )}

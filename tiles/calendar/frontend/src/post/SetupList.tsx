@@ -1,4 +1,4 @@
-import { Button, buttonClass, Check, Panel, SectionTitle, TriangleAlert } from "@skali/kit";
+import { Badge, Button, buttonClass, Check, Panel, SectionTitle, TriangleAlert } from "@skali/kit";
 import { calendarTexts } from "../texts";
 
 /** What is set for the post, as the setup route answers it. */
@@ -76,6 +76,27 @@ interface SetupListProps {
 export function SetupList({ setup, isAdmin, onOpenTab }: SetupListProps) {
   const items = setupItems(setup, isAdmin);
   const done = items.filter((item) => item.done).length;
+  if (done === items.length) {
+    return (
+      <Panel>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <SectionTitle as="h2">{calendarTexts.setupAllDone}</SectionTitle>
+          <ul className="flex flex-wrap gap-2">
+            {items.map(({ name }) => (
+              <li key={name}>
+                <Badge tone="primary">
+                  <span className="inline-flex items-center gap-1">
+                    <Check size={12} />
+                    {name}
+                  </span>
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </Panel>
+    );
+  }
   return (
     <Panel>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
