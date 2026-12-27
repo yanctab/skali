@@ -40,3 +40,14 @@ describe("texts", () => {
     expect([kit.knownLanguage("sv"), kit.knownLanguage("xx")]).toEqual(["sv", "en"]);
   });
 });
+
+describe("oneLanguageTexts", () => {
+  it("shows the one language whatever the setting is", () => {
+    const text = kit.oneLanguageTexts({ save: "Speichern" });
+    const shown = ["en", "sv"].map((code) => {
+      kit.setLanguage(code);
+      return text.save;
+    });
+    expect(shown).toEqual(["Speichern", "Speichern"]);
+  });
+});

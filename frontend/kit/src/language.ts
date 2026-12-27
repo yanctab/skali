@@ -45,3 +45,11 @@ export function texts<T extends Texts>(files: {
   }
   return joined;
 }
+
+/**
+ * The texts of a module that has one language only, shown whatever the setting
+ * is. For a variant's own tiles; skali's have every language, through `texts`.
+ */
+export function oneLanguageTexts<T extends Texts>(file: T): Readonly<T> {
+  return file;
+}

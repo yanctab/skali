@@ -18,7 +18,7 @@ export { Hint } from "./Hint";
 export * from "./icons";
 export { IconChip } from "./IconChip";
 export { KeyLines } from "./KeyLines";
-export { texts } from "./language";
+export { oneLanguageTexts, texts } from "./language";
 export { Menu } from "./Menu";
 export type { MenuGroup, MenuItem } from "./Menu";
 export { Message } from "./Message";

@@ -42,7 +42,8 @@ An early skeleton. What works today:
 - groups and grants, through the Groups page, the admin API and `skali admin`: who is in
   which group and which groups get which tile;
 - the `hello` demo tile, and `just new-tile <id>`, which creates a tile with a backend and one
-  page;
+  page, its texts in `frontend/src/texts/`: English and Swedish in skali, one language in a
+  variant repo, shown whatever the setting is;
 - the `calendar` module, as far as its sources, their sync and a list of the events: an admin keeps the Svenskalag
   calendars on the page at `/calendar/admin` or with `skali calendar source`, those who are given
   the sync tile fetch every event of one on the page at `/calendar/sync` or with
@@ -124,7 +125,8 @@ installs the checker with `skali/scripts/zizmor-install.sh` before it lints.
 
 ```
 just setup            install tools, the git hooks and the Claude Code plugins
-just build demo       build the demo variant: the program and the frontend
+just build demo       build the demo variant: the program and the frontend, with a type
+                      check of the panel app and of each tile's pages
 just dev demo         build, start the local database, migrate it and serve: open
                       http://localhost:5173 (the program itself is on 127.0.0.1:8080);
                       without a name it serves the repo's only variant, else demo; a second
@@ -177,7 +179,8 @@ just test             all tests; every variant's tile list and panel config chec
                       and the test variant, which has every tile, built and checked,
                       its tiles' pages against the declared routes too (in skali the
                       demo, which must list every tile; in a variant repo one
-                      generated in .skali/test/); a full run ends with the browser
+                      generated in .skali/test/); in skali a tile's texts must be in
+                      English and Swedish; a full run ends with the browser
                       smoke test, on a database of its own
 just test hello       the tests of one tile or crate (--rust, --frontend and
                       --no-variants narrow a run too)

@@ -64,6 +64,9 @@ In `frontend/` (ADR 0014).
 | `/hello` | `hello` | the current greeting |
 | `/hello/admin` | `hello-admin` | a form that changes the greeting and shows why a change is refused |
 
+The pages' texts are in `frontend/src/texts/`, one file per language, in English and Swedish
+(ADR 0032). `en.ts` is the master; `index.ts` joins them as `helloTexts`.
+
 ## MCP
 
 None.

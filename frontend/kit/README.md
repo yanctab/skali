@@ -30,6 +30,17 @@ constant outside a component: the language is not known yet. Swedish words are
 those of [the terms](../../docs/swedish-terms.md). The kit's own parts write
 their own texts in the language in force.
 
+A tile may have **one language only**, which is shown whatever the setting is.
+It has `en.ts`, the master file, and `index.ts` hands it to a form of its own:
+
+```ts
+export const myTexts = oneLanguageTexts(en);
+```
+
+This is for a variant's own tiles, and `just new-tile` writes it there. skali's
+tiles have both languages, which `just test` checks. A tile that gets its second
+language adds `sv.ts` and joins the two with `texts`.
+
 ## Surfaces
 
 A component belongs on a light or on a dark surface. `surface-dark` and
