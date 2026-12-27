@@ -18,7 +18,7 @@ use sqlx::PgPool;
 use tokio::time::{timeout_at, Instant};
 
 use crate::config::{Security, Smtp};
-use crate::mail_settings;
+use crate::mail_settings::{self, Deployment};
 
 /// A sender that sends nothing and says why.
 struct Refusing(MailError);
@@ -136,19 +136,19 @@ pub(crate) fn sender(settings: Option<Smtp>) -> Arc<dyn Mailer> {
 
 /// The sender of a running skali. It reads the settings at each send, so
 /// that a change holds at once (ADR 0033 §4).
-pub(crate) fn in_force(pool: PgPool, deployment: Option<Smtp>) -> Arc<dyn Mailer> {
+pub(crate) fn in_force(pool: PgPool, deployment: Deployment) -> Arc<dyn Mailer> {
     Arc::new(InForce { pool, deployment })
 }
 
 struct InForce {
     pool: PgPool,
-    deployment: Option<Smtp>,
+    deployment: Deployment,
 }
 
 impl InForce {
     /// The sender of the settings in force now.
     async fn now(&self) -> Result<Arc<dyn Mailer>, MailError> {
-        let settings = mail_settings::in_force(&self.pool, self.deployment.as_ref())
+        let settings = mail_settings::in_force(&self.pool, &self.deployment)
             .await
             .map_err(|why| {
                 tracing::error!(error = %why, "no mail can be sent");

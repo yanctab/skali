@@ -9,6 +9,27 @@ use sqlx::{PgExecutor, PgPool, Row};
 use crate::auth::audit::{self, Actor};
 use crate::auth::store::UserId;
 use crate::config::{Parts, Smtp, Unusable};
+use crate::secret_key::{self, SecretKey};
+
+/// What the deployment's variables say about mail.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Deployment {
+    /// Its mail settings, used as a whole in place of the stored ones.
+    pub smtp: Option<Smtp>,
+    /// Its key for the stored password.
+    pub key: Option<SecretKey>,
+}
+
+impl Deployment {
+    /// The `SKALI_SMTP_*` and `SKALI_SECRET_KEY` variables, or why they do
+    /// not let skali start.
+    pub fn read(variable: impl Fn(&str) -> Option<String>) -> Result<Deployment, String> {
+        Ok(Deployment {
+            smtp: Smtp::read(&variable)?,
+            key: secret_key::read(&variable)?,
+        })
+    }
+}
 
 /// What an admin asks to have stored: all the settings at once.
 #[derive(Debug)]
@@ -64,9 +85,9 @@ async fn select(executor: impl PgExecutor<'_>, lock: &str) -> Result<Option<Stor
 /// else the stored ones. Why they cannot be read is an error, never no mail.
 pub(crate) async fn in_force(
     pool: &PgPool,
-    deployment: Option<&Smtp>,
+    deployment: &Deployment,
 ) -> Result<Option<Smtp>, String> {
-    if let Some(deployment) = deployment {
+    if let Some(deployment) = &deployment.smtp {
         return Ok(Some(deployment.clone()));
     }
     let stored = stored(pool)
@@ -94,7 +115,8 @@ impl Stored {
 
 /// The settings in force and where they come from, as JSON. Of a password
 /// only that there is one is said.
-pub async fn show(pool: &PgPool, deployment: Option<&Smtp>) -> Result<String, sqlx::Error> {
+pub(crate) async fn show(pool: &PgPool, deployment: &Deployment) -> Result<String, sqlx::Error> {
+    let deployment = deployment.smtp.as_ref();
     let (source, settings) = match deployment {
         Some(deployment) => ("deployment", Some(Stored::from(deployment))),
         None => ("stored", stored(pool).await?),
@@ -188,8 +210,8 @@ fn checked(change: &MailChange) -> Result<Smtp, SetError> {
     })
 }
 
-fn refuse_over(deployment: Option<&Smtp>) -> Result<(), SetError> {
-    match deployment {
+fn refuse_over(deployment: &Deployment) -> Result<(), SetError> {
+    match deployment.smtp {
         Some(_) => Err(SetError::DeploymentInForce),
         None => Ok(()),
     }
@@ -197,9 +219,9 @@ fn refuse_over(deployment: Option<&Smtp>) -> Result<(), SetError> {
 
 /// Removes the stored settings. The change and its audit entry are written
 /// together.
-pub async fn clear(
+pub(crate) async fn clear(
     pool: &PgPool,
-    deployment: Option<&Smtp>,
+    deployment: &Deployment,
     actor: UserId,
     ip: Option<IpAddr>,
 ) -> Result<(), SetError> {
@@ -220,9 +242,9 @@ pub async fn clear(
 
 /// A change that is refused stores nothing. The change and its audit entry are
 /// written together.
-pub async fn set(
+pub(crate) async fn set(
     pool: &PgPool,
-    deployment: Option<&Smtp>,
+    deployment: &Deployment,
     actor: UserId,
     change: &MailChange,
     ip: Option<IpAddr>,
@@ -297,12 +319,12 @@ mod tests {
         else {
             panic!("not a mail settings command");
         };
-        let smtp = crate::config::Smtp::read(|variable| {
+        let deployment = super::Deployment::read(|variable| {
             set.iter()
                 .find(|(name, _)| variable == format!("SKALI_SMTP_{name}"))
                 .map(|(_, value)| value.to_string())
         })?;
-        crate::settings_mail(Some(&db.url()), acting, command, smtp, &[]).await
+        crate::settings_mail(Some(&db.url()), acting, command, deployment, &[]).await
     }
 
     async fn mail(db: &TestDb, args: &[&str]) -> Result<String, String> {
@@ -432,7 +454,7 @@ mod tests {
     /// Stores [`local`] as Ann.
     async fn store(pool: &sqlx::PgPool, port: u16) {
         let ann = store::find_user_id(pool, ANN).await.unwrap().unwrap();
-        super::set(pool, None, ann, &local(port), None)
+        super::set(pool, &Default::default(), ann, &local(port), None)
             .await
             .unwrap();
     }
@@ -679,7 +701,8 @@ mod tests {
                 .map(|(_, value)| value.to_string())
         })
         .unwrap();
-        let mailer = crate::mail::in_force(db.pool().await, smtp);
+        let deployment = super::Deployment { smtp, key: None };
+        let mailer = crate::mail::in_force(db.pool().await, deployment);
         mailer.state().await
     }
 
