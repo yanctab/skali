@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 
 // What moves a button: the lift under the pointer, and settling back when
 // pressed. A button that is disabled, or `aria-disabled` while it waits, stays
@@ -45,6 +45,8 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   size?: ButtonSize;
   /** A small picture after the words, such as an arrow. It says nothing of its own. */
   trailingIcon?: ReactNode;
+  /** The button itself, such as to give it the focus back. */
+  ref?: Ref<HTMLButtonElement>;
 };
 
 export function Button({

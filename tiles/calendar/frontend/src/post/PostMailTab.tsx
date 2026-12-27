@@ -47,11 +47,6 @@ export function PostMailTab({ client, moduleId }: Pick<TilePageProps, "client" |
           />
         )}
         <MailSendNow send={() => client.postModule<SentNow>(moduleId, `${MAIL}/send-to-me`, {})} />
-        <MailSendToAll
-          read={() => client.readModule<Coming>(moduleId, `${MAIL}/send-to-all`)}
-          send={(saw) => client.postModule(moduleId, `${MAIL}/send-to-all`, saw)}
-          sent={() => void load()}
-        />
       </Panel>
       <Panel>
         <SectionTitle>Recipients</SectionTitle>
@@ -68,6 +63,15 @@ export function PostMailTab({ client, moduleId }: Pick<TilePageProps, "client" |
             }}
           />
         )}
+      </Panel>
+      {/* Apart from Send now to me, so that the two are told apart in any colours */}
+      <Panel>
+        <SectionTitle>Send to everyone now</SectionTitle>
+        <MailSendToAll
+          read={() => client.readModule<Coming>(moduleId, `${MAIL}/send-to-all`)}
+          send={(saw) => client.postModule(moduleId, `${MAIL}/send-to-all`, saw)}
+          sent={() => void load()}
+        />
       </Panel>
       <Panel>
         <SectionTitle>Last sendings</SectionTitle>

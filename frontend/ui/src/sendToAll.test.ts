@@ -39,6 +39,21 @@ it("sets Send now to everyone apart from Send now to me, as the danger button", 
   expect(look("Send now to me")).not.toContain("bg-danger");
 });
 
+it("puts Send now to everyone in a panel of its own after the recipients, not by Send now to me", () => {
+  const client = createClient(
+    async () => Response.json({}),
+    () => {},
+    () => {},
+  );
+  const tab = renderToStaticMarkup(h(PostMailTab, { client, moduleId: "calendar" }));
+  const at = (text: string) => tab.indexOf(text);
+
+  expect(at("Send now to me")).toBeGreaterThan(-1);
+  expect(at("Send now to me")).toBeLessThan(at(">Recipients<"));
+  expect(at(">Recipients<")).toBeLessThan(at(">Send to everyone now<"));
+  expect(at(">Send to everyone now<")).toBeLessThan(at("Send now to everyone<"));
+});
+
 it("asks with the weekend and how many get it", () => {
   expect(question(coming)).toEqual({
     text: "Send the post for 16–17 August to 3 recipients? The weekly mail will not send it again.",

@@ -632,9 +632,10 @@ records nothing. A second press, or a press while the tick is sending, sends not
 **Post text** has the three templates of the post text, with their placeholders, and why one is refused; then the home venues, one a line, and below them the venues of the games of the next 8 weeks with their counts.
 
 **Post by mail** sets up the weekly mail: whether the post is mailed every week, on which day and
-with what subject, **Send now to me** ([send-now](#send-now)) and **Send now to everyone**
-([send to everyone](#send-to-everyone)) with how it went, and the
-recipients, added one at a time and removed by row. **Last sendings**
+with what subject, and **Send now to me** ([send-now](#send-now)) with how it went; the
+recipients, added one at a time and removed by row; then, in a panel of its own so that it is
+not taken for **Send now to me**, the red **Send now to everyone**
+([send to everyone](#send-to-everyone)), which gives the focus back when its dialog closes. **Last sendings**
 lists the last five weekends with how each went and, for a failed one, why. See
 [the weekly mail](#the-weekly-mail) for what is sent.
 
