@@ -5,12 +5,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { pages } from "../../../tiles/hello/frontend/src";
 
-const client = createClient();
+// The static page asks the server for nothing
+const client = createClient(async () => new Response());
 
 /** The title and the lead of a page of the hello tile. */
 function heading(route: string, language: string) {
   setLanguage(language);
-  const html = renderToStaticMarkup(h(pages[route], { client, moduleId: "hello" }));
+  const html = renderToStaticMarkup(
+    h(pages[route], { client, moduleId: "hello", tileId: "hello", params: {} }),
+  );
   return [html.match(/<h1[^>]*>([^<]*)</)?.[1], html.match(/<p[^>]*>([^<]*)</)?.[1]];
 }
 
