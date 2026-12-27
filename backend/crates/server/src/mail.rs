@@ -14,7 +14,7 @@ use lettre::transport::smtp::client::Certificate;
 use lettre::transport::smtp::client::{AsyncSmtpConnection, TlsParameters};
 use lettre::transport::smtp::extension::ClientId;
 use lettre::Message;
-use skali_module_api::{FromRead, Mail, MailError, MailState, Mailer, Sent, StateRead};
+use skali_module_api::{Mail, MailError, MailState, Mailer, SenderRead, Sent, StateRead};
 use sqlx::PgPool;
 use tokio::time::{timeout_at, Instant};
 
@@ -39,7 +39,7 @@ impl Mailer for Refusing {
         })
     }
 
-    fn from_address(&self) -> FromRead<'_> {
+    fn sender_address(&self) -> SenderRead<'_> {
         Box::pin(async {
             match &self.0 {
                 MailError::NotConfigured => Ok(None),
@@ -69,7 +69,7 @@ impl Mailer for PasswordUnreadable {
         Box::pin(async { Ok(MailState::PasswordUnreadable) })
     }
 
-    fn from_address(&self) -> FromRead<'_> {
+    fn sender_address(&self) -> SenderRead<'_> {
         Box::pin(async { Ok(None) })
     }
 }
@@ -89,7 +89,7 @@ impl Mailer for NoPassword {
         Box::pin(async { Ok(MailState::NotConfigured) })
     }
 
-    fn from_address(&self) -> FromRead<'_> {
+    fn sender_address(&self) -> SenderRead<'_> {
         Box::pin(async { Ok(None) })
     }
 }
@@ -118,8 +118,8 @@ impl Mailer for Logging {
         self.mailer.state()
     }
 
-    fn from_address(&self) -> FromRead<'_> {
-        self.mailer.from_address()
+    fn sender_address(&self) -> SenderRead<'_> {
+        self.mailer.sender_address()
     }
 
     fn send<'a>(&'a self, mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
@@ -265,8 +265,8 @@ impl Mailer for InForce {
         Box::pin(async move { self.now().await?.state().await })
     }
 
-    fn from_address(&self) -> FromRead<'_> {
-        Box::pin(async move { self.now().await?.from_address().await })
+    fn sender_address(&self) -> SenderRead<'_> {
+        Box::pin(async move { self.now().await?.sender_address().await })
     }
 }
 
@@ -451,7 +451,7 @@ impl Mailer for SmtpMailer {
         })
     }
 
-    fn from_address(&self) -> FromRead<'_> {
+    fn sender_address(&self) -> SenderRead<'_> {
         Box::pin(async { Ok(Some(self.settings.from.clone())) })
     }
 
@@ -530,7 +530,7 @@ impl Mailer for Outbox {
         Box::pin(async move { Ok(state.unwrap_or(MailState::Configured)) })
     }
 
-    fn from_address(&self) -> FromRead<'_> {
+    fn sender_address(&self) -> SenderRead<'_> {
         let state = *self.state.lock().expect("the outbox is not poisoned");
         let set_up = !matches!(
             state,

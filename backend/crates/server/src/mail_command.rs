@@ -125,7 +125,7 @@ mod tests {
     use std::process::ExitCode;
     use std::sync::{Arc, Mutex};
 
-    use skali_module_api::{FromRead, Mailer, Sent, StateRead};
+    use skali_module_api::{Mailer, SenderRead, Sent, StateRead};
 
     use super::*;
     use crate::auth::store;
@@ -143,7 +143,7 @@ mod tests {
             unreachable!("the test mail does not read the state")
         }
 
-        fn from_address(&self) -> FromRead<'_> {
+        fn sender_address(&self) -> SenderRead<'_> {
             unreachable!("the test mail does not read the sender")
         }
 
@@ -164,7 +164,7 @@ mod tests {
             unreachable!("the test mail does not read the state")
         }
 
-        fn from_address(&self) -> FromRead<'_> {
+        fn sender_address(&self) -> SenderRead<'_> {
             unreachable!("the test mail does not read the sender")
         }
 

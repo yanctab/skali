@@ -93,7 +93,7 @@ pub enum MailState {
 pub type StateRead<'a> = Pin<Box<dyn Future<Output = Result<MailState, MailError>> + Send + 'a>>;
 
 /// What a read of the sender's address ends with.
-pub type FromRead<'a> =
+pub type SenderRead<'a> =
     Pin<Box<dyn Future<Output = Result<Option<String>, MailError>> + Send + 'a>>;
 
 /// The mail sender, provided by skali. A tile uses it through
@@ -103,7 +103,7 @@ pub trait Mailer: Send + Sync {
 
     fn state(&self) -> StateRead<'_>;
 
-    fn from_address(&self) -> FromRead<'_>;
+    fn sender_address(&self) -> SenderRead<'_>;
 }
 
 /// The mail call of one context.
@@ -130,8 +130,8 @@ impl Outgoing<'_> {
     /// mail before it is sent; `None` when mail is not set up. Every
     /// recipient sees it. A tile cannot set it. An error is as for
     /// [`state`](Outgoing::state).
-    pub async fn from_address(&self) -> Result<Option<String>, MailError> {
-        self.0.from_address().await
+    pub async fn sender_address(&self) -> Result<Option<String>, MailError> {
+        self.0.sender_address().await
     }
 }
 
