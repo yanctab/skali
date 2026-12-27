@@ -1,4 +1,4 @@
-// The settings that hold for the whole of skali, today its one timezone.
+// The settings that hold for the whole of skali: its mail server and its one timezone.
 
 import { ApiError, type Settings } from "@skali/client";
 import {
@@ -15,6 +15,7 @@ import {
 import { Clock } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { client } from "./client";
+import { MailSettingsPart } from "./MailSettings";
 import { generalTexts } from "./texts/general";
 
 /** The names to choose from; the browser leaves out `UTC`. */
@@ -183,6 +184,7 @@ export function GeneralPage() {
   return (
     <PageLayout title={generalTexts.title} lead={generalTexts.lead}>
       <div className="flex max-w-3xl flex-col gap-5">
+        <MailSettingsPart />
         {settings ? (
           <GeneralSettingsView
             written={written}
