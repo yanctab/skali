@@ -1,4 +1,4 @@
-import { Badge, Hint, LeadNote, Row, RowList } from "@skali/kit";
+import { Badge, Hint, LeadNote, Row, RowList, dateFormat } from "@skali/kit";
 
 /** One weekend's sending, as the record has it. */
 export interface Sending {
@@ -32,7 +32,7 @@ function title({ result, reason }: Sending): string {
   return plain[result] ?? (reason ? reason[0]?.toUpperCase() + reason.slice(1) : "No reason given");
 }
 
-const month = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" });
+const month = dateFormat({ month: "short", timeZone: "UTC" });
 
 /** The last weekends the post was due, the latest first. */
 export function MailSendings({ sendings }: { sendings: Sending[] }) {

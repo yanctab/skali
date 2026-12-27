@@ -1,5 +1,5 @@
 import { ApiError } from "@skali/client";
-import { Button, ConfirmDialog, Hint, Message } from "@skali/kit";
+import { Button, ConfirmDialog, Hint, Message, dateFormat } from "@skali/kit";
 import { useEffect, useRef, useState } from "react";
 import type { SentNow } from "./MailSendNow";
 
@@ -19,9 +19,9 @@ type Everyone = Omit<SentNow, "result"> & {
   result: "sent" | "partly_failed" | "failed" | "no_games" | "no_recipients";
 };
 
-const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+const day = dateFormat({ day: "numeric", month: "long", timeZone: "UTC" });
 /** In the reader's own time. */
-const moment = new Intl.DateTimeFormat("en-GB", {
+const moment = dateFormat({
   day: "numeric",
   month: "short",
   hour: "2-digit",
