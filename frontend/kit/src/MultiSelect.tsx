@@ -4,6 +4,7 @@ import { Button } from "./Button";
 import { Checkbox } from "./Checkbox";
 import { fieldClass } from "./control";
 import { onOutsidePress } from "./outsidePress";
+import { kitTexts } from "./texts";
 import { TextInput } from "./TextInput";
 
 interface MultiSelectProps {
@@ -40,7 +41,7 @@ function Picked({ empty, names }: { empty: string; names: string[] }) {
   return (
     <>
       <span className="min-w-0 truncate">{first}</span>
-      <span className="shrink-0">and {names.length - 1} more</span>
+      <span className="shrink-0">{kitTexts.andMore(names.length - 1)}</span>
     </>
   );
 }
@@ -164,8 +165,8 @@ function Box({ id, labelId, options, picked, onPick }: BoxProps) {
     >
       <TextInput
         type="search"
-        aria-label="Search"
-        placeholder="Search"
+        aria-label={kitTexts.search}
+        placeholder={kitTexts.search}
         autoComplete="off"
         value={typed}
         onChange={(event) => setTyped(event.target.value)}
@@ -189,7 +190,7 @@ function Box({ id, labelId, options, picked, onPick }: BoxProps) {
       </ul>
       {/* Always there, so that a screen reader is told when it gets its words */}
       <p role="status" className="px-2 text-muted empty:sr-only">
-        {found.length === 0 && "No match"}
+        {found.length === 0 && kitTexts.noMatch}
       </p>
       <div className="flex justify-end border-t border-border pt-2">
         <Button
@@ -198,7 +199,7 @@ function Box({ id, labelId, options, picked, onPick }: BoxProps) {
           aria-disabled={picked.length === 0}
           onClick={() => picked.length > 0 && onPick([])}
         >
-          Clear all
+          {kitTexts.clearAll}
         </Button>
       </div>
     </div>
