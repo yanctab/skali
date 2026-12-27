@@ -14,9 +14,11 @@ use lettre::transport::smtp::client::{AsyncSmtpConnection, TlsParameters};
 use lettre::transport::smtp::extension::ClientId;
 use lettre::Message;
 use skali_module_api::{Mail, MailError, Mailer, Sent};
+use sqlx::PgPool;
 use tokio::time::{timeout_at, Instant};
 
 use crate::config::{Security, Smtp};
+use crate::mail_settings;
 
 /// A sender that sends nothing and says why.
 struct Refusing(MailError);
@@ -116,6 +118,31 @@ pub(crate) fn sender(settings: Option<Smtp>) -> Arc<dyn Mailer> {
             root: None,
         }),
         None => not_configured(),
+    }
+}
+
+/// The sender of a running skali. It reads the settings at each send, so
+/// that a change holds at once (ADR 0033 §4).
+pub(crate) fn in_force(pool: PgPool, deployment: Option<Smtp>) -> Arc<dyn Mailer> {
+    Arc::new(InForce { pool, deployment })
+}
+
+struct InForce {
+    pool: PgPool,
+    deployment: Option<Smtp>,
+}
+
+impl Mailer for InForce {
+    fn send<'a>(&'a self, mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
+        Box::pin(async move {
+            let settings = mail_settings::in_force(&self.pool, self.deployment.as_ref())
+                .await
+                .map_err(|why| {
+                    tracing::error!(error = %why, "no mail can be sent");
+                    MailError::Failed(why)
+                })?;
+            sender(settings).send(mail).await
+        })
     }
 }
 
@@ -294,14 +321,6 @@ impl Mailer for SmtpMailer {
             Ok(results)
         })
     }
-}
-
-/// The sender that the `SKALI_SMTP_*` variables ask for, or why skali must
-/// not start with them.
-pub(crate) fn from_variables(
-    variable: impl Fn(&str) -> Option<String>,
-) -> Result<Arc<dyn Mailer>, String> {
-    Ok(sender(Smtp::read(variable)?))
 }
 
 /// The sender in the context of an MCP tool (ADR 0031 §2).

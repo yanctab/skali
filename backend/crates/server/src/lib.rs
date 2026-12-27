@@ -543,8 +543,9 @@ pub fn run(build: Build, modules: Vec<Module>) -> ExitCode {
     run_from(std::env::args_os(), variable, build, modules)
 }
 
-/// The sender of mail, or why the mail settings do not let skali start.
-type ConfiguredMail = Result<std::sync::Arc<dyn skali_module_api::Mailer>, String>;
+/// The deployment's mail settings, if it has any, or why they do not let
+/// skali start.
+type ConfiguredMail = Result<Option<config::Smtp>, String>;
 
 /// [`run`] on the given arguments, the first being the program's name, and
 /// with the environment variables that are not arguments.
@@ -584,20 +585,18 @@ where
 
     let program = Cli::command().subcommands(modules.iter().filter_map(commands::subcommand));
     let program = hide_env_values(program);
-    let mailer = mail::from_variables(&variable);
-    // Settings that are partly filled in are refused where a sender is made
-    let deployment_mail = config::Smtp::read(&variable).ok().flatten();
+    let mail = config::Smtp::read(&variable);
     let matches = match program.try_get_matches_from(args) {
         Ok(matches) => matches,
         Err(error) => return print_usage(error),
     };
     if let Some((name, matches)) = matches.subcommand() {
         if modules.iter().any(|module| module.id == name) {
-            return module_command(name, matches, modules, panel, mailer);
+            return module_command(name, matches, modules, panel, mail);
         }
     }
     match Cli::from_arg_matches(&matches) {
-        Ok(cli) => execute(cli, build, modules, panel, mailer, deployment_mail),
+        Ok(cli) => execute(cli, build, modules, panel, mail),
         Err(error) => print_usage(error),
     }
 }
@@ -659,9 +658,10 @@ async fn cli_state(
     panel: PanelLayout,
     mailer: ConfiguredMail,
 ) -> Result<http::AppState, String> {
-    let mailer = mailer?;
+    let deployment = mailer?;
     database::ensure_migrated(database_url, &modules).await?;
     let pool = database::pool(database_url).await?;
+    let mailer = mail::in_force(pool.clone(), deployment);
     // A command builds no link and has no client, so it needs no address
     Ok(http::AppState {
         modules: std::sync::Arc::new(modules),
@@ -698,7 +698,6 @@ fn execute(
     modules: Vec<Module>,
     panel: PanelLayout,
     mailer: ConfiguredMail,
-    deployment_mail: Option<config::Smtp>,
 ) -> ExitCode {
     match cli.command {
         Command::PanelNote => {
@@ -743,13 +742,10 @@ fn execute(
                 tracing::error!("this command needs --as <admin email>");
                 return ExitCode::FAILURE;
             };
-            let result = block_on(settings_mail(
-                database_url.as_deref(),
-                &acting,
-                command,
-                deployment_mail,
-                &modules,
-            ));
+            let result = block_on(async {
+                let url = database_url.as_deref();
+                settings_mail(url, &acting, command, mailer?, &modules).await
+            });
             print_result(result, "the settings command failed")
         }
         Command::Mail {
@@ -1670,7 +1666,7 @@ fn serve(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let public_url = public_url
         .ok_or("SKALI_PUBLIC_URL is not set; it must be the address of the deployment")?;
-    let mailer = mailer?;
+    let deployment = mailer?;
     let config = config::Config {
         public_url,
         environment,
@@ -1690,6 +1686,7 @@ fn serve(
         if let Some(link) = link {
             tracing::warn!(link = %link, "first admin setup link");
         }
+        let mailer = mail::in_force(pool.clone(), deployment);
         // Listened for before the port opens, so that no request is served
         // by a process that the terminate signal would still kill
         let mut terminate =
@@ -1847,7 +1844,7 @@ mod tests {
             None,
             Vec::new(),
             PanelLayout::of_all(&[]),
-            mail::from_variables(|name| {
+            config::Smtp::read(|name| {
                 (name == "SKALI_SMTP_HOST").then(|| "mail.club.example".to_string())
             }),
         );

@@ -52,6 +52,37 @@ async fn stored(pool: &PgPool) -> Result<Option<Stored>, sqlx::Error> {
     .transpose()
 }
 
+/// The settings a send made now goes by: the deployment's when it has any,
+/// else the stored ones. Why they cannot be read is an error, never no mail.
+pub(crate) async fn in_force(
+    pool: &PgPool,
+    deployment: Option<&Smtp>,
+) -> Result<Option<Smtp>, String> {
+    if let Some(deployment) = deployment {
+        return Ok(Some(deployment.clone()));
+    }
+    let stored = stored(pool)
+        .await
+        .map_err(|error| format!("the mail settings could not be read: {error}"))?;
+    stored.map(Stored::smtp).transpose()
+}
+
+impl Stored {
+    /// The stored settings by the same rules as when they were stored.
+    fn smtp(self) -> Result<Smtp, String> {
+        Smtp::from_parts(Parts {
+            host: Some(self.host),
+            port: u16::try_from(self.port).ok(),
+            tls: Some(self.tls),
+            user: self.user,
+            password: None,
+            from: Some(self.from),
+            from_name: self.from_name,
+        })
+        .map_err(|why| format!("the stored mail settings are not usable: {why:?}"))
+    }
+}
+
 /// The settings and where they come from, as JSON.
 pub async fn show(pool: &PgPool) -> Result<String, sqlx::Error> {
     let Some(stored) = stored(pool).await? else {
@@ -141,11 +172,16 @@ pub async fn set(pool: &PgPool, change: &MailChange) -> Result<(), SetError> {
 
 #[cfg(test)]
 mod tests {
+    use std::process::ExitCode;
+    use std::sync::{Arc, Mutex};
+
     use clap::Parser;
+    use skali_module_api::{Mail, Module, Permission, Rule, Tile};
 
     use crate::auth::store;
+    use crate::fake_smtp::FakeSmtp;
     use crate::testdb::TestDb;
-    use crate::{Cli, Command};
+    use crate::{run_from, Build, Cli, Command};
 
     const ANN: &str = "ann@club.example";
 
@@ -262,5 +298,125 @@ mod tests {
                 serde_json::json!({ "source": "none" })
             )
         );
+    }
+
+    /// A module whose tick does this, and keeps what its sends answered.
+    fn mailing(url: String, seen: &Arc<Mutex<Vec<String>>>, port: Option<u16>) -> Module {
+        let seen = seen.clone();
+        Module::new("notes")
+            .tile(Tile::new("notes").available_with("notes.read"))
+            .permissions([Permission::new("read", Rule::LoggedIn)])
+            .tick(move |ctx| {
+                let (seen, url) = (seen.clone(), url.clone());
+                async move {
+                    let news = Mail {
+                        to: vec!["bo@club.example".to_string()],
+                        subject: "News".to_string(),
+                        text: "Hello".to_string(),
+                        attachments: Vec::new(),
+                    };
+                    let answer = |sent: skali_module_api::Sent| match sent {
+                        Ok(results) => format!("{:?}", results[0].1),
+                        Err(error) => error.to_string(),
+                    };
+                    let sent = answer(ctx.mail().send(news.clone()).await);
+                    seen.lock().unwrap().push(sent);
+                    // An admin stores the settings while the tick runs
+                    if let Some(port) = port {
+                        let pool = sqlx::PgPool::connect(&url).await.unwrap();
+                        super::set(&pool, &local(port)).await.unwrap();
+                        let sent = answer(ctx.mail().send(news).await);
+                        seen.lock().unwrap().push(sent);
+                    }
+                    Ok(())
+                }
+            })
+    }
+
+    /// The change that stores an unencrypted server on this machine.
+    fn local(port: u16) -> super::MailChange {
+        super::MailChange {
+            host: "127.0.0.1".to_string(),
+            port: Some(port),
+            tls: Some("none".to_string()),
+            user: None,
+            from: "panel@club.example".to_string(),
+            from_name: None,
+            test_inbox: false,
+        }
+    }
+
+    /// What the sends of one `skali tick` answered, with these variables.
+    fn tick(
+        db: &TestDb,
+        set: &[(&str, String)],
+        later: Option<u16>,
+    ) -> (String, Vec<String>) {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let module = || mailing(db.url(), &seen, later);
+        let build = Build {
+            variant: "test",
+            panel: br#"{"name": "Example Club"}"#,
+            panel_file: "/repo/panel-test.json",
+        };
+        let url = db.url();
+        let line = ["skali", "tick", "--database-url", url.as_str()];
+        let variable = |wanted: &str| {
+            set.iter()
+                .find(|(name, _)| wanted == format!("SKALI_SMTP_{name}"))
+                .map(|(_, value)| value.clone())
+        };
+        let code = run_from(line, variable, build, vec![module()]);
+        let seen = seen.lock().unwrap().clone();
+        (format!("{code:?}"), seen)
+    }
+
+    /// A migrated database for [`mailing`], with the admin Ann.
+    async fn ticking() -> TestDb {
+        let db = TestDb::new().await;
+        let notes = mailing(db.url(), &Arc::default(), None);
+        crate::database::migrate_command(Some(&db.url()), &[notes])
+            .await
+            .unwrap();
+        db
+    }
+
+    fn delivered() -> String {
+        "Ok(())".to_string()
+    }
+
+    #[test]
+    fn with_no_deployment_settings_a_send_uses_the_stored_ones() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let (db, server) = runtime.block_on(async {
+            let (db, server) = (ticking().await, FakeSmtp::accepting().await);
+            super::set(&db.pool().await, &local(server.port))
+                .await
+                .unwrap();
+            (db, server)
+        });
+        let (code, sent) = tick(&db, &[], None);
+        assert_eq!(
+            (code, sent, server.mails().len()),
+            (format!("{:?}", ExitCode::SUCCESS), vec![delivered()], 1)
+        );
+        // Dropped on a runtime, which dropping the database needs
+        runtime.block_on(async { drop(db) });
+    }
+
+    #[test]
+    fn settings_stored_during_a_tick_hold_for_its_next_send() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let (db, server) =
+            runtime.block_on(async { (ticking().await, FakeSmtp::accepting().await) });
+        let (_, sent) = tick(&db, &[], Some(server.port));
+        assert_eq!(
+            (sent, server.mails().len()),
+            (
+                vec!["mail is not configured".to_string(), delivered()],
+                1
+            )
+        );
+        runtime.block_on(async { drop(db) });
     }
 }
