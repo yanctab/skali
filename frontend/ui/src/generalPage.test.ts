@@ -1,8 +1,10 @@
 import { ApiError, type Settings } from "@skali/client";
+import { setLanguage } from "@skali/kit/language";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { GeneralSettingsView, saveTimezone } from "./GeneralPage";
+import { GeneralPage, GeneralSettingsView, saveTimezone } from "./GeneralPage";
+import { generalTexts } from "./texts/general";
 
 const settings: Settings = { timezone: "Europe/Stockholm" };
 
@@ -70,5 +72,30 @@ describe("the General page", () => {
     expect(view("Europe/Atlantis", refusal)).toMatch(
       /aria-invalid="true"[\s\S]*That timezone is not known\. Choose one from the list\./,
     );
+  });
+
+  it("is written from its text files in the chosen language", async () => {
+    setLanguage("sv");
+    try {
+      const refuse = () => Promise.reject(new ApiError(400, "timezone_unknown"));
+      const refusal = await saveTimezone(refuse, "Europe/Atlantis");
+      const html =
+        renderToStaticMarkup(createElement(GeneralPage)) + view(settings.timezone, refusal);
+      // The other texts come only after an answer from the server
+      const shown = [
+        generalTexts.title,
+        generalTexts.lead,
+        generalTexts.loading,
+        generalTexts.time,
+        generalTexts.timezone,
+        generalTexts.timezoneHint,
+        generalTexts.localTime,
+        generalTexts.unknownTimezone,
+        generalTexts.save,
+      ];
+      expect(shown.filter((text) => !html.includes(text))).toEqual([]);
+    } finally {
+      setLanguage("en");
+    }
   });
 });
