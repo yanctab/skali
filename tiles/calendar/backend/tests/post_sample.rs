@@ -179,3 +179,43 @@ fn saving_a_look_that_does_not_fit_keeps_the_old_sample_and_says_why() {
         assert!(stored(&app).await == old);
     });
 }
+
+#[test]
+fn uploading_a_background_redraws_the_sample_of_a_saved_look() {
+    run(async {
+        let app = TestApp::new(tile_calendar::module()).await;
+        let admin = app.admin().await;
+        app.send(&admin, "PUT", LOOK, look()).await;
+
+        app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
+
+        assert_eq!(app.get(&admin, SAMPLE).await.status, 200);
+    });
+}
+
+#[test]
+fn uploading_a_background_with_no_saved_look_makes_no_sample() {
+    run(async {
+        let app = TestApp::new(tile_calendar::module()).await;
+        let admin = app.admin().await;
+
+        app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
+
+        assert_eq!(app.get(&admin, SAMPLE).await.status, 404);
+    });
+}
+
+#[test]
+fn a_redraw_that_is_refused_does_not_fail_the_upload() {
+    run(async {
+        let app = TestApp::new(tile_calendar::module()).await;
+        let admin = app.admin().await;
+        let mut narrow = look();
+        narrow["area_width"] = json!(1);
+        app.send(&admin, "PUT", LOOK, narrow).await;
+
+        let uploaded = app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
+
+        assert_eq!(uploaded.status, 204);
+    });
+}

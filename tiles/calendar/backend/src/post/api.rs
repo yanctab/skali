@@ -8,9 +8,10 @@ use skali_module_api::axum::Json;
 use skali_module_api::serde_json::json;
 use skali_module_api::Ctx;
 
-use super::image;
+use super::{image, routes};
 
-/// `POST /admin/weekend-post/background`: the picture, as the body.
+/// `POST /admin/weekend-post/background`: the picture, as the body. The sample
+/// is drawn anew on it, when a look is saved.
 pub async fn put_background(ctx: Ctx, body: Result<Bytes, BytesRejection>) -> Response {
     let too_large = || refused(StatusCode::PAYLOAD_TOO_LARGE, "image_too_large");
     let bytes = match body {
@@ -35,13 +36,13 @@ pub async fn put_background(ctx: Ctx, body: Result<Bytes, BytesRejection>) -> Re
     }
     // What kind of picture and how big, never the bytes
     let details = json!({ "content_type": content_type, "size": bytes.len() });
-    match ctx
-        .audit("calendar.weekend_post.background_set", None, details)
-        .await
+    let action = "calendar.weekend_post.background_set";
+    if ctx.audit(action, None, details).await.is_err()
+        || routes::redraw_saved_sample(&ctx).await.is_none()
     {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
+    StatusCode::NO_CONTENT.into_response()
 }
 
 /// `GET /admin/weekend-post/background`: the stored picture.

@@ -119,14 +119,19 @@ impl Fields {
 
 /// The saved look, or the default one.
 pub async fn load(db: &PgPool) -> Result<Fields, sqlx::Error> {
+    Ok(saved(db).await?.unwrap_or_default())
+}
+
+/// The saved look; `None` when none is saved.
+pub async fn saved(db: &PgPool) -> Result<Option<Fields>, sqlx::Error> {
     let stored: Option<Option<String>> =
         sqlx::query_scalar("SELECT look::text FROM calendar.post_settings WHERE id = 1")
             .fetch_optional(db)
             .await?;
-    match stored.flatten() {
-        Some(stored) => Fields::stored(&stored).map_err(|error| sqlx::Error::Decode(error.into())),
-        None => Ok(Fields::default()),
-    }
+    stored
+        .flatten()
+        .map(|stored| Fields::stored(&stored).map_err(|error| sqlx::Error::Decode(error.into())))
+        .transpose()
 }
 
 pub async fn save(db: &PgPool, fields: &Fields) -> Result<(), sqlx::Error> {

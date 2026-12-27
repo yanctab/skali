@@ -317,6 +317,17 @@ async fn redraw_sample(ctx: &Ctx, look: Look) -> Option<Option<Refusal>> {
     Some(None)
 }
 
+/// Draws the sample anew with the saved look, after what it is drawn on has
+/// changed. With no saved look there is none to draw, and one that cannot be
+/// drawn leaves the sample as it was. `None` as for `redraw_sample`.
+pub(super) async fn redraw_saved_sample(ctx: &Ctx) -> Option<()> {
+    let Some(fields) = saved::saved(ctx.db()).await.ok()? else {
+        return Some(());
+    };
+    let look = fields.look(LookInput::default()).ok()?;
+    redraw_sample(ctx, look).await.map(|_| ())
+}
+
 /// `POST /admin/weekend-post/sample`: the saved look drawn as the sample.
 pub async fn save_sample(ctx: Ctx) -> Response {
     let Ok(Ok(look)) = saved::load(ctx.db())
