@@ -365,7 +365,8 @@ pub async fn setup(ctx: Ctx) -> Response {
     };
     let mail = match state {
         MailState::Configured => "configured",
-        _ => "missing",
+        MailState::TestInbox => "test_inbox",
+        MailState::NotConfigured | MailState::PasswordUnreadable => "missing",
     };
     let background = image::background(ctx.db()).await;
     let venues = settings::load(ctx.db()).await;

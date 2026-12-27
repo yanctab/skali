@@ -4,6 +4,7 @@
 mod common;
 
 use common::app;
+use skali_module_api::MailState;
 use skali_testing::{json, run};
 
 const SETUP: &str = "/admin/weekend-post/setup";
@@ -75,6 +76,34 @@ fn each_item_is_done_after_it_is_set() {
                 "home_venues": 2,
                 "recipients": 1,
             })
+        );
+    });
+}
+
+#[test]
+fn the_mail_item_is_configured_a_test_inbox_or_missing() {
+    run(async {
+        let (app, admin) = app().await;
+
+        let mut answers = Vec::new();
+        for state in [
+            MailState::Configured,
+            MailState::TestInbox,
+            MailState::NotConfigured,
+            MailState::PasswordUnreadable,
+        ] {
+            app.set_mail_state(state);
+            answers.push(app.get(&admin, SETUP).await.body["mail"].clone());
+        }
+
+        assert_eq!(
+            answers,
+            [
+                json!("configured"),
+                json!("test_inbox"),
+                json!("missing"),
+                json!("missing"),
+            ]
         );
     });
 }
