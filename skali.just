@@ -88,6 +88,10 @@ db-down:
 secrets-key:
     @"{{ skali_dir }}/scripts/secrets.sh" key
 
+# open a deployment's secrets in your editor, and save them encrypted, e.g. just secrets-edit demo-production
+secrets-edit deployment:
+    @"{{ skali_dir }}/scripts/secrets.sh" edit "{{ deployment }}"
+
 # create or update the local Kubernetes cluster and check its address; without a variant: the repo's only one, else demo; a deployment that Argo CD owns is left alone
 cluster-up variant="":
     @"{{ skali_dir }}/scripts/cluster.sh" up {{ variant }}

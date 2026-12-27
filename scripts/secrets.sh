@@ -2,11 +2,17 @@
 # Secrets in git, encrypted with sops and age (ADR 0035). They are decrypted on
 # this machine only.
 #
-#   secrets.sh key    make this machine's age key, once
+#   secrets.sh key                  make this machine's age key, once
+#   secrets.sh edit <deployment>    open its secrets in an editor, and encrypt them again
+#
+# A deployment's secrets are the file secrets.enc.env beside its values file, in
+# the repo the recipe is run in (REPO_DIR). .sops.yaml there names the public keys
+# they are encrypted to.
 #
 # No secret may show in what a recipe prints, or among the arguments of a
 # process: they go from one program to the next by pipe.
 source "$(dirname "$0")/lib.sh"
+source "$(dirname "$0")/secrets-lib.sh"
 
 make_key() {
     local file="$SKALI_AGE_KEY_FILE" folder said
@@ -27,7 +33,33 @@ make_key() {
     echo "keep a copy of the file in your password manager: without it the secrets cannot be read"
 }
 
+edit_secrets() {
+    local file config="$REPO_DIR/.sops.yaml" private status=0
+    require sops
+    file="$(secrets_file "$1")" || exit 1
+    require_key "$file"
+    [[ -f "$config" ]] || die "$config is missing: it names the public keys the secrets are encrypted to.
+This line, with your public key from 'age-keygen -y $SKALI_AGE_KEY_FILE', is enough:
+
+    creation_rules: [{path_regex: '\\.enc\\.env\$', age: age1...}]"
+    [[ -d "$(dirname "$file")" ]] || die "there is no folder $(dirname "$file") for $1's secrets"
+
+    # sops gives the editor a plain copy in a temporary folder, and leaves it there
+    # when the terminal is closed or it is killed: the folder is one of our own, removed
+    # on any end
+    private="$(umask 077 && mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/skali-secrets.XXXXXX")"
+    trap "rm -rf '$private'" EXIT
+    trap 'exit 130' INT TERM HUP
+    TMPDIR="$private" SOPS_AGE_KEY_FILE="$SKALI_AGE_KEY_FILE" sops --config "$config" edit "$file" || status=$?
+    case "$status" in
+        0) echo "saved $file, encrypted; commit it, then 'just secrets-apply $1'" ;;
+        200) echo "nothing was changed" ;; # sops's own status for that
+        *) die "$file is unchanged: sops or the editor failed" ;;
+    esac
+}
+
 case "${1:-}" in
     key) make_key ;;
-    *) die "usage: secrets.sh key" ;;
+    edit) edit_secrets "${2:-}" ;;
+    *) die "usage: secrets.sh key | edit <deployment>" ;;
 esac

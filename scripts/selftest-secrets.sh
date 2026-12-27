@@ -101,6 +101,52 @@ check "secrets-key makes the file that SOPS_AGE_KEY_FILE names" takes_the_named_
 refuses "a key inside a repo is refused" "inside a git repository" \
     env SOPS_AGE_KEY_FILE="$skali/target/key-in-a-repo" just secrets-key
 
+# just secrets-edit, in the club's repo and with its own key
+mkdir -p deploy/club
+printf 'address: skali-club.localhost\n' > deploy/club/values.yaml
+secrets=deploy/club/secrets.enc.env
+refuses "secrets-edit in a repo without .sops.yaml says that it is needed" ".sops.yaml" just secrets-edit club
+printf 'creation_rules:\n  - path_regex: \\.enc\\.env$\n    age: %s\n' "$(age-keygen -y "$key")" > .sops.yaml
+
+# An editor that writes what $CONTENT holds, and notes which file it was given
+cat > "$tmp/editor" << 'STUB'
+#!/usr/bin/env bash
+echo "$1" > "$EDITED"
+cp "$1" "$SEEN"
+[[ -z "${CONTENT:-}" ]] || printf '%s\n' "$CONTENT" > "$1"
+[[ -z "${STOP:-}" ]] || eval "$STOP"
+STUB
+chmod +x "$tmp/editor"
+export SOPS_EDITOR="$tmp/editor" EDITED="$tmp/edited" SEEN="$tmp/seen"
+access=$'BACKUP_STORAGE_ACCESS_KEY_ID=club-backups\nBACKUP_STORAGE_SECRET_ACCESS_KEY=not-a-real-secret-4711'
+
+decrypted() { SOPS_AGE_KEY_FILE="$key" sops decrypt "$secrets"; }
+left_behind() { # the plain file the editor was given, or its folder, is still there
+    [[ -e "$(cat "$EDITED")" || -e "$(dirname "$(cat "$EDITED")")" ]]
+}
+saves_encrypted() {
+    CONTENT="$access" just secrets-edit club && [[ "$(decrypted)" == "$access" ]] &&
+        grep -q 'ENC\[' "$secrets" && ! grep -q 'not-a-real-secret\|club-backups' "$secrets" && ! left_behind
+}
+check "secrets-edit saves a new file encrypted, and leaves no plain copy" saves_encrypted
+opens_decrypted() {
+    CONTENT="" just secrets-edit club && [[ "$(cat "$SEEN")" == "$access" ]] && ! left_behind
+}
+check "secrets-edit opens the decrypted content, also when nothing is changed" opens_decrypted
+stopped() { # stopped <how the editor stops>: in a process group of its own
+    local before
+    before="$(sha256sum "$secrets")"
+    rm -f "$EDITED"
+    ! STOP="$1" CONTENT=HALF=written setsid --wait just secrets-edit club || return 1
+    [[ -s "$EDITED" ]] && ! left_behind && [[ "$(sha256sum "$secrets")" == "$before" ]]
+}
+check "no plain copy is left when the editor is interrupted" stopped 'kill -INT 0'
+check "no plain copy is left when sops is stopped" stopped 'kill -TERM $PPID; sleep 0.2'
+check "no plain copy is left when the editor fails" stopped 'exit 1'
+# sops removes its plain copy itself on an interrupt, not on these
+check "no plain copy is left when the terminal is closed" stopped 'kill -HUP 0'
+check "no plain copy is left when sops is killed" stopped 'kill -KILL $PPID; sleep 0.2'
+
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) of secrets failed."
     exit 1
