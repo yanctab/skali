@@ -96,6 +96,8 @@ pub fn module() -> Module {
         // Each reading tile has its own read action. The others than those and
         // `post` take a logged-in user by rule, so that they cannot be granted
         // to the public; the grant of `calendar-admin` is left to admins.
+        // `post.configure` is the weekend post's settings, `configure` the
+        // sources.
         .permissions([
             Permission::new("read", Rule::Public).tile("calendar"),
             Permission::new("team.read", Rule::Public).tile("team-calendar"),
@@ -156,87 +158,87 @@ pub fn module() -> Module {
             Route::get("/weekend-post/sample", "post", post::api::sample),
             Route::get(
                 "/admin/weekend-post/settings",
-                "configure",
+                "post.configure",
                 post::routes::read_settings,
             ),
             Route::put(
                 "/admin/weekend-post/settings",
-                "configure",
+                "post.configure",
                 post::routes::put_settings,
             ),
             Route::get(
                 "/admin/weekend-post/mail",
-                "configure",
+                "post.configure",
                 post::mail_routes::read,
             ),
             Route::put(
                 "/admin/weekend-post/mail",
-                "configure",
+                "post.configure",
                 post::mail_routes::put,
             ),
             Route::get(
                 "/admin/weekend-post/mail/sendings",
-                "configure",
+                "post.configure",
                 post::mail_routes::read_sendings,
             ),
             Route::post(
                 "/admin/weekend-post/mail/send-to-me",
-                "configure",
+                "post.configure",
                 post::mail_routes::send_to_me,
             ),
             Route::get(
                 "/admin/weekend-post/mail/send-to-all",
-                "configure",
+                "post.configure",
                 post::mail_routes::read_coming,
             ),
             Route::post(
                 "/admin/weekend-post/mail/send-to-all",
-                "configure",
+                "post.configure",
                 post::mail_routes::send_to_all,
             ),
             Route::post(
                 "/admin/weekend-post/mail/recipients",
-                "configure",
+                "post.configure",
                 post::mail_routes::add_recipient,
             ),
             Route::delete(
                 "/admin/weekend-post/mail/recipients/{id}",
-                "configure",
+                "post.configure",
                 post::mail_routes::remove_recipient,
             ),
             Route::get(
                 "/admin/weekend-post/look",
-                "configure",
+                "post.configure",
                 post::routes::read_look,
             ),
             Route::put(
                 "/admin/weekend-post/look",
-                "configure",
+                "post.configure",
                 post::routes::put_look,
             ),
             Route::post(
                 "/admin/weekend-post/preview",
-                "configure",
+                "post.configure",
                 post::routes::preview,
             ),
             Route::post(
                 "/admin/weekend-post/sample",
-                "configure",
+                "post.configure",
                 post::routes::save_sample,
             ),
             Route::get(
                 "/admin/weekend-post/venues",
-                "configure",
+                "post.configure",
                 post::routes::venues,
             ),
             Route::get(
                 "/admin/weekend-post/background",
-                "configure",
+                "post.configure",
                 post::api::background,
             ),
             Route::post(
                 "/admin/weekend-post/background",
-                "configure",
+                "post.configure",
                 // axum's own limit for a body is below the picture's
                 post::api::put_background
                     .layer(DefaultBodyLimit::max(post::image::MAX_BYTES + 1024)),
@@ -253,7 +255,7 @@ pub fn module() -> Module {
             Command::new(cli::source_command(), "configure", cli::source),
             Command::new(cli::sync_command(), "sync", cli::sync),
             Command::new(cli::event_command(), "edit", cli::event),
-            Command::new(post::cli::post_command(), "configure", post::cli::post),
+            Command::new(post::cli::post_command(), "post.configure", post::cli::post),
         ])
         .tick(tick::run)
         .migrations(skali_module_api::embed_migrations!("migrations"))

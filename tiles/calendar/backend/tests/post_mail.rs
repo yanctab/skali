@@ -162,7 +162,7 @@ fn the_51st_recipient_is_refused() {
 }
 
 #[test]
-fn only_those_with_calendar_admin_read_or_change_the_mail_and_its_recipients() {
+fn only_those_with_weekend_post_admin_read_or_change_the_mail_and_its_recipients() {
     run(async {
         let (app, admin) = app().await;
         add(&app, &admin, "someone@club.example").await;
@@ -187,7 +187,7 @@ fn only_those_with_calendar_admin_read_or_change_the_mail_and_its_recipients() {
                 app.send(&bob, method, path, body).await.status,
             ));
         }
-        app.grant_to_user("calendar-admin", "bob@club.example")
+        app.grant_to_user("weekend-post-admin", "bob@club.example")
             .await;
         let granted = app.get(&bob, MAIL).await;
         assert_eq!(
@@ -368,7 +368,7 @@ fn only_one_who_may_configure_sends_the_post_now() {
                 .is_err(),
             mailed(&app).len(),
         );
-        app.grant_to_user("calendar-admin", "bob@club.example")
+        app.grant_to_user("weekend-post-admin", "bob@club.example")
             .await;
         let send = ["post", "send", "--to", "bob@club.example"];
         let granted = app.command("bob@club.example", &send).await;

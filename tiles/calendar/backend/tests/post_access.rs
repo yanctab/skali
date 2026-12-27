@@ -172,3 +172,62 @@ fn the_weekend_posts_settings_are_a_hidden_tile_of_their_own_in_the_panel_config
         )
     );
 }
+
+/// Every route of the weekend post's settings.
+const SETTINGS_ROUTES: [(&str, &str); 17] = [
+    ("GET", "/admin/weekend-post/settings"),
+    ("PUT", "/admin/weekend-post/settings"),
+    ("GET", "/admin/weekend-post/mail"),
+    ("PUT", "/admin/weekend-post/mail"),
+    ("GET", "/admin/weekend-post/mail/sendings"),
+    ("POST", "/admin/weekend-post/mail/send-to-me"),
+    ("GET", "/admin/weekend-post/mail/send-to-all"),
+    ("POST", "/admin/weekend-post/mail/send-to-all"),
+    ("POST", "/admin/weekend-post/mail/recipients"),
+    ("DELETE", "/admin/weekend-post/mail/recipients/1"),
+    ("GET", "/admin/weekend-post/look"),
+    ("PUT", "/admin/weekend-post/look"),
+    ("POST", "/admin/weekend-post/preview"),
+    ("POST", "/admin/weekend-post/sample"),
+    ("GET", "/admin/weekend-post/venues"),
+    ("GET", "/admin/weekend-post/background"),
+    ("POST", "/admin/weekend-post/background"),
+];
+
+/// Whether each settings route lets in a user with a grant of `tile` only,
+/// and what the sources answer that user.
+async fn let_in_with(tile: &str) -> (Vec<bool>, u16) {
+    let (app, _) = app().await;
+    let bob = app.user("bob@club.example").await;
+    app.grant_to_user(tile, "bob@club.example").await;
+    let mut let_in = Vec::new();
+    for (method, path) in SETTINGS_ROUTES {
+        let status = app.send(&bob, method, path, json!({})).await.status;
+        let_in.push(status != 403);
+    }
+    (let_in, app.get(&bob, "/admin/sources").await.status)
+}
+
+#[test]
+fn a_grant_of_weekend_post_admin_opens_every_setting_and_not_the_sources() {
+    run(async {
+        assert_eq!(
+            let_in_with("weekend-post-admin").await,
+            (vec![true; 17], 403)
+        );
+    });
+}
+
+#[test]
+fn a_grant_of_calendar_admin_opens_no_setting_of_the_weekend_post() {
+    run(async {
+        assert_eq!(let_in_with("calendar-admin").await, (vec![false; 17], 200));
+    });
+}
+
+#[test]
+fn a_grant_of_weekend_post_opens_no_setting() {
+    run(async {
+        assert_eq!(let_in_with("weekend-post").await, (vec![false; 17], 403));
+    });
+}
