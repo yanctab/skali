@@ -129,3 +129,181 @@ fn an_internal_game_is_one_row_however_its_entries_name_the_teams() {
         ]
     );
 }
+
+#[test]
+fn visitors_who_meet_two_of_our_teams_are_named_in_both_rows() {
+    let games = vec![
+        game(
+            1,
+            "P2012",
+            ("Exempel IF P2012", "Gästlaget FK"),
+            "2027-02-06T10:00",
+            "Sport hall",
+        ),
+        game(
+            2,
+            "Herr",
+            ("Exempel IF Herr", "Gästlaget FK"),
+            "2027-02-06T12:00",
+            "Sport hall",
+        ),
+    ];
+    let venues = ["sport hall".to_string()];
+
+    let opponents: Vec<Option<String>> = rows(games, &venues).days[0]
+        .rows
+        .iter()
+        .map(|row| row.opponent.clone())
+        .collect();
+
+    assert_eq!(opponents, vec![Some("Gästlaget FK".to_string()); 2]);
+}
+
+#[test]
+fn a_club_that_starts_with_its_kind_is_one_club_too() {
+    let games = vec![
+        game(
+            1,
+            "P12",
+            ("IF Example P12", "North IF"),
+            "2027-02-06T10:00",
+            "Sport hall",
+        ),
+        game(
+            2,
+            "F11",
+            ("IF Example F11", "North IF"),
+            "2027-02-06T12:00",
+            "Sport hall",
+        ),
+    ];
+    let venues = ["sport hall".to_string()];
+
+    let opponents: Vec<Option<String>> = rows(games, &venues).days[0]
+        .rows
+        .iter()
+        .map(|row| row.opponent.clone())
+        .collect();
+
+    assert_eq!(opponents, vec![Some("North IF".to_string()); 2]);
+}
+
+#[test]
+fn a_single_home_game_names_the_visitors() {
+    let games = vec![game(
+        1,
+        "P12",
+        ("Example Club P12", "North IF P12"),
+        "2027-02-06T10:00",
+        "Sport hall",
+    )];
+    let venues = ["sport hall".to_string()];
+
+    assert_eq!(
+        rows(games, &venues).days[0].rows[0].opponent.as_deref(),
+        Some("North IF P12")
+    );
+}
+
+fn opponents(games: Vec<Input>) -> Vec<Option<String>> {
+    let venues = ["sport hall".to_string()];
+    rows(games, &venues).days[0]
+        .rows
+        .iter()
+        .map(|row| row.opponent.clone())
+        .collect()
+}
+
+#[test]
+fn our_short_club_name_with_the_team_after_it_is_not_the_opponent() {
+    let games = vec![
+        game(
+            1,
+            "P12",
+            ("ABC P12", "Guest FK"),
+            "2027-02-06T10:00",
+            "Sport hall",
+        ),
+        game(
+            2,
+            "Women",
+            ("ABC Women", "Guest FK"),
+            "2027-02-06T12:00",
+            "Sport hall",
+        ),
+    ];
+
+    assert_eq!(opponents(games), vec![Some("Guest FK".to_string()); 2]);
+}
+
+#[test]
+fn the_side_that_alone_ends_with_our_team_is_ours() {
+    let games = vec![
+        game(
+            1,
+            "P12",
+            ("Example P12", "Guest FK"),
+            "2027-02-06T10:00",
+            "Sport hall",
+        ),
+        game(
+            2,
+            "F11",
+            ("BK Example F11", "Guest FK"),
+            "2027-02-06T12:00",
+            "Sport hall",
+        ),
+    ];
+
+    assert_eq!(opponents(games), vec![Some("Guest FK".to_string()); 2]);
+}
+
+#[test]
+fn when_both_sides_end_with_our_team_the_visitors_are_named() {
+    let games = vec![
+        game(
+            1,
+            "P12",
+            ("ABC P12", "North P12"),
+            "2027-02-06T10:00",
+            "Sport hall",
+        ),
+        game(
+            2,
+            "P14",
+            ("ABC P14", "North P14"),
+            "2027-02-06T12:00",
+            "Sport hall",
+        ),
+    ];
+
+    assert_eq!(
+        opponents(games),
+        vec![Some("North P12".to_string()), Some("North P14".to_string())]
+    );
+}
+
+#[test]
+fn a_game_without_our_team_counts_clubs_as_before() {
+    let games = vec![
+        game(
+            1,
+            "",
+            ("South BK", "Example Club"),
+            "2027-02-06T10:00",
+            "Sport hall",
+        ),
+        game(
+            2,
+            "",
+            ("Example Club", "North IF"),
+            "2027-02-06T12:00",
+            "Sport hall",
+        ),
+    ];
+
+    assert_eq!(
+        opponents(games),
+        vec![Some("South BK".to_string()), Some("North IF".to_string())]
+    );
+}
