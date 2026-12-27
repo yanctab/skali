@@ -3,7 +3,10 @@ import { useTabs, type TabsProps } from "./Tabs";
 
 interface PageLayoutProps {
   title: string;
-  /** Controls for the whole page, at the end of the title's row, on the dark band. */
+  /**
+   * Controls for the whole page, on the dark band: at the end of the title's
+   * row, and after the lead on a narrow screen.
+   */
   actions?: ReactNode;
   /** A line under the title on what the page is for. */
   lead?: ReactNode;
@@ -51,11 +54,21 @@ function layout({ title, actions, lead, foot, children }: Page, row?: ReactNode)
     <div className="group/page">
       <div className={`surface-dark hero-glow px-4 sm:px-6 ${space}`}>
         <div className="mx-auto max-w-6xl">
-          <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-3">
-            <h1 className="min-w-0 text-page-title break-words">{title}</h1>
-            {actions}
+          {/* The actions come after the lead, as a narrow screen shows them; where
+              there is room they are set at the end of the title's row */}
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-x-5 sm:grid-cols-[minmax(0,1fr)_auto]">
+            <h1 className="self-end text-page-title break-words">{title}</h1>
+            {lead && (
+              <p className="mt-2.5 max-w-160 text-tile-title/[1.55] opacity-86 sm:col-span-2">
+                {lead}
+              </p>
+            )}
+            {actions && (
+              <div className="mt-4 flex flex-wrap items-end gap-x-5 gap-y-3 sm:col-start-2 sm:row-start-1 sm:mt-0 sm:self-end">
+                {actions}
+              </div>
+            )}
           </div>
-          {lead && <p className="mt-2.5 max-w-160 text-tile-title/[1.55] opacity-86">{lead}</p>}
           {foot && <div className="mt-6">{foot}</div>}
           {row && <div className="mt-6 -mb-3">{row}</div>}
         </div>

@@ -40,7 +40,9 @@ it("shows the last runs with when, by what and how they ended", () => {
     h(Runs, {
       runs: [run, { ...run, id: 2, trigger: "manual", result: "failed", error: "no answer" }],
     }),
-  );
+  )
+    // A colon in a row's lead has a span of its own and is read with its time
+    .replaceAll('<span class="normal-nums">:</span>', ":");
   expect([
     runs.includes("05:00"),
     runs.includes("Daily"),

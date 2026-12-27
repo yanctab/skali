@@ -16,6 +16,6 @@ describe("a settings page", () => {
     ["MCP", McpPage],
   ])("says under its title on the band what it is for: %s", (title, Page) => {
     const markup = renderToStaticMarkup(h(SessionProvider, null, h(MemoryRouter, null, h(Page))));
-    expect(markup).toMatch(new RegExp(`>${title}</h1></div><p [^>]*>[A-Z][^<]+\\.</p>`));
+    expect(markup).toMatch(new RegExp(`>${title}</h1><p [^>]*>[A-Z][^<]+\\.</p>`));
   });
 });

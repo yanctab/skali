@@ -105,9 +105,7 @@ describe("a tile's page", () => {
     ["Hello", GreetingPage],
     ["Hello settings", HelloAdmin],
   ])("says under its title on the band what it is for: %s", (title, Page) => {
-    expect(render(Page, page)).toMatch(
-      new RegExp(`>${title}</h1>.*?</div><p [^>]*>[A-Z][^<]+\\.</p>`),
-    );
+    expect(render(Page, page)).toMatch(new RegExp(`>${title}</h1><p [^>]*>[A-Z][^<]+\\.</p>`));
   });
 });
 

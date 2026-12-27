@@ -25,6 +25,21 @@ describe("PageLayout", () => {
     ]);
   });
 
+  it("reads the title, its lead and then the actions, as a narrow screen shows them", () => {
+    const page = { title: "Games", lead: "Matches and cups.", actions: h("button", null, "Add") };
+    const markup = renderToStaticMarkup(h(PageLayout, page));
+    expect(markup).toMatch(/<h1.*Matches and cups\..*<button>Add</);
+  });
+
+  it("sets the actions beside the title where there is room, and only there", () => {
+    const page = { title: "Games", lead: "Matches and cups.", actions: h("button", null, "Add") };
+    const [, classes] = renderToStaticMarkup(h(PageLayout, page)).match(
+      /<div class="([^"]*)"><button>/,
+    ) ?? ["", ""];
+    const placed = classes.split(" ").filter((name) => /(col|row)-start/.test(name));
+    expect(placed).toEqual(["sm:col-start-2", "sm:row-start-1"]);
+  });
+
   it("puts the tab row at the band's foot and the views in the content", () => {
     const tabs = [{ id: "teams", label: "Teams", content: "The teams" }];
     const page = { title: "Settings", tabs: { label: "Settings", tabs }, children: "Notice" };

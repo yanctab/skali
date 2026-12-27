@@ -37,7 +37,7 @@ it("says under its title what the page is for", () => {
   const props = { client, moduleId: "calendar", tileId: "calendar-admin", params: {} };
   const page = renderToStaticMarkup(h(AdminPage, props));
 
-  expect(page).toMatch(/>Calendar settings<\/h1><\/div><p [^>]*>[A-Z][^<]+\.<\/p>/);
+  expect(page).toMatch(/>Calendar settings<\/h1><p [^>]*>[A-Z][^<]+\.<\/p>/);
 });
 
 it("has its tabs on the band's foot", () => {
