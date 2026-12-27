@@ -162,3 +162,24 @@ export function refusal(error: unknown): string {
   if (refused?.status === 403) return "You may no longer change the calendar.";
   return refusals[refused?.reason ?? ""] ?? "Could not save the change. Try again.";
 }
+
+/** What can take the focus back, such as the button that opened a form. */
+type Focusable = { isConnected: boolean; focus(): void };
+
+/**
+ * Remembers what had the focus when a form opened, and gives it back when the
+ * form closes: else it is lost with the form, and the Tab key starts over at
+ * the top. Not when that is gone from the page, such as a deleted event's.
+ */
+export function focusBack() {
+  let from: Focusable | null = null;
+  return {
+    keep(element: Focusable | null) {
+      from = element;
+    },
+    give() {
+      if (from?.isConnected) from.focus();
+      from = null;
+    },
+  };
+}

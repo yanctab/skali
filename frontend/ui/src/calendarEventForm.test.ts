@@ -6,6 +6,7 @@ import { CalendarViews } from "../../../tiles/calendar/frontend/src/CalendarView
 import { EventForm } from "../../../tiles/calendar/frontend/src/EventForm";
 import {
   dayToAdd,
+  focusBack,
   fieldsOf,
   newFields,
   readMayEdit,
@@ -196,4 +197,19 @@ it("sends the gathering as a time of the day of the start, and a game's fields o
 
 it("says that the reader may no longer change the calendar when a save is forbidden", () => {
   expect(refusal(new ApiError(403, null))).toBe("You may no longer change the calendar.");
+});
+
+it("gives the focus back to what opened the form when it closes, if it is still there", () => {
+  let focused = 0;
+  const opener = { isConnected: true, focus: () => focused++ };
+  const back = focusBack();
+  back.keep(opener);
+  back.give();
+  back.give();
+  const gone = { isConnected: false, focus: () => focused++ };
+  back.keep(gone);
+  back.give();
+  back.keep(null);
+  back.give();
+  expect(focused).toBe(1);
 });

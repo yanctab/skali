@@ -14,6 +14,7 @@ import { EventForm } from "./EventForm";
 import {
   dayToAdd,
   fieldsOf,
+  focusBack,
   newFields,
   readMayEdit,
   refusal,
@@ -165,6 +166,8 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
   const [changed, setChanged] = useState(0);
   // Counts the forms opened, so that each starts anew
   const opened = useRef(0);
+  // What opened the form, which has the focus again when it closes
+  const [back] = useState(focusBack);
 
   useEffect(() => {
     readMayEdit(client, moduleId, preset.prefix).then(
@@ -315,6 +318,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
 
   function open(event: CalendarEvent | null, fields: EventFields) {
     setRefused(null);
+    back.keep(document.activeElement as HTMLElement | null);
     setForm({ event, fields, asked: ++opened.current });
   }
 
@@ -381,8 +385,12 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
                     : (["POST", "/events"] as const);
                   await client.writeModule(moduleId, method, path, event);
                   done();
+                  back.give();
                 }}
-                cancel={() => setForm(null)}
+                cancel={() => {
+                  setForm(null);
+                  back.give();
+                }}
                 remove={form.event ? () => changes.onDelete(form.event!) : undefined}
               />
             </div>
