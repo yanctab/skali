@@ -1,5 +1,5 @@
 import { Badge, Button, Dialog, Message, PlainText, lastDay, type TilePageProps } from "@skali/kit";
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Changes } from "./eventFields";
 import { clock, day, dayName, kindTones, type CalendarEvent } from "./schedule";
 import { calendarTexts } from "./texts";
@@ -26,6 +26,8 @@ interface EventDetailsProps {
   failed?: boolean;
   /** Given to those who may change the events added in skali. */
   changes?: Changes;
+  /** The focus goes to Delete, as when a delete asked from here was cancelled. */
+  focusDelete?: boolean;
   onClose: () => void;
 }
 
@@ -62,11 +64,23 @@ function when(event: CalendarEvent): [string, ReactNode][] {
 }
 
 /** Everything about one event, over the page it was opened from. */
-export function EventDetails({ event, description, failed, changes, onClose }: EventDetailsProps) {
+export function EventDetails({
+  event,
+  description,
+  failed,
+  changes,
+  focusDelete,
+  onClose,
+}: EventDetailsProps) {
   const cancelled = event.status === "cancelled";
   const gathers = !cancelled && !event.all_day && event.gathers_at !== event.starts_at;
   // Only what was added in skali can be changed
   const own = event.origin === "manual" ? changes : undefined;
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  // After the dialog has opened, which puts the focus on its first button
+  useEffect(() => {
+    if (focusDelete) deleteButton.current?.focus();
+  }, [focusDelete]);
   const rows: [string, ReactNode][] = [
     [calendarTexts.team, event.team],
     [calendarTexts.homeTeam, event.home],
@@ -106,7 +120,7 @@ export function EventDetails({ event, description, failed, changes, onClose }: E
           </Button>
           {/* Away from the one that is used most */}
           <span className="ml-auto">
-            <Button variant="quiet" onClick={() => own.onDelete(event)}>
+            <Button ref={deleteButton} variant="quiet" onClick={() => own.onDelete(event)}>
               {calendarTexts.delete}
             </Button>
           </span>

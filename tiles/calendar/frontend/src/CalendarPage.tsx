@@ -164,6 +164,14 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
   const [deleting, setDeleting] = useState<CalendarEvent | null>(null);
   // The event whose details are shown
   const [details, setDetails] = useState<CalendarEvent | null>(null);
+  // The details a delete was asked from, which come back if it is cancelled,
+  // and whether the focus then goes to their Delete
+  const [askedFrom, setAskedFrom] = useState<CalendarEvent | null>(null);
+  const [backToDelete, setBackToDelete] = useState(false);
+  // Set when a delete is cancelled: the details open again once the question is gone
+  const [reopen, setReopen] = useState<CalendarEvent | null>(null);
+  // What opened the details, which has the focus back when they close
+  const opener = useRef<HTMLElement | null>(null);
   // What went wrong with a change that has no form to say it in
   const [refused, setRefused] = useState<string | null>(null);
   // Counts the changes made here, so that everything is read again after one
@@ -357,9 +365,34 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     },
     onDelete(event) {
       setDetails(null);
+      setAskedFrom(event);
       changes.onDelete(event);
     },
   };
+
+  /** Opens the details of an event, with the focus where a dialog puts it. */
+  function openDetails(event: CalendarEvent) {
+    opener.current = document.activeElement as HTMLElement | null;
+    setBackToDelete(false);
+    setDetails(event);
+  }
+
+  /** A delete that is not done: the details it was asked from come back. */
+  function keep() {
+    setDeleting(null);
+    setReopen(askedFrom);
+    setAskedFrom(null);
+  }
+
+  useEffect(() => {
+    if (!reopen) return;
+    // The question has given the focus away: what opened the details takes it
+    // first, so that the details give it back there when they close
+    if (opener.current?.isConnected) opener.current.focus();
+    setBackToDelete(true);
+    setDetails(reopen);
+    setReopen(null);
+  }, [reopen]);
 
   /** Closes the form and reads everything again, with the change in it. */
   function done() {
@@ -369,6 +402,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
 
   function remove({ id }: CalendarEvent) {
     setDeleting(null);
+    setAskedFrom(null);
     client
       .writeModule(moduleId, "DELETE", `/events/${id}`)
       .then(done, (error) => setRefused(refusal(error)));
@@ -456,7 +490,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
             destructive
             confirmLabel={`Delete ${one}`}
             onConfirm={() => remove(deleting)}
-            onCancel={() => setDeleting(null)}
+            onCancel={keep}
           >
             Delete {deleting.title} on {dayName(day(deleting.starts_at))}? This cannot be undone.
           </ConfirmDialog>
@@ -469,7 +503,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
           view={view}
           onView={changeView}
           changes={editor ? changes : undefined}
-          onOpen={setDetails}
+          onOpen={openDetails}
           date={date}
           onDate={setPicked}
           noun={preset.noun}
@@ -498,6 +532,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
             event={details}
             read={description}
             changes={editor ? fromDetails : undefined}
+            focusDelete={backToDelete}
             onClose={() => setDetails(null)}
           />
         )}
