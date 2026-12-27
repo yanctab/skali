@@ -1,4 +1,5 @@
-//! The general settings an admin keeps for skali: its one timezone (ADR 0030).
+//! The general settings an admin keeps for skali: its one timezone (ADR 0030)
+//! and its language (ADR 0032).
 
 use std::net::IpAddr;
 
@@ -7,6 +8,8 @@ use sqlx::PgPool;
 
 use crate::auth::audit::{self, Actor};
 use crate::auth::store::UserId;
+use crate::language::{self, Language};
+use crate::PanelLayout;
 
 /// The zone that applies until an admin sets one.
 pub const DEFAULT_TIMEZONE: &str = "Europe/Stockholm";
@@ -14,11 +17,14 @@ pub const DEFAULT_TIMEZONE: &str = "Europe/Stockholm";
 #[derive(Debug, Serialize)]
 pub struct Settings {
     pub timezone: String,
+    /// The language in force.
+    pub language: Language,
 }
 
-pub async fn load(pool: &PgPool) -> Result<Settings, sqlx::Error> {
+pub async fn load(pool: &PgPool, layout: &PanelLayout) -> Result<Settings, sqlx::Error> {
     Ok(Settings {
         timezone: timezone(pool).await?,
+        language: language::in_force(pool, layout).await?,
     })
 }
 
@@ -89,4 +95,28 @@ pub async fn set_timezone(
     audit::record(&mut *tx, Actor::User(actor), action, None, details, ip).await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// Stores the admin's choice and its audit entry together. Choosing what is
+/// already chosen changes and records nothing.
+pub async fn set_language(
+    pool: &PgPool,
+    actor: UserId,
+    language: Language,
+    ip: Option<IpAddr>,
+) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let changed = sqlx::query(
+        "UPDATE skali.general_settings SET language = $1, updated_at = now() \
+         WHERE language IS DISTINCT FROM $1",
+    )
+    .bind(language.code())
+    .execute(&mut *tx)
+    .await?;
+    if changed.rows_affected() > 0 {
+        let details = serde_json::json!({ "to": language.code() });
+        let action = "settings.language_set";
+        audit::record(&mut *tx, Actor::User(actor), action, None, details, ip).await?;
+    }
+    tx.commit().await
 }
