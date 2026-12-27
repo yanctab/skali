@@ -18,10 +18,15 @@ games.
 | `calendar-edit` | Edit calendar | `calendar-plus` | granted by an admin, e.g. to the office group | not at all (hidden); it has no page: its holders add, edit and delete in the views of the calendar, which they need a grant of a reading tile for |
 | `weekend-post` | Weekend post | `image` | granted by an admin, e.g. to those who make the post; it may be granted to the public (its rule is public). It needs no grant of `calendar` | locked |
 | `calendar-admin` | Calendar settings | `calendar-cog` | admins; it is meant to stay without grants | not at all (hidden) |
+| `weekend-post-admin` | Weekend post settings | `palette` | admins, and those an admin grants it to; it needs no grant of `calendar-admin` or `weekend-post` | not at all (hidden) |
 
 The weekend post is a tile of this module because it only presents the events (ADR 0024). Its
-settings are on the "Post picture", "Post text" and "Post by mail" tabs of `calendar-admin`, under
-`calendar.configure`.
+settings are several tabs and include its mail, so they have an admin tile of their own,
+`weekend-post-admin`, under `calendar.post.configure`: the tabs Picture, Text and venues, and
+Recipients and weekly mail.
+
+The settings used to be tabs of `calendar-admin`. A migration gives `weekend-post-admin` to every
+user and group that held a grant of `calendar-admin` then, so that they keep the settings.
 
 ## Actions and permissions
 
@@ -33,8 +38,9 @@ settings are on the "Post picture", "Post text" and "Post by mail" tabs of `cale
 | `calendar.edit` | add, edit and delete manual events | logged in | `calendar-edit` |
 | `calendar.sync` | list the sources and sync them | logged in | `calendar-sync` |
 | `calendar.runs.read` | read a source's settings without the calendar address, and its run log | logged in | `calendar-sync` |
-| `calendar.configure` | list, add, change and delete sources, and set the weekend post | logged in | `calendar-admin` |
+| `calendar.configure` | list, add, change and delete sources | logged in | `calendar-admin` |
 | `calendar.post` | read next weekend and its home games as rows of the post, and have the post text written from them | public | `weekend-post` |
+| `calendar.post.configure` | set the weekend post: its background, look, sample, templates and home venues, the recipients and the weekly mail, send the post from there, and run `calendar post` | logged in | `weekend-post-admin` |
 
 `calendar-admin` is meant to stay without grants, which is what keeps other users out of
 `calendar.configure`.
@@ -337,24 +343,24 @@ They answer only a logged-in caller: a visitor is `401`, also on a tile granted 
 | `GET /weekend-post/weekend` | `calendar.post` | `200 {"saturday", "sunday"}`, the days of next weekend: from Monday to Friday the coming one, on Saturday and Sunday the current one, by [the club's timezone](#the-clubs-timezone) |
 | `GET /weekend-post` | `calendar.post` | `200 {"saturday", "sunday", "days", "left_out", "venues_set"}`, see [Rows of the post](#rows-of-the-post) |
 | `POST /weekend-post/render` with `{"rows": ["123", "130+131"]}` and, if wanted, `names` | `calendar.post` | `200 {"text", "png_base64", "picture_refused", "picture_refused_game", "picture_refused_side", "picture_refused_row"}`: the post text of those rows of next weekend, see [Post text](#post-text), and the picture of them, see [Post picture](#post-picture), which may be missing while the text is not; [`names`](#shorter-names-for-one-post) gives shorter names for this answer only; `409 {"reason": "rows_changed"}` when an id is not among its rows, as after a sync; `400 {"reason": "name_invalid"}` for a name that is blank or over 60 characters, or `"name_row_not_in_post"` for one for a row that is not in `rows`; `400 {"reason": "rows_invalid"}` when not of this shape |
-| `GET /admin/weekend-post/settings` | `calendar.configure` | `200 {"home_venues": [...], "post_template", "line_template", "day_template"}`; until saved, the venues are empty and the templates the defaults |
-| `PUT /admin/weekend-post/settings` with any of those fields | `calendar.configure` | `200` with the settings as stored; a field that is left out stays as it was. Spaces around a venue's name are removed, and blank names and repeats (ignoring case and extra spaces) are dropped. `400 {"reason": "post_placeholder_unknown"}`, `"line_placeholder_unknown"` or `"day_placeholder_unknown"` for a template with a placeholder it does not have, and nothing is saved; `400 {"reason": "settings_invalid"}` when not of this shape |
-| `GET /admin/weekend-post/mail` | `calendar.configure` | `200 {"enabled", "weekday", "subject_template", "recipients": [{"id", "address"}]}`, the recipients in the order they were added |
-| `PUT /admin/weekend-post/mail` with any of `enabled`, `weekday` and `subject_template` | `calendar.configure` | `200` with the settings as stored, without the recipients; a field that is left out stays as it was. `400 {"reason": "weekday_invalid"}` outside 1 (Monday) to 7 (Sunday), `"subject_empty"`, `"subject_brace_stray"` (a `{` or `}` that is not part of a placeholder, such as an unclosed `{datum`), `"subject_placeholder_unknown"` (the subject has only `{datum}`) or `"settings_invalid"` (not of this shape) |
-| `POST /admin/weekend-post/mail/recipients` with `{"address"}` | `calendar.configure` | `201 {"id", "address"}`, the address without spaces around it. `400 {"reason": "address_invalid"}` for what is not one bare `name@domain`; `409 {"reason": "recipient_taken"}` for one on the list, ignoring case, or `"recipients_full"` when there are 50 |
-| `DELETE /admin/weekend-post/mail/recipients/{id}` | `calendar.configure` | `204`; `404 {"reason": "not_found"}` |
-| `POST /admin/weekend-post/mail/send-to-me` | `calendar.configure` | [sends the post now](#send-now) to the caller's own address: `200 {"result", "reason"}`, `result` being `sent`, `failed` or `no_games` |
-| `GET /admin/weekend-post/mail/send-to-all` | `calendar.configure` | what [sending to everyone](#send-to-everyone) would do now: `200 {"saturday", "sunday", "recipients", "home_games", "sent_at", "under_way"}`, `recipients` a number and `sent_at` when the weekend's post went out, else `null` |
-| `POST /admin/weekend-post/mail/send-to-all` with `{"saturday", "sent_at"}` as the read gave them | `calendar.configure` | [sends to everyone](#send-to-everyone): `200 {"result", "reason"}`, `result` being `sent`, `partly_failed`, `failed`, `no_games` or `no_recipients`; `409 {"reason": "weekend_changed"}`, `"sent_since"` or `"sending_under_way"` when nothing was sent; `400 {"reason": "request_invalid"}` |
-| `GET /admin/weekend-post/mail/sendings` | `calendar.configure` | `200 {"sendings": [{"saturday", "result", "reason"}]}`, the last five weekly sendings, the latest weekend first; `reason` is `null` unless it failed for all or some |
-| `GET /admin/weekend-post/look` | `calendar.configure` | `200` with the fields of [the look](#the-look); until saved, the defaults |
-| `PUT /admin/weekend-post/look` with those fields | `calendar.configure` | `200` with the look as stored. The whole look is replaced: a field that is left out gets its default. `400 {"reason"}` for a value that is refused, see [the look](#the-look), and nothing is saved; `400 {"reason": "look_invalid"}` when not of this shape |
-| `POST /admin/weekend-post/preview` with those fields and `games` | `calendar.configure` | `200 {"png_base64", "picture_refused", "picture_refused_game", "picture_refused_side", "picture_refused_row"}`: a PNG in base64 of that look, saved or not, with `games` made-up games (a whole number from 1 to 12, `5` when left out; `400 {"reason": "games_out_of_range"}` for another number) on the stored background, and `picture_refused` as for [the post picture](#post-picture). It stores nothing. Refuses a look as `PUT` does |
-| `POST /admin/weekend-post/sample` | `calendar.configure` | `204`: draws the saved look with 5 made-up games on the stored background and keeps the PNG as the sample, in the place of the one there was. `409 {"reason": "no_background"}`, `"too_many_games_for_area"`, `"row_too_wide_for_area"` or `"render_failed"` when there is no picture, and the sample stays as it was |
+| `GET /admin/weekend-post/settings` | `calendar.post.configure` | `200 {"home_venues": [...], "post_template", "line_template", "day_template"}`; until saved, the venues are empty and the templates the defaults |
+| `PUT /admin/weekend-post/settings` with any of those fields | `calendar.post.configure` | `200` with the settings as stored; a field that is left out stays as it was. Spaces around a venue's name are removed, and blank names and repeats (ignoring case and extra spaces) are dropped. `400 {"reason": "post_placeholder_unknown"}`, `"line_placeholder_unknown"` or `"day_placeholder_unknown"` for a template with a placeholder it does not have, and nothing is saved; `400 {"reason": "settings_invalid"}` when not of this shape |
+| `GET /admin/weekend-post/mail` | `calendar.post.configure` | `200 {"enabled", "weekday", "subject_template", "recipients": [{"id", "address"}]}`, the recipients in the order they were added |
+| `PUT /admin/weekend-post/mail` with any of `enabled`, `weekday` and `subject_template` | `calendar.post.configure` | `200` with the settings as stored, without the recipients; a field that is left out stays as it was. `400 {"reason": "weekday_invalid"}` outside 1 (Monday) to 7 (Sunday), `"subject_empty"`, `"subject_brace_stray"` (a `{` or `}` that is not part of a placeholder, such as an unclosed `{datum`), `"subject_placeholder_unknown"` (the subject has only `{datum}`) or `"settings_invalid"` (not of this shape) |
+| `POST /admin/weekend-post/mail/recipients` with `{"address"}` | `calendar.post.configure` | `201 {"id", "address"}`, the address without spaces around it. `400 {"reason": "address_invalid"}` for what is not one bare `name@domain`; `409 {"reason": "recipient_taken"}` for one on the list, ignoring case, or `"recipients_full"` when there are 50 |
+| `DELETE /admin/weekend-post/mail/recipients/{id}` | `calendar.post.configure` | `204`; `404 {"reason": "not_found"}` |
+| `POST /admin/weekend-post/mail/send-to-me` | `calendar.post.configure` | [sends the post now](#send-now) to the caller's own address: `200 {"result", "reason"}`, `result` being `sent`, `failed` or `no_games` |
+| `GET /admin/weekend-post/mail/send-to-all` | `calendar.post.configure` | what [sending to everyone](#send-to-everyone) would do now: `200 {"saturday", "sunday", "recipients", "home_games", "sent_at", "under_way"}`, `recipients` a number and `sent_at` when the weekend's post went out, else `null` |
+| `POST /admin/weekend-post/mail/send-to-all` with `{"saturday", "sent_at"}` as the read gave them | `calendar.post.configure` | [sends to everyone](#send-to-everyone): `200 {"result", "reason"}`, `result` being `sent`, `partly_failed`, `failed`, `no_games` or `no_recipients`; `409 {"reason": "weekend_changed"}`, `"sent_since"` or `"sending_under_way"` when nothing was sent; `400 {"reason": "request_invalid"}` |
+| `GET /admin/weekend-post/mail/sendings` | `calendar.post.configure` | `200 {"sendings": [{"saturday", "result", "reason"}]}`, the last five weekly sendings, the latest weekend first; `reason` is `null` unless it failed for all or some |
+| `GET /admin/weekend-post/look` | `calendar.post.configure` | `200` with the fields of [the look](#the-look); until saved, the defaults |
+| `PUT /admin/weekend-post/look` with those fields | `calendar.post.configure` | `200` with the look as stored. The whole look is replaced: a field that is left out gets its default. `400 {"reason"}` for a value that is refused, see [the look](#the-look), and nothing is saved; `400 {"reason": "look_invalid"}` when not of this shape |
+| `POST /admin/weekend-post/preview` with those fields and `games` | `calendar.post.configure` | `200 {"png_base64", "picture_refused", "picture_refused_game", "picture_refused_side", "picture_refused_row"}`: a PNG in base64 of that look, saved or not, with `games` made-up games (a whole number from 1 to 12, `5` when left out; `400 {"reason": "games_out_of_range"}` for another number) on the stored background, and `picture_refused` as for [the post picture](#post-picture). It stores nothing. Refuses a look as `PUT` does |
+| `POST /admin/weekend-post/sample` | `calendar.post.configure` | `204`: draws the saved look with 5 made-up games on the stored background and keeps the PNG as the sample, in the place of the one there was. `409 {"reason": "no_background"}`, `"too_many_games_for_area"`, `"row_too_wide_for_area"` or `"render_failed"` when there is no picture, and the sample stays as it was |
 | `GET /weekend-post/sample` | `calendar.post` | the sample, a PNG, with `Cache-Control: no-cache` and `X-Content-Type-Options: nosniff`; `404 {"reason": "not_found"}` before any sample is saved |
-| `GET /admin/weekend-post/venues` | `calendar.configure` | `200 {"venues": [{"venue", "count"}]}`: the venues of the stored matches and cups from today (the club's date) to 56 days ahead, of every status, the most used first. A game without a venue is not counted |
-| `POST /admin/weekend-post/background` with the picture as the body | `calendar.configure` | `204`; the picture takes the place of the background there was. PNG, JPEG or WebP, told by its first bytes: `415 {"reason": "unsupported_image"}` for anything else, SVG too; `413 {"reason": "image_too_large"}` over 5 MB |
-| `GET /admin/weekend-post/background` | `calendar.configure` | the stored picture, with `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`; `404` before any upload |
+| `GET /admin/weekend-post/venues` | `calendar.post.configure` | `200 {"venues": [{"venue", "count"}]}`: the venues of the stored matches and cups from today (the club's date) to 56 days ahead, of every status, the most used first. A game without a venue is not counted |
+| `POST /admin/weekend-post/background` with the picture as the body | `calendar.post.configure` | `204`; the picture takes the place of the background there was. PNG, JPEG or WebP, told by its first bytes: `415 {"reason": "unsupported_image"}` for anything else, SVG too; `413 {"reason": "image_too_large"}` over 5 MB |
+| `GET /admin/weekend-post/background` | `calendar.post.configure` | the stored picture, with `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`; `404` before any upload |
 
 ### Rows of the post
 
@@ -368,7 +374,7 @@ be `null`. `left_out` is `{"cancelled", "all_day"}`, the home games that are not
 
 ### Post text
 
-The text is made from three templates, saved on the Post text tab. A `{name}` in one is replaced
+The text is made from three templates, saved on the Text and venues tab. A `{name}` in one is replaced
 by:
 
 | Template | Placeholders | Default |
@@ -416,7 +422,7 @@ longer starts with a [team prefix](#the-look) gets the other colour.
 
 ### The look
 
-One look, set on the Post picture tab, is used for the picture on the page and, for the options
+One look, set on the Picture tab, is used for the picture on the page and, for the options
 left out, by [post render](#post-render). What the fields mean, their ranges and their defaults
 are those of the options there.
 
@@ -468,8 +474,8 @@ date (day number and month) are in regular weight, the weekday in bold.
 | `skali calendar event add --start <time> --end <time> [--title] [--kind] [--team] [--venue] [--description] [--home] [--away] [--series] [--gathering <time>]` | `calendar.edit` | adds a manual event; `--kind` is `event` unless given; `--title` may be left out of a match or a cup with `--home` and `--away` |
 | `skali calendar event edit <id>` with any of those options | `calendar.edit` | changes what is given; the rest stays |
 | `skali calendar event delete <id>` | `calendar.edit` | deletes the manual event |
-| `skali calendar post render --out <path> [options]` | `calendar.configure` | draws the home games of a weekend on the background and prints the post text, see [post render](#post-render) |
-| `skali calendar post send [--to <address>]` | `calendar.configure` | mails the post of [the mail's weekend](#the-mails-weekend) now, to `--to` or else to the recipients, and prints a line for each address; see [send-now](#send-now) |
+| `skali calendar post render --out <path> [options]` | `calendar.post.configure` | draws the home games of a weekend on the background and prints the post text, see [post render](#post-render) |
+| `skali calendar post send [--to <address>]` | `calendar.post.configure` | mails the post of [the mail's weekend](#the-mails-weekend) now, to `--to` or else to the recipients, and prints a line for each address; see [send-now](#send-now) |
 | `skali calendar sync <name> [--file <feed>] [--dry-run] [--confirm] [--json]` | `calendar.sync` | syncs the source from its address, or from a saved file; `--dry-run` writes nothing and prints what would change. Both print the events they skipped |
 
 `source list`, `source add`, `source edit` and `source remove` take `--json`, and so do the `event`
@@ -498,7 +504,7 @@ saved has it on, so the areas and weights are then those of
 |---|---|---|
 | `--background <path>` | the picture to draw on, PNG, JPEG or WebP, told by its first bytes; SVG is refused | the stored background; refused when there is none |
 | `--out <path>` | required: where the PNG is written | |
-| `--venues <names>` | the home venues, comma-separated. A game is a home game when its venue contains one of them, ignoring case and extra spaces | those saved on the Post text tab; with none saved, no game is a home game |
+| `--venues <names>` | the home venues, comma-separated. A game is a home game when its venue contains one of them, ignoring case and extra spaces | those saved on the Text and venues tab; with none saved, no game is a home game |
 | `--name <row>:home=<name>`, `--name <row>:away=<name>` | a [shorter name](#shorter-names-for-one-post) for that side of a row, in this picture and text only; may be given several times. A row's id is its game's, or `<id>+<id>` for an internal game, and the message of a row that is too wide says which to give | the names of the calendar |
 | `--weekend <date>` | any date of the weekend: a weekday gives the coming one, a Saturday or Sunday its own | the next weekend, as for the tile `weekend-post` |
 | `--games <path>` | the games of this JSON file, `{"games": [...]}` with the fields of [an event](#reading-events), instead of the stored ones; only those starting that weekend are drawn | the stored matches and cups |
@@ -625,7 +631,7 @@ the current one on a Saturday or Sunday.
 
 ### Send now
 
-**Send now to me** on the Post by mail tab and `skali calendar post send` mail the post of
+**Send now to me** on the Recipients and weekly mail tab and `skali calendar post send` mail the post of
 [the mail's weekend](#the-mails-weekend) at once, whether or not the weekly mail is on. The mail is
 that of [the weekly mail](#the-weekly-mail). It is
 recorded as a send-now: it is not listed among the last sendings, and the weekend's weekly mail is
@@ -638,7 +644,7 @@ just run demo calendar post send --as ann@club.example --to ann@club.example
 
 ### Send to everyone
 
-**Send now to everyone** on the Post by mail tab mails the post of
+**Send now to everyone** on the Recipients and weekly mail tab mails the post of
 [the mail's weekend](#the-mails-weekend) to the list, after a question that says which weekend and
 how many recipients. It is the weekend's sending: it is listed among the last sendings, the weekly
 mail does not send it again, and it replaces a `no_games`, `no_recipients`, `failed` or interrupted
@@ -654,17 +660,18 @@ records nothing. A second press, or a press while the tick is sending, sends not
 | `/calendar` | `calendar` | the club calendar, see [The calendar page](#the-calendar-page) |
 | `/calendar/team` | `team-calendar` | the team calendar: [the calendar page](#the-calendar-page) with a team picker above its filters, filled from `GET /team/teams`. Nothing is read until a team is picked. It has no switch for club events. Calls `/team...` only |
 | `/calendar/games` | `games` | the game schedule: [the calendar page](#the-calendar-page), opening in its list, with the matches and cups only. Calls `/games...` only |
-| `/calendar/admin` | `calendar-admin` | four tabs: Sources (the sources, with add, change and delete), Post picture, Post text and Post by mail, see [The settings tabs of the weekend post](#the-settings-tabs-of-the-weekend-post) |
+| `/calendar/admin` | `calendar-admin` | the sources, with add, change and delete |
+| `/calendar/weekend-post-admin` | `weekend-post-admin` | three tabs: Picture, Text and venues, and Recipients and weekly mail, see [The settings tabs of the weekend post](#the-settings-tabs-of-the-weekend-post). Calls `/admin/weekend-post...` only |
 | `/calendar/weekend-post` | `weekend-post` | the Saturday and Sunday of next weekend. Before **Generate**, the sample picture saved by an admin, or "No sample yet". **Generate** lists its home games by day, each with a checkbox, all ticked, and says how many were left out. Below them is the post text of the ticked games, in a box to edit, with **Copy**; it is written anew when a tick changes, and edits are not saved. Below it is the [picture](#post-picture) of the ticked games with **Download PNG**, drawn anew when a tick changes; without a background the page says that an admin needs to upload one, and when the list does not fit the area or the picture cannot be drawn the page says so in its place. The text and **Copy** are there in every case. When a row is too wide for the picture it is marked **Too wide**, with **Name in this post** for the name to shorten, filled in with the full name; after **Use this name** the row, the text and the picture use the shorter one until **Generate**. When a listed game is no longer among the weekend's, the list is read again and the page says so. Says so when there is no home game at our venues, and when no home venue is set yet. Calls `/weekend-post...` only |
 | `/calendar/sync` | `calendar-sync` | each source with "Sync now", whether it syncs daily and its last runs, with the events each skipped |
 
 ## The settings tabs of the weekend post
 
-**Post picture** uploads the background, refusing in words a file that is no PNG, WebP or JPEG or is over 5 MB, and shows the stored one. Below it is the look: the switch **Adjust to the number of games**, then the list area as four numbers, the font, the colours, the team prefixes, the weights, the heading size, the row spacing and the panel behind the list. With the switch on, the list area, the weights, the heading size and the row spacing are hidden and a hint says what background [the standard layout](#the-standard-layout) needs. Above the look is a preview with 1 to 12 made-up games, as chosen, that outlines the list area (with the switch on, both standard areas), warns when the switch is on and the background is not square, and is drawn anew shortly after a change, saved or not; **Save look** stores it, and a refused value is said at its field. **Save as sample** draws the saved look with 5 made-up games and keeps it as the sample of the `weekend-post` page, saying why when there is no picture.
+**Picture** uploads the background, refusing in words a file that is no PNG, WebP or JPEG or is over 5 MB, and shows the stored one. Below it is the look: the switch **Adjust to the number of games**, then the list area as four numbers, the font, the colours, the team prefixes, the weights, the heading size, the row spacing and the panel behind the list. With the switch on, the list area, the weights, the heading size and the row spacing are hidden and a hint says what background [the standard layout](#the-standard-layout) needs. Above the look is a preview with 1 to 12 made-up games, as chosen, that outlines the list area (with the switch on, both standard areas), warns when the switch is on and the background is not square, and is drawn anew shortly after a change, saved or not; **Save look** stores it, and a refused value is said at its field. **Save as sample** draws the saved look with 5 made-up games and keeps it as the sample of the `weekend-post` page, saying why when there is no picture.
 
-**Post text** has the three templates of the post text, with their placeholders, and why one is refused; then the home venues, one a line, and below them the venues of the games of the next 8 weeks with their counts.
+**Text and venues** has the three templates of the post text, with their placeholders, and why one is refused; then the home venues, one a line, and below them the venues of the games of the next 8 weeks with their counts.
 
-**Post by mail** sets up the weekly mail: whether the post is mailed every week, on which day and
+**Recipients and weekly mail** sets up the weekly mail: whether the post is mailed every week, on which day and
 with what subject, and **Send now to me** ([send-now](#send-now)) with how it went; the
 recipients, added one at a time and removed by row; then, in a panel of its own so that it is
 not taken for **Send now to me**, the red **Send now to everyone**
@@ -747,7 +754,7 @@ public.
 | `list_calendar_teams` | none | the team names, sorted |
 | `list_games` | all optional: `team` (an array), `from`, `to`, `season`, `status` (`scheduled` or `cancelled`) and `limit` (50 without it, from 1 to 200) | the matches and cups, the earliest first, as [the API](#reading-events) gives them, with `id`, `origin` and `season`, the name of the season the game starts in |
 | `list_seasons` | none | the seasons that have games, the newest first, each with `name`, `starts_on`, `ends_on` and `teams`, those with games in it |
-| `list_weekend_home_games` | optional: `weekend` (a date as `2027-02-06`: the weekend of that date, a weekday giving the coming one; without it next weekend, the one of the [weekend post](#rows-of-the-post); anything else is refused) | the home games of the weekend: `saturday`, `sunday` and `days`, only those with a game, Saturday first, each with `date` and `games`, the earliest first, each with `starts_at`, `ends_at`, `venue`, `teams`, `opponent`, `series`, `status` and `all_day`; `ends_at`, `opponent` and `series` may be `null`, and times are ISO 8601 in the club's timezone. When no home venues are saved it is an error that points to the Post text tab, not an empty list |
+| `list_weekend_home_games` | optional: `weekend` (a date as `2027-02-06`: the weekend of that date, a weekday giving the coming one; without it next weekend, the one of the [weekend post](#rows-of-the-post); anything else is refused) | the home games of the weekend: `saturday`, `sunday` and `days`, only those with a game, Saturday first, each with `date` and `games`, the earliest first, each with `starts_at`, `ends_at`, `venue`, `teams`, `opponent`, `series`, `status` and `all_day`; `ends_at`, `opponent` and `series` may be `null`, and times are ISO 8601 in the club's timezone. When no home venues are saved it is an error that points to the Text and venues tab, not an empty list |
 
 The filters of `list_events` and `list_games` work as those of `GET /events`. Without `season` and `from` the list starts today, so
 that an LLM asking for what is on is not given last year's.
