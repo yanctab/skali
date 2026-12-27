@@ -84,6 +84,10 @@ db-up:
 db-down:
     @"{{ skali_dir }}/scripts/db.sh" down
 
+# make this machine's age key, which the secrets are encrypted to; never overwrites one
+secrets-key:
+    @"{{ skali_dir }}/scripts/secrets.sh" key
+
 # create or update the local Kubernetes cluster and check its address; without a variant: the repo's only one, else demo; a deployment that Argo CD owns is left alone
 cluster-up variant="":
     @"{{ skali_dir }}/scripts/cluster.sh" up {{ variant }}

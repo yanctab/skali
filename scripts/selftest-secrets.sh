@@ -69,6 +69,38 @@ chmod +x "$tmp/fake-home/.local/bin/sops"
 refuses "setup installs age only as its release has it" \
     "wrong checksum for https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-" tools
 
+# A club's repo: a justfile that imports skali.just, with skali in skali/
+repo="$tmp/repo"
+mkdir -p "$repo/skali" "$repo/variants"
+cp -r "$skali/skali.just" "$skali/scripts" "$repo/skali/"
+printf "import 'skali/skali.just'\n" > "$repo/justfile"
+printf 'tiles = []\n' > "$repo/variants/club.toml"
+cd "$repo"
+
+# just secrets-key
+key="$HOME/.config/sops/age/keys.txt"
+makes_the_key() {
+    just secrets-key > "$tmp/said" 2>&1 || { cat "$tmp/said"; return 1; }
+    [[ "$(stat -c %a "$key")" == 600 && "$(stat -c %a "$(dirname "$key")")" == 700 ]] || { stat -c '%a %n' "$key"; return 1; }
+    # it says where the key is and which public key is its own, never the key
+    grep -qF "$key" "$tmp/said" && grep -qF "$(age-keygen -y "$key")" "$tmp/said" &&
+        ! grep -q AGE-SECRET-KEY "$tmp/said"
+}
+check "secrets-key makes a key that only its user can read, outside the repo" makes_the_key
+keeps_the_key() {
+    local before
+    before="$(sha256sum "$key")"
+    ! just secrets-key > "$tmp/said" 2>&1 && grep -qF "is there already" "$tmp/said" &&
+        [[ "$(sha256sum "$key")" == "$before" ]]
+}
+check "secrets-key never overwrites a key" keeps_the_key
+takes_the_named_file() {
+    SOPS_AGE_KEY_FILE="$tmp/named/key" just secrets-key > /dev/null && [[ -f "$tmp/named/key" ]]
+}
+check "secrets-key makes the file that SOPS_AGE_KEY_FILE names" takes_the_named_file
+refuses "a key inside a repo is refused" "inside a git repository" \
+    env SOPS_AGE_KEY_FILE="$skali/target/key-in-a-repo" just secrets-key
+
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) of secrets failed."
     exit 1

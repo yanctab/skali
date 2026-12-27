@@ -161,6 +161,10 @@ SKALI_CLUSTER=skali
 SKALI_CLUSTER_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/skali"
 SKALI_AUTHORITY_DIR="$SKALI_CLUSTER_DIR/authority"
 
+# This machine's age key (ADR 0035 P9): where sops looks for it by default, or
+# the file that SOPS_AGE_KEY_FILE names
+SKALI_AGE_KEY_FILE="${SOPS_AGE_KEY_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/sops/age/keys.txt}"
+
 require() { # require <tool>...
     local tool
     for tool in "$@"; do
