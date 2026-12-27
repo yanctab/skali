@@ -357,6 +357,11 @@ pub async fn put_settings(ctx: Ctx, body: Result<Json<Change>, JsonRejection>) -
     Json(settings).into_response()
 }
 
+/// `GET /admin/weekend-post/setup`: what is set for the first post.
+pub async fn setup() -> Response {
+    Json(json!({})).into_response()
+}
+
 /// `GET /admin/weekend-post/look`.
 pub async fn read_look(ctx: Ctx) -> Response {
     match saved::load(ctx.db()).await {
