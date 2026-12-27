@@ -10,12 +10,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use skali_module_api::{Module, Tile, Visibility};
 
+use crate::language::Language;
+
 /// The panel's layout: the name, the header, the tiles outside any section
 /// and the sections, each in file order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PanelLayout {
     pub name: String,
+    /// The language the deployment starts in; none means English.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<Language>,
     #[serde(default)]
     pub header: Header,
     #[serde(default)]
@@ -50,6 +55,7 @@ impl PanelLayout {
     pub(crate) fn of_all(modules: &[Module]) -> PanelLayout {
         PanelLayout {
             name: "Example Club".to_string(),
+            language: None,
             header: Header::default(),
             tiles: modules
                 .iter()
@@ -179,12 +185,17 @@ impl Check<'_> {
 
     fn config(&mut self, value: &Value) {
         const AT: &str = "the config";
-        let fields = ["name", "header", "tiles", "sections"];
+        let fields = ["name", "language", "header", "tiles", "sections"];
         let Some(config) = self.object(AT, value, &fields) else {
             return;
         };
         if let Some(name) = self.required(AT, config, "name") {
             self.text("name", name);
+        }
+        if let Some(language) = config.get("language") {
+            if Option::<Language>::deserialize(language).is_err() {
+                self.report("language", "must be \"en\" or \"sv\"");
+            }
         }
         if let Some(header) = config.get("header") {
             self.header(header);
@@ -332,6 +343,7 @@ mod tests {
             r#"{
                 "name": "Example Club",
                 "grants": [],
+                "language": "xx",
                 "header": {"shown": true, "colour": "red"},
                 "tiles": [{"id": "news", "users": ["a"]}, {"id": "nosuch"}],
                 "sections": [
@@ -343,7 +355,8 @@ mod tests {
         assert_eq!(
             found,
             [
-                "the config: unknown field 'grants' (allowed: name, header, tiles, sections)",
+                "the config: unknown field 'grants' (allowed: name, language, header, tiles, sections)",
+                "language: must be \"en\" or \"sv\"",
                 "header: unknown field 'colour' (allowed: label, heading, description, shown)",
                 "tiles[0]: unknown field 'users' (allowed: id, visibility)",
                 "tiles[1]: unknown tile 'nosuch' (the build has: news, results, chores)",
@@ -410,6 +423,24 @@ mod tests {
             .map(|tile| tile.id.as_str())
             .collect();
         assert_eq!(unlisted, ["results", "chores"]);
+    }
+
+    #[test]
+    fn the_language_is_kept_and_left_out_when_not_given() {
+        let language = |json: &str| {
+            let layout = parse(json.as_bytes(), &TILES).expect("a valid config");
+            serde_json::to_value(layout)
+                .unwrap()
+                .get("language")
+                .cloned()
+        };
+        assert_eq!(
+            [
+                language(r#"{"name": "Example Club", "language": "sv"}"#),
+                language(r#"{"name": "Example Club"}"#),
+            ],
+            [Some("sv".into()), None]
+        );
     }
 
     #[test]

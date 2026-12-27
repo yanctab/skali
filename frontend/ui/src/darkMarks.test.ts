@@ -37,7 +37,13 @@ const heroes = [...presets, { ...presets[0], name: "light", hero: theme.colors.p
 
 describe("the marks on a dark surface", () => {
   it.each(heroes)("reach 4.5:1 on the hero, and on their tint on it: $name", (preset) => {
-    const stored = { ...preset, logo: null, background: "plain", background_image: null };
+    const stored = {
+      ...preset,
+      logo: null,
+      background: "plain",
+      background_image: null,
+      language: "en",
+    };
     const vars = themeVars(stored as Theme, theme.colors);
     const colour = (name: string) => rgb(vars[`--theme-${name}`]);
     const hero = colour("hero");

@@ -11,6 +11,7 @@ import {
   type GridEvent,
 } from "./calendar";
 import { Panel } from "./Panel";
+import { kitTexts } from "./texts";
 
 interface TimeGridProps {
   /** One day, or the seven of a week, the earliest first. */
@@ -142,7 +143,7 @@ export function TimeGrid({ days, events, today, fallback, onPickTime, onPickDay 
                 className={`flex size-9 items-center justify-center rounded-full font-display text-row-lead font-extrabold tabular-nums ${day === today ? "bg-primary text-on-primary" : "text-text"}`}
               >
                 {Number(day.slice(8))}
-                {day === today && <span className="sr-only"> today</span>}
+                {day === today && <span className="sr-only"> {kitTexts.today}</span>}
               </span>
             </p>
           ))}
@@ -152,7 +153,7 @@ export function TimeGrid({ days, events, today, fallback, onPickTime, onPickDay 
             className="grid grid-flow-row-dense gap-y-1 border-b border-border py-2"
             style={template}
           >
-            <p className="col-start-1 row-start-1 text-badge text-muted">All day</p>
+            <p className="col-start-1 row-start-1 text-badge text-muted">{kitTexts.allDay}</p>
             {long.map((event) => {
               const from = days.findIndex((day) => day >= dayOf(event.startsAt));
               const to = days.filter((day) => day <= lastDay(event.startsAt, event.endsAt)).length;
@@ -192,7 +193,7 @@ export function TimeGrid({ days, events, today, fallback, onPickTime, onPickDay 
                     key={hour}
                     type="button"
                     tabIndex={-1}
-                    aria-label={`Add at ${time}, ${longDay(day)}`}
+                    aria-label={kitTexts.addAt(time, longDay(day))}
                     onClick={() => onPickTime(day, time)}
                     className={`block w-full cursor-pointer ${line} hover:bg-primary-tint`}
                     style={height}
@@ -274,19 +275,18 @@ interface CrowdProps {
 /** Events too many to read side by side: how many, and a dot for each kind. */
 function Crowd({ day, events, style, className, onPick }: CrowdProps) {
   const time = clockOf(events[0]!.startsAt);
-  const count = `${events.length} events`;
   return (
     <div className={`absolute inset-x-0 px-px ${className}`} style={style}>
       <button
         type="button"
-        aria-label={`${count} at ${time}, ${longDay(day)}: show the day`}
+        aria-label={kitTexts.showDay(events.length, time, longDay(day))}
         title={events.map((event) => inOneLine(clockOf(event.startsAt), event)).join("\n")}
         onClick={onPick}
         className="flex size-full cursor-pointer flex-col items-start overflow-hidden rounded-field border border-muted bg-surface px-1.5 text-left text-badge leading-tight text-text hover:bg-primary-tint"
       >
         <span>
           <span className="mr-1 font-semibold tabular-nums">{time}</span>
-          {count}
+          {kitTexts.eventCount(events.length)}
         </span>
         <span aria-hidden className="flex flex-wrap gap-1">
           {[...new Map(events.map(({ kind, tone }) => [kind, tone]))].map(([kind, tone]) => (
@@ -314,7 +314,7 @@ function Block({ event, time, style, className = "", narrow }: BlockProps) {
       {event.detail && <span className="block text-muted">{event.detail}</span>}
       <span className="sr-only">
         , {event.kind}
-        {event.struck && ", Cancelled"}
+        {event.struck && `, ${kitTexts.cancelled}`}
       </span>
     </>
   );

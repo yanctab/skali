@@ -750,6 +750,7 @@ there is none.
 ```json
 {
   "name": "Example Club",
+  "language": "sv",
   "header": { "label": "Members", "heading": "Welcome", "description": "…", "shown": true },
   "tiles": [{ "id": "hello" }],
   "sections": [{ "title": "Settings", "tiles": [{ "id": "hello-admin", "visibility": "hidden" }] }]
@@ -759,10 +760,16 @@ there is none.
 `tiles` are the tiles outside any section. `visibility` is `locked` or
 `hidden`; without it the tile's own declaration applies. `name` is
 required, and so are `shown` in a `header` and `title` and `tiles` in a
-section; `header`, `tiles` and `sections` may be left out. The file says
+section; `language`, `header`, `tiles` and `sections` may be left out. The file says
 nothing about users, groups or grants. A build stops, listing every
 problem, on a file that is not valid JSON, has an unknown field, names a
-tile that is not in the build or one twice, or has a blank section title.
+tile that is not in the build or one twice, names a language skali does
+not know, or has a blank section title.
+
+`language` is the language the deployment starts in, `en` or `sv`; without
+it that is English ([ADR 0032](docs/adr/0032-interface-language.md)). The
+texts of the kit follow it, and pages move over one at a time, so a Swedish
+panel is for now partly in English.
 
 A tile may be left out. `just build` and `just dev` name such tiles, and
 the admin pages for users and groups mark them "Not on the

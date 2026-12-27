@@ -261,6 +261,9 @@ pub fn as_text(description: &Description) -> String {
 
 fn panel_as_text(out: &mut String, panel: &PanelLayout, file: &str) {
     out.push_str(&format!("\npanel {} (from {file})\n", panel.name));
+    if let Some(language) = panel.language {
+        out.push_str(&format!("  language {}\n", language.code()));
+    }
     let header = &panel.header;
     let shown = if header.shown { "shown" } else { "not shown" };
     out.push_str(&format!("  header ({shown})\n"));
@@ -594,6 +597,19 @@ mod tests {
                  section Games\n    \
                  tile hello (hidden)\n"
             ),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn the_text_shows_the_panel_configs_language() {
+        let panel =
+            crate::panel_config::parse(br#"{"name": "Example Club", "language": "sv"}"#, &[])
+                .expect("a valid config");
+        let modules = modules();
+        let text = as_text(&describe(build("demo"), &modules, panel));
+        assert!(
+            text.contains("panel Example Club (from /repo/panel-demo.json)\n  language sv\n"),
             "{text}"
         );
     }

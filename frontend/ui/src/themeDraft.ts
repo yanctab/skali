@@ -31,6 +31,7 @@ function previewed(draft: Draft, stored: Theme): Theme {
     logo: null,
     background: stored.background,
     background_image: stored.background_image,
+    language: stored.language,
   };
 }
 

@@ -12,6 +12,24 @@ frontend-design skill.
 The exports are those of [`src/index.ts`](src/index.ts); each component's
 file says what its props mean.
 
+## Texts
+
+No text a person reads is written into a page: each module keeps its texts in
+`texts/{en,sv,index}.ts`, as the kit does in [`src/texts`](src/texts/en.ts)
+([ADR 0032](../../docs/adr/0032-interface-language.md)). `en.ts` is the master.
+`sv.ts` is typed `typeof en` and keeps its order, so that the type check refuses
+a missing, extra or misspelt text. `index.ts` joins them:
+
+```ts
+export const myTexts = texts({ en, sv });
+```
+
+A page asks for `myTexts.cancel`, and one with a number in it is a small
+function, `myTexts.eventCount(3)`. Ask where the text is shown, never in a
+constant outside a component: the language is not known yet. Swedish words are
+those of [the terms](../../docs/swedish-terms.md). The kit's own parts write
+their own texts in the language in force.
+
 ## Surfaces
 
 A component belongs on a light or on a dark surface. `surface-dark` and

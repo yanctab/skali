@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Button } from "./Button";
+import { kitTexts } from "./texts";
 
 interface ConfirmDialogProps {
   /** The word on the button that goes ahead. */
@@ -43,7 +44,7 @@ export function ConfirmDialog({
         {/* The first button gets the focus, so that Enter does no harm */}
         {!informOnly && (
           <Button variant="quiet" onClick={onCancel}>
-            Cancel
+            {kitTexts.cancel}
           </Button>
         )}
         <Button variant={destructive ? "danger" : "primary"} onClick={onConfirm}>

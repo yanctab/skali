@@ -25,6 +25,7 @@ mod describe;
 mod fake_smtp;
 mod http;
 mod images;
+mod language;
 mod listing;
 mod logging;
 mod mail;

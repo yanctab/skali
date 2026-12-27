@@ -16,6 +16,7 @@ const stored: Theme = {
   logo: null,
   background: "plain",
   background_image: null,
+  language: "en",
 };
 
 describe("the Theme page's sample", () => {

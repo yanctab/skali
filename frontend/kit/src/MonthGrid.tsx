@@ -10,6 +10,7 @@ import {
   type GridEvent,
 } from "./calendar";
 import { Panel } from "./Panel";
+import { kitTexts } from "./texts";
 
 interface MonthGridProps {
   /** Such as `2027-08`. */
@@ -51,7 +52,6 @@ export function MonthGrid({ month, events, today, limit = 3, onPickDay }: MonthG
           ))}
           {days.map((day) => {
             const onThatDay = on(day);
-            const count = `${onThatDay.length} ${onThatDay.length === 1 ? "event" : "events"}`;
             const outside = day.slice(0, 7) !== month;
             // The day's button lies under what is written on it, which lets
             // the pointer through to it but for the events that are buttons
@@ -64,8 +64,8 @@ export function MonthGrid({ month, events, today, limit = 3, onPickDay }: MonthG
                   type="button"
                   aria-label={[
                     longDay(day),
-                    day === today && "today",
-                    onThatDay.length > 0 && count,
+                    day === today && kitTexts.today,
+                    onThatDay.length > 0 && kitTexts.eventCount(onThatDay.length),
                   ]
                     .filter(Boolean)
                     .join(", ")}
@@ -85,7 +85,7 @@ export function MonthGrid({ month, events, today, limit = 3, onPickDay }: MonthG
                     ))}
                     {onThatDay.length > limit && (
                       <span aria-hidden className="px-1 text-badge font-semibold">
-                        +{onThatDay.length - limit} more
+                        {kitTexts.moreCount(onThatDay.length - limit)}
                       </span>
                     )}
                   </span>

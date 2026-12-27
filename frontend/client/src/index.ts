@@ -106,6 +106,8 @@ export interface Theme {
   background: "plain" | "image";
   /** The address of the uploaded background image. */
   background_image: string | null;
+  /** The language in force, such as `sv`. */
+  language: string;
 }
 
 /** What is left out stays as it is. */
