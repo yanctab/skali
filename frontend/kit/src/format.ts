@@ -2,13 +2,14 @@
 // is written or compared by the rules of a language goes through here, and
 // `just lint` refuses `Intl` and its relatives anywhere else.
 
-import { inForce } from "./language";
+import { languageInForce } from "./language";
 
 /** Where a language has rules of its own to choose between: English is British. */
 const locales: Record<string, string> = { en: "en-GB", sv: "sv-SE" };
 
-function locale(what: string): string {
-  const language = inForce(what);
+function locale(): string {
+  const language = languageInForce();
+  if (!language) throw new Error("something was written or sorted before the language was set");
   return locales[language] ?? language;
 }
 
@@ -20,7 +21,7 @@ function locale(what: string): string {
 export function dateFormat(options: Intl.DateTimeFormatOptions) {
   // Made to be refused here rather than where the first date is written
   new Intl.DateTimeFormat("en-GB", options);
-  const inLanguage = () => new Intl.DateTimeFormat(locale("a date"), options);
+  const inLanguage = () => new Intl.DateTimeFormat(locale(), options);
   return {
     format: (time: Date) => inLanguage().format(time),
     formatToParts: (time: Date) => inLanguage().formatToParts(time),
@@ -34,12 +35,12 @@ export function isoDay(time: Date, timeZone?: string): string {
 }
 
 export function formatNumber(value: number): string {
-  return new Intl.NumberFormat(locale("a number")).format(value);
+  return new Intl.NumberFormat(locale()).format(value);
 }
 
 /** Which of two names comes first; a number in them counts as one, so 2 comes before 10. */
 export function compareNames(one: string, other: string): number {
-  return one.localeCompare(other, locale("an order of names"), { numeric: true });
+  return one.localeCompare(other, locale(), { numeric: true });
 }
 
 /** With a capital first, such as for a day as a heading: Swedish writes days in lower case. */

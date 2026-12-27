@@ -15,12 +15,11 @@ export function setLanguage(code: string): void {
   chosen = code;
 }
 
-/** The chosen language; `what` names what asked, for the error when there is none yet. */
-export function inForce(what: string): string {
+/** The chosen language; none when a page asks before one is chosen. */
+export function languageInForce(): string | undefined {
   if (chosen) return chosen;
   // Outside a browser, as in a unit test, nothing chooses one
-  if (typeof document === "undefined") return "en";
-  throw new Error(`${what} was asked for before the language was set`);
+  return typeof document === "undefined" ? "en" : undefined;
 }
 
 /** What a text file holds: a text, or a function for one with something in it. */
@@ -41,7 +40,13 @@ export function texts<T extends Texts>(files: {
   for (const name of Object.keys(files.en) as (keyof T & string)[]) {
     Object.defineProperty(joined, name, {
       enumerable: true,
-      get: () => files[inForce(`the text "${name}"`)]?.[name] ?? files.en[name],
+      get: () => {
+        const language = languageInForce();
+        if (!language) {
+          throw new Error(`the text "${name}" was asked for before the language was set`);
+        }
+        return files[language]?.[name] ?? files.en[name];
+      },
     });
   }
   return joined;
