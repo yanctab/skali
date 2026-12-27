@@ -269,7 +269,11 @@ A run is `{"id", "trigger", "started_at", "finished_at", "result", "added", "upd
 
 An event is `{"id", "origin", "kind", "status", "team", "home", "away", "series", "title",
 "starts_at", "ends_at", "all_day", "gathers_at", "venue"}`, its times in the club's timezone. The
-description is not given: it is free text of many people.
+description is not given: it is free text of many people, and is read one event at a time.
+
+| Route | Permission | Answers |
+|---|---|---|
+| `GET /events/{id}/description` | `calendar.read` | `200 {"description"}`, to a logged-in user; empty for a visitor, also where the tile is granted to the public. An unknown id is `404 {"reason": "event_unknown"}` |
 
 `GET /events` takes these parameters, and gives the events that match all of them:
 
@@ -307,6 +311,7 @@ The team calendar's routes are its own, so that its grant opens nothing else.
 | Route | Permission | Answers |
 |---|---|---|
 | `GET /team/events` | `calendar.team.read` | as [`GET /events`](#reading-events), for the teams asked for with `team`, one or several, and always the club events: `club` is not heard. Without a `team` it is `400 {"reason": "team_missing"}` |
+| `GET /team/events/{id}/description` | `calendar.team.read` | as `GET /events/{id}/description` |
 | `GET /team/seasons` | `calendar.team.read` | as `GET /seasons` |
 | `GET /team/teams` | `calendar.team.read` | as `GET /teams` |
 | `GET /team/may-edit` | `calendar.team.read` | as `GET /may-edit` |
@@ -322,6 +327,7 @@ The game schedule's routes are its own, so that its grant opens nothing else.
 | Route | Permission | Answers |
 |---|---|---|
 | `GET /games` | `calendar.games.read` | `200 {"games": [...], "more"}`: the events of kind `match` and `cup`, as [`GET /events`](#reading-events) gives them. It takes the same parameters and refuses the same; `kind` only narrows the two, so that another kind lists nothing |
+| `GET /games/events/{id}/description` | `calendar.games.read` | as `GET /events/{id}/description`, of a match or a cup only; another event is `404` |
 | `GET /games/seasons` | `calendar.games.read` | as `GET /seasons`, counting matches and cups only |
 | `GET /games/teams` | `calendar.games.read` | as `GET /teams`, the teams with a match or a cup |
 | `GET /games/may-edit` | `calendar.games.read` | as `GET /may-edit` |
@@ -721,14 +727,23 @@ season that is over. A saved team or season that the page no longer has to pick 
 the page opens, and is gone from what is saved at the next change; when the teams or seasons cannot
 be read, nothing is dropped. A visitor's saved filter is not moved to the server on login.
 
+A click, a tap or Enter on an event opens its **details** over the page, in all four views of the
+three pages: the full title, the kind and, when it is so, that it is cancelled; the team; of a game
+the home team, the away team and the series; the day, the start and the end (of an event over more
+days, the day and time of each), or the day or days and that it lasts all day; when to gather, when
+that is not the start; the venue; the description; and whether it was imported or added in skali.
+What the event lacks has no row. The description is read as the details open, by
+[a route of its own](#reading-events), and only a logged-in user is given it. The details fill the
+width of a phone and scroll. Escape and "Close" close them, and the focus goes back to the event.
+Where a month is narrow it shows dots and no events, and a week folds events that are too many into
+one button: they are opened from the day. In a month a tap elsewhere on a day still shows the day.
+
 A holder of `calendar-edit` has "Add event" (in the game schedule "Add game") at the top of each
-of the three pages, and "Edit" and "Delete" on every event added in skali: on its row in the list
-and in a week too narrow for columns, and under the grid of a day, a week or a month, in a list
-headed "Added in skali". In the grid of a day, a week or a month an event added in skali is also a
-button, which opens its form; the form of an event that is there has "Delete" beside "Save" and
-"Cancel". In a month a tap elsewhere on a day still shows the day; where the month is narrow it
-shows dots and no events, and they are opened from the day. Events that a week folds into one
-button are reached in its day or in the list. A tap on an empty hour of a day or a week adds an event then. The form
+of the three pages, and "Edit" and "Delete" on every event added in skali: in its details, on its
+row in the list and in a week too narrow for columns, and under the grid of a day, a week or a
+month, in a list headed "Added in skali". "Edit" opens the event's form; the form of an event that
+is there has "Delete" beside "Save" and "Cancel". An imported event has neither. A tap on an empty
+hour of a day or a week adds an event then. The form
 starts with the day of the view (in the list, the day it starts on); the tapped hour, else 18:00, for one hour; the team picked in the
 team calendar (the first of several), else the one team the filter has; and the kind `match` in the
 game schedule. The team is picked from the names of the page or typed. A deletion is asked about

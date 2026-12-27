@@ -37,13 +37,17 @@ interface CalendarViewsProps {
   paging?: Paging;
   /** Given to those who may add, edit and delete events. */
   changes?: Changes;
+  /** An event was clicked, tapped or picked by keyboard. */
+  onOpen?: (event: CalendarEvent) => void;
 }
 
-function gridEvent(event: CalendarEvent, withVenue: boolean, changes?: Changes): GridEvent {
-  // Only what was added in skali can be changed
-  const own = event.origin === "manual" ? changes : undefined;
+function gridEvent(
+  event: CalendarEvent,
+  withVenue: boolean,
+  onOpen?: (event: CalendarEvent) => void,
+): GridEvent {
   return {
-    onOpen: own && (() => own.onEdit(event)),
+    onOpen: onOpen && (() => onOpen(event)),
     id: event.id,
     title: event.home && event.away ? `${event.home} – ${event.away}` : event.title,
     detail: [event.team, withVenue && event.venue].filter(Boolean).join(", "),
@@ -90,6 +94,7 @@ export function focusPicked(picked: RefObject<boolean>) {
 
 function Body(props: CalendarViewsProps & { picked: RefObject<boolean> }) {
   const { view, onView, date, onDate, events, noun = "events", paging, changes, picked } = props;
+  const { onOpen } = props;
   const now = today(props.timezone);
   // Without paging there is nothing to read more of, such as in a week
   const list = (listed: CalendarEvent[], pages?: Paging) => (
@@ -97,6 +102,7 @@ function Body(props: CalendarViewsProps & { picked: RefObject<boolean> }) {
       events={listed}
       noun={noun}
       changes={changes}
+      onOpen={onOpen}
       {...(pages ?? { earlier: false, more: false, onEarlier() {}, onMore() {} })}
     />
   );
@@ -118,14 +124,14 @@ function Body(props: CalendarViewsProps & { picked: RefObject<boolean> }) {
       {view === "month" ? (
         <MonthGrid
           month={date.slice(0, 7)}
-          events={(events ?? []).map((event) => gridEvent(event, false, changes))}
+          events={(events ?? []).map((event) => gridEvent(event, false, onOpen))}
           today={now}
           onPickDay={showDay}
         />
       ) : (
         <TimeGrid
           days={daysOf(view, date)}
-          events={(events ?? []).map((event) => gridEvent(event, view === "day", changes))}
+          events={(events ?? []).map((event) => gridEvent(event, view === "day", onOpen))}
           today={now}
           onPickTime={changes?.onAdd}
           onPickDay={showDay}
@@ -139,7 +145,7 @@ function Body(props: CalendarViewsProps & { picked: RefObject<boolean> }) {
           }
         />
       )}
-      {changes && <OwnEvents view={view} events={events ?? []} changes={changes} />}
+      {changes && <OwnEvents view={view} events={events ?? []} changes={changes} onOpen={onOpen} />}
     </div>
   );
 }
@@ -149,13 +155,14 @@ interface OwnEventsProps {
   /** All of the period's. */
   events: CalendarEvent[];
   changes: Changes;
+  onOpen?: (event: CalendarEvent) => void;
 }
 
 /**
  * Under a grid, what can be changed of its period: the events added in skali,
  * each with its buttons. A narrow week is a list, whose rows have them.
  */
-function OwnEvents({ view, events, changes }: OwnEventsProps) {
+function OwnEvents({ view, events, changes, onOpen }: OwnEventsProps) {
   const own = events.filter((event) => event.origin === "manual");
   const content = (
     <div className="flex flex-col gap-3">
@@ -167,6 +174,7 @@ function OwnEvents({ view, events, changes }: OwnEventsProps) {
             events={own}
             headings="h3"
             changes={changes}
+            onOpen={onOpen}
             earlier={false}
             more={false}
             onEarlier={() => {}}

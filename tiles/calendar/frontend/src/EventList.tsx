@@ -15,6 +15,8 @@ interface EventListProps {
   onMore: () => void;
   /** Given to those who may change the events added in skali. */
   changes?: Changes;
+  /** A row was opened. */
+  onOpen?: (event: CalendarEvent) => void;
   /** The level of the days' headings: under a heading of its own they are `h3`. */
   headings?: "h2" | "h3";
 }
@@ -28,6 +30,7 @@ export function EventList({
   onEarlier,
   onMore,
   changes,
+  onOpen,
   headings = "h2",
 }: EventListProps) {
   return (
@@ -45,7 +48,7 @@ export function EventList({
           <Panel>
             <RowList>
               {onThatDay.map((event) => (
-                <EventRow key={event.id} event={event} changes={changes} />
+                <EventRow key={event.id} event={event} changes={changes} onOpen={onOpen} />
               ))}
             </RowList>
           </Panel>
@@ -62,13 +65,16 @@ export function EventList({
   );
 }
 
-function EventRow({ event, changes }: { event: CalendarEvent; changes?: Changes }) {
+type EventRowProps = Pick<EventListProps, "changes" | "onOpen"> & { event: CalendarEvent };
+
+function EventRow({ event, changes, onOpen }: EventRowProps) {
   const cancelled = event.status === "cancelled";
   const last = lastDay(event.starts_at, event.ends_at);
   const gathers = !cancelled && event.gathers_at !== event.starts_at;
   return (
     <Row
       struck={cancelled}
+      onOpen={onOpen && (() => onOpen(event))}
       lead={
         event.all_day ? (
           "All day"
@@ -105,7 +111,7 @@ function EventRow({ event, changes }: { event: CalendarEvent; changes?: Changes 
       {event.venue && <p>{event.venue}</p>}
       {event.series && <p>{event.series}</p>}
       {changes && event.origin === "manual" && (
-        <div className="flex gap-2 pt-1.5">
+        <div className="relative flex w-fit gap-2 pt-1.5">
           <Button variant="secondary" size="sm" onClick={() => changes.onEdit(event)}>
             Edit<span className="sr-only"> {event.title}</span>
           </Button>
