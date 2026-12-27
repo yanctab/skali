@@ -65,7 +65,7 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$skali/target}"
 recipes="$(just --summary)"
 has_fixed_recipes() {
     local r
-    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin seed run tick tiles panel-init clean clean-worktrees cluster-up cluster-down cluster-trust cluster-run status logs argocd-up try deploy; do
+    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin mail seed run tick tiles panel-init clean clean-worktrees cluster-up cluster-down cluster-trust cluster-run status logs argocd-up try deploy; do
         tr ' ' '\n' <<< "$recipes" | grep -qx "$r" || { echo "missing recipe: $r"; return 1; }
     done
 }
@@ -409,12 +409,15 @@ program_only_builds_no_frontend() {
     rm -rf target/variant/club/frontend
     just describe club > /dev/null
     just admin club audit > /dev/null 2>&1 || true
+    just mail club test --to x@club.example > /dev/null 2>&1 || true
     just run club --version > /dev/null 2>&1 || true
     [[ ! -e target/variant/club/frontend ]] || { echo "a frontend was built"; return 1; }
 }
-check "describe, admin and run build the program only" program_only_builds_no_frontend
+check "describe, admin, mail and run build the program only" program_only_builds_no_frontend
 
 refuses "admin forwards its arguments to skali admin" "needs --as" just admin club audit
+refuses "mail forwards its arguments to skali mail" "needs --as" just mail club test --to x@club.example
+refuses "mail says that it uses the local database" "using the local database" env -u SKALI_DATABASE_URL just mail club test --to x@club.example
 
 # one argument with a space stays one; the program answers before any database
 refuses "run passes its arguments to the program as they are" "unrecognized subcommand 'two words'" just run club "two words"

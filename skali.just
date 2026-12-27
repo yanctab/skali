@@ -26,6 +26,11 @@ admin-create variant email *flags:
 admin variant *args:
     @"{{ skali_dir }}/scripts/admin.sh" run {{ variant }} {{ args }}
 
+# run `skali mail` for a variant on the local database, e.g. just mail demo test --to bo@club.example --as ann@club.example
+[positional-arguments]
+mail variant *args:
+    @"{{ skali_dir }}/scripts/mail.sh" "$@"
+
 # run any command of a variant's program on the local database, e.g. just run demo calendar source list --as ann@club.example
 [positional-arguments]
 run variant *args:

@@ -133,6 +133,9 @@ just admin-create demo ann@club.example   create an admin on the local database 
                       the one-time setup link
 just admin demo audit --as ann@club.example   print the audit log (logins, logouts, link redemptions, admin actions) as JSON, newest
                       first; any `skali admin` command can be run this way
+just mail demo test --to bo@club.example --as ann@club.example
+                      send a short test mail, to check the mail settings; `--as` must be an admin,
+                      and the command exits non-zero when the mail was not sent
 just run demo calendar source list --as ann@club.example
                       run any command of the program on the local database, here a tile's own;
                       `--as` names the user it runs as, by an active account's email

@@ -542,7 +542,7 @@ mod tests {
     #[test]
     fn a_module_id_that_is_a_platform_command_is_refused() {
         for id in [
-            "serve", "migrate", "seed", "admin", "describe", "tick", "help",
+            "serve", "migrate", "seed", "admin", "describe", "tick", "mail", "help",
         ] {
             let problems = problems_of(&[Module::new(id)]);
             assert!(
