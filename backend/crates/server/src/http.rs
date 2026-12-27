@@ -31,6 +31,7 @@ use crate::auth::{hashing, password_rules, sessions, store, throttle, Principal}
 use crate::config::{Config, Unusable};
 use crate::images::{self, ImageError, ImageKind};
 use crate::language::{self, Language};
+use crate::mail_command::send_to_me;
 use crate::mail_settings::{self, MailChange, SetError as MailSetError};
 use crate::mcp;
 use crate::mcp_limit::Limiter;
@@ -131,6 +132,7 @@ fn platform_routes(routes: Routes) -> Routes {
         .put("/api/admin/settings", set_settings, RouteRule::Admin)
         .get("/api/admin/mail", get_mail, RouteRule::Admin)
         .put("/api/admin/mail", set_mail, RouteRule::Admin)
+        .post("/api/admin/mail/test", send_to_me, RouteRule::Admin)
         .get("/api/me", me, RouteRule::LoggedIn)
         .post("/api/auth/login", login, RouteRule::Public)
         .post("/api/auth/links/redeem", redeem_link, RouteRule::Public)
@@ -1494,6 +1496,8 @@ mod tests {
     use sqlx::Row;
     use tower::ServiceExt;
 
+    mod mail_test;
+
     fn modules() -> Vec<Module> {
         vec![
             Module::new("hello")
@@ -1633,6 +1637,7 @@ mod tests {
                 ("PUT".to_string(), "/api/admin/settings", RouteRule::Admin),
                 ("GET".to_string(), "/api/admin/mail", RouteRule::Admin),
                 ("PUT".to_string(), "/api/admin/mail", RouteRule::Admin),
+                ("POST".to_string(), "/api/admin/mail/test", RouteRule::Admin),
                 ("GET".to_string(), "/api/me", RouteRule::LoggedIn),
                 ("POST".to_string(), "/api/auth/login", RouteRule::Public),
                 (
