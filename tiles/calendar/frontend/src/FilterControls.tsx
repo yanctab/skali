@@ -28,7 +28,8 @@ export function FilterControls({
 }: FilterControlsProps) {
   const change = (part: Partial<Filter>) => onChange({ ...filter, ...part });
   return (
-    <div className="flex flex-col gap-5">
+    // As wide as the panel, so that the teams' dropdown has room for its names
+    <div className="flex flex-col gap-5 self-stretch">
       <Hint>Where nothing is picked, everything is listed.</Hint>
       {teams.length > 0 && (
         <MultiSelect

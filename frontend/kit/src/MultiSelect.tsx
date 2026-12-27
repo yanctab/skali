@@ -105,7 +105,8 @@ export function MultiSelect({ label, empty, options, picked, onPick }: MultiSele
         onClick={() => setOpen(!open)}
         className={`flex w-full cursor-pointer items-center gap-2 text-left ${fieldClass}`}
       >
-        <span id={`${id}picked`} className="flex min-w-0 flex-1 gap-1.5">
+        {/* A container has no width of its own: the names never widen what they stand in */}
+        <span id={`${id}picked`} className="@container flex min-w-0 flex-1 gap-1.5">
           <Picked empty={empty} names={names} />
         </span>
         <ChevronDown aria-hidden size={18} className={`shrink-0 ${open ? "rotate-180" : ""}`} />
@@ -171,7 +172,7 @@ function Box({ id, labelId, options, picked, onPick }: BoxProps) {
       />
       <ul className="max-h-[min(17rem,45dvh)] overflow-y-auto overscroll-contain">
         {found.map((name) => (
-          <li key={name} className="rounded-field px-2 hover:bg-primary-tint">
+          <li key={name} className="rounded-field px-2 py-0.5 hover:bg-primary-tint">
             <Checkbox
               label={name}
               checked={picked.includes(name)}
