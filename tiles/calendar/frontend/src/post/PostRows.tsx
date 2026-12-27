@@ -130,9 +130,7 @@ interface PostRowsProps {
 export function PostRows({ post, unticked, onTick, names = {}, refused, onName }: PostRowsProps) {
   if (!post.venues_set) {
     return (
-      <p>
-        No home venues are set yet. An admin adds them on the Post text tab of Calendar settings.
-      </p>
+      <p>{calendarTexts.noHomeVenues}</p>
     );
   }
   const left = leftOut(post.left_out);

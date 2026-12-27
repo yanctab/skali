@@ -200,26 +200,26 @@ describe("the panels of the settings pages and the login page have their icon", 
       1,
     ],
     [
-      "Calendar settings, the background",
+      "Weekend post settings, the background",
       () => render(Background, { client, moduleId: "calendar" }),
       1,
     ],
     [
-      "Calendar settings, the look",
+      "Weekend post settings, the look",
       () => render(LookSection, { client, moduleId: "calendar", background: 0 }),
       1,
     ],
     [
-      "Calendar settings, the sample",
+      "Weekend post settings, the sample",
       () => render(SaveSample, { client, moduleId: "calendar" }),
       1,
     ],
     [
-      "Calendar settings, the templates",
+      "Weekend post settings, the templates",
       () => render(Templates, { client, moduleId: "calendar" }),
       1,
     ],
-    ["Calendar settings, the venues", () => render(Venues, { client, moduleId: "calendar" }), 1],
+    ["Weekend post settings, the venues", () => render(Venues, { client, moduleId: "calendar" }), 1],
     ["Hello settings", () => render(HelloAdmin, page), 1],
   ])("%s", (_, markup, titles) => {
     expect(headings(markup())).toEqual({ titles, chips: titles });

@@ -17,10 +17,7 @@ interface PictureProps {
 function Missing({ reason, game, side }: Omit<PictureProps, "png">) {
   if (reason === "no_background") {
     return (
-      <p className="text-muted">
-        No background uploaded yet. An admin needs to upload one on the Post picture tab of Calendar
-        settings.
-      </p>
+      <p className="text-muted">{calendarTexts.noBackground}</p>
     );
   }
   return <Message>{said(reason, game, side)}</Message>;

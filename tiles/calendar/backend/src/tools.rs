@@ -342,7 +342,7 @@ async fn home_games(ctx: Ctx, arguments: Value) -> ToolResult {
     if venues.is_empty() {
         return Err(
             "no home venues are saved, so home games cannot be told apart; an admin sets \
-             the home venues on the Post text tab of the calendar settings"
+             the home venues on the Text and venues tab of the Weekend post settings"
                 .to_string(),
         );
     }

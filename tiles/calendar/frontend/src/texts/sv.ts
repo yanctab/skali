@@ -14,4 +14,16 @@ export const sv: typeof en = {
     `Texten för ${game} är för bred för ytan. Skriv ett kortare namn på vårt lag under Namn i det här inlägget vid matchen, eller avmarkera matchen.`,
   pictureTooWideAway: (game: string) =>
     `Texten för ${game} är för bred för ytan. Skriv ett kortare namn på motståndaren under Namn i det här inlägget vid matchen, eller avmarkera matchen.`,
+  calendarSettings: "Kalenderinställningar",
+  calendarSettingsLead: "Välj var kalendern hämtar sina händelser.",
+  postSettings: "Inställningar för helginlägget",
+  postSettingsLead:
+    "Ställ in hur helginlägget ser ut och skrivs, och vem det mejlas till varje vecka.",
+  pictureTab: "Bild",
+  textTab: "Text och hemmaplaner",
+  mailTab: "Mottagare och veckoutskick",
+  noBackground:
+    "Ingen bakgrundsbild har laddats upp än. En admin behöver ladda upp en under fliken Bild i Inställningar för helginlägget.",
+  noHomeVenues:
+    "Inga hemmaplaner är inställda än. En admin lägger till dem under fliken Text och hemmaplaner i Inställningar för helginlägget.",
 };
