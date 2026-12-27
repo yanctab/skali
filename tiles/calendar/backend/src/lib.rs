@@ -170,6 +170,21 @@ pub fn module() -> Module {
                 post::mail_routes::read_sendings,
             ),
             Route::post(
+                "/admin/weekend-post/mail/send-to-me",
+                "configure",
+                post::mail_routes::send_to_me,
+            ),
+            Route::get(
+                "/admin/weekend-post/mail/send-to-all",
+                "configure",
+                post::mail_routes::read_coming,
+            ),
+            Route::post(
+                "/admin/weekend-post/mail/send-to-all",
+                "configure",
+                post::mail_routes::send_to_all,
+            ),
+            Route::post(
                 "/admin/weekend-post/mail/recipients",
                 "configure",
                 post::mail_routes::add_recipient,

@@ -1,6 +1,7 @@
-//! The record of the weekend post's scheduled sendings.
+//! The record of the weekend post's sendings, the weekly ones and those sent
+//! at once.
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, PgConnection, PgExecutor, PgPool};
 
@@ -48,6 +49,7 @@ pub struct Before {
 }
 
 /// How a sending went.
+#[derive(Clone)]
 pub struct Outcome {
     pub result: &'static str,
     /// Why it failed, when it did.
@@ -78,6 +80,48 @@ pub async fn claim(
     Ok(claimed.map(|(reached, unreached)| Before { reached, unreached }))
 }
 
+/// What the weekend's row says: when the post went out, if it has, and whether
+/// it is being sent right now.
+pub async fn state(
+    db: &PgPool,
+    saturday: NaiveDate,
+) -> Result<(Option<DateTime<Utc>>, bool), sqlx::Error> {
+    let state = sqlx::query_as(
+        "SELECT CASE WHEN result IN ('sent', 'partly_failed') THEN at END,
+                result IS NULL AND at >= now() - interval '1 hour'
+         FROM calendar.post_sending WHERE scheduled AND saturday = $1",
+    )
+    .bind(saturday)
+    .fetch_optional(db)
+    .await?;
+    Ok(state.unwrap_or((None, false)))
+}
+
+/// Takes the weekend's row for a sending to everyone that somebody asked for,
+/// as [`claim`] does for the tick; `None` when it is not to be sent. A post
+/// that has gone out is taken only when `seen` is when it did: a second press
+/// of the same button does not know of the first one's sending.
+pub async fn claim_again(
+    db: &PgPool,
+    saturday: NaiveDate,
+    seen: Option<DateTime<Utc>>,
+) -> Result<Option<Before>, sqlx::Error> {
+    let claimed: Option<(Vec<i64>, Vec<i64>)> = sqlx::query_as(
+        "INSERT INTO calendar.post_sending AS old (saturday) VALUES ($1)
+         ON CONFLICT (saturday) WHERE scheduled DO UPDATE
+             SET result = NULL, reason = NULL, at = now()
+             WHERE old.result IN ('failed', 'no_games', 'no_recipients')
+                 OR (old.result IS NULL AND old.at < now() - interval '1 hour')
+                 OR (old.result IN ('sent', 'partly_failed') AND old.at = $2)
+         RETURNING reached, unreached",
+    )
+    .bind(saturday)
+    .bind(seen)
+    .fetch_optional(db)
+    .await?;
+    Ok(claimed.map(|(reached, unreached)| Before { reached, unreached }))
+}
+
 /// Records how the weekend's sending went.
 pub async fn finish<'e>(
     db: impl PgExecutor<'e>,
@@ -94,6 +138,28 @@ pub async fn finish<'e>(
     .bind(outcome.reason)
     .bind(outcome.reached)
     .bind(outcome.unreached)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Records a sending somebody asked for. It is not the weekend's: it neither
+/// stops the weekly one nor is listed with it.
+pub async fn record_now(
+    db: &PgPool,
+    saturday: NaiveDate,
+    outcome: &Outcome,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO calendar.post_sending
+             (saturday, scheduled, result, reason, reached, unreached)
+         VALUES ($1, false, $2, $3, $4, $5)",
+    )
+    .bind(saturday)
+    .bind(outcome.result)
+    .bind(&outcome.reason)
+    .bind(&outcome.reached)
+    .bind(&outcome.unreached)
     .execute(db)
     .await?;
     Ok(())

@@ -71,7 +71,7 @@ Schema `calendar`:
 | `post_settings` | the settings of the weekend post, at most one row (`id` is 1): `home_venues` (names), `post_template`, `line_template`, `day_template` (each empty until saved, which means the default), `look` (`jsonb`, see [The look](#the-look); empty until saved), `updated_at` |
 | `post_mail_settings` | the weekly mail of the weekend post, at most one row (`id` is 1): `enabled`, `weekday` (1 is Monday, 7 is Sunday), `subject_template`, `updated_at`. Until saved: off, Sunday and `Hemmamatcher helgen {datum}` |
 | `post_mail_recipient` | `id`, `address` (unique ignoring case), `created_at`; at most 50. Plain addresses, not skali users: deleting an account does not touch the list |
-| `post_sending` | one sending of a weekend's post: `id`, `saturday`, `scheduled` (true for the weekly mail, of which there is one per weekend), `result` (see [the weekly mail](#the-weekly-mail); empty while under way or when interrupted), `reason`, `reached` and `unreached` (ids of `post_mail_recipient`: who got the post, and who the last attempt could not send to), `at` |
+| `post_sending` | one sending of a weekend's post: `id`, `saturday`, `scheduled` (true for the weekly mail, of which there is one per weekend; false for a [send-now](#send-now), whose `reached` and `unreached` stay empty when it went to one address), `result` (see [the weekly mail](#the-weekly-mail); empty while under way or when interrupted), `reason`, `reached` and `unreached` (ids of `post_mail_recipient`: who got the post, and who the last attempt could not send to), `at` |
 | `run` | `id`, `source_id` (deleted with the source), `trigger` (`manual` for the button, `cli` for the command, or `schedule` for the tick), `actor_user_id` (the user's id only, ADR 0016; empty for the tick), `started_at`, `finished_at`, `result` (`ok`, `failed` or `stopped`), `added`, `updated`, `cancelled`, `deleted`, `error` |
 
 `manual` events are written only as in [Manual events](#manual-events), and no sync touches them.
@@ -89,7 +89,9 @@ with the number of stored home venues (`home_venues`) as its only detail. Saving
 `calendar.weekend_post.background_set` there, with its `content_type` and `size` as details.
 
 Saving the settings of the weekly mail puts `calendar.weekend_post.mail_settings_updated` in the
-audit log, with `enabled` and `weekday` as details. Adding and removing a recipient put
+audit log, with `enabled` and `weekday` as details. Sending to everyone puts
+`calendar.weekend_post.sent_to_everyone` there, with the numbers `recipients`, `sent` and `failed`
+and whether it was sent `again`. Adding and removing a recipient put
 `calendar.weekend_post.recipient_added` and `calendar.weekend_post.recipient_removed` there, with
 the recipient's id as target and no details, so no address.
 
@@ -333,6 +335,9 @@ They answer only a logged-in caller: a visitor is `401`, also on a tile granted 
 | `PUT /admin/weekend-post/mail` with any of `enabled`, `weekday` and `subject_template` | `calendar.configure` | `200` with the settings as stored, without the recipients; a field that is left out stays as it was. `400 {"reason": "weekday_invalid"}` outside 1 (Monday) to 7 (Sunday), `"subject_empty"`, `"subject_brace_stray"` (a `{` or `}` that is not part of a placeholder, such as an unclosed `{datum`), `"subject_placeholder_unknown"` (the subject has only `{datum}`) or `"settings_invalid"` (not of this shape) |
 | `POST /admin/weekend-post/mail/recipients` with `{"address"}` | `calendar.configure` | `201 {"id", "address"}`, the address without spaces around it. `400 {"reason": "address_invalid"}` for what is not one bare `name@domain`; `409 {"reason": "recipient_taken"}` for one on the list, ignoring case, or `"recipients_full"` when there are 50 |
 | `DELETE /admin/weekend-post/mail/recipients/{id}` | `calendar.configure` | `204`; `404 {"reason": "not_found"}` |
+| `POST /admin/weekend-post/mail/send-to-me` | `calendar.configure` | [sends the post now](#send-now) to the caller's own address: `200 {"result", "reason"}`, `result` being `sent`, `failed` or `no_games` |
+| `GET /admin/weekend-post/mail/send-to-all` | `calendar.configure` | what [sending to everyone](#send-to-everyone) would do now: `200 {"saturday", "sunday", "recipients", "home_games", "sent_at", "under_way"}`, `recipients` a number and `sent_at` when the weekend's post went out, else `null` |
+| `POST /admin/weekend-post/mail/send-to-all` with `{"saturday", "sent_at"}` as the read gave them | `calendar.configure` | [sends to everyone](#send-to-everyone): `200 {"result", "reason"}`, `result` being `sent`, `partly_failed`, `failed`, `no_games` or `no_recipients`; `409 {"reason": "weekend_changed"}`, `"sent_since"` or `"sending_under_way"` when nothing was sent; `400 {"reason": "request_invalid"}` |
 | `GET /admin/weekend-post/mail/sendings` | `calendar.configure` | `200 {"sendings": [{"saturday", "result", "reason"}]}`, the last five weekly sendings, the latest weekend first; `reason` is `null` unless it failed for all or some |
 | `GET /admin/weekend-post/look` | `calendar.configure` | `200` with the fields of [the look](#the-look); until saved, the defaults |
 | `PUT /admin/weekend-post/look` with those fields | `calendar.configure` | `200` with the look as stored. The whole look is replaced: a field that is left out gets its default. `400 {"reason"}` for a value that is refused, see [the look](#the-look), and nothing is saved; `400 {"reason": "look_invalid"}` when not of this shape |
@@ -436,6 +441,7 @@ date (day number and month) are in regular weight, the weekday in bold.
 | `skali calendar event edit <id>` with any of those options | `calendar.edit` | changes what is given; the rest stays |
 | `skali calendar event delete <id>` | `calendar.edit` | deletes the manual event |
 | `skali calendar post render --out <path> [options]` | `calendar.configure` | draws the home games of a weekend on the background and prints the post text, see [post render](#post-render) |
+| `skali calendar post send [--to <address>]` | `calendar.configure` | mails the post of [the mail's weekend](#the-mails-weekend) now, to `--to` or else to the recipients, and prints a line for each address; see [send-now](#send-now) |
 | `skali calendar sync <name> [--file <feed>] [--dry-run] [--confirm] [--json]` | `calendar.sync` | syncs the source from its address, or from a saved file; `--dry-run` writes nothing and prints what would change |
 
 `source list`, `source add`, `source edit` and `source remove` take `--json`, and so do the `event`
@@ -576,6 +582,38 @@ Each weekend's sending is recorded with one of these results:
 A failure that is recorded is not an error of the tick. The exit code is non-zero when the post
 could not be made, and the next tick tries again, or when the database fails.
 
+### The mail's weekend
+
+Every send-now is about the weekend whose post the weekly mail sends at that moment, by
+[the club's dates](#the-clubs-timezone), or, on a day it sends none, the one it sends next: from
+Monday to Friday the coming weekend, on a Saturday or Sunday next weekend, not the one under way.
+It is the same whether the weekly mail is on or off. The `weekend-post` page keeps its own weekend,
+the current one on a Saturday or Sunday.
+
+### Send now
+
+**Send now to me** on the Post by mail tab and `skali calendar post send` mail the post of
+[the mail's weekend](#the-mails-weekend) at once, whether or not the weekly mail is on. The mail is
+that of [the weekly mail](#the-weekly-mail). It is
+recorded as a send-now: it is not listed among the last sendings, and the weekend's weekly mail is
+still sent. A weekend without home games, or an empty list, sends nothing. The command fails when
+an address got nothing. For debugging it:
+
+```
+just run demo calendar post send --as ann@club.example --to ann@club.example
+```
+
+### Send to everyone
+
+**Send now to everyone** on the Post by mail tab mails the post of
+[the mail's weekend](#the-mails-weekend) to the list, after a question that says which weekend and
+how many recipients. It is the weekend's sending: it is listed among the last sendings, the weekly
+mail does not send it again, and it replaces a `no_games`, `no_recipients`, `failed` or interrupted
+one. When the post has already gone out (`sent` or `partly_failed`) the question says when, and
+sending again is up to the admin; those who got it before count as reached, so a failure then is
+tried again for those it missed only. A weekend without home games, or an empty list, sends and
+records nothing. A second press, or a press while the tick is sending, sends nothing.
+
 ## Pages
 
 | Route | Tile | Shows |
@@ -594,7 +632,9 @@ could not be made, and the next tick tries again, or when the database fails.
 **Post text** has the three templates of the post text, with their placeholders, and why one is refused; then the home venues, one a line, and below them the venues of the games of the next 8 weeks with their counts.
 
 **Post by mail** sets up the weekly mail: whether the post is mailed every week, on which day and
-with what subject, and the recipients, added one at a time and removed by row. **Last sendings**
+with what subject, **Send now to me** ([send-now](#send-now)) and **Send now to everyone**
+([send to everyone](#send-to-everyone)) with how it went, and the
+recipients, added one at a time and removed by row. **Last sendings**
 lists the last five weekends with how each went and, for a failed one, why. See
 [the weekly mail](#the-weekly-mail) for what is sent.
 

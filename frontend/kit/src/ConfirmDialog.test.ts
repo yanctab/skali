@@ -11,4 +11,18 @@ describe("ConfirmDialog", () => {
     );
     expect(dialog).toMatch(/<p class="[^"]*\bwrap-anywhere\b[^"]*">x<\/p>/);
   });
+
+  it("has only its own button, and no Cancel, when it only tells", () => {
+    const dialog = renderToStaticMarkup(
+      h(ConfirmDialog, {
+        confirmLabel: "OK",
+        informOnly: true,
+        onConfirm() {},
+        onCancel() {},
+        children: "Nothing to send.",
+      }),
+    );
+    const buttons = [...dialog.matchAll(/<button[^>]*>(?:<span>)?([^<]*)</g)].map((b) => b[1]);
+    expect(buttons).toEqual(["OK"]);
+  });
 });

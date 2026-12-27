@@ -6,6 +6,8 @@ interface ConfirmDialogProps {
   confirmLabel: string;
   /** Going ahead cannot be undone: the button is the danger one. */
   destructive?: boolean;
+  /** Nothing is to be decided, only told: no Cancel, only the one button. */
+  informOnly?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
   /** The question. */
@@ -16,6 +18,7 @@ interface ConfirmDialogProps {
 export function ConfirmDialog({
   confirmLabel,
   destructive = false,
+  informOnly = false,
   onConfirm,
   onCancel,
   children,
@@ -38,9 +41,11 @@ export function ConfirmDialog({
       <p className="mb-4 wrap-anywhere">{children}</p>
       <div className="flex justify-end gap-2">
         {/* The first button gets the focus, so that Enter does no harm */}
-        <Button variant="quiet" onClick={onCancel}>
-          Cancel
-        </Button>
+        {!informOnly && (
+          <Button variant="quiet" onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
         <Button variant={destructive ? "danger" : "primary"} onClick={onConfirm}>
           {confirmLabel}
         </Button>

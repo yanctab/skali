@@ -1,21 +1,22 @@
-//! `skali calendar post render`.
+//! `skali calendar post render` and `send`.
 
 use std::path::PathBuf;
 
-use chrono::NaiveDate;
+use chrono::{NaiveDate, Utc};
 use skali_module_api::clap::{value_parser, Arg, ArgAction, ArgMatches, Command};
 use skali_module_api::serde::Deserialize;
 use skali_module_api::{serde_json, CommandResult, Ctx};
 
 use super::image::{self, Image};
 use super::look::LookInput;
+use super::mail;
 use super::names::Language;
 use super::render::render_png;
 use super::rows::{rows, Input};
 use super::template::Templates;
 use super::{games, saved, settings, weekend_of};
 
-/// `skali calendar post render`.
+/// `skali calendar post render` and `send`.
 pub fn post_command() -> Command {
     let option = |name: &'static str| Arg::new(name).long(name).allow_hyphen_values(true);
     let path = |name| option(name).value_parser(value_parser!(PathBuf));
@@ -84,12 +85,44 @@ pub fn post_command() -> Command {
         .subcommand_required(true)
         .arg_required_else_help(true)
         .subcommand(render)
+        .subcommand(
+            Command::new("send")
+                .about("Mail the coming weekend's post now, for debugging")
+                .after_help("The weekly mail is still sent.")
+                .arg(
+                    Arg::new("to")
+                        .long("to")
+                        .help("Only this address. Default: the list of recipients"),
+                ),
+        )
 }
 
 pub async fn post(ctx: Ctx, matches: ArgMatches) -> CommandResult {
     match matches.subcommand() {
         Some(("render", matches)) => render(&ctx, matches).await,
-        _ => Err("post takes render".to_string()),
+        Some(("send", matches)) => send(&ctx, matches).await,
+        _ => Err("post takes render or send".to_string()),
+    }
+}
+
+/// Answers a line for each address, and fails when one got nothing.
+async fn send(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
+    let to = matches.get_one::<String>("to").cloned();
+    let send = |mail| async { ctx.mail().send(mail).await };
+    let sent = mail::send_now(ctx, Utc::now(), to, send).await?;
+    let lines: Vec<String> = sent
+        .addresses
+        .iter()
+        .map(|(address, why)| match why {
+            None => format!("{address}: sent"),
+            Some(why) => format!("{address}: not sent, {why}"),
+        })
+        .collect();
+    match sent.outcome.result {
+        "sent" => Ok(lines.join("\n")),
+        "no_games" => Ok("no home games the coming weekend: nothing was sent".to_string()),
+        "no_recipients" => Ok("no recipients: nothing was sent".to_string()),
+        _ => Err(lines.join("\n")),
     }
 }
 
