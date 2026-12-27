@@ -328,7 +328,7 @@ They answer only a logged-in caller: a visitor is `401`, also on a tile granted 
 |---|---|---|
 | `GET /weekend-post/weekend` | `calendar.post` | `200 {"saturday", "sunday"}`, the days of next weekend: from Monday to Friday the coming one, on Saturday and Sunday the current one, by [the club's timezone](#the-clubs-timezone) |
 | `GET /weekend-post` | `calendar.post` | `200 {"saturday", "sunday", "days", "left_out", "venues_set"}`, see [Rows of the post](#rows-of-the-post) |
-| `POST /weekend-post/render` with `{"rows": ["123", "130+131"]}` | `calendar.post` | `200 {"text", "png_base64", "picture_refused"}`: the post text of those rows of next weekend, see [Post text](#post-text), and the picture of them, see [Post picture](#post-picture), which may be missing while the text is not; `409 {"reason": "rows_changed"}` when an id is not among its rows, as after a sync; `400 {"reason": "rows_invalid"}` when not of this shape |
+| `POST /weekend-post/render` with `{"rows": ["123", "130+131"]}` | `calendar.post` | `200 {"text", "png_base64", "picture_refused", "picture_refused_game"}`: the post text of those rows of next weekend, see [Post text](#post-text), and the picture of them, see [Post picture](#post-picture), which may be missing while the text is not; `409 {"reason": "rows_changed"}` when an id is not among its rows, as after a sync; `400 {"reason": "rows_invalid"}` when not of this shape |
 | `GET /admin/weekend-post/settings` | `calendar.configure` | `200 {"home_venues": [...], "post_template", "line_template", "day_template"}`; until saved, the venues are empty and the templates the defaults |
 | `PUT /admin/weekend-post/settings` with any of those fields | `calendar.configure` | `200` with the settings as stored; a field that is left out stays as it was. Spaces around a venue's name are removed, and blank names and repeats (ignoring case and extra spaces) are dropped. `400 {"reason": "post_placeholder_unknown"}`, `"line_placeholder_unknown"` or `"day_placeholder_unknown"` for a template with a placeholder it does not have, and nothing is saved; `400 {"reason": "settings_invalid"}` when not of this shape |
 | `GET /admin/weekend-post/mail` | `calendar.configure` | `200 {"enabled", "weekday", "subject_template", "recipients": [{"id", "address"}]}`, the recipients in the order they were added |
@@ -341,8 +341,8 @@ They answer only a logged-in caller: a visitor is `401`, also on a tile granted 
 | `GET /admin/weekend-post/mail/sendings` | `calendar.configure` | `200 {"sendings": [{"saturday", "result", "reason"}]}`, the last five weekly sendings, the latest weekend first; `reason` is `null` unless it failed for all or some |
 | `GET /admin/weekend-post/look` | `calendar.configure` | `200` with the fields of [the look](#the-look); until saved, the defaults |
 | `PUT /admin/weekend-post/look` with those fields | `calendar.configure` | `200` with the look as stored. The whole look is replaced: a field that is left out gets its default. `400 {"reason"}` for a value that is refused, see [the look](#the-look), and nothing is saved; `400 {"reason": "look_invalid"}` when not of this shape |
-| `POST /admin/weekend-post/preview` with those fields and `games` | `calendar.configure` | `200 {"png_base64", "picture_refused"}`: a PNG in base64 of that look, saved or not, with `games` made-up games (a whole number from 1 to 12, `5` when left out; `400 {"reason": "games_out_of_range"}` for another number) on the stored background, and `picture_refused` as for [the post picture](#post-picture). It stores nothing. Refuses a look as `PUT` does |
-| `POST /admin/weekend-post/sample` | `calendar.configure` | `204`: draws the saved look with 5 made-up games on the stored background and keeps the PNG as the sample, in the place of the one there was. `409 {"reason": "no_background"}`, `"too_many_games_for_area"` or `"render_failed"` when there is no picture, and the sample stays as it was |
+| `POST /admin/weekend-post/preview` with those fields and `games` | `calendar.configure` | `200 {"png_base64", "picture_refused", "picture_refused_game"}`: a PNG in base64 of that look, saved or not, with `games` made-up games (a whole number from 1 to 12, `5` when left out; `400 {"reason": "games_out_of_range"}` for another number) on the stored background, and `picture_refused` as for [the post picture](#post-picture). It stores nothing. Refuses a look as `PUT` does |
+| `POST /admin/weekend-post/sample` | `calendar.configure` | `204`: draws the saved look with 5 made-up games on the stored background and keeps the PNG as the sample, in the place of the one there was. `409 {"reason": "no_background"}`, `"too_many_games_for_area"`, `"row_too_wide_for_area"` or `"render_failed"` when there is no picture, and the sample stays as it was |
 | `GET /weekend-post/sample` | `calendar.post` | the sample, a PNG, with `Cache-Control: no-cache` and `X-Content-Type-Options: nosniff`; `404 {"reason": "not_found"}` before any sample is saved |
 | `GET /admin/weekend-post/venues` | `calendar.configure` | `200 {"venues": [{"venue", "count"}]}`: the venues of the stored matches and cups from today (the club's date) to 56 days ahead, of every status, the most used first. A game without a venue is not counted |
 | `POST /admin/weekend-post/background` with the picture as the body | `calendar.configure` | `204`; the picture takes the place of the background there was. PNG, JPEG or WebP, told by its first bytes: `415 {"reason": "unsupported_image"}` for anything else, SVG too; `413 {"reason": "image_too_large"}` over 5 MB |
@@ -378,12 +378,14 @@ day headings are made with the stored day heading template, and the look is [the
 
 The text of the post comes back even when the picture cannot be drawn: `png_base64` is then
 `null` and `picture_refused` says why, and with a picture `picture_refused` is `null`. The cause of
-`render_failed` is logged.
+`render_failed` is logged. With `row_too_wide_for_area`, `picture_refused_game` names the first game
+whose row is wider than the area, as `Saturday 10:00 P12 – North IF`; else it is `null`.
 
 | `picture_refused` | why | the page says |
 | --- | --- | --- |
 | `no_background` | no background is stored | No background uploaded yet |
-| `too_many_games_for_area` | the list does not fit even at the smallest font size | Too many games for the area: untick some or make the area bigger |
+| `too_many_games_for_area` | the list does not fit even at the smallest font size, and no game's row is wider than the area | Too many games for the area: untick some or make the area bigger |
+| `row_too_wide_for_area` | a game's row is wider than the area even at the smallest font size, however few games there are | The text of *game* is too wide for the area. Untick the game, make the area wider (with Adjust to the number of games off), choose a narrower font, or leave the club's name off the team with the source's Team suffix. |
 | `render_failed` | the stored background cannot be decoded, or drawing failed otherwise | The picture could not be drawn |
 
 ### The look
@@ -535,7 +537,10 @@ just run demo calendar post render --as ann@club.example \
   its first two when the first has at most three letters (`IK North`), once the entry's team is
   taken off its end, so that our teams count as one club under different names.
 - The text is as large as fits the area. A list that does not fit at the smallest size is refused:
-  "too many games for the area: untick some or make the area bigger".
+  "too many games for the area: untick some or make the area bigger", or, when a game's row is
+  wider than the area, "the text of *game* is too wide for the area: untick the game, make the area
+  wider, choose a narrower font, or leave the club's name off the team with the source's Team
+  suffix". The suffix is `--team-suffix` of `source add` and `source edit`.
 - A weekend without home games, an unknown placeholder, a bad colour, area (of either kind), font, panel opacity,
   opponent weight, row spacing, heading size or date weight is refused, with a non-zero exit, and
   nothing is written.
