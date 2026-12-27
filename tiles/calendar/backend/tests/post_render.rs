@@ -242,7 +242,7 @@ fn fixture(name: &str) -> String {
 }
 
 #[test]
-fn a_user_without_calendar_post_configure_may_not_render() {
+fn a_user_without_the_weekend_posts_actions_may_not_render() {
     run(async {
         let dir = Dir::new();
         let app = TestApp::new(tile_calendar::module()).await;
@@ -255,7 +255,7 @@ fn a_user_without_calendar_post_configure_may_not_render() {
         assert_eq!(
             refused,
             Err(
-                "bob@club.example may not run `calendar post`: it takes calendar.post.configure"
+                "bob@club.example may not run `calendar post`: it takes calendar.post.send"
                     .to_string()
             )
         );

@@ -111,15 +111,16 @@ pub async fn state(db: &PgPool, saturday: NaiveDate) -> Result<State, sqlx::Erro
     .bind(saturday)
     .fetch_optional(db)
     .await?;
-    Ok(row.map_or_else(
-        State::default,
-        |(sent_at, under_way, sent_by, reached)| State {
-            sent_at,
-            under_way,
-            sent_by,
-            reached: reached.len(),
-        },
-    ))
+    Ok(
+        row.map_or_else(State::default, |(sent_at, under_way, sent_by, reached)| {
+            State {
+                sent_at,
+                under_way,
+                sent_by,
+                reached: reached.len(),
+            }
+        }),
+    )
 }
 
 /// Takes the weekend's row for a sending to everyone that somebody asked for,

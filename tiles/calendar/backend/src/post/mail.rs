@@ -121,15 +121,15 @@ pub struct SentNow {
     pub addresses: Vec<(String, Option<String>)>,
 }
 
-/// Sends the post of the weekend the weekly mail sends next now, to the
-/// address `to` or without one to the list, whether or not the weekly mail
-/// is on. It is recorded as a send-now, never as the weekend's sending.
+/// Sends the post of the weekend the weekly mail sends next now to the
+/// address `to`, whether or not the weekly mail is on. It is recorded as a
+/// send-now, never as the weekend's sending.
 pub async fn send_now<F>(
     ctx: &Ctx,
     now: DateTime<Utc>,
-    to: Option<String>,
+    to: String,
     send: impl FnOnce(Mail) -> F,
-) -> Result<SentNow, String>
+) -> Result<Outcome, String>
 where
     F: Future<Output = Sent>,
 {
@@ -140,42 +140,21 @@ where
     let composed = compose(ctx, &settings.subject_template, saturday, sunday)
         .await
         .ok_or("could not make the weekend post")?;
-    let now_sent = match composed {
-        None => SentNow {
-            outcome: unsent("no_games", Vec::new()),
-            addresses: Vec::new(),
-        },
-        Some(mail) => match to {
-            Some(address) => {
-                // An address of its own has no id: 0 stands in and is not
-                // recorded, so that no address stays in the history
-                let mut sent = send_to(mail, &[0], vec![address], send).await;
-                sent.outcome.reached.clear();
-                sent.outcome.unreached.clear();
-                sent
-            }
-            None => {
-                let (ids, addresses): (Vec<i64>, Vec<String>) = mail_recipients::list(ctx.db())
-                    .await
-                    .map_err(failed)?
-                    .into_iter()
-                    .map(|recipient| (recipient.id, recipient.address))
-                    .unzip();
-                if ids.is_empty() {
-                    SentNow {
-                        outcome: unsent("no_recipients", Vec::new()),
-                        addresses: Vec::new(),
-                    }
-                } else {
-                    send_to(mail, &ids, addresses, send).await
-                }
-            }
-        },
+    let outcome = match composed {
+        None => unsent("no_games", Vec::new()),
+        Some(mail) => {
+            // An address of its own has no id: 0 stands in and is not
+            // recorded, so that no address stays in the history
+            let mut outcome = send_to(mail, &[0], vec![to], send).await.outcome;
+            outcome.reached.clear();
+            outcome.unreached.clear();
+            outcome
+        }
     };
-    mail_sendings::record_now(ctx.db(), saturday, &now_sent.outcome)
+    mail_sendings::record_now(ctx.db(), saturday, &outcome)
         .await
         .map_err(failed)?;
-    Ok(now_sent)
+    Ok(outcome)
 }
 
 /// Sends the mail to `addresses`, the recipients `ids`.
@@ -259,12 +238,7 @@ pub enum ToAll {
     /// There was nothing to send, so nothing was sent or recorded: the tick
     /// decides about the weekend as before.
     Nothing(&'static str),
-    Sent {
-        outcome: Outcome,
-        /// How many it was sent to, and how many of those got nothing.
-        recipients: usize,
-        failed: usize,
-    },
+    Sent(SentNow),
 }
 
 /// Sends the post of the weekend the weekly mail sends next to the whole
@@ -334,13 +308,8 @@ where
             "sent_since"
         }));
     };
-    let sent = send_to(mail, ids, addresses, send).await;
-    let failures = sent
-        .addresses
-        .iter()
-        .filter(|(_, why)| why.is_some())
-        .count();
-    let mut outcome = sent.outcome;
+    let mut sent = send_to(mail, ids, addresses, send).await;
+    let outcome = &mut sent.outcome;
     // Those who got it before still have it, so the tick tries only those
     // this sending missed
     if !before.reached.is_empty() {
@@ -354,11 +323,7 @@ where
     mail_sendings::finish(ctx.db(), saturday, outcome.clone())
         .await
         .map_err(failed)?;
-    Ok(ToAll::Sent {
-        outcome,
-        recipients: ids.len(),
-        failed: failures,
-    })
+    Ok(ToAll::Sent(sent))
 }
 
 /// Says in the audit log that the post was sent to everyone: numbers, and the

@@ -443,7 +443,7 @@ fn send_now_does_not_stand_in_for_the_weekends_scheduled_sending() {
         let ctx = app.system_context().await;
         // A Monday: both sendings are about the weekend of 16–17 August
         let now = "2098-08-11T03:00:00Z".parse().unwrap();
-        let me = Some("admin@club.example".to_string());
+        let me = "admin@club.example".to_string();
         let sender = app.system_context().await;
         mail::send_now(&ctx, now, me, |mail| async move {
             sender.mail().send(mail).await
@@ -560,7 +560,7 @@ async fn press(ctx: &Ctx, saw: mail::Saw) -> &'static str {
     let send = |mail| async { ctx.mail().send(mail).await };
     let pressed = mail::send_to_all(ctx, MONDAY.parse().unwrap(), saw, send);
     match pressed.await.unwrap() {
-        mail::ToAll::Sent { outcome, .. } => outcome.result,
+        mail::ToAll::Sent(sent) => sent.outcome.result,
         mail::ToAll::Nothing(why) | mail::ToAll::Refused(why) => why,
     }
 }
@@ -733,7 +733,7 @@ fn on_a_saturday_send_now_sends_the_weekend_the_weekly_mail_sends_next() {
         sync_games(&app).await;
         let ctx = app.system_context().await;
         let now = SATURDAY.parse().unwrap();
-        let me = Some(ADMIN.to_string());
+        let me = ADMIN.to_string();
         let sender = app.system_context().await;
         let sent = mail::send_now(&ctx, now, me, |mail| async move {
             sender.mail().send(mail).await
@@ -743,7 +743,7 @@ fn on_a_saturday_send_now_sends_the_weekend_the_weekly_mail_sends_next() {
         let shown = mail::coming(&ctx, now).await.unwrap();
         assert_eq!(
             (
-                sent.outcome.result,
+                sent.result,
                 sent_saturdays(&app).await,
                 shown.saturday.to_string(),
                 shown.sunday.to_string()
@@ -772,7 +772,7 @@ fn on_a_sunday_send_to_everyone_is_the_weekly_mails_sending_and_a_tick_sends_not
         };
         let send = |mail| async { ctx.mail().send(mail).await };
         let pressed = match mail::send_to_all(&ctx, now, shown, send).await.unwrap() {
-            mail::ToAll::Sent { outcome, .. } => outcome.result,
+            mail::ToAll::Sent(sent) => sent.outcome.result,
             mail::ToAll::Nothing(why) | mail::ToAll::Refused(why) => why,
         };
         let after_press = app.outbox().len();

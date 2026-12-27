@@ -118,3 +118,36 @@ pub fn blocking(checks: &[Check], to_everyone: bool) -> Option<&'static str> {
         .find(|check| check.blocks && (to_everyone || check.code != "no_recipients"))
         .map(|check| check.code)
 }
+
+/// What a check says, as the command prints it.
+pub fn message(check: &Check) -> String {
+    match check.code {
+        "mail_not_configured" => "mail is not set up".to_string(),
+        "mail_password_unreadable" => "the stored mail password cannot be read".to_string(),
+        "test_inbox" => "the mail server is a test inbox: nobody gets the mail".to_string(),
+        "no_recipients" => "there are no recipients".to_string(),
+        "no_home_games" => "there are no home games this weekend".to_string(),
+        "no_rows" => "no game is chosen".to_string(),
+        "no_background" => "there is no background picture".to_string(),
+        "row_too_wide_for_area" => format!(
+            "the {} name of {} is too wide for the picture",
+            check.side.unwrap_or_default(),
+            check.game.as_deref().unwrap_or_default()
+        ),
+        "too_many_games_for_area" => "the games do not fit in the picture".to_string(),
+        "sent_already" => format!(
+            "sent already {} by {}, to {}",
+            check
+                .sent_at
+                .map(|at| at.format("%Y-%m-%d %H:%M UTC").to_string())
+                .unwrap_or_default(),
+            check
+                .by
+                .as_ref()
+                .and_then(|by| by.as_deref())
+                .unwrap_or("the weekly mail"),
+            check.reached.unwrap_or_default()
+        ),
+        _ => "the picture could not be drawn".to_string(),
+    }
+}

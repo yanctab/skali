@@ -54,8 +54,8 @@ pub async fn send_to_me(ctx: Ctx) -> Response {
         return failed();
     };
     let send = |mail| async { ctx.mail().send(mail).await };
-    match mail::send_now(&ctx, Utc::now(), Some(own), send).await {
-        Ok(mail::SentNow { outcome, .. }) => {
+    match mail::send_now(&ctx, Utc::now(), own, send).await {
+        Ok(outcome) => {
             Json(json!({ "result": outcome.result, "reason": outcome.reason })).into_response()
         }
         Err(_) => failed(),
@@ -82,11 +82,10 @@ pub async fn send_to_all(ctx: Ctx, body: Result<Json<Saw>, JsonRejection>) -> Re
     match mail::send_to_all(&ctx, Utc::now(), saw, send).await {
         Ok(ToAll::Refused(why)) => refused(StatusCode::CONFLICT, why),
         Ok(ToAll::Nothing(why)) => Json(json!({ "result": why, "reason": null })).into_response(),
-        Ok(ToAll::Sent {
-            outcome,
-            recipients,
-            failed: missed,
-        }) => {
+        Ok(ToAll::Sent(sent)) => {
+            let missed = sent.addresses.iter().filter(|(_, why)| why.is_some());
+            let (recipients, missed) = (sent.addresses.len(), missed.count());
+            let outcome = sent.outcome;
             if mail::audit_to_everyone(&ctx, recipients, missed, again, 0)
                 .await
                 .is_err()

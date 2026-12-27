@@ -64,7 +64,11 @@ pub async fn send_to_me(ctx: Ctx, body: Result<Json<Asked>, JsonRejection>) -> R
         return refused(StatusCode::BAD_REQUEST, "rows_invalid");
     };
     let send = |mail| async { ctx.mail().send(mail).await };
-    match hand::send_to_me(&ctx, asked, send).await {
+    let draft = match hand::draft(&ctx, asked).await {
+        Ok(draft) => draft,
+        Err(stop) => return stopped(stop),
+    };
+    match hand::send_to_me(&ctx, draft, send).await {
         Ok(sent) => went(sent.outcome),
         Err(stop) => stopped(stop),
     }
@@ -76,8 +80,12 @@ pub async fn send_to_all(ctx: Ctx, body: Result<Json<ToEveryone>, JsonRejection>
         return refused(StatusCode::BAD_REQUEST, "request_invalid");
     };
     let send = |mail| async { ctx.mail().send(mail).await };
-    match hand::send_to_all(&ctx, to, send).await {
-        Ok(outcome) => went(outcome),
+    let draft = match hand::draft(&ctx, to.asked).await {
+        Ok(draft) => draft,
+        Err(stop) => return stopped(stop),
+    };
+    match hand::send_to_all(&ctx, draft, to.saw, send).await {
+        Ok(sent) => went(sent.outcome),
         Err(stop) => stopped(stop),
     }
 }

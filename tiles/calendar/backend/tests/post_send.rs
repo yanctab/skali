@@ -6,7 +6,7 @@ mod common;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use chrono::NaiveDate;
-use common::{app, next_weekend, TWO};
+use common::{app, next_weekend, ADMIN, TWO};
 use skali_module_api::serde_json::{self, Value};
 use skali_module_api::{sqlx, MailState};
 use skali_testing::{json, run, Caller, TestApp};
@@ -259,11 +259,7 @@ fn an_empty_list_stops_a_send_to_everyone_and_not_one_to_me() {
         let (answers, mailed, recorded) = both(&app, &admin, body).await;
         assert_eq!(
             (answers, mailed, recorded),
-            (
-                [(200, json!(null)), (409, json!("no_recipients"))],
-                1,
-                0
-            )
+            ([(200, json!(null)), (409, json!("no_recipients"))], 1, 0)
         );
     });
 }
@@ -277,7 +273,11 @@ fn a_test_inbox_and_an_earlier_sending_are_told_and_stop_nothing() {
         let body = everyone(&rows, saturday);
         let first = pressed(&app, &bob, TO_ALL, &body).await.0;
         let mut checks = app.send(&bob, "POST", PREVIEW, body.clone()).await.body["checks"].clone();
-        let sent_at = checks[1].as_object_mut().unwrap().remove("sent_at").unwrap();
+        let sent_at = checks[1]
+            .as_object_mut()
+            .unwrap()
+            .remove("sent_at")
+            .unwrap();
         let mut again = body;
         again["sent_at"] = sent_at;
         let second = pressed(&app, &bob, TO_ALL, &again).await.0;
@@ -420,6 +420,114 @@ fn the_audit_says_who_sent_to_everyone_how_many_names_were_changed_and_sends_to_
                     })
                 ),
             ]
+        );
+    });
+}
+
+/// What the command says before anything else when there is nothing to tell.
+const NO_CHECKS: &str = "checks: nothing to report";
+
+#[test]
+fn the_command_prints_the_checks_and_then_mails_the_caller_only() {
+    run(async {
+        let (app, _, _, _) = ready().await;
+        poster(&app).await;
+        app.set_mail_state(MailState::TestInbox);
+        let said = app.command(BOB, &["post", "send"]).await;
+        let to: Vec<_> = app.outbox().into_iter().map(|mail| mail.to).collect();
+        let expected = "checks:\n\
+            - test_inbox: the mail server is a test inbox: nobody gets the mail\n\
+            bob@club.example: sent";
+        assert_eq!(
+            (said, to, recorded(&app).await),
+            (Ok(expected.to_string()), vec![vec![BOB.to_string()]], 0)
+        );
+    });
+}
+
+#[test]
+fn the_command_stops_on_a_blocking_check() {
+    run(async {
+        let (app, admin) = app().await;
+        next_weekend(&app, &TWO).await;
+        add(&app, &admin, "ann@club.example").await;
+        let said = app
+            .command(ADMIN, &["post", "send", "--to-everyone", "--yes"])
+            .await;
+        let expected = "checks:\n\
+            - no_background: there is no background picture\n\
+            nothing was sent";
+        assert_eq!(
+            (said, app.outbox().len(), recorded(&app).await),
+            (Err(expected.to_string()), 0, 0)
+        );
+    });
+}
+
+#[test]
+fn the_command_mails_everyone_only_with_yes() {
+    run(async {
+        let (app, _, saturday, _) = ready().await;
+        let send = ["post", "send", "--to-everyone"];
+        let asked = app.command(ADMIN, &send).await;
+        let before = (app.outbox().len(), recorded(&app).await);
+        let sent = app.command(ADMIN, &[&send[..], &["--yes"]].concat()).await;
+        let question = format!(
+            "{NO_CHECKS}\nthe post of {saturday} would be mailed to 1 recipient(s). Run it \
+             again with --yes if that is right."
+        );
+        assert_eq!(
+            (asked, before, sent, recorded(&app).await),
+            (
+                Err(question),
+                (0, 0),
+                Ok(format!("{NO_CHECKS}\nann@club.example: sent")),
+                1
+            )
+        );
+    });
+}
+
+#[test]
+fn the_command_takes_the_rows_the_shorter_names_and_the_text() {
+    run(async {
+        let (app, _, _, rows) = ready().await;
+        let preview = json!({ "rows": rows[..1] });
+        let written = app.admin().await;
+        let written = app.send(&written, "POST", PREVIEW, preview).await.body;
+        let name = format!("{}:away=Norr", rows[0]);
+        let send = ["post", "send", "--rows", &rows[0], "--name", &name];
+        app.command(ADMIN, &send).await.unwrap();
+        let file = std::env::temp_dir().join(format!("post-send-{}.txt", std::process::id()));
+        std::fs::write(&file, "Words of my own").unwrap();
+        let own = ["post", "send", "--text-file", file.to_str().unwrap()];
+        app.command(ADMIN, &own).await.unwrap();
+        std::fs::remove_file(&file).unwrap();
+        let mails = app.outbox();
+        let ticked = written["text"]
+            .as_str()
+            .unwrap()
+            .replace("North IF", "Norr");
+        assert_eq!(
+            (
+                &mails[0].text,
+                mails[1].text.ends_with("\n\nWords of my own")
+            ),
+            (&ticked, true)
+        );
+    });
+}
+
+#[test]
+fn a_grant_of_weekend_post_draws_nothing_with_the_command() {
+    run(async {
+        let (app, _, _, _) = ready().await;
+        poster(&app).await;
+        let render = ["post", "render", "--out", "unused.png"];
+        let refused = app.command(BOB, &render).await;
+        assert_eq!(
+            refused,
+            Err("rendering takes calendar.post.configure".to_string())
         );
     });
 }

@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::serde::Deserialize;
 use skali_module_api::serde_json::json;
@@ -57,6 +57,8 @@ pub struct Draft {
     pub recipients: Vec<mail_recipients::Recipient>,
     /// To nobody yet.
     pub mail: Mail,
+    /// When the weekend's post went out already.
+    pub sent_at: Option<DateTime<Utc>>,
     pub refused: Option<Refusal>,
     pub checks: Vec<Check>,
     /// How many names of the post are shorter ones.
@@ -89,10 +91,7 @@ pub async fn draft(ctx: &Ctx, asked: Asked) -> Result<Draft, Stop> {
     let (days, names_changed) = routes::ticked_days(weekend.listed.days, &asked.rows, &asked.names)
         .map_err(|(status, reason)| Stop::Refused(status, reason))?;
     let rows = !days.is_empty();
-    let background = image::background(ctx.db())
-        .await
-        .map_err(failed)?
-        .is_some();
+    let background = image::background(ctx.db()).await.map_err(failed)?.is_some();
     let made = routes::make(ctx, &weekend.settings, days)
         .await
         .ok_or(Stop::Failed)?;
@@ -126,7 +125,7 @@ pub async fn draft(ctx: &Ctx, asked: Asked) -> Result<Draft, Stop> {
     let mut draft = Draft {
         saturday,
         sunday,
-        from: ctx.mail().from_address().await.map_err(failed)?,
+        from: ctx.mail().sender_address().await.map_err(failed)?,
         recipients,
         mail: Mail {
             to: Vec::new(),
@@ -143,6 +142,7 @@ pub async fn draft(ctx: &Ctx, asked: Asked) -> Result<Draft, Stop> {
         },
         refused,
         checks,
+        sent_at: sending.sent_at,
         names_changed,
     };
     let text = asked.text.unwrap_or(made.text);
@@ -162,25 +162,24 @@ async fn name_of(ctx: &Ctx, id: Option<UserId>) -> Result<Option<String>, sqlx::
 }
 
 /// Refuses a draft that a check stops.
-fn check(draft: &Draft, to_everyone: bool) -> Result<(), Stop> {
+pub fn check(draft: &Draft, to_everyone: bool) -> Result<(), Stop> {
     match checks::blocking(&draft.checks, to_everyone) {
         Some(code) => Err(Stop::Refused(StatusCode::CONFLICT, code)),
         None => Ok(()),
     }
 }
 
-/// Sends the post to the caller's own address only. It is not recorded as the
-/// weekend's sending.
+/// Sends the draft to the caller's own address only. It is not recorded as
+/// the weekend's sending.
 pub async fn send_to_me<F>(
     ctx: &Ctx,
-    asked: Asked,
+    draft: Draft,
     send: impl FnOnce(Mail) -> F,
 ) -> Result<SentNow, Stop>
 where
     F: Future<Output = Sent>,
 {
     let own = ctx.actor().user().map(|user| user.email.clone());
-    let draft = draft(ctx, asked).await?;
     check(&draft, false)?;
     let sent = mail::send_to(draft.mail, &[0], vec![own.ok_or(Stop::Failed)?], send).await;
     ctx.audit("calendar.weekend_post.sent_to_me", None, json!({}))
@@ -189,17 +188,18 @@ where
     Ok(sent)
 }
 
-/// Sends the post to the whole list, as the weekend's sending.
+/// Sends the draft to the whole list, as the weekend's sending. `saw` is what
+/// the sender saw of the weekend.
 pub async fn send_to_all<F>(
     ctx: &Ctx,
-    to: ToEveryone,
+    draft: Draft,
+    saw: Saw,
     send: impl FnOnce(Mail) -> F,
-) -> Result<mail_sendings::Outcome, Stop>
+) -> Result<SentNow, Stop>
 where
     F: Future<Output = Sent>,
 {
-    let draft = draft(ctx, to.asked).await?;
-    if draft.saturday != to.saw.saturday {
+    if draft.saturday != saw.saturday {
         return Err(Stop::Refused(StatusCode::CONFLICT, "weekend_changed"));
     }
     check(&draft, true)?;
@@ -208,11 +208,11 @@ where
         .into_iter()
         .map(|recipient| (recipient.id, recipient.address))
         .unzip();
-    let again = to.saw.sent_at.is_some();
+    let again = saw.sent_at.is_some();
     let sent = mail::send_as_weekends(
         ctx,
         draft.saturday,
-        to.saw.sent_at,
+        saw.sent_at,
         draft.mail,
         &ids,
         addresses,
@@ -223,15 +223,13 @@ where
     match sent {
         ToAll::Refused(why) => Err(Stop::Refused(StatusCode::CONFLICT, why)),
         ToAll::Nothing(_) => Err(Stop::Failed),
-        ToAll::Sent {
-            outcome,
-            recipients,
-            failed: missed,
-        } => {
+        ToAll::Sent(sent) => {
+            let missed = sent.addresses.iter().filter(|(_, why)| why.is_some());
+            let (recipients, missed) = (sent.addresses.len(), missed.count());
             mail::audit_to_everyone(ctx, recipients, missed, again, draft.names_changed)
                 .await
                 .map_err(failed)?;
-            Ok(outcome)
+            Ok(sent)
         }
     }
 }

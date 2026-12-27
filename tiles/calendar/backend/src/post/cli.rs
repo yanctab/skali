@@ -3,16 +3,19 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use chrono::{NaiveDate, Utc};
+use chrono::NaiveDate;
 use skali_module_api::clap::{value_parser, Arg, ArgAction, ArgMatches, Command};
 use skali_module_api::serde::Deserialize;
 use skali_module_api::{serde_json, CommandResult, Ctx};
 
+use super::checks;
+use super::hand::{self, Asked, Stop};
 use super::image::{self, Image};
 use super::look::LookInput;
-use super::mail;
+use super::mail::Saw;
 use super::names::Language;
 use super::render::{render_png, NotDrawn};
+use super::routes::next_weekend;
 use super::rows::{rename, rows, Input, Misnamed, Names, NAME_MOST};
 use super::template::Templates;
 use super::{games, saved, settings, weekend_of};
@@ -92,42 +95,124 @@ pub fn post_command() -> Command {
         .subcommand(render)
         .subcommand(
             Command::new("send")
-                .about("Mail the coming weekend's post now, for debugging")
-                .after_help("The weekly mail is still sent.")
+                .about("Mail the coming weekend's post to yourself, or to everyone")
+                .after_help("The checks are printed first; one that blocks stops the send.")
+                .arg(Arg::new("rows").long("rows").value_delimiter(',').help(
+                    "The rows of the post, comma-separated: a game's id, or two joined by + \
+                     for a game between our teams. Default: all of them",
+                ))
+                .arg(option("name").action(ArgAction::Append).help(
+                    "A shorter name in this mail only: <row>:home=<name> for our team or \
+                     <row>:away=<name> for the opponent. May be given several times",
+                ))
+                .arg(path("text-file").help("The post text to mail instead of the written one"))
                 .arg(
-                    Arg::new("to")
-                        .long("to")
-                        .help("Only this address. Default: the list of recipients"),
+                    Arg::new("to-everyone")
+                        .long("to-everyone")
+                        .action(ArgAction::SetTrue)
+                        .help("To the list of recipients, as the weekend's sending"),
+                )
+                .arg(
+                    Arg::new("yes")
+                        .long("yes")
+                        .action(ArgAction::SetTrue)
+                        .requires("to-everyone")
+                        .help("Send to everyone without asking"),
                 ),
         )
 }
 
 pub async fn post(ctx: Ctx, matches: ArgMatches) -> CommandResult {
     match matches.subcommand() {
-        Some(("render", matches)) => render(&ctx, matches).await,
+        Some(("render", matches)) => {
+            // The command itself takes only the action to send
+            ctx.authorize("post.configure", None)
+                .await
+                .map_err(|_| "rendering takes calendar.post.configure")?;
+            render(&ctx, matches).await
+        }
         Some(("send", matches)) => send(&ctx, matches).await,
         _ => Err("post takes render or send".to_string()),
     }
 }
 
-/// Answers a line for each address, and fails when one got nothing.
+/// Why nothing was sent, in words.
+fn stopped(stop: Stop) -> String {
+    match stop {
+        Stop::Refused(_, reason) => format!("nothing was sent: {reason}"),
+        Stop::Failed => "could not mail the weekend post".to_string(),
+    }
+}
+
+/// Answers the checks and a line for each address, and fails when one got
+/// nothing.
 async fn send(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
-    let to = matches.get_one::<String>("to").cloned();
+    let rows = match matches.get_many::<String>("rows") {
+        Some(rows) => rows.cloned().collect(),
+        None => next_weekend(ctx)
+            .await
+            .ok_or("could not read the games")?
+            .listed
+            .days
+            .iter()
+            .flat_map(|day| &day.rows)
+            .map(|row| row.id.clone())
+            .collect(),
+    };
+    let text = match matches.get_one::<PathBuf>("text-file") {
+        Some(file) => Some(
+            String::from_utf8(read(file, "the text file")?)
+                .map_err(|_| "the text file is not UTF-8")?,
+        ),
+        None => None,
+    };
+    let names = shorter(matches.get_many::<String>("name").unwrap_or_default())?;
+    let draft = hand::draft(ctx, Asked { rows, names, text })
+        .await
+        .map_err(stopped)?;
+    let mut said = if draft.checks.is_empty() {
+        vec!["checks: nothing to report".to_string()]
+    } else {
+        let lines = draft
+            .checks
+            .iter()
+            .map(|check| format!("- {}: {}", check.code, checks::message(check)));
+        std::iter::once("checks:".to_string())
+            .chain(lines)
+            .collect()
+    };
+    let to_everyone = matches.get_flag("to-everyone");
+    if hand::check(&draft, to_everyone).is_err() {
+        said.push("nothing was sent".to_string());
+        return Err(said.join("\n"));
+    }
     let send = |mail| async { ctx.mail().send(mail).await };
-    let sent = mail::send_now(ctx, Utc::now(), to, send).await?;
-    let lines: Vec<String> = sent
-        .addresses
-        .iter()
-        .map(|(address, why)| match why {
-            None => format!("{address}: sent"),
-            Some(why) => format!("{address}: not sent, {why}"),
-        })
-        .collect();
+    let sent = if !to_everyone {
+        hand::send_to_me(ctx, draft, send).await
+    } else if matches.get_flag("yes") {
+        let saw = Saw {
+            saturday: draft.saturday,
+            sent_at: draft.sent_at,
+        };
+        hand::send_to_all(ctx, draft, saw, send).await
+    } else {
+        said.push(format!(
+            "the post of {} would be mailed to {} recipient(s). Run it again with --yes if \
+             that is right.",
+            draft.saturday,
+            draft.recipients.len()
+        ));
+        return Err(said.join("\n"));
+    }
+    .map_err(stopped)?;
+    said.extend(sent.addresses.iter().map(|(address, why)| match why {
+        None => format!("{address}: sent"),
+        Some(why) => format!("{address}: not sent, {why}"),
+    }));
+    let said = said.join("\n");
     match sent.outcome.result {
-        "sent" => Ok(lines.join("\n")),
-        "no_games" => Ok("no home games the coming weekend: nothing was sent".to_string()),
-        "no_recipients" => Ok("no recipients: nothing was sent".to_string()),
-        _ => Err(lines.join("\n")),
+        "sent" => Ok(said),
+        _ => Err(said),
     }
 }
 
