@@ -1,1 +1,4 @@
-{"service": "github"}
+{
+  "service": "gitea",
+  "releases": "https://github.com/yanctab/skali"
+}

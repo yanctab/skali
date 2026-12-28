@@ -1,10 +1,10 @@
 name: CI
 
 on:
-  pull_request:
-    branches: [main]
+  # The work is on Gitea. A commit comes to candidate first, and to main when
+  # this has passed there: `just release` in skali-factory does both
   push:
-    branches: [main]
+    branches: [candidate, main]
 
 # the jobs only read; the release job says itself what else it may do
 permissions:

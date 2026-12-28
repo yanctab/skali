@@ -1,6 +1,6 @@
 # The releases, shared by release.sh and deploy.sh, and the version file and the
 # pull request that changes it, which only deploy.sh writes. Sourced, not run,
-# after lib.sh.
+# after lib.sh; deploy.sh also sources gitea-lib.sh.
 #
 # GITHUB_REPOSITORY  <owner>/<repo>, which gh is asked about
 
@@ -94,7 +94,15 @@ version_text() {
         changes "$production" "$release" || return 1
     fi
     echo
-    echo "**Merging this is what deploys $release.**"
+    deploys_text "$release"
+}
+
+deploys_text() { # deploys_text <release>
+    if work_is_on_gitea; then
+        echo "**Merging this, and then publishing \`main\` on GitHub, is what deploys $1.**"
+    else
+        echo "**Merging this is what deploys $1.**"
+    fi
 }
 
 version_title() {
@@ -115,6 +123,10 @@ write_version_file() {
 
 # Every version pull request there is and was
 version_pulls() {
+    if work_is_on_gitea; then
+        gitea_pulls "$version_branch" || die "Gitea could not be asked about the version pull request"
+        return
+    fi
     gh pr list --repo "$GITHUB_REPOSITORY" --head "$version_branch" --state all --limit 100 \
         --json number,state,title,body,url || die "GitHub could not be asked about the version pull request"
 }
@@ -143,6 +155,18 @@ version_commit() {
     git -C "$REPO_DIR" commit-tree "$tree" -p origin/main -m "$1"
 }
 
+# gitea_propose <title> <folder> <open pull request or nothing>: the same as
+# propose, once the branch is there
+gitea_propose() {
+    local method=POST path answer
+    path="repos/$(gitea_repo)/pulls"
+    [[ -z "$3" ]] || { method=PATCH && path+="/$(jq -r .number <<< "$3")"; }
+    answer="$(jq -n --arg title "$1" --rawfile body "$2/text.md" --arg head "$version_branch" \
+        '{title: $title, body: ($body | rtrimstr("\n")), head: $head, base: "main"}' |
+        gitea_api -X "$method" "$path" --input -)" || die "the version pull request was not opened or updated"
+    jq -r .html_url <<< "$answer"
+}
+
 # propose <title> <folder> <open pull request or nothing>: puts version.yaml of the folder on the branch, and opens the pull request with
 # the folder's text.md, or brings the open one up to date; prints its address
 propose() {
@@ -150,6 +174,10 @@ propose() {
     commit="$(version_commit "$title" "$work")" || die "the version file could not be committed"
     git -C "$REPO_DIR" push --quiet --force origin "$commit:refs/heads/$version_branch" ||
         die "the branch $version_branch could not be pushed"
+    if work_is_on_gitea; then
+        gitea_propose "$@"
+        return
+    fi
     if [[ -n "$open" ]]; then
         gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$(jq -r .number <<< "$open")" \
             -f "title=$title" -F "body=@$work/text.md" > /dev/null || die "the version pull request was not updated"
