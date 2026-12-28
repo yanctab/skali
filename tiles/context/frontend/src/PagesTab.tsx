@@ -24,7 +24,9 @@ interface ListProps {
 }
 
 /** The pages under their sections, both sorted by name. */
-export function bySection(pages: Listed[]): [string, Listed[]][] {
+export function bySection<T extends Pick<Listed, "id" | "section" | "title">>(
+  pages: T[],
+): [string, T[]][] {
   const sections = [...new Set(pages.map((page) => page.section))].sort(compareNames);
   return sections.map((section) => [
     section,

@@ -1,5 +1,11 @@
 import { expect, test } from "vitest";
-import { byTitle, groupMembers, missingFromMembership, nonMembers } from "./groupMembers";
+import {
+  byTitle,
+  groupMembers,
+  groupTitles,
+  missingFromMembership,
+  nonMembers,
+} from "./groupMembers";
 
 const user = (id: number, email: string) => ({
   id,
@@ -59,4 +65,13 @@ test("groups are in the order of their titles, not of their names", () => {
   const [youth, board] = [group("a-youth", "Youth"), group("z-board", "Board")];
 
   expect(byTitle([youth, board])).toEqual([board, youth]);
+});
+
+test("a user's groups are named by the titles they are sorted by", () => {
+  const groups = [
+    { name: "zeta", title: "Zeta", members: [], tiles: [] },
+    { name: "board", title: "Alpha board", members: [], tiles: [] },
+    { name: "other", title: "Other", members: [], tiles: [] },
+  ];
+  expect(groupTitles(["zeta", "board"], groups)).toEqual(["Alpha board", "Zeta"]);
 });

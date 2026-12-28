@@ -88,6 +88,15 @@ impl ApiError {
         }
     }
 
+    /// 422: skali has no language with that code.
+    pub fn language_unknown() -> Self {
+        ApiError {
+            status: StatusCode::UNPROCESSABLE_ENTITY,
+            reason: "language_unknown",
+            weakness: None,
+        }
+    }
+
     /// 409: an image background was chosen while no image is stored.
     pub fn no_background_image() -> Self {
         ApiError {

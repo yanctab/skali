@@ -434,7 +434,7 @@ async fn change_mcp_settings(
 }
 
 async fn get_settings(State(state): State<AppState>) -> Response {
-    match settings::load(&state.pool).await {
+    match settings::load(&state.pool, &state.layout).await {
         Ok(settings) => Json(settings).into_response(),
         Err(error) => {
             tracing::error!(%error, "could not load the general settings");
@@ -446,7 +446,9 @@ async fn get_settings(State(state): State<AppState>) -> Response {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SettingsChange {
-    timezone: String,
+    /// What is left out stays as it is.
+    timezone: Option<String>,
+    language: Option<String>,
 }
 
 async fn set_settings(
@@ -461,14 +463,32 @@ async fn set_settings(
     };
     let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
     let ip = state.config.client_ip(&headers, peer);
-    match settings::set_timezone(&state.pool, admin.id, &body.timezone, Some(ip)).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(SetError::TimezoneUnknown) => ApiError::timezone_unknown().into_response(),
-        Err(SetError::Database(error)) => {
-            tracing::error!(%error, "could not set the timezone");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    // Read before anything is stored, so that a refused change stores nothing
+    let language = match body.language.as_deref() {
+        Some(code) => match Language::from_code(code) {
+            Some(language) => Some(language),
+            None => return ApiError::language_unknown().into_response(),
+        },
+        None => None,
+    };
+    if let Some(timezone) = &body.timezone {
+        match settings::set_timezone(&state.pool, admin.id, timezone, Some(ip)).await {
+            Ok(()) => {}
+            Err(SetError::TimezoneUnknown) => return ApiError::timezone_unknown().into_response(),
+            Err(SetError::Database(error)) => {
+                tracing::error!(%error, "could not set the timezone");
+                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+            }
         }
     }
+    if let Some(language) = language {
+        if let Err(error) = settings::set_language(&state.pool, admin.id, language, Some(ip)).await
+        {
+            tracing::error!(%error, "could not set the language");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    }
+    StatusCode::NO_CONTENT.into_response()
 }
 
 async fn get_mail(State(state): State<AppState>) -> Response {
@@ -529,12 +549,14 @@ struct PublicTheme {
 }
 
 async fn get_theme(State(state): State<AppState>) -> Response {
-    match theme::load(&state.pool).await {
-        Ok(theme) => Json(PublicTheme {
-            theme,
-            language: language::in_force(&state.layout),
+    let answer = async {
+        Ok::<_, sqlx::Error>(PublicTheme {
+            theme: theme::load(&state.pool).await?,
+            language: language::in_force(&state.pool, &state.layout).await?,
         })
-        .into_response(),
+    };
+    match answer.await {
+        Ok(answer) => Json(answer).into_response(),
         Err(error) => {
             tracing::error!(%error, "could not load the theme");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -2527,7 +2549,7 @@ mod tests {
         let settings = json_get(&state, "/api/admin/settings", &cookie).await;
         assert_eq!(
             settings,
-            serde_json::json!({ "timezone": "Europe/Stockholm" })
+            serde_json::json!({ "timezone": "Europe/Stockholm", "language": "en" })
         );
     }
 
@@ -2564,7 +2586,7 @@ mod tests {
             (status, settings),
             (
                 StatusCode::NO_CONTENT,
-                serde_json::json!({ "timezone": "Pacific/Auckland" })
+                serde_json::json!({ "timezone": "Pacific/Auckland", "language": "en" })
             )
         );
     }
@@ -2584,7 +2606,7 @@ mod tests {
                     StatusCode::BAD_REQUEST,
                     serde_json::json!({ "reason": "timezone_unknown" })
                 ),
-                serde_json::json!({ "timezone": "Pacific/Auckland" })
+                serde_json::json!({ "timezone": "Pacific/Auckland", "language": "en" })
             )
         );
     }
@@ -2608,7 +2630,10 @@ mod tests {
             .any(|line| line.contains(r#""level":"ERROR""#) && line.contains("Europe/Atlantis"));
         assert_eq!(
             (settings, named),
-            (serde_json::json!({ "timezone": "Europe/Stockholm" }), true)
+            (
+                serde_json::json!({ "timezone": "Europe/Stockholm", "language": "en" }),
+                true
+            )
         );
     }
 
@@ -3920,6 +3945,114 @@ mod tests {
         );
         let with = theme_as_visitor(&state).await["language"].clone();
         assert_eq!((without, with), (json!("en"), json!("sv")));
+    }
+
+    async fn put_language(
+        state: &AppState,
+        cookie: &str,
+        code: &str,
+    ) -> (StatusCode, serde_json::Value) {
+        let body = serde_json::json!({ "language": code });
+        send_json(state, "PUT", "/api/admin/settings", cookie, body).await
+    }
+
+    fn start_in_swedish(state: &mut AppState) {
+        state.layout = Arc::new(
+            crate::panel_config::parse(br#"{"name": "Example Club", "language": "sv"}"#, &[])
+                .expect("a valid config"),
+        );
+    }
+
+    #[tokio::test]
+    async fn a_stored_language_wins_over_the_panel_configs_while_the_build_has_it() {
+        let db = crate::testdb::TestDb::new().await;
+        let mut state = state_with_admin(&db, "correct horse").await;
+        start_in_swedish(&mut state);
+        let cookie = ann_cookie(&state).await;
+        let (status, _) = put_language(&state, &cookie, "en").await;
+        let chosen = theme_as_visitor(&state).await["language"].clone();
+        let read = json_get(&state, "/api/admin/settings", &cookie).await["language"].clone();
+        // No interface stores such a code: it stands for one a later build has dropped
+        sqlx::query("UPDATE skali.general_settings SET language = 'xx'")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        let dropped = theme_as_visitor(&state).await["language"].clone();
+        assert_eq!(
+            (status, chosen, read, dropped),
+            (
+                StatusCode::NO_CONTENT,
+                json!("en"),
+                json!("en"),
+                json!("sv")
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn only_an_admin_changes_the_language() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let bob = cookie_of(&state, "bob@club.example").await;
+        let member = put_language(&state, &bob, "sv").await.0;
+        let visitor = put_language(&state, "", "sv").await.0;
+        let language = theme_as_visitor(&state).await["language"].clone();
+        assert_eq!(
+            (member, visitor, language),
+            (StatusCode::FORBIDDEN, StatusCode::UNAUTHORIZED, json!("en"))
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unknown_language_is_refused_with_a_reason_and_nothing_is_stored() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        put_language(&state, &cookie, "sv").await;
+        let body = json!({ "timezone": "Pacific/Auckland", "language": "xx" });
+        let refused = send_json(&state, "PUT", "/api/admin/settings", &cookie, body).await;
+        let settings = json_get(&state, "/api/admin/settings", &cookie).await;
+        assert_eq!(
+            (refused, settings),
+            (
+                (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({ "reason": "language_unknown" })
+                ),
+                json!({ "timezone": "Europe/Stockholm", "language": "sv" })
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_change_of_language_is_audited_and_saving_the_chosen_one_is_not() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        for code in ["sv", "sv", "en"] {
+            put_language(&state, &cookie, code).await;
+        }
+        let path = "/api/admin/audit?action=settings.language_set";
+        let log = json_get(&state, path, &cookie).await;
+        // Newest first
+        let entries: Vec<_> = log["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["details"].clone())
+            .collect();
+        assert_eq!(entries, [json!({ "to": "en" }), json!({ "to": "sv" })]);
+    }
+
+    #[tokio::test]
+    async fn resetting_the_theme_leaves_the_language() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        put_language(&state, &cookie, "sv").await;
+        let (status, _) = send_json(&state, "DELETE", "/api/admin/theme", &cookie, json!({})).await;
+        let language = theme_as_visitor(&state).await["language"].clone();
+        assert_eq!((status, language), (StatusCode::NO_CONTENT, json!("sv")));
     }
 
     #[tokio::test]

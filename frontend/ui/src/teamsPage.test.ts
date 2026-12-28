@@ -76,3 +76,13 @@ it("says so when a team has no coach or no practice", () => {
 it("says so when there are no teams", () => {
   expect(words([])).toEqual(["There are no teams yet."]);
 });
+
+it("sorts the teams of a group by name, counting the numbers in them", () => {
+  const teams = [team("P10", "Youth"), team("alfa", "Youth"), team("P2", "Youth")];
+  expect(words(teams).filter((word) => !word.startsWith("No "))).toEqual([
+    "Youth",
+    "alfa",
+    "P2",
+    "P10",
+  ]);
+});

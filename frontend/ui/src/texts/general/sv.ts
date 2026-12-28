@@ -13,4 +13,12 @@ export const sv: typeof en = {
   save: "Spara",
   saved: "Sparat.",
   saveFailed: "Kunde inte spara tidszonen. Försök igen.",
+  language: "Språk",
+  // Each language by its own name, the same in every file
+  english: "English",
+  swedish: "Svenska",
+  languageHint: "Alla ser sidorna på det här språket, även inloggningssidan.",
+  saveLanguage: "Spara språket",
+  unknownLanguage: "Språket är okänt. Ladda om sidan och välj igen.",
+  languageSaveFailed: "Kunde inte spara språket. Försök igen.",
 };

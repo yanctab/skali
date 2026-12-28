@@ -7,6 +7,13 @@ export function byTitle(groups: Group[]): Group[] {
   return [...groups].sort((a, b) => compareNames(a.title, b.title) || compareNames(a.name, b.name));
 }
 
+/** The titles of the groups a user is in, in the order they are sorted by. */
+export function groupTitles(names: string[], groups: Group[]): string[] {
+  return byTitle(groups)
+    .filter((group) => names.includes(group.name))
+    .map((group) => group.title);
+}
+
 /** The group's members as people, by name. An id without a user is left out. */
 export function groupMembers(group: Group, users: UserSummary[]): UserSummary[] {
   return users.filter((user) => group.members.includes(user.id)).sort(byName);

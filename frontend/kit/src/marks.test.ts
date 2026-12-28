@@ -81,4 +81,10 @@ describe("the text marks and light surfaces", () => {
       expect.arrayContaining(["no-underline", "min-h-11", "text-primary-ink"]),
     );
   });
+
+  it("lets a long badge wrap within its line instead of running out of it", () => {
+    const badge = classes(kit.Badge({ children: "x" }));
+    expect(badge).toContain("max-w-full");
+    expect(badge).not.toContain("whitespace-nowrap");
+  });
 });

@@ -1,6 +1,6 @@
 // The settings that hold for the whole of skali: its mail server and its one timezone.
 
-import { ApiError, type Settings } from "@skali/client";
+import { ApiError, type Settings, type SettingsChange } from "@skali/client";
 import {
   Button,
   dateFormat,
@@ -14,6 +14,7 @@ import {
 } from "@skali/kit";
 import { Clock } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent } from "react";
+import { LanguageSettings } from "./LanguageSettings";
 import { client } from "./client";
 import { MailSettingsPart } from "./MailSettings";
 import { generalTexts } from "./texts/general";
@@ -51,7 +52,7 @@ function localTime(timeZone: string, now: Date): string | null {
 
 /** Saves the zone as the list spells it, else as written; answers why it was refused, or null. */
 export async function saveTimezone(
-  update: (change: Settings) => Promise<void>,
+  update: (change: SettingsChange) => Promise<void>,
   written: string,
 ): Promise<string | null> {
   try {
@@ -204,6 +205,7 @@ export function GeneralPage() {
         {settings && message && <Message>{message}</Message>}
         {/* Always there, so that screen readers notice when it gets its text */}
         <p role="status">{saved && generalTexts.saved}</p>
+        {settings && <LanguageSettings inForce={settings.language} />}
       </div>
     </PageLayout>
   );

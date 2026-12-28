@@ -1,4 +1,4 @@
-import { ApiError, type Settings } from "@skali/client";
+import { ApiError, type Settings, type SettingsChange } from "@skali/client";
 import { setLanguage } from "@skali/kit/language";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { GeneralPage, GeneralSettingsView, saveTimezone } from "./GeneralPage";
 import { generalTexts } from "./texts/general";
 
-const settings: Settings = { timezone: "Europe/Stockholm" };
+const settings: Settings = { timezone: "Europe/Stockholm", language: "en" };
 
 const nothing = () => undefined;
 
@@ -38,7 +38,7 @@ describe("the General page", () => {
   it("shows the time for a zone written in other letter case, which is saved as the list spells it", async () => {
     expect(view("pacific/AUCKLAND")).toContain("Sunday 27 December, 02:05");
 
-    const sent: Settings[] = [];
+    const sent: SettingsChange[] = [];
     await saveTimezone(async (change) => void sent.push(change), "pacific/AUCKLAND");
     expect(sent).toEqual([{ timezone: "Pacific/Auckland" }]);
   });
@@ -61,7 +61,7 @@ describe("the General page", () => {
   it("saves the chosen zone with the button", async () => {
     expect(view()).toMatch(/<button type="submit"[^>]*><span>Save<\/span><\/button>/);
 
-    const sent: Settings[] = [];
+    const sent: SettingsChange[] = [];
     await saveTimezone(async (change) => void sent.push(change), "Pacific/Auckland");
     expect(sent).toEqual([{ timezone: "Pacific/Auckland" }]);
   });

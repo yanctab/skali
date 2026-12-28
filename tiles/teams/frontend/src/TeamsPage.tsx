@@ -1,4 +1,5 @@
 import {
+  compareNames,
   Hint,
   LeadNote,
   Message,
@@ -51,10 +52,11 @@ export function TeamsPage({ client, moduleId }: TilePageProps) {
 }
 
 /**
- * The teams by their group, both in the order they are given in, each group
- * with the heading it stands under, which may be none.
+ * The teams by their group, the groups in the order they are given in and the
+ * teams of each by name, each group with the heading it stands under, which
+ * may be none.
  */
-export function byGroup<T extends { group: string }>(teams: T[]) {
+export function byGroup<T extends { group: string; name: string }>(teams: T[]) {
   const groups = new Map<string, T[]>();
   for (const team of teams) {
     const group = groups.get(team.group);
@@ -65,11 +67,11 @@ export function byGroup<T extends { group: string }>(teams: T[]) {
     group,
     // Beside named groups, the rest would read as part of the one above
     heading: group || (groups.size > 1 ? "Other teams" : ""),
-    teams: inGroup,
+    teams: [...inGroup].sort((a, b) => compareNames(a.name, b.name)),
   }));
 }
 
-/** The teams under their group headings, both in the order they are given in. */
+/** The teams under their group headings, the groups in the order they are given in. */
 export function TeamList({ teams }: { teams: Team[] }) {
   if (teams.length === 0) {
     return (
