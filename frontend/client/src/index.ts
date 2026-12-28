@@ -127,6 +127,66 @@ export interface Settings {
 }
 
 /** How skali serves MCP; for admins. */
+/** How the connection to the mail server is protected. */
+export type MailEncryption = "none" | "starttls" | "tls";
+
+/** The mail settings in force (ADR 0033). The password is in no answer. */
+export interface MailSettings {
+  /** The deployment's settings are changed there, not in skali. */
+  source: "deployment" | "stored" | "none";
+  state: "configured" | "test_inbox" | "not_configured" | "password_unreadable";
+  settings: {
+    host: string;
+    port: number;
+    tls: MailEncryption;
+    user: string | null;
+    from: string;
+    from_name: string | null;
+    test_inbox: boolean;
+  } | null;
+  password_set: boolean;
+  /** Why stored settings leave mail not set up. */
+  problem: "no_password" | "password_unreadable" | null;
+  /** Whether the deployment has a key, without which no password is stored. */
+  key: boolean;
+}
+
+/** What became of the test mail an admin asked for. */
+export interface MailTest {
+  /** Why it was not sent; null when it was. */
+  failure:
+    | "not_configured"
+    | "password_unreadable"
+    | "unreachable"
+    | "encryption"
+    | "login"
+    | "refused"
+    | "timed_out"
+    | "not_sent"
+    | null;
+  /** The three digits of a refusal. */
+  code: string | null;
+  /** The admin's own address. */
+  to: string;
+  /** The server in force, as `host:port`. */
+  server: string | null;
+  test_inbox: boolean;
+}
+
+/** All the mail settings at once. */
+export interface MailSettingsChange {
+  host: string;
+  /** Left out, it is 587. */
+  port?: number;
+  tls: MailEncryption;
+  user?: string;
+  /** Left out, the stored one is kept if it is for the same server. */
+  password?: string;
+  from: string;
+  from_name?: string;
+  test_inbox: boolean;
+}
+
 export interface McpSettings {
   enabled: boolean;
   anonymous: boolean;
@@ -227,6 +287,12 @@ export interface Client {
   settings(): Promise<Settings>;
   /** Refused with `timezone_unknown` for a name not in the tz database. */
   updateSettings(change: Settings): Promise<void>;
+  /** For admins, as is the one below. */
+  mailSettings(): Promise<MailSettings>;
+  /** Refused with a reason that begins with `mail_`. */
+  updateMailSettings(change: MailSettingsChange): Promise<void>;
+  /** Sends a test mail to oneself, by the settings in force. */
+  sendTestMail(): Promise<MailTest>;
   /** For admins, as is the one below. */
   mcpSettings(): Promise<McpSettings>;
   updateMcpSettings(change: McpSettingsChange): Promise<void>;
@@ -402,6 +468,9 @@ export function createClient(
     theme: () => get<Theme>("/api/theme"),
     settings: () => get<Settings>("/api/admin/settings"),
     updateSettings: (change) => write("/api/admin/settings", change, refused, "PUT"),
+    mailSettings: () => get<MailSettings>("/api/admin/mail"),
+    updateMailSettings: (change) => write("/api/admin/mail", change, refused, "PUT"),
+    sendTestMail: async () => (await (await send("/api/admin/mail/test")).json()) as MailTest,
     mcpSettings: () => get<McpSettings>("/api/admin/mcp"),
     updateMcpSettings: (change) => write("/api/admin/mcp", change, refused, "PATCH"),
     updateTheme: (change) => write("/api/admin/theme", change, refused, "PATCH"),

@@ -3,7 +3,7 @@
 use std::fmt;
 use std::net::IpAddr;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::{PgExecutor, PgPool, Row};
 
 use crate::auth::audit::{self, Actor};
@@ -35,6 +35,8 @@ impl Deployment {
 }
 
 /// What an admin asks to have stored: all the settings at once.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MailChange {
     pub host: String,
     pub port: Option<u16>,
@@ -43,6 +45,7 @@ pub struct MailChange {
     pub password: Option<String>,
     pub from: String,
     pub from_name: Option<String>,
+    #[serde(default)]
     pub test_inbox: bool,
 }
 
@@ -157,31 +160,85 @@ impl Stored {
     }
 }
 
-/// The settings in force and where they come from, as JSON. Of a password
-/// only that there is one is said.
-pub(crate) async fn show(pool: &PgPool, deployment: &Deployment) -> Result<String, sqlx::Error> {
+/// Why stored settings leave mail not set up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Problem {
+    NoPassword,
+    PasswordUnreadable,
+}
+
+/// The settings in force, where they come from and whether a mail can be sent
+/// by them. Of a password only that there is one is said.
+#[derive(Debug, Serialize)]
+pub(crate) struct View {
+    /// `deployment`, `stored` or `none`.
+    source: &'static str,
+    /// What `ctx.mail()` says of the same settings (ADR 0033 §4).
+    state: &'static str,
+    settings: Option<Stored>,
+    password_set: bool,
+    problem: Option<Problem>,
+    /// Whether the deployment has a key, without which no password is stored.
+    key: bool,
+}
+
+pub(crate) async fn view(pool: &PgPool, deployment: &Deployment) -> Result<View, sqlx::Error> {
     let key = deployment.key.as_ref();
-    let deployment = deployment.smtp.as_ref();
-    let (source, settings) = match deployment {
-        Some(deployment) => ("deployment", Some(Stored::from(deployment))),
-        None => ("stored", stored(pool).await?),
+    let (source, settings, password_set, problem) = match &deployment.smtp {
+        // Of the deployment's settings there is nothing stored to say
+        Some(smtp) => (
+            "deployment",
+            Some(Stored::from(smtp)),
+            smtp.security.login().is_some(),
+            None,
+        ),
+        None => match stored(pool).await? {
+            None => ("none", None, false, None),
+            Some(settings) => {
+                let problem = if settings.lacks_password() {
+                    Some(Problem::NoPassword)
+                } else {
+                    let unreadable = settings.open_password(key).is_err();
+                    unreadable.then_some(Problem::PasswordUnreadable)
+                };
+                let password_set = settings.password.is_some();
+                ("stored", Some(settings), password_set, problem)
+            }
+        },
     };
-    let Some(settings) = settings else {
-        return Ok(serde_json::json!({ "source": "none" }).to_string());
+    let state = match (&settings, problem) {
+        (_, Some(Problem::PasswordUnreadable)) => "password_unreadable",
+        (None, _) | (_, Some(Problem::NoPassword)) => "not_configured",
+        (Some(settings), None) if settings.test_inbox => "test_inbox",
+        _ => "configured",
     };
-    let has_password = match deployment {
-        Some(smtp) => smtp.security.login().is_some(),
-        None => settings.password.is_some(),
+    Ok(View {
+        source,
+        state,
+        settings,
+        password_set,
+        problem,
+        key: key.is_some(),
+    })
+}
+
+/// [`view`] as the command prints it.
+pub(crate) async fn show(pool: &PgPool, deployment: &Deployment) -> Result<String, sqlx::Error> {
+    let view = view(pool, deployment).await?;
+    let Some(settings) = view.settings else {
+        return Ok(serde_json::json!({ "source": view.source }).to_string());
     };
     let mut shown = serde_json::json!(settings);
-    // Of the deployment's settings there is nothing stored to say
-    if deployment.is_none() && settings.lacks_password() {
-        shown["problem"] = "No password is stored. Type it again.".into();
-    } else if settings.open_password(key).is_err() {
-        shown["problem"] = TYPE_AGAIN.into();
+    if let Some(problem) = view.problem {
+        shown["problem"] = match problem {
+            Problem::NoPassword => "No password is stored. Type it again.",
+            Problem::PasswordUnreadable => TYPE_AGAIN,
+        }
+        .into();
     }
-    shown["source"] = source.into();
-    shown["password"] = serde_json::json!(has_password.then_some("a password is set"));
+    shown["source"] = view.source.into();
+    shown["password"] = serde_json::json!(view.password_set.then_some("a password is set"));
     Ok(shown.to_string())
 }
 
@@ -204,8 +261,10 @@ impl From<&Smtp> for Stored {
 pub enum SetError {
     /// The deployment has settings, so the stored ones are not used.
     DeploymentInForce,
-    /// The settings break a rule; the text says which.
-    Invalid(String),
+    /// The settings break a rule.
+    Invalid(Unusable),
+    /// A password is given and the deployment has no key to encrypt it with.
+    NoKey,
     Database(sqlx::Error),
 }
 
@@ -222,13 +281,30 @@ impl fmt::Display for SetError {
                 "the mail settings are the deployment's (SKALI_SMTP_*), which is where they \
                  are changed",
             ),
-            SetError::Invalid(why) => f.write_str(why),
+            // In the command's words
+            SetError::Invalid(why) => f.write_str(match why {
+                Unusable::NoHost => "--host is missing",
+                Unusable::NoSender => "--from is missing",
+                Unusable::NoHostNorSender => "--host and --from are missing",
+                Unusable::BadSender => "--from is not one bare address, as name@domain",
+                Unusable::NoPassword => "--user goes with a password: give --password-stdin",
+                Unusable::NoUser => "a password goes with --user",
+                Unusable::UnencryptedLogin => {
+                    "--tls is none, and a user or password is never sent unencrypted: \
+                     leave out --user, or use starttls or tls"
+                }
+                Unusable::UnknownTls => "--tls is not none, starttls or tls",
+            }),
+            SetError::NoKey => f.write_str(
+                "the deployment has no key (SKALI_SECRET_KEY), so a password cannot be stored; \
+                 make one with `skali secret-key new`",
+            ),
             SetError::Database(error) => error.fmt(f),
         }
     }
 }
 
-/// The settings `change` makes, or why it is refused, in the command's words.
+/// The settings `change` makes, or why it is refused.
 /// With `replaces_password` a user may come without one: there is a stored
 /// password that the change keeps or clears.
 fn checked(change: &MailChange, replaces_password: bool) -> Result<Smtp, SetError> {
@@ -248,24 +324,7 @@ fn checked(change: &MailChange, replaces_password: bool) -> Result<Smtp, SetErro
         from_name: optional(&change.from_name),
         test_inbox: change.test_inbox,
     })
-    .map_err(|why| {
-        SetError::Invalid(
-            match why {
-                Unusable::NoHost => "--host is missing",
-                Unusable::NoSender => "--from is missing",
-                Unusable::NoHostNorSender => "--host and --from are missing",
-                Unusable::BadSender => "--from is not one bare address, as name@domain",
-                Unusable::NoPassword => "--user goes with a password: give --password-stdin",
-                Unusable::NoUser => "a password goes with --user",
-                Unusable::UnencryptedLogin => {
-                    "--tls is none, and a user or password is never sent unencrypted: \
-                     leave out --user, or use starttls or tls"
-                }
-                Unusable::UnknownTls => "--tls is not none, starttls or tls",
-            }
-            .to_string(),
-        )
-    })
+    .map_err(SetError::Invalid)
 }
 
 fn refuse_over(deployment: &Deployment) -> Result<(), SetError> {
@@ -317,13 +376,7 @@ pub(crate) async fn set(
     let mut to = Stored::from(&smtp);
     let new_login = smtp.security.login().filter(|_| change.password.is_some());
     if let Some(login) = new_login {
-        let key = deployment.key.as_ref().ok_or_else(|| {
-            SetError::Invalid(
-                "the deployment has no key (SKALI_SECRET_KEY), so a password cannot be stored; \
-                 make one with `skali secret-key new`"
-                    .to_string(),
-            )
-        })?;
+        let key = deployment.key.as_ref().ok_or(SetError::NoKey)?;
         to.password = Some(key.seal(&login.password, &to.bound()));
     } else if from.as_ref().is_some_and(|from| from.bound() == to.bound()) {
         // The same server, port, encryption and user: it still opens

@@ -70,6 +70,24 @@ impl ApiError {
         }
     }
 
+    /// 400: the mail settings break a rule; the reason names it.
+    pub fn mail_refused(reason: &'static str) -> Self {
+        ApiError {
+            status: StatusCode::BAD_REQUEST,
+            reason,
+            weakness: None,
+        }
+    }
+
+    /// 409: the mail settings are the deployment's, and changed there.
+    pub fn mail_set_by_deployment() -> Self {
+        ApiError {
+            status: StatusCode::CONFLICT,
+            reason: "mail_set_by_deployment",
+            weakness: None,
+        }
+    }
+
     /// 409: an image background was chosen while no image is stored.
     pub fn no_background_image() -> Self {
         ApiError {

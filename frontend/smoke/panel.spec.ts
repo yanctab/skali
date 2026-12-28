@@ -223,7 +223,7 @@ for (const [path, name, api] of [
 // Save is clicked, so the focus is on it; while the write is held back, a
 // second press sends nothing and the focus stays
 test("Save on the General page keeps the keyboard focus while it saves", async ({ page }) => {
-  const save = page.getByRole("button", { name: "Save" });
+  const save = page.getByRole("button", { name: "Save", exact: true });
   let writes = 0;
   let answer = () => {};
   await logIn(page);
@@ -246,7 +246,8 @@ test("Save on the General page keeps the keyboard focus while it saves", async (
   await expect(save).toHaveAttribute("aria-disabled", "true");
   await page.keyboard.press("Enter");
   answer();
-  await expect(page.getByRole("status")).toHaveText("Saved.");
+  // The mail form has a status of its own, which stays empty
+  await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
   await expect(save).toHaveAttribute("aria-disabled", "false");
   await expect(save).toBeFocused();
   // Saved as the list spells it

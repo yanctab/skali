@@ -251,6 +251,7 @@ pub(crate) async fn tool_context(
 ) -> Result<Ctx, NoContext> {
     let state = AppState {
         mailer: crate::mail::refused_to_tools(),
+        mail: Default::default(),
         ..state
     };
     context(state, principal, module, permission, ip).await

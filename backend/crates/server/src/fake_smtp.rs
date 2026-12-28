@@ -68,6 +68,7 @@ struct Seen {
     broken: Option<Broken>,
     /// The address whose `RCPT TO` is refused.
     refused: Option<String>,
+    refuses_login: bool,
     mails: Vec<Received>,
 }
 
@@ -94,6 +95,16 @@ impl FakeSmtp {
     pub async fn refusing(address: &str) -> FakeSmtp {
         Self::start(Seen {
             refused: Some(address.to_string()),
+            ..Seen::default()
+        })
+        .await
+    }
+
+    /// Takes every login for a wrong one, over TLS.
+    pub async fn refusing_login() -> FakeSmtp {
+        Self::start(Seen {
+            encryption: Encryption::OnRequest,
+            refuses_login: true,
             ..Seen::default()
         })
         .await
@@ -231,6 +242,9 @@ async fn converse(
                 socket.write_all(b"220 go on\r\n").await.ok()?;
                 socket.flush().await.ok()?;
                 return Some(socket.into_inner());
+            }
+            "AUTH" if seen.lock().unwrap().refuses_login => {
+                "535 the password of panel@club.example is wrong".to_string()
             }
             "AUTH" => "235 welcome".to_string(),
             "MAIL" => "250 ok".to_string(),

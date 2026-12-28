@@ -288,7 +288,11 @@ alike. The deployment's are environment variables:
 | `SKALI_SMTP_TEST_INBOX` | `true` when the server keeps the mail for someone to read and delivers none; `false` when unset |
 
 When any of them but `SKALI_SMTP_TEST_INBOX` is set, they are the settings, as a whole. When none
-is, the settings an admin has stored are used:
+is, the settings an admin has stored are used. An admin stores them in the Mail part of the General
+page at `/admin/general`, over `GET` and `PUT /api/admin/mail`, or with the command. While the
+deployment's settings are in force the page shows them read-only. "Send a test mail to me" there
+(`POST /api/admin/mail/test`) sends a test mail to the admin's own address by the settings in force,
+and says why when it cannot.
 
 ```
 skali settings mail set --host smtp.club.example --from panel@club.example \

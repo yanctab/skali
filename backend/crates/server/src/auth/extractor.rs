@@ -134,6 +134,7 @@ mod tests {
                 client_ip_header: None,
             },
             mailer: crate::mail::not_configured(),
+            mail: Default::default(),
         }
     }
 

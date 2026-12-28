@@ -1,8 +1,17 @@
-//! `skali mail test`: whether the mail settings work (ADR 0031 §4).
+//! The test mail, which says whether the mail settings work: `skali mail test`
+//! (ADR 0031 §4) and the General page's button (ADR 0033 §5).
 
-use skali_module_api::{well_formed_address, Mail, PLATFORM_ID};
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde::Serialize;
+use skali_module_api::{well_formed_address, Mail, MailError, PLATFORM_ID};
 
-use crate::http::AppState;
+use crate::auth::Principal;
+use crate::http::{ApiError, AppState};
+use crate::mail::{cause, Cause};
+use crate::mail_settings::{self, InForce};
 
 /// `skali mail test --to <to> --as <acting>`: sends the test mail and says
 /// what happened.
@@ -13,12 +22,77 @@ pub(crate) async fn test(state: &AppState, acting: &str, to: &str) -> Result<Str
     if !well_formed_address(to) {
         return Err("the address given with --to is not a well formed address".to_string());
     }
+    send_test_mail(state, to)
+        .await
+        .map(|()| "The test mail was sent.".to_string())
+        .map_err(|error| format!("the test mail was not sent: {error}"))
+}
+
+/// Sends the test mail to this address by the settings in force.
+async fn send_test_mail(state: &AppState, to: &str) -> Result<(), MailError> {
     // Logged as a module's send is, under skali's own name (ADR 0031 §3)
     let mailer = crate::mail::logged(state.mailer.clone(), PLATFORM_ID);
     let sent = mailer.send(test_mail(to)).await;
     sent.and_then(|results| results.into_iter().try_for_each(|(_, result)| result))
-        .map(|()| "The test mail was sent.".to_string())
-        .map_err(|error| format!("the test mail was not sent: {error}"))
+}
+
+/// What became of the test mail an admin asked for.
+#[derive(Serialize)]
+struct TestResult {
+    /// Why it was not sent; null when it was.
+    failure: Option<&'static str>,
+    /// The three digits of a refusal.
+    code: Option<String>,
+    /// The admin's own address.
+    to: String,
+    /// The server in force, as `host:port`.
+    server: Option<String>,
+    test_inbox: bool,
+}
+
+/// `POST /api/admin/mail/test`: sends the test mail to the admin who asks.
+pub(crate) async fn send_to_me(State(state): State<AppState>, principal: Principal) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let in_force = match mail_settings::in_force(&state.pool, &state.mail).await {
+        Ok(in_force) => in_force,
+        Err(error) => {
+            tracing::error!(%error, "could not send the test mail");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
+    let (server, test_inbox) = match &in_force {
+        InForce::Settings(smtp) => (
+            Some(format!("{}:{}", smtp.host, smtp.port)),
+            smtp.test_inbox,
+        ),
+        _ => (None, false),
+    };
+    let sent = send_test_mail(&state, &admin.email).await;
+    let (failure, code) = match &sent {
+        Ok(()) => (None, None),
+        Err(MailError::NotConfigured) => match in_force {
+            InForce::PasswordUnreadable(_) => (Some("password_unreadable"), None),
+            _ => (Some("not_configured"), None),
+        },
+        Err(error) => match cause(error) {
+            Cause::TimedOut => (Some("timed_out"), None),
+            Cause::Unreachable => (Some("unreachable"), None),
+            Cause::Encryption => (Some("encryption"), None),
+            Cause::Login => (Some("login"), None),
+            Cause::Refused(code) => (Some("refused"), Some(code)),
+            Cause::NotMade | Cause::Other => (Some("not_sent"), None),
+        },
+    };
+    Json(TestResult {
+        failure,
+        code,
+        to: admin.email,
+        server,
+        test_inbox,
+    })
+    .into_response()
 }
 
 fn test_mail(to: &str) -> Mail {
@@ -51,7 +125,7 @@ mod tests {
     use std::process::ExitCode;
     use std::sync::{Arc, Mutex};
 
-    use skali_module_api::{MailError, Mailer, Sent, StateRead};
+    use skali_module_api::{Mailer, Sent, StateRead};
 
     use super::*;
     use crate::auth::store;
@@ -147,6 +221,7 @@ mod tests {
                 client_ip_header: None,
             },
             mailer,
+            mail: Default::default(),
         };
         (db, state)
     }
