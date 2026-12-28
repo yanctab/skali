@@ -1,0 +1,44 @@
+{{- if .Values.backups.enabled }}
+# Where the database's backups go, and when a full one is made (ADR 0035). The
+# Barman Cloud plugin, installed apart from this chart, also writes every change
+# to the storage as it happens (database.yaml). The storage is the one outside
+# the local cluster (`just backup-storage-up`), and the Secret `backup-storage`
+# with its access is made by `just secrets-apply`.
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: database
+spec:
+  # any moment this far back can be restored; older backups are removed
+  retentionPolicy: {{ .Values.backups.retention | quote }}
+  configuration:
+    # a place of its own for each deployment, and in it one per database name
+    destinationPath: s3://skali-backups/{{ .Release.Namespace }}
+    endpointURL: http://skali-backup-storage:9000
+    s3Credentials:
+      accessKeyId:
+        name: backup-storage
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: backup-storage
+        key: ACCESS_SECRET_KEY
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: database
+spec:
+  # in cron's six fields, seconds first: every night at 03:00 UTC
+  schedule: "0 0 3 * * *"
+  # and one as soon as this is made
+  immediate: true
+  cluster:
+    name: database
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+{{- end }}

@@ -117,6 +117,14 @@ install_cloudnative_pg() {
         tool_failed CloudNativePG cnpg-system
 }
 
+# The operator's plugin that backs the databases up, apart from the skali chart.
+# It goes next to the operator, which finds it there.
+install_barman_cloud() {
+    helm_cluster upgrade --install plugin-barman-cloud oci://ghcr.io/cloudnative-pg/charts/plugin-barman-cloud \
+        --version "$SKALI_BARMAN_PLUGIN_CHART_VERSION" --namespace cnpg-system --wait --timeout 5m ||
+        tool_failed "the Barman Cloud plugin" cnpg-system
+}
+
 # Mailpit, a fake SMTP server with a web inbox, apart from the skali chart: the
 # local deployments send their mail to it
 install_mailpit() {

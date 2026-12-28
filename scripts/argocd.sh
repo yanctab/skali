@@ -101,6 +101,7 @@ up() {
     create_authority
     install_cert_manager
     install_cloudnative_pg
+    install_barman_cloud
     # before the demo is handed over, which sends its mail there
     install_mailpit
     install_argocd

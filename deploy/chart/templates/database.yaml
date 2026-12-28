@@ -13,6 +13,17 @@ metadata:
 spec:
   instances: 1
   imageName: {{ include "skali.postgresImage" . }}
+  {{- if .Values.backups.enabled }}
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: database
+        # the backups are filed under the database's own name (ADR 0035 P3).
+        # CloudNativePG refuses to write where another database's are; never
+        # turn that check off
+        serverName: database
+  {{- end }}
   storage:
     size: {{ .Values.database.size | quote }}
   resources:
