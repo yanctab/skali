@@ -508,6 +508,10 @@ refuses "mail says that it uses the local database" "using the local database" e
 
 # one argument with a space stays one; the program answers before any database
 refuses "run passes its arguments to the program as they are" "unrecognized subcommand 'two words'" just run club "two words"
+# a name split in two would be refused as a stray argument, before any database
+refuses "admin-create passes its arguments to the program as they are" "could not connect" \
+    env SKALI_DATABASE_URL=postgres://nobody@127.0.0.1:1/none just admin-create club ann@club.example --name "Ann Berg"
+refuses "admin passes its arguments to the program as they are" "unrecognized subcommand 'two words'" just admin club "two words"
 
 # A port nothing listens on: the tick is the variant's own program
 refuses "tick runs the variant's skali tick on the database it is given" "could not connect" \

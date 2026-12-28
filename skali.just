@@ -19,12 +19,14 @@ dev variant="":
     @"{{ skali_dir }}/scripts/dev.sh" {{ variant }}
 
 # create an admin on the local database and print the one-time setup link
+[positional-arguments]
 admin-create variant email *flags:
-    @"{{ skali_dir }}/scripts/admin.sh" create {{ variant }} {{ email }} {{ flags }}
+    @"{{ skali_dir }}/scripts/admin.sh" create "$@"
 
 # run `skali admin` for a variant on the local database, e.g. just admin demo audit --as ann@club.example
+[positional-arguments]
 admin variant *args:
-    @"{{ skali_dir }}/scripts/admin.sh" run {{ variant }} {{ args }}
+    @"{{ skali_dir }}/scripts/admin.sh" run "$@"
 
 # run `skali mail` for a variant on the local database, e.g. just mail demo test --to bo@club.example --as ann@club.example
 [positional-arguments]
