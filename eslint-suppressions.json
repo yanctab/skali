@@ -1,9 +1,4 @@
 {
-  "frontend/ui/src/AccountPage.tsx": {
-    "skali/page-texts": {
-      "count": 7
-    }
-  },
   "frontend/ui/src/GroupsPage.tsx": {
     "skali/page-texts": {
       "count": 42
@@ -14,24 +9,9 @@
       "count": 5
     }
   },
-  "frontend/ui/src/LoginPage.tsx": {
-    "skali/page-texts": {
-      "count": 8
-    }
-  },
   "frontend/ui/src/MenuBar.tsx": {
     "skali/page-texts": {
       "count": 2
-    }
-  },
-  "frontend/ui/src/NotFoundPage.tsx": {
-    "skali/page-texts": {
-      "count": 3
-    }
-  },
-  "frontend/ui/src/NotPermittedPage.tsx": {
-    "skali/page-texts": {
-      "count": 3
     }
   },
   "frontend/ui/src/PanelPage.tsx": {
@@ -42,11 +22,6 @@
   "frontend/ui/src/SetupLink.tsx": {
     "skali/page-texts": {
       "count": 4
-    }
-  },
-  "frontend/ui/src/SetupPage.tsx": {
-    "skali/page-texts": {
-      "count": 10
     }
   },
   "frontend/ui/src/ThemePage.tsx": {
@@ -92,11 +67,6 @@
   "frontend/ui/src/groupRefusals.ts": {
     "skali/page-texts": {
       "count": 7
-    }
-  },
-  "frontend/ui/src/passwordRefusals.ts": {
-    "skali/page-texts": {
-      "count": 5
     }
   },
   "frontend/ui/src/themeVars.ts": {
