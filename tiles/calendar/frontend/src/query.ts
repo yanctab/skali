@@ -1,3 +1,4 @@
+import { calendarTexts } from "./texts";
 import type { CalendarEvent } from "./schedule";
 
 /** How many events a page holds. */
@@ -56,7 +57,18 @@ export function filtersLabel(filter: Filter, page: { needsTeam?: boolean }): str
 export function emptyText(noun: string, filter: Filter, page: { needsTeam?: boolean }): string {
   if (filterCount(filter, page) > 0) return `No ${noun} match the filters.`;
   if (!page.needsTeam) return `There are no upcoming ${noun}.`;
-  return `Nothing planned for ${filter.teams.length > 1 ? "these teams" : "this team"}.`;
+  return nothingPlanned(filter.teams.length);
+}
+
+/** What is said when the picked teams, one or more, have nothing. */
+export const nothingPlanned = (teams: number) => calendarTexts.nothingPlanned(teams);
+
+/**
+ * Whether teams are picked and only club events are listed: then the teams
+ * themselves have nothing, which the club events would hide.
+ */
+export function onlyClubEvents(filter: Filter, events: CalendarEvent[]): boolean {
+  return filter.teams.length > 0 && events.length > 0 && events.every(({ team }) => team === "");
 }
 
 /** Each filter counts once when something is chosen; club events when left out. */

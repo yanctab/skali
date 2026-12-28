@@ -81,4 +81,9 @@ export const sv: typeof en = {
   descriptionFailed: "Beskrivningen kunde inte hämtas. Stäng aktiviteten och öppna den igen.",
   edit: "Redigera",
   delete: "Radera",
+  nothingPlanned: (teams) => `Inget planerat för ${teams > 1 ? "de här lagen" : "det här laget"}.`,
+  titleMissing: "Fyll i en titel.",
+  gameTitleMissing: "Fyll i en titel, eller både hemmalaget och bortalaget.",
+  homeMissing: "Fyll i hemmalaget, eller en titel.",
+  awayMissing: "Fyll i bortalaget, eller en titel.",
 };

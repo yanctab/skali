@@ -77,4 +77,10 @@ export const en = {
   descriptionFailed: "The description could not be loaded. Close the event and open it again.",
   edit: "Edit",
   delete: "Delete",
+  nothingPlanned: (teams: number) =>
+    `Nothing planned for ${teams > 1 ? "these teams" : "this team"}.`,
+  titleMissing: "Fill in a title.",
+  gameTitleMissing: "Fill in a title, or both the home team and the away team.",
+  homeMissing: "Fill in the home team, or a title.",
+  awayMissing: "Fill in the away team, or a title.",
 };

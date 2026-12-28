@@ -8,6 +8,7 @@ import {
   dayToAdd,
   focusBack,
   fieldsOf,
+  missing,
   newFields,
   readMayEdit,
   refusal,
@@ -110,16 +111,40 @@ it("has delete at hand in the form of an event that is there, not of a new one",
 
 it("asks for no title of a match or a cup that has both its teams", () => {
   const fields = newFields({ preset: {}, date: "2098-09-03", filter: noFilter });
-  const teams = { home: "Example Club", away: "North IF" };
-  const required = (given: Partial<typeof fields>) =>
-    // The title is the first field
-    /<input[^>]*>/.exec(form({ initial: { ...fields, ...given } }))![0].includes("required");
+  const teams = { home: "Home Side", away: "Away Side" };
+  const lacking = (given: Partial<typeof fields>) => missing({ ...fields, ...given });
   expect([
-    required({ kind: "match", ...teams }),
-    required({ kind: "cup", ...teams }),
-    required({ kind: "practice", ...teams }),
-    required({ kind: "match", home: "Example Club" }),
-  ]).toEqual([false, false, true, true]);
+    lacking({ kind: "match", ...teams }),
+    lacking({ kind: "cup", ...teams }),
+    lacking({ kind: "practice", ...teams }),
+    lacking({ kind: "match", home: "Home Side" }),
+    lacking({ kind: "cup" }),
+    lacking({ kind: "match", title: "Final" }),
+  ]).toEqual([
+    {},
+    {},
+    { title: "Fill in a title." },
+    {
+      title: "Fill in a title, or both the home team and the away team.",
+      away: "Fill in the away team, or a title.",
+    },
+    {
+      title: "Fill in a title, or both the home team and the away team.",
+      home: "Fill in the home team, or a title.",
+      away: "Fill in the away team, or a title.",
+    },
+    {},
+  ]);
+});
+
+it("says in its own words by the fields what a game lacks, and has the browser say nothing", () => {
+  const fields = newFields({ preset: {}, date: "2098-09-03", filter: noFilter });
+  const html = form({ initial: { ...fields, kind: "match" } });
+  // Without `required` on the title the browser's own message never comes
+  expect([
+    /<input[^>]*>/.exec(html)![0].includes(" required"),
+    html.includes("aria-required"),
+  ]).toEqual([false, true]);
 });
 
 it("shows the written title of an event in its form, and says what a title needs", () => {

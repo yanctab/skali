@@ -3,6 +3,7 @@ import { addDays, type TilePageProps } from "@skali/kit";
 import type { Preset } from "./CalendarPage";
 import type { Filter, Kind } from "./query";
 import { day, type CalendarEvent } from "./schedule";
+import { calendarTexts } from "./texts";
 import type { View } from "./view";
 
 /** What those who may change events can do from a view. */
@@ -44,6 +45,20 @@ export const isGame = (kind: Kind) => kind === "match" || kind === "cup";
 /** Whether it can do without a title: a game with both its teams is called by them. */
 export const calledByTeams = ({ kind, home, away }: EventFields) =>
   isGame(kind) && home.trim() !== "" && away.trim() !== "";
+
+/** The fields the form asks for before a save: a title, or a game's two teams. */
+type Asked = "title" | "home" | "away";
+
+/** What the form lacks before it can be saved, in words by each field. */
+export function missing(fields: EventFields): Partial<Record<Asked, string>> {
+  if (fields.title.trim() !== "" || calledByTeams(fields)) return {};
+  if (!isGame(fields.kind)) return { title: calendarTexts.titleMissing };
+  return {
+    title: calendarTexts.gameTitleMissing,
+    ...(fields.home.trim() === "" && { home: calendarTexts.homeMissing }),
+    ...(fields.away.trim() === "" && { away: calendarTexts.awayMissing }),
+  };
+}
 
 /**
  * Whether the reader may change events. The calendar is asked: the panel leaves

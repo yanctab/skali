@@ -266,7 +266,7 @@
   },
   "tiles/calendar/frontend/src/query.ts": {
     "skali/page-texts": {
-      "count": 7
+      "count": 4
     }
   },
   "tiles/calendar/frontend/src/schedule.ts": {
