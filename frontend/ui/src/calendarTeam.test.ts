@@ -94,14 +94,39 @@ const event = (team: string): CalendarEvent => ({
 
 it("tells when the picked teams have nothing and only club events are listed", () => {
   const one = { ...noFilter, teams: ["P12"] };
+  const club = [event(""), event("")];
+  const all = (filter: typeof one, events: CalendarEvent[]) =>
+    onlyClubEvents(filter, { events, ahead: events, more: false });
   expect([
-    onlyClubEvents(one, [event(""), event("")]),
-    onlyClubEvents(one, [event(""), event("P12")]),
+    all(one, club),
+    all(one, [event(""), event("P12")]),
     // An empty list has its own words
-    onlyClubEvents(one, []),
+    all(one, []),
     // Without a team picked the club events are no answer about one
-    onlyClubEvents(noFilter, [event("")]),
+    all(noFilter, club),
   ]).toEqual([true, false, false, false]);
+});
+
+it("says nothing of the team while more of the list is ahead, whatever was before", () => {
+  const one = { ...noFilter, teams: ["P12"] };
+  expect([
+    // The next page may have the team's
+    onlyClubEvents(one, { events: [event("")], ahead: [event("")], more: true }),
+    // What is planned is ahead: a past event of the team, read with Earlier, is not
+    onlyClubEvents(one, { events: [event("P12"), event("")], ahead: [event("")], more: false }),
+    onlyClubEvents(one, { events: [event("P12")], ahead: [], more: false }),
+  ]).toEqual([false, true, true]);
+});
+
+it("says nothing of the team while another filter may hide its events", () => {
+  const one = { ...noFilter, teams: ["P12"] };
+  const shown = { events: [event("")], ahead: [event("")], more: false };
+  expect([
+    onlyClubEvents({ ...one, kinds: ["event"] }, shown),
+    onlyClubEvents({ ...one, season: "HT-98" }, shown),
+    onlyClubEvents({ ...one, origins: ["manual"] }, shown),
+    onlyClubEvents({ ...one, club: false }, shown),
+  ]).toEqual([false, false, false, false]);
 });
 
 it("says that nothing is planned for the team in both languages", () => {

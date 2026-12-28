@@ -786,12 +786,20 @@ is there has "Delete" beside "Save" and "Cancel". An imported event has neither.
 hour of a day or a week adds an event then. The form
 starts with the day of the view (in the list, the day it starts on); the tapped hour, else 18:00, for one hour; the team picked in the
 team calendar (the first of several), else the one team the filter has; and the kind `match` in the
-game schedule. The team is picked from the names of the page or typed. A deletion is asked about
-first.
+game schedule. The team is picked from the names of the page or typed. A save without a title is not
+sent, unless it is of a match or a cup with both its teams: the form says what is missing under the
+title and each empty team, in its own words rather than the browser's, and the focus goes to the
+first of those fields, which is read out with its error. A deletion is asked about first.
 
 The team calendar is the same page. Its teams are picked above "Filters" rather than under it,
 it lists nothing until one is picked, and it has no switch for club events: they are always in it.
 An empty list, with no other filter on, says "Nothing planned for this team", or "these teams".
+
+On every page with a team picked and no other filter on (on the club calendar the teams are the
+filter), a view that shows only club events says the same above them: in the list when nothing more
+is ahead to read, of what is from today on, and in a day, a week or a month of that period. Another
+filter could hide the teams' events, and the next page of the list could hold them, so it is not
+said then.
 
 The game schedule is the same page. It says "games" where the club calendar says "events", its
 "Kinds" are Match and Cup, and it has no switch for club events.

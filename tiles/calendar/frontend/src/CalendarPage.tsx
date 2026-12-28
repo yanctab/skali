@@ -420,6 +420,14 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
         ? inPeriod.events
         : null;
   const shownFilter = (view === "list" && listed?.filter) || filter;
+  // In the list, what is ahead is what is planned, and only when all of it is read
+  const teamHasNothing =
+    shown !== null &&
+    onlyClubEvents(shownFilter, {
+      events: shown,
+      ahead: view === "list" ? (listed?.ahead ?? []) : shown,
+      more: view === "list" && listed !== null && listed.more,
+    });
 
   return (
     <PageLayout
@@ -510,9 +518,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
           <p>{emptyText(preset.noun, listed.filter, preset)}</p>
         )}
         {/* The club events are still listed, under it */}
-        {shown && onlyClubEvents(shownFilter, shown) && (
-          <p>{nothingPlanned(shownFilter.teams.length)}</p>
-        )}
+        {teamHasNothing && <p>{nothingPlanned(shownFilter.teams.length)}</p>}
         <CalendarViews
           view={view}
           onView={changeView}
