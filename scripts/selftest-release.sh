@@ -153,7 +153,7 @@ state="$tmp/state"
 mkdir -p "$source_repo/scripts" "$source_repo/variants" "$tmp/bin"
 cp "$skali/skali.just" "$skali/justfile" "$skali/.gitignore" "$source_repo/"
 cp "$skali/scripts/"{lib,release,deploy,version-lib,gitea-lib}.sh "$source_repo/scripts/"
-printf 'tiles = []\n' > "$source_repo/variants/demo.toml"
+printf '{"tiles": []}\n' > "$source_repo/variants/demo.json"
 cat > "$source_repo/scripts/package.sh" << 'STUB'
 #!/usr/bin/env bash
 echo "package $1 at $(git -C "$REPO_DIR" log -1 --format=%s)" >> "$STATE/calls"

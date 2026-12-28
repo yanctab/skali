@@ -14,10 +14,10 @@ up() {
         all="$(variants)"
         variant=demo
         [[ -n "$all" && "$(wc -l <<< "$all")" -eq 1 ]] && variant="$all"
-        [[ -f "$REPO_DIR/variants/$variant.toml" ]] ||
+        [[ -f "$REPO_DIR/variants/$variant.json" ]] ||
             die "usage: just cluster-up <variant>   (variants: $(tr '\n' ' ' <<< "$all"))"
     fi
-    [[ -f "$REPO_DIR/variants/$variant.toml" ]] ||
+    [[ -f "$REPO_DIR/variants/$variant.json" ]] ||
         die "no such variant: $variant   (variants: $(variants | tr '\n' ' '))"
     local file
     file="$(require_values_file "$variant")" || exit 1

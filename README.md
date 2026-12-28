@@ -38,7 +38,7 @@ An early skeleton. What works today:
   `skali settings language <name> --as <admin>` or with `PUT /api/admin/settings`. Until then it
   is the panel config's `language`, else English
   ([ADR 0032](docs/adr/0032-interface-language.md)). Resetting the theme leaves it;
-- build variants: `variants/<name>.toml` lists the tiles, and
+- build variants: `variants/<name>.json` lists the tiles, as `{ "tiles": [...] }`, and
   `just build <name>` builds a `skali` program with exactly those;
 - the program: `skali describe [--json]`, `skali serve` and
   `skali admin create`, with a health check, login for an admin created
@@ -971,7 +971,7 @@ This repo has three variants (ADR 0025):
 
 `club` and `company` are ordinary variants: nothing in skali behaves
 differently because of them. A new tile goes into `demo`, which `just test`
-checks, and into the examples it suits: into `variants/<name>.toml` and
+checks, and into the examples it suits: into `variants/<name>.json` and
 `panel-<name>.json`, and into `panel-skali.json` too.
 
 A customer's repo starts from the closest example. With skali in place as
@@ -980,17 +980,19 @@ customer's own name, then change the name, the texts and the tiles:
 
 ```
 mkdir -p variants
-cp skali/variants/club.toml variants/<name>.toml
+cp skali/variants/club.json variants/<name>.json
 cp skali/panel-club.json panel-<name>.json
 ```
 
 From then on the files are the repo's own: a new version of skali neither
-adds a tile to its build nor rearranges its panel.
+adds a tile to its build nor rearranges its panel. A variant file is JSON,
+read with jq; one still in TOML (`variants/<name>.toml`, from before) is
+refused with a message, and is rewritten by hand as `{ "tiles": [...] }`.
 
 ## How a build is put together
 
 ```
-variants/demo.toml          tiles = ["hello", "calendar", "context", "teams"]
+variants/demo.json          { "tiles": ["hello", "calendar", "context", "teams"] }
 tiles/<id>/                 a tile: README.md (spec) + backend/ + frontend/
 frontend/client             @skali/client, how the frontend talks to the server
 frontend/kit                @skali/kit, the UI parts that pages share
@@ -1013,7 +1015,7 @@ A variant repo works the same way, with skali as a submodule:
 
 ```
 skali/                  this repo, pinned to a version
-variants/<name>.toml    generic tiles from skali/tiles/ plus the repo's own
+variants/<name>.json    generic tiles from skali/tiles/ plus the repo's own
 panel-<name>.json       the panel config of each variant
 tiles/<id>/             tiles that exist only for this customer
 justfile                import 'skali/skali.just'

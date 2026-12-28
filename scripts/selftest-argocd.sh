@@ -37,8 +37,8 @@ if [[ -d "$skali/deploy/production" ]]; then cp -r "$skali/deploy/production" "$
 # needs a version file commits one itself
 rm -f "$repo/deploy/production/version.yaml"
 cp "$skali/.gitignore" "$repo/"
-printf 'tiles = []\n' > "$repo/variants/demo.toml"
-printf 'tiles = []\n' > "$repo/variants/club.toml"
+printf '{"tiles": []}\n' > "$repo/variants/demo.json"
+printf '{"tiles": []}\n' > "$repo/variants/club.json"
 git init -q -b main "$repo"
 git -C "$repo" add -A
 git -C "$repo" commit -qm "a club's skali"

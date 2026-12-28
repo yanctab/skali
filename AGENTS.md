@@ -34,7 +34,7 @@ one needs a new decision record, not a quiet exception.
   and what the local cluster needs besides it (`cluster/`).
 - `examples/<variant>/values.yaml` — the values of skali's own example
   deployments; a variant repo has them in `deploy/<variant>/`.
-- `variants/<name>.toml` — the tiles built into a variant. This repo has
+- `variants/<name>.json` — the tiles built into a variant, as `{ "tiles": [...] }`. This repo has
   `demo`, with every tile, and the examples `club` (a typical sports club)
   and `company` (a typical company). See ADR 0025.
 - `panel-<variant>.json` — a variant's panel config: the panel's name,

@@ -1,2 +1,0 @@
-# The demo has every tile in tiles/; `just test` checks that it does (ADR 0025).
-tiles = ["hello", "calendar", "context", "teams"]
