@@ -1,0 +1,25 @@
+export const en = {
+  title: "MCP",
+  lead: "How an LLM reaches this panel, and what it is told.",
+  loadFailed: "Could not load the MCP settings. Reload the page.",
+  connection: "Connection",
+  turnOn: "Turn MCP on",
+  anonymous: "Allow anonymous access",
+  anonymousHint:
+    "This is the only way to connect until login over MCP exists. Anyone with the address can then use what is granted to the public.",
+  limit: "Requests per minute per address",
+  limitHint: "From 10 to 600. An address that asks for more is refused until its minute is over.",
+  badLimit: "Choose a whole number from 10 to 600.",
+  saveLimit: "Save limit",
+  address: "Address",
+  addressNote: "Paste it into your LLM client where it asks for an MCP server.",
+  told: "What a client is told",
+  serverName: "Server name",
+  serverNameHint: "Left empty, it is the panel's name.",
+  instructions: "Instructions",
+  instructionsHint:
+    "How an LLM is to use what it finds here. Left empty, the text skali starts with is used.",
+  save: "Save",
+  saved: "Saved.",
+  saveFailed: "Could not save the MCP settings. Try again.",
+};
