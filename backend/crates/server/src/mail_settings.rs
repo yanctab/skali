@@ -64,8 +64,7 @@ struct Stored {
     password: Option<Vec<u8>>,
 }
 
-const COLUMNS: &str =
-    "host, port, tls, login_user, sender_address, from_name, test_inbox, password";
+const COLUMNS: &str = "host, port, tls, login_user, from_address, from_name, test_inbox, password";
 
 async fn stored(pool: &PgPool) -> Result<Option<Stored>, sqlx::Error> {
     select(pool, "").await
@@ -85,7 +84,7 @@ async fn select(executor: impl PgExecutor<'_>, lock: &str) -> Result<Option<Stor
         port: row.try_get("port")?,
         tls: row.try_get("tls")?,
         user: row.try_get("login_user")?,
-        from: row.try_get("sender_address")?,
+        from: row.try_get("from_address")?,
         from_name: row.try_get("from_name")?,
         test_inbox: row.try_get("test_inbox")?,
         password: row.try_get("password")?,
@@ -347,7 +346,7 @@ pub(crate) async fn clear(
     let mut tx = pool.begin().await?;
     sqlx::query(
         "UPDATE skali.mail_settings SET host = NULL, port = NULL, tls = NULL, login_user = NULL,
-             sender_address = NULL, from_name = NULL, test_inbox = false, password = NULL,
+             from_address = NULL, from_name = NULL, test_inbox = false, password = NULL,
              updated_at = now()",
     )
     .execute(&mut *tx)
@@ -390,7 +389,7 @@ pub(crate) async fn set(
     };
     sqlx::query(
         "UPDATE skali.mail_settings SET host = $1, port = $2, tls = $3, login_user = $4,
-             sender_address = $5, from_name = $6, test_inbox = $7, password = $8,
+             from_address = $5, from_name = $6, test_inbox = $7, password = $8,
              updated_at = now()",
     )
     .bind(&to.host)
