@@ -258,45 +258,5 @@
     "skali/page-texts": {
       "count": 44
     }
-  },
-  "tiles/teams/frontend/src/AdminPage.tsx": {
-    "skali/page-texts": {
-      "count": 6
-    }
-  },
-  "tiles/teams/frontend/src/EntryForm.tsx": {
-    "skali/page-texts": {
-      "count": 13
-    }
-  },
-  "tiles/teams/frontend/src/SourceForm.tsx": {
-    "skali/page-texts": {
-      "count": 19
-    }
-  },
-  "tiles/teams/frontend/src/SyncStatus.tsx": {
-    "skali/page-texts": {
-      "count": 61
-    }
-  },
-  "tiles/teams/frontend/src/TeamForm.tsx": {
-    "skali/page-texts": {
-      "count": 5
-    }
-  },
-  "tiles/teams/frontend/src/TeamsPage.tsx": {
-    "skali/page-texts": {
-      "count": 9
-    }
-  },
-  "tiles/teams/frontend/src/TeamsTab.tsx": {
-    "skali/page-texts": {
-      "count": 64
-    }
-  },
-  "tiles/teams/frontend/src/entries.ts": {
-    "skali/page-texts": {
-      "count": 11
-    }
   }
 }

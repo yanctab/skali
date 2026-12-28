@@ -3,6 +3,7 @@ import {
   Archive,
   Badge,
   Button,
+  capitalised,
   ConfirmDialog,
   Hint,
   Message,
@@ -25,6 +26,7 @@ import {
 import { EntryForm } from "./EntryForm";
 import { TeamForm, type TeamValues } from "./TeamForm";
 import { byGroup, type Practice, type Team } from "./TeamsPage";
+import { teamsTexts } from "./texts";
 
 /** A coach or practice as `GET /admin/teams` has it. */
 type AdminEntry<T> = T & {
@@ -70,19 +72,13 @@ const isEntryOf = (editing: Editing, team: number) =>
 /** Why nothing was done with a team, by the server's reason. */
 export function refusal(error: unknown, name: string): string {
   const reason = error instanceof ApiError ? error.reason : null;
-  if (reason === "team_unknown") return `${name} is no longer there.`;
-  if (reason === "team_not_removed") {
-    return `${name} is not removed, so there is nothing to restore.`;
-  }
-  if (reason === "team_not_delisted") {
-    return `${name} is not delisted, so there is nothing to decide about it.`;
-  }
-  if (reason === "team_crawled") {
-    return `${name} comes from Svenskalag. Change it there, and the next sync brings it here.`;
-  }
-  if (reason === "name_empty") return "A team needs a name. Write one and try again.";
+  if (reason === "team_unknown") return teamsTexts.teamGone(name);
+  if (reason === "team_not_removed") return teamsTexts.teamNotRemoved(name);
+  if (reason === "team_not_delisted") return teamsTexts.teamNotDelisted(name);
+  if (reason === "team_crawled") return teamsTexts.teamCrawled(name);
+  if (reason === "name_empty") return teamsTexts.teamNeedsName;
   // The answer may have been lost, so it may have been done all the same
-  return `That may not have worked for ${name}. Check the list below, then try again.`;
+  return teamsTexts.teamUnsure(name);
 }
 
 interface TeamsTabProps {
@@ -177,9 +173,7 @@ export function TeamsTab({ client, moduleId, teams, failed, reload }: TeamsTabPr
     change(
       () => client.writeModule(moduleId, "DELETE", `/admin/teams/${team.id}`),
       ofTeam(team.name),
-      team.manual
-        ? `${team.name} is deleted.`
-        : `${team.name} is removed. It is under Removed teams, further down.`,
+      team.manual ? teamsTexts.teamDeleted(team.name) : teamsTexts.teamRemoved(team.name),
       // Its forms, if one is open, go with it
       () => setEditing((open) => (open === team.id || isEntryOf(open, team.id) ? null : open)),
     );
@@ -187,13 +181,13 @@ export function TeamsTab({ client, moduleId, teams, failed, reload }: TeamsTabPr
     change(
       () => client.writeModule(moduleId, "POST", `/admin/teams/${team.id}/keep`),
       ofTeam(team.name),
-      `${team.name} is kept as a team added by hand. It is with the other teams below.`,
+      teamsTexts.teamKept(team.name),
     );
   const restore = (team: AdminTeam) =>
     change(
       () => client.writeModule(moduleId, "POST", `/admin/teams/${team.id}/restore`),
       ofTeam(team.name),
-      `${team.name} is restored.`,
+      teamsTexts.teamRestored(team.name),
     );
   /** Adds a team, or changes the manual one given. */
   const save = async (team: AdminTeam | null, values: TeamValues) => {
@@ -204,18 +198,24 @@ export function TeamsTab({ client, moduleId, teams, failed, reload }: TeamsTabPr
           ? client.writeModule(moduleId, "PUT", `/admin/teams/${team.id}`, values)
           : client.writeModule(moduleId, "POST", "/admin/teams", values),
       ofTeam(name),
-      `${name} is ${team ? "saved" : "added"}.`,
+      team ? teamsTexts.teamSaved(name) : teamsTexts.teamAdded(name),
       () => setEditing(null),
     );
     return wrong?.words ?? null;
   };
   /** Adds a coach or practice, or changes the one given. */
   const saveEntry = (team: AdminTeam, kind: Kind, entry: number | null, values: EntryValues) => {
-    const what = "name" in values ? values.name.trim() : "The practice";
+    const done = () => {
+      if (!("name" in values)) {
+        return entry === null ? teamsTexts.practiceAdded(team.name) : teamsTexts.practiceSaved;
+      }
+      const name = values.name.trim();
+      return entry === null ? teamsTexts.coachAdded(name, team.name) : teamsTexts.coachSaved(name);
+    };
     return change(
       () => writeEntry(client, moduleId, team.id, kind, entry, values),
       (error) => entryRefusal(error, team.name),
-      entry === null ? `${what} is added to ${team.name}.` : `${what} is saved.`,
+      done(),
       () => setEditing(null),
     );
   };
@@ -224,8 +224,8 @@ export function TeamsTab({ client, moduleId, teams, failed, reload }: TeamsTabPr
       () => client.writeModule(moduleId, "DELETE", entryPath(team.id, kind, entry.id)),
       (error) => entryRefusal(error, team.name),
       "name" in entry
-        ? `${entry.name} is deleted from ${team.name}.`
-        : `The practice of ${team.name} is deleted.`,
+        ? teamsTexts.coachDeleted(entry.name, team.name)
+        : teamsTexts.practiceDeleted(team.name),
       // Its form, if open, goes with it
       () =>
         setEditing((open) =>
@@ -236,7 +236,7 @@ export function TeamsTab({ client, moduleId, teams, failed, reload }: TeamsTabPr
   // Not above the first panel, where the band is
   const notices = (
     <>
-      {failed && <Message>The teams could not be loaded. Reload the page to try again.</Message>}
+      {failed && <Message>{teamsTexts.loadFailed}</Message>}
       {message && (
         <div ref={refused} tabIndex={-1}>
           <Message>{message}</Message>
@@ -320,13 +320,16 @@ export function EntryQuestion({
   return (
     <ConfirmDialog
       destructive
-      confirmLabel={`Delete ${kind}`}
+      confirmLabel={kind === "coach" ? teamsTexts.deleteCoach : teamsTexts.deletePractice}
       onConfirm={onConfirm}
       onCancel={onCancel}
     >
       {"name" in entry
-        ? `Delete ${entry.name} from ${team.name}? This cannot be undone.`
-        : `Delete the practice ${dayName(entry.weekday)} ${entry.starts_at}–${entry.ends_at} of ${team.name}? This cannot be undone.`}
+        ? teamsTexts.askDeleteCoach(entry.name, team.name)
+        : teamsTexts.askDeletePractice(
+            `${dayName(entry.weekday)} ${entry.starts_at}–${entry.ends_at}`,
+            team.name,
+          )}
     </ConfirmDialog>
   );
 }
@@ -340,8 +343,8 @@ interface QuestionProps {
 /** What is asked before a delisted team is kept: it cannot be taken back. */
 export function KeepQuestion({ team, onConfirm, onCancel }: QuestionProps) {
   return (
-    <ConfirmDialog confirmLabel="Keep as manual team" onConfirm={onConfirm} onCancel={onCancel}>
-      {`Keep ${team.name} as a manual team? Members and LLMs see it again, with its coaches and practices, and no sync changes it. If it returns to the team list, it is added as a team of its own.`}
+    <ConfirmDialog confirmLabel={teamsTexts.keepAsManual} onConfirm={onConfirm} onCancel={onCancel}>
+      {teamsTexts.askKeep(team.name)}
     </ConfirmDialog>
   );
 }
@@ -351,15 +354,15 @@ export function Question({ team, onConfirm, onCancel }: QuestionProps) {
   return (
     <ConfirmDialog
       destructive={team.manual}
-      confirmLabel={team.manual ? "Delete team" : "Remove team"}
+      confirmLabel={team.manual ? teamsTexts.deleteTeam : teamsTexts.removeTeam}
       onConfirm={onConfirm}
       onCancel={onCancel}
     >
       {team.manual
-        ? `Delete ${team.name} for good? This cannot be undone.`
+        ? teamsTexts.askDeleteTeam(team.name)
         : team.status === "delisted"
-          ? `Remove ${team.name}? Members and LLMs do not see it, also if it comes back to the team list. You can restore it under Removed teams.`
-          : `Remove ${team.name}? Members and LLMs no longer see it, and a sync leaves it out. You can restore it under Removed teams.`}
+          ? teamsTexts.askRemoveDelisted(team.name)
+          : teamsTexts.askRemove(team.name)}
     </ConfirmDialog>
   );
 }
@@ -415,10 +418,10 @@ export function Roster({
   const form = (team: AdminTeam | null, level: "h2" | "h3" = "h2") => (
     <TeamForm
       level={level}
-      heading={team ? `Edit ${team.name}` : "Add team"}
+      heading={team ? teamsTexts.editTeam(team.name) : teamsTexts.addTeam}
       values={{ name: team?.name ?? "", group: team?.group ?? "" }}
       groups={groups}
-      submitLabel={team ? "Save changes" : "Add team"}
+      submitLabel={team ? teamsTexts.saveChanges : teamsTexts.addTeam}
       onSave={(values) => onSave(team, values)}
       onCancel={() => onEdit(null)}
     />
@@ -438,10 +441,20 @@ export function Roster({
         key={opener(editing)}
         kind={kind}
         level={level}
-        heading={entry === null ? `Add ${kind} to ${team.name}` : `Edit ${kind} of ${team.name}`}
+        heading={
+          entry === null
+            ? (kind === "coach" ? teamsTexts.addCoachTo : teamsTexts.addPracticeTo)(team.name)
+            : (kind === "coach" ? teamsTexts.editCoachOf : teamsTexts.editPracticeOf)(team.name)
+        }
         values={changed && valuesOf(changed)}
         roles={roles.filter(Boolean)}
-        submitLabel={entry === null ? `Add ${kind}` : "Save changes"}
+        submitLabel={
+          entry !== null
+            ? teamsTexts.saveChanges
+            : kind === "coach"
+              ? teamsTexts.addCoach
+              : teamsTexts.addPractice
+        }
         onSave={(values) => onSaveEntry(team, kind, entry, values)}
         onCancel={() => onEdit(null)}
       />
@@ -452,28 +465,22 @@ export function Roster({
     <>
       <Panel>
         <SectionTitle as="h2" icon={<UserPlus size={20} />}>
-          Manage teams
+          {teamsTexts.manageTeams}
         </SectionTitle>
         {notices}
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
           {teams.length === 0 ? (
-            <p className="max-w-prose">
-              There are no teams yet. On the Svenskalag tab, save the address of the team list and
-              press Sync now, or add a team here by hand.
-            </p>
+            <p className="max-w-prose">{teamsTexts.emptyRoster}</p>
           ) : listed.length > 0 ? (
-            <p className="max-w-prose text-muted">
-              Remove what is not a team, such as a camp. What you add by hand is marked; the rest
-              comes from Svenskalag and is corrected there.
-            </p>
+            <p className="max-w-prose text-muted">{teamsTexts.rosterIntro}</p>
           ) : delisted.length > 0 ? (
-            <p>No team is active, so members see none.</p>
+            <p>{teamsTexts.noneActive}</p>
           ) : (
-            <p>Every team is removed, so members see none.</p>
+            <p>{teamsTexts.allRemoved}</p>
           )}
           {editing !== "add" && (
             <Button data-opens="add" onClick={() => onEdit("add")}>
-              Add team
+              {teamsTexts.addTeam}
             </Button>
           )}
         </div>
@@ -482,14 +489,10 @@ export function Roster({
       {delisted.length > 0 && (
         <Panel>
           <SectionTitle as="h2" icon={<UserRoundX size={20} />}>
-            Delisted teams
+            {teamsTexts.delistedTeams}
           </SectionTitle>
           <div className="max-w-prose">
-            <Hint>
-              These are no longer on the team list, so members and LLMs do not see them. Remove one,
-              or keep it as a team of your own. One that comes back to the list is shown again by
-              itself.
-            </Hint>
+            <Hint>{teamsTexts.delistedHint}</Hint>
           </div>
           <TeamRows
             teams={delisted}
@@ -506,7 +509,8 @@ export function Roster({
                   aria-disabled={waiting}
                   onClick={press(onKeep, team)}
                 >
-                  Keep as manual team<span className="sr-only"> {team.name}</span>
+                  {teamsTexts.keepAsManual}
+                  <span className="sr-only"> {team.name}</span>
                 </Button>
                 <Button
                   variant="quiet"
@@ -514,7 +518,8 @@ export function Roster({
                   aria-disabled={waiting}
                   onClick={press(onRemove, team)}
                 >
-                  Remove<span className="sr-only"> {team.name}</span>
+                  {teamsTexts.remove}
+                  <span className="sr-only"> {team.name}</span>
                 </Button>
               </>
             )}
@@ -524,7 +529,7 @@ export function Roster({
       {byGroup(listed).map(({ group, heading, teams: inGroup }) => (
         <Panel key={group}>
           <SectionTitle as="h2" icon={<Users size={20} />}>
-            {heading || "Teams"}
+            {heading || teamsTexts.title}
           </SectionTitle>
           <TeamRows
             teams={inGroup}
@@ -541,7 +546,8 @@ export function Roster({
                     data-opens={team.id}
                     onClick={() => onEdit(team.id)}
                   >
-                    Edit<span className="sr-only"> {team.name}</span>
+                    {teamsTexts.edit}
+                    <span className="sr-only"> {team.name}</span>
                   </Button>
                 )}
                 <Button
@@ -550,7 +556,7 @@ export function Roster({
                   aria-disabled={waiting}
                   onClick={press(onRemove, team)}
                 >
-                  {team.manual ? "Delete" : "Remove"}
+                  {team.manual ? teamsTexts.delete : teamsTexts.remove}
                   <span className="sr-only"> {team.name}</span>
                 </Button>
               </>
@@ -561,9 +567,9 @@ export function Roster({
       {removed.length > 0 && (
         <Panel>
           <SectionTitle as="h2" icon={<Archive size={20} />}>
-            Removed teams
+            {teamsTexts.removedTeams}
           </SectionTitle>
-          <Hint>Members and LLMs do not see these, and a sync does not read their pages.</Hint>
+          <Hint>{teamsTexts.removedHint}</Hint>
           <TeamRows teams={removed} withGroup>
             {(team) => (
               <Button
@@ -572,7 +578,8 @@ export function Roster({
                 aria-disabled={waiting}
                 onClick={press(onRestore, team)}
               >
-                Restore<span className="sr-only"> {team.name}</span>
+                {teamsTexts.restore}
+                <span className="sr-only"> {team.name}</span>
               </Button>
             )}
           </TeamRows>
@@ -635,7 +642,7 @@ function TeamRows({
                 <div className={choicesUnderName ? "col-span-2 md:col-span-1" : undefined}>
                   <p className="font-semibold">{team.name}</p>
                   {withGroup && team.group && <Hint>{team.group}</Hint>}
-                  {team.manual && <Badge>Added by hand</Badge>}
+                  {team.manual && <Badge>{teamsTexts.teamAddedByHand}</Badge>}
                   {choicesUnderName && (
                     <div className="mt-2 flex flex-wrap gap-y-1">{children(team)}</div>
                   )}
@@ -643,7 +650,7 @@ function TeamRows({
                 <EntryList
                   team={team}
                   kind="coach"
-                  none="No coach listed"
+                  none={teamsTexts.noCoach}
                   items={team.coaches}
                   entries={entries}
                   named={(coach) => coach.name}
@@ -657,7 +664,7 @@ function TeamRows({
                 <EntryList
                   team={team}
                   kind="practice"
-                  none="No practice times listed"
+                  none={teamsTexts.noPractices}
                   items={team.practices}
                   entries={entries}
                   named={(one) => `${dayName(one.weekday)} ${one.starts_at}`}
@@ -665,7 +672,7 @@ function TeamRows({
                   {({ weekday, starts_at, ends_at, venue, note }) => (
                     <>
                       <span className="tabular-nums">
-                        {dayName(weekday)} {starts_at}–{ends_at}
+                        {capitalised(dayName(weekday))} {starts_at}–{ends_at}
                       </span>{" "}
                       <span className="text-muted">{[venue, note].filter(Boolean).join(", ")}</span>
                     </>
@@ -716,19 +723,25 @@ function EntryList<T extends AdminCoach | AdminPractice>({
   // Nothing is written for a removed team, which nobody sees
   const writes = team.status === "removed" ? undefined : entries;
   const ref = (entry: number | null): EntryRef => ({ kind, team: team.id, entry });
+  /** Which entry a button is about, after its own word. */
+  const of = (item: T) =>
+    (kind === "coach" ? teamsTexts.coachOfTeam : teamsTexts.practiceOfTeam)(named(item), team.name);
   return (
     <div className="col-span-2 flex min-w-0 flex-col items-start gap-1 md:col-span-1">
       {items.length === 0 ? (
         <p className="text-muted">{none}</p>
       ) : (
-        <ul aria-label={kind === "coach" ? "Coaches" : "Practices"} className="flex flex-col gap-2">
+        <ul
+          aria-label={kind === "coach" ? teamsTexts.coaches : teamsTexts.practices}
+          className="flex flex-col gap-2"
+        >
           {items.map((item) => (
             <li key={item.id}>
               {children(item)}
               {item.manual && (
                 <div className="flex flex-wrap items-center gap-x-1">
                   <span className="mr-1">
-                    <Badge>Added by hand</Badge>
+                    <Badge>{teamsTexts.addedByHand}</Badge>
                   </span>
                   {writes && (
                     <>
@@ -738,22 +751,16 @@ function EntryList<T extends AdminCoach | AdminPractice>({
                         data-opens={opener(ref(item.id))}
                         onClick={() => writes.onEdit(ref(item.id))}
                       >
-                        Edit
-                        <span className="sr-only">
-                          {" "}
-                          {kind} {named(item)} of {team.name}
-                        </span>
+                        {teamsTexts.edit}
+                        <span className="sr-only"> {of(item)}</span>
                       </Button>
                       <Button
                         variant="quiet"
                         size="sm"
                         onClick={() => writes.onDelete({ team, kind, entry: item })}
                       >
-                        Delete
-                        <span className="sr-only">
-                          {" "}
-                          {kind} {named(item)} of {team.name}
-                        </span>
+                        {teamsTexts.delete}
+                        <span className="sr-only"> {of(item)}</span>
                       </Button>
                     </>
                   )}
@@ -772,8 +779,8 @@ function EntryList<T extends AdminCoach | AdminPractice>({
             data-opens={opener(ref(null))}
             onClick={() => writes.onEdit(ref(null))}
           >
-            Add {kind}
-            <span className="sr-only"> to {team.name}</span>
+            {kind === "coach" ? teamsTexts.addCoach : teamsTexts.addPractice}
+            <span className="sr-only"> {teamsTexts.toTeam(team.name)}</span>
           </Button>
         </div>
       )}

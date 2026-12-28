@@ -1,4 +1,6 @@
 import { ApiError, type Client } from "@skali/client";
+import { addDays, inWords } from "@skali/kit";
+import { teamsTexts } from "./texts";
 
 /** What is added to a team by hand. */
 export type Kind = "coach" | "practice";
@@ -46,33 +48,47 @@ export function entryPath(team: number, kind: Kind, entry: number | null): strin
   return entry === null ? path : `${path}/${entry}`;
 }
 
-/** The field and words of each reason that the form can set right. */
-const ofFields: Record<string, Wrong> = {
-  name_empty: { field: "name", words: "A coach needs a name. Write one and try again." },
-  weekday_unknown: { field: "weekday", words: "Choose a weekday." },
-  start_invalid: {
-    field: "starts_at",
-    words: "Write when the practice starts, in hours and minutes.",
-  },
-  end_invalid: { field: "ends_at", words: "Write when the practice ends, in hours and minutes." },
-  end_not_after_start: { field: "ends_at", words: "The end has to be later than the start." },
-};
+/** The field and words of a reason that the form can set right. */
+function ofField(reason: string): Wrong | null {
+  if (reason === "name_empty") return { field: "name", words: teamsTexts.coachNeedsName };
+  if (reason === "weekday_unknown") return { field: "weekday", words: teamsTexts.weekdayUnknown };
+  if (reason === "start_invalid") return { field: "starts_at", words: teamsTexts.startInvalid };
+  if (reason === "end_invalid") return { field: "ends_at", words: teamsTexts.endInvalid };
+  if (reason === "end_not_after_start") {
+    return { field: "ends_at", words: teamsTexts.endNotAfterStart };
+  }
+  return null;
+}
 
 /** Why the server did nothing with an entry of this team, by its reason. */
 export function entryRefusal(error: unknown, team: string): Wrong {
   const reason = (error instanceof ApiError ? error.reason : null) ?? "";
-  if (ofFields[reason]) return ofFields[reason];
-  const words: Record<string, string> = {
-    entry_crawled: "This comes from Svenskalag. Change it there, and the next sync brings it here.",
-    team_removed: `${team} is removed, so nothing was added. Restore it on the Teams tab first.`,
-    team_unknown: `${team} is no longer there.`,
-    coach_unknown: `That coach of ${team} is no longer there.`,
-    practice_unknown: `That practice of ${team} is no longer there.`,
+  const field = ofField(reason);
+  if (field) return field;
+  const words = () => {
+    if (reason === "entry_crawled") return teamsTexts.entryCrawled;
+    if (reason === "team_removed") return teamsTexts.teamIsRemoved(team);
+    if (reason === "team_unknown") return teamsTexts.teamGone(team);
+    if (reason === "coach_unknown") return teamsTexts.coachGone(team);
+    if (reason === "practice_unknown") return teamsTexts.practiceGone(team);
+    // The answer may have been lost, so it may have been done all the same
+    return teamsTexts.entryUnsure(team);
   };
-  // The answer may have been lost, so it may have been done all the same
-  const unsure = `That may not have worked for ${team}. Check the Teams tab, then try again.`;
-  return { field: null, words: words[reason] ?? unsure };
+  return { field: null, words: words() };
 }
 
-/** A weekday as it is read, such as `Monday`. */
-export const dayName = (weekday: string) => weekday.charAt(0).toUpperCase() + weekday.slice(1);
+/** From Monday, as the server names them. */
+export const weekdays = [
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+];
+
+/** A weekday as it stands within a sentence: `Monday`, and in Swedish `måndag`. */
+export const dayName = (weekday: string) =>
+  // 1 January 2024 was a Monday
+  inWords(addDays("2024-01-01", weekdays.indexOf(weekday)), { weekday: "long" });

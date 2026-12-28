@@ -1,4 +1,5 @@
 import {
+  capitalised,
   compareNames,
   Hint,
   LeadNote,
@@ -12,6 +13,8 @@ import {
   Users,
 } from "@skali/kit";
 import { useEffect, useState } from "react";
+import { dayName } from "./entries";
+import { teamsTexts } from "./texts";
 
 export interface Practice {
   /** In English and lower case, such as `monday`. */
@@ -44,8 +47,8 @@ export function TeamsPage({ client, moduleId }: TilePageProps) {
   }, [client, moduleId]);
 
   return (
-    <PageLayout title="Teams" lead="Every team, with its coaches and practice times.">
-      {failed && <Message>The teams could not be loaded. Reload the page to try again.</Message>}
+    <PageLayout title={teamsTexts.title} lead={teamsTexts.lead}>
+      {failed && <Message>{teamsTexts.loadFailed}</Message>}
       {teams && <TeamList teams={teams} />}
     </PageLayout>
   );
@@ -66,7 +69,7 @@ export function byGroup<T extends { group: string; name: string }>(teams: T[]) {
   return [...groups].map(([group, inGroup]) => ({
     group,
     // Beside named groups, the rest would read as part of the one above
-    heading: group || (groups.size > 1 ? "Other teams" : ""),
+    heading: group || (groups.size > 1 ? teamsTexts.otherTeams : ""),
     teams: [...inGroup].sort((a, b) => compareNames(a.name, b.name)),
   }));
 }
@@ -76,7 +79,7 @@ export function TeamList({ teams }: { teams: Team[] }) {
   if (teams.length === 0) {
     return (
       <Panel>
-        <p>There are no teams yet.</p>
+        <p>{teamsTexts.noTeams}</p>
       </Panel>
     );
   }
@@ -109,9 +112,9 @@ function TeamBlock({ team, level }: { team: Team; level: "h2" | "h3" }) {
     <div className="flex flex-col gap-4">
       <SectionTitle as={level}>{team.name}</SectionTitle>
       {team.coaches.length === 0 ? (
-        <p className="text-muted">No coach listed</p>
+        <p className="text-muted">{teamsTexts.noCoach}</p>
       ) : (
-        <ul aria-label="Coaches" className="flex flex-col gap-1">
+        <ul aria-label={teamsTexts.coaches} className="flex flex-col gap-1">
           {team.coaches.map((coach, index) => (
             <li key={index} className="wrap-anywhere">
               {coach.name} <Hint as="span">{coach.role}</Hint>
@@ -121,7 +124,7 @@ function TeamBlock({ team, level }: { team: Team; level: "h2" | "h3" }) {
       )}
       <div className="border-t border-border pt-4">
         {team.practices.length === 0 ? (
-          <p className="text-muted">No practice times listed</p>
+          <p className="text-muted">{teamsTexts.noPractices}</p>
         ) : (
           <RowList>
             {team.practices.map((practice, index) => (
@@ -142,12 +145,12 @@ function PracticeRow({ practice }: { practice: Practice }) {
         <>
           <span>{starts_at}</span>
           <LeadNote>
-            <span className="sr-only">to </span>
+            <span className="sr-only">{teamsTexts.to} </span>
             {ends_at}
           </LeadNote>
         </>
       }
-      title={weekday.charAt(0).toUpperCase() + weekday.slice(1)}
+      title={capitalised(dayName(weekday))}
     >
       {/* The hall as ordinary text, so that a long note does not read as more of it */}
       {venue && <p className="text-text">{venue}</p>}

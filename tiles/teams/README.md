@@ -265,7 +265,9 @@ The User-Agent is no setting: it is `skali-crawler/<version> (+<address>)`.
 
 ## Pages
 
-In `frontend/` (ADR 0014).
+In `frontend/` (ADR 0014). Their texts are in `frontend/src/texts/`, in English and Swedish
+(ADR 0032); the English ones are quoted below. Team names, people's names, their roles, and the
+error of a failed sync are shown as they were written or stored, in either language.
 
 | Route | Tile | Page |
 |---|---|---|

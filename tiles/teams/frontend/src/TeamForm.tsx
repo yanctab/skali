@@ -1,5 +1,6 @@
 import { Button, FormField, Hint, SectionTitle, TextInput, UserPlus } from "@skali/kit";
 import { useId, useRef, useState, type FormEvent } from "react";
+import { teamsTexts } from "./texts";
 
 /** What an admin writes of a team that the website does not have. */
 export interface TeamValues {
@@ -57,7 +58,7 @@ export function TeamForm({
       <SectionTitle as={level} icon={level === "h2" ? <UserPlus size={20} /> : undefined}>
         {heading}
       </SectionTitle>
-      <FormField label="Name" error={error}>
+      <FormField label={teamsTexts.name} error={error}>
         <TextInput
           ref={nameInput}
           autoFocus
@@ -65,10 +66,7 @@ export function TeamForm({
           onChange={(event) => setName(event.target.value)}
         />
       </FormField>
-      <FormField
-        label="Group"
-        hint="Optional. Write a group as it is written here to put the team under it."
-      >
+      <FormField label={teamsTexts.group} hint={teamsTexts.groupHint}>
         <TextInput list={listId} value={group} onChange={(event) => setGroup(event.target.value)} />
       </FormField>
       <datalist id={listId}>
@@ -76,13 +74,13 @@ export function TeamForm({
           <option key={name} value={name} />
         ))}
       </datalist>
-      <Hint>Everyone with access to the Teams tile sees what you write here, also over MCP.</Hint>
+      <Hint>{teamsTexts.seenByAll}</Hint>
       <div className="flex gap-2">
         <Button type="submit" aria-disabled={saving}>
           {submitLabel}
         </Button>
         <Button variant="quiet" onClick={onCancel}>
-          Cancel
+          {teamsTexts.cancel}
         </Button>
       </div>
     </form>
