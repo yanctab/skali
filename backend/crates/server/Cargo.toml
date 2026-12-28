@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 skali-module-api = { path = "../module-api" }
-argon2 = "0.5"
+argon2 = "0.6"
 axum = "0.8"
 base64 = "0.22"
 # Encrypts what skali stores with the deployment's key (ADR 0033 §2)
