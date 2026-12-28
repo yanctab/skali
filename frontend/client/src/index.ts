@@ -130,7 +130,6 @@ export interface Settings {
 
 export type SettingsChange = Partial<Settings>;
 
-/** How skali serves MCP; for admins. */
 /** How the connection to the mail server is protected. */
 export type MailEncryption = "none" | "starttls" | "tls";
 
@@ -191,6 +190,7 @@ export interface MailSettingsChange {
   test_inbox: boolean;
 }
 
+/** How skali serves MCP; for admins. */
 export interface McpSettings {
   enabled: boolean;
   anonymous: boolean;
@@ -294,7 +294,7 @@ export interface Client {
    * the tz database, and with `language_unknown`.
    */
   updateSettings(change: SettingsChange): Promise<void>;
-  /** For admins, as is the one below. */
+  /** For admins, as are the two below. */
   mailSettings(): Promise<MailSettings>;
   /** Refused with a reason that begins with `mail_`. */
   updateMailSettings(change: MailSettingsChange): Promise<void>;
