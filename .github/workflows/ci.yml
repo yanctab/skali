@@ -1,8 +1,8 @@
 name: CI
 
 on:
-  # The work is on Gitea. A commit comes to candidate first, and to main when
-  # this has passed there: `just sync` in skali-factory does both
+  # The work is on Gitea. `just sync` in skali-factory puts it on candidate, for a
+  # pull request, and a person merges that
   push:
     branches: [candidate, main]
 
