@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# The storage of the backups (ADR 0035 P2): RustFS, an S3 server in one
+# container on this machine, outside the cluster.
+#
+#   backup-storage.sh up <deployment>   start it with the access in the deployment's secrets
+#   backup-storage.sh down              stop and remove the container; its data is kept
+#   backup-storage.sh delete            delete it and its data
+#
+# It is on the cluster's Docker network only, with no port on this machine, so
+# no other machine reaches it. Its data is a Docker volume of its own, which
+# `just cluster-down` leaves alone.
+source "$(dirname "$0")/lib.sh"
+source "$(dirname "$0")/secrets-lib.sh"
+
+name=skali-backup-storage # the container, its volume and its host name
+network="k3d-$SKALI_CLUSTER"
+
+# Removes the container, not the volume
+remove_container() {
+    [[ -z "$(docker ps -aq -f "name=^$name\$")" ]] || docker rm -f "$name" > /dev/null
+}
+
+up() {
+    require jq
+    read_storage_access "$1"
+    docker network inspect "$network" > /dev/null 2>&1 ||
+        die "there is no network of the local cluster to put the storage on: run 'just cluster-up' first"
+    remove_container
+    # the access goes in the environment: arguments show in the process list
+    RUSTFS_ACCESS_KEY="$(storage_access | jq -r .ACCESS_KEY_ID)" \
+        RUSTFS_SECRET_KEY="$(storage_access | jq -r .ACCESS_SECRET_KEY)" \
+        docker run -d --name "$name" --network "$network" -v "$name:/data" \
+        -e RUSTFS_ACCESS_KEY -e RUSTFS_SECRET_KEY -e RUSTFS_CONSOLE_ENABLE=false \
+        "$SKALI_RUSTFS_IMAGE" > /dev/null
+    local _
+    for _ in $(seq 1 30); do
+        if docker exec "$name" curl -fsS -o /dev/null http://localhost:9000/health > /dev/null 2>&1; then
+            echo "the backup storage is up; in the cluster it is http://$name:9000"
+            return
+        fi
+        sleep 1
+    done
+    die "the backup storage does not answer: 'docker logs $name' says why"
+}
+
+command -v docker > /dev/null 2>&1 || die "docker is not installed; run 'just setup'"
+case "${1:-}" in
+    up) up "${2:-}" ;;
+    down)
+        remove_container
+        echo "the backup storage is down; its data is kept"
+        ;;
+    delete)
+        remove_container
+        [[ -z "$(docker volume ls -q -f "name=^$name\$")" ]] || docker volume rm "$name" > /dev/null
+        echo "the backup storage and all backups in it are deleted"
+        ;;
+    *) die "usage: backup-storage.sh up <deployment> | down | delete" ;;
+esac

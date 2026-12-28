@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Secrets in git, encrypted with sops and age (ADR 0035). They are decrypted on
+# this machine only.
+#
+#   secrets.sh key                  make this machine's age key, once
+#   secrets.sh edit <deployment>    open its secrets in an editor, and encrypt them again
+#   secrets.sh apply <deployment>   put them into its namespace skali-<deployment> of the
+#                                   local cluster, as Kubernetes Secrets
+#
+# A deployment's secrets are the file secrets.enc.env beside its values file, in
+# the repo the recipe is run in (REPO_DIR). .sops.yaml there names the public keys
+# they are encrypted to.
+#
+# No secret may show in what a recipe prints, or among the arguments of a
+# process: they go from one program to the next by pipe.
+source "$(dirname "$0")/lib.sh"
+source "$(dirname "$0")/secrets-lib.sh"
+
+make_key() {
+    local file="$SKALI_AGE_KEY_FILE" folder said
+    require age-keygen git
+    [[ ! -e "$file" ]] || die "$file is there already: it is left as it is"
+    folder="$(dirname "$file")"
+    while [[ ! -d "$folder" ]]; do
+        folder="$(dirname "$folder")"
+    done
+    ! git -C "$folder" rev-parse --git-dir > /dev/null 2>&1 ||
+        die "$file is inside a git repository: the key belongs outside every repo"
+    umask 077
+    mkdir -p "$(dirname "$file")"
+    said="$(age-keygen -o "$file" 2>&1)" || die "age-keygen could not make the key: $said"
+    echo "made an age key in $file, readable by you only"
+    echo "its public key, which .sops.yaml names:"
+    age-keygen -y "$file"
+    echo "keep a copy of the file in your password manager: without it the secrets cannot be read"
+}
+
+edit_secrets() {
+    local file config="$REPO_DIR/.sops.yaml" private status=0
+    require sops
+    file="$(secrets_file "$1")" || exit 1
+    require_key "$file"
+    [[ -f "$config" ]] || die "$config is missing: it names the public keys the secrets are encrypted to.
+This line, with your public key from 'age-keygen -y $SKALI_AGE_KEY_FILE', is enough:
+
+    creation_rules: [{path_regex: '\\.enc\\.env\$', age: age1...}]"
+    [[ -d "$(dirname "$file")" ]] || die "there is no folder $(dirname "$file") for $1's secrets"
+
+    # sops gives the editor a plain copy in a temporary folder, and leaves it there
+    # when the terminal is closed or it is killed: the folder is one of our own, removed
+    # on any end
+    private="$(umask 077 && mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/skali-secrets.XXXXXX")"
+    trap "rm -rf '$private'" EXIT
+    trap 'exit 130' INT TERM HUP
+    TMPDIR="$private" SOPS_AGE_KEY_FILE="$SKALI_AGE_KEY_FILE" sops --config "$config" edit "$file" || status=$?
+    case "$status" in
+        0) echo "saved $file, encrypted; commit it, then 'just secrets-apply $1'" ;;
+        200) echo "nothing was changed" ;; # sops's own status for that
+        *) die "$file is unchanged: sops or the editor failed" ;;
+    esac
+}
+
+apply_secrets() {
+    local deployment="$1" namespace="skali-$1" manifest state found
+    require jq k3d kubectl
+    read_storage_access "$deployment"
+    manifest="$(storage_access | jq --arg namespace "$namespace" '{
+        apiVersion: "v1", kind: "Secret", type: "Opaque",
+        metadata: {name: "backup-storage", namespace: $namespace},
+        data: map_values(@base64)}')"
+
+    state="$(cluster_state)" || exit 1
+    [[ "$state" == running ]] || die "there is no local cluster that runs: run 'just cluster-up' first"
+    # the local cluster's kubeconfig only, never the user's current one
+    export KUBECACHEDIR="$SKALI_CLUSTER_DIR/cache"
+    local kube=(kubectl --kubeconfig "$SKALI_CLUSTER_DIR/kubeconfig" --request-timeout=30s)
+    found="$("${kube[@]}" get namespace "$namespace" --ignore-not-found -o name)" ||
+        die "the local cluster does not answer: run 'just cluster-up'"
+    [[ -n "$found" ]] || "${kube[@]}" create namespace "$namespace"
+    # applied on the server, which keeps no copy of the secret in an annotation
+    printf '%s\n' "$manifest" |
+        "${kube[@]}" apply --server-side --field-manager=skali-secrets --force-conflicts -f -
+}
+
+case "${1:-}" in
+    key) make_key ;;
+    edit) edit_secrets "${2:-}" ;;
+    apply) apply_secrets "${2:-}" ;;
+    *) die "usage: secrets.sh key | edit <deployment> | apply <deployment>" ;;
+esac

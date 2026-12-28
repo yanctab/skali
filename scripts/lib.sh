@@ -146,12 +146,28 @@ SKALI_ZIZMOR_SHA256_AMD64=3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f06847753
 SKALI_ZIZMOR_SHA256_ARM64=aa487c792a7cbbe86e4f8dccd3b66de33b3b51813c090aaa0842d7ea08a3fc35
 SKALI_ZIZMOR="$HOME/.local/bin/zizmor"
 
+# The tools of the secrets (ADR 0035); `just setup` installs these versions.
+# age publishes no checksum file: these are the sha256 of the two Linux archives
+# of the release on github.com/FiloSottile/age.
+SKALI_SOPS_VERSION=v3.13.3
+SKALI_AGE_VERSION=v1.4.0
+SKALI_AGE_SHA256_AMD64=63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd
+SKALI_AGE_SHA256_ARM64=2d6f8a8c3eb30f365103993601a71fce71e57eeccf6a4c43c42192f899eab436
+
+# The storage of the backups, outside the cluster (backup-storage.sh): RustFS,
+# by the digest of its release's image
+SKALI_RUSTFS_IMAGE=rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+
 # The local cluster: one per machine, shared by all variants and repos. What
 # belongs to it is in the user's own data folder, outside every repo: its
 # kubeconfig, and the certificate authority, which outlives the cluster.
 SKALI_CLUSTER=skali
 SKALI_CLUSTER_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/skali"
 SKALI_AUTHORITY_DIR="$SKALI_CLUSTER_DIR/authority"
+
+# This machine's age key (ADR 0035 P9): where sops looks for it by default, or
+# the file that SOPS_AGE_KEY_FILE names
+SKALI_AGE_KEY_FILE="${SOPS_AGE_KEY_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/sops/age/keys.txt}"
 
 require() { # require <tool>...
     local tool

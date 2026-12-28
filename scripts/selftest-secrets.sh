@@ -1,0 +1,309 @@
+#!/usr/bin/env bash
+# Tests the recipes of secrets and backup storage (ADR 0035): just secrets-key,
+# secrets-edit, secrets-apply and backup-storage-*, in a club's variant repo and
+# with age keys made for the test. sops and age are real; docker, k3d, kubectl
+# and curl are stand-ins (system boundaries), so no cluster is needed. The
+# developer's own key is out of reach: HOME is a temporary folder.
+# Part of `just selftest`.
+set -euo pipefail
+
+skali="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(cd "$(mktemp -d)" && pwd -P)"
+trap 'rm -rf "$tmp"' EXIT
+unset SKALI_DIR REPO_DIR INVOCATION_DIR SOPS_AGE_KEY SOPS_AGE_KEY_CMD SOPS_AGE_KEY_FILE XDG_CONFIG_HOME XDG_DATA_HOME
+export PATH="$HOME/.local/bin:$PATH"
+export HOME="$tmp/home"
+mkdir -p "$HOME"
+failed=0
+
+check() { # check <name> <command...>
+    local name="$1"
+    shift
+    if "$@" > "$tmp/output" 2>&1; then
+        echo "ok   selftest: $name"
+    else
+        echo "FAIL selftest: $name"
+        sed 's/^/     /' "$tmp/output"
+        failed=$((failed + 1))
+    fi
+}
+
+# refuses <name> <expected message> <command...>: the command must fail and say why
+refuses() {
+    local name="$1" message="$2"
+    shift 2
+    if "$@" > "$tmp/output" 2>&1; then
+        echo "FAIL selftest: $name (the command succeeded)"
+        failed=$((failed + 1))
+    elif grep -qF -- "$message" "$tmp/output"; then
+        echo "ok   selftest: $name"
+    else
+        echo "FAIL selftest: $name (no message containing '$message')"
+        sed 's/^/     /' "$tmp/output"
+        failed=$((failed + 1))
+    fi
+}
+
+# just setup: a download that is not the released file is refused. The other
+# tools of the script report their version already, and curl serves anything
+mkdir -p "$tmp/fake-home/.local/bin" "$tmp/fake-download"
+(
+    source "$skali/scripts/lib.sh"
+    for tool in "k3d $SKALI_K3D_VERSION" "kubectl $SKALI_KUBECTL_VERSION" "helm $SKALI_HELM_VERSION"; do
+        printf '#!/usr/bin/env bash\necho %s\n' "${tool#* }" > "$tmp/fake-home/.local/bin/${tool% *}"
+    done
+)
+cat > "$tmp/fake-download/curl" << 'STUB'
+#!/usr/bin/env bash
+while [[ $# -gt 0 ]]; do
+    [[ "$1" != -o ]] || { echo "not the released file" > "$2"; exit 0; }
+    shift
+done
+STUB
+chmod +x "$tmp"/fake-home/.local/bin/* "$tmp/fake-download/curl"
+tools() { env HOME="$tmp/fake-home" PATH="$tmp/fake-download:$PATH" "$skali/scripts/cluster-tools.sh"; }
+refuses "setup installs sops only as its release has it" \
+    "wrong checksum for https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.linux." tools
+printf '#!/usr/bin/env bash\necho sops 3.13.3\n' > "$tmp/fake-home/.local/bin/sops"
+chmod +x "$tmp/fake-home/.local/bin/sops"
+refuses "setup installs age only as its release has it" \
+    "wrong checksum for https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-" tools
+
+# A club's repo: a justfile that imports skali.just, with skali in skali/
+repo="$tmp/repo"
+mkdir -p "$repo/skali" "$repo/variants"
+cp -r "$skali/skali.just" "$skali/scripts" "$repo/skali/"
+printf "import 'skali/skali.just'\n" > "$repo/justfile"
+printf 'tiles = []\n' > "$repo/variants/club.toml"
+cd "$repo"
+
+# just secrets-key
+key="$HOME/.config/sops/age/keys.txt"
+makes_the_key() {
+    just secrets-key > "$tmp/said" 2>&1 || { cat "$tmp/said"; return 1; }
+    [[ "$(stat -c %a "$key")" == 600 && "$(stat -c %a "$(dirname "$key")")" == 700 ]] || { stat -c '%a %n' "$key"; return 1; }
+    # it says where the key is and which public key is its own, never the key
+    grep -qF "$key" "$tmp/said" && grep -qF "$(age-keygen -y "$key")" "$tmp/said" &&
+        ! grep -q AGE-SECRET-KEY "$tmp/said"
+}
+check "secrets-key makes a key that only its user can read, outside the repo" makes_the_key
+keeps_the_key() {
+    local before
+    before="$(sha256sum "$key")"
+    ! just secrets-key > "$tmp/said" 2>&1 && grep -qF "is there already" "$tmp/said" &&
+        [[ "$(sha256sum "$key")" == "$before" ]]
+}
+check "secrets-key never overwrites a key" keeps_the_key
+takes_the_named_file() {
+    SOPS_AGE_KEY_FILE="$tmp/named/key" just secrets-key > /dev/null && [[ -f "$tmp/named/key" ]]
+}
+check "secrets-key makes the file that SOPS_AGE_KEY_FILE names" takes_the_named_file
+git init -q "$tmp/some-repo"
+refuses "a key inside a repo is refused" "inside a git repository" \
+    env SOPS_AGE_KEY_FILE="$tmp/some-repo/not/yet/key" just secrets-key
+
+# just secrets-edit, in the club's repo and with its own key
+mkdir -p deploy/club
+printf 'address: skali-club.localhost\n' > deploy/club/values.yaml
+secrets=deploy/club/secrets.enc.env
+refuses "secrets-edit in a repo without .sops.yaml says that it is needed" ".sops.yaml" just secrets-edit club
+printf 'creation_rules:\n  - path_regex: \\.enc\\.env$\n    age: %s\n' "$(age-keygen -y "$key")" > .sops.yaml
+
+# An editor that writes what $CONTENT holds, and notes which file it was given
+cat > "$tmp/editor" << 'STUB'
+#!/usr/bin/env bash
+echo "$1" > "$EDITED"
+cp "$1" "$SEEN"
+[[ -z "${CONTENT:-}" ]] || printf '%s\n' "$CONTENT" > "$1"
+[[ -z "${STOP:-}" ]] || eval "$STOP"
+STUB
+chmod +x "$tmp/editor"
+export SOPS_EDITOR="$tmp/editor" EDITED="$tmp/edited" SEEN="$tmp/seen"
+access=$'BACKUP_STORAGE_ACCESS_KEY_ID=club-backups\nBACKUP_STORAGE_SECRET_ACCESS_KEY=not-a-real-secret-4711'
+
+decrypted() { SOPS_AGE_KEY_FILE="$key" sops decrypt "$secrets"; }
+left_behind() { # the plain file the editor was given, or its folder, is still there
+    [[ -e "$(cat "$EDITED")" || -e "$(dirname "$(cat "$EDITED")")" ]]
+}
+saves_encrypted() {
+    CONTENT="$access" just secrets-edit club && [[ "$(decrypted)" == "$access" ]] &&
+        grep -q 'ENC\[' "$secrets" && ! grep -q 'not-a-real-secret\|club-backups' "$secrets" && ! left_behind
+}
+check "secrets-edit saves a new file encrypted, and leaves no plain copy" saves_encrypted
+opens_decrypted() {
+    CONTENT="" just secrets-edit club && [[ "$(cat "$SEEN")" == "$access" ]] && ! left_behind
+}
+check "secrets-edit opens the decrypted content, also when nothing is changed" opens_decrypted
+stopped() { # stopped <how the editor stops>: in a process group of its own
+    local before
+    before="$(sha256sum "$secrets")"
+    rm -f "$EDITED"
+    ! STOP="$1" CONTENT=HALF=written setsid --wait just secrets-edit club || return 1
+    [[ -s "$EDITED" ]] && ! left_behind && [[ "$(sha256sum "$secrets")" == "$before" ]]
+}
+check "no plain copy is left when the editor is interrupted" stopped 'kill -INT 0'
+check "no plain copy is left when sops is stopped" stopped 'kill -TERM $PPID; sleep 0.2'
+check "no plain copy is left when the editor fails" stopped 'exit 1'
+# sops removes its plain copy itself on an interrupt, not on these
+check "no plain copy is left when the terminal is closed" stopped 'kill -HUP 0'
+check "no plain copy is left when sops is killed" stopped 'kill -KILL $PPID; sleep 0.2'
+
+# just secrets-apply, among stand-ins for the cluster's tools. Every argument of
+# the programs that see the secrets is noted, as the process list shows it
+export STATE="$tmp/state"
+mkdir -p "$STATE" "$tmp/bin"
+cat > "$tmp/bin/k3d" << 'STUB'
+#!/usr/bin/env bash
+if [[ -e "$STATE/no-cluster" ]]; then echo '[]'; else echo '[{"name":"skali","serversRunning":1}]'; fi
+STUB
+cat > "$tmp/bin/kubectl" << 'STUB'
+#!/usr/bin/env bash
+all="$*"
+echo "kubectl $all" >> "$STATE/calls"
+case "$all" in
+    *"get namespace "*) name="${all#*get namespace }" && name="${name%% *}"
+        [[ ! -e "$STATE/namespace-$name" ]] || echo "namespace/$name" ;;
+    *"create namespace "*) name="${all##*create namespace }" && touch "$STATE/namespace-${name%% *}" ;;
+    *" apply "*) cat > "$STATE/applied" && echo "secret/backup-storage serverside-applied" ;;
+esac
+STUB
+# the real programs, their arguments noted on the way
+for program in jq sops base64 age-keygen; do
+    printf '#!/usr/bin/env bash\necho "%s $*" >> "$STATE/calls"\nexec %s "$@"\n' \
+        "$program" "$(command -v "$program")" > "$tmp/bin/$program"
+done
+chmod +x "$tmp"/bin/*
+apply() { env PATH="$tmp/bin:$PATH" just secrets-apply "$@"; }
+applied() { # applied <jq filter>: what kubectl was given
+    jq -r "$1" "$STATE/applied"
+}
+# nothing that changes the cluster was run
+untouched() { [[ ! -e "$STATE/applied" ]] && ! grep -q '^kubectl .*\(create\|apply\|delete\|patch\)' "$STATE/calls"; }
+reset_cluster() { rm -rf "$STATE" && mkdir -p "$STATE" && : > "$STATE/calls"; }
+
+reset_cluster
+applies() {
+    apply club > "$tmp/said" 2>&1 || { cat "$tmp/said"; return 1; }
+    [[ -e "$STATE/namespace-skali-club" ]] &&
+        [[ "$(applied '[.kind, .metadata.namespace, .metadata.name] | join(" ")')" == "Secret skali-club backup-storage" ]] &&
+        [[ "$(applied '.data.ACCESS_KEY_ID | @base64d')" == club-backups ]] &&
+        [[ "$(applied '.data.ACCESS_SECRET_KEY | @base64d')" == not-a-real-secret-4711 ]]
+}
+check "secrets-apply makes the namespace and puts the secret into it" applies
+again() {
+    apply club && [[ "$(grep -c '^kubectl .* create namespace' "$STATE/calls")" == 1 ]]
+}
+check "secrets-apply is safe to run again" again
+shows_nothing() {
+    local secret
+    for secret in not-a-real-secret-4711 "$(printf not-a-real-secret-4711 | command base64)" AGE-SECRET-KEY; do
+        ! grep -qF -- "$secret" "$STATE/calls" "$tmp/said" || { echo "$secret shows"; return 1; }
+    done
+}
+check "secrets-apply shows the secret neither in its output nor among any arguments" shows_nothing
+# Argo CD removes and shows only what it has marked as its own, or what that owns
+not_argocds() {
+    [[ "$(applied '.metadata | [.labels, .annotations, .ownerReferences] | map(select(. != null)) | length')" == 0 ]] &&
+        ! grep -q 'kind: Secret' "$skali"/deploy/cluster/argocd/*.yaml
+}
+check "the secret is not one that Argo CD manages" not_argocds
+
+reset_cluster
+refuses "secrets-apply without a file names it" "$repo/deploy/demo-production/secrets.enc.env" apply demo-production
+check "and changes nothing: skali's own file is never read from a variant repo" untouched
+reset_cluster
+mv "$key" "$key.away"
+refuses "secrets-apply without the age key says which file is missing" "the age key is missing: $key" apply club
+check "without the key it changes nothing" untouched
+reset_cluster
+age-keygen -o "$key" 2> /dev/null
+refuses "secrets-apply with another key says which key is missing" \
+    "encrypted to $(command age-keygen -y "$key.away" | cut -c1-24)" apply club
+check "with another key it changes nothing" untouched
+mv "$key.away" "$key"
+reset_cluster
+cp "$secrets" "$tmp/kept"
+CONTENT="$access"$'\nMISPELLED=not-a-real-secret-4711' just secrets-edit club > /dev/null
+refuses "secrets-apply refuses a name it does not know" "MISPELLED" apply club
+check "and changes nothing then" untouched
+CONTENT="BACKUP_STORAGE_ACCESS_KEY_ID=club-backups" just secrets-edit club > /dev/null
+refuses "secrets-apply refuses a file that lacks a value" "BACKUP_STORAGE_SECRET_ACCESS_KEY" apply club
+cp "$tmp/kept" "$secrets"
+reset_cluster
+touch "$STATE/no-cluster"
+refuses "secrets-apply without a cluster says so" "there is no local cluster" apply club
+
+# In skali's own repo the rehearsal's secrets are in deploy/production
+own="$tmp/own"
+mkdir -p "$own/deploy/production"
+cp -r "$skali/skali.just" "$skali/scripts" "$own/"
+printf "import 'skali.just'\n" > "$own/justfile"
+cp .sops.yaml "$own/"
+cp "$secrets" "$own/deploy/production/secrets.enc.env"
+reset_cluster
+applies_the_rehearsals() {
+    env -C "$own" PATH="$tmp/bin:$PATH" just secrets-apply demo-production &&
+        [[ "$(applied .metadata.namespace)" == skali-demo-production ]]
+}
+check "in skali the rehearsal's secrets come from deploy/production" applies_the_rehearsals
+
+# just backup-storage-*: docker is a stand-in, which notes its arguments and what
+# it gets in its environment
+cat > "$tmp/bin/docker" << 'STUB'
+#!/usr/bin/env bash
+echo "docker $*" >> "$STATE/calls"
+case "$1 $2" in
+    "network inspect") [[ ! -e "$STATE/no-network" ]] ;;
+    "ps -aq") [[ ! -e "$STATE/container" ]] || echo 0123abc ;;
+    "run -d") env | grep '^RUSTFS' | sort > "$STATE/env"; touch "$STATE/container" "$STATE/volume" ;;
+    "rm -f") rm -f "$STATE/container" ;;
+    "volume rm") rm -f "$STATE/volume" ;;
+    "volume ls") [[ ! -e "$STATE/volume" ]] || echo skali-backup-storage ;;
+esac
+STUB
+chmod +x "$tmp/bin/docker"
+storage() { env PATH="$tmp/bin:$PATH" just "backup-storage-$1" "${@:2}"; }
+starts_with() { grep -E '^docker run ' "$STATE/calls" | tail -n 1; }
+
+reset_cluster
+starts() {
+    storage up club > "$tmp/said" 2>&1 || { cat "$tmp/said"; return 1; }
+    [[ "$(cat "$STATE/env")" == *"RUSTFS_ACCESS_KEY=club-backups"* ]] &&
+        [[ "$(cat "$STATE/env")" == *"RUSTFS_SECRET_KEY=not-a-real-secret-4711"* ]] &&
+        [[ "$(starts_with)" == *"-v skali-backup-storage:/data"*"rustfs/rustfs:1.1.0@sha256:"* ]]
+}
+check "backup-storage-up starts the pinned S3 server with the access of the secrets" starts
+unreachable_from_outside() {
+    [[ "$(starts_with)" == *"--network k3d-skali "* ]] &&
+        ! grep -E '^docker run .* (-p|-P|--publish|--publish-all|--network[ =]host|--net[ =]host)([ =]|$)' "$STATE/calls"
+}
+check "the storage is on the cluster's network only, with no port on this machine" unreachable_from_outside
+storage_shows_nothing() { ! grep -qF not-a-real-secret-4711 "$STATE/calls" "$tmp/said"; }
+check "backup-storage-up shows the secret neither in its output nor among any arguments" storage_shows_nothing
+keeps_the_data() {
+    storage up club && storage down && [[ -e "$STATE/volume" && ! -e "$STATE/container" ]] &&
+        ! grep -q '^docker volume rm' "$STATE/calls"
+}
+check "starting again and stopping the storage keep its data" keeps_the_data
+deletes_the_data() { storage up club && storage delete && [[ ! -e "$STATE/volume" && ! -e "$STATE/container" ]]; }
+check "backup-storage-delete deletes it" deletes_the_data
+# the only command in skali that removes that volume
+only_delete_removes_it() {
+    # by file name: the folder skali is in may itself be named after the selftest
+    [[ "$(cd "$skali/scripts" && grep -l 'volume rm\|volume prune\|system prune' -- *.sh | grep -v '^selftest')" == backup-storage.sh ]]
+}
+check "no other script removes a volume" only_delete_removes_it
+reset_cluster
+touch "$STATE/no-network"
+refuses "backup-storage-up without the cluster's network says so" "run 'just cluster-up' first" storage up club
+check "and starts nothing" bash -c '! grep -q "^docker run" "$STATE/calls"'
+reset_cluster
+mv "$key" "$key.away"
+refuses "backup-storage-up without the age key says so" "the age key is missing: $key" storage up club
+check "and leaves a running storage alone" bash -c '! grep -q "^docker \(run\|rm\)" "$STATE/calls"'
+mv "$key.away" "$key"
+
+if [[ $failed -ne 0 ]]; then
+    echo "$failed selftest check(s) of secrets failed."
+    exit 1
+fi

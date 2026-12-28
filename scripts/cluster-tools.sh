@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Installs k3d, kubectl and helm, at the versions of lib.sh, into the user's own
-# ~/.local/bin, so they need no sudo. Each download is checked against the
-# checksum published with it. Called by setup.sh.
+# Installs k3d, kubectl, helm, sops and age, at the versions of lib.sh, into the
+# user's own ~/.local/bin, so they need no sudo. Each download is checked against
+# the checksum published with it, or kept in lib.sh. Called by setup.sh.
 source "$(dirname "$0")/lib.sh"
 
 checksum_of() { # checksum_of <url> [name]: the checksum (of that file) listed at the url
@@ -37,4 +37,24 @@ if ! has_version "$SKALI_HELM_VERSION" "$bin/helm" version --short; then
     install -m 0755 "$tmp/linux-$arch/helm" "$bin/helm"
 fi
 
-[[ ":$PATH:" == *":$bin:"* ]] || echo "add $bin to your PATH (or log in again) to use k3d, kubectl and helm"
+if ! has_version "${SKALI_SOPS_VERSION#v}" "$bin/sops" --version --disable-version-check; then
+    file="sops-$SKALI_SOPS_VERSION.linux.$arch"
+    url="https://github.com/getsops/sops/releases/download/$SKALI_SOPS_VERSION"
+    sum="$(checksum_of "$url/sops-$SKALI_SOPS_VERSION.checksums.txt" "$file")"
+    download "$url/$file" "$tmp/sops" "$sum"
+    install -m 0755 "$tmp/sops" "$bin/sops"
+fi
+
+if ! has_version "$SKALI_AGE_VERSION" "$bin/age" --version; then
+    case "$arch" in
+        amd64) sum="$SKALI_AGE_SHA256_AMD64" ;;
+        arm64) sum="$SKALI_AGE_SHA256_ARM64" ;;
+        *) die "there is no age for $arch" ;;
+    esac
+    file="age-$SKALI_AGE_VERSION-linux-$arch.tar.gz"
+    download "https://github.com/FiloSottile/age/releases/download/$SKALI_AGE_VERSION/$file" "$tmp/$file" "$sum"
+    tar -xzf "$tmp/$file" -C "$tmp" age/age age/age-keygen
+    install -m 0755 "$tmp/age/age" "$tmp/age/age-keygen" "$bin/"
+fi
+
+[[ ":$PATH:" == *":$bin:"* ]] || echo "add $bin to your PATH (or log in again) to use k3d, kubectl, helm, sops and age"
