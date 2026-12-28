@@ -766,8 +766,8 @@ A merge that changes what runs becomes a release: the demo's two images in GHCR,
 images by digest, and its text lists what is new. Only skali has releases; a variant repo has none
 yet.
 
-`main` gets to GitHub with `just release skali skali` in skali-factory, which first lets CI check the
-commit on the branch `candidate`. CI's job `release` then runs `just release` here, after the check
+`main` gets to GitHub with `just sync skali skali` in skali-factory. It opens a pull request from the
+branch `candidate`, where CI checks the commit; run again, it puts that commit on `main`. CI's job `release` then runs `just release` here, after the check
 has passed on the push to `main`. Only that job may write packages and releases. It ends after the release:
 production moves only when a person runs [`just deploy`](#another-release).
 
