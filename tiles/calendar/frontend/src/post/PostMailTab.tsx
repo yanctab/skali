@@ -2,33 +2,25 @@ import { Message, Panel, SectionTitle, type TilePageProps } from "@skali/kit";
 import { useCallback, useEffect, useState } from "react";
 import { MailRecipients, type Recipient } from "./MailRecipients";
 import { MailSchedule, type Schedule } from "./MailSchedule";
-import { MailSendNow, type SentNow } from "./MailSendNow";
-import { MailSendToAll, type Coming } from "./MailSendToAll";
-import { MailSendings, type Sending } from "./MailSendings";
 
 const MAIL = "/admin/weekend-post/mail";
 
 type Mail = Schedule & { recipients: Recipient[] };
 
-/** When the weekend post is mailed, to whom, and how the last sendings went. */
+/** When the weekend post is mailed, and to whom. It is sent from the Weekend post page. */
 export function PostMailTab({
   client,
   moduleId,
   onChanged,
 }: Pick<TilePageProps, "client" | "moduleId"> & { onChanged?: () => void }) {
   const [mail, setMail] = useState<Mail | null>(null);
-  const [sendings, setSendings] = useState<Sending[] | null>(null);
   const [failed, setFailed] = useState(false);
 
   const load = useCallback(
     () =>
-      Promise.all([
-        client.readModule<Mail>(moduleId, MAIL),
-        client.readModule<{ sendings: Sending[] }>(moduleId, `${MAIL}/sendings`),
-      ]).then(
-        ([read, last]) => {
+      client.readModule<Mail>(moduleId, MAIL).then(
+        (read) => {
           setMail(read);
-          setSendings(last.sendings);
           setFailed(false);
         },
         () => setFailed(true),
@@ -50,7 +42,6 @@ export function PostMailTab({
             save={(change) => client.writeModule(moduleId, "PUT", MAIL, change)}
           />
         )}
-        <MailSendNow send={() => client.postModule<SentNow>(moduleId, `${MAIL}/send-to-me`, {})} />
       </Panel>
       <Panel>
         <SectionTitle>Recipients</SectionTitle>
@@ -69,19 +60,6 @@ export function PostMailTab({
             }}
           />
         )}
-      </Panel>
-      {/* Apart from Send now to me, so that the two are told apart in any colours */}
-      <Panel>
-        <SectionTitle>Send to everyone now</SectionTitle>
-        <MailSendToAll
-          read={() => client.readModule<Coming>(moduleId, `${MAIL}/send-to-all`)}
-          send={(saw) => client.postModule(moduleId, `${MAIL}/send-to-all`, saw)}
-          sent={() => void load()}
-        />
-      </Panel>
-      <Panel>
-        <SectionTitle>Last sendings</SectionTitle>
-        {sendings && <MailSendings sendings={sendings} />}
       </Panel>
     </div>
   );

@@ -41,7 +41,7 @@ it("has three tabs for the weekend post, each with its own settings", () => {
     [
       ["Background", "Look"],
       ["Templates", "Venues"],
-      ["Weekly mail", "Recipients", "Send to everyone now", "Last sendings"],
+      ["Weekly mail", "Recipients"],
     ],
   ]);
 });

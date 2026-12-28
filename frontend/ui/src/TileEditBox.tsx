@@ -17,6 +17,7 @@ import {
   FormField,
   Hint,
   Message,
+  Note,
   Popover,
   Switch,
   TextInput,
@@ -25,6 +26,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { client } from "./client";
 import { byTitle } from "./groupMembers";
 import { groupsTexts } from "./texts/groups";
+import { tileAccessTexts } from "./texts/tileAccess";
 import { tileRefusal } from "./tileRefusals";
 import { queryUsers } from "./userQuery";
 import { userGone } from "./userRefusals";
@@ -52,6 +54,14 @@ function grantedUser(grant: Grant): number[] {
 
 function holds(tile: AdminTile, grant: Grant): boolean {
   return tile.grants.some((held) => JSON.stringify(held) === JSON.stringify(grant));
+}
+
+/** What opening the Weekend post tile to everyone gives away: its mail list. */
+export function MailListWarning({ tile }: { tile: AdminTile }) {
+  if (tile.id !== "weekend-post" || !(holds(tile, "logged_in") || holds(tile, "public"))) {
+    return null;
+  }
+  return <Note tone="warning">{tileAccessTexts.mailList}</Note>;
 }
 
 interface TileEditBoxProps {
@@ -372,6 +382,7 @@ export function TileEditBox(props: TileEditBoxProps) {
               ticked.
             </Hint>
           )}
+          <MailListWarning tile={tile} />
         </fieldset>
       </>
     );

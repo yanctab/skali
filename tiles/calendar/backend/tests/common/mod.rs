@@ -76,21 +76,6 @@ pub async fn next_weekend(app: &TestApp, games: &[(&str, &str, &str)]) -> (Naive
     (saturday, ids)
 }
 
-/// Home games as `next_weekend` has them, on the weekend whose post the
-/// weekly mail sends next: on a Saturday or Sunday the weekend after the
-/// page's. Answers the Saturday.
-#[allow(dead_code)]
-pub async fn mail_weekend(app: &TestApp, games: &[(&str, &str, &str)]) -> NaiveDate {
-    let admin = app.admin().await;
-    let coming = app
-        .get(&admin, "/admin/weekend-post/mail/send-to-all")
-        .await
-        .body;
-    let saturday: NaiveDate = coming["saturday"].as_str().unwrap().parse().unwrap();
-    games_on(app, saturday, games).await;
-    saturday
-}
-
 /// Stores `games` on the Saturday `saturday` and saves the home venue.
 /// Answers the ids of the rows of the page's weekend.
 async fn games_on(app: &TestApp, saturday: NaiveDate, games: &[(&str, &str, &str)]) -> Vec<String> {

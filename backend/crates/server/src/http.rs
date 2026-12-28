@@ -46,6 +46,7 @@ mod error;
 mod routes;
 
 pub use error::ApiError;
+use routes::add_notes;
 pub(crate) use routes::{context, may, system_context, tool_context, NoContext};
 pub use routes::{Declared, RouteRule};
 
@@ -1491,13 +1492,11 @@ async fn healthz() -> Json<serde_json::Value> {
 
 async fn panel(State(state): State<AppState>, principal: Principal) -> Response {
     match store::load_tile_settings(&state.pool).await {
-        Ok(settings) => Json(panel_for(
-            &principal,
-            &state.modules,
-            &state.layout,
-            &settings,
-        ))
-        .into_response(),
+        Ok(settings) => {
+            let mut panel = panel_for(&principal, &state.modules, &state.layout, &settings);
+            add_notes(&state, &principal, &mut panel).await;
+            Json(panel).into_response()
+        }
         Err(error) => {
             tracing::error!(%error, "could not load the panel");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -1520,6 +1519,7 @@ mod tests {
 
     mod language_test;
     mod mail_test;
+    mod note_test;
 
     fn modules() -> Vec<Module> {
         vec![
@@ -6018,7 +6018,7 @@ mod tests {
                 { "id": null, "title": "Games", "tiles": [
                     { "id": "board", "module": "board", "title": "Board", "description": "",
                       "icon": null, "route": "/board", "state": "not_permitted",
-                      "enabled": true, "section": null }
+                      "enabled": true, "section": null, "note": null }
                 ] }
             ] })
         );

@@ -17,6 +17,8 @@ const variants = {
   primary: `border-transparent bg-primary text-on-primary not-disabled:not-aria-disabled:hover:bg-primary-hover ${lift}`,
   /** A second action beside the main one that still has to be seen. */
   secondary: `border-transparent bg-secondary text-on-secondary not-disabled:not-aria-disabled:hover:bg-secondary-hover ${lift}`,
+  /** A second action on a light surface that is not to stand out: only its edge. */
+  outline: `border-primary-ink/50 text-primary-ink not-disabled:not-aria-disabled:hover:bg-primary-tint ${lift}`,
   /** For dark surfaces and the band: takes their text colour. */
   ghost: "border-current/45 not-disabled:not-aria-disabled:hover:bg-current/12",
   /** The least of them, on light surfaces: cancel, remove and the like. */

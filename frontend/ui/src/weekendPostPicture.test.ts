@@ -51,7 +51,7 @@ it("shows the picture of the ticked games to download, or why there is none", as
       'src="data:image/png;base64,UE5H"',
       'href="data:image/png;base64,UE5H"',
       'download="weekend-post.png"',
-      ">Download PNG<",
+      ">Download picture<",
     ].map((is) => drawn.includes(is)),
     refused: Object.entries(why).map(([reason, message]) => {
       const markup = shown(null, reason);

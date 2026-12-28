@@ -3,8 +3,8 @@
 
 mod common;
 
-use common::{app, mail_weekend, ADMIN, TWO};
-use skali_module_api::serde_json::{self, Value};
+use common::app;
+use skali_module_api::serde_json::Value;
 use skali_module_api::sqlx;
 use skali_testing::{json, run, Caller, TestApp};
 
@@ -262,126 +262,6 @@ fn the_audit_log_says_a_recipient_was_added_or_removed_and_never_which_address()
                     ),
                 ],
                 false
-            )
-        );
-    });
-}
-
-const SEND_TO_ME: &str = "/admin/weekend-post/mail/send-to-me";
-
-#[test]
-fn send_now_to_me_mails_the_coming_weekends_post_to_the_acting_admin_only() {
-    run(async {
-        let (app, admin) = app().await;
-        mail_weekend(&app, &TWO).await;
-        add(&app, &admin, "someone@club.example").await;
-        let answer = app.send(&admin, "POST", SEND_TO_ME, json!({})).await;
-        let to: Vec<Vec<String>> = app.outbox().into_iter().map(|mail| mail.to).collect();
-        assert_eq!(
-            (answer.status, answer.body, to),
-            (
-                200,
-                json!({ "result": "sent", "reason": null }),
-                vec![vec![ADMIN.to_string()]]
-            )
-        );
-    });
-}
-
-fn mailed(app: &TestApp) -> Vec<Vec<String>> {
-    app.outbox().into_iter().map(|mail| mail.to).collect()
-}
-
-#[test]
-fn only_one_who_may_configure_sends_the_post_now() {
-    run(async {
-        let (app, _) = app().await;
-        mail_weekend(&app, &TWO).await;
-        let visitor = app.anonymous();
-        let bob = app.user("bob@club.example").await;
-        for tile in ["calendar", "calendar-sync", "calendar-edit", "weekend-post"] {
-            app.grant_to_user(tile, "bob@club.example").await;
-        }
-        let mut to_everyone = Vec::new();
-        for method in ["GET", "POST"] {
-            for caller in [&visitor, &bob] {
-                let answer = app.send(caller, method, SEND_TO_ALL, json!({})).await;
-                to_everyone.push(answer.status);
-            }
-        }
-        assert_eq!(to_everyone, [401, 403, 401, 403]);
-        let refused = (
-            app.send(&visitor, "POST", SEND_TO_ME, json!({}))
-                .await
-                .status,
-            app.send(&bob, "POST", SEND_TO_ME, json!({})).await.status,
-            mailed(&app).len(),
-        );
-        app.grant_to_user("weekend-post-admin", "bob@club.example")
-            .await;
-        let granted = app.send(&bob, "POST", SEND_TO_ME, json!({})).await;
-        assert_eq!((refused, granted.status), ((401, 403, 0), 200));
-    });
-}
-
-async fn admin_id(app: &TestApp) -> i64 {
-    sqlx::query_scalar("SELECT id FROM skali.users WHERE email = $1")
-        .bind(ADMIN)
-        .fetch_one(app.db())
-        .await
-        .unwrap()
-}
-
-const SEND_TO_ALL: &str = "/admin/weekend-post/mail/send-to-all";
-
-#[test]
-fn send_to_everyone_says_the_weekend_and_how_many_then_mails_the_list_and_audits_numbers() {
-    run(async {
-        let (app, admin) = app().await;
-        let saturday = mail_weekend(&app, &TWO).await;
-        add(&app, &admin, "ann@club.example").await;
-        add(&app, &admin, "bo@club.example").await;
-        let mut shown = app.get(&admin, SEND_TO_ALL).await.body;
-        let sunday = shown.as_object_mut().unwrap().remove("sunday");
-        let press = json!({ "saturday": saturday, "sent_at": null });
-        let answer = app.send(&admin, "POST", SEND_TO_ALL, press).await;
-        let entry: (String,) = sqlx::query_as(
-            "SELECT details::text FROM skali.audit_log
-             WHERE action = 'calendar.weekend_post.sent_to_everyone'",
-        )
-        .fetch_one(app.db())
-        .await
-        .unwrap();
-        assert_eq!(
-            (
-                shown,
-                sunday.is_some(),
-                (answer.status, answer.body),
-                mailed(&app),
-                serde_json::from_str::<Value>(&entry.0).unwrap()
-            ),
-            (
-                json!({
-                    "saturday": saturday,
-                    "recipients": 2,
-                    "home_games": true,
-                    "sent_at": null,
-                    "under_way": false
-                }),
-                true,
-                (200, json!({ "result": "sent", "reason": null })),
-                vec![vec![
-                    "ann@club.example".to_string(),
-                    "bo@club.example".to_string()
-                ]],
-                json!({
-                    "recipients": 2,
-                    "sent": 2,
-                    "failed": 0,
-                    "again": false,
-                    "by": admin_id(&app).await,
-                    "names_changed": 0
-                })
             )
         );
     });

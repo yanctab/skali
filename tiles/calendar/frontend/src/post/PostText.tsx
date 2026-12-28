@@ -1,5 +1,5 @@
 import { ApiError, type Client } from "@skali/client";
-import { Button, FormField, Panel, TextArea } from "@skali/kit";
+import { Button, FormField, TextArea } from "@skali/kit";
 import { useRef, useState } from "react";
 import { calendarTexts } from "../texts";
 import type { Post, ShortNames, Side } from "./PostRows";
@@ -17,6 +17,15 @@ export interface Written {
   picture_refused_side?: Side | null;
 }
 
+/** What is asked about: the ticked games, and the shorter names of those. */
+export function askedFor(post: Post, unticked: ReadonlySet<string>, names: ShortNames = {}) {
+  const rows = post.days
+    .flatMap((day) => day.rows.map((row) => row.id))
+    .filter((id) => !unticked.has(id));
+  const short = Object.entries(names).filter(([id]) => rows.includes(id));
+  return short.length > 0 ? { rows, names: Object.fromEntries(short) } : { rows };
+}
+
 /**
  * The server's text and picture for the ticked games, with the shorter names of
  * those; null when none is ticked,
@@ -29,12 +38,8 @@ export async function writeText(
   unticked: ReadonlySet<string>,
   names: ShortNames = {},
 ): Promise<Written | "rows_changed" | null> {
-  const rows = post.days
-    .flatMap((day) => day.rows.map((row) => row.id))
-    .filter((id) => !unticked.has(id));
-  if (rows.length === 0) return null;
-  const short = Object.entries(names).filter(([id]) => rows.includes(id));
-  const body = short.length > 0 ? { rows, names: Object.fromEntries(short) } : { rows };
+  const body = askedFor(post, unticked, names);
+  if (body.rows.length === 0) return null;
   try {
     return await client.postModule<Written>(moduleId, "/weekend-post/render", body);
   } catch (error) {
@@ -61,20 +66,20 @@ export function PostText({ text, onText }: { text: string; onText: (text: string
   }
 
   return (
-    <Panel>
-      <div className="flex flex-col items-start gap-3">
-        <div className="self-stretch">
-          <FormField label="Post text" hint={calendarTexts.postTextHint}>
-            <TextArea
-              ref={box}
-              rows={Math.max(8, text.split("\n").length + 1)}
-              value={text}
-              onChange={(event) => onText(event.target.value)}
-            />
-          </FormField>
-        </div>
-        <Button onClick={() => void copy()}>{copied === text ? "Copied" : "Copy"}</Button>
+    <div className="flex flex-col items-start gap-3">
+      <div className="self-stretch">
+        <FormField label={calendarTexts.postText} hint={calendarTexts.postTextHint}>
+          <TextArea
+            ref={box}
+            rows={Math.max(8, text.split("\n").length + 1)}
+            value={text}
+            onChange={(event) => onText(event.target.value)}
+          />
+        </FormField>
       </div>
-    </Panel>
+      <Button onClick={() => void copy()}>
+        {copied === text ? calendarTexts.copied : calendarTexts.copyText}
+      </Button>
+    </div>
   );
 }

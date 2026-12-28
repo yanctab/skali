@@ -20,6 +20,11 @@ pub(super) struct Texts {
     pub day_template: &'static str,
     /// The start of the picture's file name.
     pub file_name: &'static str,
+    /// The notes of the Weekend post tile's card, from the days of the
+    /// weekend: with its number of home games, and after its post has gone.
+    pub home_games: fn(&str, usize) -> String,
+    pub sent_for: fn(&str) -> String,
+    pub not_ready: &'static str,
 }
 
 const ENGLISH: Texts = Texts {
@@ -33,6 +38,12 @@ const ENGLISH: Texts = Texts {
     line_template: "{time} {home} – {away}",
     day_template: "{Weekday} {day} {month}",
     file_name: "home-games",
+    home_games: |days, count| {
+        let games = if count == 1 { "game" } else { "games" };
+        format!("{days}: {count} home {games}")
+    },
+    sent_for: |days| format!("Sent for {days}"),
+    not_ready: "Not ready: settings missing",
 };
 
 const SWEDISH: Texts = Texts {
@@ -46,6 +57,16 @@ const SWEDISH: Texts = Texts {
     line_template: "{time} {home} – {away}",
     day_template: "{Weekday} {day} {month}",
     file_name: "hemmamatcher",
+    home_games: |days, count| {
+        let games = if count == 1 {
+            "hemmamatch"
+        } else {
+            "hemmamatcher"
+        };
+        format!("{days}: {count} {games}")
+    },
+    sent_for: |days| format!("Skickat för {days}"),
+    not_ready: "Inte klart: inställningar saknas",
 };
 
 /// The texts in `language`.

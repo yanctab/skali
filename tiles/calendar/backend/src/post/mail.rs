@@ -2,8 +2,8 @@
 
 use std::future::Future;
 
-use chrono::{DateTime, Days, NaiveDate, Utc};
-use skali_module_api::serde::{Deserialize, Serialize};
+use chrono::{DateTime, NaiveDate, Utc};
+use skali_module_api::serde::Deserialize;
 use skali_module_api::serde_json::json;
 use skali_module_api::sqlx;
 use skali_module_api::{Attachment, Ctx, Mail, Sent};
@@ -102,61 +102,11 @@ fn weekly(weekday: i16, today: NaiveDate) -> Option<(NaiveDate, NaiveDate)> {
     (today < saturday).then_some((saturday, sunday))
 }
 
-/// The weekend whose post a send-now sends at `now`, by the club's dates:
-/// the one the weekly mail sends that day or, if it sends none then, the one
-/// it sends next. On a Saturday or Sunday it is next weekend, not the one
-/// under way, whether or not the weekly mail is on.
-fn mail_weekend(ctx: &Ctx, weekday: i16, now: DateTime<Utc>) -> (NaiveDate, NaiveDate) {
-    let today = now.with_timezone(&zone::of(ctx)).date_naive();
-    // The mail's weekday comes within a week, and on it the mail sends one
-    (0..7)
-        .find_map(|ahead| weekly(weekday, today + Days::new(ahead)))
-        .unwrap_or_else(|| weekend::after(today))
-}
-
 /// A send-now: how it went, and for each address it was sent to why that one
 /// got nothing, when it did not.
 pub struct SentNow {
     pub outcome: Outcome,
     pub addresses: Vec<(String, Option<String>)>,
-}
-
-/// Sends the post of the weekend the weekly mail sends next now to the
-/// address `to`, whether or not the weekly mail is on. It is recorded as a
-/// send-now, never as the weekend's sending.
-pub async fn send_now<F>(
-    ctx: &Ctx,
-    now: DateTime<Utc>,
-    to: String,
-    send: impl FnOnce(Mail) -> F,
-) -> Result<Outcome, String>
-where
-    F: Future<Output = Sent>,
-{
-    let failed =
-        |_: sqlx::Error| "could not mail the weekend post: the database failed".to_string();
-    let settings = mail_settings::load(ctx.db(), names::in_force(ctx))
-        .await
-        .map_err(failed)?;
-    let (saturday, sunday) = mail_weekend(ctx, settings.weekday, now);
-    let composed = compose(ctx, &settings.subject_template, saturday, sunday)
-        .await
-        .ok_or("could not make the weekend post")?;
-    let outcome = match composed {
-        None => unsent("no_games", Vec::new()),
-        Some(mail) => {
-            // An address of its own has no id: 0 stands in and is not
-            // recorded, so that no address stays in the history
-            let mut outcome = send_to(mail, &[0], vec![to], send).await.outcome;
-            outcome.reached.clear();
-            outcome.unreached.clear();
-            outcome
-        }
-    };
-    mail_sendings::record_now(ctx.db(), saturday, &outcome)
-        .await
-        .map_err(failed)?;
-    Ok(outcome)
 }
 
 /// Sends the mail to `addresses`, the recipients `ids`.
@@ -186,48 +136,7 @@ where
     }
 }
 
-/// What "Send now to everyone" would do now, for its dialog.
-#[derive(Serialize)]
-#[serde(crate = "skali_module_api::serde")]
-pub struct Coming {
-    pub saturday: NaiveDate,
-    pub sunday: NaiveDate,
-    /// How many are on the list.
-    pub recipients: usize,
-    pub home_games: bool,
-    /// When the post of this weekend went out, if it has.
-    pub sent_at: Option<DateTime<Utc>>,
-    pub under_way: bool,
-}
-
-/// The weekend the weekly mail sends next and what has been done about its
-/// post.
-pub async fn coming(ctx: &Ctx, now: DateTime<Utc>) -> Result<Coming, String> {
-    let failed = |_: sqlx::Error| "could not read the sending: the database failed".to_string();
-    let settings = mail_settings::load(ctx.db(), names::in_force(ctx))
-        .await
-        .map_err(failed)?;
-    let (saturday, sunday) = mail_weekend(ctx, settings.weekday, now);
-    let games = routes::home_weekend(ctx, saturday, sunday)
-        .await
-        .ok_or("could not read the games")?;
-    let recipients = mail_recipients::list(ctx.db()).await.map_err(failed)?;
-    let mail_sendings::State {
-        sent_at, under_way, ..
-    } = mail_sendings::state(ctx.db(), saturday)
-        .await
-        .map_err(failed)?;
-    Ok(Coming {
-        saturday,
-        sunday,
-        recipients: recipients.len(),
-        home_games: !games.listed.days.is_empty(),
-        sent_at,
-        under_way,
-    })
-}
-
-/// What the dialog showed when it was confirmed.
+/// What the dialog of "To everyone" showed when it was confirmed.
 #[derive(Clone, Deserialize)]
 #[serde(crate = "skali_module_api::serde")]
 pub struct Saw {
@@ -235,58 +144,17 @@ pub struct Saw {
     pub sent_at: Option<DateTime<Utc>>,
 }
 
-/// What a press of "Send to everyone" came to.
+/// What a press of "To everyone" came to.
 pub enum ToAll {
     /// What the dialog said no longer holds: why, and nothing was sent.
     Refused(&'static str),
-    /// There was nothing to send, so nothing was sent or recorded: the tick
-    /// decides about the weekend as before.
-    Nothing(&'static str),
     Sent(SentNow),
-}
-
-/// Sends the post of the weekend the weekly mail sends next to the whole
-/// list, as that weekend's sending: the tick does not send it again.
-pub async fn send_to_all<F>(
-    ctx: &Ctx,
-    now: DateTime<Utc>,
-    saw: Saw,
-    send: impl FnOnce(Mail) -> F,
-) -> Result<ToAll, String>
-where
-    F: Future<Output = Sent>,
-{
-    let failed =
-        |_: sqlx::Error| "could not mail the weekend post: the database failed".to_string();
-    let settings = mail_settings::load(ctx.db(), names::in_force(ctx))
-        .await
-        .map_err(failed)?;
-    let (saturday, sunday) = mail_weekend(ctx, settings.weekday, now);
-    if saw.saturday != saturday {
-        return Ok(ToAll::Refused("weekend_changed"));
-    }
-    let composed = compose(ctx, &settings.subject_template, saturday, sunday)
-        .await
-        .ok_or("could not make the weekend post")?;
-    let Some(mail) = composed else {
-        return Ok(ToAll::Nothing("no_games"));
-    };
-    let (ids, addresses): (Vec<i64>, Vec<String>) = mail_recipients::list(ctx.db())
-        .await
-        .map_err(failed)?
-        .into_iter()
-        .map(|recipient| (recipient.id, recipient.address))
-        .unzip();
-    if ids.is_empty() {
-        return Ok(ToAll::Nothing("no_recipients"));
-    }
-    send_as_weekends(ctx, saturday, saw.sent_at, mail, &ids, addresses, send).await
 }
 
 /// Sends the mail to the recipients `ids` as the sending of the weekend that
 /// starts on `saturday`, by the one acting. `seen` is when the sender saw that
 /// it had gone out.
-pub(super) async fn send_as_weekends<F>(
+pub(crate) async fn send_as_weekends<F>(
     ctx: &Ctx,
     saturday: NaiveDate,
     seen: Option<DateTime<Utc>>,

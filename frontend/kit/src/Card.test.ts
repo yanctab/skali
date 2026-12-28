@@ -34,4 +34,10 @@ describe("Card", () => {
     const flat = Card({ title: "Hello", [off]: true }).props.className as string;
     expect(flat).not.toMatch(/(^|[ :])(glass|shadow-)/);
   });
+
+  it("draws its badge in the tone it is given, such as for something that needs doing", () => {
+    const badge = renderToStaticMarkup(h(Badge, { on: "dark", tone: "accent", children: "Held" }));
+    const card = h(Card, { title: "Hello", badge: "Held", badgeTone: "accent" });
+    expect(renderToStaticMarkup(card)).toContain(badge);
+  });
 });

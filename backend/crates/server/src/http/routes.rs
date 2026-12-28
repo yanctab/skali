@@ -13,6 +13,7 @@ use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::ConnectInfo;
 use skali_module_api::{
@@ -24,6 +25,7 @@ use super::{ApiError, AppState};
 use crate::auth::access::ScopeRef;
 use crate::auth::audit;
 use crate::auth::extractor::{authorize, authorize_action};
+use crate::auth::panel::{Panel, PanelNote, TileState};
 use crate::auth::{store, Principal};
 use crate::language;
 use crate::settings;
@@ -283,6 +285,81 @@ pub(crate) async fn system_context(state: AppState, module: String) -> Result<Ct
         ip: None,
     }
     .into_ctx(zone, language))
+}
+
+/// How long a tile's hook gets to give its note.
+const NOTE_LIMIT: Duration = Duration::from_millis(200);
+/// The most characters a note has on its card.
+const NOTE_MOST: usize = 60;
+
+/// Puts the note of each tile on the panel that `principal` may use
+/// (ADR 0034 §1). The hooks run at the same time; one that is slow or fails
+/// leaves its card without a note.
+pub(crate) async fn add_notes(state: &AppState, principal: &Principal, panel: &mut Panel) {
+    let usable = panel
+        .sections
+        .iter_mut()
+        .flat_map(|section| &mut section.tiles)
+        .filter(|tile| tile.enabled && tile.state == TileState::Available);
+    let hooked: Vec<_> = usable
+        .filter_map(|tile| {
+            let module = state.modules.iter().find(|m| m.id == tile.module)?;
+            let hook = module.notes.iter().find(|hook| hook.tile() == tile.id)?;
+            Some((tile, hook.clone()))
+        })
+        .collect();
+    if hooked.is_empty() {
+        return;
+    }
+    let (zone, language) = match context_settings(state).await {
+        Ok(settings) => settings,
+        Err((setting, error)) => {
+            tracing::warn!(%error, "no notes on the panel: could not read the {setting}");
+            return;
+        }
+    };
+    let deadline = tokio::time::Instant::now() + NOTE_LIMIT;
+    let reading: Vec<_> = hooked
+        .into_iter()
+        .map(|(tile, hook)| {
+            let checks = Checks {
+                state: state.clone(),
+                acting: Acting::For(principal.clone()),
+                module: tile.module.clone(),
+                ip: None,
+            };
+            let ctx = checks.into_ctx(zone.clone(), language);
+            // A task of its own, so that a panic ends the hook and no more
+            (tile, tokio::spawn(async move { hook.read(ctx).await }))
+        })
+        .collect();
+    for (tile, mut read) in reading {
+        let why = match tokio::time::timeout_at(deadline, &mut read).await {
+            Ok(Ok(note)) => {
+                tile.note = note.map(|note| PanelNote {
+                    text: cut(note.text),
+                    tone: note.tone,
+                });
+                continue;
+            }
+            Ok(Err(_)) => "it failed",
+            Err(_) => {
+                read.abort();
+                "it took too long"
+            }
+        };
+        // Never the note's text, which may name people
+        let (module, tile) = (&tile.module, &tile.id);
+        tracing::warn!(module, tile, why, "a tile has no note on its card");
+    }
+}
+
+fn cut(text: String) -> String {
+    if text.chars().count() <= NOTE_MOST {
+        return text;
+    }
+    let kept: String = text.chars().take(NOTE_MOST - 1).collect();
+    format!("{kept}\u{2026}")
 }
 
 /// Lets a request through only when its principal may do the action the

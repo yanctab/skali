@@ -4,7 +4,6 @@ import {
   Checkbox,
   FormField,
   Hint,
-  Panel,
   RowList,
   SectionTitle,
   TextInput,
@@ -106,15 +105,6 @@ function NameField({ full, short, refused, onName }: NameFieldProps) {
   );
 }
 
-/** Such as `1 cup game and 2 cancelled games left out`; null when none are. */
-function leftOut({ all_day, cancelled }: Post["left_out"]): string | null {
-  const counted = (count: number, kind: string) =>
-    count > 0 ? [`${count} ${kind} ${count === 1 ? "game" : "games"}`] : [];
-  // The all-day games are the cup blocks
-  const parts = [...counted(all_day, "cup"), ...counted(cancelled, "cancelled")];
-  return parts.length > 0 ? `${parts.join(" and ")} left out` : null;
-}
-
 interface PostRowsProps {
   post: Post;
   /** The ids of the rows that are not to be in the post. */
@@ -131,69 +121,70 @@ export function PostRows({ post, unticked, onTick, names = {}, refused, onName }
   if (!post.venues_set) {
     return <p>{calendarTexts.noHomeVenues}</p>;
   }
-  const left = leftOut(post.left_out);
+  const { all_day, cancelled } = post.left_out;
   return (
     <>
-      {post.days.length === 0 && <p>No home games at our venues this weekend</p>}
+      {post.days.length === 0 && <p>{calendarTexts.noGamesThisWeekend}</p>}
       {post.days.map(({ date, rows }) => (
         <section key={date} className="flex flex-col gap-2">
-          <SectionTitle as="h2">{dayName(date)}</SectionTitle>
-          <Panel>
-            <RowList>
-              {rows.map((row) => {
-                const ticked = !unticked.has(row.id);
-                const short = names[row.id] ?? {};
-                const wide = ticked && refused?.row === row.id ? refused.side : null;
-                const drawn = renamed(row, short);
-                const fields = (["home", "away"] as const).filter(
-                  (side) => ticked && (side === wide || short[side] !== undefined),
-                );
-                return (
-                  <li key={row.id} className="py-3 first:pt-0 last:pb-0">
-                    <Checkbox
-                      checked={ticked}
-                      onChange={(event) => onTick(row.id, event.target.checked)}
-                      label={
-                        <span className="flex flex-col gap-1">
-                          <span className="flex flex-wrap items-center gap-2">
-                            <span className="font-semibold tabular-nums">
-                              {clock(drawn.starts_at)}
-                            </span>
-                            {/* A home match of the feed can be of no team */}
-                            {drawn.chips[0] && <Badge tone="primary">{drawn.chips[0]}</Badge>}
-                            {drawn.chips[0] && (drawn.chips[1] || drawn.opponent) && <span>–</span>}
-                            {drawn.chips[1] ? (
-                              <Badge tone="primary">{drawn.chips[1]}</Badge>
-                            ) : (
-                              drawn.opponent && <span>{drawn.opponent}</span>
-                            )}
-                            {wide && <Badge tone="danger">{calendarTexts.tooWide}</Badge>}
+          <SectionTitle as="h3">{dayName(date)}</SectionTitle>
+          <RowList>
+            {rows.map((row) => {
+              const ticked = !unticked.has(row.id);
+              const short = names[row.id] ?? {};
+              const wide = ticked && refused?.row === row.id ? refused.side : null;
+              const drawn = renamed(row, short);
+              const fields = (["home", "away"] as const).filter(
+                (side) => ticked && (side === wide || short[side] !== undefined),
+              );
+              return (
+                <li key={row.id} className="py-3 first:pt-0 last:pb-0">
+                  <Checkbox
+                    checked={ticked}
+                    onChange={(event) => onTick(row.id, event.target.checked)}
+                    label={
+                      <span className="flex flex-col gap-1">
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold tabular-nums">
+                            {clock(drawn.starts_at)}
                           </span>
-                          <Hint as="span">{drawn.venue}</Hint>
+                          {/* A home match of the feed can be of no team */}
+                          {drawn.chips[0] && <Badge tone="primary">{drawn.chips[0]}</Badge>}
+                          {drawn.chips[0] && (drawn.chips[1] || drawn.opponent) && <span>–</span>}
+                          {drawn.chips[1] ? (
+                            <Badge tone="primary">{drawn.chips[1]}</Badge>
+                          ) : (
+                            drawn.opponent && <span>{drawn.opponent}</span>
+                          )}
+                          {wide && <Badge tone="danger">{calendarTexts.tooWide}</Badge>}
                         </span>
-                      }
-                    />
-                    {fields.length > 0 && (
-                      <div className="flex flex-col gap-4 pt-2 pl-7.5">
-                        {fields.map((side) => (
-                          <NameField
-                            key={side}
-                            full={fullName(row, side)}
-                            short={short[side]}
-                            refused={side === wide}
-                            onName={(name) => onName(row.id, side, name)}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </RowList>
-          </Panel>
+                        <Hint as="span">{drawn.venue}</Hint>
+                      </span>
+                    }
+                  />
+                  {fields.length > 0 && (
+                    <div className="flex flex-col gap-4 pt-2 pl-7.5">
+                      {fields.map((side) => (
+                        <NameField
+                          key={side}
+                          full={fullName(row, side)}
+                          short={short[side]}
+                          refused={side === wide}
+                          onName={(name) => onName(row.id, side, name)}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </RowList>
         </section>
       ))}
-      {left && <p className="text-muted">{left}</p>}
+      {/* The all-day games are the cup blocks */}
+      {all_day + cancelled > 0 && (
+        <p className="text-muted">{calendarTexts.leftOut(all_day, cancelled)}</p>
+      )}
     </>
   );
 }

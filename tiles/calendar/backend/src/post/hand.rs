@@ -235,7 +235,6 @@ where
     .map_err(failed)?;
     match sent {
         ToAll::Refused(why) => Err(Stop::Refused(StatusCode::CONFLICT, why, None)),
-        ToAll::Nothing(_) => Err(Stop::Failed),
         ToAll::Sent(sent) => {
             let missed = sent.addresses.iter().filter(|(_, why)| why.is_some());
             let (recipients, missed) = (sent.addresses.len(), missed.count());

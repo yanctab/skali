@@ -1,4 +1,4 @@
-import { buttonClass, Message, Panel, PictureFrame, SectionTitle } from "@skali/kit";
+import { buttonClass, Message, PictureFrame, SectionTitle } from "@skali/kit";
 import { calendarTexts } from "../texts";
 import type { Side } from "./PostRows";
 
@@ -23,38 +23,38 @@ function Missing({ reason, game, side }: Omit<PictureProps, "png">) {
 
 function said(reason: string | null, game?: string | null, side?: Side | null) {
   if (reason === "too_many_games_for_area") {
-    return "Too many games for the area: untick some or make the area bigger.";
+    return calendarTexts.pictureTooMany;
   }
   if (reason === "row_too_wide_for_area") {
     const tooWide =
       side === "home" ? calendarTexts.pictureTooWideHome : calendarTexts.pictureTooWideAway;
     return tooWide(game ?? "");
   }
-  return "The picture could not be drawn.";
+  return calendarTexts.pictureNotDrawn;
 }
 
 /** The picture of the ticked games, to download, or why there is none. */
 export function Picture({ png, reason, game, side }: PictureProps) {
   const source = png && `data:image/png;base64,${png}`;
   return (
-    <Panel>
-      <SectionTitle as="h2">Picture</SectionTitle>
+    <section className="flex flex-col gap-3">
+      <SectionTitle as="h3">{calendarTexts.pictureTitle}</SectionTitle>
       {source ? (
         <div className="flex flex-col items-start gap-3">
           <PictureFrame>
-            <img src={source} alt="The ticked games drawn on the background" />
+            <img src={source} alt={calendarTexts.pictureAlt} />
           </PictureFrame>
           <a
             href={source}
             download="weekend-post.png"
             className={`${buttonClass("primary", "md")} no-underline`}
           >
-            Download PNG
+            {calendarTexts.downloadPicture}
           </a>
         </div>
       ) : (
         <Missing reason={reason} game={game} side={side} />
       )}
-    </Panel>
+    </section>
   );
 }

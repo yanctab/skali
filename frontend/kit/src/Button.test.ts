@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buttonClass } from "./Button";
 
-const variants = ["accent", "primary", "secondary", "ghost", "quiet", "danger"] as const;
+const variants = ["accent", "primary", "secondary", "outline", "ghost", "quiet", "danger"] as const;
 
 describe("buttonClass", () => {
   it("looks disabled with aria-disabled and stays still under the pointer", () => {
@@ -20,6 +20,7 @@ describe("buttonClass", () => {
       accent: "bg-accent",
       primary: "bg-primary",
       secondary: "bg-secondary",
+      outline: "border-primary-ink/50",
       ghost: "border-current/45",
       quiet: "text-primary-ink",
       danger: "bg-danger",

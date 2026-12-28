@@ -12,6 +12,8 @@ interface CardProps {
   status?: string;
   /** A few words that mark the card, such as who has access; drawn at its foot. */
   badge?: string;
+  /** `accent` for a badge that says something needs doing. */
+  badgeTone?: "neutral" | "accent";
   /** Shown faded and without a fill: there is nothing to open. */
   disabled?: boolean;
   /** Turned off: shown grey with a dashed border. It can still be selected. */
@@ -50,6 +52,7 @@ export function Card({
   sign,
   status,
   badge,
+  badgeTone,
   disabled = false,
   switchedOff = false,
   selected = false,
@@ -94,7 +97,11 @@ export function Card({
         // At the foot, so that the marks of a row line up
         <span className="mt-auto flex flex-wrap items-center gap-2 pt-3 text-sm font-[650] break-words">
           {status && <span>{status}</span>}
-          {badge && <Badge on="dark">{badge}</Badge>}
+          {badge && (
+            <Badge on="dark" tone={badgeTone}>
+              {badge}
+            </Badge>
+          )}
         </span>
       )}
     </span>

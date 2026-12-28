@@ -1,7 +1,7 @@
 //! The panel as one visitor sees it.
 
 use serde::Serialize;
-use skali_module_api::{Module, Tile, Visibility};
+use skali_module_api::{Module, NoteTone, Tile, Visibility};
 
 use std::collections::HashMap;
 
@@ -31,6 +31,14 @@ pub struct PanelTile {
     pub enabled: bool,
     /// Always null: a section of the panel config has no id.
     pub section: Option<i64>,
+    /// What the tile says on its card; [`panel_for`] leaves it empty.
+    pub note: Option<PanelNote>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PanelNote {
+    pub text: String,
+    pub tone: NoteTone,
 }
 
 /// One group of tiles. The leading group, of the tiles in no section, has no
@@ -107,6 +115,7 @@ pub fn panel_for(
             state,
             enabled,
             section: None,
+            note: None,
         })
     };
     let leading = (None, &layout.tiles);
