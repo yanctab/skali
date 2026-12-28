@@ -9,6 +9,7 @@
 #                          merging it is what deploys
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/version-lib.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/gitea-lib.sh"
 
 # older_text <release> <production>: the text for going back
 older_text() {
@@ -18,7 +19,7 @@ older_text() {
     echo
     changes "$1" "$2" || return 1
     echo
-    echo "**Merging this is what deploys $1.**"
+    deploys_text "$1"
 }
 
 # Production's other values, which Argo CD reads from the release's tag
@@ -30,9 +31,14 @@ ask_github() {
     [[ "$REPO_DIR" == "$SKALI_DIR" ]] || die "only skali itself has releases; a variant repo has none yet"
     require git gh jq
     origin="$(git -C "$REPO_DIR" remote get-url origin)" || die "this repo has no remote 'origin'"
+    if work_is_on_gitea; then
+        origin="$(releases_url)" || exit 1
+    fi
     GITHUB_REPOSITORY="$(gh repo view "$origin" --json nameWithOwner --jq .nameWithOwner)" ||
         die "GitHub could not be asked about $origin; are you logged in ('gh auth login')?"
     git -C "$REPO_DIR" fetch --quiet --tags origin main
+    # CI on GitHub makes the releases, so their tags are only there
+    ! work_is_on_gitea || git -C "$REPO_DIR" fetch --quiet "$origin" 'refs/tags/v*:refs/tags/v*'
 }
 
 # What production runs, what is newer, and the command that moves it there
@@ -125,6 +131,7 @@ Restoring comes with https://github.com/$GITHUB_REPOSITORY/issues/541."
     fi
     url="$(propose "$title" "$work" "$open")" || exit 1
     echo "merging the version pull request moves production to $version: $url"
+    ! work_is_on_gitea || echo "production follows GitHub: publish main there after the merge, with 'just release' in skali-factory"
 )
 
 [[ $# -le 1 ]] || die "usage: deploy.sh [<version>]"

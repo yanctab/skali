@@ -9,6 +9,7 @@
 # argocd.sh sources this file for the same steps.
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/cluster-lib.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/gitea-lib.sh"
 
 variant=demo
 name=skali-demo
@@ -25,6 +26,24 @@ recreate_database=""
 require_skali() {
     [[ "$REPO_DIR" == "$SKALI_DIR" ]] ||
         die "only skali itself has a test environment; here 'just cluster-up <variant>' deploys"
+}
+
+# Where Argo CD reads the rehearsal: a public repo, over https and without a key
+public_url() {
+    local url
+    if work_is_on_gitea; then
+        releases_url
+        return
+    fi
+    url="$(git -C "$REPO_DIR" remote get-url origin)" || die "this repo has no remote 'origin'"
+    sed -E -e 's#^ssh://([^@/]*@)?([^:/]+)(:[0-9]+)?/#https://\2/#' \
+        -e 's#^([^@/:]+@)([^:/]+):#https://\2/#' \
+        -e 's#^https://[^@/]*@#https://#' <<< "$url"
+}
+
+# Where Argo CD reads the branch `test`
+test_address() {
+    if work_is_on_gitea; then gitea_address; else public_url; fi
 }
 
 # Makes test_folder a clone of this repo's remote, at its latest main
@@ -47,20 +66,33 @@ pull_names() {
     echo "${names:2}"
 }
 
+# pull_facts <number> <address of the repo>: its state, and whether it is a fork's
+pull_facts() {
+    if ! work_is_on_gitea; then
+        gh pr view "$1" --repo "$2" --json state,isCrossRepository
+        return
+    fi
+    local pull
+    pull="$(gitea_api "repos/$(gitea_repo)/pulls/$1")" || return 1
+    jq '{state: (if .merged then "MERGED" else .state | ascii_upcase end),
+        isCrossRepository: (.head.repo_id != .base.repo_id)}' <<< "$pull"
+}
+
 # Ends when one of the pull requests may not be tried: its code is built and run
-# here. Only GitHub's facts about it are read, none of its content.
+# here. Only the facts about it are read, none of its content.
 check_pulls() {
-    local number url facts errors why
+    local number url facts errors why where=GitHub
+    ! work_is_on_gitea || where=Gitea
     url="$(git -C "$REPO_DIR" remote get-url origin)" || die "this repo has no remote 'origin'"
     for number in "${pulls[@]}"; do
         [[ "$number" =~ ^[0-9]+$ ]] || die "'$number' is not the number of a pull request"
         # apart from the answer: gh writes hints to stderr also when all is well
         errors="$(mktemp)"
-        if ! facts="$(gh pr view "$number" --repo "$url" --json state,isCrossRepository 2> "$errors")"; then
+        if ! facts="$(pull_facts "$number" "$url" 2> "$errors")"; then
             why="$(cat "$errors")"
             rm -f "$errors"
-            [[ "$why" != *"Could not resolve to a PullRequest"* ]] || die "there is no pull request #$number"
-            die "GitHub could not be asked about pull request #$number: $why"
+            [[ "$why" != *"Could not resolve to a PullRequest"* && "$why" != *"404"* ]] || die "there is no pull request #$number"
+            die "$where could not be asked about pull request #$number: $why"
         fi
         rm -f "$errors"
         case "$(jq -r .state <<< "$facts")" in
@@ -211,9 +243,13 @@ try() {
     [[ "$(cluster_state)" == running ]] ||
         die "the local cluster does not run: run 'just argocd-up'"
     argocd_owns "$name" || die "Argo CD does not have the test environment: run 'just argocd-up'"
-    local address commit
+    local address commit test_url
+    test_url="$(test_address)" || exit 1
+    argocd_application | jq -e --arg url "$test_url" '.spec.source.repoURL == $url' > /dev/null ||
+        die "Argo CD reads the test environment from another repo than $test_url: run 'just argocd-up'"
+    ! work_is_on_gitea || connect_gitea
     if ((${#pulls[@]})); then
-        require gh
+        if work_is_on_gitea; then require gt; else require gh; fi
         check_pulls
     fi
     [[ -n "$recreate_database" ]] || database_check=1

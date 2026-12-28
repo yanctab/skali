@@ -6,6 +6,10 @@
   with `just deploy <version>`. A workflow may open pull requests only when "Allow GitHub Actions
   to create and approve pull requests" is on. That setting holds for every workflow in the repo and
   also lets workflows approve pull requests, which weakens rules that count approvals. It stays off.
+- Revised: 2026-12-28 (§1, §2): the work moved to a Gitea on the developer's machine, and GitHub
+  only gets what is published. The test environment follows the branch `test` on Gitea, and
+  production the version file on `main` on GitHub. So a merged version pull request deploys when
+  `main` is published. Production never depends on the developer's machine.
 - Revised by: ADR 0035 (§5: how a database is restored and switched to; a real
   deployment's version file is in its own private repo)
 - Changes: ADR 0008 (§1b: images locally; §2: image tags; §4: how a new version

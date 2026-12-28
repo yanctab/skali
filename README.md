@@ -711,7 +711,7 @@ when Argo CD has deployed that commit and the address answers. It works in a clo
 **Trying pull requests.** `just try 487` merges the pull request into the latest `main` and puts
 that into the test environment; several numbers are merged in the order given and tried together.
 The commit on `test` names them, so Argo CD's page shows what is being tried. `just try` without a
-number goes back to plain `main`. It asks GitHub about each pull request with `gh`, and refuses,
+number goes back to plain `main`. It asks GitHub, or Gitea, about each pull request, and refuses,
 leaving `test` as it was:
 
 - a pull request that is closed, already merged or does not exist;
@@ -747,6 +747,17 @@ never removed by Argo CD, also when `test` no longer has them or the Application
 
 `just cluster-down` removes Argo CD with the rest of the cluster; the branch `test` stays.
 
+**On Gitea.** The work on skali is on the Gitea of
+[skali-factory](https://github.com/yanctab/skali-factory), on the developer's machine, and GitHub
+gets what is published. `.skali.json` says so. Then:
+
+- The test environment follows the branch `test` on Gitea. Argo CD reads it over SSH, with a key
+  that can only read this repo. Make it once, in skali-factory, before `just argocd-up`:
+  `just read-key skali skali`.
+- [The rehearsal of production](#production-rehearsed) follows `main` on GitHub, as before.
+- `just argocd-up` and `just try` put Gitea in the cluster's network, where only the cluster and
+  this machine reach it.
+
 ## Releases
 
 A merge that changes what runs becomes a release: the demo's two images in GHCR,
@@ -755,8 +766,9 @@ A merge that changes what runs becomes a release: the demo's two images in GHCR,
 images by digest, and its text lists what is new. Only skali has releases; a variant repo has none
 yet.
 
-CI's job `release` runs `just release` after the check has passed on a push to `main`; there is
-nothing to run by hand. Only that job may write packages and releases. It ends after the release:
+`main` gets to GitHub with `just release skali skali` in skali-factory, which first lets CI check the
+commit on the branch `candidate`. CI's job `release` then runs `just release` here, after the check
+has passed on the push to `main`. Only that job may write packages and releases. It ends after the release:
 production moves only when a person runs [`just deploy`](#another-release).
 
 - **Which commit.** The newest on `main` whose CI has passed, so several quick merges give one

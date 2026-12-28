@@ -152,7 +152,7 @@ source_repo="$tmp/source" origin="$tmp/origin.git" runner="$tmp/runner"
 state="$tmp/state"
 mkdir -p "$source_repo/scripts" "$source_repo/variants" "$tmp/bin"
 cp "$skali/skali.just" "$skali/justfile" "$skali/.gitignore" "$source_repo/"
-cp "$skali/scripts/"{lib,release,deploy,version-lib}.sh "$source_repo/scripts/"
+cp "$skali/scripts/"{lib,release,deploy,version-lib,gitea-lib}.sh "$source_repo/scripts/"
 printf 'tiles = []\n' > "$source_repo/variants/demo.toml"
 cat > "$source_repo/scripts/package.sh" << 'STUB'
 #!/usr/bin/env bash
@@ -677,6 +677,61 @@ own_login() {
         { git -C "$origin" log -1 --format='%an %cn' "$branch"; return 1; }
 }
 check "just deploy works as the one who runs it, without a token or a login of its own" own_login
+
+# A repo on Gitea: the releases and their tags are on GitHub, the version pull
+# request is on Gitea
+cat > "$tmp/bin/gt" << 'STUB'
+#!/usr/bin/env bash
+echo "gt $*" >> "$STATE/calls"
+pull="$STATE/gitea-pull.json"
+case "$2 $3" in
+    "repos/club/skali/pulls?"*) if [[ -e "$pull" ]]; then jq -s '[.]' "$pull"; else echo '[[]]'; fi ;;
+    "-X POST") jq '. + {number: 7, state: "open", merged: false, html_url: "http://gitea.example/club/skali/pulls/7",
+        head: {label: .head, sha: "0"}}' > "$pull" && cat "$pull" ;;
+    "-X PATCH")
+        [[ "$4" == repos/club/skali/pulls/7 ]] || exit 1
+        jq -s '.[0] + {title: .[1].title, body: .[1].body}' "$pull" - > "$pull.new" && mv "$pull.new" "$pull" && cat "$pull"
+        ;;
+    *) exit 1 ;;
+esac
+STUB
+chmod +x "$tmp/bin/gt"
+
+# deploy_on_gitea <version>: from a clone whose remote has no tags
+deploy_on_gitea() {
+    rm -rf "$person"
+    git clone -q --no-tags "$tmp/club/skali.git" "$person" || return 1
+    echo '{"service": "gitea", "releases": "https://github.com/Club/skali"}' > "$person/.skali.json"
+    env -u GH_TOKEN -u GITHUB_REPOSITORY STATE="$state" PATH="$tmp/bin:$PATH" GIT_CONFIG_COUNT=1 \
+        GIT_CONFIG_KEY_0="url.$origin.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/Club/skali.git \
+        just --justfile "$person/justfile" --working-directory "$person" deploy "$@"
+}
+
+deploys_on_gitea() {
+    two_releases || return 1
+    local gitea="$tmp/club/skali.git" title
+    rm -rf "$gitea" && mkdir -p "$tmp/club"
+    git clone -q --bare --single-branch --branch main --no-tags "$origin" "$gitea"
+    merge "fix: another fault"
+    release || return 1
+    git -C "$gitea" fetch -q --no-tags "$origin" main:main
+    was="$(before)"
+    : > "$state/calls"
+    deploy_on_gitea v0.1.2 > "$tmp/run" 2>&1 || { cat "$tmp/run"; return 1; }
+    [[ "$(git -C "$gitea" show "$branch:$version_file" | sed -n 's/^release: //p')" == v0.1.2 && "$(before)" == "$was" ]] ||
+        { echo "not on Gitea, or GitHub was changed"; return 1; }
+    jq -e '.title == "chore(release): production to v0.1.2" and .base == "main"
+        and (.body | contains("then publishing `main` on GitHub"))' "$state/gitea-pull.json" > /dev/null ||
+        { cat "$state/gitea-pull.json"; return 1; }
+    grep -q 'pulls/7' "$tmp/run" && grep -q "publish main there after the merge" "$tmp/run" || { cat "$tmp/run"; return 1; }
+    ! grep -qE '^gh (pr|api)' "$state/calls" || { cat "$state/calls"; return 1; }
+    # again, and for another version
+    deploy_on_gitea v0.1.2 2>&1 | grep -q 'already moves production to v0.1.2' || return 1
+    deploy_on_gitea v0.1.0 > "$tmp/run" 2>&1 || { cat "$tmp/run"; return 1; }
+    title="$(jq -r .title "$state/gitea-pull.json")"
+    [[ "$title" == *v0.1.0 && "$(grep -c '^gt api -X POST' "$state/calls")" == 1 ]] || { echo "$title"; return 1; }
+}
+check "on Gitea just deploy reads GitHub's releases, and opens and updates the pull request in Gitea" deploys_on_gitea
 
 leaves_the_open_one() {
     fresh

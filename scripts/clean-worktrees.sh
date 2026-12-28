@@ -16,6 +16,7 @@
 # with uncommitted changes, one that a running process works in, and one
 # that holds another worktree.
 source "$(dirname "$0")/lib.sh"
+source "$(dirname "$0")/gitea-lib.sh"
 
 usage="usage: just clean-worktrees [--dry-run] [--targets-only] [--closed]"
 dry_run=false
@@ -91,13 +92,21 @@ confirmed() { # confirmed <folder> <action>
     [[ "$answer" == [yY]* ]]
 }
 
-# What gh says about the pull requests of a branch: merged, closed or nothing.
+# What GitHub, or Gitea, says about the pull requests of a branch: merged, closed or nothing.
 # A pull request counts only if it has every commit of the branch, and an
 # open one keeps the branch as it is.
 pull_request_state() { # pull_request_state <branch> <head commit>
     local requests state oid found=""
-    command -v gh > /dev/null 2>&1 || return 0
-    requests="$(cd "$current" && gh pr list --head "$1" --state all --json state,headRefOid 2> /dev/null)" || return 0
+    if work_is_on_gitea; then
+        command -v gt > /dev/null 2>&1 || return 0
+        requests="$(gitea_pulls "$1" 2> /dev/null)" || return 0
+        # a branch from before the move has its pull request on GitHub
+        [[ "$requests" != "[]" ]] ||
+            requests="$(gh pr list --repo "$(releases_url)" --head "$1" --state all --json state,headRefOid 2> /dev/null)" || return 0
+    else
+        command -v gh > /dev/null 2>&1 || return 0
+        requests="$(cd "$current" && gh pr list --head "$1" --state all --json state,headRefOid 2> /dev/null)" || return 0
+    fi
     while read -r state oid; do
         [[ "$state" == OPEN ]] && return 0
         git -C "$current" merge-base --is-ancestor "$2" "$oid" 2> /dev/null || continue

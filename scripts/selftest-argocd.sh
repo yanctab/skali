@@ -45,7 +45,7 @@ git -C "$repo" commit -qm "a club's skali"
 git clone -q --bare "$repo" "$origin"
 # the remote is reached over ssh, as a developer's is; this stand-in for ssh
 # runs what git asks for in the folder that holds it
-printf '#!/usr/bin/env bash\ncd "%s" && eval "${!#}"\n' "$tmp" > "$tmp/bin/ssh"
+printf '#!/usr/bin/env bash\ncommand="${!#}"\ncd "%s" && eval "${command/ \\'"'"'\\// \\'"'"'}"\n' "$tmp" > "$tmp/bin/ssh"
 chmod +x "$tmp/bin/ssh"
 export GIT_SSH_COMMAND="$tmp/bin/ssh" GIT_SSH_VARIANT=simple
 git -C "$repo" remote add origin git@code.example:club/skali.git
@@ -67,6 +67,17 @@ newer_main() {
 cat > "$tmp/bin/docker" << 'STUB'
 #!/usr/bin/env bash
 echo "docker $*" >> "$STATE/calls"
+# Gitea's container, and the networks it is in
+case "$1 ${2:-}" in
+    "ps "*) [[ -e "$STATE/no-gitea" ]] || echo gitea-1; exit 0 ;;
+    "inspect gitea-1")
+        if [[ -e "$STATE/connected" ]]; then network='"k3d-skali": {}'; else network='"factory": {}'; fi
+        echo "[{\"NetworkSettings\": {\"Networks\": {$network}}}]"
+        exit 0
+        ;;
+    "network connect") touch "$STATE/connected"; exit 0 ;;
+    "network disconnect") rm -f "$STATE/connected"; exit 0 ;;
+esac
 # `docker run <image> describe --json`; docker also writes warnings to stderr
 if [[ "$1" == run ]]; then
     echo "WARNING: the requested image's platform may not match" >&2
@@ -151,6 +162,12 @@ case "${words[0]}" in
             printf '%s\n' "$manifest" > "$STATE/application.yaml"
             git -C "$ORIGIN" rev-parse -q --verify refs/heads/test > "$STATE/test-at-apply" || true
         fi
+        if grep -q '^kind: AppProject$' <<< "$manifest" && grep -q 'name: skali-test$' <<< "$manifest"; then
+            printf '%s\n' "$manifest" > "$STATE/project.yaml"
+        fi
+        if [[ "$(jq -r .kind <<< "$manifest" 2> /dev/null)" == Secret ]]; then
+            printf '%s\n' "$manifest" > "$STATE/key.json"
+        fi
         if grep -q '^kind: ApplicationSet$' <<< "$manifest"; then
             printf '%s\n' "$manifest" > "$STATE/production.yaml"
         fi
@@ -170,7 +187,8 @@ case "${words[0]}" in
                     revision=0000 && rm "$STATE/stale"
                 fi
                 echo "answered $revision" >> "$STATE/calls"
-                printf '{"status":{"sync":{"status":"Synced","revision":"%s"}}}\n' "$revision"
+                printf '{"spec":{"source":{"repoURL":"%s"}},"status":{"sync":{"status":"Synced","revision":"%s"}}}\n' \
+                    "$(sed -n 's/^ *repoURL: "\(.*\)"$/\1/p' "$STATE/application.yaml")" "$revision"
                 ;;
             secret) printf 'the-password' | base64 ;;
             namespace) echo namespace/skali-demo ;;
@@ -196,7 +214,8 @@ fresh() {
     rm -rf "$state" && mkdir -p "$state"
     if [[ "${1:-}" == argocd ]]; then
         touch "$state/argocd"
-        printf 'kind: Application\n' > "$state/application.yaml"
+        printf 'kind: Application\n    repoURL: "%s"\n' "${2:-https://code.example/club/skali.git}" \
+            > "$state/application.yaml"
     fi
 }
 # cluster_just <recipe args...>: just, in the repo, among the stand-ins
@@ -539,6 +558,104 @@ recreates_the_database() {
     [[ "$(call '^answered')" -lt "$(call ' delete cluster')" ]] || { cat "$state/calls"; return 1; }
 }
 check "just try --recreate-database deletes the test environment's database and nothing else" recreates_the_database
+
+# --- a repo on Gitea: the test environment follows Gitea, the rehearsal GitHub ---
+
+# GitHub has an older main, whose version file names what production runs
+hub="$tmp/hub.git" config="$tmp/config" gitea=ssh://git@skali-gitea:2222/club/skali.git
+git clone -q --bare "$origin" "$hub"
+git -C "$hub" update-ref -d refs/heads/test
+git clone -q "$hub" "$tmp/other"
+mkdir -p "$tmp/other/deploy/production"
+printf 'release: v0.7.0\n' > "$tmp/other/deploy/production/version.yaml"
+git -C "$tmp/other" add -A
+git -C "$tmp/other" commit -qm "production to v0.7.0"
+git -C "$hub" fetch -q "$tmp/other" main:main
+rm -rf "$tmp/other"
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$hub.insteadOf" GIT_CONFIG_VALUE_0=https://hub.example/club/skali.git
+export XDG_CONFIG_HOME="$config" GIT_SSH_VARIANT=ssh
+echo '{"service": "gitea", "releases": "https://hub.example/club/skali"}' > "$repo/.skali.json"
+git -C "$repo" remote set-url origin ssh://git@gitea.example:2222/club/skali.git
+# answers `gt api repos/club/skali/pulls/<number>`, from what gh is given above
+cat > "$tmp/bin/gt" << 'STUB'
+#!/usr/bin/env bash
+echo "gt $*" >> "$STATE/calls"
+file="$PULLS/${2##*/}.json"
+[[ -e "$file" ]] || { echo "gt: Not Found (HTTP 404)" >&2; exit 1; }
+jq '{merged: (.state == "MERGED"), state: (if .state == "OPEN" then "open" else "closed" end),
+    head: {repo_id: (if .isCrossRepository then 2 else 1 end)}, base: {repo_id: 1}}' "$file"
+STUB
+chmod +x "$tmp/bin/gt"
+
+needs_a_key() {
+    fresh
+    ! cluster_just argocd-up && grep -q "run 'just read-key club skali' in skali-factory" "$tmp/said" || { said; return 1; }
+    ! grep -qE '^(helm|kubectl) .*(install|apply|create)' "$state/calls" 2> /dev/null || { cat "$state/calls"; return 1; }
+}
+check "on Gitea argocd-up without a key names the command, and changes nothing" needs_a_key
+
+mkdir -p "$config/skali-factory/read-keys/club-skali"
+echo the-key > "$config/skali-factory/read-keys/club-skali/key"
+echo '[skali-gitea]:2222 ssh-ed25519 AAAA' > "$config/skali-factory/read-keys/club-skali/known_hosts"
+
+needs_gitea() {
+    fresh
+    touch "$state/no-gitea"
+    ! cluster_just argocd-up && grep -q "Gitea does not run: run 'just dev' in skali-factory" "$tmp/said" || { said; return 1; }
+}
+check "on Gitea argocd-up says when Gitea does not run" needs_gitea
+
+# Argo CD had the demo from GitHub, as before the move
+moves_to_gitea() {
+    fresh argocd https://hub.example/club/skali.git
+    git -C "$origin" update-ref -d refs/heads/test
+    ! cluster_just try && grep -q "run 'just argocd-up'" "$tmp/said" && [[ "$(test_tip)" == none ]] || { said; return 1; }
+    cluster_just argocd-up || { said; return 1; }
+    grep -q "repoURL: \"$gitea\"" "$state/application.yaml" && grep -q -- "- \"$gitea\"" "$state/project.yaml" ||
+        { cat "$state/application.yaml" "$state/project.yaml"; return 1; }
+    [[ -s "$state/test-at-apply" && "$(git -C "$origin" rev-parse 'test^')" == "$(git -C "$origin" rev-parse main)" ]] ||
+        { echo "test was not made first"; return 1; }
+    ! git -C "$hub" rev-parse -q --verify refs/heads/test > /dev/null || { echo "test is on GitHub"; return 1; }
+}
+check "argocd-up moves the test environment to Gitea, after test is there" moves_to_gitea
+
+gives_the_key() {
+    [[ "$(jq -r '[.metadata.labels[], .stringData.url, .stringData.sshPrivateKey] | join(" ")' "$state/key.json")" == \
+        "repository $gitea the-key" ]] || { cat "$state/key.json"; return 1; }
+    ! grep -q the-key "$tmp/said" "$state/calls" || { echo "the key is shown"; return 1; }
+    grep -q -- '--set-file configs.ssh.extraHosts=.*/club-skali/known_hosts' "$state/calls" &&
+        grep -q 'docker network connect --alias skali-gitea k3d-skali gitea-1' "$state/calls" ||
+        { cat "$state/calls"; return 1; }
+}
+check "Argo CD gets the read-only key, and Gitea is in the cluster's network" gives_the_key
+
+production_stays_on_github() {
+    [[ "$(grep -c 'repoURL: "https://hub.example/club/skali.git"' "$state/production.yaml")" == 2 ]] &&
+        ! grep -q skali-gitea "$state/production.yaml" || { cat "$state/production.yaml"; return 1; }
+    grep -q 'the rehearsal is v0.7.0' "$tmp/said" || { said; return 1; }
+}
+check "the rehearsal of production follows GitHub, and its version file" production_stays_on_github
+
+tries_from_gitea() {
+    rm "$state/connected"
+    cluster_just try 487 || { said; return 1; }
+    git -C "$origin" merge-base --is-ancestor refs/pull/487/head test && [[ -e "$state/connected" ]] || { said; return 1; }
+    ! grep -q '^gh ' "$state/calls" || { echo "GitHub was asked"; return 1; }
+}
+check "just try on Gitea asks Gitea about the pull request, and connects a new container" tries_from_gitea
+
+refuses_on_gitea() {
+    local number words
+    pull 501 third three OPEN true
+    while read -r number words; do
+        ! cluster_just try "$number" && grep -q "$words" "$tmp/said" || { echo "$number"; said; return 1; }
+    done << 'CASES'
+494 pull request #494 is already merged
+501 pull request #501 comes from a fork
+999 there is no pull request #999
+CASES
+}
+check "just try on Gitea refuses what is merged, a fork's or unknown" refuses_on_gitea
 
 if ((failed)); then
     echo "$failed selftest check(s) failed."

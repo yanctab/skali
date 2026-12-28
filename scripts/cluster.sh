@@ -6,6 +6,7 @@
 #   cluster.sh down           remove it and all its data
 source "$(dirname "$0")/lib.sh"
 source "$(dirname "$0")/cluster-lib.sh"
+source "$(dirname "$0")/gitea-lib.sh"
 
 up() {
     local variant="${1:-}" all
@@ -83,6 +84,7 @@ down() {
     fi
     local names=""
     [[ -f "$installed_list" ]] && names="$(tr '\n' ' ' < "$installed_list")"
+    ! work_is_on_gitea || disconnect_gitea
     k3d cluster delete "$SKALI_CLUSTER"
     rm -f "$KUBECONFIG" "$installed_list" "$SKALI_CLUSTER_DIR/argocd-password"
     echo "removed the local cluster; all its data is deleted"
