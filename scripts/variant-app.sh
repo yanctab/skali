@@ -111,8 +111,9 @@ $run
 }
 RUST
 
-# Start from the repo's lock file so the variant gets the same versions
-if [[ -f "$REPO_DIR/Cargo.lock" && ! -f "$app/Cargo.lock" ]]; then
+# Start from the repo's lock file on every build, so the variant has the same
+# versions; cargo then drops what this program does not use
+if [[ -f "$REPO_DIR/Cargo.lock" ]]; then
     cp "$REPO_DIR/Cargo.lock" "$app/Cargo.lock"
 fi
 
