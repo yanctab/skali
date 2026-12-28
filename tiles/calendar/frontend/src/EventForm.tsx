@@ -1,6 +1,14 @@
 import { Button, FormField, Message, Select, TextArea, TextInput } from "@skali/kit";
-import { useId, useState, type ComponentProps, type FormEvent } from "react";
-import { calledByTeams, isGame, movedTo, refusal, values, type EventFields } from "./eventFields";
+import { useEffect, useId, useRef, useState, type ComponentProps, type FormEvent } from "react";
+import {
+  calledByTeams,
+  isGame,
+  missing,
+  movedTo,
+  refusal,
+  values,
+  type EventFields,
+} from "./eventFields";
 import type { Kind } from "./query";
 import { kindNames } from "./schedule";
 
@@ -31,12 +39,29 @@ export function EventForm({
   const [fields, setFields] = useState(initial);
   const [message, setMessage] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
+  // Once a save was tried, what is missing is said, and goes as it is filled in
+  const [tried, setTried] = useState(false);
+  // The field a stopped save moves the focus to: a new object each time
+  const [focusOn, setFocusOn] = useState<{ name: string } | null>(null);
+  const form = useRef<HTMLFormElement>(null);
   const known = useId();
+  const lacking = tried ? missing(fields) : {};
+
+  // After the errors are drawn, so that the field is read out with its own. Out
+  // and back, so that it is read out also when it had the focus already
+  useEffect(() => {
+    if (!focusOn) return;
+    const field = form.current?.querySelector<HTMLElement>(`[name="${focusOn.name}"]`);
+    field?.blur();
+    field?.focus();
+  }, [focusOn]);
+
   // Also the kind the event has, should the view not list it
   const offered = kinds.includes(initial.kind) ? kinds : [...kinds, initial.kind];
 
   function input(name: keyof EventFields) {
     return {
+      name,
       value: fields[name],
       autoComplete: "off",
       onChange: (event: { target: { value: string } }) =>
@@ -51,6 +76,12 @@ export function EventForm({
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage(null);
+    const lacks = Object.keys(missing(fields));
+    if (lacks.length > 0) {
+      setTried(true);
+      setFocusOn({ name: lacks[0] });
+      return;
+    }
     setWaiting(true);
     try {
       await save(values(fields));
@@ -61,14 +92,16 @@ export function EventForm({
   }
 
   return (
-    <form onSubmit={send} className="flex max-w-2xl flex-col gap-4">
+    <form ref={form} onSubmit={send} className="flex max-w-2xl flex-col gap-4">
       {message && <Message>{message}</Message>}
       <FormField
         label="Title"
         hint={isGame(fields.kind) ? "Can be left empty when both teams are filled in." : undefined}
+        error={lacking.title}
       >
-        {/* The form opens above what was tapped: the focus brings it into view */}
-        <TextInput autoFocus required={!calledByTeams(fields)} {...input("title")} />
+        {/* The form opens above what was tapped: the focus brings it into view. Not
+            `required`: the form says what is missing in its own words */}
+        <TextInput autoFocus aria-required={!calledByTeams(fields)} {...input("title")} />
       </FormField>
       <div className="grid gap-4 sm:grid-cols-2">
         <FormField label="Kind">
@@ -101,10 +134,10 @@ export function EventForm({
       </FormField>
       {isGame(fields.kind) && (
         <div className="grid gap-4 sm:grid-cols-2">
-          <FormField label="Home team">
+          <FormField label="Home team" error={lacking.home}>
             <TextInput {...input("home")} />
           </FormField>
-          <FormField label="Away team">
+          <FormField label="Away team" error={lacking.away}>
             <TextInput {...input("away")} />
           </FormField>
           <FormField label="Series">

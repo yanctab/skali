@@ -30,6 +30,8 @@ import {
   eventsPath,
   filtersLabel,
   noFilter,
+  nothingPlanned,
+  onlyClubEvents,
   periodPath,
   startDay,
   stillThere,
@@ -410,6 +412,22 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
 
   const one = preset.noun === "games" ? "game" : "event";
   const events = listed ? [...listed.before, ...listed.ahead] : [];
+  // What the view shows, and the filter it was read with
+  const shown =
+    view === "list"
+      ? listed && events
+      : inPeriod && inPeriod.path === path
+        ? inPeriod.events
+        : null;
+  const shownFilter = (view === "list" && listed?.filter) || filter;
+  // In the list, what is ahead is what is planned, and only when all of it is read
+  const teamHasNothing =
+    shown !== null &&
+    onlyClubEvents(shownFilter, {
+      events: shown,
+      ahead: view === "list" ? (listed?.ahead ?? []) : shown,
+      more: view === "list" && listed !== null && listed.more,
+    });
 
   return (
     <PageLayout
@@ -499,6 +517,8 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
         {view === "list" && listed && events.length === 0 && (
           <p>{emptyText(preset.noun, listed.filter, preset)}</p>
         )}
+        {/* The club events are still listed, under it */}
+        {teamHasNothing && <p>{nothingPlanned(shownFilter.teams.length)}</p>}
         <CalendarViews
           view={view}
           onView={changeView}
@@ -508,13 +528,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
           onDate={setPicked}
           noun={preset.noun}
           timezone={timezone}
-          events={
-            view === "list"
-              ? listed && events
-              : inPeriod && inPeriod.path === path
-                ? inPeriod.events
-                : null
-          }
+          events={shown}
           paging={
             listed
               ? {
