@@ -32,7 +32,7 @@ pub struct Check {
 }
 
 /// A check that stops a send, with nothing more to say.
-fn blocking_check(code: &'static str) -> Check {
+pub(super) fn blocking_check(code: &'static str) -> Check {
     Check {
         code,
         blocks: true,

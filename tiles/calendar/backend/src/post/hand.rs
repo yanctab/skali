@@ -17,7 +17,7 @@ use super::rows::Names;
 use super::{image, mail_recipients, mail_sendings, mail_settings, template};
 
 /// The most characters the edited text has.
-const TEXT_MOST: usize = 5000;
+pub const TEXT_MOST: usize = 5000;
 
 /// The post as the sender has set it up on the page.
 #[derive(Deserialize)]
@@ -44,8 +44,9 @@ pub struct ToEveryone {
 
 /// Why nothing was previewed or sent.
 pub enum Stop {
-    /// What was asked does not fit: the status and reason to answer.
-    Refused(StatusCode, &'static str),
+    /// What was asked does not fit: the status and reason to answer, and the
+    /// row it is about.
+    Refused(StatusCode, &'static str, Option<String>),
     Failed,
 }
 
@@ -82,14 +83,18 @@ fn failed<E>(_: E) -> Stop {
 pub async fn draft(ctx: &Ctx, asked: Asked) -> Result<Draft, Stop> {
     let long = |text: &String| text.chars().count() > TEXT_MOST;
     if asked.text.as_ref().is_some_and(long) {
-        return Err(Stop::Refused(StatusCode::BAD_REQUEST, "text_too_long"));
+        return Err(Stop::Refused(
+            StatusCode::BAD_REQUEST,
+            "text_too_long",
+            None,
+        ));
     }
     let settings = mail_settings::load(ctx.db()).await.map_err(failed)?;
     let weekend = routes::next_weekend(ctx).await.ok_or(Stop::Failed)?;
     let (saturday, sunday) = (weekend.saturday, weekend.sunday);
     let home_games = !weekend.listed.days.is_empty();
     let (days, names_changed) = routes::ticked_days(weekend.listed.days, &asked.rows, &asked.names)
-        .map_err(|(status, reason)| Stop::Refused(status, reason))?;
+        .map_err(|(status, reason, row)| Stop::Refused(status, reason, row))?;
     let rows = !days.is_empty();
     let background = image::background(ctx.db()).await.map_err(failed)?.is_some();
     let made = routes::make(ctx, &weekend.settings, days)
@@ -164,7 +169,7 @@ async fn name_of(ctx: &Ctx, id: Option<UserId>) -> Result<Option<String>, sqlx::
 /// Refuses a draft that a check stops.
 pub fn check(draft: &Draft, to_everyone: bool) -> Result<(), Stop> {
     match checks::blocking(&draft.checks, to_everyone) {
-        Some(code) => Err(Stop::Refused(StatusCode::CONFLICT, code)),
+        Some(code) => Err(Stop::Refused(StatusCode::CONFLICT, code, None)),
         None => Ok(()),
     }
 }
@@ -200,7 +205,7 @@ where
     F: Future<Output = Sent>,
 {
     if draft.saturday != saw.saturday {
-        return Err(Stop::Refused(StatusCode::CONFLICT, "weekend_changed"));
+        return Err(Stop::Refused(StatusCode::CONFLICT, "weekend_changed", None));
     }
     check(&draft, true)?;
     let (ids, addresses): (Vec<i64>, Vec<String>) = draft
@@ -221,7 +226,7 @@ where
     .await
     .map_err(failed)?;
     match sent {
-        ToAll::Refused(why) => Err(Stop::Refused(StatusCode::CONFLICT, why)),
+        ToAll::Refused(why) => Err(Stop::Refused(StatusCode::CONFLICT, why, None)),
         ToAll::Nothing(_) => Err(Stop::Failed),
         ToAll::Sent(sent) => {
             let missed = sent.addresses.iter().filter(|(_, why)| why.is_some());

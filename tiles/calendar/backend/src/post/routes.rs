@@ -108,7 +108,7 @@ pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Resp
     };
     let days = match ticked_days(listed.days, &ticked.rows, &ticked.names) {
         Ok((days, _)) => days,
-        Err((status, reason)) => return refused(status, reason),
+        Err((status, reason, _)) => return refused(status, reason),
     };
     let Some(made) = make(&ctx, &settings, days).await else {
         return failed();
@@ -125,34 +125,36 @@ pub async fn render(ctx: Ctx, body: Result<Json<Ticked>, JsonRejection>) -> Resp
     .into_response()
 }
 
+/// Why ticked rows are refused: the status, the reason and the row it is about.
+pub(super) type NotTicked = (StatusCode, &'static str, Option<String>);
+
 /// The ticked rows of these days, with the shorter names and how many of
-/// those there are, or why the answer
-/// is refused.
+/// those there are, or why the answer is refused.
 pub(super) fn ticked_days(
     mut days: Vec<Day>,
     ticked: &[String],
     names: &HashMap<String, Names>,
-) -> Result<(Vec<Day>, usize), (StatusCode, &'static str)> {
-    let ticked: HashSet<&str> = ticked.iter().map(String::as_str).collect();
+) -> Result<(Vec<Day>, usize), NotTicked> {
     let coming: HashSet<&str> = days
         .iter()
         .flat_map(|day| &day.rows)
         .map(|row| row.id.as_str())
         .collect();
     // A sync can take a game away while the page still lists it
-    if !ticked.is_subset(&coming) {
-        return Err((StatusCode::CONFLICT, "rows_changed"));
+    if let Some(gone) = ticked.iter().find(|row| !coming.contains(row.as_str())) {
+        return Err((StatusCode::CONFLICT, "rows_changed", Some(gone.clone())));
     }
+    let ticked: HashSet<&str> = ticked.iter().map(String::as_str).collect();
     for day in &mut days {
         day.rows.retain(|row| ticked.contains(row.id.as_str()));
     }
     days.retain(|day| !day.rows.is_empty());
     let changed = rename(&mut days, names).map_err(|misnamed| {
-        let reason = match misnamed {
-            Misnamed::Name => "name_invalid",
-            Misnamed::Row(_) => "name_row_not_in_post",
+        let (reason, row) = match misnamed {
+            Misnamed::Name => ("name_invalid", None),
+            Misnamed::Row(row) => ("name_row_not_in_post", Some(row)),
         };
-        (StatusCode::BAD_REQUEST, reason)
+        (StatusCode::BAD_REQUEST, reason, row)
     })?;
     Ok((days, changed))
 }

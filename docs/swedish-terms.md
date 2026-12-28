@@ -109,6 +109,7 @@ names, which by default are "Tränare", "Assisterande tränare", "Coacher" and "
 |---|---|---|
 | mail (a message) | mejl | Chosen by the developer. "E-post" is kept for the address and the system: "e-postadress" |
 | email address | e-postadress | |
+| mail server | e-postserver | The system, so "e-post", not "mejl": "Spara e-postservern" |
 | weekly mail | veckoutskick | |
 | send, send now | skicka, skicka nu | |
 | sending (noun) | utskick | |

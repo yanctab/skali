@@ -25,7 +25,9 @@ export interface TabsProps {
 }
 
 // The line under the row is a shadow, so that the selected tab's lies over it
-// in a row that scrolls
+// in a row that scrolls. A tab is `relative` so that the hidden words of its
+// mark are placed in it, inside the row: otherwise, out at the row's far end,
+// they widen the page on a phone
 const looks = {
   light: {
     row: "shadow-[inset_0_-1px_0_var(--theme-border)]",
@@ -99,7 +101,7 @@ export function useTabs({ label, tabs, on = "light", selected: chosen, onSelect 
           aria-selected={tab.id === selected}
           tabIndex={tab.id === selected ? 0 : -1}
           onClick={() => setSelected(tab.id)}
-          className={`min-h-11 shrink-0 cursor-pointer border-b-3 px-3.5 font-[650] whitespace-nowrap ease-(--motion-ease) focus-visible:-outline-offset-2 motion-safe:transition-colors motion-safe:duration-(--motion-duration) ${
+          className={`relative min-h-11 shrink-0 cursor-pointer border-b-3 px-3.5 font-[650] whitespace-nowrap ease-(--motion-ease) focus-visible:-outline-offset-2 motion-safe:transition-colors motion-safe:duration-(--motion-duration) ${
             looks[on][tab.id === selected ? "selected" : "other"]
           }`}
         >

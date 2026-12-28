@@ -15,7 +15,7 @@ use super::routes::{failed, refused};
 
 fn stopped(stop: Stop) -> Response {
     match stop {
-        Stop::Refused(status, reason) => refused(status, reason),
+        Stop::Refused(status, reason, _) => refused(status, reason),
         Stop::Failed => failed(),
     }
 }
