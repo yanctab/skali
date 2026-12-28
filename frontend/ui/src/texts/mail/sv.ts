@@ -1,7 +1,7 @@
 import type { en } from "./en";
 
 export const sv: typeof en = {
-  title: "Mejlserver",
+  title: "E-postserver",
   loading: "Läser in mejlinställningarna.",
   loadFailed: "Kunde inte läsa in mejlinställningarna. Ladda om sidan.",
   setUp: "Inställt",
@@ -33,10 +33,10 @@ export const sv: typeof en = {
   sender: "Avsändaradress",
   senderName: "Avsändarnamn",
   isTestInbox: "Det här är en testinkorg",
-  save: "Spara mejlservern",
+  save: "Spara e-postservern",
   saved: "Sparat.",
   saveFailed: "Kunde inte spara mejlinställningarna. Försök igen.",
-  noHost: "Skriv mejlserverns namn.",
+  noHost: "Skriv e-postserverns namn.",
   noSender: "Skriv adressen som mejlen skickas från.",
   badSender: "Skriv en enda adress, som namn@domän.",
   noPassword: "Skriv lösenordet, eller lämna Användare tomt.",
@@ -49,7 +49,7 @@ export const sv: typeof en = {
   testSent: (to) => `Provmejlet skickades till ${to}.`,
   testCaught: (to) =>
     `Provmejlet till ${to} gick till testinkorgen. Ingen får det i sin egen e-post.`,
-  testNotConfigured: "Ingen mejlserver är inställd. Spara en och skicka sedan provmejlet igen.",
+  testNotConfigured: "Ingen e-postserver är inställd. Spara en och skicka sedan provmejlet igen.",
   testUnreachable: (server) => `skali når inte ${server}. Kontrollera servern och porten.`,
   testEncryption: (server) =>
     `skali kan inte upprätta en krypterad anslutning till ${server}. Kontrollera krypteringen, porten och serverns certifikat.`,
