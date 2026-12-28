@@ -1,21 +1,23 @@
 // Why the server refused a change to a tile, in words.
 
 import { ApiError } from "@skali/client";
+import { groupsTexts } from "./texts/groups";
 
+// Only for the panel, whose texts are not moved yet; elsewhere groupsTexts.tileGone
 export const tileGone = "That tile no longer exists.";
 
-/** By the server's reason. */
-const refusals: Record<string, string> = {
-  tile_not_public: "This tile cannot be given to the public.",
-  forbidden: "You are no longer allowed to change tiles.",
-  cross_site: "The server does not accept changes from this address.",
+/** By the server's reason. Asked when shown, so in the language in force. */
+const refusals: Record<string, () => string> = {
+  tile_not_public: () => groupsTexts.tileNotPublic,
+  forbidden: () => groupsTexts.tilesForbidden,
+  cross_site: () => groupsTexts.crossSite,
 };
 
 export function tileRefusal(error: unknown): string {
   const refused = error instanceof ApiError ? error : null;
   // A tile that is gone is refused without a reason
   if (refused?.status === 404) {
-    return tileGone;
+    return groupsTexts.tileGone;
   }
-  return refusals[refused?.reason ?? ""] ?? "Could not change the tile. Try again.";
+  return refusals[refused?.reason ?? ""]?.() ?? groupsTexts.tileFailed;
 }
