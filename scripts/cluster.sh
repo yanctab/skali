@@ -32,6 +32,7 @@ up() {
     create_authority
     install_cert_manager
     install_cloudnative_pg
+    install_barman_cloud
     install_mailpit
     echo "Mails sent here show in Mailpit at https://mailpit.localhost"
 

@@ -21,6 +21,8 @@ spec:
     - { group: cert-manager.io, kind: Certificate }
     - { group: networking.k8s.io, kind: Ingress }
     - { group: postgresql.cnpg.io, kind: Cluster }
+    - { group: postgresql.cnpg.io, kind: ScheduledBackup }
+    - { group: barmancloud.cnpg.io, kind: ObjectStore }
 ---
 # Writes the Application from the version file's fields. Without the file there
 # is none. It never deletes: not the Application, when the file is gone or cannot

@@ -372,12 +372,13 @@ profile, or it logs you out of the first one.
 
 ## The local cluster
 
-**Nothing important belongs in this cluster.** There are no backups, and `just cluster-down`
-deletes everything in it.
+**Nothing important belongs in this cluster.** `just cluster-down` deletes everything in it. Only
+the rehearsal is [backed up](#backups), to this same machine, and restoring is not built yet.
 
 `just cluster-up [variant]` runs skali in a Kubernetes cluster on your own machine
 ([ADR 0026](docs/adr/0026-first-local-cluster.md)). It creates the cluster (k3d), installs
-cert-manager, CloudNativePG and [Mailpit](#mail-in-the-local-cluster), builds the variant's images,
+cert-manager, CloudNativePG with its Barman Cloud plugin (for [backups](#backups)) and
+[Mailpit](#mail-in-the-local-cluster), builds the variant's images,
 loads them into the cluster, installs the Helm chart in `deploy/chart` and ends by printing an HTTPS address that it has checked, the one
 [its values file](#the-values-file) sets, such as `https://skali-demo.localhost`. Without a variant
 it takes the repo's only one, else `demo`.
@@ -523,7 +524,7 @@ interrupted; start it again when the update is done.
 ### Seeing what runs, and why something does not
 
 ```
-just status demo   api, site, the database, the certificate and the last ticks, each with its health
+just status demo   api, site, the database and its backups, the certificate and the last ticks
 just logs demo     the log of api: its migration, then skali serve
 ```
 
@@ -661,8 +662,8 @@ takes the database and its backups with it.
 
 It is [RustFS](https://github.com/rustfs/rustfs), an S3 server in one container,
 `skali-backup-storage`, on the cluster's Docker network only. It has no port on your machine and no
-other machine reaches it; in the cluster it is `http://skali-backup-storage:9000`. Nothing backs up
-to it yet.
+other machine reaches it; in the cluster it is `http://skali-backup-storage:9000`. The
+[backups](#backups) go there.
 
 | Command | What it does |
 | --- | --- |
@@ -678,6 +679,46 @@ Its data is the Docker volume `skali-backup-storage`, which `just cluster-down` 
 just secrets-apply demo-production
 just backup-storage-up demo-production
 ```
+
+## Backups
+
+A deployment whose values say so is backed up to [the backup storage](#the-backup-storage), by
+CloudNativePG's Barman Cloud plugin ([ADR 0035](docs/adr/0035-secrets-backups-and-restore.md)):
+
+```yaml
+backups:
+  enabled: true # off by default
+  retention: 7d # any moment this far back can be restored; older backups are removed
+```
+
+The rehearsal has them; the test environment and the examples do not. A base backup, a full copy, is
+made as soon as they are switched on and then every night at 03:00 UTC, and every change (the WAL,
+Postgres's log) is written as it happens. Switching them on restarts the database once. **Restoring
+is not built yet**; it comes with `just db-restore`
+([#541](https://github.com/yanctab/skali/issues/541)).
+
+`just status <deployment>` shows the age of the latest backup and whether the log is being written,
+or that the deployment has no backups. It can take some minutes before a storage that has stopped
+shows. While the log is not written, Postgres keeps it in the database's own storage, which fills up
+in time.
+
+**Backups are filed under the database's own name**, in a place for each deployment:
+`skali-backups/skali-<deployment>/database`. CloudNativePG refuses to write where another database's
+backups are, and skali never turns that check off. So after `just cluster-down` the new, empty
+database is not backed up: it runs, the old backups are left as they are, and `just status` says
+that the name is taken. Keep the storage as it is if you want the old data back. To start over
+without it, `just backup-storage-delete` (every deployment's backups go), then
+`just backup-storage-up <deployment>`.
+
+**Before the first release with backups**, on a machine that already has the rehearsal:
+
+```
+just argocd-up                           installs the plugin and lets Argo CD install the new kinds
+just secrets-apply demo-production       the access to the storage, as the Secret backup-storage
+just backup-storage-up demo-production
+```
+
+A variant's own deployment can switch backups on in the local cluster in the same way.
 
 ## The test environment
 

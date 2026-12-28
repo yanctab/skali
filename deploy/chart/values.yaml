@@ -16,6 +16,16 @@ database:
   # the storage of the database
   size: 1Gi
 
+# backups of the database to the storage outside the cluster: a full one every
+# night, and every change as it happens (ADR 0035). They need the Barman Cloud
+# plugin, which `just cluster-up` installs, and the Secret `backup-storage`,
+# which `just secrets-apply` makes
+backups:
+  enabled: false
+  # how long they are kept: any moment this far back can be restored. A number
+  # followed by d, w or m: days, weeks or months
+  retention: 7d
+
 # when `skali tick` runs what is due
 tick:
   # in cron's five fields: every day at 05:00

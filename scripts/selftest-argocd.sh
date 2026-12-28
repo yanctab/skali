@@ -296,7 +296,8 @@ leaves_argocds_deployment() {
     cluster_just cluster-up || { said; return 1; }
     ! installed_with_helm skali-demo && ! grep -q '^docker build' "$state/calls" ||
         { echo "it was built or installed"; cat "$state/calls"; return 1; }
-    installed_with_helm cloudnative-pg || { echo "the shared tools were left out"; return 1; }
+    installed_with_helm cloudnative-pg && installed_with_helm plugin-barman-cloud ||
+        { echo "the shared tools were left out"; return 1; }
     grep -q "Argo CD owns skali-demo.*'just try'" "$tmp/said" || { said; return 1; }
 }
 check "cluster-up leaves a deployment that Argo CD owns alone and names just try" leaves_argocds_deployment
@@ -326,6 +327,7 @@ takes_over() {
     cluster_just argocd-up || { said; return 1; }
     ! grep -qE '^helm .*(uninstall|delete) ' "$state/calls" || { echo "helm uninstall"; return 1; }
     ! installed_with_helm skali-demo || { echo "Helm installed the demo"; return 1; }
+    installed_with_helm plugin-barman-cloud || { echo "no backup plugin"; return 1; }
     # test is there, with the images loaded, before Argo CD is told to follow it
     [[ -s "$state/test-at-apply" && "$(cat "$state/test-at-apply")" == "$(test_tip)" &&
         "$(git -C "$origin" rev-parse 'test^')" == "$(git -C "$origin" rev-parse main)" ]] ||

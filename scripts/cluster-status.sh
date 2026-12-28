@@ -127,6 +127,73 @@ ticks() {
     done <<< "$runs"
 }
 
+# backups <clusters>: the latest backup of the database and whether its log is
+# being written, or that the deployment has none
+backups() {
+    local cluster plugin name primary archiving store_name stores made window success failed latest="" age="" newest
+    cluster="$(jq -c 'first(.items[] | select(.metadata.name == "database"))' <<< "$1")"
+    [[ -n "$cluster" ]] || return 0
+    plugin="$(jq -c 'first(.spec.plugins[]? | select(.name == "barman-cloud.cloudnative-pg.io"))' <<< "$cluster")"
+    if [[ -z "$plugin" ]]; then
+        line backup none "this deployment has no backups"
+        return
+    fi
+    # the name the backups are filed under
+    name="$(jq -r '.parameters.serverName // "database"' <<< "$plugin")"
+    store_name="$(jq -r .parameters.barmanObjectName <<< "$plugin")"
+    archiving="$(jq -c 'first(.status.conditions[]? | select(.type == "ContinuousArchiving"))' <<< "$cluster")"
+
+    # CloudNativePG refuses to write where another database's backups are, and
+    # only the plugin's log says that this is why
+    if [[ "$(jq -r .status <<< "$archiving")" == False ]]; then
+        primary="$(jq -r '.status.currentPrimary // "database-1"' <<< "$cluster")"
+        if grep -q 'Expected empty archive' <<< "$(container_log "$primary" plugin-barman-cloud 0 --tail=200)"; then
+            line backup "not ok" "the name $name is taken: the storage has another database's backups under it"
+            detail <<< "They are left as they are, and this database is not backed up.
+To bring the old data back, keep the storage as it is: it can be restored into a database with a new name.
+Starting over without it deletes every deployment's backups:
+run 'just backup-storage-delete', then 'just backup-storage-up $deployment'."
+            line "backup log" "not ok" "it is not being written"
+            return
+        fi
+    fi
+
+    stores="$(items objectstores.barmancloud.cnpg.io)"
+    window="$(jq -c --arg store "$store_name" --arg name "$name" \
+        'first(.items[] | select(.metadata.name == $store)).status.serverRecoveryWindow[$name] // {}' <<< "$stores")"
+    success="$(jq -r '.lastSuccessfulBackupTime // ""' <<< "$window")"
+    [[ -z "$success" ]] || latest="latest $(age_of "$success") old"
+    # the newest backup that has ended
+    newest="$(items backups.postgresql.cnpg.io | jq -c '[.items[] | select(.spec.cluster.name == "database"
+        and (.status.phase == "completed" or .status.phase == "failed"))]
+        | sort_by(.metadata.creationTimestamp) | last // {}')"
+    if [[ "$(jq -r '.status.phase // ""' <<< "$newest")" == failed ]]; then
+        failed="the last one failed: $(jq -r '.status.error // "no reason given"' <<< "$newest")"
+    elif jq -e '(.lastFailedBackupTime // "") > (.lastSuccessfulBackupTime // "")' <<< "$window" > /dev/null; then
+        failed="the last one failed"
+    fi
+    if [[ -n "${failed:-}" ]]; then
+        line backup "not ok" "$failed; ${latest:-there is no good one}"
+    elif [[ -z "$latest" ]]; then
+        line backup "not ok" "there is none yet"
+    else
+        line backup ok "$latest, made $success"
+    fi
+
+    case "$(jq -r '.status // ""' <<< "$archiving")" in
+        True) line "backup log" ok "being written" ;;
+        False) line "backup log" "not ok" "it is not being written: $(jq -r .message <<< "$archiving")" ;;
+        *) line "backup log" "not ok" "none has been written yet" ;;
+    esac
+}
+
+# age_of <time>: how long ago it was, in the largest whole unit
+age_of() {
+    jq -rn --arg time "$1" '((now - ($time | fromdate)) | floor) as $s
+        | if $s < 3600 then "\($s / 60 | floor)m" elif $s < 172800 then "\($s / 3600 | floor)h"
+          else "\($s / 86400 | floor)d" end'
+}
+
 deployments="$(items deployments)"
 database="$(items clusters.postgresql.cnpg.io)"
 certificates="$(items certificates.cert-manager.io)"
@@ -137,6 +204,7 @@ echo "$namespace"
 app api
 app site
 part database "$ready" "$message" "$database" database
+backups "$database"
 part certificate "$ready" "$message" "$certificates" address
 ticks
 if ((${#failing[@]})); then

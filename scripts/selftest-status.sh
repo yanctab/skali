@@ -143,6 +143,89 @@ status_shows_what_is_not_healthy() {
 }
 check "just status shows each part that is not healthy, and why" status_shows_what_is_not_healthy
 
+no_backups_are_said_to_be_none() {
+    healthy
+    cluster_just status demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    says '^ +backup +none +this deployment has no backups' && ! grep -q 'not healthy' "$tmp/said"
+}
+check "just status says that a deployment without backups has none" no_backups_are_said_to_be_none
+
+# ago <date -d words>: such a time, as Kubernetes writes it
+ago() { date -u -d "$1 ago" +%Y-%m-%dT%H:%M:%SZ; }
+
+# backed_up <archiving: True|False>: a healthy deployment with backups, the last
+# made 3 hours ago
+backed_up() {
+    healthy
+    items "{\"metadata\":{\"name\":\"database\"},\"spec\":{\"plugins\":[{\"name\":\"barman-cloud.cloudnative-pg.io\",\"parameters\":{\"barmanObjectName\":\"database\",\"serverName\":\"database\"}}]},\"status\":{\"currentPrimary\":\"database-1\",\"conditions\":[{\"type\":\"Ready\",\"status\":\"True\"},{\"type\":\"ContinuousArchiving\",\"status\":\"$1\",\"message\":\"exit status 1\"}]}}" \
+        > "$state/database.json"
+    recovery_window "\"lastSuccessfulBackupTime\":\"$(ago '3 hours')\""
+}
+# recovery_window <fields>: what the plugin says the storage has
+recovery_window() {
+    items "{\"metadata\":{\"name\":\"database\"},\"status\":{\"serverRecoveryWindow\":{\"database\":{$1}}}}" \
+        > "$state/objectstores.json"
+}
+# backup <name> <created> <phase> [error]
+backup() {
+    echo "{\"metadata\":{\"name\":\"$1\",\"creationTimestamp\":\"$2\"},\"spec\":{\"cluster\":{\"name\":\"database\"}},\"status\":{\"phase\":\"$3\",\"error\":\"${4:-}\"}}"
+}
+status_of_backups() {
+    cluster_just status demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+}
+
+status_shows_the_latest_backup_and_the_log() {
+    backed_up True
+    status_of_backups &&
+        says '^ +backup +ok +latest 3h old' '^ +backup log +ok +being written' &&
+        ! grep -q 'not healthy' "$tmp/said"
+}
+check "just status shows the age of the latest backup and that the log is written" \
+    status_shows_the_latest_backup_and_the_log
+
+no_backup_is_a_fault() {
+    backed_up True
+    recovery_window ''
+    status_of_backups && says '^ +backup +not ok +there is none yet' '^not healthy: backup$'
+}
+check "just status shows that there is no backup as a fault" no_backup_is_a_fault
+
+a_failed_backup_is_a_fault() {
+    backed_up True
+    items "$(backup database-1 "$(ago '1 day')" completed)" \
+        "$(backup database-2 "$(ago '1 hour')" failed 'no access to the storage')" > "$state/backups.json"
+    status_of_backups &&
+        says '^ +backup +not ok +the last one failed: no access to the storage; latest 3h old' '^not healthy: backup$'
+}
+check "just status shows a failed backup as a fault, and the age of the one before" a_failed_backup_is_a_fault
+
+a_failure_the_storage_knows_of_is_a_fault() {
+    backed_up True
+    recovery_window "\"lastSuccessfulBackupTime\":\"$(ago '3 hours')\",\"lastFailedBackupTime\":\"$(ago '1 hour')\""
+    status_of_backups && says '^ +backup +not ok +the last one failed; latest 3h old'
+}
+check "just status shows a failure after the latest backup as a fault" a_failure_the_storage_knows_of_is_a_fault
+
+a_stopped_log_is_a_fault() {
+    backed_up False
+    status_of_backups &&
+        says '^ +backup log +not ok +it is not being written: exit status 1' '^not healthy: backup log$'
+}
+check "just status shows a stopped log as a fault" a_stopped_log_is_a_fault
+
+# what the plugin logs when CloudNativePG's check refuses the place; the storage
+# then holds the other database's backups, whose age must not pass for this one's
+a_taken_name_is_said_with_what_to_do() {
+    backed_up False
+    echo 'ERROR: WAL archive check failed for server database: Expected empty archive' \
+        > "$state/log-database-1-plugin-barman-cloud"
+    status_of_backups &&
+        says '^ +backup +not ok +the name database is taken' 'left as they are' \
+            "just backup-storage-delete.*just backup-storage-up demo" '^not healthy: backup' &&
+        ! grep -q '3h old' "$tmp/said"
+}
+check "just status says that the backup name is taken, and what to do" a_taken_name_is_said_with_what_to_do
+
 # pod <name> <app> <init container statuses> <container statuses>
 pod() {
     echo "{\"metadata\":{\"name\":\"$1\",\"labels\":{\"app.kubernetes.io/name\":\"$2\"}},\"status\":{\"initContainerStatuses\":[$3],\"containerStatuses\":[$4]}}"
@@ -279,6 +362,13 @@ a_failed_shared_tool_says_where_to_look() {
 }
 check "a failed install of cert-manager shows its events and points to status and logs" \
     a_failed_shared_tool_says_where_to_look
+
+a_failed_backup_plugin_is_named() {
+    healthy
+    fails_to_install plugin-barman-cloud || return 1
+    says 'the Barman Cloud plugin did not install'
+}
+check "cluster-up installs the backup plugin, and says when that fails" a_failed_backup_plugin_is_named
 
 # What skali answers with, for the stand-in curl: the panel's start page, and
 # that it is well

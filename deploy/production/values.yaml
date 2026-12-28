@@ -2,3 +2,8 @@
 # pull request has it. Argo CD reads this file from that release's tag, so a
 # change here takes a release. The images are named in version.yaml, next to it.
 address: skali-demo-production.localhost
+
+# Backed up to the storage outside the cluster, and kept 7 days (ADR 0035 P5)
+backups:
+  enabled: true
+  retention: 7d

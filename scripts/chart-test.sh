@@ -209,6 +209,46 @@ has "$database" 'argocd.argoproj.io/sync-options: Prune=false,Delete=false' \
     "Argo CD may remove the database"
 echo "ok   chart: protects the database from removal by Argo CD"
 
+# Backups (ADR 0035): off unless a deployment switches them on
+! grep -qE 'barman|ObjectStore|ScheduledBackup' <<< "$(helm template skali-demo "$chart" "${values[@]}")" ||
+    die "chart: has backups without being told to"
+for example in "$SKALI_DIR"/examples/*/values.yaml; do
+    out="$(helm template skali-demo "$chart" "${values[@]}" -f "$example")" ||
+        die "chart: does not render with $example"
+    ! grep -qE 'barman|ScheduledBackup' <<< "$out" || die "chart: $example has backups"
+done
+echo "ok   chart: has no backups unless they are switched on, and no example has"
+
+on=(--set backups.enabled=true --namespace skali-club)
+store="$(rendered backup.yaml "${on[@]}")" || exit 1
+has "$store" 'kind: ObjectStore' "backups on give no storage for them"
+has "$store" 'destinationPath: s3://skali-backups/skali-club' "a deployment has no place of its own in the storage"
+has "$store" 'endpointURL: http://skali-backup-storage:9000' "the backups do not go to the storage"
+has "$store" 'retentionPolicy: "7d"' "old backups are not removed after 7 days"
+has "$store" 'kind: ScheduledBackup' "backups on give no schedule"
+has "$store" 'schedule: "0 0 3 * * *"' "there is not one base backup a day"
+has "$store" 'immediate: true' "a new database gets no first backup at once"
+has "$store" 'method: plugin' "the base backup is not made by the plugin"
+kept="$(rendered backup.yaml "${on[@]}" --set backups.retention=30d)" || exit 1
+has "$kept" 'retentionPolicy: "30d"' "a deployment cannot set how long backups are kept"
+echo "ok   chart: backs up daily to a place of its own, and removes old backups after a set time"
+
+backed_up="$(rendered database.yaml "${on[@]}")" || exit 1
+has "$backed_up" 'name: barman-cloud.cloudnative-pg.io' "the database does not have the backup plugin"
+has "$backed_up" 'isWALArchiver: true' "the database's log is not written to the storage"
+# the database's own name (ADR 0035 P3)
+has "$backed_up" 'serverName: database' "the backups are not filed under the database's own name"
+# CloudNativePG refuses to write where another database's backups are; nothing turns that off
+! grep -rq 'skipEmptyWalArchiveCheck' "$SKALI_DIR/deploy" ||
+    die "chart: turns off the check that keeps a database from writing over another's backups"
+echo "ok   chart: writes the log under the database's own name, with the empty-archive check on"
+
+refuses backups.enabeld
+! helm template skali-demo "$chart" "${values[@]}" --set backups.retention=forever > /dev/null 2>&1 ||
+    die "chart: a retention that the storage cannot read is not refused"
+grep -qE 'kind: ScheduledBackup' <<< "$rehearsal" || die "chart: the rehearsal has no backups"
+echo "ok   chart: backs up the rehearsal, and refuses an unknown value of backups"
+
 # What Argo CD is given (deploy/cluster/argocd)
 argocd="$SKALI_DIR/deploy/cluster/argocd"
 [[ -f "$argocd/project.yaml" && -f "$argocd/application.yaml" ]] || die "argocd: no project or Application"
