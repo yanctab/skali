@@ -10,8 +10,8 @@ import {
 import { Badge, Button, FormField, Hint, Message, Select, Summary } from "@skali/kit";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { client } from "./client";
+import { groupsTexts } from "./texts/groups";
 import { usersTexts } from "./texts/users";
-import { notOnPanel } from "./tileMarks";
 import { tileRefusal } from "./tileRefusals";
 import { userGone } from "./userRefusals";
 
@@ -165,7 +165,7 @@ export function UserTiles({ user, groups, onChanged, onGone }: UserTilesProps) {
                       })}
                     </p>
                     {!tile.enabled && <Hint>{usersTexts.switchedOffHint}</Hint>}
-                    {!tile.on_panel && <Hint>{notOnPanel}</Hint>}
+                    {!tile.on_panel && <Hint>{groupsTexts.notOnPanel}</Hint>}
                   </div>
                   {tile.reasons.includes("direct") && (
                     <Button

@@ -1,9 +1,4 @@
 {
-  "frontend/ui/src/GroupsPage.tsx": {
-    "skali/page-texts": {
-      "count": 42
-    }
-  },
   "frontend/ui/src/MenuBar.tsx": {
     "skali/page-texts": {
       "count": 2
@@ -39,24 +34,14 @@
       "count": 5
     }
   },
-  "frontend/ui/src/groupRefusals.ts": {
-    "skali/page-texts": {
-      "count": 7
-    }
-  },
   "frontend/ui/src/themeVars.ts": {
     "skali/page-texts": {
       "count": 4
     }
   },
-  "frontend/ui/src/tileMarks.ts": {
-    "skali/page-texts": {
-      "count": 1
-    }
-  },
   "frontend/ui/src/tileRefusals.ts": {
     "skali/page-texts": {
-      "count": 5
+      "count": 1
     }
   },
   "frontend/ui/src/userMenu.tsx": {

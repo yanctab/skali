@@ -24,7 +24,7 @@ import {
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { client } from "./client";
 import { byTitle } from "./groupMembers";
-import { groupGone } from "./groupRefusals";
+import { groupsTexts } from "./texts/groups";
 import { tileRefusal } from "./tileRefusals";
 import { queryUsers } from "./userQuery";
 import { userGone } from "./userRefusals";
@@ -201,7 +201,7 @@ export function TileEditBox(props: TileEditBoxProps) {
       now?.groups &&
       !now.groups.some((group) => group.name === to.group)
     ) {
-      setMessage(groupGone);
+      setMessage(groupsTexts.groupGone);
     } else if (
       now?.users &&
       grantedUser(to).some((id) => !now.users!.some((user) => user.id === id))

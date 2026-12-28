@@ -1,7 +1,8 @@
 import { ApiError, type Group, type UserSummary } from "@skali/client";
 import { useState } from "react";
 import { missingFromMembership } from "./groupMembers";
-import { groupGone, groupRefusal } from "./groupRefusals";
+import { groupRefusal } from "./groupRefusals";
+import { groupsTexts } from "./texts/groups";
 import { userGone } from "./userRefusals";
 
 /** What a page has after reading anew. */
@@ -55,7 +56,7 @@ export function useGroupChange(
     if (missing === "user") {
       onGone(userGone());
     } else if (missing === "group" || notFound) {
-      onGone(groupGone);
+      onGone(groupsTexts.groupGone);
     } else {
       setMessage(refusal);
     }

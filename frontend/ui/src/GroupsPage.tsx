@@ -18,11 +18,10 @@ import { Users } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { client } from "./client";
 import { byTitle, groupMembers, nonMembers } from "./groupMembers";
-import { groupGone } from "./groupRefusals";
 import { Reveal } from "./Reveal";
 import { useSession } from "./session";
-import { notOnPanel } from "./tileMarks";
-import { tileGone, tileRefusal } from "./tileRefusals";
+import { groupsTexts } from "./texts/groups";
+import { tileRefusal } from "./tileRefusals";
 import { useGroupChange, type Lists } from "./useGroupChange";
 
 interface ChangeProps {
@@ -42,12 +41,7 @@ function CreateGroup({ onChanged, onGone }: ChangeProps) {
     const name = String(form.get("name"));
     // Without a title, the server takes the name
     const title = String(form.get("title")).trim() || undefined;
-    if (
-      await change(
-        () => client.createGroup({ name, title }),
-        "Could not create the group. Try again.",
-      )
-    ) {
+    if (await change(() => client.createGroup({ name, title }), groupsTexts.createFailed)) {
       element.reset();
     }
   }
@@ -56,17 +50,17 @@ function CreateGroup({ onChanged, onGone }: ChangeProps) {
     <section aria-labelledby={heading}>
       <Panel>
         <SectionTitle id={heading} icon={<Users size={20} />}>
-          Create a group
+          {groupsTexts.createHeading}
         </SectionTitle>
         <form onSubmit={create} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <FormField label="Name">
+          <FormField label={groupsTexts.name}>
             <TextInput name="name" required autoCapitalize="none" />
           </FormField>
-          <FormField label="Title (optional)">
+          <FormField label={groupsTexts.titleOptional}>
             <TextInput name="title" />
           </FormField>
           <Button type="submit" disabled={waiting}>
-            Create
+            {groupsTexts.create}
           </Button>
         </form>
         {message && <Message>{message}</Message>}
@@ -93,7 +87,7 @@ function Members({ group, users, onChanged, onGone }: GroupProps) {
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const user = Number(new FormData(event.currentTarget).get("user"));
-    await change(() => client.addMember(group.name, user), "Could not add the member. Try again.", {
+    await change(() => client.addMember(group.name, user), groupsTexts.addMemberFailed, {
       userId: user,
       groupName: group.name,
     });
@@ -101,11 +95,11 @@ function Members({ group, users, onChanged, onGone }: GroupProps) {
 
   return (
     <details>
-      <Summary>Members</Summary>
+      <Summary>{groupsTexts.members}</Summary>
       <div className="mt-3 flex flex-col gap-3">
-        {!members && <Message>The users could not be loaded.</Message>}
-        {members?.length === 0 && <p>No members yet.</p>}
-        <ul aria-label={`Members of ${group.name}`} className="flex flex-col gap-2">
+        {!members && <Message>{groupsTexts.usersLoadFailed}</Message>}
+        {members?.length === 0 && <p>{groupsTexts.noMembers}</p>}
+        <ul aria-label={groupsTexts.membersOf(group.name)} className="flex flex-col gap-2">
           {members?.map((user) => (
             <li key={user.id} className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
@@ -115,26 +109,26 @@ function Members({ group, users, onChanged, onGone }: GroupProps) {
               <Button
                 variant="quiet"
                 size="sm"
-                aria-label={`Remove ${user.email}`}
+                aria-label={groupsTexts.removeMember(user.email)}
                 disabled={waiting}
                 onClick={() =>
                   void change(
                     () => client.removeMember(group.name, user.id),
-                    "Could not remove the member. Try again.",
+                    groupsTexts.removeMemberFailed,
                     { userId: user.id, groupName: group.name },
                   )
                 }
               >
-                Remove
+                {groupsTexts.remove}
               </Button>
             </li>
           ))}
         </ul>
         {others.length > 0 && (
           <form onSubmit={add} className="flex flex-col gap-2 sm:flex-row sm:items-end">
-            <FormField label="Add a member">
+            <FormField label={groupsTexts.addMember}>
               <Select name="user" required defaultValue="">
-                <option value="">Choose a user</option>
+                <option value="">{groupsTexts.chooseUser}</option>
                 {others.map((user) => (
                   <option key={user.id} value={user.id}>
                     {user.display_name} ({user.email})
@@ -143,7 +137,7 @@ function Members({ group, users, onChanged, onGone }: GroupProps) {
               </Select>
             </FormField>
             <Button type="submit" disabled={waiting}>
-              Add
+              {groupsTexts.add}
             </Button>
           </form>
         )}
@@ -200,9 +194,9 @@ function Tiles({ group, tiles, onChanged, onGone }: TilesProps) {
     }
     const current = lists?.groups.find((other) => other.name === group.name);
     if (lists && !current) {
-      onGone(groupGone);
+      onGone(groupsTexts.groupGone);
     } else if (lists?.tiles && !lists.tiles.some((tile) => tile.id === tileId)) {
-      setMessage(tileGone);
+      setMessage(groupsTexts.tileGone);
     } else if (current?.tiles.includes(tileId) !== granted) {
       // Without an answer to go by, no more can be said
       setMessage(tileRefusal(null));
@@ -211,14 +205,14 @@ function Tiles({ group, tiles, onChanged, onGone }: TilesProps) {
 
   return (
     <details>
-      <Summary>Tiles</Summary>
+      <Summary>{groupsTexts.tiles}</Summary>
       <div className="mt-3 flex flex-col gap-3">
-        {!tiles && <Message>The tiles could not be loaded.</Message>}
-        {tiles?.length === 0 && <p>This build has no tiles.</p>}
+        {!tiles && <Message>{groupsTexts.tilesLoadFailed}</Message>}
+        {tiles?.length === 0 && <p>{groupsTexts.noTiles}</p>}
         {tiles && tiles.length > 0 && (
           <fieldset className="min-w-0">
             <legend className="mb-2">
-              <Hint as="span">Tiles the group {group.title} may see</Hint>
+              <Hint as="span">{groupsTexts.tilesLegend(group.title)}</Hint>
             </legend>
             <ul className="flex flex-col gap-2">
               {tiles.map((tile) => (
@@ -231,9 +225,9 @@ function Tiles({ group, tiles, onChanged, onGone }: TilesProps) {
                     label={
                       <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
                         <span>{tile.title}</span>
-                        {!tile.enabled && <Badge tone="danger">Switched off</Badge>}
+                        {!tile.enabled && <Badge tone="danger">{groupsTexts.switchedOff}</Badge>}
                         {openTo(tile) && <Badge tone="accent">{openTo(tile)}</Badge>}
-                        {!tile.on_panel && <Hint as="span">{notOnPanel}</Hint>}
+                        {!tile.on_panel && <Hint as="span">{groupsTexts.notOnPanel}</Hint>}
                       </span>
                     }
                   />
@@ -252,12 +246,13 @@ function Tiles({ group, tiles, onChanged, onGone }: TilesProps) {
 function openTo(tile: AdminTile): string | null {
   // A public grant only counts for a tile whose rule is public
   if (tile.grants.includes("public") && tile.rule?.kind === "public") {
-    return "Open to the public";
+    return groupsTexts.openToPublic;
   }
-  return tile.grants.includes("logged_in") ? "Open to all logged-in users" : null;
+  return tile.grants.includes("logged_in") ? groupsTexts.openToLoggedIn : null;
 }
 
-function GroupItem({
+// Exported for tests, which have no server to list groups
+export function GroupItem({
   group,
   users,
   tiles,
@@ -272,12 +267,7 @@ function GroupItem({
   async function rename(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const name = String(new FormData(event.currentTarget).get("name"));
-    if (
-      await change(
-        () => client.renameGroup(group.name, name),
-        "Could not rename the group. Try again.",
-      )
-    ) {
+    if (await change(() => client.renameGroup(group.name, name), groupsTexts.renameFailed)) {
       setRenaming(false);
     }
   }
@@ -288,27 +278,25 @@ function GroupItem({
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <p className="min-w-0 text-tile-title font-semibold">{group.title}</p>
-            <Badge>
-              {count} {count === 1 ? "member" : "members"}
-            </Badge>
+            <Badge>{groupsTexts.memberCount(count)}</Badge>
           </div>
           <Hint>{group.name}</Hint>
         </div>
         <div
           role="group"
-          aria-label={`Actions for ${group.name}`}
+          aria-label={groupsTexts.actionsFor(group.name)}
           className="-mx-3 flex flex-wrap gap-2"
         >
           <Button variant="quiet" size="sm" disabled={waiting} onClick={() => setRenaming(true)}>
-            Rename
+            {groupsTexts.rename}
           </Button>
           <Button variant="quiet" size="sm" disabled={waiting} onClick={() => setDeleting(true)}>
-            Delete
+            {groupsTexts.delete}
           </Button>
         </div>
         {renaming && (
           <form onSubmit={rename} className="flex flex-wrap items-end gap-2">
-            <FormField label="New name">
+            <FormField label={groupsTexts.newName}>
               <TextInput
                 name="name"
                 defaultValue={group.name}
@@ -318,10 +306,10 @@ function GroupItem({
               />
             </FormField>
             <Button type="submit" disabled={waiting}>
-              Save
+              {groupsTexts.save}
             </Button>
             <Button variant="quiet" onClick={() => setRenaming(false)}>
-              Cancel
+              {groupsTexts.cancel}
             </Button>
           </form>
         )}
@@ -332,18 +320,15 @@ function GroupItem({
         </div>
         {deleting && (
           <ConfirmDialog
-            confirmLabel="Delete group"
+            confirmLabel={groupsTexts.deleteGroup}
             destructive
             onCancel={() => setDeleting(false)}
             onConfirm={() => {
               setDeleting(false);
-              void change(
-                () => client.deleteGroup(group.name),
-                "Could not delete the group. Try again.",
-              );
+              void change(() => client.deleteGroup(group.name), groupsTexts.deleteFailed);
             }}
           >
-            Delete the group "{group.title}"? Its members lose the access it gives them.
+            {groupsTexts.deleteQuestion(group.title)}
           </ConfirmDialog>
         )}
       </Panel>
@@ -391,16 +376,16 @@ export function GroupsPage() {
   }
 
   return (
-    <PageLayout title="Groups" lead="Give several people the same tiles at once.">
+    <PageLayout title={groupsTexts.title} lead={groupsTexts.lead}>
       <CreateGroup onChanged={reload} onGone={setGone} />
-      {failed && <Message>The groups could not be loaded.</Message>}
+      {failed && <Message>{groupsTexts.loadFailed}</Message>}
       {gone && (
         <Reveal>
           <Message>{gone}</Message>
         </Reveal>
       )}
-      {answer?.groups.length === 0 && <p>No groups yet.</p>}
-      <ul aria-label="Groups" className="flex flex-col gap-3">
+      {answer?.groups.length === 0 && <p>{groupsTexts.noGroups}</p>}
+      <ul aria-label={groupsTexts.title} className="flex flex-col gap-3">
         {answer &&
           byTitle(answer.groups).map((group) => (
             <GroupItem
