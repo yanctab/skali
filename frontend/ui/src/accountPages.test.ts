@@ -1,4 +1,5 @@
 import { ArrowLink, Panel } from "@skali/kit";
+import { setLanguage } from "@skali/kit/language";
 import { createElement as h, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
@@ -55,5 +56,35 @@ describe("the not-found and not-permitted pages", () => {
     const [link] = /<a [^>]*>/.exec(render(Page, "/nowhere"))!;
     expect(link).toContain(arrowLink);
     expect(link).toContain('href="/"');
+  });
+});
+
+/** What a person reads or hears in the markup: its texts and the texts in its attributes. */
+const words = (html: string) =>
+  [...html.matchAll(/>([^<]+)<| (?:alt|aria-label|placeholder|title)="([^"]+)"/g)].map(
+    (found) => found[1] ?? found[2],
+  );
+
+describe("the chosen language", () => {
+  it.each([
+    ["login", LoginPage, "/login"],
+    ["setup", SetupPage, "/setup#secret"],
+    ["dead setup link", SetupPage, "/setup"],
+    ["account", AccountPage, "/account"],
+    ["not-found", NotFoundPage, "/nowhere"],
+    ["not-permitted", NotPermittedPage, "/nowhere"],
+  ])("leaves no English text on the %s page in Swedish", (_name, Page, address) => {
+    const session = { user: { id: 1 }, visitor: false } as ReturnType<typeof useSession>;
+    const shown = (language: string) => {
+      setLanguage(language);
+      if (Page === AccountPage) vi.mocked(useSession).mockReturnValueOnce(session);
+      return words(render(Page, address));
+    };
+    try {
+      const english = shown("en");
+      expect(shown("sv").filter((text) => english.includes(text))).toEqual([]);
+    } finally {
+      setLanguage("en");
+    }
   });
 });

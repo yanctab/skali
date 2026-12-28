@@ -1,13 +1,14 @@
 import { PageLayout, Panel } from "@skali/kit";
 import { RouteArrowLink } from "./RouteArrowLink";
+import { loginTexts } from "./texts/login";
 
 export function NotFoundPage() {
   return (
-    <PageLayout title="Page not found">
+    <PageLayout title={loginTexts.notFoundTitle}>
       <div className="max-w-md">
         <Panel>
-          <p>There is no page at this address.</p>
-          <RouteArrowLink to="/">Back to the panel</RouteArrowLink>
+          <p>{loginTexts.notFound}</p>
+          <RouteArrowLink to="/">{loginTexts.backToPanel}</RouteArrowLink>
         </Panel>
       </div>
     </PageLayout>

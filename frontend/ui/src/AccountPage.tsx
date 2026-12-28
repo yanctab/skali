@@ -6,6 +6,7 @@ import { client } from "./client";
 import { changeRefusal } from "./passwordRefusals";
 import { loginAddress } from "./returnAddress";
 import { useSession } from "./session";
+import { loginTexts } from "./texts/login";
 
 /** Where a member changes their password. */
 export function AccountPage() {
@@ -40,21 +41,21 @@ export function AccountPage() {
   }
 
   return (
-    <PageLayout title="Account" lead="How you log in.">
+    <PageLayout title={loginTexts.accountTitle} lead={loginTexts.accountLead}>
       <div className="max-w-md">
         <Panel>
-          <SectionTitle icon={<KeyRound size={20} />}>Your password</SectionTitle>
+          <SectionTitle icon={<KeyRound size={20} />}>{loginTexts.yourPassword}</SectionTitle>
           <form onSubmit={submit} className="flex flex-col gap-4">
             {message && <Message>{message}</Message>}
-            {done && <p role="status">Your password is changed.</p>}
-            <FormField label="Current password">
+            {done && <p role="status">{loginTexts.passwordChanged}</p>}
+            <FormField label={loginTexts.currentPassword}>
               <TextInput name="current" type="password" autoComplete="current-password" required />
             </FormField>
-            <FormField label="New password">
+            <FormField label={loginTexts.newPassword}>
               <TextInput name="password" type="password" autoComplete="new-password" required />
             </FormField>
             <Button type="submit" disabled={waiting}>
-              Change password
+              {loginTexts.changePassword}
             </Button>
           </form>
         </Panel>
