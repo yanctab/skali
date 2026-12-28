@@ -387,6 +387,31 @@ variant_build_shares_the_target_tree() {
 }
 check "the variant builds into the checkout's target tree" variant_build_shares_the_target_tree
 
+# The generated program takes the versions of the repo's lock file on every
+# build, not only the first. It is only written here, not compiled: the version
+# is a made-up one.
+takes_the_repos_new_versions() {
+    local app status=0
+    skali/scripts/variant-app.sh club --listing > /dev/null || return 1
+    cp Cargo.lock .repo-lock
+    sed -i '/^name = "serde"$/{n;s/.*/version = "0.0.0-selftest"/}' Cargo.lock
+    app="$(skali/scripts/variant-app.sh club --listing)" &&
+        grep -A 1 -x 'name = "serde"' "$app/Cargo.lock" | grep -qx 'version = "0.0.0-selftest"' ||
+        { echo "the variant's lock file has not the repo's version of serde"; status=1; }
+    mv .repo-lock Cargo.lock
+    rm -f "$app/Cargo.lock"
+    return "$status"
+}
+check "a version changed in the repo's lock file reaches the variant's" takes_the_repos_new_versions
+# The generated program itself is compiled on every build: its files are written
+# anew
+unchanged_lock_compiles_no_dependency() {
+    just build club --quiet > /dev/null || return 1
+    skali/scripts/build.sh club --program-only > .built 2>&1 && grep -q 'Finished' .built &&
+        ! grep 'Compiling' .built | grep -qv 'Compiling skali-app-club ' || { cat .built; return 1; }
+}
+check "with an unchanged lock file only the generated program is compiled again" unchanged_lock_compiles_no_dependency
+
 one_target_only() {
     local out
     out="$(just test clubnews 2>&1)" || { echo "$out"; return 1; }
