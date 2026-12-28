@@ -2,7 +2,7 @@ name: CI
 
 on:
   # The work is on Gitea. A commit comes to candidate first, and to main when
-  # this has passed there: `just release` in skali-factory does both
+  # this has passed there: `just sync` in skali-factory does both
   push:
     branches: [candidate, main]
 
