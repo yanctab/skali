@@ -19,6 +19,7 @@ fn saved(body: &Value) -> [&Value; 3] {
 fn the_mail_is_off_on_sundays_until_saved_and_keeps_what_is_saved() {
     run(async {
         let (app, admin) = app().await;
+        app.set_language("sv").await;
         let fresh = app.get(&admin, MAIL).await.body;
         let change = json!({ "enabled": true, "weekday": 5, "subject_template": "Games {datum}" });
         let put = app.send(&admin, "PUT", MAIL, change).await.status;
@@ -34,6 +35,25 @@ fn the_mail_is_off_on_sundays_until_saved_and_keeps_what_is_saved() {
                 200,
                 [&json!(true), &json!(5), &json!("Games {datum}")]
             )
+        );
+    });
+}
+
+#[test]
+fn the_default_subject_follows_the_language_until_one_is_saved() {
+    run(async {
+        let (app, admin) = app().await;
+        app.send(&admin, "PUT", MAIL, json!({ "enabled": true }))
+            .await;
+        let english = app.get(&admin, MAIL).await.body["subject_template"].clone();
+        app.set_language("sv").await;
+        let swedish = app.get(&admin, MAIL).await.body["subject_template"].clone();
+        assert_eq!(
+            [english, swedish],
+            [
+                json!("Home games, {datum}"),
+                json!("Hemmamatcher helgen {datum}")
+            ]
         );
     });
 }

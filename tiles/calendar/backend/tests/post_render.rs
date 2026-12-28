@@ -65,6 +65,7 @@ impl Drop for Dir {
 async fn with_games(dir: &Dir) -> TestApp {
     let app = TestApp::new(tile_calendar::module()).await;
     app.admin().await;
+    app.set_language("sv").await;
     let feed = dir.file("feed.ics");
     std::fs::write(&feed, FEED).unwrap();
     for command in [
@@ -145,6 +146,7 @@ fn with_games_the_games_of_the_file_are_drawn_instead_of_the_stored_ones() {
         let dir = Dir::new();
         let app = TestApp::new(tile_calendar::module()).await;
         app.admin().await;
+        app.set_language("sv").await;
         let games = dir.file("games.json");
         std::fs::write(&games, GAMES).unwrap();
         let out = dir.file("post.png");
@@ -163,6 +165,7 @@ async fn render_file(games: &str, date: Option<&str>) -> Result<String, String> 
     let dir = Dir::new();
     let app = TestApp::new(tile_calendar::module()).await;
     app.admin().await;
+    app.set_language("sv").await;
     let file = dir.file("games.json");
     std::fs::write(&file, games).unwrap();
     let out = dir.file("post.png");

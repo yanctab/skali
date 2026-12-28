@@ -13,7 +13,7 @@ mod mail_recipients;
 pub(crate) mod mail_routes;
 mod mail_sendings;
 mod mail_settings;
-mod names;
+pub(crate) mod names;
 mod render;
 pub(crate) mod routes;
 pub(crate) mod rows;
@@ -22,6 +22,7 @@ mod saved;
 pub(crate) mod send_routes;
 pub(crate) mod settings;
 mod template;
+mod texts;
 mod weekend;
 
 use chrono::{NaiveDate, NaiveTime, Utc};

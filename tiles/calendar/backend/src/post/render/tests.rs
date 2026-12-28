@@ -35,7 +35,7 @@ fn one_game(look: &Look) -> Result<String, String> {
         series: None,
     }];
     let block = Block {
-        heading: Templates::new(None, None, None)
+        heading: Templates::new(Language::Swedish, None, None, None)
             .unwrap()
             .heading_parts(rows[0].starts_at.date_naive(), Language::English),
         rows: &rows,
@@ -188,7 +188,7 @@ fn listed(count: usize, input: LookInput) -> Layout {
 fn laid_out(count: usize, look: &Look) -> Layout {
     let rows: Vec<Row> = (0..count).map(|_| game()).collect();
     let block = Block {
-        heading: Templates::new(None, None, None)
+        heading: Templates::new(Language::Swedish, None, None, None)
             .unwrap()
             .heading_parts(rows[0].starts_at.date_naive(), Language::English),
         rows: &rows,

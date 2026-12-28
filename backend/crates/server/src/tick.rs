@@ -32,7 +32,7 @@ pub(crate) async fn run(state: AppState) -> Result<(), String> {
         let ctx = match system_context(state.clone(), id.to_string()).await {
             Ok(ctx) => ctx,
             Err(error) => {
-                tracing::error!(module = id, %error, "the tick failed: could not read the timezone");
+                tracing::error!(module = id, %error, "the tick failed: could not read the settings");
                 failed.push(id);
                 continue;
             }

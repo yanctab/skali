@@ -60,6 +60,18 @@ After a change of the timezone, a stored time is the same instant as before, tol
 The next sync of a source reads its feed's local times again, in the new zone, and updates the
 events it moves.
 
+## The language of the weekend post
+
+What the module writes on the server for people to read is in the language in force, which is
+skali's and not this module's: the admin's choice on the General page, else the panel config's,
+else English ([ADR 0032](../../docs/adr/0032-interface-language.md)). The module reads it with
+`ctx.language()` and keeps its texts per language in `backend/src/post/texts.rs`. It decides the
+weekend post's mail, the names of days and months in the post text and the picture, the
+attachment's file name, and the templates and the subject while none is saved. A saved template or
+subject is used as written, whatever the language.
+
+A deployment with no language set gets the post in English; a Swedish club sets `sv` first.
+
 ## Seasons
 
 A season is a half year, computed and never stored: `VT-26` is 1 January to 30 June 2026, and
@@ -76,7 +88,7 @@ Schema `calendar`:
 | `saved_filter` | `user_id` (the id only, ADR 0016), `tile_id`, `filter` (`jsonb`, see [The calendar page](#the-calendar-page)), `updated_at`; one row per user and tile |
 | `post_image` | `kind` (`background` or `sample`), `bytes`, `content_type`, `size`, `updated_at`; one row per kind |
 | `post_settings` | the settings of the weekend post, at most one row (`id` is 1): `home_venues` (names), `post_template`, `line_template`, `day_template` (each empty until saved, which means the default), `look` (`jsonb`, see [The look](#the-look); empty until saved), `updated_at` |
-| `post_mail_settings` | the weekly mail of the weekend post, at most one row (`id` is 1): `enabled`, `weekday` (1 is Monday, 7 is Sunday), `subject_template`, `updated_at`. Until saved: off, Sunday and `Hemmamatcher helgen {datum}` |
+| `post_mail_settings` | the weekly mail of the weekend post, at most one row (`id` is 1): `enabled`, `weekday` (1 is Monday, 7 is Sunday), `subject_template`, `updated_at`. Until saved: off and Sunday; `subject_template` is empty until a subject is saved, which means the default of [the language](#the-language-of-the-weekend-post) |
 | `post_mail_recipient` | `id`, `address` (unique ignoring case), `created_at`; at most 50. Plain addresses, not skali users: deleting an account does not touch the list |
 | `post_sending` | one sending of a weekend's post: `id`, `saturday`, `scheduled` (true for the weekly mail, of which there is one per weekend; false for a [send-now](#send-now), whose `reached` and `unreached` stay empty when it went to one address), `result` (see [the weekly mail](#the-weekly-mail); empty while under way or when interrupted), `reason`, `reached` and `unreached` (ids of `post_mail_recipient`: who got the post, and who the last attempt could not send to), `sent_by` (the id of the user who sent it to everyone by hand; empty for the weekly mail), `at` |
 | `run` | `id`, `source_id` (deleted with the source), `trigger` (`manual` for the button, `cli` for the command, or `schedule` for the tick), `actor_user_id` (the user's id only, ADR 0016; empty for the tick), `started_at`, `finished_at`, `result` (`ok`, `failed` or `stopped`), `added`, `updated`, `cancelled`, `deleted`, `error`, `skipped` (`jsonb`: the events of the feed that could not be read, each with `title`, `date` and `reason`) |
@@ -393,11 +405,12 @@ by:
 
 | Template | Placeholders | Default |
 |---|---|---|
-| post | `{days}`: each day's heading and game lines, a blank line between days | `🏀 Helgens hemmamatcher! 🏀`, `{days}`, `Kom och heja! 📣`, a blank line between |
+| post | `{days}`: each day's heading and game lines, a blank line between days | `🏀 This weekend's home games! 🏀`, `{days}`, `Come and cheer! 📣`, a blank line between; in Swedish `🏀 Helgens hemmamatcher! 🏀` and `Kom och heja! 📣` |
 | game line | `{time}`, `{home}`, `{away}`, `{team}`, `{opponent}`, `{venue}`, `{series}`; `{home}` is our team and `{away}` whom it meets, as drawn | `{time} {home} – {away}` |
 | day heading, also used in the picture | `{weekday}`, `{Weekday}`, `{day}`, `{month}`, `{monthnum}` | `{Weekday} {day} {month}` |
 
-The names of weekdays and months are Swedish on the page and the route.
+The names of weekdays and months, and the post template while none is saved, are those of
+[the language in force](#the-language-of-the-weekend-post).
 
 ### Post picture
 
@@ -538,7 +551,7 @@ saved has it on, so the areas and weights are then those of
 | `--post-template <text>` | the post template, see [Post text](#post-text) | the stored one |
 | `--line-template <text>` | the game line template | the stored one |
 | `--day-template <text>` | the day heading template | the stored one |
-| `--language sv\|en` | the language of the weekday and month names | `sv` |
+| `--language sv\|en` | the language of the weekday and month names and of the templates that are not saved | the language in force |
 
 #### Auto-adjust
 
@@ -612,11 +625,13 @@ Each [recipient](#data) gets a mail of its own:
 
 | Part | Holds |
 |---|---|
-| Subject | the subject template, with `{datum}` as the two days, such as `3–4 januari` (`31 maj–1 juni` across two months) |
-| Text | `Här är veckans inlägg om hemmamatcherna.`, a blank line, and the [post text](#post-text) of every home game of the weekend |
-| Attachment | the [picture](#post-picture) of the same games as `hemmamatcher-<the Saturday>.png`; none when there is no picture |
+| Subject | the subject template, with `{datum}` as the two days, such as `3–4 January` (`31 May–1 June` across two months). Until one is saved: `Home games, {datum}`, in Swedish `Hemmamatcher helgen {datum}` |
+| Text | `Here is this week's post about the home games.`, in Swedish `Här är veckans inlägg om hemmamatcherna.`, a blank line, and the [post text](#post-text) of every home game of the weekend |
+| Attachment | the [picture](#post-picture) of the same games as `home-games-<the Saturday>.png`, in Swedish `hemmamatcher-<the Saturday>.png`; none when there is no picture |
 
 A mail without a picture says why in a line of its own, before the post text:
+`The picture could not be made:` and `there is no background picture.`,
+`the games do not fit in the picture's text area.` or `the picture could not be drawn.`, in Swedish
 `Bilden kunde inte göras:` and `det finns ingen bakgrundsbild.`,
 `matcherna får inte plats i bildens textyta.` or `bilden gick inte att rita.`
 

@@ -34,6 +34,35 @@ fn the_text_is_built_from_the_given_rows_with_the_stored_templates() {
 }
 
 #[test]
+fn a_template_left_out_of_a_save_follows_the_language() {
+    run(async {
+        let app = TestApp::new(tile_calendar::module()).await;
+        let admin = app.admin().await;
+        let change = json!({ "line_template": "{time} {team}" });
+        app.send(&admin, "PUT", SETTINGS, change).await;
+        let english = app.get(&admin, SETTINGS).await.body;
+        app.set_language("sv").await;
+        let swedish = app.get(&admin, SETTINGS).await.body;
+        let read = |body: &skali_module_api::serde_json::Value| {
+            (body["post_template"].clone(), body["line_template"].clone())
+        };
+        assert_eq!(
+            [read(&english), read(&swedish)],
+            [
+                (
+                    json!("🏀 This weekend's home games! 🏀\n\n{days}\n\nCome and cheer! 📣"),
+                    json!("{time} {team}")
+                ),
+                (
+                    json!("🏀 Helgens hemmamatcher! 🏀\n\n{days}\n\nKom och heja! 📣"),
+                    json!("{time} {team}")
+                ),
+            ]
+        );
+    });
+}
+
+#[test]
 fn a_template_with_an_unknown_placeholder_is_refused_and_a_saved_one_is_read_back() {
     run(async {
         let app = TestApp::new(tile_calendar::module()).await;

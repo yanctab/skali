@@ -9,11 +9,9 @@ use skali_module_api::sqlx;
 use skali_module_api::{Attachment, Ctx, Mail, Sent};
 
 use super::mail_sendings::{self, Outcome};
-use super::{mail_recipients, mail_settings, routes, template, weekend};
+use super::texts::Texts;
+use super::{mail_recipients, mail_settings, names, routes, template, texts, weekend};
 use crate::zone;
-
-/// The line of the mail before the post text.
-pub(super) const LEAD: &str = "Här är veckans inlägg om hemmamatcherna.";
 
 /// Sends the post of the first weekend after the mail's last weekday, by the
 /// club's dates, until that weekend has started. A mail that was not sent is
@@ -32,7 +30,9 @@ where
 {
     let failed =
         |_: sqlx::Error| "could not mail the weekend post: the database failed".to_string();
-    let settings = mail_settings::load(ctx.db()).await.map_err(failed)?;
+    let settings = mail_settings::load(ctx.db(), names::in_force(ctx))
+        .await
+        .map_err(failed)?;
     if !settings.enabled {
         return Ok(());
     }
@@ -135,7 +135,9 @@ where
 {
     let failed =
         |_: sqlx::Error| "could not mail the weekend post: the database failed".to_string();
-    let settings = mail_settings::load(ctx.db()).await.map_err(failed)?;
+    let settings = mail_settings::load(ctx.db(), names::in_force(ctx))
+        .await
+        .map_err(failed)?;
     let (saturday, sunday) = mail_weekend(ctx, settings.weekday, now);
     let composed = compose(ctx, &settings.subject_template, saturday, sunday)
         .await
@@ -202,7 +204,9 @@ pub struct Coming {
 /// post.
 pub async fn coming(ctx: &Ctx, now: DateTime<Utc>) -> Result<Coming, String> {
     let failed = |_: sqlx::Error| "could not read the sending: the database failed".to_string();
-    let settings = mail_settings::load(ctx.db()).await.map_err(failed)?;
+    let settings = mail_settings::load(ctx.db(), names::in_force(ctx))
+        .await
+        .map_err(failed)?;
     let (saturday, sunday) = mail_weekend(ctx, settings.weekday, now);
     let games = routes::home_weekend(ctx, saturday, sunday)
         .await
@@ -254,7 +258,9 @@ where
 {
     let failed =
         |_: sqlx::Error| "could not mail the weekend post: the database failed".to_string();
-    let settings = mail_settings::load(ctx.db()).await.map_err(failed)?;
+    let settings = mail_settings::load(ctx.db(), names::in_force(ctx))
+        .await
+        .map_err(failed)?;
     let (saturday, sunday) = mail_weekend(ctx, settings.weekday, now);
     if saw.saturday != saturday {
         return Ok(ToAll::Refused("weekend_changed"));
@@ -408,20 +414,25 @@ async fn compose(
         return Some(None);
     }
     let made = routes::make(ctx, &weekend.settings, weekend.listed.days).await?;
+    let language = names::in_force(ctx);
+    let texts = texts::of(language);
     let (lead, attachment) = match made.picture {
         Ok(bytes) => (
-            LEAD.to_string(),
+            texts.lead.to_string(),
             Some(Attachment {
-                name: format!("hemmamatcher-{saturday}.png"),
+                name: format!("{}-{saturday}.png", texts.file_name),
                 content_type: "image/png".to_string(),
                 bytes,
             }),
         ),
-        Err(refused) => (format!("{LEAD}\n\n{}", no_picture(refused.reason)), None),
+        Err(refused) => {
+            let why = no_picture(texts, refused.reason);
+            (format!("{}\n\n{why}", texts.lead), None)
+        }
     };
     Some(Some(Mail {
         to: Vec::new(),
-        subject: template::subject(subject, saturday, sunday),
+        subject: template::subject(subject, saturday, sunday, language),
         text: format!("{lead}\n\n{}", made.text),
         attachments: attachment.into_iter().collect(),
     }))
@@ -429,13 +440,11 @@ async fn compose(
 
 /// The line that says why the mail has no picture, from the reason the
 /// drawing gave.
-pub(super) fn no_picture(refused: &str) -> String {
+pub(super) fn no_picture(texts: &Texts, refused: &str) -> String {
     let why = match refused {
-        "no_background" => "det finns ingen bakgrundsbild",
-        "too_many_games_for_area" | "row_too_wide_for_area" => {
-            "matcherna får inte plats i bildens textyta"
-        }
-        _ => "bilden gick inte att rita",
+        "no_background" => texts.no_background,
+        "too_many_games_for_area" | "row_too_wide_for_area" => texts.games_do_not_fit,
+        _ => texts.not_drawn,
     };
-    format!("Bilden kunde inte göras: {why}.")
+    (texts.no_picture)(why)
 }
