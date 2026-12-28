@@ -9,7 +9,7 @@ use skali_module_api::serde::Deserialize;
 use skali_module_api::{serde_json, CommandResult, Ctx};
 
 use super::checks;
-use super::hand::{self, Asked, Stop};
+use super::hand::{self, Asked, Stop, TEXT_MOST};
 use super::image::{self, Image};
 use super::look::LookInput;
 use super::mail::Saw;
@@ -138,10 +138,31 @@ pub async fn post(ctx: Ctx, matches: ArgMatches) -> CommandResult {
 
 /// Why nothing was sent, in words.
 fn stopped(stop: Stop) -> String {
-    match stop {
-        Stop::Refused(_, reason) => format!("nothing was sent: {reason}"),
-        Stop::Failed => "could not mail the weekend post".to_string(),
-    }
+    let Stop::Refused(_, reason, row) = stop else {
+        return "could not mail the weekend post".to_string();
+    };
+    let row = row.unwrap_or_default();
+    let why = match reason {
+        "rows_changed" => format!(
+            "{row} in --rows is not among this weekend's home games; leave --rows out to send \
+             them all"
+        ),
+        "name_invalid" => format!("a name in --name is 1 to {NAME_MOST} characters"),
+        "name_row_not_in_post" => format!("--name: row {row} is not in the post; add it to --rows"),
+        "text_too_long" => format!("the text is longer than {TEXT_MOST} characters"),
+        "weekend_changed" => {
+            "the weekend changed while the post was made; run it again".to_string()
+        }
+        "sent_since" => {
+            "the weekend's post was sent meanwhile; run it again to see by whom".to_string()
+        }
+        "sending_under_way" => {
+            "the weekend's post is being sent right now; run it again when that is done".to_string()
+        }
+        // A check that blocks; they are printed before, so this is a rare race
+        code => checks::message(&checks::blocking_check(code)),
+    };
+    format!("nothing was sent: {why}")
 }
 
 /// Answers the checks and a line for each address, and fails when one got

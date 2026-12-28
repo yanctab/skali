@@ -465,6 +465,55 @@ fn the_command_stops_on_a_blocking_check() {
 }
 
 #[test]
+fn the_command_says_in_words_why_what_was_asked_is_refused() {
+    run(async {
+        let (app, _, _, rows) = ready().await;
+        let other = rows[1].clone();
+        let file = std::env::temp_dir().join(format!("post-long-{}.txt", std::process::id()));
+        std::fs::write(&file, "x".repeat(5001)).unwrap();
+        let asked: [Vec<String>; 4] = [
+            vec!["--rows".into(), "abc".into()],
+            vec!["--name".into(), format!("{}:home=", rows[0])],
+            vec![
+                "--rows".into(),
+                rows[0].clone(),
+                "--name".into(),
+                format!("{other}:away=Norr"),
+            ],
+            vec!["--text-file".into(), file.to_str().unwrap().into()],
+        ];
+        let mut said = Vec::new();
+        for flags in &asked {
+            let args: Vec<&str> = ["post", "send"]
+                .into_iter()
+                .chain(flags.iter().map(String::as_str))
+                .collect();
+            said.push(app.command(ADMIN, &args).await);
+        }
+        std::fs::remove_file(&file).unwrap();
+        let nothing = |why: String| Err(format!("nothing was sent: {why}"));
+        assert_eq!(
+            (said, app.outbox().len()),
+            (
+                vec![
+                    nothing(
+                        "abc in --rows is not among this weekend's home games; leave --rows \
+                         out to send them all"
+                            .into()
+                    ),
+                    nothing("a name in --name is 1 to 60 characters".into()),
+                    nothing(format!(
+                        "--name: row {other} is not in the post; add it to --rows"
+                    )),
+                    nothing("the text is longer than 5000 characters".into()),
+                ],
+                0
+            )
+        );
+    });
+}
+
+#[test]
 fn the_command_mails_everyone_only_with_yes() {
     run(async {
         let (app, _, saturday, _) = ready().await;
