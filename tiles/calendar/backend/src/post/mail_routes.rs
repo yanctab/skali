@@ -14,6 +14,7 @@ use super::mail::{self, Saw, ToAll};
 use super::mail_recipients::{self, Recipient, Refusal};
 use super::mail_sendings;
 use super::mail_settings::{self, MailChange, MailSettings};
+use super::names;
 use super::routes::{failed, refused};
 
 /// The settings as stored, with the recipients.
@@ -27,7 +28,7 @@ struct Saved {
 
 /// `GET /admin/weekend-post/mail`.
 pub async fn read(ctx: Ctx) -> Response {
-    let settings = mail_settings::load(ctx.db()).await;
+    let settings = mail_settings::load(ctx.db(), names::in_force(&ctx)).await;
     let recipients = mail_recipients::list(ctx.db()).await;
     match (settings, recipients) {
         (Ok(settings), Ok(recipients)) => Json(Saved {
@@ -109,7 +110,7 @@ pub async fn put(ctx: Ctx, body: Result<Json<MailChange>, JsonRejection>) -> Res
     if mail_settings::save(ctx.db(), &change).await.is_err() {
         return failed();
     }
-    let Ok(settings) = mail_settings::load(ctx.db()).await else {
+    let Ok(settings) = mail_settings::load(ctx.db(), names::in_force(&ctx)).await else {
         return failed();
     };
     // Not the subject: it is free text, and the log holds no addresses

@@ -3,11 +3,11 @@
 use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::sqlx::{self, PgPool};
 
-use super::template;
+use super::names::Language;
+use super::{template, texts};
 
 /// Sunday, as the weekdays are numbered: 1 is Monday.
 const SUNDAY: i16 = 7;
-const SUBJECT: &str = "Hemmamatcher helgen {datum}";
 
 #[derive(Debug, Serialize)]
 #[serde(crate = "skali_module_api::serde")]
@@ -15,16 +15,6 @@ pub struct MailSettings {
     pub enabled: bool,
     pub weekday: i16,
     pub subject_template: String,
-}
-
-impl Default for MailSettings {
-    fn default() -> Self {
-        MailSettings {
-            enabled: false,
-            weekday: SUNDAY,
-            subject_template: SUBJECT.to_string(),
-        }
-    }
 }
 
 /// What a save gives. What it leaves out stays as it is.
@@ -55,31 +45,29 @@ impl MailChange {
     }
 }
 
-/// The saved settings, or the defaults.
-pub async fn load(db: &PgPool) -> Result<MailSettings, sqlx::Error> {
-    let stored: Option<(bool, i16, String)> = sqlx::query_as(
+/// The saved settings, with the defaults for what is not saved: off, Sunday
+/// and the subject of `language`.
+pub async fn load(db: &PgPool, language: Language) -> Result<MailSettings, sqlx::Error> {
+    let stored: Option<(bool, i16, Option<String>)> = sqlx::query_as(
         "SELECT enabled, weekday, subject_template
          FROM calendar.post_mail_settings WHERE id = 1",
     )
     .fetch_optional(db)
     .await?;
-    Ok(stored.map_or_else(
-        MailSettings::default,
-        |(enabled, weekday, subject_template)| MailSettings {
-            enabled,
-            weekday,
-            subject_template,
-        },
-    ))
+    let (enabled, weekday, subject) = stored.unwrap_or((false, SUNDAY, None));
+    Ok(MailSettings {
+        enabled,
+        weekday,
+        subject_template: subject.unwrap_or_else(|| texts::of(language).subject.to_string()),
+    })
 }
 
 /// Saves what `change` gives.
 pub async fn save(db: &PgPool, change: &MailChange) -> Result<(), sqlx::Error> {
-    let default = MailSettings::default();
     sqlx::query(
         "INSERT INTO calendar.post_mail_settings AS old
              (id, enabled, weekday, subject_template)
-         VALUES (1, COALESCE($1, $4), COALESCE($2, $5), COALESCE($3, $6))
+         VALUES (1, COALESCE($1, false), COALESCE($2, $4), $3)
          ON CONFLICT (id) DO UPDATE SET
              enabled = COALESCE($1, old.enabled),
              weekday = COALESCE($2, old.weekday),
@@ -89,9 +77,7 @@ pub async fn save(db: &PgPool, change: &MailChange) -> Result<(), sqlx::Error> {
     .bind(change.enabled)
     .bind(change.weekday)
     .bind(&change.subject_template)
-    .bind(default.enabled)
-    .bind(default.weekday)
-    .bind(default.subject_template)
+    .bind(SUNDAY)
     .execute(db)
     .await?;
     Ok(())

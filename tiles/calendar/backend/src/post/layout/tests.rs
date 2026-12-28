@@ -344,9 +344,14 @@ fn a_regular_date_is_a_run_of_its_own_after_the_bold_weekday() {
 #[test]
 fn a_heading_without_a_weekday_is_all_in_the_date_weight() {
     let day = chrono::NaiveDate::from_ymd_opt(2027, 2, 6).unwrap();
-    let heading = Templates::new(None, None, Some("Games {day}/{monthnum}"))
-        .unwrap()
-        .heading_parts(day, Language::English);
+    let heading = Templates::new(
+        Language::English,
+        None,
+        None,
+        Some("Games {day}/{monthnum}"),
+    )
+    .unwrap()
+    .heading_parts(day, Language::English);
 
     assert_eq!(
         heading_runs(heading, Weight::Regular),

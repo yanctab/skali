@@ -1,6 +1,7 @@
 import { ApiError } from "@skali/client";
 import { Button, Checkbox, FormField, Message, Select, TextInput } from "@skali/kit";
 import { useState, type FormEvent } from "react";
+import { changes } from "./changes";
 
 export interface Schedule {
   enabled: boolean;
@@ -19,9 +20,16 @@ const REFUSALS: Record<string, string> = {
     "The subject has a brace that does not belong to a placeholder. Write {datum} with both braces.",
 };
 
+type Save = (change: Partial<Schedule>) => Promise<unknown>;
+
 interface Props {
   stored: Schedule;
-  save: (schedule: Schedule) => Promise<unknown>;
+  save: Save;
+}
+
+/** Saves only what differs from `stored`, so that a default is not stored. */
+export function saveSchedule(save: Save, stored: Schedule, schedule: Schedule) {
+  return save(changes(stored, schedule));
 }
 
 /** Whether the post is mailed every week, on which day and under what subject. */
@@ -31,6 +39,8 @@ export function MailSchedule({ stored, save }: Props) {
     weekday: stored.weekday,
     subject_template: stored.subject_template,
   });
+  // What the server has, which a save is compared with
+  const [saved, setSaved] = useState<Schedule>(schedule);
   const [saving, setSaving] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | undefined>(undefined);
@@ -48,7 +58,8 @@ export function MailSchedule({ stored, save }: Props) {
     setFailed(false);
     setSaving(true);
     try {
-      await save(schedule);
+      await saveSchedule(save, saved, schedule);
+      setSaved(schedule);
       setSaid("Weekly mail saved.");
     } catch (error) {
       const why = error instanceof ApiError ? REFUSALS[error.reason ?? ""] : undefined;

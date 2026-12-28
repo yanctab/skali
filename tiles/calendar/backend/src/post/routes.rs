@@ -14,7 +14,7 @@ use skali_module_api::serde_json::{json, Value};
 use skali_module_api::{sqlx, Ctx, MailState};
 
 use super::look::{Look, LookInput};
-use super::names::Language;
+use super::names;
 use super::render::{render_png, NotDrawn};
 use super::rows::{rename, rows, Day, Input, Misnamed, Names, Rows};
 use super::saved::{self, Fields};
@@ -55,7 +55,7 @@ pub(super) async fn home_weekend(
     saturday: NaiveDate,
     sunday: NaiveDate,
 ) -> Option<Weekend> {
-    let settings = settings::load(ctx.db()).await.ok()?;
+    let settings = settings::load(ctx.db(), names::in_force(ctx)).await.ok()?;
     let games = games(ctx, saturday, sunday).await.ok()?;
     let games = games.into_iter().map(Input::from).collect();
     Some(Weekend {
@@ -191,11 +191,11 @@ impl From<&'static str> for Refusal {
 /// The post of these days, with the saved templates, look and background;
 /// `None` when they cannot be read.
 pub(super) async fn make(ctx: &Ctx, settings: &Settings, days: Vec<Day>) -> Option<Made> {
-    let templates = settings.templates().ok()?;
+    let language = names::in_force(ctx);
+    let templates = settings.templates(language).ok()?;
     let fields = saved::load(ctx.db()).await.ok()?;
     let look = fields.look(LookInput::default()).ok()?;
-    // Swedish until an admin can choose the language (#350)
-    let text = templates.render(&days, Language::Swedish);
+    let text = templates.render(&days, language);
     let picture = draw(ctx, days, look, templates).await.ok()?;
     Some(Made { text, picture })
 }
@@ -242,6 +242,7 @@ async fn draw(
     let Some(background) = image::background(ctx.db()).await? else {
         return Ok(Err("no_background".into()));
     };
+    let language = names::in_force(ctx);
     // Drawing takes a while, so it is kept off the server's own threads
     let drawn = tokio::task::spawn_blocking(move || {
         render_png(
@@ -250,8 +251,7 @@ async fn draw(
             &templates,
             &background.bytes,
             &background.content_type,
-            // Swedish until an admin can choose the language (#350)
-            Language::Swedish,
+            language,
         )
     });
     Ok(match drawn.await {
@@ -301,10 +301,10 @@ pub async fn preview(ctx: Ctx, body: Result<Json<Previewed>, JsonRejection>) -> 
         Ok(look) => look,
         Err(error) => return refused(StatusCode::BAD_REQUEST, error.reason),
     };
-    let Ok(settings) = settings::load(ctx.db()).await else {
+    let Ok(settings) = settings::load(ctx.db(), names::in_force(&ctx)).await else {
         return failed();
     };
-    let Ok(templates) = settings.templates() else {
+    let Ok(templates) = settings.templates(names::in_force(&ctx)) else {
         return failed();
     };
     match draw(&ctx, sample::days(games), look, templates).await {
@@ -317,8 +317,8 @@ pub async fn preview(ctx: Ctx, body: Result<Json<Previewed>, JsonRejection>) -> 
 /// sample; why there is no new one, when it cannot be drawn. `None` when
 /// something cannot be read or stored.
 async fn redraw_sample(ctx: &Ctx, look: Look) -> Option<Option<Refusal>> {
-    let settings = settings::load(ctx.db()).await.ok()?;
-    let templates = settings.templates().ok()?;
+    let settings = settings::load(ctx.db(), names::in_force(ctx)).await.ok()?;
+    let templates = settings.templates(names::in_force(ctx)).ok()?;
     let days = sample::days(sample::USUAL);
     let png = match draw(ctx, days, look, templates).await.ok()? {
         Ok(png) => png,
@@ -344,7 +344,7 @@ pub(super) async fn redraw_saved_sample(ctx: &Ctx) -> Option<()> {
 
 /// `GET /admin/weekend-post/settings`.
 pub async fn read_settings(ctx: Ctx) -> Response {
-    match settings::load(ctx.db()).await {
+    match settings::load(ctx.db(), names::in_force(&ctx)).await {
         Ok(settings) => Json(settings).into_response(),
         Err(_) => failed(),
     }
@@ -359,7 +359,7 @@ pub async fn put_settings(ctx: Ctx, body: Result<Json<Change>, JsonRejection>) -
         return refused(StatusCode::BAD_REQUEST, reason);
     }
     change.home_venues = change.home_venues.map(settings::checked);
-    let Ok(settings) = settings::save(ctx.db(), &change).await else {
+    let Ok(settings) = settings::save(ctx.db(), &change, names::in_force(&ctx)).await else {
         return failed();
     };
     // Counts only: the log holds no names (ADR 0016)
@@ -383,7 +383,7 @@ pub async fn setup(ctx: Ctx) -> Response {
         MailState::NotConfigured | MailState::PasswordUnreadable => "missing",
     };
     let background = image::background(ctx.db()).await;
-    let venues = settings::load(ctx.db()).await;
+    let venues = settings::load(ctx.db(), names::in_force(&ctx)).await;
     let recipients = mail_recipients::list(ctx.db()).await;
     let (Ok(background), Ok(venues), Ok(recipients)) = (background, venues, recipients) else {
         return failed();

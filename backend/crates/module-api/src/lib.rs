@@ -71,12 +71,13 @@
 //!
 //! # The context
 //!
-//! A handler, command or tick that takes a [`Ctx`] gets seven things: who is acting
+//! A handler, command or tick that takes a [`Ctx`] gets eight things: who is acting
 //! ([`Ctx::actor`]), the permission check for a further action
 //! ([`Ctx::authorize`]), the database ([`Ctx::db`]), the audit log
 //! ([`Ctx::audit`]), the display names of users by their ids
-//! ([`Ctx::display_names`]), outgoing mail ([`Ctx::mail`], ADR 0031) and
-//! skali's one timezone ([`Ctx::timezone`], ADR 0030). The database is skali's
+//! ([`Ctx::display_names`]), outgoing mail ([`Ctx::mail`], ADR 0031),
+//! skali's one timezone ([`Ctx::timezone`], ADR 0030) and the language in
+//! force ([`Ctx::language`], ADR 0032). The database is skali's
 //! one pool; a tile names its tables with its schema, which is its id
 //! (`hello.greeting`). sqlx is re-exported as [`sqlx`].
 
@@ -96,8 +97,8 @@ mod tool;
 
 pub use command::{Command, CommandResult};
 pub use ctx::{
-    Actor, Audit, AuditError, Authorize, Ctx, Directory, DisplayNames, Refused, Scope, ScopedRole,
-    Timezone, User, UserId,
+    Actor, Audit, AuditError, Authorize, Ctx, Directory, DisplayNames, Language, Refused, Scope,
+    ScopedRole, Timezone, User, UserId,
 };
 pub use mail::{
     well_formed_address, Attachment, Mail, MailError, MailState, Mailer, Outgoing, SenderRead,

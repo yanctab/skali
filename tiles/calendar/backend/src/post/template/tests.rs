@@ -25,19 +25,20 @@ fn placeholders_are_filled_in_both_languages_and_an_unknown_one_is_refused() {
         day("2027-02-07T09:30:00+01:00", &["FU16", "F12"], None),
     ];
     let own = Templates::new(
+        Language::Swedish,
         Some("Games:\n{days}"),
         Some("{time} {team} {home} v {away}/{opponent} @{venue}{series}"),
         Some("{weekday} {day}/{monthnum}"),
     )
     .unwrap();
-    let defaults = Templates::new(None, None, None).unwrap();
+    let defaults = Templates::new(Language::Swedish, None, None, None).unwrap();
 
     assert_eq!(
         (
             defaults.render(&days, Language::Swedish),
             defaults.heading(days[0].date, Language::English),
             own.render(&days, Language::English),
-            Templates::new(None, Some("{time} {score}"), None).map(|_| ()),
+            Templates::new(Language::Swedish, None, Some("{time} {score}"), None).map(|_| ()),
         ),
         (
             "🏀 Helgens hemmamatcher! 🏀\n\n\
@@ -59,7 +60,12 @@ fn placeholders_are_filled_in_both_languages_and_an_unknown_one_is_refused() {
 fn the_subject_names_both_months_of_a_weekend_across_two() {
     let day = |date: &str| date.parse::<NaiveDate>().unwrap();
     assert_eq!(
-        subject("Matcher {datum}", day("2098-05-31"), day("2098-06-01")),
+        subject(
+            "Matcher {datum}",
+            day("2098-05-31"),
+            day("2098-06-01"),
+            Language::Swedish
+        ),
         "Matcher 31 maj–1 juni"
     );
 }

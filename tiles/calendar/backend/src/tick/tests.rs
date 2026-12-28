@@ -88,6 +88,7 @@ fn the_tick_logs_how_many_events_were_skipped_and_no_title() {
 async fn mailing() -> TestApp {
     let app = TestApp::new(crate::module()).await;
     let admin = app.admin().await;
+    app.set_language("sv").await;
     let add = [
         "source",
         "add",
@@ -211,9 +212,6 @@ fn the_mail_has_the_subject_the_post_text_and_the_picture() {
     run(async {
         let app = mailing().await;
         let admin = app.admin().await;
-        let subject = json!({ "subject_template": "Matcher {datum}" });
-        app.send(&admin, "PUT", "/admin/weekend-post/mail", subject)
-            .await;
         app.post_file(&admin, "/admin/weekend-post/background", PNG.to_vec())
             .await;
         let sent = tick_at(&app, "2098-08-10T03:00:00Z").await;
@@ -234,7 +232,7 @@ fn the_mail_has_the_subject_the_post_text_and_the_picture() {
         assert_eq!(
             (mail.subject.as_str(), mail.text.as_str(), attached),
             (
-                "Matcher 16–17 augusti",
+                "Hemmamatcher helgen 16–17 augusti",
                 "Här är veckans inlägg om hemmamatcherna.\n\n\
                  🏀 Helgens hemmamatcher! 🏀\n\n\
                  Lördag 16 aug\n10:00 P12 – North IF\n\n\
@@ -242,6 +240,87 @@ fn the_mail_has_the_subject_the_post_text_and_the_picture() {
                  Kom och heja! 📣",
                 vec![("hemmamatcher-2098-08-16.png", "image/png", true)]
             )
+        );
+    });
+}
+
+#[test]
+fn with_english_the_mail_the_post_and_the_picture_are_english() {
+    run(async {
+        let app = mailing().await;
+        app.set_language("en").await;
+        let admin = app.admin().await;
+        app.post_file(&admin, "/admin/weekend-post/background", PNG.to_vec())
+            .await;
+        let sent = tick_at(&app, "2098-08-10T03:00:00Z").await;
+        let [mail] = sent.as_slice() else {
+            panic!("not one mail: {}", sent.len());
+        };
+        let out = std::env::temp_dir().join(format!("post-english-{}.png", std::process::id()));
+        let out_text = out.to_str().unwrap();
+        let render = [
+            "post",
+            "render",
+            "--weekend",
+            "2098-08-16",
+            "--language",
+            "en",
+        ];
+        let render = [&render[..], &["--out", out_text]].concat();
+        app.command(ADMIN, &render).await.unwrap();
+        let english_picture = std::fs::read(&out).unwrap();
+        std::fs::remove_file(&out).unwrap();
+        let [picture] = mail.attachments.as_slice() else {
+            panic!("not one attachment: {}", mail.attachments.len());
+        };
+        assert_eq!(
+            (
+                mail.subject.as_str(),
+                mail.text.as_str(),
+                picture.name.as_str(),
+                picture.bytes == english_picture
+            ),
+            (
+                "Home games, 16–17 August",
+                "Here is this week's post about the home games.\n\n\
+                 🏀 This weekend's home games! 🏀\n\n\
+                 Saturday 16 Aug\n10:00 P12 – North IF\n\n\
+                 Sunday 17 Aug\n13:00 F11 – South BK\n\n\
+                 Come and cheer! 📣",
+                "home-games-2098-08-16.png",
+                true
+            )
+        );
+    });
+}
+
+/// The templates and the subject are Swedish, the language English.
+#[test]
+fn a_saved_subject_and_saved_templates_are_used_as_written() {
+    run(async {
+        let app = mailing().await;
+        app.set_language("en").await;
+        let admin = app.admin().await;
+        let subject = json!({ "subject_template": "Matcher {datum}" });
+        app.send(&admin, "PUT", "/admin/weekend-post/mail", subject)
+            .await;
+        let templates = json!({
+            "post_template": "Matcher:\n{days}",
+            "line_template": "{team} mot {opponent}",
+            "day_template": "Dag {day}",
+        });
+        app.send(&admin, "PUT", "/admin/weekend-post/settings", templates)
+            .await;
+        let sent = tick_at(&app, "2098-08-10T03:00:00Z").await;
+        let [mail] = sent.as_slice() else {
+            panic!("not one mail: {}", sent.len());
+        };
+        let post = "Matcher:\nDag 16\nP12 mot North IF\n\nDag 17\nF11 mot South BK";
+        assert_eq!(
+            (mail.subject.as_str(), mail.text.ends_with(post)),
+            ("Matcher 16–17 August", true),
+            "{}",
+            mail.text
         );
     });
 }

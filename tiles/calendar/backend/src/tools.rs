@@ -338,7 +338,10 @@ async fn home_games(ctx: Ctx, arguments: Value) -> ToolResult {
     let ListWeekendHomeGames { weekend } = parsed(arguments)?;
     let date = weekend.as_deref().map(weekend_date).transpose()?;
     let unread = |_| "the games could not be read".to_string();
-    let venues = settings::load(ctx.db()).await.map_err(unread)?.home_venues;
+    let venues = settings::load(ctx.db(), crate::post::names::in_force(&ctx))
+        .await
+        .map_err(unread)?
+        .home_venues;
     if venues.is_empty() {
         return Err(
             "no home venues are saved, so home games cannot be told apart; an admin sets \

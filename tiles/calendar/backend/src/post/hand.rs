@@ -14,7 +14,8 @@ use super::checks::{self, Check, Facts, SentAlready};
 use super::mail::{self, Saw, SentNow, ToAll};
 use super::routes::{self, Refusal};
 use super::rows::Names;
-use super::{image, mail_recipients, mail_sendings, mail_settings, template};
+use super::texts::Texts;
+use super::{image, mail_recipients, mail_sendings, mail_settings, names, template, texts};
 
 /// The most characters the edited text has.
 pub const TEXT_MOST: usize = 5000;
@@ -64,6 +65,8 @@ pub struct Draft {
     pub checks: Vec<Check>,
     /// How many names of the post are shorter ones.
     pub names_changed: usize,
+    /// The texts of the language the mail is written in.
+    texts: &'static Texts,
 }
 
 impl Draft {
@@ -71,7 +74,7 @@ impl Draft {
     pub fn no_picture_line(&self) -> Option<String> {
         self.refused
             .as_ref()
-            .map(|refused| mail::no_picture(refused.reason))
+            .map(|refused| mail::no_picture(self.texts, refused.reason))
     }
 }
 
@@ -89,7 +92,11 @@ pub async fn draft(ctx: &Ctx, asked: Asked) -> Result<Draft, Stop> {
             None,
         ));
     }
-    let settings = mail_settings::load(ctx.db()).await.map_err(failed)?;
+    let language = names::in_force(ctx);
+    let texts = texts::of(language);
+    let settings = mail_settings::load(ctx.db(), language)
+        .await
+        .map_err(failed)?;
     let weekend = routes::next_weekend(ctx).await.ok_or(Stop::Failed)?;
     let (saturday, sunday) = (weekend.saturday, weekend.sunday);
     let home_games = !weekend.listed.days.is_empty();
@@ -134,11 +141,11 @@ pub async fn draft(ctx: &Ctx, asked: Asked) -> Result<Draft, Stop> {
         recipients,
         mail: Mail {
             to: Vec::new(),
-            subject: template::subject(&settings.subject_template, saturday, sunday),
+            subject: template::subject(&settings.subject_template, saturday, sunday, language),
             text: String::new(),
             attachments: picture
                 .map(|bytes| Attachment {
-                    name: format!("hemmamatcher-{saturday}.png"),
+                    name: format!("{}-{saturday}.png", texts.file_name),
                     content_type: "image/png".to_string(),
                     bytes,
                 })
@@ -149,11 +156,12 @@ pub async fn draft(ctx: &Ctx, asked: Asked) -> Result<Draft, Stop> {
         checks,
         sent_at: sending.sent_at,
         names_changed,
+        texts,
     };
     let text = asked.text.unwrap_or(made.text);
     draft.mail.text = match draft.no_picture_line() {
-        None => format!("{}\n\n{text}", mail::LEAD),
-        Some(line) => format!("{}\n\n{line}\n\n{text}", mail::LEAD),
+        None => format!("{}\n\n{text}", texts.lead),
+        Some(line) => format!("{}\n\n{line}\n\n{text}", texts.lead),
     };
     Ok(draft)
 }

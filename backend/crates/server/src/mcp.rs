@@ -79,9 +79,9 @@ impl McpServer {
         .await
         .map_err(|error| match error {
             NoContext::Refused(_) => unknown_tool(name),
-            NoContext::Timezone(error) => {
-                tracing::error!(%error, "could not read the timezone");
-                McpError::internal_error("could not read the timezone", None)
+            NoContext::Unread(setting, error) => {
+                tracing::error!(%error, "could not read the {setting}");
+                McpError::internal_error(format!("could not read the {setting}"), None)
             }
         })?;
         Ok(tool.call(ctx, args).await)
@@ -379,7 +379,7 @@ pub(crate) async fn call(
             acting.unwrap_or("an anonymous caller"),
             module.permission_name(permission)
         ),
-        NoContext::Timezone(error) => format!("could not read the timezone: {error}"),
+        NoContext::Unread(setting, error) => format!("could not read the {setting}: {error}"),
     })?;
     let result = tool.call(ctx, args).await?;
     serde_json::to_string_pretty(&result).map_err(|error| error.to_string())

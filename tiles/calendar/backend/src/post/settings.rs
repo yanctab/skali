@@ -5,8 +5,10 @@ use std::collections::HashSet;
 use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::sqlx::{self, PgPool};
 
+use super::names::Language;
 use super::rows::normalized;
-use super::template::{self, Templates};
+use super::template::Templates;
+use super::texts;
 
 #[derive(Debug, Serialize)]
 #[serde(crate = "skali_module_api::serde")]
@@ -19,8 +21,9 @@ pub struct Settings {
 
 impl Settings {
     /// The templates, which were checked when they were saved.
-    pub fn templates(&self) -> Result<Templates, String> {
+    pub fn templates(&self, language: Language) -> Result<Templates, String> {
         Templates::new(
+            language,
             Some(&self.post_template),
             Some(&self.line_template),
             Some(&self.day_template),
@@ -43,7 +46,10 @@ impl Change {
     /// Why a template is refused, if one is.
     pub fn refusal(&self) -> Option<&'static str> {
         let refused = |post: &Option<String>, line: &Option<String>, day: &Option<String>| {
-            Templates::new(post.as_deref(), line.as_deref(), day.as_deref()).is_err()
+            // Only the placeholders are looked at, so any language will do
+            let language = Language::default();
+            let (post, line, day) = (post.as_deref(), line.as_deref(), day.as_deref());
+            Templates::new(language, post, line, day).is_err()
         };
         if refused(&self.post_template, &None, &None) {
             Some("post_placeholder_unknown")
@@ -60,32 +66,38 @@ impl Change {
 /// A row of the table; a template is null until it is saved.
 type Stored = (Vec<String>, Option<String>, Option<String>, Option<String>);
 
-impl From<Stored> for Settings {
-    fn from((home_venues, post, line, day): Stored) -> Settings {
+impl Settings {
+    /// What is stored, with the defaults of `language` for what is not.
+    fn filled((home_venues, post, line, day): Stored, language: Language) -> Settings {
+        let default = texts::of(language);
         let or =
             |saved: Option<String>, default: &str| saved.unwrap_or_else(|| default.to_string());
         Settings {
             home_venues,
-            post_template: or(post, template::POST),
-            line_template: or(line, template::LINE),
-            day_template: or(day, template::DAY),
+            post_template: or(post, default.post_template),
+            line_template: or(line, default.line_template),
+            day_template: or(day, default.day_template),
         }
     }
 }
 
-/// The saved settings, with the defaults for what is not saved.
-pub async fn load(db: &PgPool) -> Result<Settings, sqlx::Error> {
+/// The saved settings, with the defaults of `language` for what is not saved.
+pub async fn load(db: &PgPool, language: Language) -> Result<Settings, sqlx::Error> {
     let stored: Option<Stored> = sqlx::query_as(
         "SELECT home_venues, post_template, line_template, day_template
          FROM calendar.post_settings WHERE id = 1",
     )
     .fetch_optional(db)
     .await?;
-    Ok(stored.unwrap_or_default().into())
+    Ok(Settings::filled(stored.unwrap_or_default(), language))
 }
 
 /// Saves what `change` gives and answers the settings as stored.
-pub async fn save(db: &PgPool, change: &Change) -> Result<Settings, sqlx::Error> {
+pub async fn save(
+    db: &PgPool,
+    change: &Change,
+    language: Language,
+) -> Result<Settings, sqlx::Error> {
     let stored: Stored = sqlx::query_as(
         "INSERT INTO calendar.post_settings AS old
              (id, home_venues, post_template, line_template, day_template)
@@ -104,7 +116,7 @@ pub async fn save(db: &PgPool, change: &Change) -> Result<Settings, sqlx::Error>
     .bind(&change.day_template)
     .fetch_one(db)
     .await?;
-    Ok(stored.into())
+    Ok(Settings::filled(stored, language))
 }
 
 /// The names without spaces around them, and without blanks and repeats. A

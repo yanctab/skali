@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 use axum::extract::ConnectInfo;
 use skali_module_api::{
-    Actor, Audit, AuditError, Authorize, Ctx, Directory, DisplayNames, Refused, Scope, Timezone,
-    UserId,
+    Actor, Audit, AuditError, Authorize, Ctx, Directory, DisplayNames, Language, Refused, Scope,
+    Timezone, UserId,
 };
 
 use super::{ApiError, AppState};
@@ -25,6 +25,7 @@ use crate::auth::access::ScopeRef;
 use crate::auth::audit;
 use crate::auth::extractor::{authorize, authorize_action};
 use crate::auth::{store, Principal};
+use crate::language;
 use crate::settings;
 
 /// Who may call a route.
@@ -158,6 +159,20 @@ impl Routes {
     }
 }
 
+/// The settings every context has, as they are when it is made; on failure
+/// the name of the one that could not be read.
+async fn context_settings(
+    state: &AppState,
+) -> Result<(Timezone, Language), (&'static str, sqlx::Error)> {
+    let zone = settings::timezone(&state.pool)
+        .await
+        .map_err(|error| ("timezone", error))?;
+    let language = language::in_force(&state.pool, &state.layout)
+        .await
+        .map_err(|error| ("language", error))?;
+    Ok((Timezone::new(zone), Language::new(language.code())))
+}
+
 /// Lets a request through only when its principal may use the route.
 async fn guard(
     State((state, rule)): State<(AppState, RouteRule)>,
@@ -188,8 +203,8 @@ struct Guarded {
 pub(crate) enum NoContext {
     /// The principal may not do the action.
     Refused(ApiError),
-    /// skali's timezone, which every context has, could not be read.
-    Timezone(sqlx::Error),
+    /// A setting that every context has could not be read: its name, and why.
+    Unread(&'static str, sqlx::Error),
 }
 
 /// The context a module works in for `principal`, once it may do the
@@ -204,10 +219,10 @@ pub(crate) async fn context(
     let checks = permitted(state, principal, module, permission, ip)
         .await
         .map_err(NoContext::Refused)?;
-    let zone = settings::timezone(&checks.state.pool)
+    let (zone, language) = context_settings(&checks.state)
         .await
-        .map_err(NoContext::Timezone)?;
-    Ok(checks.into_ctx(Timezone::new(zone)))
+        .map_err(|(setting, error)| NoContext::Unread(setting, error))?;
+    Ok(checks.into_ctx(zone, language))
 }
 
 /// Whether `principal` may do the module's action `permission`: the check of
@@ -260,14 +275,14 @@ pub(crate) async fn tool_context(
 /// The context of a module's tick, whose actor is the system. Only
 /// `skali tick` and the test support for it call this.
 pub(crate) async fn system_context(state: AppState, module: String) -> Result<Ctx, sqlx::Error> {
-    let zone = settings::timezone(&state.pool).await?;
+    let (zone, language) = context_settings(&state).await.map_err(|(_, error)| error)?;
     Ok(Checks {
         state,
         acting: Acting::System,
         module,
         ip: None,
     }
-    .into_ctx(Timezone::new(zone)))
+    .into_ctx(zone, language))
 }
 
 /// Lets a request through only when its principal may do the action the
@@ -291,8 +306,8 @@ async fn action_guard(State(guarded): State<Guarded>, request: Request, next: Ne
     match context(state, principal, module, &permission, ip).await {
         Ok(ctx) => parts.extensions.insert(ctx),
         Err(NoContext::Refused(error)) => return error.into_response(),
-        Err(NoContext::Timezone(error)) => {
-            tracing::error!(%error, "could not read the timezone");
+        Err(NoContext::Unread(setting, error)) => {
+            tracing::error!(%error, "could not read the {setting}");
             return ApiError::internal().into_response();
         }
     };
@@ -317,7 +332,7 @@ enum Acting {
 }
 
 impl Checks {
-    fn into_ctx(self, timezone: Timezone) -> Ctx {
+    fn into_ctx(self, timezone: Timezone, language: Language) -> Ctx {
         let checks = Arc::new(self);
         Ctx::new(
             match &checks.acting {
@@ -330,6 +345,7 @@ impl Checks {
             checks.clone(),
             crate::mail::logged(checks.state.mailer.clone(), &checks.module),
             timezone,
+            language,
         )
     }
 

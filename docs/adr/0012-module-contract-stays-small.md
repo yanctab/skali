@@ -69,6 +69,8 @@ The contract between skali and a module is:
   (Revised by ADR 0034: a module may give a tile a note, read by the server when it builds the
   panel, `Module::tile_note(..)`; the context also gives a page's public address,
   `ctx.page_url(..)`.)
+  (Revised by ADR 0032: the context also gives the language in force, `ctx.language()`, in routes,
+  commands, tools and the tick; there is no translation function.)
 
 Nothing else is part of the contract now.
 

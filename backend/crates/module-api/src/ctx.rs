@@ -182,6 +182,37 @@ impl fmt::Display for Timezone {
     }
 }
 
+/// The language in force in the deployment (ADR 0032): what a tile writes on
+/// the server for people to read is in it. A tile keeps such texts as typed
+/// Rust, one value per language, and takes the one of the language with
+/// [`Language::pick`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Language(&'static str);
+
+impl Language {
+    /// Made by skali from a language it has; a tile receives it from
+    /// [`Ctx::language`].
+    #[doc(hidden)]
+    pub fn new(code: &'static str) -> Self {
+        Language(code)
+    }
+
+    /// The language's code, `en` or `sv`.
+    pub fn code(self) -> &'static str {
+        self.0
+    }
+
+    /// The one of the values that is in this language. Every language skali
+    /// ships has to be given, so none can be forgotten; a further language
+    /// may take English.
+    pub fn pick<T>(self, en: T, sv: T) -> T {
+        match self.0 {
+            "sv" => sv,
+            _ => en,
+        }
+    }
+}
+
 /// The context of one request to a tile's route, of one command or of the
 /// module's tick. A
 /// handler takes it as an argument: `async fn greeting(ctx: Ctx) -> ...`.
@@ -194,10 +225,13 @@ pub struct Ctx {
     directory: Arc<dyn Directory>,
     mailer: Arc<dyn Mailer>,
     timezone: Timezone,
+    language: Language,
 }
 
 impl Ctx {
     /// Made by skali for each request, command and tick; a tile receives it.
+    // One argument for each thing the context gives (ADR 0012)
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         actor: Actor,
         db: sqlx::PgPool,
@@ -206,6 +240,7 @@ impl Ctx {
         directory: Arc<dyn Directory>,
         mailer: Arc<dyn Mailer>,
         timezone: Timezone,
+        language: Language,
     ) -> Self {
         Ctx {
             actor,
@@ -215,6 +250,7 @@ impl Ctx {
             directory,
             mailer,
             timezone,
+            language,
         }
     }
 
@@ -234,6 +270,12 @@ impl Ctx {
     /// when the context is made (ADR 0030).
     pub fn timezone(&self) -> Timezone {
         self.timezone.clone()
+    }
+
+    /// The language in force: the admin's choice, else the panel config's,
+    /// else English. It is read when the context is made (ADR 0032).
+    pub fn language(&self) -> Language {
+        self.language
     }
 
     /// Whether the actor may do another of the tile's actions, named

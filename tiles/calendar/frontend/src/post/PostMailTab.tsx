@@ -47,7 +47,7 @@ export function PostMailTab({
         {mail && (
           <MailSchedule
             stored={mail}
-            save={(schedule) => client.writeModule(moduleId, "PUT", MAIL, schedule)}
+            save={(change) => client.writeModule(moduleId, "PUT", MAIL, change)}
           />
         )}
         <MailSendNow send={() => client.postModule<SentNow>(moduleId, `${MAIL}/send-to-me`, {})} />

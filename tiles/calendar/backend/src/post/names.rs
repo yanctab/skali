@@ -1,12 +1,18 @@
 //! Weekday and month names, one set per language.
 
 use chrono::{Datelike, NaiveDate};
+use skali_module_api::Ctx;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Language {
     #[default]
     Swedish,
     English,
+}
+
+/// The language in force in the deployment (ADR 0032).
+pub fn in_force(ctx: &Ctx) -> Language {
+    ctx.language().pick(Language::English, Language::Swedish)
 }
 
 const SWEDISH_DAYS: [&str; 7] = [
@@ -38,6 +44,20 @@ const SWEDISH_FULL_MONTHS: [&str; 12] = [
     "november",
     "december",
 ];
+const ENGLISH_FULL_MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
 const ENGLISH_MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
@@ -60,9 +80,13 @@ pub fn month_short(date: NaiveDate, language: Language) -> &'static str {
     months[date.month0() as usize]
 }
 
-/// The name of the month in Swedish, as the mail's subject writes it.
-pub fn swedish_month(date: NaiveDate) -> &'static str {
-    SWEDISH_FULL_MONTHS[date.month0() as usize]
+/// The full name of the month, as the mail's subject writes it.
+pub fn month(date: NaiveDate, language: Language) -> &'static str {
+    let months = match language {
+        Language::Swedish => SWEDISH_FULL_MONTHS,
+        Language::English => ENGLISH_FULL_MONTHS,
+    };
+    months[date.month0() as usize]
 }
 
 /// The word with a capital first letter.

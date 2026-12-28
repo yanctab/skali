@@ -41,7 +41,8 @@ it("edits the three templates, and writes the ticked games into a box to edit an
   const written = await writeText(client, "calendar", post, new Set(["9"]));
   const changed = await writeText(client, "calendar", post, new Set());
   const none = await writeText(client, "calendar", post, new Set(["7+8", "9"]));
-  const refused = await saveTemplates(client, "calendar", templates);
+  const shown = { post_template: "", line_template: "", day_template: "" };
+  const refused = await saveTemplates(client, "calendar", shown, templates);
   const fields = renderToStaticMarkup(
     h(TemplatesView, {
       templates,

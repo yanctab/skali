@@ -2,15 +2,12 @@
 
 use chrono::{Datelike, NaiveDate};
 
-use super::names::{capitalized, month_short, swedish_month, weekday, Language};
+use super::names::{capitalized, month, month_short, weekday, Language};
 use super::rows::{Day, Row};
+use super::texts;
 
 #[cfg(test)]
 mod tests;
-
-pub(super) const POST: &str = "🏀 Helgens hemmamatcher! 🏀\n\n{days}\n\nKom och heja! 📣";
-pub(super) const LINE: &str = "{time} {home} – {away}";
-pub(super) const DAY: &str = "{Weekday} {day} {month}";
 
 const POST_PLACEHOLDERS: &[&str] = &["days"];
 const LINE_PLACEHOLDERS: &[&str] = &[
@@ -50,18 +47,23 @@ pub fn knows_subject(template: &str) -> bool {
 }
 
 /// The subject of the weekly mail of a weekend. `{datum}` is its two days,
-/// as `3–4 januari`, in Swedish until an admin can choose the language (#350).
-pub fn subject(template: &str, saturday: NaiveDate, sunday: NaiveDate) -> String {
-    let month = if saturday.month() == sunday.month() {
+/// as `3–4 januari`, with the month's name in `language`.
+pub fn subject(
+    template: &str,
+    saturday: NaiveDate,
+    sunday: NaiveDate,
+    language: Language,
+) -> String {
+    let first_month = if saturday.month() == sunday.month() {
         String::new()
     } else {
-        format!(" {}", swedish_month(saturday))
+        format!(" {}", month(saturday, language))
     };
     let dates = format!(
-        "{}{month}–{} {}",
+        "{}{first_month}–{} {}",
         saturday.day(),
         sunday.day(),
-        swedish_month(sunday)
+        month(sunday, language)
     );
     fill(template, |name| (name == "datum").then(|| dates.clone()))
 }
@@ -82,8 +84,9 @@ pub struct Templates {
 }
 
 impl Templates {
-    /// The templates, the one of the PRD where none is given.
+    /// The templates, the default of `language` where none is given.
     pub fn new(
+        language: Language,
         post: Option<&str>,
         line: Option<&str>,
         day: Option<&str>,
@@ -104,10 +107,11 @@ impl Templates {
                 None => Ok(template.to_string()),
             }
         };
+        let default = texts::of(language);
         Ok(Templates {
-            post: checked("post", post, POST, POST_PLACEHOLDERS)?,
-            line: checked("line", line, LINE, LINE_PLACEHOLDERS)?,
-            day: checked("day", day, DAY, DAY_PLACEHOLDERS)?,
+            post: checked("post", post, default.post_template, POST_PLACEHOLDERS)?,
+            line: checked("line", line, default.line_template, LINE_PLACEHOLDERS)?,
+            day: checked("day", day, default.day_template, DAY_PLACEHOLDERS)?,
         })
     }
 

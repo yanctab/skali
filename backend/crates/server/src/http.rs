@@ -1518,6 +1518,7 @@ mod tests {
     use sqlx::Row;
     use tower::ServiceExt;
 
+    mod language_test;
     mod mail_test;
 
     fn modules() -> Vec<Module> {

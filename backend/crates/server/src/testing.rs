@@ -15,6 +15,7 @@ use crate::auth::access::Grant;
 use crate::auth::{sessions, store, ScopedRole};
 use crate::config::{Config, Environment};
 use crate::http::{router, system_context, AppState};
+use crate::language::Language;
 use crate::mail::Outbox;
 use crate::mcp_settings::{self, McpSettingsChange};
 pub use crate::recording::{record_logs, Logs};
@@ -264,6 +265,16 @@ impl TestApp {
         settings::set_timezone(&self.state.pool, admin, name, None)
             .await
             .expect("the timezone is stored");
+    }
+
+    /// Sets skali's language, as an admin would: `code` is `en` or `sv`.
+    /// It is English until then.
+    pub async fn set_language(&self, code: &str) {
+        let language = Language::from_code(code).expect("skali has the language");
+        let admin = self.user_id(ADMIN).await;
+        settings::set_language(&self.state.pool, admin, language, None)
+            .await
+            .expect("the language is stored");
     }
 
     /// A JSON-RPC request to `/mcp` as an MCP client sends it, such as

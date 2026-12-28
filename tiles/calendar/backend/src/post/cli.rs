@@ -13,7 +13,7 @@ use super::hand::{self, Asked, Stop, TEXT_MOST};
 use super::image::{self, Image};
 use super::look::LookInput;
 use super::mail::Saw;
-use super::names::Language;
+use super::names::{self, Language};
 use super::render::{render_png, NotDrawn};
 use super::routes::next_weekend;
 use super::rows::{rename, rows, Input, Misnamed, Names, NAME_MOST};
@@ -85,8 +85,10 @@ pub fn post_command() -> Command {
         .arg(
             option("language")
                 .value_parser(["sv", "en"])
-                .default_value("sv")
-                .help("Of the weekday and month names"),
+                .help(
+                    "Of the weekday and month names and of the templates that are not saved; \
+                     without it the language in force",
+                ),
         );
     Command::new("post")
         .about("The weekend post")
@@ -260,18 +262,20 @@ async fn render(ctx: &Ctx, matches: &ArgMatches) -> CommandResult {
             auto_adjust: matches.get_flag("auto-adjust"),
             area_many: text("area-many"),
         })?;
-    let saved = settings::load(ctx.db())
+    let language = match text("language") {
+        Some("en") => Language::English,
+        Some(_) => Language::Swedish,
+        None => names::in_force(ctx),
+    };
+    let saved = settings::load(ctx.db(), language)
         .await
         .map_err(|_| "could not read the settings")?;
     let templates = Templates::new(
+        language,
         text("post-template").or(Some(&saved.post_template)),
         text("line-template").or(Some(&saved.line_template)),
         text("day-template").or(Some(&saved.day_template)),
     )?;
-    let language = match text("language") {
-        Some("en") => Language::English,
-        _ => Language::Swedish,
-    };
     let venues: Vec<String> = match text("venues") {
         Some(written) => written.split(',').map(str::to_string).collect(),
         None => saved.home_venues,

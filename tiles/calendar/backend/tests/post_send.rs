@@ -25,6 +25,7 @@ const PNG: &[u8] = include_bytes!("fixtures/background.png");
 /// so that nothing stops a send: the admin, the Saturday and the rows.
 async fn ready() -> (TestApp, Caller, NaiveDate, Vec<String>) {
     let (app, admin) = app().await;
+    app.set_language("sv").await;
     let (saturday, rows) = next_weekend(&app, &TWO).await;
     let uploaded = app
         .post_file(&admin, "/admin/weekend-post/background", PNG.to_vec())
@@ -138,6 +139,7 @@ fn the_preview_gives_the_mail_as_it_will_arrive_and_the_checks() {
 fn the_preview_without_a_background_says_why_there_is_no_picture() {
     run(async {
         let (app, admin) = app().await;
+        app.set_language("sv").await;
         let (_, rows) = next_weekend(&app, &TWO).await;
         add(&app, &admin, "ann@club.example").await;
         let body = json!({ "rows": rows });

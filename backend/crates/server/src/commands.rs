@@ -76,7 +76,9 @@ pub(crate) async fn run(
                 NoContext::Refused(_) => {
                     format!("{acting} may not run {called}: it takes {module_id}.{permission}")
                 }
-                NoContext::Timezone(error) => format!("could not read the timezone: {error}"),
+                NoContext::Unread(setting, error) => {
+                    format!("could not read the {setting}: {error}")
+                }
             }
         })?;
     command.run(ctx, matches.clone()).await

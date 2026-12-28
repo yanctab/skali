@@ -10,6 +10,7 @@ import {
   type TilePageProps,
 } from "@skali/kit";
 import { useEffect, useState, type FormEvent } from "react";
+import { changes } from "./changes";
 
 const SETTINGS = "/admin/weekend-post/settings";
 
@@ -49,14 +50,18 @@ const fields = [
   },
 ] as const;
 
-/** Saves the three templates; the server's reason when it refuses one, or null. */
+/**
+ * Saves the templates that differ from `stored`, so that a default is not
+ * stored; the server's reason when it refuses one, or null.
+ */
 export async function saveTemplates(
   client: Client,
   moduleId: string,
+  stored: PostTemplates,
   templates: PostTemplates,
 ): Promise<string | null> {
   try {
-    await client.writeModule(moduleId, "PUT", SETTINGS, templates);
+    await client.writeModule(moduleId, "PUT", SETTINGS, changes(stored, templates));
     return null;
   } catch (error) {
     if (error instanceof ApiError && fields.some(({ reason }) => reason === error.reason)) {
@@ -109,6 +114,8 @@ export function TemplatesView(props: TemplatesViewProps) {
 /** How the text of the weekend post is written. */
 export function Templates({ client, moduleId }: Pick<TilePageProps, "client" | "moduleId">) {
   const [templates, setTemplates] = useState<PostTemplates | null>(null);
+  // What the server has, which a save is compared with
+  const [saved, setSaved] = useState<PostTemplates | null>(null);
   const [saving, setSaving] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
@@ -117,23 +124,29 @@ export function Templates({ client, moduleId }: Pick<TilePageProps, "client" | "
   useEffect(() => {
     client.readModule<PostTemplates>(moduleId, SETTINGS).then(
       // Only the templates: a save must not take the venues along
-      ({ post_template, line_template, day_template }) =>
-        setTemplates({ post_template, line_template, day_template }),
+      ({ post_template, line_template, day_template }) => {
+        const read = { post_template, line_template, day_template };
+        setTemplates(read);
+        setSaved(read);
+      },
       () => setFailed("The templates could not be loaded. Reload the page to try again."),
     );
   }, [client, moduleId]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!templates) return;
+    if (!templates || !saved) return;
     setSaid(null);
     setRefused(null);
     setFailed(false);
     setSaving(true);
     try {
-      const reason = await saveTemplates(client, moduleId, templates);
+      const reason = await saveTemplates(client, moduleId, saved, templates);
       setRefused(reason);
-      if (!reason) setSaid("Templates saved.");
+      if (!reason) {
+        setSaved(templates);
+        setSaid("Templates saved.");
+      }
     } catch {
       setFailed("Could not save the templates. Try again.");
     }
