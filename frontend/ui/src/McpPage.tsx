@@ -18,6 +18,7 @@ import {
 import { MessageSquare, Plug } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { client } from "./client";
+import { mcpTexts } from "./texts/mcp";
 
 /** What the fields that are typed in hold. */
 interface Text {
@@ -46,7 +47,7 @@ export async function saveLimit(
   } catch (error) {
     // 422 is a number that is not whole
     if (error instanceof ApiError && (error.status === 400 || error.status === 422)) {
-      return "Choose a whole number from 10 to 600.";
+      return mcpTexts.badLimit;
     }
     throw error;
   }
@@ -69,30 +70,27 @@ export function McpSettingsView(props: McpSettingsViewProps) {
   return (
     <>
       <Panel>
-        <SectionTitle icon={<Plug size={20} />}>Connection</SectionTitle>
+        <SectionTitle icon={<Plug size={20} />}>{mcpTexts.connection}</SectionTitle>
         <Switch
-          label="Turn MCP on"
+          label={mcpTexts.turnOn}
           checked={settings.enabled}
           aria-disabled={waiting}
           onChange={(event) => onSwitch({ enabled: event.target.checked })}
         />
         <div className="flex flex-col gap-1">
           <Switch
-            label="Allow anonymous access"
+            label={mcpTexts.anonymous}
             checked={settings.anonymous}
             aria-disabled={waiting}
             onChange={(event) => onSwitch({ anonymous: event.target.checked })}
           />
-          <Hint>
-            This is the only way to connect until login over MCP exists. Anyone with the address can
-            then use what is granted to the public.
-          </Hint>
+          <Hint>{mcpTexts.anonymousHint}</Hint>
         </div>
         {/* The server says what is out of range, not the browser's own bubble */}
         <form onSubmit={onSaveLimit} noValidate className="flex max-w-sm flex-col gap-3">
           <FormField
-            label="Requests per minute per address"
-            hint="From 10 to 600. An address that asks for more is refused until its minute is over."
+            label={mcpTexts.limit}
+            hint={mcpTexts.limitHint}
             error={limitRefusal ?? undefined}
           >
             <TextInput
@@ -105,30 +103,23 @@ export function McpSettingsView(props: McpSettingsViewProps) {
           </FormField>
           <div>
             <Button type="submit" disabled={waiting}>
-              Save limit
+              {mcpTexts.saveLimit}
             </Button>
           </div>
         </form>
-        <CopyField
-          label="Address"
-          value={settings.address}
-          note="Paste it into your LLM client where it asks for an MCP server."
-        />
+        <CopyField label={mcpTexts.address} value={settings.address} note={mcpTexts.addressNote} />
       </Panel>
       <Panel>
-        <SectionTitle icon={<MessageSquare size={20} />}>What a client is told</SectionTitle>
+        <SectionTitle icon={<MessageSquare size={20} />}>{mcpTexts.told}</SectionTitle>
         <form onSubmit={onSave} className="flex flex-col items-stretch gap-5">
-          <FormField label="Server name" hint="Left empty, it is the panel's name.">
+          <FormField label={mcpTexts.serverName} hint={mcpTexts.serverNameHint}>
             <TextInput
               value={text.name}
               placeholder={settings.default_name}
               onChange={(event) => onText({ name: event.target.value })}
             />
           </FormField>
-          <FormField
-            label="Instructions"
-            hint="How an LLM is to use what it finds here. Left empty, the text skali starts with is used."
-          >
+          <FormField label={mcpTexts.instructions} hint={mcpTexts.instructionsHint}>
             <TextArea
               rows={6}
               value={text.instructions}
@@ -137,7 +128,7 @@ export function McpSettingsView(props: McpSettingsViewProps) {
           </FormField>
           <div>
             <Button type="submit" disabled={waiting}>
-              Save
+              {mcpTexts.save}
             </Button>
           </div>
         </form>
@@ -164,7 +155,7 @@ export function McpPage() {
   useEffect(() => {
     load()
       .then((now) => setText(shownText(now)))
-      .catch(() => setMessage("Could not load the MCP settings. Reload the page."));
+      .catch(() => setMessage(mcpTexts.loadFailed));
   }, []);
 
   /**
@@ -192,7 +183,7 @@ export function McpPage() {
       setText((written) => written && { ...written, ...stored(now) });
       setSaved(true);
     } catch {
-      setMessage("Could not save the MCP settings. Try again.");
+      setMessage(mcpTexts.saveFailed);
     } finally {
       setWaiting(false);
     }
@@ -224,7 +215,7 @@ export function McpPage() {
   }
 
   return (
-    <PageLayout title="MCP" lead="How an LLM reaches this panel, and what it is told.">
+    <PageLayout title={mcpTexts.title} lead={mcpTexts.lead}>
       <div className="flex max-w-3xl flex-col gap-5">
         {settings && text && (
           <McpSettingsView
@@ -246,7 +237,7 @@ export function McpPage() {
         )}
         {message && <Message>{message}</Message>}
         {/* Always there, so that screen readers notice when it gets its text */}
-        <p role="status">{saved && "Saved."}</p>
+        <p role="status">{saved && mcpTexts.saved}</p>
       </div>
     </PageLayout>
   );

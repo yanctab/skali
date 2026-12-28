@@ -1,8 +1,10 @@
 import { ApiError, type McpSettings, type McpSettingsChange } from "@skali/client";
+import { setLanguage } from "@skali/kit/language";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { McpSettingsView, saveLimit, shownText } from "./McpPage";
+import { McpPage, McpSettingsView, saveLimit, shownText } from "./McpPage";
+import { mcpTexts } from "./texts/mcp";
 
 const settings: McpSettings = {
   enabled: true,
@@ -17,11 +19,11 @@ const settings: McpSettings = {
 
 const nothing = () => undefined;
 
-const view = (limitRefusal: string | null = null) =>
+const view = (limitRefusal: string | null = null, stored = settings) =>
   renderToStaticMarkup(
     createElement(McpSettingsView, {
-      settings,
-      text: shownText(settings),
+      settings: stored,
+      text: shownText(stored),
       limitRefusal,
       waiting: false,
       onSwitch: nothing,
@@ -66,5 +68,46 @@ describe("the MCP page", () => {
     expect(view(refusal)).toMatch(
       /aria-invalid="true"[\s\S]*Choose a whole number from 10 to 600\./,
     );
+  });
+
+  it("is written from its text files in the chosen language, names and instructions as written", async () => {
+    setLanguage("sv");
+    try {
+      const refuse = () => Promise.reject(new ApiError(400, "invalid_requests_per_minute"));
+      const refusal = await saveLimit(refuse, "5");
+      const own = view(null, { ...settings, instructions: "Answer in a friendly way." });
+      // As a reader sees them: the markup writes an apostrophe as an entity
+      const html = (renderToStaticMarkup(createElement(McpPage)) + view(refusal)).replaceAll(
+        "&#x27;",
+        "'",
+      );
+      // Loading, saving and failing to save come only after an answer from the server
+      const shown = [
+        mcpTexts.title,
+        mcpTexts.lead,
+        mcpTexts.connection,
+        mcpTexts.turnOn,
+        mcpTexts.anonymous,
+        mcpTexts.anonymousHint,
+        mcpTexts.limit,
+        mcpTexts.limitHint,
+        mcpTexts.badLimit,
+        mcpTexts.saveLimit,
+        mcpTexts.address,
+        mcpTexts.addressNote,
+        mcpTexts.told,
+        mcpTexts.serverName,
+        mcpTexts.serverNameHint,
+        mcpTexts.instructions,
+        mcpTexts.instructionsHint,
+        mcpTexts.save,
+      ];
+      expect(shown.filter((text) => !html.includes(text))).toEqual([]);
+      expect(html).toContain('placeholder="Example Club"');
+      expect(html).toContain(">This is the skali of Example Club.</textarea>");
+      expect(own).toContain(">Answer in a friendly way.</textarea>");
+    } finally {
+      setLanguage("en");
+    }
   });
 });
