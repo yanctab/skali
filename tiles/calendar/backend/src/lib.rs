@@ -168,6 +168,11 @@ pub fn module() -> Module {
             Route::post("/weekend-post/render", "post", post::routes::render),
             Route::get("/weekend-post/sample", "post", post::api::sample),
             Route::get(
+                "/admin/weekend-post/setup",
+                "post.configure",
+                post::routes::setup,
+            ),
+            Route::get(
                 "/admin/weekend-post/settings",
                 "post.configure",
                 post::routes::read_settings,

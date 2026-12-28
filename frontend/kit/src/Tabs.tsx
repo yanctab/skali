@@ -4,6 +4,11 @@ export interface Tab {
   id: string;
   label: string;
   content: ReactNode;
+  /**
+   * Draws a dot after the label, and is what screen readers hear for it, such
+   * as "something is missing".
+   */
+  marked?: string;
 }
 
 export interface TabsProps {
@@ -26,11 +31,13 @@ const looks = {
     row: "shadow-[inset_0_-1px_0_var(--theme-border)]",
     selected: "border-primary text-text",
     other: "border-transparent text-muted hover:text-text",
+    dot: "bg-accent-ink",
   },
   dark: {
     row: "shadow-[inset_0_-1px_0_color-mix(in_srgb,var(--theme-on-hero)_22%,transparent)]",
     selected: "border-accent text-on-hero",
     other: "border-transparent text-on-hero/74 hover:text-on-hero",
+    dot: "bg-accent-on-dark",
   },
 };
 
@@ -97,6 +104,15 @@ export function useTabs({ label, tabs, on = "light", selected: chosen, onSelect 
           }`}
         >
           {tab.label}
+          {tab.marked && (
+            <>
+              <span
+                aria-hidden
+                className={`ml-1.5 inline-block size-2 rounded-full align-middle ${looks[on].dot}`}
+              />
+              <span className="sr-only">, {tab.marked}</span>
+            </>
+          )}
         </button>
       ))}
     </div>

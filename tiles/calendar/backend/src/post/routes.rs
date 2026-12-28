@@ -11,7 +11,7 @@ use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
 use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::serde_json::{json, Value};
-use skali_module_api::{sqlx, Ctx};
+use skali_module_api::{sqlx, Ctx, MailState};
 
 use super::look::{Look, LookInput};
 use super::names::Language;
@@ -20,7 +20,7 @@ use super::rows::{rename, rows, Day, Input, Misnamed, Names, Rows};
 use super::saved::{self, Fields};
 use super::settings::{self, Change, Settings};
 use super::template::Templates;
-use super::{games, image, sample, weekend_of};
+use super::{games, image, mail_recipients, sample, weekend_of};
 use crate::zone;
 
 /// How far ahead the venues are counted.
@@ -355,6 +355,32 @@ pub async fn put_settings(ctx: Ctx, body: Result<Json<Change>, JsonRejection>) -
         return failed();
     }
     Json(settings).into_response()
+}
+
+/// `GET /admin/weekend-post/setup`: what is set for the first post. Home venues
+/// and recipients are counted.
+pub async fn setup(ctx: Ctx) -> Response {
+    let Ok(state) = ctx.mail().state().await else {
+        return failed();
+    };
+    let mail = match state {
+        MailState::Configured => "configured",
+        MailState::TestInbox => "test_inbox",
+        MailState::NotConfigured | MailState::PasswordUnreadable => "missing",
+    };
+    let background = image::background(ctx.db()).await;
+    let venues = settings::load(ctx.db()).await;
+    let recipients = mail_recipients::list(ctx.db()).await;
+    let (Ok(background), Ok(venues), Ok(recipients)) = (background, venues, recipients) else {
+        return failed();
+    };
+    Json(json!({
+        "mail": mail,
+        "background": background.is_some(),
+        "home_venues": venues.home_venues.len(),
+        "recipients": recipients.len(),
+    }))
+    .into_response()
 }
 
 /// `GET /admin/weekend-post/look`.
