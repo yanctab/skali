@@ -206,7 +206,7 @@ export function TileEditBox(props: TileEditBoxProps) {
       now?.users &&
       grantedUser(to).some((id) => !now.users!.some((user) => user.id === id))
     ) {
-      setMessage(userGone);
+      setMessage(userGone());
     } else if (!now?.tile || holds(now.tile, to) !== granted) {
       // Without an answer to go by, no more can be said
       setMessage(tileRefusal(null));

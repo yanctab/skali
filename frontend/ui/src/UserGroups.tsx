@@ -3,6 +3,7 @@ import { Badge, Button, FormField, Message, Select, Summary } from "@skali/kit";
 import type { FormEvent } from "react";
 import { client } from "./client";
 import { byTitle } from "./groupMembers";
+import { usersTexts } from "./texts/users";
 import { useGroupChange, type Lists } from "./useGroupChange";
 
 interface UserGroupsProps {
@@ -24,11 +25,10 @@ export function UserGroups({ user, groups, onChanged, onGone }: UserGroupsProps)
     event.preventDefault();
     const element = event.currentTarget;
     const name = String(new FormData(element).get("group"));
-    const added = await change(
-      () => client.addMember(name, user.id),
-      "Could not add the user. Try again.",
-      { userId: user.id, groupName: name },
-    );
+    const added = await change(() => client.addMember(name, user.id), usersTexts.addFailed, {
+      userId: user.id,
+      groupName: name,
+    });
     if (added) {
       element.reset();
     }
@@ -36,10 +36,10 @@ export function UserGroups({ user, groups, onChanged, onGone }: UserGroupsProps)
 
   return (
     <details>
-      <Summary>Manage groups</Summary>
+      <Summary>{usersTexts.manageGroups}</Summary>
       <div className="mt-3 flex flex-col gap-3">
-        {own.length === 0 && <p className="text-muted">In no group.</p>}
-        <ul aria-label={`Groups of ${user.email}`} className="flex flex-col gap-2">
+        {own.length === 0 && <p className="text-muted">{usersTexts.inNoGroup}</p>}
+        <ul aria-label={usersTexts.groupsOf(user.email)} className="flex flex-col gap-2">
           {own.map((group) => (
             <li key={group.name} className="flex flex-wrap items-center justify-between gap-2">
               <span className="min-w-0">
@@ -48,26 +48,26 @@ export function UserGroups({ user, groups, onChanged, onGone }: UserGroupsProps)
               <Button
                 variant="quiet"
                 size="sm"
-                aria-label={`Remove ${user.email} from ${group.name}`}
+                aria-label={usersTexts.removeFromGroup(user.email, group.name)}
                 disabled={waiting}
                 onClick={() =>
                   void change(
                     () => client.removeMember(group.name, user.id),
-                    "Could not remove the user. Try again.",
+                    usersTexts.removeFailed,
                     { userId: user.id, groupName: group.name },
                   )
                 }
               >
-                Remove
+                {usersTexts.remove}
               </Button>
             </li>
           ))}
         </ul>
         {others.length > 0 && (
           <form onSubmit={add} className="flex flex-col gap-2 sm:flex-row sm:items-end">
-            <FormField label="Add to a group">
+            <FormField label={usersTexts.addToGroup}>
               <Select name="group" required defaultValue="">
-                <option value="">Choose a group</option>
+                <option value="">{usersTexts.chooseGroup}</option>
                 {others.map((group) => (
                   <option key={group.name} value={group.name}>
                     {group.title}
@@ -76,7 +76,7 @@ export function UserGroups({ user, groups, onChanged, onGone }: UserGroupsProps)
               </Select>
             </FormField>
             <Button type="submit" disabled={waiting}>
-              Add
+              {usersTexts.add}
             </Button>
           </form>
         )}
