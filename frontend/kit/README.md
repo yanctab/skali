@@ -98,7 +98,8 @@ Content that begins with something else stays below the band.
 | `TopBar`, `brandClass` | dark                                  | The one bar at the top, with the link home. It is the panel app's; a page does not add its own.                                                                                                                                                                                                                                                                                                              |
 
 A `Card`'s `badge` is a few words at its foot, drawn as a dark `Badge`, such
-as who has access.
+as who has access. `badgeTone="accent"` when it says that something needs
+doing.
 
 A link or button around a `Card` takes `cardTargetClass`, one around a
 `Panel clickable` takes `panelTargetClass`.
@@ -127,14 +128,15 @@ A button is round and flat: under the pointer its fill or tint changes and,
 except for `ghost` and `quiet`, it lifts. In `md` and `lg` it is at least a
 finger high.
 
-| Variant                       | Use when                                                                         |
-| ----------------------------- | -------------------------------------------------------------------------------- |
-| `variant="accent"`            | It is the one call to action of a view; don't put two side by side.              |
-| `variant="primary"` (default) | It is the main action of a form or a page, such as saving.                       |
-| `variant="secondary"`         | A second action stands beside the main one and still has to be seen.             |
-| `variant="ghost"`             | It is on a dark surface or the band; it takes their text colour.                 |
-| `variant="quiet"`             | It is the least of the actions, on a light surface: cancel, remove and the like. |
-| `variant="danger"`            | What it does cannot be undone.                                                   |
+| Variant                       | Use when                                                                                                  |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `variant="accent"`            | It is the one call to action of a view; don't put two side by side.                                       |
+| `variant="primary"` (default) | It is the main action of a form or a page, such as saving.                                                |
+| `variant="secondary"`         | A second action stands beside the main one and still has to be seen.                                      |
+| `variant="outline"`           | A careful first step stands on a light surface before the real one, such as "To me first": only its edge. |
+| `variant="ghost"`             | It is on a dark surface or the band; it takes their text colour.                                          |
+| `variant="quiet"`             | It is the least of the actions, on a light surface: cancel, remove and the like.                          |
+| `variant="danger"`            | What it does cannot be undone.                                                                            |
 
 | Size                  | Use when                                                   |
 | --------------------- | ---------------------------------------------------------- |
@@ -180,6 +182,9 @@ cannot be used at all, such as one for an image that is not uploaded yet.
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Message`                   | Something went wrong. It is a box of its own with an icon, on either surface, and screen readers read it out at once. Say what happened and what to do.                                                                                                                                  |
 | `Note`                      | On a dark surface, there is something to know and nothing has gone wrong. It lies flat: it is not a thing to use.                                                                                                                                                                        |
+| `Note tone="error"`         | On a light surface, something known beforehand stands in the way, such as why a mail cannot be sent. It stands where it matters and is not read out as it appears; what just went wrong is a `Message`.                                                                                  |
+| `Note tone="warning"`       | On a light surface, something is to be thought of before going on; nothing stands in the way.                                                                                                                                                                                            |
+| `Box`                       | A part of a light panel is set apart, such as one of two actions that must not be taken for each other. `tinted` marks the one that matters more.                                                                                                                                        |
 | `Hint`                      | A few small words help with what stands next to them, on a light surface. A field's own goes in `FormField`'s `hint`.                                                                                                                                                                    |
 | `ConfirmDialog`             | A question has to be answered before anything else. Render it to open it; `confirmLabel` names the action ("Delete group"), and Escape cancels.                                                                                                                                          |
 | `ConfirmDialog destructive` | Going ahead cannot be undone: the button is the danger one.                                                                                                                                                                                                                              |

@@ -1,6 +1,5 @@
 //! The routes of the weekly mail's settings and recipients.
 
-use chrono::Utc;
 use skali_module_api::axum::extract::rejection::JsonRejection;
 use skali_module_api::axum::extract::Path;
 use skali_module_api::axum::http::StatusCode;
@@ -10,9 +9,7 @@ use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::serde_json::json;
 use skali_module_api::Ctx;
 
-use super::mail::{self, Saw, ToAll};
 use super::mail_recipients::{self, Recipient, Refusal};
-use super::mail_sendings;
 use super::mail_settings::{self, MailChange, MailSettings};
 use super::names;
 use super::routes::{failed, refused};
@@ -37,65 +34,6 @@ pub async fn read(ctx: Ctx) -> Response {
         })
         .into_response(),
         _ => failed(),
-    }
-}
-
-/// `GET /admin/weekend-post/mail/sendings`: the last scheduled sendings.
-pub async fn read_sendings(ctx: Ctx) -> Response {
-    match mail_sendings::last(ctx.db()).await {
-        Ok(sendings) => Json(json!({ "sendings": sendings })).into_response(),
-        Err(_) => failed(),
-    }
-}
-
-/// `POST /admin/weekend-post/mail/send-to-me`: the coming weekend's post, to
-/// the acting admin's own address only.
-pub async fn send_to_me(ctx: Ctx) -> Response {
-    let Some(own) = ctx.actor().user().map(|user| user.email.clone()) else {
-        return failed();
-    };
-    let send = |mail| async { ctx.mail().send(mail).await };
-    match mail::send_now(&ctx, Utc::now(), own, send).await {
-        Ok(outcome) => {
-            Json(json!({ "result": outcome.result, "reason": outcome.reason })).into_response()
-        }
-        Err(_) => failed(),
-    }
-}
-
-/// `GET /admin/weekend-post/mail/send-to-all`: what sending to everyone would
-/// do now.
-pub async fn read_coming(ctx: Ctx) -> Response {
-    match mail::coming(&ctx, Utc::now()).await {
-        Ok(coming) => Json(coming).into_response(),
-        Err(_) => failed(),
-    }
-}
-
-/// `POST /admin/weekend-post/mail/send-to-all`: the coming weekend's post to
-/// the list, as that weekend's sending.
-pub async fn send_to_all(ctx: Ctx, body: Result<Json<Saw>, JsonRejection>) -> Response {
-    let Ok(Json(saw)) = body else {
-        return refused(StatusCode::BAD_REQUEST, "request_invalid");
-    };
-    let again = saw.sent_at.is_some();
-    let send = |mail| async { ctx.mail().send(mail).await };
-    match mail::send_to_all(&ctx, Utc::now(), saw, send).await {
-        Ok(ToAll::Refused(why)) => refused(StatusCode::CONFLICT, why),
-        Ok(ToAll::Nothing(why)) => Json(json!({ "result": why, "reason": null })).into_response(),
-        Ok(ToAll::Sent(sent)) => {
-            let missed = sent.addresses.iter().filter(|(_, why)| why.is_some());
-            let (recipients, missed) = (sent.addresses.len(), missed.count());
-            let outcome = sent.outcome;
-            if mail::audit_to_everyone(&ctx, recipients, missed, again, 0)
-                .await
-                .is_err()
-            {
-                return failed();
-            }
-            Json(json!({ "result": outcome.result, "reason": outcome.reason })).into_response()
-        }
-        Err(_) => failed(),
     }
 }
 

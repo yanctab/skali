@@ -1,6 +1,6 @@
 // What the panel's grid draws, from what the server says about the visitor.
 
-import type { AdminTile, Panel, PanelTile, TileState } from "@skali/client";
+import type { AdminTile, Panel, PanelTile, TileNote, TileState } from "@skali/client";
 import type { IconName } from "lucide-react/dynamic";
 import { iconNames } from "virtual:skali-icon-names";
 import { loginAddress } from "./returnAddress";
@@ -39,6 +39,8 @@ export interface Card {
   selectable: boolean;
   /** Who has access, in the edit view; null when there is nothing to say. */
   badge: string | null;
+  /** What the tile says about itself; not drawn in the edit view. */
+  note: TileNote | null;
 }
 
 const icons = new Set<string>(iconNames);
@@ -117,6 +119,7 @@ function card(tile: PanelTile, { edit, badges }: CardOptions): Card {
     greyedOut: state === "not_permitted" || state === "switched_off",
     selectable: edit,
     badge: (edit && badges?.get(tile.id)) || null,
+    note: edit ? null : tile.note,
   };
 }
 

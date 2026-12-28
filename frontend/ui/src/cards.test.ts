@@ -13,6 +13,7 @@ function tile(id: string, state: TileState, overrides: Partial<PanelTile> = {}):
     state,
     enabled: true,
     section: null,
+    note: null,
     ...overrides,
   };
 }
@@ -211,4 +212,17 @@ describe("the access badge for groups", () => {
   it("falls back to the name of a group without a known title", () => {
     expect(badge({ group: "referees" })).toBe("referees");
   });
+});
+
+it("carries a tile's note to its card, and leaves the edit view its access badge", () => {
+  const note = { text: "Held", tone: "attention" } as const;
+  const panel = unsectioned(tile("post", "available", { note }));
+  const options = { edit: true, badges: new Map([["post", "Everyone"]]) };
+  const edited = panelCards({ panel, session: member, options })[0]?.cards[0];
+
+  expect([cards(panel, member)[0]?.note, edited?.note, edited?.badge]).toEqual([
+    note,
+    null,
+    "Everyone",
+  ]);
 });

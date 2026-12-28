@@ -14,6 +14,14 @@ export interface PanelTile {
   enabled: boolean;
   /** Always null: a section of the panel config has no id. */
   section: number | null;
+  /** What the tile says on its card; null when it says nothing. */
+  note: TileNote | null;
+}
+
+/** A short line of a tile about itself; `attention` when something needs doing. */
+export interface TileNote {
+  text: string;
+  tone: "neutral" | "attention";
 }
 
 /**

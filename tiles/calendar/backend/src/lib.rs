@@ -110,6 +110,7 @@ pub fn module() -> Module {
             Permission::new("post.send", Rule::LoggedIn).tile("weekend-post"),
             Permission::new("post.configure", Rule::LoggedIn).tile("weekend-post-admin"),
         ])
+        .tile_note("weekend-post", post::note::note)
         .routes([
             Route::get("/events", "read", api::read_events),
             Route::post("/events", "edit", manual::create),
@@ -212,26 +213,6 @@ pub fn module() -> Module {
                 "/admin/weekend-post/mail",
                 "post.configure",
                 post::mail_routes::put,
-            ),
-            Route::get(
-                "/admin/weekend-post/mail/sendings",
-                "post.configure",
-                post::mail_routes::read_sendings,
-            ),
-            Route::post(
-                "/admin/weekend-post/mail/send-to-me",
-                "post.configure",
-                post::mail_routes::send_to_me,
-            ),
-            Route::get(
-                "/admin/weekend-post/mail/send-to-all",
-                "post.configure",
-                post::mail_routes::read_coming,
-            ),
-            Route::post(
-                "/admin/weekend-post/mail/send-to-all",
-                "post.configure",
-                post::mail_routes::send_to_all,
             ),
             Route::post(
                 "/admin/weekend-post/mail/recipients",

@@ -26,7 +26,7 @@ export type { MenuGroup, MenuItem } from "./Menu";
 export { Message } from "./Message";
 export { MonthGrid } from "./MonthGrid";
 export { MultiSelect } from "./MultiSelect";
-export { Note } from "./Note";
+export { Box, Note } from "./Note";
 export { PageLayout } from "./PageLayout";
 export { Panel, panelTargetClass } from "./Panel";
 export { PanelSurface } from "./PanelSurface";

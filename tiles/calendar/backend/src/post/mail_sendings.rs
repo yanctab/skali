@@ -170,25 +170,3 @@ pub async fn finish<'e>(
     .await?;
     Ok(())
 }
-
-/// Records a sending somebody asked for. It is not the weekend's: it neither
-/// stops the weekly one nor is listed with it.
-pub async fn record_now(
-    db: &PgPool,
-    saturday: NaiveDate,
-    outcome: &Outcome,
-) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "INSERT INTO calendar.post_sending
-             (saturday, scheduled, result, reason, reached, unreached)
-         VALUES ($1, false, $2, $3, $4, $5)",
-    )
-    .bind(saturday)
-    .bind(outcome.result)
-    .bind(&outcome.reason)
-    .bind(&outcome.reached)
-    .bind(&outcome.unreached)
-    .execute(db)
-    .await?;
-    Ok(())
-}

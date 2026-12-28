@@ -1,5 +1,6 @@
-import { Panel, PictureFrame, SectionTitle } from "@skali/kit";
+import { PictureFrame, SectionTitle } from "@skali/kit";
 import { useState } from "react";
+import { calendarTexts } from "../texts";
 
 interface SampleViewProps {
   moduleId: string;
@@ -11,24 +12,24 @@ interface SampleViewProps {
 /** The saved sample, to see what the post will look like. */
 export function SampleView({ moduleId, missing, onMissing }: SampleViewProps) {
   return (
-    <Panel>
-      <SectionTitle as="h2">Sample</SectionTitle>
+    <section className="flex flex-col gap-3">
+      <SectionTitle as="h3">{calendarTexts.sample}</SectionTitle>
       {missing ? (
-        <p className="text-muted">No sample yet</p>
+        <p className="text-muted">{calendarTexts.noSample}</p>
       ) : (
         <div className="flex flex-col items-start gap-3">
           {/* Said in words too: its games must not be posted as real ones */}
-          <p>An example with made-up games.</p>
+          <p>{calendarTexts.sampleIs}</p>
           <PictureFrame>
             <img
               src={`/api/modules/${moduleId}/weekend-post/sample`}
-              alt="Sample of the weekend post, with made-up games"
+              alt={calendarTexts.sampleAlt}
               onError={onMissing}
             />
           </PictureFrame>
         </div>
       )}
-    </Panel>
+    </section>
   );
 }
 

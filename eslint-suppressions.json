@@ -124,37 +124,7 @@
       "count": 19
     }
   },
-  "tiles/calendar/frontend/src/post/MailSendNow.tsx": {
-    "skali/page-texts": {
-      "count": 6
-    }
-  },
-  "tiles/calendar/frontend/src/post/MailSendToAll.tsx": {
-    "skali/page-texts": {
-      "count": 21
-    }
-  },
-  "tiles/calendar/frontend/src/post/MailSendings.tsx": {
-    "skali/page-texts": {
-      "count": 11
-    }
-  },
-  "tiles/calendar/frontend/src/post/Picture.tsx": {
-    "skali/page-texts": {
-      "count": 5
-    }
-  },
   "tiles/calendar/frontend/src/post/PostMailTab.tsx": {
-    "skali/page-texts": {
-      "count": 5
-    }
-  },
-  "tiles/calendar/frontend/src/post/PostRows.tsx": {
-    "skali/page-texts": {
-      "count": 2
-    }
-  },
-  "tiles/calendar/frontend/src/post/PostText.tsx": {
     "skali/page-texts": {
       "count": 3
     }
@@ -162,11 +132,6 @@
   "tiles/calendar/frontend/src/post/Preview.tsx": {
     "skali/page-texts": {
       "count": 11
-    }
-  },
-  "tiles/calendar/frontend/src/post/Sample.tsx": {
-    "skali/page-texts": {
-      "count": 4
     }
   },
   "tiles/calendar/frontend/src/post/Templates.tsx": {
@@ -177,11 +142,6 @@
   "tiles/calendar/frontend/src/post/Venues.tsx": {
     "skali/page-texts": {
       "count": 11
-    }
-  },
-  "tiles/calendar/frontend/src/post/WeekendPostPage.tsx": {
-    "skali/page-texts": {
-      "count": 8
     }
   },
   "tiles/calendar/frontend/src/query.ts": {

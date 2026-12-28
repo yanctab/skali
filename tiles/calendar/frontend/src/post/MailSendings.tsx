@@ -1,4 +1,7 @@
-import { Badge, Hint, LeadNote, Row, RowList, dateFormat } from "@skali/kit";
+import type { TilePageProps } from "@skali/kit";
+import { Badge, Hint, LeadNote, Message, Row, RowList, dateFormat } from "@skali/kit";
+import { useEffect, useState } from "react";
+import { calendarTexts } from "../texts";
 
 /** One weekend's sending, as the record has it. */
 export interface Sending {
@@ -6,43 +9,46 @@ export interface Sending {
   result: "sent" | "partly_failed" | "failed" | "no_games" | "no_recipients" | "interrupted";
   /** Why it failed, for all or some. */
   reason: string | null;
+  /** The name of who sent it by hand. */
+  by?: string | null;
 }
 
 type Result = Sending["result"];
 
 /** What a row says when all went as it should. */
-const plain: Partial<Record<Result, string>> = {
-  sent: "Sent",
-  no_games: "No home games",
-  no_recipients: "No recipients",
-};
+function plain(result: Result): string | undefined {
+  if (result === "sent") return calendarTexts.sendingSent;
+  if (result === "no_games") return calendarTexts.sendingNoGames;
+  if (result === "no_recipients") return calendarTexts.sendingNoRecipients;
+}
 
 /**
  * The state of a sending where someone who should have the post may lack it.
  * The badge names it, so the row's title says why instead.
  */
-const states: Partial<Record<Result, string>> = {
-  partly_failed: "Partly sent",
-  failed: "Not sent",
-  interrupted: "Interrupted",
-};
+function state(result: Result): string | undefined {
+  if (result === "partly_failed") return calendarTexts.sendingPartly;
+  if (result === "failed") return calendarTexts.sendingFailed;
+  if (result === "interrupted") return calendarTexts.sendingInterrupted;
+}
 
 function title({ result, reason }: Sending): string {
-  if (result === "interrupted") return "The mail may not have reached everyone";
-  return plain[result] ?? (reason ? reason[0]?.toUpperCase() + reason.slice(1) : "No reason given");
+  if (result === "interrupted") return calendarTexts.sendingInterruptedTitle;
+  const why = reason ? reason[0]?.toUpperCase() + reason.slice(1) : undefined;
+  return plain(result) ?? why ?? calendarTexts.sendingNoReason;
 }
 
 const month = dateFormat({ month: "short", timeZone: "UTC" });
 
 /** The last weekends the post was due, the latest first. */
 export function MailSendings({ sendings }: { sendings: Sending[] }) {
-  if (sendings.length === 0) return <p className="text-muted">Nothing has been sent yet.</p>;
+  if (sendings.length === 0) return <p className="text-muted">{calendarTexts.nothingSent}</p>;
   return (
     <div className="flex flex-col gap-3">
       <RowList>
         {sendings.map((sending) => {
-          const { saturday, result } = sending;
-          const state = states[result];
+          const { saturday, result, by } = sending;
+          const marked = state(result);
           return (
             <Row
               key={saturday}
@@ -53,17 +59,38 @@ export function MailSendings({ sendings }: { sendings: Sending[] }) {
                 </>
               }
               title={title(sending)}
-              marks={state && <Badge tone="danger">{state}</Badge>}
+              marks={marked && <Badge tone="danger">{marked}</Badge>}
             >
-              {result === "interrupted" && "It is not sent again."}
+              {result === "interrupted" && calendarTexts.sendingNotAgain}
+              {by && calendarTexts.sentBy(by)}
             </Row>
           );
         })}
       </RowList>
-      <Hint>
-        Each date is the Saturday of the weekend. A failed send is tried again until the weekend
-        starts.
-      </Hint>
+      <Hint>{calendarTexts.sendingDates}</Hint>
     </div>
   );
+}
+
+/** What went out lately, read again when `version` changes. */
+export function SentLately({
+  client,
+  moduleId,
+  version,
+}: Pick<TilePageProps, "client" | "moduleId"> & { version: number }) {
+  const [sendings, setSendings] = useState<Sending[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    client.readModule<{ sendings: Sending[] }>(moduleId, "/weekend-post/mail/sendings").then(
+      (read) => {
+        setSendings(read.sendings);
+        setFailed(false);
+      },
+      () => setFailed(true),
+    );
+  }, [client, moduleId, version]);
+
+  if (failed) return <Message>{calendarTexts.sendingsUnread}</Message>;
+  return sendings && <MailSendings sendings={sendings} />;
 }

@@ -59,6 +59,17 @@
 //! itself is not an error; one it returns, or a panic, makes `skali tick`
 //! exit non-zero after the other modules have had their turn.
 //!
+//! # A note on a tile's card
+//!
+//! A tile may say one short thing about itself on its card on the panel:
+//! `.tile_note("notes", note)`, where `async fn note(ctx: Ctx) ->
+//! Option<TileNote>` (ADR 0034 §1). skali calls it each time the panel is
+//! read, with the context of whoever looks, and only for a tile that is on
+//! their panel and that they may use. A tile granted to the public is used by
+//! visitors too, so the note says only what the one looking may know: ask
+//! [`Ctx::authorize`] for the action the note is about. A hook that takes over
+//! 200 ms, or panics, gives no note.
+//!
 //! # MCP tools
 //!
 //! A tile declares the tools it offers to an LLM, each with one of its
@@ -92,6 +103,7 @@ pub use sqlx;
 mod command;
 mod ctx;
 mod mail;
+mod note;
 mod tick;
 mod tool;
 
@@ -104,6 +116,7 @@ pub use mail::{
     well_formed_address, Attachment, Mail, MailError, MailState, Mailer, Outgoing, SenderRead,
     Sent, StateRead,
 };
+pub use note::{NoteHook, NoteTone, TileNote};
 pub use skali_module_api_macros::embed_migrations;
 pub use tick::{Tick, TickResult};
 pub use tool::{Tool, ToolResult};
@@ -439,6 +452,8 @@ pub struct Module {
     /// What `skali tick` calls; `describe` says whether there is one.
     #[serde(skip)]
     pub tick: Option<Tick>,
+    #[serde(skip)]
+    pub notes: Vec<NoteHook>,
 }
 
 impl Module {
@@ -454,6 +469,7 @@ impl Module {
             commands: Vec::new(),
             tools: Vec::new(),
             tick: None,
+            notes: Vec::new(),
         }
     }
 
@@ -510,6 +526,17 @@ impl Module {
     }
 
     /// The distinct role names the rules of this module use.
+    /// The note on the card of the tile with the id `tile`, see the crate
+    /// docs.
+    pub fn tile_note<H, F>(mut self, tile: impl Into<String>, handler: H) -> Self
+    where
+        H: Fn(Ctx) -> F + Send + Sync + 'static,
+        F: std::future::Future<Output = Option<TileNote>> + Send + 'static,
+    {
+        self.notes.push(NoteHook::new(tile.into(), handler));
+        self
+    }
+
     pub fn roles(&self) -> Vec<&str> {
         let mut roles: Vec<&str> = Vec::new();
         for permission in &self.permissions {

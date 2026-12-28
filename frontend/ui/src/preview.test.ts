@@ -13,6 +13,7 @@ function tile(id: string, enabled: boolean): PanelTile {
     state: "available",
     enabled,
     section: null,
+    note: null,
   };
 }
 

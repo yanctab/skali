@@ -14,6 +14,7 @@ pub(crate) mod mail_routes;
 mod mail_sendings;
 mod mail_settings;
 pub(crate) mod names;
+pub(crate) mod note;
 mod render;
 pub(crate) mod routes;
 pub(crate) mod rows;

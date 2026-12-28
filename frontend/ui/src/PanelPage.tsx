@@ -63,7 +63,9 @@ function GridCard({ card, selected, onSelect, buttonRef }: GridCardProps) {
       title={card.label}
       description={card.description}
       sign={Sign && <Sign size={18} />}
-      badge={card.badge ?? undefined}
+      // The access badge in the edit view, else the tile's own note
+      badge={card.badge ?? card.note?.text}
+      badgeTone={card.note?.tone === "attention" ? "accent" : "neutral"}
       status={statuses[card.state]}
       disabled={card.greyedOut}
       switchedOff={card.state === "switched_off"}

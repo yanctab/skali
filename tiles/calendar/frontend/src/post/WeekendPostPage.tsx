@@ -7,11 +7,14 @@ import {
   SectionTitle,
   type TilePageProps,
 } from "@skali/kit";
-import { type ComponentProps, useEffect, useState } from "react";
+import { type ComponentProps, useEffect, useMemo, useState } from "react";
 import { dayName } from "../schedule";
+import { calendarTexts } from "../texts";
+import { SentLately } from "./MailSendings";
+import { MailStep } from "./MailStep";
 import { Picture } from "./Picture";
 import { PostRows, type Post, type ShortNames, type Side } from "./PostRows";
-import { PostText, writeText } from "./PostText";
+import { PostText, askedFor, writeText } from "./PostText";
 import { Sample } from "./Sample";
 
 interface Weekend {
@@ -40,6 +43,17 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
       .then(setWeekend, () => setFailed(true));
   }, [client, moduleId]);
 
+  // Grows after each send: the checks and what was sent have changed
+  const [version, setVersion] = useState(0);
+  const current = useMemo(() => post && askedFor(post, unticked, names), [post, unticked, names]);
+  // The games and names the text in the box was written for
+  const [written, setWritten] = useState<typeof current>(null);
+  // What the mail is made of; nothing while the text of the last change is under way
+  const asked = useMemo(
+    () => (current && written === current ? { ...current, ...(text !== null && { text }) } : null),
+    [current, written, text],
+  );
+
   // Written anew for each read of the games, each tick and each name
   useEffect(() => {
     if (!post) return;
@@ -51,6 +65,7 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
         if (overtaken) return;
         if (answer !== "rows_changed") {
           setText(answer?.text ?? null);
+          setWritten(current);
           setPicture(
             answer && {
               png: answer.png_base64,
@@ -77,7 +92,7 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
     return () => {
       overtaken = true;
     };
-  }, [client, moduleId, post, unticked, names]);
+  }, [client, moduleId, post, unticked, names, current]);
 
   async function read() {
     setUnread(false);
@@ -120,52 +135,75 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
   }
 
   return (
-    <PageLayout
-      title="Weekend post"
-      lead="The coming weekend's home games, as a text and a picture to post."
-    >
-      <div className="flex max-w-2xl flex-col gap-4">
-        {failed && (
-          <Message>The weekend could not be loaded. Reload the page to try again.</Message>
-        )}
-        {weekend && (
-          <Panel>
-            <SectionTitle as="h2">The post is about</SectionTitle>
-            <KeyLines>
-              <li>{dayName(weekend.saturday)}</li>
-              <li>{dayName(weekend.sunday)}</li>
-            </KeyLines>
-            <div className="mt-4">
-              <Button
-                variant="accent"
-                aria-disabled={reading}
-                onClick={() => !reading && generate()}
-              >
-                Generate
-              </Button>
-            </div>
-          </Panel>
-        )}
-        {unread && <Message>The games could not be read. Press Generate to try again.</Message>}
-        {changed && (
-          <p role="status">The games have changed, so the list was read again. Check the ticks.</p>
-        )}
-        {!post && <Sample moduleId={moduleId} />}
-        {post && (
-          <PostRows
-            post={post}
-            unticked={unticked}
-            onTick={tick}
-            names={names}
-            refused={refused}
-            onName={rename}
+    <PageLayout title={calendarTexts.weekendPost} lead={calendarTexts.weekendPostLead}>
+      <div className="flex max-w-2xl flex-col gap-6">
+        <Panel>
+          <SectionTitle as="h2">{calendarTexts.weekendStep}</SectionTitle>
+          <div className="flex flex-col gap-4">
+            {failed && <Message>{calendarTexts.weekendUnread}</Message>}
+            {weekend && (
+              <>
+                <KeyLines>
+                  <li>{dayName(weekend.saturday)}</li>
+                  <li>{dayName(weekend.sunday)}</li>
+                </KeyLines>
+                <div>
+                  <Button
+                    variant="accent"
+                    aria-disabled={reading}
+                    onClick={() => !reading && generate()}
+                  >
+                    {calendarTexts.generate}
+                  </Button>
+                </div>
+              </>
+            )}
+            {unread && <Message>{calendarTexts.gamesUnread}</Message>}
+            {changed && <p role="status">{calendarTexts.gamesChanged}</p>}
+            {post && (
+              <PostRows
+                post={post}
+                unticked={unticked}
+                onTick={tick}
+                names={names}
+                refused={refused}
+                onName={rename}
+              />
+            )}
+          </div>
+        </Panel>
+        <Panel>
+          <SectionTitle as="h2">{calendarTexts.pictureStep}</SectionTitle>
+          <div className="flex flex-col gap-4">
+            {!post && (
+              <>
+                <p>{calendarTexts.beforeGames}</p>
+                <Sample moduleId={moduleId} />
+              </>
+            )}
+            {unwritten && <Message>{calendarTexts.textUnwritten}</Message>}
+            {picture && <Picture {...picture} />}
+            {text !== null && <PostText text={text} onText={setText} />}
+          </div>
+        </Panel>
+        <Panel>
+          <SectionTitle as="h2">{calendarTexts.mailStep}</SectionTitle>
+          <MailStep
+            client={client}
+            moduleId={moduleId}
+            asked={asked}
+            version={version}
+            onSent={() => setVersion((count) => count + 1)}
+            onRowsChanged={() => {
+              setChanged(true);
+              void read();
+            }}
           />
-        )}
-        {unwritten && (
-          <Message>The text could not be written. Press Generate to try again.</Message>
-        )}
-        {text !== null && <PostText text={text} onText={setText} />}
-        {picture && <Picture {...picture} />}
+        </Panel>
+        <Panel>
+          <SectionTitle as="h2">{calendarTexts.sentLately}</SectionTitle>
+          <SentLately client={client} moduleId={moduleId} version={version} />
+        </Panel>
       </div>
     </PageLayout>
   );

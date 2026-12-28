@@ -66,7 +66,7 @@ it("edits the three templates, and writes the ticked games into a box to edit an
       fields.includes(is),
     ),
     said: fields.includes("The game line has a placeholder that does not exist"),
-    box: [">Games\n10:00</textarea>", ">Copy<", "readOnly"].map((is) => box.includes(is)),
+    box: [">Games\n10:00</textarea>", ">Copy text<", "readOnly"].map((is) => box.includes(is)),
   }).toEqual({
     written: [{ text: "Games" }, "rows_changed", null],
     sent: [
