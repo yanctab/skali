@@ -79,7 +79,7 @@ api/openapi.json      generated from the backend (ADR 0001)
 frontend/client/      TS API client, session handling (no UI)
 frontend/ui/          the one frontend: panel, admin interface, login/account pages
 tiles/<id>/           one folder per generic tile: README.md, backend/, frontend/ (ADR 0010 §3)
-variants/demo.toml    the tiles in the demo build (ADR 0010 §4); example variants beside it
+variants/demo.json    the tiles in the demo build (ADR 0010 §4); example variants beside it
                       (ADR 0025)
 deploy/               the skali Helm chart and cluster bootstrap (ADR 0008)
 skali.just            generic recipes, imported by the project justfile
@@ -92,7 +92,7 @@ In each project repo:
 
 ```
 skali/                git submodule -> skali repo, pinned to a tag
-variants/<name>.toml  the tiles in this customer's build (ADR 0010 §4)
+variants/<name>.json  the tiles in this customer's build (ADR 0010 §4)
 tiles/<id>/           tiles that exist only for this customer (often none)
 config/               example env files, seed data
 deploy/               values for the templates (domain, sizes)

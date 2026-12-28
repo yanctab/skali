@@ -74,7 +74,7 @@ repo="$tmp/repo"
 mkdir -p "$repo/skali" "$repo/variants"
 cp -r "$skali/skali.just" "$skali/scripts" "$repo/skali/"
 printf "import 'skali/skali.just'\n" > "$repo/justfile"
-printf 'tiles = []\n' > "$repo/variants/club.toml"
+printf '{"tiles": []}\n' > "$repo/variants/club.json"
 cd "$repo"
 
 # just secrets-key

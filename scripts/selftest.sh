@@ -171,7 +171,7 @@ new_tile_route_is_described() {
     routes="$(just describe club --json | jq -c '[.modules[] | select(.id == "clubnews") | .routes[] | [.method, .path, .permission]]')"
     [[ "$routes" == '[["GET","/api/modules/clubnews/about","clubnews.read"]]' ]] || { echo "routes: $routes"; return 1; }
 }
-printf 'tiles = [\n  "hello",\n  "clubnews",\n]\n' > variants/club.toml
+printf '{"tiles": [\n  "hello",\n  "clubnews"\n]}\n' > variants/club.json
 panel_config() { # panel_config <file> <panel name> [tile id...]
     local file="$1" name="$2"
     shift 2
@@ -297,11 +297,11 @@ only_the_test_variant_in_full() {
 }
 check "just test builds only the test variant in full, which has every tile of the variants" only_the_test_variant_in_full
 # Each variant's own tile list and panel config, before anything is built in full
-printf 'tiles = ["hello"]\n' > variants/second.toml
+printf '{"tiles": ["hello"]}\n' > variants/second.json
 panel_config panel-second.json "Second" clubnews
 refuses "just test stops on a variant whose panel config does not fit, and names it" \
     "variant second: .*unknown tile 'clubnews'" just test --rust
-rm variants/second.toml panel-second.json
+rm variants/second.json panel-second.json
 # skali's crates are members of the variant repo's workspace (Cargo makes a
 # path dependency inside the workspace's folder one); their tests are skali's.
 # The stand-in for cargo only records what it is asked to test.
@@ -334,9 +334,9 @@ check "the variant build keeps line tables for its own crates and no debug info 
 # listing program is only written here, not compiled.
 shared_crates_keep_line_tables() {
     local app
-    printf 'tiles = ["context"]\n' > variants/crawl.toml
+    printf '{"tiles": ["context"]}\n' > variants/crawl.json
     app="$(skali/scripts/variant-app.sh crawl --listing)" || return 1
-    rm variants/crawl.toml
+    rm variants/crawl.json
     grep -A 1 -x '\[profile\.dev\.package\.skali-crawling\]' "$app/Cargo.toml" |
         grep -qx 'debug = "line-tables-only"' || { echo "none for skali-crawling"; cat "$app/Cargo.toml"; return 1; }
     ! grep -q 'skali-crawling' .skali/app/club/Cargo.toml ||
@@ -522,11 +522,34 @@ mkdir -p tiles/hello
 refuses "a tile id in both the variant repo and skali stops the build" "exists in more than one place" just build club
 rmdir tiles/hello
 
-printf 'tiles = ["nosuch"]\n' > variants/broken.toml
+printf '{"tiles": ["nosuch"]}\n' > variants/broken.json
 refuses "a variant that lists an unknown tile stops the build" "tile 'nosuch' not found" just build broken
-rm variants/broken.toml
+rm variants/broken.json
 
 refuses "an unknown variant is refused" "no such variant" just build nosuch
+
+# The tile list of a variant is the top-level "tiles" of its file, read as JSON
+builds_exactly() { # builds_exactly <file text> <ids as JSON, sorted>
+    local got
+    printf '%s\n' "$1" > variants/written.json
+    got="$(just tiles written --json | jq -c '[.tiles[].id] | sort')" || return 1
+    [[ "$got" == "$2" ]] || { echo "tiles: $got"; return 1; }
+}
+check "only the top-level tiles list of a variant file is read" \
+    builds_exactly '{"tiles": ["hello"], "old_tiles": ["clubnews"], "extra": {"tiles": ["clubnews"]}}' '["hello","hello-admin"]'
+for text in '{"old_tiles": ["hello"]}' '{"extra": {"tiles": ["hello"]}}' '{"tiles": "hello"}' '["hello"]'; do
+    printf '%s\n' "$text" > variants/written.json
+    refuses "a variant file without a top-level tiles list is refused, naming the file: $text" \
+        'variants/written.json has no top-level "tiles" list' just tiles written
+done
+printf 'tiles = ["hello"]\n' > variants/written.json
+refuses "a variant file that is not valid JSON is refused, naming the file" \
+    "variants/written.json is not valid JSON" just tiles written
+rm variants/written.json
+printf 'tiles = ["hello"]\n' > variants/written.toml
+refuses "a variant still in TOML is refused, saying that it is JSON now" \
+    "variants/written.toml is TOML.*variants/written.json" just tiles written
+rm variants/written.toml
 
 # Both end before docker is used
 refuses "package without a variant says so and lists the variants" "usage: just package <variant>.*variants: club" just package
@@ -662,7 +685,7 @@ holding() {
         require("net").createServer().once("error", run).listen(Number(port), host, run);' "$@"
 }
 # The variant cannot be built, so a message about the port came before the build
-printf 'tiles = ["nosuch"]\n' > variants/broken.toml
+printf '{"tiles": ["nosuch"]}\n' > variants/broken.json
 port="$(free_port)"
 # localhost may be ::1 only
 refuses "just dev refuses a taken frontend port before it builds, and names the settings" \
@@ -676,7 +699,7 @@ for url in "http://club.example:5174" "https://localhost:5174" "http://localhost
     refuses "just dev refuses SKALI_PUBLIC_URL=$url" "cannot serve SKALI_PUBLIC_URL=$url" \
         env SKALI_PUBLIC_URL="$url" just dev broken
 done
-rm variants/broken.toml
+rm variants/broken.json
 # just dev's ports: end
 
 panel_config "$work/panel-club.json" "Example Club" nosuch nosuch
@@ -723,13 +746,13 @@ PATH="$fake/bin:$PATH" just db-down > /dev/null
 dev_without_a_name() {
     env SKALI_DATABASE_URL=no-database PATH="$fake/bin:$PATH" just dev
 }
-printf 'tiles = ["hello"]\n' > variants/second.toml
+printf '{"tiles": ["hello"]}\n' > variants/second.json
 refuses "just dev without a variant names them when there are several and no demo" \
     "just dev <variant>.*variants: club second" dev_without_a_name
-printf 'tiles = ["onlyindemo"]\n' > variants/demo.toml
+printf '{"tiles": ["onlyindemo"]}\n' > variants/demo.json
 refuses "just dev without a variant starts the demo when there are several" \
     "tile 'onlyindemo' not found" dev_without_a_name
-rm variants/second.toml variants/demo.toml
+rm variants/second.json variants/demo.json
 mv variants variants.away
 refuses "just dev in a repo without variants says so" "no variants" dev_without_a_name
 mv variants.away variants
@@ -743,7 +766,7 @@ skali_test_without_database() {
 }
 names_only_the_missing_tile() {
     ! skali_test_without_database > .orphan-output 2>&1 || return 1
-    grep -q 'variants/demo.toml.*orphan' .orphan-output && ! grep -q leftover .orphan-output ||
+    grep -q 'variants/demo.json.*orphan' .orphan-output && ! grep -q leftover .orphan-output ||
         { cat .orphan-output; return 1; }
 }
 check "a tile missing from the demo fails skali's test, named, before a database is needed" \

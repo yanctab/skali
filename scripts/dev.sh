@@ -16,7 +16,7 @@ panel_flags=()
 if [[ -z "$variant" ]]; then
     panel_flags=(--default-panel)
     all="$(variants)"
-    [[ -n "$all" ]] || die "no variants: there is no .toml file in $REPO_DIR/variants"
+    [[ -n "$all" ]] || die "no variants: there is no .json file in $REPO_DIR/variants"
     if [[ "$(wc -l <<< "$all")" -eq 1 ]]; then
         variant="$all"
     elif grep -qx demo <<< "$all"; then

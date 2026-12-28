@@ -23,6 +23,7 @@
 - Revised by: ADR 0025 (§4: the skali repo also has example variants)
 - Revised by: ADR 0028 (§5: the fetch of a page and the `robots.txt` reader are shared by the
   crawlers of `context` and `teams`; the crawl itself is each module's own)
+- Revised: 2026-12-28 (§4: a variant file is JSON, read with jq, not TOML)
 
 ## Context
 
@@ -78,10 +79,13 @@ tiles/
 
 - A **variant** is a small file listing the tiles that are compiled in:
 
-  ```toml
-  # variants/demo.toml
-  tiles = ["context", "svenskalag", "mcp"]
+  ```json
+  { "tiles": ["context", "svenskalag", "mcp"] }
   ```
+
+  in `variants/demo.json`. (Revised 2026-12-28: the file was TOML, `variants/demo.toml`. It is
+  JSON now, read with jq, which skali already needs, so that reading it takes no other tool. A
+  file still in TOML is refused with a message that says so.)
 
 - A variant also has a **panel config**, `panel-<variant>.json`: the panel's name, header,
   sections and the order of its tiles (ADR 0017). The build checks it against the listed tiles.

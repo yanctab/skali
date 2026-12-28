@@ -7,7 +7,7 @@ source "$(dirname "$0")/lib.sh"
 variant="${1:-}"
 known="(variants: $(variants | tr '\n' ' '))"
 [[ -n "$variant" ]] || die "usage: just package <variant>   $known"
-[[ -f "$REPO_DIR/variants/$variant.toml" ]] || die "no such variant: $variant   $known"
+[[ -f "$REPO_DIR/variants/$variant.json" ]] || die "no such variant: $variant   $known"
 
 # docker's own output goes to stderr: stdout is for the image names
 build() { # build <target>: builds it and prints the image's id

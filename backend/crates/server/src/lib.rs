@@ -66,7 +66,7 @@ pub use validate::validate;
 /// What the build knows about itself.
 #[derive(Debug, Clone, Copy)]
 pub struct Build {
-    /// The variant this program was built from (`variants/<name>.toml`).
+    /// The variant this program was built from (`variants/<name>.json`).
     pub variant: &'static str,
     /// The panel config the build found, as it was at build time.
     pub panel: &'static [u8],

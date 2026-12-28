@@ -61,24 +61,36 @@ SKALI_TEST_VARIANT_DIR="$REPO_DIR/.skali/test"
 # Prints the file that lists the tiles of a variant.
 variant_file() {
     if [[ "$1" == "$SKALI_TEST_VARIANT" && "$REPO_DIR" != "$SKALI_DIR" ]]; then
-        echo "$SKALI_TEST_VARIANT_DIR/$1.toml"
+        echo "$SKALI_TEST_VARIANT_DIR/$1.json"
     else
-        echo "$REPO_DIR/variants/$1.toml"
+        echo "$REPO_DIR/variants/$1.json"
     fi
 }
 
-# Prints the tile ids listed in variants/<variant>.toml, one per line.
+# Prints the tile ids listed in variants/<variant>.json, one per line: the
+# top-level "tiles" list, read with jq.
 variant_tiles() {
-    local variant="$1" file list id
+    local file list line id error
     file="$(variant_file "$1")"
-    [[ -f "$file" ]] || die "no such variant: $file"
-    list="$(grep -v '^[[:space:]]*#' "$file" | tr '\n' ' ' | sed -n 's/.*tiles[[:space:]]*=[[:space:]]*\[\([^]]*\)\].*/\1/p')"
-    grep -v '^[[:space:]]*#' "$file" | tr '\n' ' ' | grep -q 'tiles[[:space:]]*=[[:space:]]*\[' ||
-        die "$file has no 'tiles = [...]' list"
-    for id in $(tr ',' ' ' <<< "$list" | tr -d '"'"'"); do
+    if [[ ! -f "$file" ]]; then
+        [[ -f "${file%.json}.toml" ]] &&
+            die "${file%.json}.toml is TOML: a variant file is now JSON, $file, as {\"tiles\": [...]}"
+        die "no such variant: $file"
+    fi
+    require jq
+    error="$(jq empty "$file" 2>&1)" || die "$file is not valid JSON: $error"
+    # Each id comes with a "=" before it, so that an empty one is not lost
+    list="$(jq -r -s '
+        if length == 1 and (.[0] | type) == "object" and (.[0].tiles | type) == "array"
+        then .[0].tiles[] | "=" + (tostring | gsub("\n"; "\\n"))
+        else error("no tiles") end' "$file" 2> /dev/null)" ||
+        die "$file has no top-level \"tiles\" list"
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        id="${line#=}"
         is_tile_id "$id" || die "$file: '$id' is not a valid tile id (lowercase letters and digits, starting with a letter)"
         echo "$id"
-    done
+    done <<< "$list"
 }
 
 # The tiles of a variant as a build takes them: each listed once. Both the
@@ -87,15 +99,15 @@ build_tiles() {
     local tiles
     # set -e does not reach into a nested substitution
     tiles="$(variant_tiles "$1")" || exit 1
-    [[ "$(sort <<< "$tiles" | uniq -d)" == "" ]] || die "variants/$1.toml lists a tile more than once"
+    [[ "$(sort <<< "$tiles" | uniq -d)" == "" ]] || die "variants/$1.json lists a tile more than once"
     echo "$tiles"
 }
 
 # The variants of this repo, one name per line.
 variants() {
     local f
-    for f in "$REPO_DIR"/variants/*.toml; do
-        [[ -e "$f" ]] && basename "$f" .toml
+    for f in "$REPO_DIR"/variants/*.json; do
+        [[ -e "$f" ]] && basename "$f" .json
     done
     return 0
 }
@@ -201,7 +213,7 @@ cluster_state() {
 # another one such as demo-production.
 in_local_deployment() {
     local deployment="$1" up="just cluster-up" state found others
-    [[ -f "$REPO_DIR/variants/$deployment.toml" ]] && up+=" $deployment"
+    [[ -f "$REPO_DIR/variants/$deployment.json" ]] && up+=" $deployment"
     require k3d kubectl jq
     state="$(cluster_state)" || exit 1
     [[ -n "$state" ]] || die "there is no local cluster: run '$up'"
@@ -213,7 +225,7 @@ in_local_deployment() {
         die "the local cluster does not answer: run '$up'"
     [[ -z "$found" ]] || return 0
     others="$("${kube[@]}" get namespaces -o name | sed -n 's|^namespace/skali-||p' | tr '\n' ' ')"
-    [[ -f "$REPO_DIR/variants/$deployment.toml" ]] && die "there is no deployment $deployment in the local cluster: run '$up'"
+    [[ -f "$REPO_DIR/variants/$deployment.json" ]] && die "there is no deployment $deployment in the local cluster: run '$up'"
     others="${others% }"
     die "there is no deployment $deployment in the local cluster (there: ${others:-none})"
 }
