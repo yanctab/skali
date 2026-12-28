@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { SourceForm, type Source } from "./SourceForm";
 import { SyncStatus } from "./SyncStatus";
 import { TeamsTab, type AdminTeam } from "./TeamsTab";
+import { teamsTexts } from "./texts";
 
 interface Answer {
   /** Null until the first save. */
@@ -52,14 +53,14 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
 
   return (
     <PageLayout
-      title="Teams settings"
-      lead="Which teams there are, and where they are read from."
+      title={teamsTexts.settingsTitle}
+      lead={teamsTexts.settingsLead}
       tabs={{
-        label: "Teams settings",
+        label: teamsTexts.settingsTitle,
         tabs: [
           {
             id: "teams",
-            label: "Teams",
+            label: teamsTexts.title,
             content: (
               <TeamsTab
                 client={client}
@@ -72,10 +73,10 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
           },
           {
             id: "svenskalag",
-            label: "Svenskalag",
+            label: teamsTexts.svenskalag,
             // Here and not above the tabs, where the band is
             content: failed ? (
-              <Message>The settings could not be loaded. Reload the page.</Message>
+              <Message>{teamsTexts.settingsLoadFailed}</Message>
             ) : (
               answer && (
                 <div className="flex max-w-2xl flex-col gap-4">

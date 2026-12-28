@@ -13,6 +13,7 @@ import {
   Timer,
 } from "@skali/kit";
 import { useState, type FormEvent } from "react";
+import { teamsTexts } from "./texts";
 
 /** Where the list of the teams is, and how their pages are read. */
 export interface Source {
@@ -23,17 +24,12 @@ export interface Source {
 }
 
 /** Why the server refused the settings, by its reason. */
-const refusals: Record<string, string> = {
-  address_invalid:
-    "The address of the team list has to be a full one, beginning with http:// or https://.",
-  coach_headings_empty: "Write at least one coach heading.",
-  heading_in_both:
-    "A heading is in both lists. Keep it in one of them; capitals and a colon at the end do not make it another heading.",
-};
-
 export function refusal(error: unknown): string {
   const reason = error instanceof ApiError ? error.reason : null;
-  return refusals[reason ?? ""] ?? "Could not save the settings. Check the values and try again.";
+  if (reason === "address_invalid") return teamsTexts.addressInvalid;
+  if (reason === "coach_headings_empty") return teamsTexts.coachHeadingsEmpty;
+  if (reason === "heading_in_both") return teamsTexts.headingInBoth;
+  return teamsTexts.settingsSaveFailed;
 }
 
 /** The source as the fields show it: the headings one a line, the pause in seconds. */
@@ -89,10 +85,9 @@ interface ElsewhereProps {
 
 /** What is asked before the address moves to another website. */
 export function ElsewhereQuestion({ teams, onConfirm, onCancel }: ElsewhereProps) {
-  const [those, are, them] = teams === 1 ? ["team", "is", "it"] : ["teams", "are", "them"];
   return (
-    <ConfirmDialog confirmLabel="Save address" onConfirm={onConfirm} onCancel={onCancel}>
-      {`This address is on another website. A sync reads the list there, and of the ${teams} ${those} from the current website, those that are not on it ${are} delisted: members and LLMs no longer see ${them}. Save the address?`}
+    <ConfirmDialog confirmLabel={teamsTexts.saveAddress} onConfirm={onConfirm} onCancel={onCancel}>
+      {teamsTexts.askElsewhere(teams)}
     </ConfirmDialog>
   );
 }
@@ -132,7 +127,7 @@ export function SourceForm({ source, save, crawledTeams }: SourceFormProps) {
       if ("ask" in done) setAsk(done.ask);
       else {
         setShown(fields(done.saved));
-        setOutcome("Saved.");
+        setOutcome(teamsTexts.saved);
       }
     } catch (error) {
       setMessage(refusal(error));
@@ -148,11 +143,8 @@ export function SourceForm({ source, save, crawledTeams }: SourceFormProps) {
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
       <Panel>
-        <SectionTitle icon={<List size={20} />}>Team list</SectionTitle>
-        <FormField
-          label="Address of the team list"
-          hint="The full address of the page that lists the teams, such as https://club.example/our-teams"
-        >
+        <SectionTitle icon={<List size={20} />}>{teamsTexts.teamList}</SectionTitle>
+        <FormField label={teamsTexts.address} hint={teamsTexts.addressHint}>
           <TextInput
             required
             inputMode="url"
@@ -165,23 +157,20 @@ export function SourceForm({ source, save, crawledTeams }: SourceFormProps) {
       </Panel>
 
       <Panel>
-        <SectionTitle icon={<Heading size={20} />}>Headings on a team's page</SectionTitle>
+        <SectionTitle icon={<Heading size={20} />}>{teamsTexts.headings}</SectionTitle>
         <div className="grid gap-4 sm:grid-cols-2">
-          <FormField
-            label="Coach headings"
-            hint="One a line. The names under one of these are coaches."
-          >
+          <FormField label={teamsTexts.coachHeadings} hint={teamsTexts.coachHeadingsHint}>
             <TextArea rows={6} {...input("coachHeadings")} />
           </FormField>
-          <FormField label="Other headings" hint="One a line. One of these ends a list of coaches.">
+          <FormField label={teamsTexts.otherHeadings} hint={teamsTexts.otherHeadingsHint}>
             <TextArea rows={6} {...input("otherHeadings")} />
           </FormField>
         </div>
       </Panel>
 
       <Panel>
-        <SectionTitle icon={<Timer size={20} />}>Pace</SectionTitle>
-        <FormField label="Pause between requests, in seconds">
+        <SectionTitle icon={<Timer size={20} />}>{teamsTexts.pace}</SectionTitle>
+        <FormField label={teamsTexts.pause}>
           <TextInput type="number" required min={0} step="any" {...input("pause")} />
         </FormField>
       </Panel>
@@ -189,7 +178,7 @@ export function SourceForm({ source, save, crawledTeams }: SourceFormProps) {
       {message && <Message>{message}</Message>}
       <div className="flex items-center gap-4">
         <Button type="submit" disabled={waiting}>
-          Save settings
+          {teamsTexts.saveSettings}
         </Button>
         {/* There from the start, so that a screen reader hears it fill */}
         <span role="status">{outcome}</span>
@@ -203,7 +192,7 @@ export function SourceForm({ source, save, crawledTeams }: SourceFormProps) {
           }}
           onCancel={() => {
             setAsk(null);
-            setOutcome("Not saved.");
+            setOutcome(teamsTexts.notSaved);
           }}
         />
       )}

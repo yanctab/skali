@@ -1,8 +1,7 @@
-import { Button, FormField, Hint, SectionTitle, Select, TextInput } from "@skali/kit";
+import { Button, capitalised, FormField, Hint, SectionTitle, Select, TextInput } from "@skali/kit";
 import { useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { dayName, type EntryValues, type Kind, type Wrong } from "./entries";
-
-const weekdays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+import { dayName, weekdays, type EntryValues, type Kind, type Wrong } from "./entries";
+import { teamsTexts } from "./texts";
 
 /** A form that adds starts empty: nothing is guessed. */
 const blank = {
@@ -68,10 +67,10 @@ export function EntryForm({
       <SectionTitle as={level}>{heading}</SectionTitle>
       {kind === "coach" ? (
         <>
-          <FormField label="Name" error={error("name")}>
+          <FormField label={teamsTexts.name} error={error("name")}>
             <TextInput autoFocus {...field("name")} />
           </FormField>
-          <FormField label="Role" hint="Optional, such as Head coach.">
+          <FormField label={teamsTexts.role} hint={teamsTexts.roleHint}>
             <TextInput list={listId} {...field("role")} />
           </FormField>
           <datalist id={listId}>
@@ -82,39 +81,39 @@ export function EntryForm({
         </>
       ) : (
         <>
-          <FormField label="Weekday" error={error("weekday")}>
+          <FormField label={teamsTexts.weekday} error={error("weekday")}>
             <Select autoFocus {...field("weekday")}>
-              <option value="">Choose a weekday</option>
+              <option value="">{teamsTexts.chooseWeekday}</option>
               {weekdays.map((day) => (
                 <option key={day} value={day}>
-                  {dayName(day)}
+                  {capitalised(dayName(day))}
                 </option>
               ))}
             </Select>
           </FormField>
           <div className="grid grid-cols-2 items-start gap-3">
-            <FormField label="Starts" error={error("starts_at")}>
+            <FormField label={teamsTexts.starts} error={error("starts_at")}>
               <TextInput type="time" {...field("starts_at")} />
             </FormField>
-            <FormField label="Ends" error={error("ends_at")}>
+            <FormField label={teamsTexts.ends} error={error("ends_at")}>
               <TextInput type="time" {...field("ends_at")} />
             </FormField>
           </div>
-          <FormField label="Hall" hint="Optional.">
+          <FormField label={teamsTexts.hall} hint={teamsTexts.optional}>
             <TextInput {...field("venue")} />
           </FormField>
-          <FormField label="Note" hint="Optional, such as every other week.">
+          <FormField label={teamsTexts.note} hint={teamsTexts.noteHint}>
             <TextInput {...field("note")} />
           </FormField>
         </>
       )}
-      <Hint>Everyone with access to the Teams tile sees what you write here, also over MCP.</Hint>
+      <Hint>{teamsTexts.seenByAll}</Hint>
       <div className="flex gap-2">
         <Button type="submit" aria-disabled={saving}>
           {submitLabel}
         </Button>
         <Button variant="quiet" onClick={onCancel}>
-          Cancel
+          {teamsTexts.cancel}
         </Button>
       </div>
     </form>
