@@ -295,7 +295,7 @@ pub(crate) fn platform_migrations() -> Vec<Migration> {
                 port integer,
                 tls text,
                 login_user text,
-                sender_address text,
+                from_address text,
                 from_name text,
                 test_inbox boolean NOT NULL DEFAULT false,
                 updated_at timestamptz
