@@ -1,0 +1,4 @@
+# Written by 'just try', only on the branch test: the images it built
+images:
+  program: "skali-demo:9d8838366c71"
+  site: "skali-demo-site:9fa563614d2a"
