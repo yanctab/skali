@@ -4,6 +4,7 @@ use std::future::Future;
 
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use skali_module_api::serde::{Deserialize, Serialize};
+use skali_module_api::serde_json::json;
 use skali_module_api::sqlx;
 use skali_module_api::{Attachment, Ctx, Mail, Sent};
 
@@ -12,7 +13,7 @@ use super::{mail_recipients, mail_settings, routes, template, weekend};
 use crate::zone;
 
 /// The line of the mail before the post text.
-const LEAD: &str = "Här är veckans inlägg om hemmamatcherna.";
+pub(super) const LEAD: &str = "Här är veckans inlägg om hemmamatcherna.";
 
 /// Sends the post of the first weekend after the mail's last weekday, by the
 /// club's dates, until that weekend has started. A mail that was not sent is
@@ -120,15 +121,15 @@ pub struct SentNow {
     pub addresses: Vec<(String, Option<String>)>,
 }
 
-/// Sends the post of the weekend the weekly mail sends next now, to the
-/// address `to` or without one to the list, whether or not the weekly mail
-/// is on. It is recorded as a send-now, never as the weekend's sending.
+/// Sends the post of the weekend the weekly mail sends next now to the
+/// address `to`, whether or not the weekly mail is on. It is recorded as a
+/// send-now, never as the weekend's sending.
 pub async fn send_now<F>(
     ctx: &Ctx,
     now: DateTime<Utc>,
-    to: Option<String>,
+    to: String,
     send: impl FnOnce(Mail) -> F,
-) -> Result<SentNow, String>
+) -> Result<Outcome, String>
 where
     F: Future<Output = Sent>,
 {
@@ -139,46 +140,25 @@ where
     let composed = compose(ctx, &settings.subject_template, saturday, sunday)
         .await
         .ok_or("could not make the weekend post")?;
-    let now_sent = match composed {
-        None => SentNow {
-            outcome: unsent("no_games", Vec::new()),
-            addresses: Vec::new(),
-        },
-        Some(mail) => match to {
-            Some(address) => {
-                // An address of its own has no id: 0 stands in and is not
-                // recorded, so that no address stays in the history
-                let mut sent = send_to(mail, &[0], vec![address], send).await;
-                sent.outcome.reached.clear();
-                sent.outcome.unreached.clear();
-                sent
-            }
-            None => {
-                let (ids, addresses): (Vec<i64>, Vec<String>) = mail_recipients::list(ctx.db())
-                    .await
-                    .map_err(failed)?
-                    .into_iter()
-                    .map(|recipient| (recipient.id, recipient.address))
-                    .unzip();
-                if ids.is_empty() {
-                    SentNow {
-                        outcome: unsent("no_recipients", Vec::new()),
-                        addresses: Vec::new(),
-                    }
-                } else {
-                    send_to(mail, &ids, addresses, send).await
-                }
-            }
-        },
+    let outcome = match composed {
+        None => unsent("no_games", Vec::new()),
+        Some(mail) => {
+            // An address of its own has no id: 0 stands in and is not
+            // recorded, so that no address stays in the history
+            let mut outcome = send_to(mail, &[0], vec![to], send).await.outcome;
+            outcome.reached.clear();
+            outcome.unreached.clear();
+            outcome
+        }
     };
-    mail_sendings::record_now(ctx.db(), saturday, &now_sent.outcome)
+    mail_sendings::record_now(ctx.db(), saturday, &outcome)
         .await
         .map_err(failed)?;
-    Ok(now_sent)
+    Ok(outcome)
 }
 
 /// Sends the mail to `addresses`, the recipients `ids`.
-async fn send_to<F>(
+pub(super) async fn send_to<F>(
     mut mail: Mail,
     ids: &[i64],
     addresses: Vec<String>,
@@ -228,7 +208,9 @@ pub async fn coming(ctx: &Ctx, now: DateTime<Utc>) -> Result<Coming, String> {
         .await
         .ok_or("could not read the games")?;
     let recipients = mail_recipients::list(ctx.db()).await.map_err(failed)?;
-    let (sent_at, under_way) = mail_sendings::state(ctx.db(), saturday)
+    let mail_sendings::State {
+        sent_at, under_way, ..
+    } = mail_sendings::state(ctx.db(), saturday)
         .await
         .map_err(failed)?;
     Ok(Coming {
@@ -256,12 +238,7 @@ pub enum ToAll {
     /// There was nothing to send, so nothing was sent or recorded: the tick
     /// decides about the weekend as before.
     Nothing(&'static str),
-    Sent {
-        outcome: Outcome,
-        /// How many it was sent to, and how many of those got nothing.
-        recipients: usize,
-        failed: usize,
-    },
+    Sent(SentNow),
 }
 
 /// Sends the post of the weekend the weekly mail sends next to the whole
@@ -297,26 +274,42 @@ where
     if ids.is_empty() {
         return Ok(ToAll::Nothing("no_recipients"));
     }
-    let claimed = mail_sendings::claim_again(ctx.db(), saturday, saw.sent_at)
+    send_as_weekends(ctx, saturday, saw.sent_at, mail, &ids, addresses, send).await
+}
+
+/// Sends the mail to the recipients `ids` as the sending of the weekend that
+/// starts on `saturday`, by the one acting. `seen` is when the sender saw that
+/// it had gone out.
+pub(super) async fn send_as_weekends<F>(
+    ctx: &Ctx,
+    saturday: NaiveDate,
+    seen: Option<DateTime<Utc>>,
+    mail: Mail,
+    ids: &[i64],
+    addresses: Vec<String>,
+    send: impl FnOnce(Mail) -> F,
+) -> Result<ToAll, String>
+where
+    F: Future<Output = Sent>,
+{
+    let failed =
+        |_: sqlx::Error| "could not mail the weekend post: the database failed".to_string();
+    let by = ctx.actor().user().map(|user| user.id);
+    let claimed = mail_sendings::claim_again(ctx.db(), saturday, seen, by)
         .await
         .map_err(failed)?;
     let Some(before) = claimed else {
-        let (_, under_way) = mail_sendings::state(ctx.db(), saturday)
+        let state = mail_sendings::state(ctx.db(), saturday)
             .await
             .map_err(failed)?;
-        return Ok(ToAll::Refused(if under_way {
+        return Ok(ToAll::Refused(if state.under_way {
             "sending_under_way"
         } else {
             "sent_since"
         }));
     };
-    let sent = send_to(mail, &ids, addresses, send).await;
-    let failures = sent
-        .addresses
-        .iter()
-        .filter(|(_, why)| why.is_some())
-        .count();
-    let mut outcome = sent.outcome;
+    let mut sent = send_to(mail, ids, addresses, send).await;
+    let outcome = &mut sent.outcome;
     // Those who got it before still have it, so the tick tries only those
     // this sending missed
     if !before.reached.is_empty() {
@@ -330,11 +323,28 @@ where
     mail_sendings::finish(ctx.db(), saturday, outcome.clone())
         .await
         .map_err(failed)?;
-    Ok(ToAll::Sent {
-        outcome,
-        recipients: ids.len(),
-        failed: failures,
-    })
+    Ok(ToAll::Sent(sent))
+}
+
+/// Says in the audit log that the post was sent to everyone: numbers, and the
+/// sender by id, as the log holds no address or name (ADR 0016).
+pub(super) async fn audit_to_everyone(
+    ctx: &Ctx,
+    recipients: usize,
+    failed: usize,
+    again: bool,
+    names_changed: usize,
+) -> Result<(), ()> {
+    let details = json!({
+        "recipients": recipients,
+        "sent": recipients - failed,
+        "failed": failed,
+        "again": again,
+        "by": ctx.actor().user().map(|user| user.id),
+        "names_changed": names_changed,
+    });
+    let action = "calendar.weekend_post.sent_to_everyone";
+    ctx.audit(action, None, details).await.map_err(|_| ())
 }
 
 /// The outcome when nothing was to be sent.
@@ -419,7 +429,7 @@ async fn compose(
 
 /// The line that says why the mail has no picture, from the reason the
 /// drawing gave.
-fn no_picture(refused: &str) -> String {
+pub(super) fn no_picture(refused: &str) -> String {
     let why = match refused {
         "no_background" => "det finns ingen bakgrundsbild",
         "too_many_games_for_area" | "row_too_wide_for_area" => {

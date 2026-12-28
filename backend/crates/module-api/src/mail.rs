@@ -92,12 +92,18 @@ pub enum MailState {
 /// What a read of the [`MailState`] ends with.
 pub type StateRead<'a> = Pin<Box<dyn Future<Output = Result<MailState, MailError>> + Send + 'a>>;
 
+/// What a read of the sender's address ends with.
+pub type SenderRead<'a> =
+    Pin<Box<dyn Future<Output = Result<Option<String>, MailError>> + Send + 'a>>;
+
 /// The mail sender, provided by skali. A tile uses it through
 /// [`Ctx::mail`](crate::Ctx::mail) and never implements it.
 pub trait Mailer: Send + Sync {
     fn send<'a>(&'a self, mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>>;
 
     fn state(&self) -> StateRead<'_>;
+
+    fn sender_address(&self) -> SenderRead<'_>;
 }
 
 /// The mail call of one context.
@@ -118,6 +124,14 @@ impl Outgoing<'_> {
     /// could not be read, or that the caller is an MCP tool.
     pub async fn state(&self) -> Result<MailState, MailError> {
         self.0.state().await
+    }
+
+    /// The address mails are sent from now, for a tile to show its user a
+    /// mail before it is sent; `None` when mail is not set up. Every
+    /// recipient sees it. A tile cannot set it. An error is as for
+    /// [`state`](Outgoing::state).
+    pub async fn sender_address(&self) -> Result<Option<String>, MailError> {
+        self.0.sender_address().await
     }
 }
 

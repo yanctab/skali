@@ -6,6 +6,8 @@
   as written here
 - Revised: 2026-12-27 (§1, §4 to §7: the test-inbox mark, and the contract's read of the mail's
   state; PRD #752)
+- Revised: 2026-12-27 (§4: the contract also reads the sender's address, for the weekend post's
+  mail preview; PRD #752, #762)
 - Changes: ADR 0031 (§1: the settings can also be stored by an admin, and the sender reads them
   at each send), ADR 0002 ("Two kinds of configuration" and "Decided": the SMTP password is no
   longer only a deployment secret), ADR 0003 ("Configuration": the SMTP settings move from the
@@ -120,6 +122,9 @@
   It holds nothing secret, and no server, user or address. Sending is as before: `ctx.mail()` sends
   through the same sender, MCP tools still get the refusing sender (ADR 0031 §2), and `MailError`
   keeps its kinds.
+- **`ctx.mail()` also gives the sender's address**, so that a tile can show a mail as it will
+  arrive: the address alone, or nothing when mail is not set up. Every recipient of a mail sees
+  it, so it is not secret. It is the one setting a tile reads; it cannot set it (ADR 0031 §2).
 
 ### 5. The General page has a Mail part
 
@@ -212,5 +217,7 @@ Added on 2026-12-27, with the test-inbox mark and the state read:
 
 - ADR 0012: header line; a note in §2 that the context also says whether mail is set up.
 - ADR 0031: header line.
+
+Added on 2026-12-27, with the read of the sender's address: ADR 0031, header line.
 
 The module API's docs describe code, and get the state read with the slice that builds it.

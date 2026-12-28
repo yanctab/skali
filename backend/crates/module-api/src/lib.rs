@@ -100,7 +100,8 @@ pub use ctx::{
     Timezone, User, UserId,
 };
 pub use mail::{
-    well_formed_address, Attachment, Mail, MailError, MailState, Mailer, Outgoing, Sent, StateRead,
+    well_formed_address, Attachment, Mail, MailError, MailState, Mailer, Outgoing, SenderRead,
+    Sent, StateRead,
 };
 pub use skali_module_api_macros::embed_migrations;
 pub use tick::{Tick, TickResult};

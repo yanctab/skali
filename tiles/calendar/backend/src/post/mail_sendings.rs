@@ -4,6 +4,7 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, PgConnection, PgExecutor, PgPool};
+use skali_module_api::UserId;
 
 /// As many as the tab lists.
 const LAST: i64 = 5;
@@ -14,6 +15,9 @@ pub struct Sending {
     saturday: NaiveDate,
     result: String,
     reason: Option<String>,
+    /// Who sent it by hand; nobody for the weekly mail.
+    #[serde(skip)]
+    pub sent_by: Option<UserId>,
 }
 
 /// The last sendings, the latest weekend first.
@@ -22,8 +26,8 @@ pub struct Sending {
 /// not listed. After that it is listed as interrupted: the database failed or
 /// the program stopped, and it is not sent again.
 pub async fn last(db: &PgPool) -> Result<Vec<Sending>, sqlx::Error> {
-    let rows: Vec<(NaiveDate, String, Option<String>)> = sqlx::query_as(
-        "SELECT saturday, COALESCE(result, 'interrupted'), reason
+    let rows: Vec<(NaiveDate, String, Option<String>, Option<UserId>)> = sqlx::query_as(
+        "SELECT saturday, COALESCE(result, 'interrupted'), reason, sent_by
          FROM calendar.post_sending
          WHERE scheduled AND (result IS NOT NULL OR at < now() - interval '1 hour')
          ORDER BY saturday DESC LIMIT $1",
@@ -33,10 +37,11 @@ pub async fn last(db: &PgPool) -> Result<Vec<Sending>, sqlx::Error> {
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(saturday, result, reason)| Sending {
+        .map(|(saturday, result, reason, sent_by)| Sending {
             saturday,
             result,
             reason,
+            sent_by,
         })
         .collect())
 }
@@ -70,7 +75,9 @@ pub async fn claim(
     let claimed: Option<(Vec<i64>, Vec<i64>)> = sqlx::query_as(
         "INSERT INTO calendar.post_sending AS old (saturday) VALUES ($1)
          ON CONFLICT (saturday) WHERE scheduled DO UPDATE
-             SET result = NULL, reason = NULL, at = now()
+             SET result = NULL, reason = NULL, at = now(),
+                 -- One that reached nobody is the weekly mail's from here
+                 sent_by = CASE WHEN old.result = 'partly_failed' THEN old.sent_by END
              WHERE old.result IN ('failed', 'partly_failed')
          RETURNING reached, unreached",
     )
@@ -80,21 +87,40 @@ pub async fn claim(
     Ok(claimed.map(|(reached, unreached)| Before { reached, unreached }))
 }
 
-/// What the weekend's row says: when the post went out, if it has, and whether
-/// it is being sent right now.
-pub async fn state(
-    db: &PgPool,
-    saturday: NaiveDate,
-) -> Result<(Option<DateTime<Utc>>, bool), sqlx::Error> {
-    let state = sqlx::query_as(
+/// What the weekend's row says of its sending.
+#[derive(Default)]
+pub struct State {
+    /// When the post went out, if it has.
+    pub sent_at: Option<DateTime<Utc>>,
+    /// Whether it is being sent right now.
+    pub under_way: bool,
+    /// Who sent it by hand; nobody for the weekly mail.
+    pub sent_by: Option<UserId>,
+    /// How many have got it.
+    pub reached: usize,
+}
+
+pub async fn state(db: &PgPool, saturday: NaiveDate) -> Result<State, sqlx::Error> {
+    type Row = (Option<DateTime<Utc>>, bool, Option<UserId>, Vec<i64>);
+    let row: Option<Row> = sqlx::query_as(
         "SELECT CASE WHEN result IN ('sent', 'partly_failed') THEN at END,
-                result IS NULL AND at >= now() - interval '1 hour'
+                result IS NULL AND at >= now() - interval '1 hour',
+                sent_by, reached
          FROM calendar.post_sending WHERE scheduled AND saturday = $1",
     )
     .bind(saturday)
     .fetch_optional(db)
     .await?;
-    Ok(state.unwrap_or((None, false)))
+    Ok(
+        row.map_or_else(State::default, |(sent_at, under_way, sent_by, reached)| {
+            State {
+                sent_at,
+                under_way,
+                sent_by,
+                reached: reached.len(),
+            }
+        }),
+    )
 }
 
 /// Takes the weekend's row for a sending to everyone that somebody asked for,
@@ -105,11 +131,12 @@ pub async fn claim_again(
     db: &PgPool,
     saturday: NaiveDate,
     seen: Option<DateTime<Utc>>,
+    by: Option<UserId>,
 ) -> Result<Option<Before>, sqlx::Error> {
     let claimed: Option<(Vec<i64>, Vec<i64>)> = sqlx::query_as(
-        "INSERT INTO calendar.post_sending AS old (saturday) VALUES ($1)
+        "INSERT INTO calendar.post_sending AS old (saturday, sent_by) VALUES ($1, $3)
          ON CONFLICT (saturday) WHERE scheduled DO UPDATE
-             SET result = NULL, reason = NULL, at = now()
+             SET result = NULL, reason = NULL, at = now(), sent_by = $3
              WHERE old.result IN ('failed', 'no_games', 'no_recipients')
                  OR (old.result IS NULL AND old.at < now() - interval '1 hour')
                  OR (old.result IN ('sent', 'partly_failed') AND old.at = $2)
@@ -117,6 +144,7 @@ pub async fn claim_again(
     )
     .bind(saturday)
     .bind(seen)
+    .bind(by)
     .fetch_optional(db)
     .await?;
     Ok(claimed.map(|(reached, unreached)| Before { reached, unreached }))

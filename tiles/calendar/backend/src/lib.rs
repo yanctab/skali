@@ -107,6 +107,7 @@ pub fn module() -> Module {
             Permission::new("runs.read", Rule::LoggedIn).tile("calendar-sync"),
             Permission::new("configure", Rule::LoggedIn).tile("calendar-admin"),
             Permission::new("post", Rule::Public).tile("weekend-post"),
+            Permission::new("post.send", Rule::LoggedIn).tile("weekend-post"),
             Permission::new("post.configure", Rule::LoggedIn).tile("weekend-post-admin"),
         ])
         .routes([
@@ -167,6 +168,26 @@ pub fn module() -> Module {
             Route::get("/weekend-post", "post", post::routes::read_post),
             Route::post("/weekend-post/render", "post", post::routes::render),
             Route::get("/weekend-post/sample", "post", post::api::sample),
+            Route::post(
+                "/weekend-post/mail/preview",
+                "post.send",
+                post::send_routes::preview,
+            ),
+            Route::post(
+                "/weekend-post/mail/send-to-me",
+                "post.send",
+                post::send_routes::send_to_me,
+            ),
+            Route::post(
+                "/weekend-post/mail/send-to-all",
+                "post.send",
+                post::send_routes::send_to_all,
+            ),
+            Route::get(
+                "/weekend-post/mail/sendings",
+                "post.send",
+                post::send_routes::sendings,
+            ),
             Route::get(
                 "/admin/weekend-post/setup",
                 "post.configure",
@@ -266,7 +287,7 @@ pub fn module() -> Module {
             Command::new(cli::source_command(), "configure", cli::source),
             Command::new(cli::sync_command(), "sync", cli::sync),
             Command::new(cli::event_command(), "edit", cli::event),
-            Command::new(post::cli::post_command(), "post.configure", post::cli::post),
+            Command::new(post::cli::post_command(), "post.send", post::cli::post),
         ])
         .tick(tick::run)
         .migrations(skali_module_api::embed_migrations!("migrations"))
