@@ -1,16 +1,17 @@
 // Why the server refused something about a user, in words.
 
 import { ApiError } from "@skali/client";
+import { usersTexts } from "./texts/users";
 
-export const userGone = "That user no longer exists.";
+export const userGone = () => usersTexts.userGone;
 
 /** By the server's reason. */
-const refusals: Record<string, string> = {
-  email_taken: "There is already an account with that email.",
-  last_admin: "This is the last active admin. Make another user an admin first.",
-  own_account: "You cannot delete your own account. Another admin has to do it.",
-  forbidden: "You are no longer allowed to manage users.",
-  cross_site: "The server does not accept changes from this address.",
+const refusals: Record<string, () => string> = {
+  email_taken: () => usersTexts.emailTaken,
+  last_admin: () => usersTexts.lastAdmin,
+  own_account: () => usersTexts.ownAccount,
+  forbidden: () => usersTexts.forbidden,
+  cross_site: () => usersTexts.crossSite,
 };
 
 /** `otherwise` is for a failure the server gives no account of. */
@@ -18,11 +19,11 @@ export function userRefusal(error: unknown, otherwise: string): string {
   const refused = error instanceof ApiError ? error : null;
   // A user who is gone is refused without a reason
   if (refused?.status === 404) {
-    return userGone;
+    return userGone();
   }
   const reason = refused?.reason;
   if (!reason) {
     return otherwise;
   }
-  return refusals[reason] ?? `The server refused: ${reason}`;
+  return refusals[reason]?.() ?? usersTexts.refused(reason);
 }

@@ -18,6 +18,7 @@ import { InviteForm } from "./InviteForm";
 import { Reveal } from "./Reveal";
 import { useSession } from "./session";
 import { SetupLink, type NewLink } from "./SetupLink";
+import { usersTexts } from "./texts/users";
 import type { Lists } from "./useGroupChange";
 import { UserGroups } from "./UserGroups";
 import { UserTiles } from "./UserTiles";
@@ -25,11 +26,7 @@ import { groupTitles } from "./groupMembers";
 import { queryUsers } from "./userQuery";
 import { userGone, userRefusal } from "./userRefusals";
 
-const statuses: Record<UserStatus, string> = {
-  invited: "Invited",
-  active: "Active",
-  disabled: "Disabled",
-};
+const statuses: UserStatus[] = ["invited", "active", "disabled"];
 
 // An account that waits for its owner, or cannot be used, is what to notice
 const statusTones = {
@@ -72,7 +69,7 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
     } catch (error) {
       // The reload has taken this row away
       if (error instanceof ApiError && error.status === 404) {
-        onGone(userGone);
+        onGone(userGone());
       } else {
         setMessage(userRefusal(error, failed));
       }
@@ -90,7 +87,7 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
         const { link } = await client.passwordLink(user.id);
         onLink({ userId: user.id, email: user.email, link });
       },
-      failed: "Could not make a password link. Try again.",
+      failed: usersTexts.passwordLinkFailed,
     });
 
   const action = (label: string, change: Change) => (
@@ -108,66 +105,66 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
     <div className="flex flex-col gap-3">
       <div
         role="group"
-        aria-label={`Actions for ${user.email}`}
+        aria-label={usersTexts.actionsFor(user.email)}
         className="-mx-3 flex flex-wrap gap-2"
       >
         <Button variant="quiet" size="sm" disabled={waiting} onClick={() => void makeLink()}>
-          Password link
+          {usersTexts.passwordLink}
         </Button>
         {user.status === "disabled"
-          ? action("Re-enable", {
+          ? action(usersTexts.reEnable, {
               call: () => client.enableUser(user.id),
-              failed: "Could not re-enable the user. Try again.",
+              failed: usersTexts.reEnableFailed,
             })
-          : action("Disable", {
+          : action(usersTexts.disable, {
               call: () => client.disableUser(user.id),
-              failed: "Could not disable the user. Try again.",
+              failed: usersTexts.disableFailed,
               confirm: {
-                question: `Disable ${user.email}? They are logged out and can no longer log in.`,
-                label: "Disable",
+                question: usersTexts.disableQuestion(user.email),
+                label: usersTexts.disable,
               },
             })}
         {/* Only an active account can have a session */}
         {user.status === "active" &&
-          action("Log out everywhere", {
+          action(usersTexts.logOutEverywhere, {
             call: () => client.logoutEverywhere(user.id),
-            failed: "Could not log the user out. Try again.",
+            failed: usersTexts.logOutFailed,
             confirm: {
-              question: `Log ${user.email} out everywhere? Every session of theirs ends.`,
-              label: "Log out",
+              question: usersTexts.logOutQuestion(user.email),
+              label: usersTexts.logOut,
             },
           })}
         {user.is_admin
-          ? action("Unmake admin", {
+          ? action(usersTexts.unmakeAdmin, {
               call: () => client.unmakeAdmin(user.id),
-              failed: "Could not take the admin flag from the user. Try again.",
+              failed: usersTexts.unmakeAdminFailed,
               // With one's own flag, the admin pages go
               ...(user.id === me?.id && {
                 confirm: {
-                  question: "Remove your own admin flag? You will lose the admin pages.",
-                  label: "Remove my admin flag",
+                  question: usersTexts.unmakeOwnQuestion,
+                  label: usersTexts.unmakeOwn,
                 },
               }),
             })
-          : action("Make admin", {
+          : action(usersTexts.makeAdmin, {
               call: () => client.makeAdmin(user.id),
-              failed: "Could not make the user an admin. Try again.",
+              failed: usersTexts.makeAdminFailed,
               confirm: {
-                question: `Make ${user.email} an admin? Admins can manage all users and settings.`,
-                label: "Make admin",
+                question: usersTexts.makeAdminQuestion(user.email),
+                label: usersTexts.makeAdmin,
               },
             })}
         {/* The server refuses to delete one's own account */}
         {user.id !== me?.id &&
-          action("Delete", {
+          action(usersTexts.delete, {
             call: async () => {
               await client.deleteUser(user.id);
               onDeleted(user.id);
             },
-            failed: "Could not delete the user. Try again.",
+            failed: usersTexts.deleteFailed,
             confirm: {
-              question: `Delete ${user.email}? Their name, email and logins are erased. This cannot be undone.`,
-              label: "Delete",
+              question: usersTexts.deleteQuestion(user.email),
+              label: usersTexts.delete,
               destructive: true,
             },
           })}
@@ -190,11 +187,12 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
   );
 }
 
-function UserItem({ groups, ...props }: UserProps & { groups: Group[] }) {
+// Exported for tests, which have no server to list users
+export function UserItem({ groups, ...props }: UserProps & { groups: Group[] }) {
   const { user, onChanged, onGone } = props;
   const lastLogin =
     user.last_login_at === null
-      ? "Never"
+      ? usersTexts.never
       : dateFormat({
           day: "numeric",
           month: "short",
@@ -208,17 +206,17 @@ function UserItem({ groups, ...props }: UserProps & { groups: Group[] }) {
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <p className="min-w-0 text-tile-title font-semibold">{user.display_name}</p>
-            <Badge tone={statusTones[user.status]}>{statuses[user.status]}</Badge>
-            {user.is_admin && <Badge tone="primary">Admin</Badge>}
+            <Badge tone={statusTones[user.status]}>{usersTexts[user.status]}</Badge>
+            {user.is_admin && <Badge tone="primary">{usersTexts.admin}</Badge>}
           </div>
           <p>{user.email}</p>
           <Hint as="div">
             <p className="flex flex-wrap items-center gap-2">
               {user.groups.length === 0 ? (
-                "In no group"
+                usersTexts.noGroup
               ) : (
                 <>
-                  <span>Groups</span>
+                  <span>{usersTexts.groups}</span>
                   {groupTitles(user.groups, groups).map((title) => (
                     <Badge key={title}>{title}</Badge>
                   ))}
@@ -226,7 +224,7 @@ function UserItem({ groups, ...props }: UserProps & { groups: Group[] }) {
               )}
             </p>
           </Hint>
-          <Hint>Last login: {lastLogin}</Hint>
+          <Hint>{usersTexts.lastLogin(lastLogin)}</Hint>
         </div>
         <UserActions {...props} />
         <div className="flex flex-col gap-3 border-t border-border pt-3">
@@ -279,7 +277,7 @@ export function UsersPage() {
   const shown = answer && queryUsers(answer.users, { search, status });
 
   return (
-    <PageLayout title="Users" lead="Who can log in, and what each of them may use.">
+    <PageLayout title={usersTexts.title} lead={usersTexts.lead}>
       <InviteForm
         onInvited={(link) => {
           showLink(link);
@@ -287,24 +285,24 @@ export function UsersPage() {
         }}
       />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-        <FormField label="Search by email or name">
+        <FormField label={usersTexts.search}>
           <TextInput type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
         </FormField>
-        <FormField label="Status">
+        <FormField label={usersTexts.status}>
           <Select
             value={status ?? ""}
             onChange={(e) => setStatus((e.target.value || undefined) as UserStatus | undefined)}
           >
-            <option value="">All statuses</option>
-            {Object.entries(statuses).map(([value, label]) => (
+            <option value="">{usersTexts.allStatuses}</option>
+            {statuses.map((value) => (
               <option key={value} value={value}>
-                {label}
+                {usersTexts[value]}
               </option>
             ))}
           </Select>
         </FormField>
       </div>
-      {failed && <Message>The users could not be loaded.</Message>}
+      {failed && <Message>{usersTexts.loadFailed}</Message>}
       {gone && (
         <Reveal>
           <Message>{gone}</Message>
@@ -323,8 +321,8 @@ export function UsersPage() {
           ))}
         </div>
       )}
-      {shown?.length === 0 && <p>No users match.</p>}
-      <ul aria-label="Users" className="flex flex-col gap-3">
+      {shown?.length === 0 && <p>{usersTexts.noMatch}</p>}
+      <ul aria-label={usersTexts.title} className="flex flex-col gap-3">
         {shown?.map((user) => (
           <UserItem
             key={user.id}

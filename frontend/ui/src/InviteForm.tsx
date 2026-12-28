@@ -3,6 +3,7 @@ import { UserPlus } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { client } from "./client";
 import type { NewLink } from "./SetupLink";
+import { usersTexts } from "./texts/users";
 import { userRefusal } from "./userRefusals";
 
 /** Invites a user; `onInvited` follows each invite, with the new account's link. */
@@ -25,7 +26,7 @@ export function InviteForm({ onInvited }: { onInvited: (link: NewLink) => void }
       element.reset();
       onInvited({ userId: user.id, email: user.email, link });
     } catch (error) {
-      setMessage(userRefusal(error, "Could not invite the user. Try again."));
+      setMessage(userRefusal(error, usersTexts.inviteFailed));
     } finally {
       setWaiting(false);
     }
@@ -35,17 +36,17 @@ export function InviteForm({ onInvited }: { onInvited: (link: NewLink) => void }
     <section aria-labelledby={heading}>
       <Panel>
         <SectionTitle id={heading} icon={<UserPlus size={20} />}>
-          Invite a user
+          {usersTexts.inviteHeading}
         </SectionTitle>
         <form onSubmit={invite} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <FormField label="Email">
+          <FormField label={usersTexts.email}>
             <TextInput name="email" type="email" required />
           </FormField>
-          <FormField label="Name (optional)">
+          <FormField label={usersTexts.nameOptional}>
             <TextInput name="name" />
           </FormField>
           <Button type="submit" disabled={waiting}>
-            Invite
+            {usersTexts.invite}
           </Button>
         </form>
         {message && <Message>{message}</Message>}

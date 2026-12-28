@@ -4,11 +4,6 @@
       "count": 42
     }
   },
-  "frontend/ui/src/InviteForm.tsx": {
-    "skali/page-texts": {
-      "count": 5
-    }
-  },
   "frontend/ui/src/MenuBar.tsx": {
     "skali/page-texts": {
       "count": 2
@@ -19,11 +14,6 @@
       "count": 10
     }
   },
-  "frontend/ui/src/SetupLink.tsx": {
-    "skali/page-texts": {
-      "count": 4
-    }
-  },
   "frontend/ui/src/ThemePage.tsx": {
     "skali/page-texts": {
       "count": 75
@@ -32,21 +22,6 @@
   "frontend/ui/src/TileEditBox.tsx": {
     "skali/page-texts": {
       "count": 31
-    }
-  },
-  "frontend/ui/src/UserGroups.tsx": {
-    "skali/page-texts": {
-      "count": 10
-    }
-  },
-  "frontend/ui/src/UserTiles.tsx": {
-    "skali/page-texts": {
-      "count": 23
-    }
-  },
-  "frontend/ui/src/UsersPage.tsx": {
-    "skali/page-texts": {
-      "count": 40
     }
   },
   "frontend/ui/src/adminSections.ts": {
@@ -87,11 +62,6 @@
   "frontend/ui/src/userMenu.tsx": {
     "skali/page-texts": {
       "count": 3
-    }
-  },
-  "frontend/ui/src/userRefusals.ts": {
-    "skali/page-texts": {
-      "count": 7
     }
   },
   "tiles/calendar/frontend/src/CalendarPage.tsx": {

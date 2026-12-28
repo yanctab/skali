@@ -53,7 +53,7 @@ export function useGroupChange(
       lists &&
       missingFromMembership(membership.userId, membership.groupName, lists.users, lists.groups);
     if (missing === "user") {
-      onGone(userGone);
+      onGone(userGone());
     } else if (missing === "group" || notFound) {
       onGone(groupGone);
     } else {

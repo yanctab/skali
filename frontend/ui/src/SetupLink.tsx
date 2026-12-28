@@ -1,5 +1,6 @@
 import { Button, CopyField, Panel } from "@skali/kit";
 import { Reveal } from "./Reveal";
+import { usersTexts } from "./texts/users";
 
 export interface NewLink {
   userId: number;
@@ -15,18 +16,18 @@ export function SetupLink({ email, link, onDismiss }: SetupLinkProps) {
     <Reveal>
       <Panel>
         <CopyField
-          label={`Setup link for ${email}`}
+          label={usersTexts.setupLink(email)}
           value={link}
-          note="This link is shown only once. Copy it now and pass it to the person."
+          note={usersTexts.setupLinkNote}
         />
         <div>
           <Button
             variant="quiet"
             size="sm"
-            aria-label={`Dismiss the link for ${email}`}
+            aria-label={usersTexts.dismissLink(email)}
             onClick={onDismiss}
           >
-            Dismiss
+            {usersTexts.dismiss}
           </Button>
         </div>
       </Panel>

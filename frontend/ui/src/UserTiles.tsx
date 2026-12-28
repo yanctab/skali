@@ -10,28 +10,32 @@ import {
 import { Badge, Button, FormField, Hint, Message, Select, Summary } from "@skali/kit";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { client } from "./client";
+import { usersTexts } from "./texts/users";
 import { notOnPanel } from "./tileMarks";
 import { tileRefusal } from "./tileRefusals";
 import { userGone } from "./userRefusals";
 
 function reasonText(reason: TileReason, groups: Group[]): string {
   if (reason === "direct") {
-    return "Direct grant";
+    return usersTexts.directGrant;
   }
   if (reason === "logged_in") {
-    return "All logged-in users";
+    return usersTexts.loggedInUsers;
   }
   if (reason === "public") {
-    return "The public";
+    return usersTexts.thePublic;
   }
-  return `Group: ${groups.find((group) => group.name === reason.group)?.title ?? reason.group}`;
+  return usersTexts.throughGroup(
+    groups.find((group) => group.name === reason.group)?.title ?? reason.group,
+  );
 }
 
 /** A tile to choose, with what is worth knowing before giving it. */
 function tileOption(tile: AdminTile): string {
-  const marks = [!tile.enabled && "switched off", !tile.on_panel && "not on the panel"].filter(
-    Boolean,
-  );
+  const marks = [
+    !tile.enabled && usersTexts.switchedOffMark,
+    !tile.on_panel && usersTexts.notOnPanelMark,
+  ].filter(Boolean);
   return marks.length > 0 ? `${tile.title} (${marks.join(", ")})` : tile.title;
 }
 
@@ -70,7 +74,7 @@ export function UserTiles({ user, groups, onChanged, onGone }: UserTilesProps) {
       return all;
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) {
-        onGone(userGone);
+        onGone(userGone());
         void onChanged();
       } else if (question === asked.current) {
         setFailed(true);
@@ -106,9 +110,9 @@ export function UserTiles({ user, groups, onChanged, onGone }: UserTilesProps) {
       if (!(refused.error instanceof ApiError && refused.error.status === 404)) {
         setMessage(tileRefusal(refused.error));
       } else if (tiles && !tiles.some((tile) => tile.id === tileId)) {
-        setMessage("That tile no longer exists.");
+        setMessage(usersTexts.tileGone);
       } else if (tiles) {
-        setMessage("That direct grant was already removed.");
+        setMessage(usersTexts.grantGone);
       }
     }
     setWaiting(false);
@@ -130,28 +134,21 @@ export function UserTiles({ user, groups, onChanged, onGone }: UserTilesProps) {
 
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <Summary>Manage tiles</Summary>
+      <Summary>{usersTexts.manageTiles}</Summary>
       <div className="mt-3 flex flex-col gap-3">
-        {failed && <Message>The tiles could not be loaded. Close and open to try again.</Message>}
-        {!failed && !answer && <p>Loading the tiles.</p>}
+        {failed && <Message>{usersTexts.tilesFailed}</Message>}
+        {!failed && !answer && <p>{usersTexts.tilesLoading}</p>}
         {!failed && answer && (
           <>
-            {answer.held.admin && (
-              <p>
-                As an admin they may use every tile that is switched on, without a grant. Listed
-                here is only what is also granted to them.
-              </p>
-            )}
+            {answer.held.admin && <p>{usersTexts.asAdmin}</p>}
             {user.status !== "active" && (
               <p>
-                {user.status === "disabled"
-                  ? "They cannot log in while the account is disabled."
-                  : "They cannot log in until they have set a password."}{" "}
-                For now only public tiles are open to them.
+                {user.status === "disabled" ? usersTexts.whileDisabled : usersTexts.untilPassword}{" "}
+                {usersTexts.publicOnly}
               </p>
             )}
-            {answer.held.tiles.length === 0 && <p>No grant gives them a tile.</p>}
-            <ul aria-label={`Tiles of ${user.email}`} className="flex flex-col gap-2">
+            {answer.held.tiles.length === 0 && <p>{usersTexts.noGrant}</p>}
+            <ul aria-label={usersTexts.tilesOf(user.email)} className="flex flex-col gap-2">
               {answer.held.tiles.map((tile) => (
                 <li key={tile.id} className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
@@ -167,18 +164,18 @@ export function UserTiles({ user, groups, onChanged, onGone }: UserTilesProps) {
                         );
                       })}
                     </p>
-                    {!tile.enabled && <Hint>Switched off: nobody can use it.</Hint>}
+                    {!tile.enabled && <Hint>{usersTexts.switchedOffHint}</Hint>}
                     {!tile.on_panel && <Hint>{notOnPanel}</Hint>}
                   </div>
                   {tile.reasons.includes("direct") && (
                     <Button
                       variant="quiet"
                       size="sm"
-                      aria-label={`Remove the direct grant of ${tile.title} from ${user.email}`}
+                      aria-label={usersTexts.removeGrant(tile.title, user.email)}
                       disabled={waiting}
                       onClick={() => void change(tile.id, "revoke")}
                     >
-                      Remove
+                      {usersTexts.remove}
                     </Button>
                   )}
                 </li>
@@ -186,9 +183,9 @@ export function UserTiles({ user, groups, onChanged, onGone }: UserTilesProps) {
             </ul>
             {others && others.length > 0 && (
               <form onSubmit={add} className="flex flex-col gap-2 sm:flex-row sm:items-end">
-                <FormField label="Give a tile directly">
+                <FormField label={usersTexts.giveTile}>
                   <Select name="tile" required defaultValue="">
-                    <option value="">Choose a tile</option>
+                    <option value="">{usersTexts.chooseTile}</option>
                     {others.map((tile) => (
                       <option key={tile.id} value={tile.id}>
                         {tileOption(tile)}
@@ -197,7 +194,7 @@ export function UserTiles({ user, groups, onChanged, onGone }: UserTilesProps) {
                   </Select>
                 </FormField>
                 <Button type="submit" disabled={waiting}>
-                  Add
+                  {usersTexts.add}
                 </Button>
               </form>
             )}
