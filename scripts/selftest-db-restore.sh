@@ -300,6 +300,16 @@ works_when_the_database_is_gone() {
 check "db-restore works when the old database is gone, from the storage and the secrets alone" \
     works_when_the_database_is_gone
 
+# after a loss, the database that was in use is not "as it was"
+says_that_the_one_in_use_is_gone() {
+    gone
+    restore || { said; return 1; }
+    says_all "The database that was in use, database, is gone from the cluster" "To switch to it:" &&
+        ! grep -qF "is as it was" "$tmp/said" || { said; return 1; }
+}
+check "db-restore says when the database that was in use is gone, not that it is as it was" \
+    says_that_the_one_in_use_is_gone
+
 removes_a_failed_one() {
     running
     touch "$state/fail-recovery"
