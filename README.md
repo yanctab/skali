@@ -931,7 +931,8 @@ which it cannot.
 `just deploy v0.3.0` opens the version pull request for any release, older or newer, the first one
 too, or changes the one that is open. It changes only the version file, with the digests from that
 release's `images.yaml`, and **merging it is what deploys**. A release made later leaves the pull
-request as it is.
+request as it is. A release from before `deploy/production/values.yaml` is refused,
+and the oldest release that can be deployed is named.
 
 Both work with your own login: `gh` must be logged in, and to open the pull request you must be
 allowed to push to the repo's remote. To compare the migrations they run both program images with
