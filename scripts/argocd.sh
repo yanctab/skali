@@ -77,10 +77,11 @@ set_up_rehearsal() {
     local version database lost
     version="$(git -C "$REPO_DIR" show "FETCH_HEAD:$version_file" 2> /dev/null)" || true
     release="$(sed -n 's/^release: *//p' <<< "$version")"
+    database="$(sed -n 's/^database: *//p' <<< "$version")"
+    database="$(backed_up_database "$rehearsal" "$SKALI_DIR/deploy/production/values.yaml" \
+        ${database:+--set "database.name=$database"})" || exit 1
+    keep_backup_storage "${rehearsal#skali-}" "$database"
     if [[ -n "$release" ]]; then
-        database="$(sed -n 's/^database: *//p' <<< "$version")"
-        database="$(backed_up_database "$rehearsal" "$SKALI_DIR/deploy/production/values.yaml" \
-            ${database:+--set "database.name=$database"})" || exit 1
         if lost="$(lost_database "${rehearsal#skali-}" "$database")"; then
             echo "the rehearsal is not set up:"
             echo "$lost"

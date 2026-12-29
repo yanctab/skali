@@ -147,6 +147,10 @@ backups() {
         line backup none "this deployment has no backups"
         return
     fi
+    # outside the cluster, which does not say at once that it is gone; one that
+    # keeps restarting is down too
+    [[ -n "$(docker ps -q -f "name=^$SKALI_BACKUP_STORAGE\$" -f status=running)" ]] ||
+        line storage "not ok" "the backup storage is down: 'just backup-storage-up $deployment' starts it"
     # the name the backups are filed under
     name="$(jq -r '.parameters.serverName // $database' --arg database "$database_name" <<< "$plugin")"
     store_name="$(jq -r .parameters.barmanObjectName <<< "$plugin")"

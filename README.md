@@ -741,12 +741,14 @@ other machine reaches it; in the cluster it is `http://skali-backup-storage:9000
 | Command | What it does |
 | --- | --- |
 | `just backup-storage-up <deployment>` | starts it with the access in the deployment's secrets; needs the cluster's network, so `just cluster-up` first |
-| `just backup-storage-down` | stops it and keeps what is in it |
+| `just backup-storage-down` | stops it and keeps what is in it, until the next `cluster-up` or `argocd-up` |
 | `just backup-storage-delete` | deletes it and every backup in it |
 
 Its data is the Docker volume `skali-backup-storage`, which `just cluster-down` leaves alone and only
-`just backup-storage-delete` removes. It does not start by itself after a restart of the machine: run
-`just backup-storage-up` again. In the rehearsal:
+`just backup-storage-delete` removes. It starts again after a restart of the machine, unless it was
+stopped. `just cluster-up` and `just argocd-up` start one that was stopped, and make one that was
+removed again on the kept volume, for a deployment with backups; `just backup-storage-up` does the
+same. `just status` says when it is down. In the rehearsal:
 
 ```
 just secrets-apply demo-production

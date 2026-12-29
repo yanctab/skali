@@ -3,8 +3,14 @@
 # container on this machine, outside the cluster.
 #
 #   backup-storage.sh up <deployment>   start it with the access in the deployment's secrets
+#   backup-storage.sh keep [deployment] what cluster-up and argocd-up do: start the one there is; make
+#                                       one that was removed again on the kept volume, for a
+#                                       deployment with backups
 #   backup-storage.sh down              stop and remove the container; its data is kept
 #   backup-storage.sh delete            delete it and its data
+#
+# As the cluster's nodes, it starts again after a restart of the machine, unless
+# it was stopped.
 #
 # It is on the cluster's Docker network only, with no port on this machine, so
 # no other machine reaches it. Its data is a Docker volume of its own, which
@@ -29,7 +35,7 @@ up() {
     # the access goes in the environment: arguments show in the process list
     RUSTFS_ACCESS_KEY="$(storage_access | jq -r .ACCESS_KEY_ID)" \
         RUSTFS_SECRET_KEY="$(storage_access | jq -r .ACCESS_SECRET_KEY)" \
-        docker run -d --name "$name" --network "$network" -v "$name:/data" \
+        docker run -d --name "$name" --restart unless-stopped --network "$network" -v "$name:/data" \
         -e RUSTFS_ACCESS_KEY -e RUSTFS_SECRET_KEY -e RUSTFS_CONSOLE_ENABLE=false \
         "$SKALI_RUSTFS_IMAGE" > /dev/null
     local _
@@ -43,9 +49,22 @@ up() {
     die "the backup storage does not answer: 'docker logs $name' says why"
 }
 
+keep() {
+    if [[ -n "$(docker ps -aq -f "name=^$name\$")" ]]; then
+        # one from before this had no restart policy
+        docker update --restart unless-stopped "$name" > /dev/null
+        # it cannot start when the network it was on is gone: it is then made again
+        ! docker start "$name" > /dev/null || return 0
+    fi
+    # without a volume there never was a storage here, or it was deleted
+    [[ -n "$1" && -n "$(docker volume ls -q -f "name=^$name\$")" ]] || return 0
+    up "$1"
+}
+
 command -v docker > /dev/null 2>&1 || die "docker is not installed; run 'just setup'"
 case "${1:-}" in
     up) up "${2:-}" ;;
+    keep) keep "${2:-}" ;;
     down)
         remove_container
         echo "the backup storage is down; its data is kept"
@@ -55,5 +74,5 @@ case "${1:-}" in
         [[ -z "$(docker volume ls -q -f "name=^$name\$")" ]] || docker volume rm "$name" > /dev/null
         echo "the backup storage and all backups in it are deleted"
         ;;
-    *) die "usage: backup-storage.sh up <deployment> | down | delete" ;;
+    *) die "usage: backup-storage.sh up <deployment> | keep [deployment] | down | delete" ;;
 esac

@@ -36,7 +36,9 @@ up() {
     install_mailpit
     echo "Mails sent here show in Mailpit at https://mailpit.localhost"
 
-    local url="https://$address"
+    local url="https://$address" database lost
+    database="$(backed_up_database "$name" "$file")" || exit 1
+    keep_backup_storage "$variant" "$database"
     # Argo CD is then the one that installs it: two would undo each other
     if argocd_owns "$name"; then
         check_address "$name" "$url"
@@ -46,8 +48,6 @@ up() {
         return
     fi
 
-    local database lost
-    database="$(backed_up_database "$name" "$file")" || exit 1
     if lost="$(lost_database "$variant" "$database")"; then
         die "$lost"
     fi

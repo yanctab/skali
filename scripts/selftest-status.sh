@@ -77,6 +77,13 @@ case "${words[0]}" in
         ;;
 esac
 STUB
+# the storage of the backups runs, unless $STATE/storage-down is there
+cat > "$tmp/bin/docker" << 'STUB'
+#!/usr/bin/env bash
+if [[ "$*" == "ps "*skali-backup-storage* && ! -e "$STATE/storage-down" ]]; then
+    echo 0123abc
+fi
+STUB
 chmod +x "$tmp/bin/"*
 
 # cluster_just <recipe args...>: just, in the temporary repo, among the stand-ins
@@ -194,6 +201,23 @@ status_shows_the_latest_backup_and_the_log() {
 }
 check "just status shows the age of the latest backup and that the log is written" \
     status_shows_the_latest_backup_and_the_log
+
+a_storage_that_is_down_is_a_fault() {
+    backed_up True
+    touch "$state/storage-down"
+    status_of_backups &&
+        says "^ +storage +not ok +the backup storage is down: 'just backup-storage-up demo' starts it" \
+            '^not healthy: storage$'
+}
+check "just status says that the backup storage is down, and how to start it" a_storage_that_is_down_is_a_fault
+
+no_backups_need_no_storage() {
+    healthy
+    touch "$state/storage-down"
+    status_demo || return 1
+    ! grep -q 'storage' "$tmp/said"
+}
+check "just status says nothing of the backup storage without backups" no_backups_need_no_storage
 
 no_backup_is_a_fault() {
     backed_up True
@@ -330,7 +354,7 @@ check "just logs prints why an api that keeps restarting does not start" logs_of
 # chart is rendered by the real helm, which needs no cluster for it.
 REAL_HELM="$(command -v helm)"
 export REAL_HELM
-for tool in docker openssl curl; do
+for tool in openssl curl; do
     printf '#!/usr/bin/env bash\n' > "$tmp/bin/$tool"
 done
 cat > "$tmp/bin/helm" << 'STUB'

@@ -67,6 +67,12 @@ newer_main() {
 cat > "$tmp/bin/docker" << 'STUB'
 #!/usr/bin/env bash
 echo "docker $*" >> "$STATE/calls"
+# the storage of the backups: its container, which $STATE/storage says is running
+# or stopped, else there is none
+if [[ "$*" == "ps "*skali-backup-storage* ]]; then
+    [[ ! -e "$STATE/storage" ]] || [[ "$2" != *a* && "$(cat "$STATE/storage")" != running ]] || echo 0123abc
+    exit 0
+fi
 # Gitea's container, and the networks it is in
 case "$1 ${2:-}" in
     "ps "*) [[ -e "$STATE/no-gitea" ]] || echo gitea-1; exit 0 ;;
@@ -339,6 +345,79 @@ no_empty_database_over_backups_by_helm() {
         { said; return 1; }
 }
 check "cluster-up makes no empty database over the backups of a lost one" no_empty_database_over_backups_by_helm
+
+# The storage of the backups, whose container can be gone or stopped while its
+# volume is kept. The deployments' secrets are encrypted to a key made here
+export SOPS_AGE_KEY_FILE="$tmp/age-key.txt"
+age-keygen -o "$SOPS_AGE_KEY_FILE" 2> /dev/null
+printf 'creation_rules:\n  - path_regex: \\.enc\\.env$\n    age: %s\n' "$(age-keygen -y "$SOPS_AGE_KEY_FILE")" \
+    > "$tmp/sops.yaml"
+secrets_of() { # secrets_of <folder in the repo>
+    mkdir -p "$repo/$1"
+    printf 'BACKUP_STORAGE_ACCESS_KEY_ID=club-backups\nBACKUP_STORAGE_SECRET_ACCESS_KEY=not-a-real-secret-4711\n' |
+        sops --config "$tmp/sops.yaml" encrypt --filename-override secrets.enc.env --input-type dotenv \
+            --output-type dotenv > "$repo/$1/secrets.enc.env"
+}
+secrets_of examples/demo
+secrets_of deploy/production
+
+# with_backups [container: running|stopped]: Argo CD owns the demo, which has
+# backups, and the storage's volume is on this machine
+with_backups() {
+    fresh argocd
+    touch "$state/backups" "$state/history"
+    echo skali-demo/database > "$state/backed-up"
+    [[ -z "${1:-}" ]] || echo "$1" > "$state/storage"
+}
+made_on_the_kept_volume() {
+    grep -q '^docker run -d --name skali-backup-storage .*--restart unless-stopped .*-v skali-backup-storage:/data ' \
+        "$state/calls" && ! grep -q '^docker volume \(rm\|create\)' "$state/calls" || { said; cat "$state/calls"; return 1; }
+}
+
+cluster_up_makes_a_removed_storage_again() {
+    with_backups
+    cluster_just cluster-up || { said; return 1; }
+    made_on_the_kept_volume
+}
+check "cluster-up makes a removed backup storage again on the kept volume" cluster_up_makes_a_removed_storage_again
+
+starts_a_stopped_storage() {
+    with_backups stopped
+    cluster_just cluster-up || { said; return 1; }
+    grep -q '^docker update --restart unless-stopped skali-backup-storage$' "$state/calls" &&
+        grep -q '^docker start skali-backup-storage$' "$state/calls" &&
+        ! grep -q '^docker \(run -d\|rm\) ' "$state/calls" || { said; cat "$state/calls"; return 1; }
+}
+check "cluster-up starts a stopped backup storage, and has it start by itself from then on" starts_a_stopped_storage
+
+makes_no_storage_without_a_volume() {
+    with_backups
+    rm "$state/backed-up"
+    cluster_just cluster-up || { said; return 1; }
+    ! grep -q '^docker run -d ' "$state/calls" || { cat "$state/calls"; return 1; }
+}
+check "cluster-up makes no backup storage where there never was one" makes_no_storage_without_a_volume
+
+goes_on_without_the_key() {
+    with_backups
+    mv "$SOPS_AGE_KEY_FILE" "$tmp/key.away"
+    local code=0
+    cluster_just cluster-up || code=$?
+    mv "$tmp/key.away" "$SOPS_AGE_KEY_FILE"
+    ((code == 0)) && grep -q "warning: the backup storage is not up.*'just backup-storage-up demo'" "$tmp/said" ||
+        { said; return 1; }
+}
+check "cluster-up that cannot make the backup storage again says how to, and goes on" goes_on_without_the_key
+
+argocd_up_makes_a_removed_storage_again() {
+    fresh
+    touch "$state/backups"
+    echo skali-demo-production/database > "$state/backed-up"
+    touch "$state/history"
+    cluster_just argocd-up || { said; return 1; }
+    made_on_the_kept_volume
+}
+check "argocd-up makes a removed backup storage again for the rehearsal" argocd_up_makes_a_removed_storage_again
 
 # the line number of the first call that matches
 call() { grep -n -m 1 -- "$1" "$state/calls" | cut -d : -f 1; }
