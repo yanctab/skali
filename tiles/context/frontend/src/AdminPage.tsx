@@ -13,6 +13,7 @@ import { DeleteSource } from "./DeleteSource";
 import { DocumentsTab } from "./DocumentsTab";
 import { PagesTab } from "./PagesTab";
 import { SourceForm, type Source } from "./SourceForm";
+import { contextTexts } from "./texts";
 
 export function AdminPage({ client, moduleId }: TilePageProps) {
   // Undefined while loading, null when no source is set up
@@ -33,7 +34,7 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
   useEffect(() => {
     read().then(
       (answer) => setSource(answer.source),
-      () => setMessage("The source could not be loaded. Reload the page."),
+      () => setMessage(contextTexts.sourceLoadFailed),
     );
   }, [read]);
 
@@ -42,7 +43,7 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
     setDeleted(false);
     client
       .readModule<Source>(moduleId, "/admin/source/defaults")
-      .then(setDefaults, () => setMessage("The setup could not be started. Try again."));
+      .then(setDefaults, () => setMessage(contextTexts.setUpFailed));
   }
 
   /** Stores the source and gives it as stored: the server tidies it. */
@@ -75,16 +76,13 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
       {source === undefined && message && <Message>{message}</Message>}
       {source === null && !defaults && (
         <Panel>
-          <SectionTitle icon={<Globe size={20} />}>Website</SectionTitle>
+          <SectionTitle icon={<Globe size={20} />}>{contextTexts.website}</SectionTitle>
           {message && <Message>{message}</Message>}
-          <p>
-            No website is set up. Setting up starts from the usual sections and excludes of a
-            Svenskalag site; you add its address.
-          </p>
+          <p>{contextTexts.noWebsite}</p>
           <div>
             {/* The button that deleted is gone, so the focus comes here */}
             <Button autoFocus={deleted} onClick={setUp}>
-              Set up
+              {contextTexts.setUp}
             </Button>
           </div>
         </Panel>
@@ -100,27 +98,27 @@ export function AdminPage({ client, moduleId }: TilePageProps) {
       )}
       {/* There from the start, so that a screen reader hears it fill */}
       <p role="status" className="empty:hidden">
-        {deleted && "The source and its pages are deleted."}
+        {deleted && contextTexts.sourceDeleted}
       </p>
     </div>
   );
 
   return (
     <PageLayout
-      title="Context settings"
-      lead="What the library holds, for people and their LLMs to read."
+      title={contextTexts.settingsTitle}
+      lead={contextTexts.settingsLead}
       tabs={{
-        label: "Source, pages and documents",
+        label: contextTexts.settingsTabs,
         tabs: [
-          { id: "svenskalag", label: "Svenskalag", content: svenskalag },
+          { id: "svenskalag", label: contextTexts.svenskalagTab, content: svenskalag },
           {
             id: "pages",
-            label: "Pages",
+            label: contextTexts.pagesTab,
             content: <PagesTab key={removals} client={client} moduleId={moduleId} />,
           },
           {
             id: "documents",
-            label: "Documents",
+            label: contextTexts.documentsTab,
             content: <DocumentsTab client={client} moduleId={moduleId} />,
           },
         ],

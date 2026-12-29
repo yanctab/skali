@@ -15,6 +15,7 @@ import {
   Timer,
 } from "@skali/kit";
 import { useState, type FormEvent } from "react";
+import { contextTexts } from "./texts";
 
 interface Section {
   name: string;
@@ -38,27 +39,26 @@ export interface Source {
 }
 
 /** Why the server refused a source, by its reason. */
-const refusals: Record<string, string> = {
-  start_url_invalid: "The start address has to begin with http:// or https://.",
-  other_url_invalid: "Every other address has to begin with http:// or https://.",
-  pattern_invalid: "Every path, in a section or an exclude, has to start with /.",
-  interval_unknown: "A section has an interval that is not known. Choose one from its list.",
-  section_name_empty: "Every section needs a name.",
-  section_name_twice: "Two sections have the same name. Give each its own.",
-  section_name_of_documents:
-    "Documents already use one of these section names. Rename the section here, or give the documents another section on the Documents tab.",
-};
-
-function refusal(error: unknown): string {
+export function refusal(error: unknown): string {
+  const refusals: Record<string, string> = {
+    start_url_invalid: contextTexts.startUrlInvalid,
+    other_url_invalid: contextTexts.otherUrlInvalid,
+    pattern_invalid: contextTexts.patternInvalid,
+    interval_unknown: contextTexts.intervalUnknown,
+    section_name_empty: contextTexts.sectionNameEmpty,
+    section_name_twice: contextTexts.sectionNameTwice,
+    section_name_of_documents: contextTexts.sectionNameOfDocuments,
+  };
   const reason = error instanceof ApiError ? error.reason : null;
-  return refusals[reason ?? ""] ?? "Could not save the source. Check the values and try again.";
+  return refusals[reason ?? ""] ?? contextTexts.sourceSaveFailed;
 }
 
-const intervals = [
-  { value: "1d", label: "Every day" },
-  { value: "7d", label: "Every week" },
-  { value: "30d", label: "Every 30 days" },
-  { value: "once", label: "Once" },
+/** How often a section is fetched, as the list offers it. */
+const intervals = () => [
+  { value: "1d", label: contextTexts.everyDay },
+  { value: "7d", label: contextTexts.everyWeek },
+  { value: "30d", label: contextTexts.every30Days },
+  { value: "once", label: contextTexts.once },
 ];
 
 const lines = (values: string[]) => values.join("\n");
@@ -165,42 +165,41 @@ export function SourceForm({ source, save }: SourceFormProps) {
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
       <Panel>
-        <SectionTitle icon={<Globe size={20} />}>Website</SectionTitle>
-        <FormField label="Start address">
+        <SectionTitle icon={<Globe size={20} />}>{contextTexts.website}</SectionTitle>
+        <FormField label={contextTexts.startAddress}>
           <TextInput required inputMode="url" {...plain} {...input("startUrl")} />
         </FormField>
-        <FormField label="Other addresses" hint="Of the same site, one a line.">
+        <FormField label={contextTexts.otherAddresses} hint={contextTexts.otherAddressesHint}>
           <TextArea rows={2} {...plain} {...input("otherUrls")} />
         </FormField>
       </Panel>
 
       <Panel>
-        <SectionTitle icon={<LayoutList size={20} />}>Sections</SectionTitle>
-        <p className="text-muted">
-          Only pages that match a section are fetched. Add the paths of your own teams. A * stands
-          for any text.
-        </p>
-        <ul aria-label="Sections" className="flex flex-col divide-y divide-border">
+        <SectionTitle icon={<LayoutList size={20} />}>{contextTexts.sections}</SectionTitle>
+        <p className="text-muted">{contextTexts.sectionsHint}</p>
+        <ul aria-label={contextTexts.sections} className="flex flex-col divide-y divide-border">
           {shown.sections.map((section, index) => (
             <li key={section.key} className="py-4">
               <fieldset className="flex flex-col gap-3">
-                <legend className="sr-only">{section.name || `Section ${index + 1}`}</legend>
+                <legend className="sr-only">
+                  {section.name || contextTexts.sectionNumber(index + 1)}
+                </legend>
                 <div className="grid gap-3 sm:grid-cols-[1fr_12rem]">
-                  <FormField label="Name">
+                  <FormField label={contextTexts.sectionName}>
                     <TextInput
                       required
                       value={section.name}
                       onChange={(event) => changeSection(section.key, { name: event.target.value })}
                     />
                   </FormField>
-                  <FormField label="Fetched">
+                  <FormField label={contextTexts.sectionInterval}>
                     <Select
                       value={section.interval}
                       onChange={(event) =>
                         changeSection(section.key, { interval: event.target.value })
                       }
                     >
-                      {intervals.map(({ value, label }) => (
+                      {intervals().map(({ value, label }) => (
                         <option key={value} value={value}>
                           {label}
                         </option>
@@ -208,7 +207,7 @@ export function SourceForm({ source, save }: SourceFormProps) {
                     </Select>
                   </FormField>
                 </div>
-                <FormField label="Description">
+                <FormField label={contextTexts.description}>
                   <TextInput
                     value={section.description}
                     onChange={(event) =>
@@ -216,7 +215,7 @@ export function SourceForm({ source, save }: SourceFormProps) {
                     }
                   />
                 </FormField>
-                <FormField label="Paths" hint="One a line, each starting with /.">
+                <FormField label={contextTexts.paths} hint={contextTexts.pathsHint}>
                   <TextArea
                     rows={3}
                     {...plain}
@@ -234,7 +233,8 @@ export function SourceForm({ source, save }: SourceFormProps) {
                       change({ sections: shown.sections.filter(({ key }) => key !== section.key) })
                     }
                   >
-                    Remove section<span className="sr-only"> {section.name}</span>
+                    {contextTexts.removeSection}
+                    <span className="sr-only"> {section.name}</span>
                   </Button>
                 </div>
               </fieldset>
@@ -243,50 +243,41 @@ export function SourceForm({ source, save }: SourceFormProps) {
         </ul>
         <div>
           <Button variant="secondary" onClick={addSection}>
-            Add section
+            {contextTexts.addSection}
           </Button>
         </div>
       </Panel>
 
       <Panel>
-        <SectionTitle icon={<Ban size={20} />}>Excludes</SectionTitle>
-        <FormField
-          label="Paths never fetched"
-          hint="One a line. The usual ones leave out the pages about players."
-        >
+        <SectionTitle icon={<Ban size={20} />}>{contextTexts.excludes}</SectionTitle>
+        <FormField label={contextTexts.excludedPaths} hint={contextTexts.excludedPathsHint}>
           <TextArea rows={10} {...plain} {...input("excludes")} />
         </FormField>
       </Panel>
 
       <Panel>
-        <SectionTitle icon={<Timer size={20} />}>Pace</SectionTitle>
+        <SectionTitle icon={<Timer size={20} />}>{contextTexts.pace}</SectionTitle>
         <div className="grid gap-3 sm:grid-cols-2">
-          <FormField label="Pause between requests, in seconds">
+          <FormField label={contextTexts.pause}>
             <TextInput type="number" required min={0} step="any" {...input("pause")} />
           </FormField>
-          <FormField label="Most pages in one run">
+          <FormField label={contextTexts.maxPages}>
             <TextInput type="number" required min={1} step={1} {...input("maxPages")} />
           </FormField>
         </div>
-        <FormField
-          label="User-Agent"
-          hint="How the crawler names itself. Leave it empty for the usual one; you may add a contact address."
-        >
+        <FormField label={contextTexts.userAgent} hint={contextTexts.userAgentHint}>
           <TextInput {...plain} {...input("userAgent")} />
         </FormField>
         <details>
-          <Summary>Advanced</Summary>
+          <Summary>{contextTexts.advanced}</Summary>
           <div className="mt-3 flex flex-col gap-3">
-            <FormField
-              label="Content element ids"
-              hint="One a line, tried in order: the first one a page has holds its text. A page with none of them is read whole, without its menus."
-            >
+            <FormField label={contextTexts.contentIds} hint={contextTexts.contentIdsHint}>
               <TextArea rows={3} {...plain} {...input("contentIds")} />
             </FormField>
-            <FormField label="Cut at" hint="One a line. The text from such a line on is left out.">
+            <FormField label={contextTexts.cutAt} hint={contextTexts.cutAtHint}>
               <TextArea rows={3} {...input("cutAt")} />
             </FormField>
-            <FormField label="Remove" hint="One a line. Such a line is left out.">
+            <FormField label={contextTexts.removeLines} hint={contextTexts.removeLinesHint}>
               <TextArea rows={3} {...input("remove")} />
             </FormField>
           </div>
@@ -296,10 +287,10 @@ export function SourceForm({ source, save }: SourceFormProps) {
       {message && <Message>{message}</Message>}
       <div className="flex items-center gap-4">
         <Button type="submit" disabled={waiting}>
-          Save source
+          {contextTexts.saveSource}
         </Button>
         {/* There from the start, so that a screen reader hears it fill */}
-        <span role="status">{saved && "Saved."}</span>
+        <span role="status">{saved && contextTexts.saved}</span>
       </div>
     </form>
   );

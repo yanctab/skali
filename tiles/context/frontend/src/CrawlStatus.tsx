@@ -16,6 +16,7 @@ import {
   dateFormat,
 } from "@skali/kit";
 import { useEffect, useState } from "react";
+import { contextTexts } from "./texts";
 
 /** One run, as `GET /admin/runs` has it. */
 interface Run {
@@ -44,14 +45,24 @@ interface Runs {
   runs: Run[];
 }
 
-/** How each status is said, and its mark: the theme's roles stand for green, amber, red and grey. */
-const statuses = {
-  running: { word: "Crawling", tone: "primary" },
-  done: { word: "Done", tone: "secondary" },
-  done_with_errors: { word: "Done with page errors", tone: "accent" },
-  failed: { word: "Failed", tone: "danger" },
-  interrupted: { word: "Interrupted", tone: "neutral" },
+/** Each status's mark: the theme's roles stand for green, amber, red and grey. */
+const tones = {
+  running: "primary",
+  done: "secondary",
+  done_with_errors: "accent",
+  failed: "danger",
+  interrupted: "neutral",
 } as const;
+
+/** How each status is said. */
+const word = (status: Run["status"]) =>
+  ({
+    running: contextTexts.statusRunning,
+    done: contextTexts.statusDone,
+    done_with_errors: contextTexts.statusDoneWithErrors,
+    failed: contextTexts.statusFailed,
+    interrupted: contextTexts.statusInterrupted,
+  })[status];
 
 /** Between two reads: often while a run goes on, and now and then for one someone else starts. */
 const WHILE_RUNNING = 1500;
@@ -64,14 +75,10 @@ const at = (time: string) => `${date.format(new Date(time))} ${clock.format(new 
 function elapsed(from: string, to: string): string {
   const seconds = Math.max(0, Math.floor((Date.parse(to) - Date.parse(from)) / 1000));
   const minutes = Math.floor(seconds / 60);
-  return minutes === 0 ? `${seconds} s` : `${minutes} min ${seconds % 60} s`;
+  return minutes === 0
+    ? contextTexts.seconds(seconds)
+    : contextTexts.minutes(minutes, seconds % 60);
 }
-
-const counts = (run: Run) =>
-  `${run.new} new, ${run.changed} changed, ${run.unchanged} unchanged, ${run.removed} removed`;
-
-const errorCount = (errors: string[]) =>
-  `${errors.length} ${errors.length === 1 ? "error" : "errors"}`;
 
 /** The most errors listed; the rest are counted. */
 const LISTED = 20;
@@ -82,7 +89,7 @@ function Errors({ errors }: { errors: string[] }) {
   const more = errors.length - LISTED;
   return (
     <details>
-      <Summary>{errorCount(errors)}</Summary>
+      <Summary>{contextTexts.errorCount(errors.length)}</Summary>
       <ul className="mt-2 flex flex-col gap-1 wrap-anywhere">
         {errors.slice(0, LISTED).map((error, index) => (
           <li key={index}>{error}</li>
@@ -90,7 +97,7 @@ function Errors({ errors }: { errors: string[] }) {
       </ul>
       {more > 0 && (
         <div className="mt-1">
-          <Hint>and {more} more</Hint>
+          <Hint>{contextTexts.andMore(more)}</Hint>
         </div>
       )}
     </details>
@@ -108,10 +115,10 @@ function CountFigures({ run }: { run: Run }) {
   return (
     <Figures
       figures={[
-        { label: "New", value: run.new },
-        { label: "Changed", value: run.changed },
-        { label: "Unchanged", value: run.unchanged },
-        { label: "Removed", value: run.removed },
+        { label: contextTexts.newPages, value: run.new },
+        { label: contextTexts.changedPages, value: run.changed },
+        { label: contextTexts.unchangedPages, value: run.unchanged },
+        { label: contextTexts.removedPages, value: run.removed },
       ]}
     />
   );
@@ -119,7 +126,6 @@ function CountFigures({ run }: { run: Run }) {
 
 /** The latest run: how far it has come, or how it ended. It stays until the next one. */
 export function Latest({ run, now }: { run: Run; now: string }) {
-  const { word, tone } = statuses[run.status];
   // A run that failed partway may have stored pages before it did
   const untouched = run.new + run.changed + run.removed === 0;
   const { reason, pages } = told(run);
@@ -127,23 +133,23 @@ export function Latest({ run, now }: { run: Run; now: string }) {
     <div className="flex flex-col gap-3">
       {/* Only the state: figures that change each second are not read out */}
       <p role="status" className="flex flex-wrap items-center gap-2">
-        <Badge tone={tone}>{word}</Badge>
+        <Badge tone={tones[run.status]}>{word(run.status)}</Badge>
         {run.ended && <Hint as="span">{at(run.ended)}</Hint>}
       </p>
       {run.progress && (
         <>
           <Figures
             figures={[
-              { label: "Pages fetched", value: run.progress.fetched },
-              { label: "Left in the queue", value: run.progress.queue_left },
+              { label: contextTexts.pagesFetched, value: run.progress.fetched },
+              { label: contextTexts.queueLeft, value: run.progress.queue_left },
             ]}
           />
-          <p>Running for {elapsed(run.started, now)}.</p>
+          <p>{contextTexts.runningFor(elapsed(run.started, now))}</p>
           <div className="break-all">
             <Hint>
               {run.progress.current_page
-                ? `Now at ${run.progress.current_page}`
-                : "Reading the site's robots.txt"}
+                ? contextTexts.nowAt(run.progress.current_page)
+                : contextTexts.readingRobots}
             </Hint>
           </div>
         </>
@@ -154,18 +160,13 @@ export function Latest({ run, now }: { run: Run; now: string }) {
         <>
           <p className="wrap-anywhere">
             <span>{reason}</span>
-            {untouched && <strong className="block">Nothing changed.</strong>}
+            {untouched && <strong className="block">{contextTexts.nothingChanged}</strong>}
           </p>
           {!untouched && <CountFigures run={run} />}
           <Errors errors={pages} />
         </>
       )}
-      {run.status === "interrupted" && (
-        <p>
-          The run was cut off, for instance by a restart. The pages it fetched are kept, and the
-          next run carries on.
-        </p>
-      )}
+      {run.status === "interrupted" && <p>{contextTexts.cutOff}</p>}
     </div>
   );
 }
@@ -173,7 +174,7 @@ export function Latest({ run, now }: { run: Run; now: string }) {
 export function History({ runs }: { runs: Run[] }) {
   return (
     <details>
-      <Summary>Run history</Summary>
+      <Summary>{contextTexts.runHistory}</Summary>
       <div className="mt-3">
         <RowList>
           {runs.map((run) => (
@@ -186,18 +187,20 @@ export function History({ runs }: { runs: Run[] }) {
                 </>
               }
               title={
-                run.started_by === null ? "Started by skali" : `Started by ${run.started_by_name}`
+                run.started_by === null
+                  ? contextTexts.startedBySkali
+                  : contextTexts.startedBy(run.started_by_name ?? "")
               }
-              marks={<Badge tone={statuses[run.status].tone}>{statuses[run.status].word}</Badge>}
+              marks={<Badge tone={tones[run.status]}>{word(run.status)}</Badge>}
             >
               <p>
                 {run.ended
-                  ? `Ended ${at(run.ended)}.`
+                  ? contextTexts.endedAt(at(run.ended))
                   : run.status === "running"
-                    ? "Not ended yet."
-                    : "No end recorded."}
+                    ? contextTexts.notEnded
+                    : contextTexts.noEnd}
               </p>
-              <p>{counts(run)}.</p>
+              <p>{contextTexts.counts(run.new, run.changed, run.unchanged, run.removed)}</p>
               {told(run).reason && <p className="wrap-anywhere">{told(run).reason}</p>}
               <Errors errors={told(run).pages} />
             </Row>
@@ -209,14 +212,13 @@ export function History({ runs }: { runs: Run[] }) {
 }
 
 /** Why the server did not start a run, by its reason. */
-const refusals: Record<string, string> = {
-  crawl_running: "Not started: a crawl is already running.",
-  no_source: "Not started: no website is set up. Reload the page.",
-};
-
-function refusal(error: unknown): string {
+export function refusal(error: unknown): string {
+  const refusals: Record<string, string> = {
+    crawl_running: contextTexts.crawlAlreadyRunning,
+    no_source: contextTexts.crawlNoSource,
+  };
   const reason = error instanceof ApiError ? error.reason : null;
-  return refusals[reason ?? ""] ?? "The crawl may not have started. Check below, then try again.";
+  return refusals[reason ?? ""] ?? contextTexts.crawlUnsure;
 }
 
 interface CrawlStatusProps {
@@ -246,7 +248,8 @@ export function CrawlStatus({ client, moduleId }: CrawlStatusProps) {
         setRead(answer);
         setUnread(false);
         // What was refused no longer holds once nothing is going
-        if (!running) setMessage((said) => (said === refusals.crawl_running ? null : said));
+        if (!running)
+          setMessage((said) => (said === contextTexts.crawlAlreadyRunning ? null : said));
       } catch {
         if (left) return;
         setUnread(true);
@@ -277,21 +280,21 @@ export function CrawlStatus({ client, moduleId }: CrawlStatusProps) {
 
   return (
     <Panel>
-      <SectionTitle icon={<RefreshCw size={20} />}>Crawl</SectionTitle>
+      <SectionTitle icon={<RefreshCw size={20} />}>{contextTexts.crawlHeading}</SectionTitle>
       <div className="flex flex-wrap items-center gap-4">
         <Button disabled={!read || starting || running} onClick={start}>
-          {running ? "Crawling…" : "Crawl now"}
+          {running ? contextTexts.crawlingNow : contextTexts.crawlNow}
         </Button>
         <Checkbox
-          label="Everything, also the pages that are not due yet"
+          label={contextTexts.everything}
           checked={all}
           disabled={running}
           onChange={(event) => setAll(event.target.checked)}
         />
       </div>
       {message && <Message>{message}</Message>}
-      {unread && <Message>The runs could not be loaded. Reload the page.</Message>}
-      {read && !latest && <p>No run yet. Crawl now fetches the site into the library.</p>}
+      {unread && <Message>{contextTexts.runsLoadFailed}</Message>}
+      {read && !latest && <p>{contextTexts.noRunYet}</p>}
       {read && latest && (
         <>
           <Latest run={latest} now={read.now} />

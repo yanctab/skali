@@ -43,7 +43,12 @@ Where a note says the developer chose, the other word was weighed and turned dow
 |---|---|---|
 | library | bibliotek | |
 | source | källa | |
+| context settings | biblioteksinställningar | Like "Bibliotekssök", the search page |
 | crawl (verb, noun) | hämta, hämtning | The technical words ("krypa", "genomsöka") say nothing to a member |
+| run history (of a crawl) | hämtningshistorik | |
+| fetched (how often a section is) | hämtas | |
+| set up (a source) | lägga upp | The button is "Lägg upp" |
+| excludes (of a source) | undantag | |
 | page | sida | |
 | document | dokument | |
 | upload | ladda upp | |

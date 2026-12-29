@@ -99,24 +99,9 @@
       "count": 11
     }
   },
-  "tiles/context/frontend/src/AdminPage.tsx": {
-    "skali/page-texts": {
-      "count": 12
-    }
-  },
-  "tiles/context/frontend/src/CrawlStatus.tsx": {
-    "skali/page-texts": {
-      "count": 36
-    }
-  },
   "tiles/context/frontend/src/DeleteDocument.tsx": {
     "skali/page-texts": {
       "count": 6
-    }
-  },
-  "tiles/context/frontend/src/DeleteSource.tsx": {
-    "skali/page-texts": {
-      "count": 11
     }
   },
   "tiles/context/frontend/src/DocumentForm.tsx": {
@@ -132,11 +117,6 @@
   "tiles/context/frontend/src/SameName.tsx": {
     "skali/page-texts": {
       "count": 7
-    }
-  },
-  "tiles/context/frontend/src/SourceForm.tsx": {
-    "skali/page-texts": {
-      "count": 44
     }
   }
 }

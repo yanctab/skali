@@ -1,6 +1,7 @@
 import { ApiError } from "@skali/client";
 import { Button, ConfirmDialog, Message } from "@skali/kit";
 import { useEffect, useRef, useState } from "react";
+import { contextTexts } from "./texts";
 
 interface DeleteSourceProps {
   /** The number of pages in the library now; null when no source is set up any more. */
@@ -11,16 +12,17 @@ interface DeleteSourceProps {
 }
 
 /** Why the source was not deleted, by the server's reason. */
-function refusal(error: unknown): string {
+export function refusal(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.status === 403) return "You may no longer delete the source.";
-    if (error.reason === "crawl_running") {
-      return "A crawl is running, so nothing is deleted. Try again when it has ended.";
-    }
+    if (error.status === 403) return contextTexts.deleteForbidden;
+    if (error.reason === "crawl_running") return contextTexts.deleteWhileCrawling;
   }
   // The answer was lost, so the source may well be gone
-  return "No answer came back, and the source may or may not be deleted. Reload the page to see.";
+  return contextTexts.deleteUnanswered;
 }
+
+/** What is asked before the source goes, with the number of pages that go with it. */
+export const question = (pages: number) => contextTexts.deleteQuestion(pages);
 
 /** The button that deletes the source, and the question it asks first. */
 export function DeleteSource({ countPages, remove, onGone }: DeleteSourceProps) {
@@ -49,7 +51,7 @@ export function DeleteSource({ countPages, remove, onGone }: DeleteSourceProps) 
       refocus.current = true;
       setPages(count);
     } catch {
-      setMessage("Could not count the pages. Try again.");
+      setMessage(contextTexts.countFailed);
     }
     setWaiting(false);
   }
@@ -73,21 +75,17 @@ export function DeleteSource({ countPages, remove, onGone }: DeleteSourceProps) 
       <div ref={button}>
         {/* Not `disabled` while it waits, which would drop the focus */}
         <Button variant="quiet" aria-disabled={waiting} onClick={ask}>
-          Delete source
+          {contextTexts.deleteSource}
         </Button>
       </div>
       {pages !== null && (
         <ConfirmDialog
           destructive
-          confirmLabel="Delete source"
+          confirmLabel={contextTexts.deleteSource}
           onConfirm={confirm}
           onCancel={() => setPages(null)}
         >
-          {pages === 0
-            ? "Delete the Svenskalag source? The library has no pages from it."
-            : `Delete the Svenskalag source and its ${pages} ${pages === 1 ? "page" : "pages"}?`}{" "}
-          Its sections, excludes and other settings go too. The run history is kept. This cannot be
-          undone.
+          {question(pages)}
         </ConfirmDialog>
       )}
     </div>
