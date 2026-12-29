@@ -46,6 +46,12 @@ up() {
         return
     fi
 
+    local database lost
+    database="$(backed_up_database "$name" "$file")" || exit 1
+    if lost="$(lost_database "$variant" "$database")"; then
+        die "$lost"
+    fi
+
     local program site
     build_and_load "$REPO_DIR" "$SKALI_DIR" "$variant"
 
@@ -58,9 +64,10 @@ up() {
     # local deployments send to Mailpit. The values file's mail is removed first
     # as a whole: a login left of it would keep skali from starting
     local mail='mail={"host":"mailpit.mailpit.svc","port":1025,"tls":"none","from":"skali@skali.localhost","testInbox":true}'
+    # a database that `just db-restore` made is taken over (--take-ownership)
     # stderr is kept apart, to see why helm gave up
     if ! { error="$(helm_cluster upgrade --install "$name" "$SKALI_DIR/deploy/chart" \
-        --namespace "$name" --create-namespace -f "$file" \
+        --namespace "$name" --create-namespace --take-ownership -f "$file" \
         --set-string "images.program=$program" --set-string "images.site=$site" \
         --set-json mail=null --set-json "$mail" --wait --timeout 10m 2>&1 1>&3)"; } 3>&1; then
         echo "$error" >&2

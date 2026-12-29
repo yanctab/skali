@@ -71,11 +71,24 @@ set_up_rehearsal() {
     local release from=origin
     ! work_is_on_gitea || from="$repo_url"
     kube create namespace "$rehearsal" --dry-run=client -o yaml | kube apply -f -
-    apply_manifest production.yaml "$repo_url"
     grep -qxF "$rehearsal" "$installed_list" 2> /dev/null || echo "$rehearsal" >> "$installed_list"
     git -C "$REPO_DIR" fetch --quiet "$from" main
     # no file on main yet is no error: Argo CD waits for it
-    release="$(git -C "$REPO_DIR" show "FETCH_HEAD:$version_file" 2> /dev/null | sed -n 's/^release: *//p')" || true
+    local version database lost
+    version="$(git -C "$REPO_DIR" show "FETCH_HEAD:$version_file" 2> /dev/null)" || true
+    release="$(sed -n 's/^release: *//p' <<< "$version")"
+    if [[ -n "$release" ]]; then
+        database="$(sed -n 's/^database: *//p' <<< "$version")"
+        database="$(backed_up_database "$rehearsal" "$SKALI_DIR/deploy/production/values.yaml" \
+            ${database:+--set "database.name=$database"})" || exit 1
+        if lost="$(lost_database "${rehearsal#skali-}" "$database")"; then
+            echo "the rehearsal is not set up:"
+            echo "$lost"
+            echo "Then run 'just argocd-up' again."
+            return
+        fi
+    fi
+    apply_manifest production.yaml "$repo_url"
     if [[ -z "$release" ]]; then
         echo "the rehearsal waits: main has no $version_file yet; the first version pull request adds it"
         return

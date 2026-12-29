@@ -65,7 +65,7 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$skali/target}"
 recipes="$(just --summary)"
 has_fixed_recipes() {
     local r
-    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin mail seed run tick tiles panel-init clean clean-worktrees secrets-key secrets-edit secrets-apply backup-storage-up backup-storage-down backup-storage-delete cluster-up cluster-down cluster-trust cluster-run status logs argocd-up try deploy; do
+    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin mail seed run tick tiles panel-init clean clean-worktrees secrets-key secrets-edit secrets-apply backup-storage-up backup-storage-down backup-storage-delete cluster-up cluster-down cluster-trust cluster-run status logs argocd-up try deploy db-restore db-remove; do
         tr ' ' '\n' <<< "$recipes" | grep -qx "$r" || { echo "missing recipe: $r"; return 1; }
     done
 }
@@ -1216,6 +1216,8 @@ skali/scripts/selftest-release.sh || failed=$((failed + 1))
 skali/scripts/selftest-github-settings.sh || failed=$((failed + 1))
 # secrets and the backup storage, with keys made for the test
 skali/scripts/selftest-secrets.sh || failed=$((failed + 1))
+# just db-restore and just db-remove, among stand-ins for the cluster's tools
+skali/scripts/selftest-db-restore.sh || failed=$((failed + 1))
 
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) failed."

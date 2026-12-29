@@ -78,6 +78,15 @@ case "$1 ${2:-}" in
     "network connect") touch "$STATE/connected"; exit 0 ;;
     "network disconnect") rm -f "$STATE/connected"; exit 0 ;;
 esac
+# the storage of the backups: its volume, and whether it has any under a name
+if [[ "$1 ${2:-}" == "volume ls" ]]; then
+    [[ ! -e "$STATE/backed-up" ]] || echo skali-backup-storage
+    exit 0
+fi
+if [[ "$*" == "run --rm -v skali-backup-storage:"* ]]; then
+    [[ "$*" != *"/skali-backups/$(cat "$STATE/backed-up")/"* ]] || echo /data/found/xl.meta
+    exit 0
+fi
 # `docker run <image> describe --json`; docker also writes warnings to stderr
 if [[ "$1" == run ]]; then
     echo "WARNING: the requested image's platform may not match" >&2
@@ -120,6 +129,9 @@ STUB
 cat > "$tmp/bin/helm" << 'STUB'
 #!/usr/bin/env bash
 echo "helm $*" >> "$STATE/calls"
+if [[ "$1" == template && -e "$STATE/backups" && "$*" != *--show-only* ]]; then
+    printf 'kind: ScheduledBackup\nmetadata:\n  name: database\n'
+fi
 case "$*" in
     "template skali-demo-production "*) echo '    - host: "skali-demo-production.localhost"' ;;
     template*) echo '    - host: "skali-demo.localhost"' ;;
@@ -318,6 +330,16 @@ works_without_argocd() {
 }
 check "cluster-up without Argo CD installs the demo as before" works_without_argocd
 
+no_empty_database_over_backups_by_helm() {
+    fresh
+    touch "$state/backups"
+    echo skali-demo/database > "$state/backed-up"
+    ! cluster_just cluster-up || { said; return 1; }
+    ! installed_with_helm skali-demo && ! grep -q '^docker build' "$state/calls" && grep -q 'db-restore demo' "$tmp/said" ||
+        { said; return 1; }
+}
+check "cluster-up makes no empty database over the backups of a lost one" no_empty_database_over_backups_by_helm
+
 # the line number of the first call that matches
 call() { grep -n -m 1 -- "$1" "$state/calls" | cut -d : -f 1; }
 
@@ -393,6 +415,21 @@ runs_again() {
 }
 check "argocd-up run again keeps the test environment as it is" runs_again
 check "argocd-up names the release that the rehearsal runs, from the version file on main" rehearsal_names_its_release
+
+# A cluster that is rebuilt has no database. An empty one under a name that the
+# storage has backups under would have retention remove them (ADR 0035)
+no_empty_database_over_backups() {
+    fresh
+    touch "$state/backups"
+    echo skali-demo-production/database > "$state/backed-up"
+    cluster_just argocd-up || { said; return 1; }
+    [[ ! -e "$state/production.yaml" ]] || { echo "the rehearsal was set up"; return 1; }
+    grep -q 'db-restore demo-production' "$tmp/said" && grep -q 'backup-storage-delete' "$tmp/said" || { said; return 1; }
+    # the database that is there is kept up, whatever the storage holds
+    touch "$state/history"
+    cluster_just argocd-up && [[ -e "$state/production.yaml" ]] || { said; return 1; }
+}
+check "argocd-up makes no empty rehearsal database over the backups of a lost one" no_empty_database_over_backups
 
 keeps_helms_records_when_it_fails() {
     fresh

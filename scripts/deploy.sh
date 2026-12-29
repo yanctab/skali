@@ -7,6 +7,11 @@
 #   deploy.sh <version>    for example v0.3.0: opens the version pull request for
 #                          any release, older or newer, or updates the open one;
 #                          merging it is what deploys
+#   deploy.sh <version> --database <name>
+#                          the same, and switches to that database, which `just
+#                          db-restore` made; the version may be the one that runs
+#   deploy.sh <version> --without-backups
+#                          also a release from before backups, which ends them
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/version-lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/gitea-lib.sh"
@@ -20,6 +25,40 @@ older_text() {
     changes "$1" "$2" || return 1
     echo
     deploys_text "$1"
+}
+
+# switch_text <new database> <old database>: the text for a switch
+switch_text() {
+    echo "**This switches to the database \`$1\`**, restored from backups. What was written to"
+    echo "\`$2\` after the restored time is not in it. It is backed up under its own name."
+    echo
+    echo "\`$2\` is kept until \`just db-remove demo-production $2\` removes it."
+}
+
+# database_fits <database> <version file folder>: the database is in the
+# rehearsal, and the version's program knows every migration applied to it
+database_fits() {
+    local database="$1" work="$2" pod misfits described
+    require docker
+    in_local_deployment demo-production
+    pod="$("${kube[@]}" get cluster.postgresql.cnpg.io "$database" --ignore-not-found \
+        -o 'jsonpath={.status.currentPrimary}' --request-timeout=10s)" || die "the local cluster does not answer"
+    [[ -n "$pod" ]] || die "there is no database $database in the deployment demo-production, so no pull request
+was opened: 'just db-restore demo-production' makes one"
+    "${kube[@]}" exec "$pod" -c postgres --request-timeout=30s -- \
+        psql -d skali -qXtA -F $'\t' -v ON_ERROR_STOP=1 \
+        -c "SELECT module, version, checksum, description FROM skali.migration_history ORDER BY module, version" \
+        > "$work/applied" || die "the database $database could not be read, so no pull request was opened"
+    described="$(describe_of "$(named_program < "$work/version.yaml")")" || exit 1
+    listed_migrations <<< "$described" > "$work/known" || die "the migrations could not be read"
+    jq -r '"skali", .modules[].id' <<< "$described" > "$work/modules" || die "the migrations could not be read"
+    # a module that the program does not have at all is left alone by skali
+    awk -F '\t' 'NR == FNR { module[$1] = 1; next } $1 in module' "$work/modules" "$work/applied" > "$work/relevant"
+    misfits="$(migrations_beyond "$work/known" "$work/relevant")"
+    [[ -z "$misfits" ]] || die "the database $database does not fit this version, so no pull request was opened.
+Its applied migrations that the version lacks, or has with another content:
+$misfits
+Restore to a time before they were applied, or deploy a version that has them."
 }
 
 # Production's other values, which Argo CD reads from the release's tag
@@ -46,8 +85,10 @@ status() (
     ask_github
     all="$(releases)" || exit 1
     production="$(production_release)"
+    database="$(production_database)"
     if [[ -n "$production" ]]; then
         echo "production runs $production"
+        [[ "$database" == "$default_database" ]] || echo "with the database $database"
     else
         echo "production has no version yet"
     fi
@@ -95,7 +136,7 @@ status() (
 )
 
 deploy() (
-    version="$1"
+    version="$1" wanted="$2" without_backups="$3"
     ask_github
     all="$(releases)" || exit 1
     if ! grep -qxF -- "$version" <<< "$all"; then
@@ -103,26 +144,55 @@ deploy() (
         die "there is no release $version. The latest: $(tail -n 5 <<< "$all" | sort -rV | paste -sd ' ')"
     fi
     production="$(production_release)"
-    [[ "$version" != "$production" ]] || die "production already runs $version"
+    current="$(production_database)"
+    database="${wanted:-$current}"
+    switches=""
+    [[ "$database" == "$current" ]] || switches=1
+    [[ "$version" != "$production" || -n "$switches" ]] ||
+        die "production already runs $version${wanted:+ with the database $wanted}"
+    if [[ "$database" != "$default_database" ]] && ! knows_database_name "$version"; then
+        oldest=""
+        for release in $all; do
+            ! knows_database_name "$release" || { oldest="$release" && break; }
+        done
+        die "the chart of $version does not know the database's name, so it cannot use $database.
+${oldest:+the oldest release that can is $oldest}${oldest:-no release can yet}"
+    fi
+    if [[ -z "$without_backups" && -n "$production" ]] && has_backups "$production" && ! has_backups "$version"; then
+        die "$version is from before backups: deploying it would switch them off, so no pull request was
+opened. 'just deploy $version --without-backups' does it all the same."
+    fi
 
     work="$(mktemp -d)"
     trap 'rm -rf "$work"' EXIT
-    write_version_file "$version" "$work"
+    write_version_file "$version" "$work" "$database"
     [[ -z "$production" ]] || require docker
-    if [[ -n "$production" ]] && is_newer "$production" "$version"; then
+    [[ -z "$switches" ]] || database_fits "$database" "$work"
+    if [[ "$version" == "$production" ]]; then
+        {
+            echo "Production stays on $version."
+            echo
+            switch_text "$database" "$current"
+            echo
+            deploys_text "$version"
+        } > "$work/text.md"
+    elif [[ -n "$production" ]] && is_newer "$production" "$version"; then
         compare_migrations "$work" || exit 1
         lost="$(migrations_beyond "$work/new-migrations" "$work/old-migrations")"
-        [[ -z "$lost" ]] || die "going back to $version takes a restore of the database, so no pull request was opened.
+        [[ -z "$lost" || -n "$switches" ]] || die "going back to $version takes a restore of the database, so no pull request was opened.
 skali refuses a database with migrations it does not know (ADR 0027), and these lie between
 $version and $production, which production runs now:
 $lost
-Restoring comes with https://github.com/$GITHUB_REPOSITORY/issues/541."
+First restore to a time before they were applied, with 'just db-restore demo-production --to \"<time>\"',
+then run 'just deploy $version --database <the new database>'."
         older_text "$version" "$production" > "$work/text.md" || die "the text could not be written"
+        [[ -z "$switches" ]] || { echo && switch_text "$database" "$current"; } >> "$work/text.md"
     else
         version_text "$version" "$production" "$work" > "$work/text.md" || die "the text could not be written"
+        [[ -z "$switches" ]] || { echo && switch_text "$database" "$current"; } >> "$work/text.md"
     fi
 
-    title="$(version_title "$version")"
+    title="$(version_title "$version")${switches:+, database $database}"
     pulls="$(version_pulls)" || exit 1
     open="$(open_pull "$pulls")"
     if says "$open" "$title" "$work"; then
@@ -130,13 +200,32 @@ Restoring comes with https://github.com/$GITHUB_REPOSITORY/issues/541."
         return 0
     fi
     url="$(propose "$title" "$work" "$open")" || exit 1
-    echo "merging the version pull request moves production to $version: $url"
+    echo "merging the version pull request moves production to $version${switches:+ and the database $database}: $url"
     ! work_is_on_gitea || echo "production follows GitHub: publish main there after the merge, with 'just release' in skali-factory"
 )
 
-[[ $# -le 1 ]] || die "usage: deploy.sh [<version>]"
-if [[ -n "${1:-}" ]]; then
-    deploy "$1"
+usage="usage: deploy.sh [<version> [--database <name>] [--without-backups]]"
+version="" wanted="" without_backups=""
+while (($#)); do
+    case "$1" in
+        --database)
+            [[ "${2:-}" =~ ^[a-z]([a-z0-9-]{0,40}[a-z0-9])?$ ]] || die "--database takes a database's name; $usage"
+            wanted="$2"
+            shift
+            ;;
+        --without-backups) without_backups=1 ;;
+        -*) die "$usage" ;;
+        "") ;;
+        *)
+            [[ -z "$version" ]] || die "$usage"
+            version="$1"
+            ;;
+    esac
+    shift
+done
+if [[ -n "$version" ]]; then
+    deploy "$version" "$wanted" "$without_backups"
 else
+    [[ -z "$wanted$without_backups" ]] || die "$usage"
     status
 fi

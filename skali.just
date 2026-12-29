@@ -179,6 +179,17 @@ package variant="":
 release:
     @"{{ skali_dir }}/scripts/release.sh"
 
-# show what production runs and what is newer; with a version, open the pull request that moves it (skali only)
-deploy version="":
-    @"{{ skali_dir }}/scripts/deploy.sh" "{{ version }}"
+# show what production runs and what is newer; with a version, open the pull request that moves it, also to another database with --database <name> (skali only)
+[positional-arguments]
+deploy *args:
+    @"{{ skali_dir }}/scripts/deploy.sh" "$@"
+
+# restore a deployment's backups to a time, into a new database, e.g. just db-restore demo-production --to "2026-12-28 13:30:00Z"
+[positional-arguments]
+db-restore deployment *args:
+    @"{{ skali_dir }}/scripts/db-restore.sh" restore "$@"
+
+# remove a database of a deployment that is no longer used; its backups are kept
+[positional-arguments]
+db-remove deployment database:
+    @"{{ skali_dir }}/scripts/db-restore.sh" remove "$@"

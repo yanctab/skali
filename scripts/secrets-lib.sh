@@ -1,15 +1,22 @@
 # What the scripts that use a deployment's secrets share: secrets.sh and
 # backup-storage.sh. Sourced after lib.sh, not run.
 
-# The sops file of a deployment, beside its values file; it need not exist. In
-# skali's repo the rehearsal, demo-production, has its files in deploy/production.
-secrets_file() {
+# The values file of a deployment; it need not exist. In skali's repo the
+# rehearsal, demo-production, has its files in deploy/production.
+deployment_values() {
     [[ "$1" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "name the deployment, such as demo-production"
     if [[ "$REPO_DIR" == "$SKALI_DIR" && "$1" == demo-production ]]; then
-        echo "$REPO_DIR/deploy/production/secrets.enc.env"
+        echo "$REPO_DIR/deploy/production/values.yaml"
     else
-        echo "$(dirname "$(values_file "$1")")/secrets.enc.env"
+        values_file "$1"
     fi
+}
+
+# The sops file of a deployment, beside its values file; it need not exist
+secrets_file() {
+    local values
+    values="$(deployment_values "$1")" || exit 1
+    echo "$(dirname "$values")/secrets.enc.env"
 }
 
 # require_key <sops file>: this machine has an age key

@@ -13,6 +13,10 @@ images:
 certificateIssuer: skali-local
 
 database:
+  # its name in the cluster. The secret it is connected with and the name its
+  # backups are filed under follow it. After a restore it is that of the restored
+  # database (`just db-restore`)
+  name: database
   # the storage of the database
   size: 1Gi
 

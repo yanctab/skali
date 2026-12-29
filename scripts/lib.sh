@@ -173,6 +173,14 @@ SKALI_AGE_SHA256_ARM64=2d6f8a8c3eb30f365103993601a71fce71e57eeccf6a4c43c42192f89
 # by the digest of its release's image
 SKALI_RUSTFS_IMAGE=rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
 
+# Its container, the volume with the backups and its host name in the cluster
+SKALI_BACKUP_STORAGE=skali-backup-storage
+
+# The image of the Barman Cloud plugin's sidecar, which has barman's programs:
+# `just db-restore` asks the storage with them what it holds. That of the plugin
+# of SKALI_BARMAN_PLUGIN_CHART_VERSION
+SKALI_BARMAN_IMAGE=ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar:v0.16.0@sha256:c669259e20ed1e11fad821f735c396c19d929985aa05b9544b13ecc8b5a386d0
+
 # The local cluster: one per machine, shared by all variants and repos. What
 # belongs to it is in the user's own data folder, outside every repo: its
 # kubeconfig, and the certificate authority, which outlives the cluster.

@@ -127,11 +127,20 @@ ticks() {
     done <<< "$runs"
 }
 
+# The name of the database that api connects to: that of its connection secret,
+# `<name>-app`; `database` while there is no api
+database_name() {
+    local secret
+    secret="$(jq -r '[.items[] | select(.metadata.name == "api") | .spec.template.spec.containers[]?.env[]?
+        | select(.name == "SKALI_DATABASE_URL") | .valueFrom.secretKeyRef.name][0] // "database-app"' <<< "$deployments")"
+    echo "${secret%-app}"
+}
+
 # backups <clusters>: the latest backup of the database and whether its log is
 # being written, or that the deployment has none
 backups() {
     local cluster plugin name primary archiving store_name stores made window success failed latest="" age="" newest
-    cluster="$(jq -c 'first(.items[] | select(.metadata.name == "database"))' <<< "$1")"
+    cluster="$(jq -c --arg database "$database_name" 'first(.items[] | select(.metadata.name == $database))' <<< "$1")"
     [[ -n "$cluster" ]] || return 0
     plugin="$(jq -c 'first(.spec.plugins[]? | select(.name == "barman-cloud.cloudnative-pg.io"))' <<< "$cluster")"
     if [[ -z "$plugin" ]]; then
@@ -139,18 +148,19 @@ backups() {
         return
     fi
     # the name the backups are filed under
-    name="$(jq -r '.parameters.serverName // "database"' <<< "$plugin")"
+    name="$(jq -r '.parameters.serverName // $database' --arg database "$database_name" <<< "$plugin")"
     store_name="$(jq -r .parameters.barmanObjectName <<< "$plugin")"
     archiving="$(jq -c 'first(.status.conditions[]? | select(.type == "ContinuousArchiving"))' <<< "$cluster")"
 
     # CloudNativePG refuses to write where another database's backups are, and
     # only the plugin's log says that this is why
     if [[ "$(jq -r .status <<< "$archiving")" == False ]]; then
-        primary="$(jq -r '.status.currentPrimary // "database-1"' <<< "$cluster")"
+        primary="$(jq -r '.status.currentPrimary // ($database + "-1")' --arg database "$database_name" <<< "$cluster")"
         if grep -q 'Expected empty archive' <<< "$(container_log "$primary" plugin-barman-cloud 0 --tail=200)"; then
             line backup "not ok" "the name $name is taken: the storage has another database's backups under it"
             detail <<< "They are left as they are, and this database is not backed up.
-To bring the old data back, keep the storage as it is: it can be restored into a database with a new name.
+To bring the old data back, keep the storage as it is: 'just db-restore $deployment --to \"<time>\"'
+restores it into a database with a new name.
 Starting over without it deletes every deployment's backups:
 run 'just backup-storage-delete', then 'just backup-storage-up $deployment'."
             line "backup log" "not ok" "it is not being written"
@@ -164,7 +174,7 @@ run 'just backup-storage-delete', then 'just backup-storage-up $deployment'."
     success="$(jq -r '.lastSuccessfulBackupTime // ""' <<< "$window")"
     [[ -z "$success" ]] || latest="latest $(age_of "$success") old"
     # the newest backup that has ended
-    newest="$(items backups.postgresql.cnpg.io | jq -c '[.items[] | select(.spec.cluster.name == "database"
+    newest="$(items backups.postgresql.cnpg.io | jq -c --arg database "$database_name" '[.items[] | select(.spec.cluster.name == $database
         and (.status.phase == "completed" or .status.phase == "failed"))]
         | sort_by(.metadata.creationTimestamp) | last // {}')"
     if [[ "$(jq -r '.status.phase // ""' <<< "$newest")" == failed ]]; then
@@ -203,7 +213,8 @@ pods="$(items pods)"
 echo "$namespace"
 app api
 app site
-part database "$ready" "$message" "$database" database
+database_name="$(database_name)"
+part database "$ready" "$message" "$database" "$database_name"
 backups "$database"
 part certificate "$ready" "$message" "$certificates" address
 ticks

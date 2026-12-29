@@ -12,7 +12,7 @@
 source "$(dirname "$0")/lib.sh"
 source "$(dirname "$0")/secrets-lib.sh"
 
-name=skali-backup-storage # the container, its volume and its host name
+name="$SKALI_BACKUP_STORAGE" # the container, its volume and its host name
 network="k3d-$SKALI_CLUSTER"
 
 # Removes the container, not the volume

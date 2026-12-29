@@ -30,14 +30,16 @@ spec:
 apiVersion: postgresql.cnpg.io/v1
 kind: ScheduledBackup
 metadata:
-  name: database
+  # named after the database: a switch makes a new schedule, which backs the
+  # new database up at once
+  name: {{ .Values.database.name }}
 spec:
   # in cron's six fields, seconds first: every night at 03:00 UTC
   schedule: "0 0 3 * * *"
   # and one as soon as this is made
   immediate: true
   cluster:
-    name: database
+    name: {{ .Values.database.name }}
   method: plugin
   pluginConfiguration:
     name: barman-cloud.cloudnative-pg.io

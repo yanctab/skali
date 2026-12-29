@@ -1,15 +1,21 @@
 # One Postgres, run by CloudNativePG, whose operator is installed apart from
-# this chart. It writes the secret `database-app`, with the password it made up
+# this chart. It writes the secret `<name>-app`, with the password it made up
 # and the URL skali connects with. The user `skali` owns the database and is no
 # superuser.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
-  name: database
+  name: {{ .Values.database.name }}
   annotations:
+    # after a switch to another name, Helm leaves the old database (and
+    # `just db-remove` is what removes it)
+    helm.sh/resource-policy: keep
     # under Argo CD the database and its storage stay, also when git no longer
     # has them or the Application is deleted
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    # nor does a database that was switched away from, and is kept, leave the
+    # Application out of step with git
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
 spec:
   instances: 1
   imageName: {{ include "skali.postgresImage" . }}
@@ -22,13 +28,23 @@ spec:
         # the backups are filed under the database's own name (ADR 0035 P3).
         # CloudNativePG refuses to write where another database's are; never
         # turn that check off
-        serverName: database
+        serverName: {{ .Values.database.name }}
   {{- end }}
   storage:
     size: {{ .Values.database.size | quote }}
   resources:
     {{- toYaml .Values.resources.database | nindent 4 }}
   bootstrap:
+    {{- with .Values.database.restore }}
+    # set by `just db-restore` alone, which takes it away again once the restore
+    # is done, so that the database is as the chart has it
+    recovery:
+      source: restored-from
+      database: skali
+      owner: skali
+      recoveryTarget:
+        targetTime: {{ .targetTime | quote }}
+    {{- else }}
     initdb:
       database: skali
       owner: skali
@@ -36,3 +52,13 @@ spec:
       encoding: UTF8
       localeCollate: en_US.utf8
       localeCType: en_US.utf8
+    {{- end }}
+  {{- with .Values.database.restore }}
+  externalClusters:
+    - name: restored-from
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: database
+          serverName: {{ .from }}
+  {{- end }}

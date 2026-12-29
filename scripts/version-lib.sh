@@ -29,6 +29,32 @@ named_program() {
     sed -n 's/^ *program: *"\(.*\)"$/\1/p'
 }
 
+# The database's name when neither the version file nor the values name one
+default_database=database
+
+# The database a version file names, from stdin
+named_database() {
+    local name
+    name="$(sed -n 's/^database: *//p')"
+    echo "${name:-$default_database}"
+}
+
+# The database production uses, as main has it
+production_database() {
+    { git -C "$REPO_DIR" show "origin/main:$version_file" 2> /dev/null || true; } | named_database
+}
+
+# knows_database_name <release>: its chart has the database's name as a value
+knows_database_name() {
+    git -C "$REPO_DIR" show "$1:deploy/chart/values.schema.json" 2> /dev/null |
+        jq -e '.properties.database.properties | has("name")' > /dev/null 2>&1
+}
+
+# has_backups <release>: its chart can back the database up
+has_backups() {
+    git -C "$REPO_DIR" cat-file -e "$1:deploy/chart/templates/backup.yaml" 2> /dev/null
+}
+
 # The release production runs, as main has it; nothing before the first one
 production_release() {
     git -C "$REPO_DIR" show "origin/main:$version_file" 2> /dev/null | named_release || true
@@ -43,9 +69,19 @@ is_newer() {
 # checksum and description
 migrations_of() {
     local described
-    described="$(docker run --rm "$1" describe --json)" || die "$1 could not list its migrations"
+    described="$(describe_of "$1")" || return 1
+    listed_migrations <<< "$described"
+}
+
+# describe_of <program image>: what it says it is made of, as JSON
+describe_of() {
+    docker run --rm "$1" describe --json || die "$1 could not list its migrations"
+}
+
+# Those lines, from such JSON on stdin
+listed_migrations() {
     jq -r '({id: "skali", migrations}, .modules[]) | .id as $module | .migrations[]
-        | [$module, .version, .checksum, .description] | @tsv' <<< "$described"
+        | [$module, .version, .checksum, .description] | @tsv'
 }
 
 # compare_migrations <folder with the version file>: writes the migrations of
@@ -109,14 +145,16 @@ version_title() {
     echo "chore(release): production to $1"
 }
 
-# write_version_file <release> <folder>: version.yaml in the folder, with the
-# digests from the file attached to the release
+# write_version_file <release> <folder> [database]: version.yaml in the folder,
+# with the digests from the file attached to the release. The default database is
+# not named, so that a release from before the value can be deployed
 write_version_file() {
     gh release download "$1" --repo "$GITHUB_REPOSITORY" --pattern "$digests" --dir "$2" ||
         die "the digests of $1 could not be fetched"
     {
         echo "# What production runs. Written by 'just deploy'; merging it is what deploys."
         echo "release: $1"
+        [[ "${3:-$default_database}" == "$default_database" ]] || echo "database: $3"
         cat "$2/$digests"
     } > "$2/version.yaml"
 }

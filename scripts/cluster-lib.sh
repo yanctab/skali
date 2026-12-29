@@ -198,3 +198,46 @@ argocd_owns() {
         die "the local cluster does not answer: run 'just status ${1#skali-}'"
     [[ -n "$found" ]]
 }
+
+# backed_up_database <release> <values file> [helm flags]: prints the name of the
+# database that the values make, when it is backed up; else nothing
+backed_up_database() {
+    local release="$1" file="$2" rendered
+    shift 2
+    rendered="$(helm template "$release" "$SKALI_DIR/deploy/chart" -f "$file" \
+        --set-string images.program=unbuilt --set-string images.site=unbuilt "$@")" ||
+        die "$file: the chart refuses these values, see above"
+    awk '$1 == "kind:" { kind = $2 } kind == "ScheduledBackup" && $1 == "name:" { print $2; exit }' <<< "$rendered"
+}
+
+# storage_has_backups <namespace> <database>: the storage of the backups on this
+# machine holds some under that name. It reads the volume, so that the storage
+# need not run.
+storage_has_backups() {
+    local found
+    found="$(docker volume ls -q -f "name=^$SKALI_BACKUP_STORAGE\$")" || die "Docker could not be asked about the backup storage"
+    [[ -n "$found" ]] || return 1
+    found="$(docker run --rm -v "$SKALI_BACKUP_STORAGE:/data:ro" --entrypoint find "$SKALI_RUSTFS_IMAGE" \
+        /data -path "/data/skali-backups/$1/$2/*" -name xl.meta -print -quit)" ||
+        die "the backup storage could not be read"
+    [[ -n "$found" ]]
+}
+
+# lost_database <deployment> <database>: true, and says what to do, when the
+# storage has backups of that database but the cluster does not have it. It must
+# then not be made empty: it could not write its own log there, and retention
+# would remove the old backups, all but the newest (ADR 0035).
+lost_database() {
+    local deployment="$1" database="$2" namespace="skali-$1" found
+    [[ -n "$database" ]] || return 1
+    found="$(kube -n "$namespace" get cluster.postgresql.cnpg.io "$database" --ignore-not-found -o name \
+        --request-timeout=10s)" || die "the local cluster does not answer: run 'just status $deployment'"
+    [[ -z "$found" ]] || return 1
+    storage_has_backups "$namespace" "$database" || return 1
+    echo "$deployment has no database $database, but the backup storage has backups under that name."
+    echo "No empty database is made over them. To restore them into a new one:"
+    echo "  just secrets-apply $deployment, just backup-storage-up $deployment, then"
+    echo "  just db-restore $deployment --from $database --to \"<time>\""
+    echo "and use it as the README says under Backups. To start without the old data instead,"
+    echo "'just backup-storage-delete' removes the backups of every deployment."
+}

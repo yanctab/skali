@@ -21,7 +21,7 @@ env:
   - name: SKALI_DATABASE_URL
     valueFrom:
       secretKeyRef:
-        name: database-app
+        name: {{ printf "%s-app" .Values.database.name }}
         key: uri
   - name: SKALI_PUBLIC_URL
     value: {{ printf "https://%s" .Values.address | quote }}

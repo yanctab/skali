@@ -374,7 +374,7 @@ profile, or it logs you out of the first one.
 ## The local cluster
 
 **Nothing important belongs in this cluster.** `just cluster-down` deletes everything in it. Only
-the rehearsal is [backed up](#backups), to this same machine, and restoring is not built yet.
+the rehearsal is [backed up](#backups), and to this same machine.
 
 `just cluster-up [variant]` runs skali in a Kubernetes cluster on your own machine
 ([ADR 0026](docs/adr/0026-first-local-cluster.md)). It creates the cluster (k3d), installs
@@ -694,9 +694,8 @@ backups:
 
 The rehearsal has them; the test environment and the examples do not. A base backup, a full copy, is
 made as soon as they are switched on and then every night at 03:00 UTC, and every change (the WAL,
-Postgres's log) is written as it happens. Switching them on restarts the database once. **Restoring
-is not built yet**; it comes with `just db-restore`
-([#541](https://github.com/yanctab/skali/issues/541)).
+Postgres's log) is written as it happens. Switching them on restarts the database once. They are
+[restored](#restoring) with `just db-restore`.
 
 `just status <deployment>` shows the age of the latest backup and whether the log is being written,
 or that the deployment has no backups. It can take some minutes before a storage that has stopped
@@ -704,12 +703,13 @@ shows. While the log is not written, Postgres keeps it in the database's own sto
 in time.
 
 **Backups are filed under the database's own name**, in a place for each deployment:
-`skali-backups/skali-<deployment>/database`. CloudNativePG refuses to write where another database's
-backups are, and skali never turns that check off. So after `just cluster-down` the new, empty
-database is not backed up: it runs, the old backups are left as they are, and `just status` says
-that the name is taken. Keep the storage as it is if you want the old data back. To start over
-without it, `just backup-storage-delete` (every deployment's backups go), then
-`just backup-storage-up <deployment>`.
+`skali-backups/skali-<deployment>/<database>`; the database is `database` until it is restored into
+another. CloudNativePG refuses to write where another database's backups are, and skali never turns
+that check off. An empty database under such a name would still remove the old backups in time, all
+but the newest, so `just cluster-up` and `just argocd-up` make none: they say so when the cluster
+lacks a database that the storage has backups of (see [a cluster that is gone](#a-cluster-that-is-gone)).
+To start over without the old data, `just backup-storage-delete` (every deployment's backups go),
+then `just backup-storage-up <deployment>`.
 
 **Before the first release with backups**, on a machine that already has the rehearsal:
 
@@ -720,6 +720,68 @@ just backup-storage-up demo-production
 ```
 
 A variant's own deployment can switch backups on in the local cluster in the same way.
+
+### Restoring
+
+```
+just db-restore demo-production --to "2026-12-28 14:30:00+01:00"
+```
+
+It restores the backups as they were at that time into a **new** database, `database-<when it was
+made>`, next to the running one. That one goes on as before; it is only marked so that neither Helm
+nor Argo CD minds it after a switch. The time needs its time zone: an offset, or `Z` for UTC. A time
+that the backups do not cover is refused, and the message says which they cover. It needs the backup
+storage up and the local cluster running, and reads the access to the storage from the deployment's
+[secrets](#secrets). `--from <database>` restores another database's backups than those of the one
+in use. It ends by showing the time, the latest migrations, the number of users and of entries in
+the audit log, and the newest of those entries.
+
+A time after the last change that reached the storage cannot be restored to: the restore fails, the
+new database is removed, and you can try an earlier time. The range that `just db-restore` gives ends
+when the log was last written, and Postgres also writes it when nothing changed, so the last change
+can be earlier than the end of the range.
+
+Nothing uses the restored database until you switch to it, and Argo CD leaves it alone. The
+database's name is the value `database.name` of the chart, `database` by default. The rehearsal
+switches with `just deploy <version> --database <name>` and a merge; the version may be the one that
+runs. A variant's own deployment sets `database.name` in its values file and runs
+`just cluster-up <variant>`. Either way the old database is kept, until
+
+```
+just db-remove demo-production database
+```
+
+removes it. That refuses the one in use. Its backups stay in the storage.
+
+#### A mistake in the data
+
+1. `just db-restore demo-production --to "<a time before the mistake>"`, and look at what it shows.
+2. `just deploy <the version that runs> --database <name>`, and merge the pull request.
+3. Look in skali. What was written after that time is gone from the new database; the old one still
+   has it until `just db-remove`.
+
+#### Going back past a migration
+
+`just deploy` refuses an older version when a migration lies between, since skali refuses a database
+with migrations it does not know.
+
+1. `just db-restore demo-production --to "<a time before the newer version was deployed>"`.
+2. `just deploy <the older version> --database <name>`, and merge. It opens nothing, and says why,
+   when the restored database has migrations that the version lacks.
+
+#### A cluster that is gone
+
+The backups are outside the cluster, so they are still there after `just cluster-down`. The age key
+and the repo are all that is needed besides.
+
+1. `just argocd-up`. It finds that the rehearsal's database is missing and leaves the rehearsal out.
+2. `just secrets-apply demo-production` and `just backup-storage-up demo-production`.
+3. `just db-restore demo-production --from database --to "<time>"`, with the name that step 1 gave.
+4. `just deploy <the version that ran> --database <name>`, and merge the pull request.
+5. `just argocd-up` again: Argo CD takes over the restored database.
+
+A variant's own deployment does the same with `just cluster-up <variant>` in steps 1 and 5, and
+`database.name` in its values file in step 4.
 
 ## The test environment
 
@@ -842,7 +904,8 @@ database and users. It shares nothing with the test environment.
 **It is updated by merging a pull request**, which a person opens with
 [`just deploy`](#another-release). The release job makes the release and stops there. The pull
 request comes from the branch `release/production` and changes one file,
-`deploy/production/version.yaml`: the release by its tag, and both images by digest. There is only
+`deploy/production/version.yaml`: the release by its tag, both images by digest, and the database's
+name when it is not `database`. There is only
 one. Its text lists what is new since the version production runs, and says at the top when there
 are database migrations, since going back past them means restoring the database. **Merging it is
 what deploys**, and gives no new release.
@@ -874,12 +937,20 @@ Both work with your own login: `gh` must be logged in, and to open the pull requ
 allowed to push to the repo's remote. To compare the migrations they run both program images with
 Docker. They ask for no other token. Only skali has them.
 
+`just deploy <version> --database <name>` also switches to a [restored database](#restoring): the
+one pull request sets both. It looks in the local cluster, and opens nothing when the database is
+not there, or has a migration that the version lacks or has with another content, or when the
+release's chart does not know the database's name; it then names the oldest release that does.
+Later version pull requests keep the name.
+
 For an older release the pull request says that it goes back, and lists the changes that disappear.
 It opens nothing, and says why, when:
 
 - the release is older and a migration lies between it and what production runs: it names them. skali
-  refuses a database with migrations it does not know, so going back past them takes a restored
-  database, which comes with [the backups](https://github.com/yanctab/skali/issues/541);
+  refuses a database with migrations it does not know, so going back past them takes a
+  [restored database](#going-back-past-a-migration);
+- the release is from before backups, which deploying it would switch off. `--without-backups`
+  confirms that;
 - there is no such release; it lists the latest ones;
 - production already runs it.
 

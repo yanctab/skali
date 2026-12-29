@@ -226,6 +226,21 @@ a_taken_name_is_said_with_what_to_do() {
 }
 check "just status says that the backup name is taken, and what to do" a_taken_name_is_said_with_what_to_do
 
+# after a switch to a restored database, everything is asked about that one
+status_follows_the_databases_name() {
+    backed_up True
+    sed -i 's/"database"/"database-restored"/g; s/"database-1"/"database-restored-1"/' \
+        "$state/database.json" "$state/objectstores.json"
+    # the storage of the backups keeps its name
+    sed -i 's/"barmanObjectName":"database-restored"/"barmanObjectName":"database"/' "$state/database.json"
+    sed -i 's/"metadata":{"name":"database-restored"},"status":{"serverRecoveryWindow"/"metadata":{"name":"database"},"status":{"serverRecoveryWindow"/' \
+        "$state/objectstores.json"
+    items '{"metadata":{"name":"api"},"spec":{"template":{"spec":{"containers":[{"env":[{"name":"SKALI_DATABASE_URL","valueFrom":{"secretKeyRef":{"name":"database-restored-app","key":"uri"}}}]}]}}},"status":{"availableReplicas":1}}' \
+        "$(deployment site 1 0)" > "$state/deployments.json"
+    status_of_backups && says '^ +database +ok' '^ +backup +ok +latest 3h old' && ! grep -q 'not healthy' "$tmp/said"
+}
+check "just status follows the database that api is connected to" status_follows_the_databases_name
+
 # pod <name> <app> <init container statuses> <container statuses>
 pod() {
     echo "{\"metadata\":{\"name\":\"$1\",\"labels\":{\"app.kubernetes.io/name\":\"$2\"}},\"status\":{\"initContainerStatuses\":[$3],\"containerStatuses\":[$4]}}"
