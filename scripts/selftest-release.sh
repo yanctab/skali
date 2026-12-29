@@ -503,7 +503,7 @@ check "just release ends after the release: it opens no pull request and pushes 
 # `just deploy <version>`, run by a person in a clone of their own
 person="$tmp/person"
 
-# deploy [<version>]
+# deploy [<version> [flags]]
 deploy() {
     rm -rf "$person"
     git clone -q "$origin" "$person" || return 1
@@ -825,6 +825,149 @@ shows_that_there_is_no_release() {
     ! grep -q 'just deploy v' "$tmp/shown" || { cat "$tmp/shown"; return 1; }
 }
 check "just deploy says when there is no release yet" shows_that_there_is_no_release
+
+# `--database` and `--without-backups`: the switch to a restored database
+# (ADR 0035).
+
+# the cluster: the rehearsal has the database database-restored, whose applied
+# migrations are in $STATE/applied
+cat > "$tmp/bin/k3d" << 'STUB'
+#!/usr/bin/env bash
+echo '[{"name":"skali","serversRunning":1}]'
+STUB
+cat > "$tmp/bin/kubectl" << 'STUB'
+#!/usr/bin/env bash
+echo "kubectl $*" >> "$STATE/calls"
+case "$*" in
+    *"get namespace "*) echo namespace/skali-demo-production ;;
+    *"get cluster.postgresql.cnpg.io database-restored "*) echo database-restored-1 ;;
+    *"get cluster.postgresql.cnpg.io "*) ;;
+    *" exec database-restored-1 "*)
+        cat "$STATE/applied" 2> /dev/null || printf 'skali\t1\taaa\taccounts\n'
+        ;;
+    *) exit 1 ;;
+esac
+STUB
+chmod +x "$tmp/bin/k3d" "$tmp/bin/kubectl"
+
+# switch <args...>: `just deploy` with more than a version, what it says in $tmp/run
+switch() {
+    XDG_DATA_HOME="$tmp/data" deploy "$@" > "$tmp/run" 2>&1
+}
+
+# with_chart <what>: the next merge is a release whose chart has backups, or
+# also the database's name
+with_chart() {
+    mkdir -p "$source_repo/deploy/chart/templates"
+    echo 'kind: ObjectStore' > "$source_repo/deploy/chart/templates/backup.yaml"
+    if [[ "$1" == name ]]; then
+        echo '{"properties":{"database":{"properties":{"name":{}}}}}'
+    else
+        echo '{"properties":{"database":{"properties":{}}}}'
+    fi > "$source_repo/deploy/chart/values.schema.json"
+    git -C "$source_repo" add -A
+    git -C "$source_repo" commit -qm "feat: $1 in the chart"
+    to_main
+    git -C "$source_repo" rev-parse HEAD >> "$state/passed"
+}
+
+# production runs v0.1.0, whose chart knows the database's name
+runs_with_names() {
+    fresh
+    with_chart name
+    released_and_merged v0.1.0
+}
+
+# said <text...>
+says_all() {
+    local text
+    for text in "$@"; do
+        grep -qF -- "$text" "$tmp/run" || { echo "not said: $text"; cat "$tmp/run"; return 1; }
+    done
+}
+
+# switch_refused <text> <args...>: fails, says so, and opens or changes nothing
+switch_refused() {
+    local text="$1" was
+    shift
+    was="$(before)"
+    ! switch "$@" || { echo "succeeded"; cat "$tmp/run"; return 1; }
+    says_all "$text" && [[ "$(before)" == "$was" ]] || { echo "or something was changed"; return 1; }
+}
+
+sets_both() {
+    runs_with_names || return 1
+    switch v0.1.0 --database database-restored || { cat "$tmp/run"; return 1; }
+    [[ "$(on_branch | grep -E '^(release|database):')" == $'release: v0.1.0\ndatabase: database-restored' ]] ||
+        { on_branch; return 1; }
+    [[ "$(pull 2 .title)" == *v0.1.0*database-restored && "$(pull 2 .body)" == *database-restored*"db-remove demo-production database"* ]] ||
+        { pull 2 .title; pull 2 .body; return 1; }
+}
+check "just deploy --database sets the version and the database, also for the version production runs" sets_both
+
+keeps_the_name() {
+    merge_version || return 1
+    merge "fix: a fault"
+    release || return 1
+    switch v0.1.1 || { cat "$tmp/run"; return 1; }
+    on_branch | grep -qx 'database: database-restored' || { on_branch; return 1; }
+    merge_version || return 1
+    switch_refused "production already runs v0.1.1" v0.1.1 --database database-restored
+}
+check "later version pull requests keep the database's name" keeps_the_name
+
+refuses_a_chart_without_the_value() {
+    fresh
+    with_chart backups
+    released_and_merged v0.1.0 || return 1
+    with_chart name
+    release || return 1
+    merge "fix: a fault"
+    release || return 1
+    switch_refused "the oldest release that can is v0.2.0" v0.1.0 --database database-restored
+}
+check "just deploy refuses a release whose chart does not know the database's name, and names the oldest that does" \
+    refuses_a_chart_without_the_value
+
+# v0.2.0 added a migration that v0.1.0 lacks; production runs v0.2.0
+back_past_a_migration() {
+    runs_with_names || return 1
+    merge "feat: scores"
+    cat > "$state/migrations-v0.2.0" << 'JSON'
+{"migrations":[{"version":1,"description":"accounts","checksum":"aaa"}],
+ "modules":[{"id":"calendar","migrations":[{"version":2,"description":"add scores","checksum":"bbb"}]}]}
+JSON
+    cat > "$state/migrations-v0.1.0" << 'JSON'
+{"migrations":[{"version":1,"description":"accounts","checksum":"aaa"}],
+ "modules":[{"id":"calendar","migrations":[]}]}
+JSON
+    released_and_merged v0.2.0
+}
+goes_back_with_a_restore() {
+    back_past_a_migration || return 1
+    switch_refused "just db-restore demo-production" v0.1.0 || return 1
+    printf 'skali\t1\taaa\taccounts\ncalendar\t2\tbbb\tadd scores\n' > "$state/applied"
+    switch_refused "calendar: migration 2, add scores" v0.1.0 --database database-restored || return 1
+    switch_refused "there is no database database-other" v0.1.0 --database database-other || return 1
+    rm "$state/applied"
+    switch v0.1.0 --database database-restored || { cat "$tmp/run"; return 1; }
+    [[ "$(on_branch | grep -E '^(release|database):')" == $'release: v0.1.0\ndatabase: database-restored' &&
+        "$(pull 3 .body)" == *"goes back"* ]] || { on_branch; pull 3 .body; return 1; }
+}
+check "just deploy goes back past a migration with a restored database that fits, and else says why not" \
+    goes_back_with_a_restore
+
+refuses_a_release_without_backups() {
+    fresh
+    released_and_merged v0.1.0 || return 1
+    with_chart name
+    released_and_merged v0.2.0 || return 1
+    switch_refused "--without-backups" v0.1.0 || return 1
+    switch v0.1.0 --without-backups || { cat "$tmp/run"; return 1; }
+    on_branch | grep -qx 'release: v0.1.0' || { on_branch; return 1; }
+}
+check "just deploy refuses a release from before backups unless --without-backups confirms it" \
+    refuses_a_release_without_backups
 
 if ((failed)); then
     echo "$failed selftest check(s) failed."

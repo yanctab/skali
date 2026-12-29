@@ -38,7 +38,7 @@ spec:
                 - name: SKALI_DATABASE_URL
                   valueFrom:
                     secretKeyRef:
-                      name: database-app
+                      name: {{ printf "%s-app" .Values.database.name }}
                       key: uri
               securityContext:
                 allowPrivilegeEscalation: false

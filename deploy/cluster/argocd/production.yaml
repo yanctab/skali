@@ -41,6 +41,19 @@ spec:
         revision: main
         files:
           - path: deploy/production/version.yaml
+  # The database's name, when the version file has one (ADR 0035 P4). Without,
+  # the chart's default holds: a release from before the value refuses it.
+  # A patch replaces the whole list of parameters
+  templatePatch: |
+    {{- if hasKey . "database" }}
+    spec:
+      source:
+        helm:
+          parameters:
+            - {name: images.program, value: "{{.images.program}}"}
+            - {name: images.site, value: "{{.images.site}}"}
+            - {name: database.name, value: "{{.database}}"}
+    {{- end }}
   syncPolicy:
     applicationsSync: create-update
     preserveResourcesOnDeletion: true

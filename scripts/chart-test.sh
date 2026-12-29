@@ -208,6 +208,11 @@ echo "ok   chart: describes every value"
 has "$database" 'argocd.argoproj.io/sync-options: Prune=false,Delete=false' \
     "Argo CD may remove the database"
 echo "ok   chart: protects the database from removal by Argo CD"
+# the old database stays after a switch (ADR 0035): without this the
+# Application is out of step with git until it is removed
+has "$database" 'argocd.argoproj.io/compare-options: IgnoreExtraneous' \
+    "a database that git no longer names leaves Argo CD out of step"
+echo "ok   chart: keeps Argo CD in step when an old database is kept"
 
 # Backups (ADR 0035): off unless a deployment switches them on
 ! grep -qE 'barman|ObjectStore|ScheduledBackup' <<< "$(helm template skali-demo "$chart" "${values[@]}")" ||
@@ -248,6 +253,44 @@ refuses backups.enabeld
     die "chart: a retention that the storage cannot read is not refused"
 grep -qE 'kind: ScheduledBackup' <<< "$rehearsal" || die "chart: the rehearsal has no backups"
 echo "ok   chart: backs up the rehearsal, and refuses an unknown value of backups"
+
+# The database's name (ADR 0035 P4): `database` unless a deployment names
+# another, and the connection secret and the backup name follow it
+# named <name> [helm flags]: the database, the program and the backups go by it
+named() {
+    local name="$1" all
+    shift
+    all="$(helm template skali-demo "$chart" "${values[@]}" "${on[@]}" "$@")" || die "chart: does not render"
+    [[ "$(awk 'BEGIN { RS = "\n---\n" } /\nkind: Cluster\n/' <<< "$all" | grep -m 1 -E '^  name: ')" == "  name: $name" ]] ||
+        die "chart: the database is not named $name"
+    [[ "$(grep -cE "^ +name: $name-app$" <<< "$all")" == 4 ]] ||
+        die "chart: migrate, api, the tick and its wait do not all connect with the secret $name-app"
+    grep -qE "^ +serverName: $name$" <<< "$all" || die "chart: the backups are not filed under $name"
+    [[ "$(awk 'BEGIN { RS = "\n---\n" } /\nkind: ScheduledBackup\n/' <<< "$all" | grep -cE "^ +name: $name$")" == 2 ]] ||
+        die "chart: the schedule does not back up $name, or is not named after it"
+}
+named database
+named database-restored --set database.name=database-restored
+echo "ok   chart: names the database, its secret and its backups by one value, database by default"
+
+# the old database stays when the name changes: Helm removes what a chart no
+# longer has, unless told to keep it
+has "$database" 'helm.sh/resource-policy: keep' "Helm removes the old database after a switch"
+echo "ok   chart: keeps the old database when Helm installs another name"
+! helm template skali-demo "$chart" "${values[@]}" --set database.name=Not_A_Name > /dev/null 2>&1 ||
+    die "chart: a database name that Kubernetes cannot use is not refused"
+
+# what `just db-restore` renders: a database made from another's backups. It has
+# the one way of being made, since CloudNativePG allows only one
+restore="$(rendered database.yaml "${on[@]}" --set database.name=database-restored \
+    --set database.restore.from=database --set-string database.restore.targetTime=2026-12-28T10:00:00Z)" || exit 1
+has "$restore" 'recovery:' "a restored database is not made by recovery"
+has "$restore" 'targetTime: "2026-12-28T10:00:00Z"' "a restore does not stop at its time"
+has "$restore" 'serverName: database' "a restore does not read the old database's backups"
+has "$restore" 'serverName: database-restored' "a restored database is not backed up under its own name"
+! grep -q 'initdb' <<< "$restore" || die "chart: a restored database is also made empty"
+refuses database.restore.form
+echo "ok   chart: restores into a new database that writes under its own name"
 
 # What Argo CD is given (deploy/cluster/argocd)
 argocd="$SKALI_DIR/deploy/cluster/argocd"
@@ -303,6 +346,9 @@ has "$follower" 'revision: main' "the version file is not read from main"
 has "$follower" 'targetRevision: "{{.release}}"' "the chart is not that of the release's tag"
 has "$follower" 'value: "{{.images.program}}"' "the program is not the image the file names"
 has "$follower" 'value: "{{.images.site}}"' "the site is not the image the file names"
+# a release from before the value is given no name (its chart refuses it)
+has "$follower" '{{- if hasKey . "database" }}' "production is given a database name when its version file has none"
+has "$follower" '{name: database.name, value: "{{.database}}"}' "production is not given the version file's database"
 has "$follower" 'applicationsSync: create-update' "Argo CD may delete production's Application"
 has "$follower" 'preserveResourcesOnDeletion: true' "what runs may go when the Application does"
 ! grep -q 'finalizers' <<< "$follower" || die "argocd: deleting the Application would delete production"

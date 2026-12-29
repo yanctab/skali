@@ -166,6 +166,12 @@ plugin parameters; the `serverName` field of the `ObjectStore` must stay empty (
 **What it costs.** After a lost cluster, an empty database that comes up under the old name is
 refused by that check, so it does not run. That is wanted: it is restored into a new name.
 
+**Added 2026-12-28, decided by the developer on the PR of #20.** The check does less than this
+says: with operator 1.31.0 and plugin v0.16.0, an empty database under the old name runs and
+reports Ready, and only the archiving of its WAL is refused (seen in #19). So skali refuses it
+itself: `just cluster-up` and `just argocd-up` do not make an empty database where the backup
+storage already holds backups under that name. The way back is `just db-restore` into a new name.
+
 **To be shown** (#536): which name the plugin uses when the parameter is left out.
 
 ### P4. The database's name is in the version file

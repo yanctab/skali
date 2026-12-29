@@ -1,0 +1,262 @@
+#!/usr/bin/env bash
+# Restores a deployment's backups to a time, into a new database next to the
+# running one, and removes a database that is no longer used (ADR 0035). The
+# switch to a restored database is `just deploy --database`, or the value
+# database.name in the deployment's values file.
+#
+#   db-restore.sh restore <deployment> --to "<time>" [--from <database>]
+#   db-restore.sh remove <deployment> <database>
+source "$(dirname "$0")/lib.sh"
+source "$(dirname "$0")/cluster-lib.sh"
+source "$(dirname "$0")/gitea-lib.sh"
+source "$(dirname "$0")/secrets-lib.sh"
+source "$(dirname "$0")/version-lib.sh"
+
+usage='usage: just db-restore <deployment> --to "<time>" [--from <database>]
+       just db-remove <deployment> <database>'
+storage="http://$SKALI_BACKUP_STORAGE:9000"
+bucket=skali-backups
+
+# set_deployment <deployment>: its namespace and release, and its values
+set_deployment() {
+    deployment="$1"
+    values="$(deployment_values "$deployment")" || exit 1
+    [[ -f "$values" ]] || die "$values is missing: there is no deployment $deployment"
+    namespace="skali-$deployment"
+    require docker k3d kubectl helm jq git
+    local state
+    state="$(cluster_state)" || exit 1
+    [[ "$state" == running ]] || die "there is no local cluster that runs: run 'just cluster-up' first"
+}
+
+# the flag comes first: after `exec ... --` it would go to the program in the pod
+k() { kube -n "$namespace" --request-timeout=30s "$@"; }
+
+# as Helm applies it, under Helm's name: else Helm, which cluster-up switches
+# with, meets fields that another one owns, and refuses
+apply() { k apply --server-side --field-manager=helm -f -; }
+
+# render <template> [helm flags]: a template of the chart for the deployment
+render() {
+    local template="$1"
+    shift
+    helm template "$namespace" "$SKALI_DIR/deploy/chart" --namespace "$namespace" -f "$values" \
+        --set-string images.program=unused --set-string images.site=unused \
+        --show-only "templates/$template" "$@" || die "$values: the chart refuses these values, see above"
+}
+
+# The database that git names: the version file's for the rehearsal, which is on
+# main of the repo with the releases, else the one in the values
+named_in_git() {
+    local from=origin version
+    if [[ "$REPO_DIR" == "$SKALI_DIR" && "$deployment" == demo-production ]]; then
+        ! work_is_on_gitea || from="$(releases_url)" || exit 1
+        git -C "$REPO_DIR" fetch --quiet "$from" main || die "main could not be fetched, which names the database in use"
+        version="$(git -C "$REPO_DIR" show "FETCH_HEAD:$version_file" 2> /dev/null)" || true
+        named_database <<< "$version"
+    else
+        render database.yaml | sed -n 's/^  name: //p' | head -n 1
+    fi
+}
+
+# The database that api connects to; nothing while there is no api
+connected() {
+    local secret
+    secret="$(k get deployment api --ignore-not-found -o \
+        'jsonpath={.spec.template.spec.containers[0].env[?(@.name=="SKALI_DATABASE_URL")].valueFrom.secretKeyRef.name}')" ||
+        die "the local cluster does not answer: run 'just status $deployment'"
+    echo "${secret%-app}"
+}
+
+# in_storage <program> <args...>: runs it beside the backup storage, with the
+# access from the deployment's secrets, which goes in the environment only
+in_storage() {
+    local program="$1"
+    shift
+    AWS_ACCESS_KEY_ID="$(storage_access | jq -r .ACCESS_KEY_ID)" \
+        AWS_SECRET_ACCESS_KEY="$(storage_access | jq -r .ACCESS_SECRET_KEY)" AWS_DEFAULT_REGION=us-east-1 \
+        docker run --rm --network "k3d-$SKALI_CLUSTER" -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
+        -e AWS_DEFAULT_REGION --entrypoint "$program" "$SKALI_BARMAN_IMAGE" "$@"
+}
+
+# The newest file under a prefix of the bucket, by when it was written
+newest_written='
+import sys, boto3
+pages = boto3.client("s3", endpoint_url=sys.argv[1]).get_paginator("list_objects_v2")
+times = [o["LastModified"] for p in pages.paginate(Bucket=sys.argv[2], Prefix=sys.argv[3]) for o in p.get("Contents", [])]
+print(max(times).isoformat() if times else "")
+'
+
+utc() { date -u -d "$1" +%Y-%m-%dT%H:%M:%SZ; }
+
+# covered <database>: sets `first` and `last`, the times its backups cover. A
+# restore needs a whole backup from before the time, and the log up to it.
+# `last` is when the log was last written: Postgres also writes it when no
+# change was made, so the last change can be earlier, which the storage does
+# not tell
+covered() {
+    local listed ends written
+    [[ -n "$(docker ps -q -f "name=^$SKALI_BACKUP_STORAGE\$")" ]] ||
+        die "the backup storage is not up: run 'just backup-storage-up $deployment'"
+    listed="$(in_storage barman-cloud-backup-list --cloud-provider aws-s3 --endpoint-url "$storage" --format json \
+        "s3://$bucket/$namespace" "$1")" || die "the backup storage could not be asked, see above"
+    ends="$(jq -r '.backups_list[] | select(.status == "DONE") | .end_time_iso' <<< "$listed")" ||
+        die "the backup storage gave no list of backups"
+    [[ -n "$ends" ]] || die "the storage has no finished backup of the database $1 of $deployment"
+    written="$(in_storage python3 -c "$newest_written" "$storage" "$bucket" "$namespace/$1/wals/")" ||
+        die "the backup storage could not be asked, see above"
+    ends="$(while read -r end; do date -u -d "$end" +%s; done <<< "$ends" | sort -n)"
+    # the first whole second after the first backup had ended
+    first="$(utc "@$(($(head -n 1 <<< "$ends") + 1))")"
+    last="$(utc "@$(tail -n 1 <<< "$ends")")"
+    [[ -z "$written" ]] || [[ "$(utc "$written")" < "$last" ]] || last="$(utc "$written")"
+}
+
+# query <pod> <sql>: rows with spaces between
+query() {
+    k exec "$1" -c postgres -- psql -d skali -qXtA -F ' ' -v ON_ERROR_STOP=1 -c "$2"
+}
+
+# restored <database>: waits until it is ready. Ends at once when CloudNativePG
+# gives up on it, as when the time lies after the last change in the log
+restored() {
+    local state end=$((SECONDS + 900))
+    while ((SECONDS < end)); do
+        state="$(k get cluster.postgresql.cnpg.io "$1" -o \
+            'jsonpath={.status.conditions[?(@.type=="Ready")].status};{.status.phase}')" || state=""
+        case "$state" in
+            'True;'*) return 0 ;;
+            *';Cluster is unrecoverable'*) return 1 ;;
+        esac
+        sleep 2
+    done
+    return 1
+}
+
+# why_not <database>: what Postgres said when it gave up, else the end of the
+# log. CloudNativePG tries again, so the attempt that failed can be the one before
+why_not() {
+    local log="" said previous
+    for previous in --previous --previous=false; do
+        log+="$(k logs -l "cnpg.io/cluster=$1" --all-containers --ignore-errors --tail=-1 --prefix \
+            "$previous" 2> /dev/null)"$'\n' || true
+    done
+    said="$(sed -nE 's/.*"error_severity":"(FATAL|PANIC)".*"message":"([^"]*)".*/\1: \2/p' <<< "$log" | sort -u)"
+    [[ -n "$said" ]] || said="$(grep . <<< "$log" | tail -n 20)"
+    printf '%s\n' "$said"
+}
+
+# report <database> <time>: what the restored database holds
+report() {
+    local name="$1" target="$2" pod migrations users entries newest
+    pod="$(k get cluster.postgresql.cnpg.io "$name" -o 'jsonpath={.status.currentPrimary}')" &&
+        migrations="$(query "$pod" "SELECT module, version, description FROM skali.migration_history
+            ORDER BY applied_at DESC, module, version DESC LIMIT 5")" &&
+        users="$(query "$pod" "SELECT count(*) FROM skali.users")" &&
+        entries="$(query "$pod" "SELECT count(*), max(at) FROM skali.audit_log")" ||
+        die "the restored database $name is there, but could not be read, see above"
+    read -r entries newest <<< "$entries"
+    echo "the database $name is restored to $target (UTC)"
+    echo "its latest migrations:"
+    sed 's/^/  /' <<< "$migrations"
+    echo "users: $users"
+    echo "entries in the audit log: $entries${newest:+, the last from $newest}"
+}
+
+restore() {
+    local to="" from="" wanted="${1:-}"
+    shift || die "$usage"
+    while (($#)); do
+        case "$1" in
+            --to) to="${2:-}" ;;
+            --from) from="${2:-}" ;;
+            *) die "$usage" ;;
+        esac
+        (($# > 1)) || die "$usage"
+        shift 2
+    done
+    [[ -n "$to" ]] || die "$usage"
+    [[ "$to" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}[\ T][0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]+)?)?\ ?(Z|UTC|[+-][0-9]{2}:?[0-9]{2})$ ]] ||
+        die "give the time with its time zone, such as \"2026-12-28 14:30:00+01:00\" or \"2026-12-28 13:30:00Z\""
+    local target
+    target="$(utc "$to")" || die "'$to' is no time"
+
+    set_deployment "$wanted"
+    local backed_up first last in_use
+    backed_up="$(backed_up_database "$namespace" "$values")" || exit 1
+    [[ -n "$backed_up" ]] || die "$deployment has no backups: $values does not switch them on"
+    read_storage_access "$deployment"
+    in_use="$(connected)" || exit 1
+    [[ -n "$in_use" ]] || in_use="$(named_in_git)" || exit 1
+    [[ -n "$from" ]] || from="$in_use"
+    covered "$from"
+    local range="from $first to at most $last (UTC).
+$last is when the log was last written, and the last change in it can be earlier: a time after
+the last change cannot be restored to"
+    [[ ! "$target" < "$first" && ! "$target" > "$last" ]] ||
+        die "the backups do not cover $target: those of the database $from cover $range"
+
+    # the namespace and the access to the storage, which a rebuilt cluster lacks
+    "$SKALI_DIR/scripts/secrets.sh" apply "$deployment" > /dev/null || exit 1
+    local found
+    found="$(k get objectstore.barmancloud.cnpg.io database --ignore-not-found -o name)" ||
+        die "the local cluster does not answer"
+    # backup.yaml's first object only: the schedule comes with the switch
+    [[ -n "$found" ]] || render backup.yaml | awk '/^---/ && found { exit } /^kind: ObjectStore$/ { found = 1 } { print }' |
+        apply > /dev/null || die "the storage of the backups could not be set up in the cluster"
+
+    # the switch must leave these behind. Helm reads it from the live object, and
+    # one that an earlier chart installed lacks it; Argo CD else calls it out of step
+    local each
+    found="$(k get cluster.postgresql.cnpg.io -o name)" || die "the local cluster does not answer"
+    for each in $found; do
+        k annotate "$each" --overwrite helm.sh/resource-policy=keep \
+            argocd.argoproj.io/compare-options=IgnoreExtraneous > /dev/null || die "$each could not be marked to be kept"
+    done
+
+    local name manifest
+    name="database-$(date -u +%Y%m%d%H%M%S)"
+    manifest="$(render database.yaml --set "database.name=$name" --set "database.restore.from=$from" \
+        --set-string "database.restore.targetTime=$target")" || exit 1
+    echo "restoring $from of $deployment to $target (UTC) into the new database $name; this takes some minutes"
+    apply <<< "$manifest" > /dev/null || die "the database $name could not be made"
+    if ! restored "$name"; then
+        why_not "$name" >&2
+        k delete cluster.postgresql.cnpg.io "$name" --ignore-not-found > /dev/null || true
+        die "the restore did not work, see above, and $name is removed again. The backups cover $range. Try an earlier time"
+    fi
+    # as the chart renders it, so that Argo CD or Helm can take it over at a switch
+    manifest="$(render database.yaml --set "database.name=$name")" || exit 1
+    apply <<< "$manifest" > /dev/null || die "$name is restored, but could not be set as the chart has it"
+
+    report "$name" "$target"
+    echo "Nothing uses it yet, and the database in use, $in_use, is as it was. To switch to it:"
+    if [[ "$REPO_DIR" == "$SKALI_DIR" && "$deployment" == demo-production ]]; then
+        echo "  just deploy <version> --database $name     then merge the pull request"
+    else
+        echo "  set database.name to $name in $values, then 'just cluster-up $deployment'"
+    fi
+    echo "To remove it instead: just db-remove $deployment $name"
+}
+
+remove() {
+    [[ $# -eq 2 && "$2" =~ ^[a-z]([a-z0-9-]*[a-z0-9])?$ ]] || die "$usage"
+    set_deployment "$1"
+    local name="$2" api git found
+    found="$(k get cluster.postgresql.cnpg.io "$name" --ignore-not-found -o name)" ||
+        die "the local cluster does not answer"
+    [[ -n "$found" ]] || die "there is no database $name in $deployment"
+    api="$(connected)" || exit 1
+    git="$(named_in_git)" || exit 1
+    [[ "$name" != "$api" && "$name" != "$git" ]] ||
+        die "$name is the database in use (api connects to ${api:-none}, git names $git), so it is not removed"
+    k delete scheduledbackup.postgresql.cnpg.io "$name" --ignore-not-found > /dev/null || die "$name was not removed"
+    kube -n "$namespace" delete cluster.postgresql.cnpg.io "$name" --timeout=5m > /dev/null || die "$name was not removed"
+    echo "the database $name of $deployment is removed; its backups are still in the storage"
+}
+
+case "${1:-}" in
+    restore) shift && restore "$@" ;;
+    remove) shift && remove "$@" ;;
+    *) die "$usage" ;;
+esac
