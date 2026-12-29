@@ -221,8 +221,8 @@ a_taken_name_is_said_with_what_to_do() {
         > "$state/log-database-1-plugin-barman-cloud"
     status_of_backups &&
         says '^ +backup +not ok +the name database is taken' 'left as they are' \
-            "just backup-storage-delete.*just backup-storage-up demo" '^not healthy: backup' &&
-        ! grep -q '3h old' "$tmp/said"
+            "just db-backups-remove demo'.*'just cluster-up demo" '^not healthy: backup' &&
+        ! grep -q '3h old' "$tmp/said" && ! grep -q 'backup-storage-delete' "$tmp/said"
 }
 check "just status says that the backup name is taken, and what to do" a_taken_name_is_said_with_what_to_do
 

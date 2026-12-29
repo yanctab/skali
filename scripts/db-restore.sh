@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Restores a deployment's backups to a time, into a new database next to the
-# running one, and removes a database that is no longer used (ADR 0035). The
+# running one, removes a database that is no longer used, and removes the backups
+# of a deployment that is gone (ADR 0035). The
 # switch to a restored database is `just deploy --database`, or the value
 # database.name in the deployment's values file.
 #
 #   db-restore.sh restore <deployment> --to "<time>" [--from <database>]
 #   db-restore.sh remove <deployment> <database>
+#   db-restore.sh remove-backups <deployment> [--yes] [--production]
 source "$(dirname "$0")/lib.sh"
 source "$(dirname "$0")/cluster-lib.sh"
 source "$(dirname "$0")/gitea-lib.sh"
@@ -13,9 +15,16 @@ source "$(dirname "$0")/secrets-lib.sh"
 source "$(dirname "$0")/version-lib.sh"
 
 usage='usage: just db-restore <deployment> --to "<time>" [--from <database>]
-       just db-remove <deployment> <database>'
+       just db-remove <deployment> <database>
+       just db-backups-remove <deployment> [--yes] [--production]'
 storage="http://$SKALI_BACKUP_STORAGE:9000"
 bucket=skali-backups
+
+require_running_cluster() {
+    local state
+    state="$(cluster_state)" || exit 1
+    [[ "$state" == running ]] || die "there is no local cluster that runs: run 'just cluster-up' first"
+}
 
 # set_deployment <deployment>: its namespace and release, and its values
 set_deployment() {
@@ -24,9 +33,7 @@ set_deployment() {
     [[ -f "$values" ]] || die "$values is missing: there is no deployment $deployment"
     namespace="skali-$deployment"
     require docker k3d kubectl helm jq git
-    local state
-    state="$(cluster_state)" || exit 1
-    [[ "$state" == running ]] || die "there is no local cluster that runs: run 'just cluster-up' first"
+    require_running_cluster
 }
 
 # the flag comes first: after `exec ... --` it would go to the program in the pod
@@ -87,6 +94,11 @@ times = [o["LastModified"] for p in pages.paginate(Bucket=sys.argv[2], Prefix=sy
 print(max(times).isoformat() if times else "")
 '
 
+require_storage() {
+    [[ -n "$(docker ps -q -f "name=^$SKALI_BACKUP_STORAGE\$")" ]] ||
+        die "the backup storage is not up: run 'just backup-storage-up $deployment'"
+}
+
 utc() { date -u -d "$1" +%Y-%m-%dT%H:%M:%SZ; }
 
 # covered <database>: sets `first` and `last`, the times its backups cover. A
@@ -96,8 +108,7 @@ utc() { date -u -d "$1" +%Y-%m-%dT%H:%M:%SZ; }
 # not tell
 covered() {
     local listed ends written
-    [[ -n "$(docker ps -q -f "name=^$SKALI_BACKUP_STORAGE\$")" ]] ||
-        die "the backup storage is not up: run 'just backup-storage-up $deployment'"
+    require_storage
     listed="$(in_storage barman-cloud-backup-list --cloud-provider aws-s3 --endpoint-url "$storage" --format json \
         "s3://$bucket/$namespace" "$1")" || die "the backup storage could not be asked, see above"
     ends="$(jq -r '.backups_list[] | select(.status == "DONE") | .end_time_iso' <<< "$listed")" ||
@@ -255,8 +266,88 @@ remove() {
     echo "the database $name of $deployment is removed; its backups are still in the storage"
 }
 
+# Prints how many files lie under a prefix of the bucket, and when the newest
+# file of a full backup (<database>/base/) was written
+backups_under='
+import sys, boto3
+pages = boto3.client("s3", endpoint_url=sys.argv[1]).get_paginator("list_objects_v2")
+found = [o for p in pages.paginate(Bucket=sys.argv[2], Prefix=sys.argv[3]) for o in p.get("Contents", [])]
+full = [o["LastModified"] for o in found if o["Key"][len(sys.argv[3]):].split("/")[1:2] == ["base"]]
+print(len(found), max(full).isoformat() if full else "")
+'
+
+# One file at a time: a failure then ends it, and says which
+remove_under='
+import sys, boto3
+s3 = boto3.client("s3", endpoint_url=sys.argv[1])
+pages = s3.get_paginator("list_objects_v2").paginate(Bucket=sys.argv[2], Prefix=sys.argv[3])
+for key in [o["Key"] for p in pages for o in p.get("Contents", [])]:
+    s3.delete_object(Bucket=sys.argv[2], Key=key)
+'
+
+# refuse_in_use: a database in the cluster writes to the storage, and anything
+# that runs there may make one again
+refuse_in_use() {
+    local found
+    found="$(k get cluster.postgresql.cnpg.io -o name)" || die "the local cluster does not answer"
+    [[ -z "$found" ]] || die "the database of $deployment is in the cluster (${found//$'\n'/, }),
+and may be backed up to the storage now: its backups are not removed"
+    found="$(k get deployment -o name)" || die "the local cluster does not answer"
+    [[ -z "$found" ]] || die "$deployment still runs on the cluster (${found//$'\n'/, }): its backups are not removed"
+}
+
+remove_backups() {
+    local wanted="" yes="" production=""
+    while (($#)); do
+        case "$1" in
+            --yes) yes=1 ;;
+            --production) production=1 ;;
+            -*) die "$usage" ;;
+            *)
+                [[ -z "$wanted" ]] || die "$usage"
+                wanted="$1"
+                ;;
+        esac
+        shift
+    done
+    [[ -n "$wanted" ]] || die "$usage"
+    deployment="$wanted"
+    # also checks the name, which goes into the prefix
+    deployment_values "$deployment" > /dev/null || exit 1
+    namespace="skali-$deployment"
+    [[ "$deployment" != demo-production || -n "$production" ]] ||
+        die "demo-production is the rehearsal of production: its backups are removed only with --production as well"
+    require docker k3d kubectl jq
+    require_running_cluster
+    refuse_in_use
+    read_storage_access "$deployment"
+    require_storage
+
+    # the slash ends the name: skali-club/ is not skali-clubhouse/
+    local prefix="$namespace/" listed count newest answer=""
+    listed="$(in_storage python3 -c "$backups_under" "$storage" "$bucket" "$prefix")" ||
+        die "the backup storage could not be asked, see above"
+    read -r count newest <<< "$listed"
+    if [[ "$count" == 0 ]]; then
+        echo "there are no backups under s3://$bucket/$prefix, so nothing is removed"
+        return
+    fi
+    echo "the backups of $deployment, under s3://$bucket/$prefix"
+    echo "objects: $count"
+    echo "newest backup: $([[ -n "$newest" ]] && utc "$newest" || echo "none that is a full one")"
+    if [[ -z "$yes" ]]; then
+        printf 'Remove them? This cannot be undone. [y/N] '
+        read -r answer || true
+        [[ "$answer" =~ ^[Yy] ]] || die "nothing is removed"
+    fi
+    in_storage python3 -c "$remove_under" "$storage" "$bucket" "$prefix" ||
+        die "not every backup under s3://$bucket/$prefix could be removed, see above"
+    echo "removed the backups under s3://$bucket/$prefix"
+}
+
 case "${1:-}" in
     restore) shift && restore "$@" ;;
     remove) shift && remove "$@" ;;
+    remove-backups) shift && remove_backups "$@" ;;
     *) die "$usage" ;;
 esac

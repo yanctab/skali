@@ -238,6 +238,8 @@ lost_database() {
     echo "No empty database is made over them. To restore them into a new one:"
     echo "  just secrets-apply $deployment, just backup-storage-up $deployment, then"
     echo "  just db-restore $deployment --from $database --to \"<time>\""
+    local production_flag=""
+    [[ "$deployment" != demo-production ]] || production_flag=" --production"
     echo "and use it as the README says under Backups. To start without the old data instead,"
-    echo "'just backup-storage-delete' removes the backups of every deployment."
+    echo "'just db-backups-remove $deployment$production_flag' removes the backups of $deployment."
 }

@@ -424,7 +424,8 @@ no_empty_database_over_backups() {
     echo skali-demo-production/database > "$state/backed-up"
     cluster_just argocd-up || { said; return 1; }
     [[ ! -e "$state/production.yaml" ]] || { echo "the rehearsal was set up"; return 1; }
-    grep -q 'db-restore demo-production' "$tmp/said" && grep -q 'backup-storage-delete' "$tmp/said" || { said; return 1; }
+    grep -q 'db-restore demo-production' "$tmp/said" && grep -q 'just db-backups-remove demo-production --production' "$tmp/said" &&
+        ! grep -q 'backup-storage-delete' "$tmp/said" || { said; return 1; }
     # the database that is there is kept up, whatever the storage holds
     touch "$state/history"
     cluster_just argocd-up && [[ -e "$state/production.yaml" ]] || { said; return 1; }

@@ -712,8 +712,9 @@ another. CloudNativePG refuses to write where another database's backups are, an
 that check off. An empty database under such a name would still remove the old backups in time, all
 but the newest, so `just cluster-up` and `just argocd-up` make none: they say so when the cluster
 lacks a database that the storage has backups of (see [a cluster that is gone](#a-cluster-that-is-gone)).
-To start over without the old data, `just backup-storage-delete` (every deployment's backups go),
-then `just backup-storage-up <deployment>`.
+To start over without the old data,
+[`just db-backups-remove <deployment>`](#removing-the-backups-of-a-deployment-that-is-gone) removes
+that deployment's backups.
 
 **Before the first release with backups**, on a machine that already has the rehearsal:
 
@@ -756,6 +757,26 @@ just db-remove demo-production database
 ```
 
 removes it. That refuses the one in use. Its backups stay in the storage.
+
+#### Removing the backups of a deployment that is gone
+
+A deployment's backups stay in the storage when its namespace or the cluster is removed, and while
+they are there, `just cluster-up` makes no empty database under the same name. When the deployment is
+not wanted back, such as after a trial of `just db-restore`, remove them:
+
+```
+just db-backups-remove club
+```
+
+It shows what it will remove (everything under `skali-backups/skali-club/`, the number of objects and
+the time of the newest full backup) and asks before it does; `--yes` skips the question, for scripts.
+**They cannot be got back.** Other deployments' backups and the storage itself are left, and
+`just cluster-up club` then makes a new, empty database.
+
+It needs the local cluster running, the backup storage up and the access in the deployment's
+[secrets](#secrets); when its secrets file is gone, `just secrets-edit club` makes one with the
+storage's access. It refuses while anything of the deployment is in the cluster. The rehearsal's
+backups, `demo-production`, are removed only with `--production` as well.
 
 #### A mistake in the data
 
