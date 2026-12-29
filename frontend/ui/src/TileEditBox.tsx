@@ -300,7 +300,7 @@ export function TileEditBox(props: TileEditBoxProps) {
                 </div>
                 <Button
                   variant="quiet"
-                  aria-label={`Remove ${user?.email ?? name}`}
+                  aria-label={`Remove ${user?.email ?? user?.display_name ?? name}`}
                   aria-disabled={waiting}
                   onClick={() => remove(id)}
                 >
@@ -330,11 +330,13 @@ export function TileEditBox(props: TileEditBoxProps) {
                 <Button
                   variant="secondary"
                   size="sm"
-                  aria-label={`Add ${user.display_name} (${user.email})`}
+                  aria-label={`Add ${user.display_name}${user.email ? ` (${user.email})` : ""}`}
                   aria-disabled={waiting}
                   onClick={() => void add(user)}
                 >
-                  {user.display_name} ({user.email}){user.status !== "active" && `, ${user.status}`}
+                  {user.display_name}
+                  {user.email && ` (${user.email})`}
+                  {user.status !== "active" && `, ${user.status}`}
                 </Button>
               </li>
             ))}

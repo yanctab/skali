@@ -287,5 +287,6 @@ pub fn module() -> Module {
             Command::new(post::cli::post_command(), "post.send", post::cli::post),
         ])
         .tick(tick::run)
+        .on_user_deleted(saved::forget)
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }

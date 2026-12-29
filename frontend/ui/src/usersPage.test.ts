@@ -12,7 +12,7 @@ import { UserItem, UsersPage } from "./UsersPage";
 
 const groups: Group[] = [{ name: "board", title: "Board", members: [1], tiles: [] }];
 
-const ann: UserSummary = {
+const ann: UserSummary & { email: string } = {
   id: 1,
   email: "ann@club.example",
   display_name: "Ann Example",
@@ -23,7 +23,7 @@ const ann: UserSummary = {
   last_login_at: null,
 };
 
-const bo: UserSummary = {
+const bo: UserSummary & { email: string } = {
   ...ann,
   id: 2,
   email: "bo@club.example",
@@ -70,9 +70,11 @@ describe("the Users page", () => {
         usersTexts.active,
         usersTexts.disabled,
         usersTexts.inviteHeading,
-        usersTexts.email,
-        usersTexts.nameOptional,
-        usersTexts.invite,
+        usersTexts.name,
+        usersTexts.nameHint,
+        usersTexts.emailOptional,
+        usersTexts.addHint,
+        usersTexts.register,
         usersTexts.setupLink(ann.email),
         usersTexts.setupLinkNote,
         usersTexts.dismissLink(ann.email),

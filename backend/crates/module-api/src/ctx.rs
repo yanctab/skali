@@ -15,6 +15,7 @@ use axum::Json;
 use serde::Serialize;
 
 use crate::mail::{Mailer, Outgoing};
+use crate::users::{ListedUser, Users, UsersError};
 
 pub type UserId = i64;
 
@@ -147,13 +148,25 @@ pub trait Audit: Send + Sync {
 /// A display name for each user id asked for.
 pub type DisplayNames = HashMap<UserId, String>;
 
-/// The display names of users, provided by skali. A tile asks through
-/// [`Ctx::display_names`] and never implements it.
+/// The users as a tile may know them, provided by skali. A tile asks through
+/// [`Ctx::display_names`] and [`Ctx::users`] and never implements it.
 pub trait Directory: Send + Sync {
     fn display_names<'a>(
         &'a self,
         ids: &'a [UserId],
     ) -> Pin<Box<dyn Future<Output = Result<DisplayNames, sqlx::Error>> + Send + 'a>>;
+
+    /// See [`Users::list`].
+    fn list_users<'a>(
+        &'a self,
+        like: Option<&'a str>,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<ListedUser>, UsersError>> + Send + 'a>>;
+
+    /// See [`Users::register`].
+    fn register_user<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<UserId, UsersError>> + Send + 'a>>;
 
     /// The addresses of the active admins, by user id. It is for
     /// [`Outgoing::send_to_admins`]; a tile cannot ask.
@@ -324,6 +337,14 @@ impl Ctx {
     /// that shows them.
     pub async fn display_names(&self, ids: &[UserId]) -> Result<DisplayNames, sqlx::Error> {
         self.directory.display_names(ids).await
+    }
+
+    /// The users: `ctx.users().list(..)` and `ctx.users().register(..)`,
+    /// both refused to MCP tools (ADR 0037 §4).
+    pub fn users(&self) -> Users<'_> {
+        Users {
+            directory: self.directory.as_ref(),
+        }
     }
 
     /// Outgoing mail: `ctx.mail().send(Mail { .. }).await`. Whether mail is

@@ -314,6 +314,20 @@ pub(crate) fn platform_migrations() -> Vec<Migration> {
             // NULL until an admin chooses (ADR 0032 §1)
             "ALTER TABLE skali.general_settings ADD COLUMN language text;",
         ),
+        Migration::new(
+            23,
+            "let a user be registered without an address",
+            // An account is without an address exactly when it is registered
+            // or deleted (ADR 0037 §1)
+            "ALTER TABLE skali.users
+                DROP CONSTRAINT users_deleted_has_no_email,
+                ADD CONSTRAINT users_without_an_address_are_registered_or_deleted
+                    CHECK ((email IS NULL) = (status IN ('registered', 'deleted'))),
+                ADD CONSTRAINT users_registered_is_named
+                    CHECK (status <> 'registered' OR display_name IS NOT NULL),
+                ADD CONSTRAINT users_registered_is_no_admin
+                    CHECK (status <> 'registered' OR NOT is_admin);",
+        ),
     ]
 }
 
@@ -744,8 +758,8 @@ mod tests {
             migrate(&mut second, &modules)
         );
         let applied = a.unwrap().applied.len() + b.unwrap().applied.len();
-        // the platform's migrations 1 to 22 and the club's migration 1
-        assert_eq!(applied, 23);
+        // the platform's migrations 1 to 23 and the club's migration 1
+        assert_eq!(applied, 24);
     }
 
     #[tokio::test]
@@ -785,6 +799,7 @@ mod tests {
             ("skali", 20, "create the mail settings"),
             ("skali", 21, "give the mail settings a password"),
             ("skali", 22, "add the language to the general settings"),
+            ("skali", 23, "let a user be registered without an address"),
             ("club", 1, "create teams"),
             ("shop", 1, "create items"),
         ]
@@ -817,7 +832,7 @@ mod tests {
                 true
             )
         );
-        assert_eq!(rows.len(), 23);
+        assert_eq!(rows.len(), 24);
     }
 
     #[tokio::test]

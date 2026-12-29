@@ -59,6 +59,18 @@
 //! itself is not an error; one it returns, or a panic, makes `skali tick`
 //! exit non-zero after the other modules have had their turn.
 //!
+//! # A deleted account
+//!
+//! A module that stores what a person has written or chosen about themselves
+//! declares one function, `.on_user_deleted(forget)`, where `async fn
+//! forget(db: &mut PgConnection, user: UserId) -> DeletionResult` (ADR 0037
+//! §5). skali runs it inside the transaction that erases the account, with
+//! the module's schema as search path, whether the module's tiles are on or
+//! off. It removes what is about the person, changes the module's own tables
+//! only and calls nothing outside the database. An error or a panic stops the
+//! deletion: nothing is erased, and whoever deletes is told which module
+//! failed. An id that only says who did something may stay.
+//!
 //! # A note on a tile's card
 //!
 //! A tile may say one short thing about itself on its card on the panel:
@@ -82,11 +94,12 @@
 //!
 //! # The context
 //!
-//! A handler, command or tick that takes a [`Ctx`] gets nine things: who is acting
+//! A handler, command or tick that takes a [`Ctx`] gets ten things: who is acting
 //! ([`Ctx::actor`]), the permission check for a further action
 //! ([`Ctx::authorize`]), the database ([`Ctx::db`]), the audit log
 //! ([`Ctx::audit`]), the display names of users by their ids
-//! ([`Ctx::display_names`]), outgoing mail ([`Ctx::mail`], ADR 0031), also
+//! ([`Ctx::display_names`]), the list of users and the registering of one
+//! ([`Ctx::users`], ADR 0037), outgoing mail ([`Ctx::mail`], ADR 0031), also
 //! to every admin ([`Outgoing::send_to_admins`]), skali's one timezone
 //! ([`Ctx::timezone`], ADR 0030), the language in force ([`Ctx::language`],
 //! ADR 0032) and the address of a page ([`Ctx::page_url`], ADR 0034). The database is skali's
@@ -103,16 +116,19 @@ pub use sqlx;
 
 mod command;
 mod ctx;
+mod deletion;
 mod mail;
 mod note;
 mod tick;
 mod tool;
+mod users;
 
 pub use command::{Command, CommandResult};
 pub use ctx::{
     Actor, Audit, AuditError, Authorize, Ctx, Directory, DisplayNames, Language, Refused, Scope,
     ScopedRole, Timezone, User, UserId,
 };
+pub use deletion::{DeletionResult, ForgetUser, UserDeletedHook};
 pub use mail::{
     well_formed_address, Attachment, Mail, MailError, MailState, MailToAdmins, Mailer, Outgoing,
     SenderRead, Sent, StateRead,
@@ -121,6 +137,7 @@ pub use note::{NoteHook, NoteTone, TileNote};
 pub use skali_module_api_macros::embed_migrations;
 pub use tick::{Tick, TickResult};
 pub use tool::{Tool, ToolResult};
+pub use users::{ListedUser, UserStatus, Users, UsersError};
 
 /// Who may perform an action.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -455,6 +472,9 @@ pub struct Module {
     pub tick: Option<Tick>,
     #[serde(skip)]
     pub notes: Vec<NoteHook>,
+    /// What skali calls when an account is deleted.
+    #[serde(skip)]
+    pub user_deleted: Option<UserDeletedHook>,
 }
 
 impl Module {
@@ -471,6 +491,7 @@ impl Module {
             tools: Vec::new(),
             tick: None,
             notes: Vec::new(),
+            user_deleted: None,
         }
     }
 
@@ -526,7 +547,16 @@ impl Module {
         self
     }
 
-    /// The distinct role names the rules of this module use.
+    /// The function skali calls when an account is deleted, see the crate
+    /// docs. A module has at most one: a second call replaces the first.
+    pub fn on_user_deleted<H>(mut self, handler: H) -> Self
+    where
+        H: for<'a> ForgetUser<'a> + Send + Sync + 'static,
+    {
+        self.user_deleted = Some(UserDeletedHook::new(handler));
+        self
+    }
+
     /// The note on the card of the tile with the id `tile`, see the crate
     /// docs.
     pub fn tile_note<H, F>(mut self, tile: impl Into<String>, handler: H) -> Self

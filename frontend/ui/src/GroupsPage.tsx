@@ -23,6 +23,7 @@ import { useSession } from "./session";
 import { groupsTexts } from "./texts/groups";
 import { tileRefusal } from "./tileRefusals";
 import { useGroupChange, type Lists } from "./useGroupChange";
+import { who } from "./userQuery";
 
 interface ChangeProps {
   onChanged: () => Promise<Lists | undefined>;
@@ -104,12 +105,12 @@ function Members({ group, users, onChanged, onGone }: GroupProps) {
             <li key={user.id} className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <p>{user.display_name}</p>
-                <Hint>{user.email}</Hint>
+                {user.email && <Hint>{user.email}</Hint>}
               </div>
               <Button
                 variant="quiet"
                 size="sm"
-                aria-label={groupsTexts.removeMember(user.email)}
+                aria-label={groupsTexts.removeMember(who(user))}
                 disabled={waiting}
                 onClick={() =>
                   void change(
@@ -131,7 +132,8 @@ function Members({ group, users, onChanged, onGone }: GroupProps) {
                 <option value="">{groupsTexts.chooseUser}</option>
                 {others.map((user) => (
                   <option key={user.id} value={user.id}>
-                    {user.display_name} ({user.email})
+                    {user.display_name}
+                    {user.email && ` (${user.email})`}
                   </option>
                 ))}
               </Select>

@@ -13,6 +13,7 @@ import {
   dateFormat,
 } from "@skali/kit";
 import { useEffect, useState } from "react";
+import { AddressForm } from "./AddressForm";
 import { client } from "./client";
 import { InviteForm } from "./InviteForm";
 import { Reveal } from "./Reveal";
@@ -23,13 +24,14 @@ import type { Lists } from "./useGroupChange";
 import { UserGroups } from "./UserGroups";
 import { UserTiles } from "./UserTiles";
 import { groupTitles } from "./groupMembers";
-import { queryUsers } from "./userQuery";
+import { queryUsers, who } from "./userQuery";
 import { userGone, userRefusal } from "./userRefusals";
 
-const statuses: UserStatus[] = ["invited", "active", "disabled"];
+const statuses: UserStatus[] = ["registered", "invited", "active", "disabled"];
 
 // An account that waits for its owner, or cannot be used, is what to notice
 const statusTones = {
+  registered: "neutral",
   invited: "accent",
   active: "secondary",
   disabled: "danger",
@@ -59,6 +61,9 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
   const [asking, setAsking] = useState<Change>();
   const [message, setMessage] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
+  const [addressing, setAddressing] = useState(false);
+  const name = who(user);
+  const registered = user.status === "registered";
 
   async function attempt(call: () => Promise<void>, failed: string) {
     setMessage(null);
@@ -85,9 +90,24 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
     make({
       call: async () => {
         const { link } = await client.passwordLink(user.id);
-        onLink({ userId: user.id, email: user.email, link });
+        onLink({ userId: user.id, email: name, link });
       },
       failed: usersTexts.passwordLinkFailed,
+    });
+
+  const addAddress = (email: string) =>
+    make({
+      call: async () => {
+        const added = await client.addAddress(user.id, email);
+        setAddressing(false);
+        onLink({
+          userId: user.id,
+          email: added.user.email ?? email,
+          link: added.link,
+          mail: added.mail,
+        });
+      },
+      failed: usersTexts.addEmailFailed,
     });
 
   const action = (label: string, change: Change) => (
@@ -105,55 +125,80 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
     <div className="flex flex-col gap-3">
       <div
         role="group"
-        aria-label={usersTexts.actionsFor(user.email)}
+        aria-label={usersTexts.actionsFor(name)}
         className="-mx-3 flex flex-wrap gap-2"
       >
-        <Button variant="quiet" size="sm" disabled={waiting} onClick={() => void makeLink()}>
-          {usersTexts.passwordLink}
-        </Button>
-        {user.status === "disabled"
-          ? action(usersTexts.reEnable, {
-              call: () => client.enableUser(user.id),
-              failed: usersTexts.reEnableFailed,
-            })
-          : action(usersTexts.disable, {
-              call: () => client.disableUser(user.id),
-              failed: usersTexts.disableFailed,
-              confirm: {
-                question: usersTexts.disableQuestion(user.email),
-                label: usersTexts.disable,
-              },
-            })}
+        {(registered || user.status === "invited") && (
+          <Button variant="quiet" size="sm" disabled={waiting} onClick={() => setAddressing(true)}>
+            {registered ? usersTexts.addEmail : usersTexts.changeEmail}
+          </Button>
+        )}
+        {/* An admin cannot be left without an address */}
+        {user.status === "invited" &&
+          !user.is_admin &&
+          action(usersTexts.removeEmail, {
+            call: async () => {
+              await client.removeAddress(user.id);
+              // Its link has stopped working
+              onDeleted(user.id);
+            },
+            failed: usersTexts.removeEmailFailed,
+            confirm: {
+              question: usersTexts.removeEmailQuestion(name),
+              label: usersTexts.removeEmail,
+            },
+          })}
+        {/* Without an address there is no login to guard, and no admin */}
+        {!registered && (
+          <Button variant="quiet" size="sm" disabled={waiting} onClick={() => void makeLink()}>
+            {usersTexts.passwordLink}
+          </Button>
+        )}
+        {!registered &&
+          (user.status === "disabled"
+            ? action(usersTexts.reEnable, {
+                call: () => client.enableUser(user.id),
+                failed: usersTexts.reEnableFailed,
+              })
+            : action(usersTexts.disable, {
+                call: () => client.disableUser(user.id),
+                failed: usersTexts.disableFailed,
+                confirm: {
+                  question: usersTexts.disableQuestion(name),
+                  label: usersTexts.disable,
+                },
+              }))}
         {/* Only an active account can have a session */}
         {user.status === "active" &&
           action(usersTexts.logOutEverywhere, {
             call: () => client.logoutEverywhere(user.id),
             failed: usersTexts.logOutFailed,
             confirm: {
-              question: usersTexts.logOutQuestion(user.email),
+              question: usersTexts.logOutQuestion(name),
               label: usersTexts.logOut,
             },
           })}
-        {user.is_admin
-          ? action(usersTexts.unmakeAdmin, {
-              call: () => client.unmakeAdmin(user.id),
-              failed: usersTexts.unmakeAdminFailed,
-              // With one's own flag, the admin pages go
-              ...(user.id === me?.id && {
+        {!registered &&
+          (user.is_admin
+            ? action(usersTexts.unmakeAdmin, {
+                call: () => client.unmakeAdmin(user.id),
+                failed: usersTexts.unmakeAdminFailed,
+                // With one's own flag, the admin pages go
+                ...(user.id === me?.id && {
+                  confirm: {
+                    question: usersTexts.unmakeOwnQuestion,
+                    label: usersTexts.unmakeOwn,
+                  },
+                }),
+              })
+            : action(usersTexts.makeAdmin, {
+                call: () => client.makeAdmin(user.id),
+                failed: usersTexts.makeAdminFailed,
                 confirm: {
-                  question: usersTexts.unmakeOwnQuestion,
-                  label: usersTexts.unmakeOwn,
+                  question: usersTexts.makeAdminQuestion(name),
+                  label: usersTexts.makeAdmin,
                 },
-              }),
-            })
-          : action(usersTexts.makeAdmin, {
-              call: () => client.makeAdmin(user.id),
-              failed: usersTexts.makeAdminFailed,
-              confirm: {
-                question: usersTexts.makeAdminQuestion(user.email),
-                label: usersTexts.makeAdmin,
-              },
-            })}
+              }))}
         {/* The server refuses to delete one's own account */}
         {user.id !== me?.id &&
           action(usersTexts.delete, {
@@ -163,12 +208,20 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
             },
             failed: usersTexts.deleteFailed,
             confirm: {
-              question: usersTexts.deleteQuestion(user.email),
+              question: usersTexts.deleteQuestion(name),
               label: usersTexts.delete,
               destructive: true,
             },
           })}
       </div>
+      {addressing && (
+        <AddressForm
+          email={user.email ?? ""}
+          waiting={waiting}
+          onSubmit={(email) => void addAddress(email)}
+          onCancel={() => setAddressing(false)}
+        />
+      )}
       {message && <Message>{message}</Message>}
       {asking?.confirm && (
         <ConfirmDialog
@@ -209,7 +262,7 @@ export function UserItem({ groups, ...props }: UserProps & { groups: Group[] }) 
             <Badge tone={statusTones[user.status]}>{usersTexts[user.status]}</Badge>
             {user.is_admin && <Badge tone="primary">{usersTexts.admin}</Badge>}
           </div>
-          <p>{user.email}</p>
+          {user.email === null ? <Hint>{usersTexts.noEmail}</Hint> : <p>{user.email}</p>}
           <Hint as="div">
             <p className="flex flex-wrap items-center gap-2">
               {user.groups.length === 0 ? (
@@ -279,8 +332,10 @@ export function UsersPage() {
   return (
     <PageLayout title={usersTexts.title} lead={usersTexts.lead}>
       <InviteForm
-        onInvited={(link) => {
-          showLink(link);
+        onAdded={(link) => {
+          if (link) {
+            showLink(link);
+          }
           void load();
         }}
       />
@@ -316,6 +371,7 @@ export function UsersPage() {
               key={link.link}
               email={link.email}
               link={link.link}
+              mail={link.mail}
               onDismiss={() => setLinks((kept) => kept.filter((other) => other !== link))}
             />
           ))}

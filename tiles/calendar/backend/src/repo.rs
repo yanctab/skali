@@ -450,6 +450,15 @@ pub async fn save_filter(
     Ok(())
 }
 
+/// Removes every saved filter of the user.
+pub async fn delete_filters(db: &mut PgConnection, user_id: UserId) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM calendar.saved_filter WHERE user_id = $1")
+        .bind(user_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 pub async fn delete_filter(db: &PgPool, user_id: UserId, tile_id: &str) -> Result<(), sqlx::Error> {
     sqlx::query("DELETE FROM calendar.saved_filter WHERE user_id = $1 AND tile_id = $2")
         .bind(user_id)

@@ -127,6 +127,36 @@ impl TestApp {
         self.user(ADMIN).await
     }
 
+    /// The id of the user with this email, created when new.
+    pub async fn user_id(&self, email: &str) -> store::UserId {
+        store::create_or_get_user(&self.state.pool, email, None)
+            .await
+            .expect("the user is created")
+    }
+
+    /// Registers a user with this name and no email, as an admin would, and
+    /// gives the id.
+    pub async fn register_user(&self, name: &str) -> store::UserId {
+        let admin = self.user_id(ADMIN).await;
+        crate::auth::admin::register(&self.state.pool, admin, name, None)
+            .await
+            .expect("the user is registered")
+            .id
+    }
+
+    /// Deletes the user's account as an admin would, running the tile's
+    /// `on_user_deleted`; says why when nothing was deleted.
+    pub async fn delete_user(&self, user: store::UserId) -> Result<(), String> {
+        let admin = self.user_id(ADMIN).await;
+        let modules = &self.state.modules;
+        match crate::auth::admin::delete_user(&self.state.pool, modules, admin, user, None).await {
+            Ok(store::Erasure::Done) => Ok(()),
+            Ok(store::Erasure::ModuleFailed(module)) => Err(format!("the module {module} failed")),
+            Ok(refused) => Err(format!("{refused:?}")),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
     /// Puts the user in a group, creating either when new.
     pub async fn join(&self, email: &str, group: &str) {
         let user = self.user_id(email).await;
@@ -343,12 +373,6 @@ impl TestApp {
             status,
             body: serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
         }
-    }
-
-    async fn user_id(&self, email: &str) -> store::UserId {
-        store::create_or_get_user(&self.state.pool, email, None)
-            .await
-            .expect("the user is created")
     }
 
     async fn grant(&self, tile: &str, grant: Grant) {

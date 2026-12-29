@@ -5,6 +5,7 @@ import { client } from "./client";
 import { byTitle } from "./groupMembers";
 import { usersTexts } from "./texts/users";
 import { useGroupChange, type Lists } from "./useGroupChange";
+import { who } from "./userQuery";
 
 interface UserGroupsProps {
   user: UserSummary;
@@ -39,7 +40,7 @@ export function UserGroups({ user, groups, onChanged, onGone }: UserGroupsProps)
       <Summary>{usersTexts.manageGroups}</Summary>
       <div className="mt-3 flex flex-col gap-3">
         {own.length === 0 && <p className="text-muted">{usersTexts.inNoGroup}</p>}
-        <ul aria-label={usersTexts.groupsOf(user.email)} className="flex flex-col gap-2">
+        <ul aria-label={usersTexts.groupsOf(who(user))} className="flex flex-col gap-2">
           {own.map((group) => (
             <li key={group.name} className="flex flex-wrap items-center justify-between gap-2">
               <span className="min-w-0">
@@ -48,7 +49,7 @@ export function UserGroups({ user, groups, onChanged, onGone }: UserGroupsProps)
               <Button
                 variant="quiet"
                 size="sm"
-                aria-label={usersTexts.removeFromGroup(user.email, group.name)}
+                aria-label={usersTexts.removeFromGroup(who(user), group.name)}
                 disabled={waiting}
                 onClick={() =>
                   void change(

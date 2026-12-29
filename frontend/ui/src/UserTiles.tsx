@@ -4,6 +4,7 @@ import {
   type Grant,
   type Group,
   type TileReason,
+  type UserStatus,
   type UserSummary,
   type UserTileList,
 } from "@skali/client";
@@ -13,6 +14,7 @@ import { client } from "./client";
 import { groupsTexts } from "./texts/groups";
 import { usersTexts } from "./texts/users";
 import { tileRefusal } from "./tileRefusals";
+import { who } from "./userQuery";
 import { userGone } from "./userRefusals";
 
 function reasonText(reason: TileReason, groups: Group[]): string {
@@ -28,6 +30,14 @@ function reasonText(reason: TileReason, groups: Group[]): string {
   return usersTexts.throughGroup(
     groups.find((group) => group.name === reason.group)?.title ?? reason.group,
   );
+}
+
+/** Why an account that is not active cannot log in. */
+function cannotLogIn(status: UserStatus): string {
+  if (status === "disabled") {
+    return usersTexts.whileDisabled;
+  }
+  return status === "registered" ? usersTexts.untilAddress : usersTexts.untilPassword;
 }
 
 /** A tile to choose, with what is worth knowing before giving it. */
@@ -143,12 +153,11 @@ export function UserTiles({ user, groups, onChanged, onGone }: UserTilesProps) {
             {answer.held.admin && <p>{usersTexts.asAdmin}</p>}
             {user.status !== "active" && (
               <p>
-                {user.status === "disabled" ? usersTexts.whileDisabled : usersTexts.untilPassword}{" "}
-                {usersTexts.publicOnly}
+                {cannotLogIn(user.status)} {usersTexts.publicOnly}
               </p>
             )}
             {answer.held.tiles.length === 0 && <p>{usersTexts.noGrant}</p>}
-            <ul aria-label={usersTexts.tilesOf(user.email)} className="flex flex-col gap-2">
+            <ul aria-label={usersTexts.tilesOf(who(user))} className="flex flex-col gap-2">
               {answer.held.tiles.map((tile) => (
                 <li key={tile.id} className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
@@ -171,7 +180,7 @@ export function UserTiles({ user, groups, onChanged, onGone }: UserTilesProps) {
                     <Button
                       variant="quiet"
                       size="sm"
-                      aria-label={usersTexts.removeGrant(tile.title, user.email)}
+                      aria-label={usersTexts.removeGrant(tile.title, who(user))}
                       disabled={waiting}
                       onClick={() => void change(tile.id, "revoke")}
                     >

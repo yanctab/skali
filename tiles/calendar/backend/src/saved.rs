@@ -7,7 +7,8 @@ use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
 use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::serde_json::json;
-use skali_module_api::{Ctx, Refused, UserId};
+use skali_module_api::sqlx::PgConnection;
+use skali_module_api::{Ctx, DeletionResult, Refused, UserId};
 
 use crate::repo;
 use crate::source::Kind;
@@ -84,6 +85,14 @@ pub async fn save(
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(_) => failed(),
     }
+}
+
+/// Removes the saved filters of a user whose account is being deleted
+/// (ADR 0037 §5).
+pub async fn forget(db: &mut PgConnection, user: UserId) -> DeletionResult {
+    repo::delete_filters(db, user)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 fn failed() -> Response {

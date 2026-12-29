@@ -149,3 +149,24 @@ fn a_saved_filter_holds_nothing_of_the_user_but_the_id() {
         );
     });
 }
+
+#[test]
+fn a_deleted_users_saved_filters_are_removed_and_no_one_elses() {
+    run(async {
+        let (app, admin) = app().await;
+        let other = app.user("member@club.example").await;
+        app.grant_to_user("calendar", "member@club.example").await;
+        app.send(&admin, "PUT", "/filter", filter("P12")).await;
+        app.send(&other, "PUT", "/filter", filter("F9")).await;
+        let member = app.user_id("member@club.example").await;
+        let deleted = app.delete_user(member).await;
+        let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM calendar.saved_filter")
+            .fetch_one(app.db())
+            .await
+            .unwrap();
+        assert_eq!(
+            (deleted, kept, saved(&app, &admin, "/filter").await),
+            (Ok(()), 1, filter("P12"))
+        );
+    });
+}

@@ -1,9 +1,12 @@
 //! The accounts in the database.
 
 use std::collections::HashMap;
+use std::panic::AssertUnwindSafe;
 
 use chrono::{DateTime, Utc};
+use futures_util::FutureExt;
 use serde::Serialize;
+use skali_module_api::{ListedUser, UserStatus};
 use sqlx::{PgPool, Row};
 
 pub type UserId = i64;
@@ -82,6 +85,23 @@ pub enum Change {
     NotFound,
     /// The account is the only active admin; nothing was changed.
     LastAdmin,
+    /// The account is registered, without an address: it cannot be an
+    /// admin, disabled or given a password (ADR 0037); nothing was changed.
+    Registered,
+}
+
+/// Whether the account is registered, holding its row until the
+/// transaction ends.
+async fn is_registered(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user: UserId,
+) -> Result<bool, sqlx::Error> {
+    let status: Option<String> =
+        sqlx::query_scalar("SELECT status FROM skali.users WHERE id = $1 FOR UPDATE")
+            .bind(user)
+            .fetch_optional(&mut **tx)
+            .await?;
+    Ok(status.as_deref() == Some("registered"))
 }
 
 /// The addresses of the active admins, by user id.
@@ -109,7 +129,7 @@ async fn is_last_admin(
 }
 
 /// What deleting an account came to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Erasure {
     Done,
     /// There is no such account, or it is already deleted.
@@ -118,13 +138,19 @@ pub enum Erasure {
     LastAdmin,
     /// The account is the actor's own; nothing was changed.
     OwnAccount,
+    /// The module with this id could not remove what it holds about the
+    /// person; nothing was changed.
+    ModuleFailed(String),
 }
 
 /// Deletes an account as ADR 0016 says: the row stays, without personal
 /// data, and everything else that is about the person goes. Every table
-/// that holds user data is handled here, inside the caller's transaction.
+/// that holds user data is handled here, and each module of the build handles
+/// its own, inside the caller's transaction. Unless the answer is `Done` the
+/// caller does not commit it.
 pub async fn erase_account(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    modules: &[skali_module_api::Module],
     actor: UserId,
     user: UserId,
 ) -> Result<Erasure, sqlx::Error> {
@@ -134,7 +160,7 @@ pub async fn erase_account(
     let last_admin = is_last_admin(tx, user).await?;
     // Locking the row makes a second deletion, and every write that
     // checks the status, wait for this one.
-    let email: Option<String> = sqlx::query_scalar(
+    let email: Option<Option<String>> = sqlx::query_scalar(
         "SELECT email FROM skali.users WHERE id = $1 AND status <> 'deleted' FOR UPDATE",
     )
     .bind(user)
@@ -145,6 +171,9 @@ pub async fn erase_account(
     };
     if last_admin {
         return Ok(Erasure::LastAdmin);
+    }
+    if let Some(module) = forget_in_modules(tx, modules, user).await? {
+        return Ok(Erasure::ModuleFailed(module));
     }
     for statement in [
         "UPDATE skali.users SET status = 'deleted', deleted_at = now(), updated_at = now(),
@@ -159,9 +188,47 @@ pub async fn erase_account(
     ] {
         sqlx::query(statement).bind(user).execute(&mut **tx).await?;
     }
-    super::throttle::forget_account(&mut **tx, &email).await?;
-    super::audit::erase_user(tx, user, &email).await?;
+    if let Some(email) = &email {
+        super::throttle::forget_account(&mut **tx, email).await?;
+    }
+    super::audit::erase_user(tx, user, email.as_deref()).await?;
     Ok(Erasure::Done)
+}
+
+/// Runs the deletion hook of every module that declares one, each with its
+/// schema as search path (ADR 0037 §5). Gives the module that failed, if one
+/// did.
+async fn forget_in_modules(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    modules: &[skali_module_api::Module],
+    user: UserId,
+) -> Result<Option<String>, sqlx::Error> {
+    for module in modules {
+        let Some(hook) = &module.user_deleted else {
+            continue;
+        };
+        sqlx::query("SELECT set_config('search_path', quote_ident($1), true)")
+            .bind(&module.id)
+            .execute(&mut **tx)
+            .await?;
+        let ran = AssertUnwindSafe(hook.run(tx, user)).catch_unwind().await;
+        let why = match ran {
+            Ok(Ok(())) => continue,
+            Ok(Err(error)) => error,
+            Err(_) => "it panicked".to_string(),
+        };
+        tracing::error!(
+            module = %module.id,
+            user,
+            error = %why,
+            "nothing was deleted: a module failed to remove what it holds about the user"
+        );
+        return Ok(Some(module.id.clone()));
+    }
+    sqlx::query("SET LOCAL search_path TO DEFAULT")
+        .execute(&mut **tx)
+        .await?;
+    Ok(None)
 }
 
 /// Sets or clears the admin flag. Clearing it on the only active admin
@@ -174,6 +241,9 @@ pub async fn set_admin_flag(
     let mut tx = pool.begin().await?;
     if !is_admin && is_last_admin(&mut tx, user).await? {
         return Ok(Change::LastAdmin);
+    }
+    if is_registered(&mut tx, user).await? {
+        return Ok(Change::Registered);
     }
     let done = sqlx::query(
         "UPDATE skali.users SET is_admin = $2, updated_at = now()
@@ -230,6 +300,9 @@ pub async fn set_status(
     let mut tx = pool.begin().await?;
     if status == Status::Disabled && is_last_admin(&mut tx, user).await? {
         return Ok(Change::LastAdmin);
+    }
+    if is_registered(&mut tx, user).await? {
+        return Ok(Change::Registered);
     }
     let done = sqlx::query(
         "UPDATE skali.users SET updated_at = now(),
@@ -290,7 +363,8 @@ pub async fn find_by_email(pool: &PgPool, email: &str) -> Result<Option<Account>
 pub async fn set_password_hash(pool: &PgPool, user: UserId, hash: &str) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO skali.password_credentials (user_id, hash)
-         SELECT id, $2 FROM skali.users WHERE id = $1 AND status <> 'deleted' FOR SHARE
+         SELECT id, $2 FROM skali.users
+         WHERE id = $1 AND status NOT IN ('registered', 'deleted') FOR SHARE
          ON CONFLICT (user_id) DO UPDATE SET hash = EXCLUDED.hash, set_at = now()",
     )
     .bind(user)
@@ -409,13 +483,52 @@ pub async fn assign_scoped_role(
 #[derive(Debug, Serialize)]
 pub struct UserSummary {
     pub id: UserId,
-    pub email: String,
+    /// None for a registered user (ADR 0037).
+    pub email: Option<String>,
     pub display_name: String,
     pub is_admin: bool,
     pub status: String,
     pub groups: Vec<String>,
     pub scoped_roles: Vec<super::ScopedRole>,
     pub last_login_at: Option<DateTime<Utc>>,
+}
+
+/// Every account that is not deleted, as a tile sees it (ADR 0037 §4).
+/// Those whose name has `like` in it, ignoring case and extra spaces, come
+/// first; each part is by name.
+pub async fn listed_users(
+    pool: &PgPool,
+    like: Option<&str>,
+) -> Result<Vec<ListedUser>, sqlx::Error> {
+    let plain = |name: &str| {
+        let words: Vec<&str> = name.split_whitespace().collect();
+        words.join(" ").to_lowercase()
+    };
+    let rows =
+        sqlx::query("SELECT id, display_name, status FROM skali.users WHERE status <> 'deleted'")
+            .fetch_all(pool)
+            .await?;
+    let mut users: Vec<ListedUser> = rows
+        .iter()
+        .map(|row| ListedUser {
+            id: row.get("id"),
+            name: row.get("display_name"),
+            status: match row.get("status") {
+                "registered" => UserStatus::Registered,
+                "invited" => UserStatus::Invited,
+                "active" => UserStatus::Active,
+                // Whatever else there is may not log in
+                _ => UserStatus::Disabled,
+            },
+        })
+        .collect();
+    let wanted = like.map(plain).filter(|like| !like.is_empty());
+    users.sort_by_cached_key(|user| {
+        let name = plain(&user.name);
+        let other = !wanted.as_ref().is_some_and(|like| name.contains(like));
+        (other, name, user.id)
+    });
+    Ok(users)
 }
 
 /// Creates an account in status `invited`; `None` when the email is taken.
@@ -435,6 +548,125 @@ pub async fn invite_user(
     .bind(normalise_email(email))
     .bind(display_name)
     .bind(actor)
+    .fetch_optional(pool)
+    .await?;
+    match row {
+        Some(row) => Ok(Some(summary_of(pool, &row).await?)),
+        None => Ok(None),
+    }
+}
+
+/// Creates an account in status `registered`: a name and no address
+/// (ADR 0037).
+pub async fn register_user(
+    pool: &PgPool,
+    name: &str,
+    actor: UserId,
+) -> Result<UserSummary, sqlx::Error> {
+    let row = sqlx::query(
+        "INSERT INTO skali.users (display_name, status, created_by)
+         VALUES ($1, 'registered', $2)
+         RETURNING id, email, display_name, is_admin, status, last_login_at",
+    )
+    .bind(name)
+    .bind(actor)
+    .fetch_one(pool)
+    .await?;
+    summary_of(pool, &row).await
+}
+
+/// What changing an account's address did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AddressChange {
+    /// A registered user got an address and is now invited.
+    Added,
+    /// An invited user got another one.
+    Changed,
+    /// An invited user lost it and is registered again.
+    Removed,
+}
+
+/// Why an account's address was not changed.
+#[derive(Debug)]
+pub enum AddressError {
+    /// There is no such account.
+    NotFound,
+    /// Only a registered or invited account's address can be changed.
+    Fixed,
+    /// There is no address to take away.
+    Registered,
+    /// Another account has the address.
+    Taken,
+    /// An admin cannot be registered, and so keeps an address.
+    AdminNeedsAddress,
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for AddressError {
+    fn from(error: sqlx::Error) -> Self {
+        AddressError::Database(error)
+    }
+}
+
+/// Gives a registered or invited account this address, or with `None`
+/// takes it away (ADR 0037 §2), and cancels every link issued before.
+pub async fn set_address(
+    pool: &PgPool,
+    actor: UserId,
+    user: UserId,
+    email: Option<&str>,
+) -> Result<AddressChange, AddressError> {
+    let mut tx = pool.begin().await?;
+    let row = sqlx::query(
+        "SELECT status, is_admin FROM skali.users
+         WHERE id = $1 AND status <> 'deleted' FOR UPDATE",
+    )
+    .bind(user)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AddressError::NotFound)?;
+    let change = match (row.get::<&str, _>("status"), email) {
+        ("registered", Some(_)) => AddressChange::Added,
+        ("registered", None) => return Err(AddressError::Registered),
+        ("invited", Some(_)) => AddressChange::Changed,
+        ("invited", None) if row.get("is_admin") => return Err(AddressError::AdminNeedsAddress),
+        ("invited", None) => AddressChange::Removed,
+        _ => return Err(AddressError::Fixed),
+    };
+    let updated = sqlx::query(
+        "UPDATE skali.users SET email = $2, updated_at = now(), updated_by = $3,
+             status = CASE WHEN $2::text IS NULL THEN 'registered' ELSE 'invited' END
+         WHERE id = $1",
+    )
+    .bind(user)
+    .bind(email.map(normalise_email))
+    .bind(actor)
+    .execute(&mut *tx)
+    .await;
+    match updated {
+        Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
+            return Err(AddressError::Taken)
+        }
+        other => other?,
+    };
+    sqlx::query(
+        "UPDATE skali.one_time_links SET cancelled_at = now()
+         WHERE user_id = $1 AND used_at IS NULL AND cancelled_at IS NULL",
+    )
+    .bind(user)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(change)
+}
+
+/// The account as the admin sees it; `None` when there is none.
+pub async fn summary(pool: &PgPool, user: UserId) -> Result<Option<UserSummary>, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT id, email, display_name, is_admin, status, last_login_at
+         FROM skali.users WHERE id = $1 AND status <> 'deleted'",
+    )
+    .bind(user)
     .fetch_optional(pool)
     .await?;
     match row {
@@ -475,6 +707,14 @@ async fn summary_of(
 /// The admin flag of an account; `None` when there is no such account.
 pub async fn admin_flag(pool: &PgPool, user: UserId) -> Result<Option<bool>, sqlx::Error> {
     sqlx::query_scalar("SELECT is_admin FROM skali.users WHERE id = $1 AND status <> 'deleted'")
+        .bind(user)
+        .fetch_optional(pool)
+        .await
+}
+
+/// The status of an account; `None` when there is no such account.
+pub async fn status_of(pool: &PgPool, user: UserId) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT status FROM skali.users WHERE id = $1 AND status <> 'deleted'")
         .bind(user)
         .fetch_optional(pool)
         .await

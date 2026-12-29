@@ -160,6 +160,51 @@ impl ApiError {
         }
     }
 
+    /// 400: a registered user has to have a name.
+    pub fn name_required() -> Self {
+        ApiError {
+            status: StatusCode::BAD_REQUEST,
+            reason: "name_required",
+            weakness: None,
+        }
+    }
+
+    /// 409: the user is registered, without an address, and cannot be this.
+    pub fn registered() -> Self {
+        ApiError {
+            status: StatusCode::CONFLICT,
+            reason: "registered",
+            weakness: None,
+        }
+    }
+
+    /// 400: the address is not well formed.
+    pub fn invalid_email() -> Self {
+        ApiError {
+            status: StatusCode::BAD_REQUEST,
+            reason: "invalid_email",
+            weakness: None,
+        }
+    }
+
+    /// 409: only a registered or invited user's address can be changed.
+    pub fn address_fixed() -> Self {
+        ApiError {
+            status: StatusCode::CONFLICT,
+            reason: "address_fixed",
+            weakness: None,
+        }
+    }
+
+    /// 409: an admin cannot be left without an address.
+    pub fn admin_needs_address() -> Self {
+        ApiError {
+            status: StatusCode::CONFLICT,
+            reason: "admin_needs_address",
+            weakness: None,
+        }
+    }
+
     /// 409: the change would leave no active admin.
     pub fn last_admin() -> Self {
         ApiError {

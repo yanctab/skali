@@ -8,7 +8,7 @@ import { UsersPage } from "./UsersPage";
 
 describe("the form sections of the users and groups pages", () => {
   it.each<[string, ComponentType]>([
-    ["Invite a user", UsersPage],
+    ["Add a user", UsersPage],
     ["Create a group", GroupsPage],
   ])("is labelled by its heading: %s", (heading, Page) => {
     const markup = renderToStaticMarkup(h(SessionProvider, null, h(MemoryRouter, null, h(Page))));
