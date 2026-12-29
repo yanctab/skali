@@ -1,17 +1,19 @@
 import { addDays, capitalised, inWords, monday, monthDays } from "@skali/kit";
 import { dayName } from "./schedule";
+import { calendarTexts } from "./texts";
 
 export const views = ["list", "day", "week", "month"] as const;
 export type View = (typeof views)[number];
 /** A view of one period of time; the list runs on. */
 export type PeriodView = Exclude<View, "list">;
 
-export const viewNames: Record<View, string> = {
-  list: "List",
-  day: "Day",
-  week: "Week",
-  month: "Month",
-};
+export const viewName = (view: View) =>
+  ({
+    list: calendarTexts.viewList,
+    day: calendarTexts.day,
+    week: calendarTexts.viewWeek,
+    month: calendarTexts.viewMonth,
+  })[view];
 
 export interface Period {
   /** The first and last day that is read, both included. */

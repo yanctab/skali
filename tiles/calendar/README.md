@@ -60,6 +60,13 @@ After a change of the timezone, a stored time is the same instant as before, tol
 The next sync of a source reads its feed's local times again, in the new zone, and updates the
 events it moves.
 
+## The texts of the pages
+
+The club calendar, the team calendar and the game schedule are in the language in force, with their
+views, filters and event form; their texts are in `frontend/src/texts/`, `en.ts` and `sv.ts`
+([ADR 0032](../../docs/adr/0032-interface-language.md)). Titles, team names and venues are shown as
+written.
+
 ## The language of the weekend post
 
 What the module writes on the server for people to read is in the language in force, which is

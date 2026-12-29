@@ -10,7 +10,8 @@ import {
   type EventFields,
 } from "./eventFields";
 import type { Kind } from "./query";
-import { kindNames } from "./schedule";
+import { kindName, kinds as everyKind } from "./schedule";
+import { calendarTexts } from "./texts";
 
 interface EventFormProps {
   initial: EventFields;
@@ -29,7 +30,7 @@ interface EventFormProps {
 /** An event or a game, written by hand. */
 export function EventForm({
   initial,
-  kinds = Object.keys(kindNames) as Kind[],
+  kinds = [...everyKind],
   teams,
   submit,
   save,
@@ -95,8 +96,8 @@ export function EventForm({
     <form ref={form} onSubmit={send} className="flex max-w-2xl flex-col gap-4">
       {message && <Message>{message}</Message>}
       <FormField
-        label="Title"
-        hint={isGame(fields.kind) ? "Can be left empty when both teams are filled in." : undefined}
+        label={calendarTexts.titleLabel}
+        hint={isGame(fields.kind) ? calendarTexts.titleHint : undefined}
         error={lacking.title}
       >
         {/* The form opens above what was tapped: the focus brings it into view. Not
@@ -104,16 +105,16 @@ export function EventForm({
         <TextInput autoFocus aria-required={!calledByTeams(fields)} {...input("title")} />
       </FormField>
       <div className="grid gap-4 sm:grid-cols-2">
-        <FormField label="Kind">
+        <FormField label={calendarTexts.kind}>
           <Select {...input("kind")}>
             {offered.map((kind) => (
               <option key={kind} value={kind}>
-                {kindNames[kind]}
+                {kindName(kind)}
               </option>
             ))}
           </Select>
         </FormField>
-        <FormField label="Team" hint="Pick one or type a new one. Empty for a club event.">
+        <FormField label={calendarTexts.team} hint={calendarTexts.teamHint}>
           <TextInput list={known} {...input("team")} />
         </FormField>
         <datalist id={known}>
@@ -121,34 +122,34 @@ export function EventForm({
             <option key={team} value={team} />
           ))}
         </datalist>
-        <FormField label="Starts">
+        <FormField label={calendarTexts.starts}>
           {time({
             value: fields.startsAt,
             onChange: (event) => setFields(movedTo(fields, event.target.value)),
           })}
         </FormField>
-        <FormField label="Ends">{time(input("endsAt"))}</FormField>
+        <FormField label={calendarTexts.ends}>{time(input("endsAt"))}</FormField>
       </div>
-      <FormField label="Venue">
+      <FormField label={calendarTexts.venue}>
         <TextInput {...input("venue")} />
       </FormField>
       {isGame(fields.kind) && (
         <div className="grid gap-4 sm:grid-cols-2">
-          <FormField label="Home team" error={lacking.home}>
+          <FormField label={calendarTexts.homeTeam} error={lacking.home}>
             <TextInput {...input("home")} />
           </FormField>
-          <FormField label="Away team" error={lacking.away}>
+          <FormField label={calendarTexts.awayTeam} error={lacking.away}>
             <TextInput {...input("away")} />
           </FormField>
-          <FormField label="Series">
+          <FormField label={calendarTexts.series}>
             <TextInput {...input("series")} />
           </FormField>
-          <FormField label="Gathering" hint="Empty when it is at the start.">
+          <FormField label={calendarTexts.gathering} hint={calendarTexts.gatheringHint}>
             <TextInput type="time" {...input("gathering")} />
           </FormField>
         </div>
       )}
-      <FormField label="Description">
+      <FormField label={calendarTexts.description}>
         <TextArea {...input("description")} />
       </FormField>
       <div className="flex items-center gap-2">
@@ -156,13 +157,13 @@ export function EventForm({
           {submit}
         </Button>
         <Button variant="quiet" onClick={cancel}>
-          Cancel
+          {calendarTexts.cancelForm}
         </Button>
         {/* Away from the two that are used most */}
         {remove && (
           <span className="ml-auto">
             <Button variant="quiet" onClick={remove}>
-              Delete
+              {calendarTexts.delete}
             </Button>
           </span>
         )}

@@ -162,20 +162,19 @@ export function movedTo(fields: EventFields, startsAt: string): EventFields {
 }
 
 /** Why the server refused a change, by its reason. */
-const refusals: Record<string, string> = {
-  title_empty:
-    "The event needs a title. A match or a cup with both a home and an away team can do without one.",
-  time_invalid: "Fill in both when it starts and when it ends.",
-  end_before_start: "It cannot end before it starts.",
-  event_unknown: "The event is gone. Reload the page.",
-  event_imported: "This event comes from the calendar feed: change it there.",
+const refusals: Record<string, () => string> = {
+  title_empty: () => calendarTexts.titleNeeded,
+  time_invalid: () => calendarTexts.timesMissing,
+  end_before_start: () => calendarTexts.endBeforeStart,
+  event_unknown: () => calendarTexts.eventGone,
+  event_imported: () => calendarTexts.eventFromFeed,
 };
 
 export function refusal(error: unknown): string {
   const refused = error instanceof ApiError ? error : null;
   // The grant to edit was taken away: trying again cannot help
-  if (refused?.status === 403) return "You may no longer change the calendar.";
-  return refusals[refused?.reason ?? ""] ?? "Could not save the change. Try again.";
+  if (refused?.status === 403) return calendarTexts.mayNotChange;
+  return refusals[refused?.reason ?? ""]?.() ?? calendarTexts.changeFailed;
 }
 
 /** What can take the focus back, such as the button that opened a form. */

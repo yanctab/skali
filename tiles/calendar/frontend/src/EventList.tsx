@@ -1,12 +1,14 @@
 import { Badge, Button, LeadNote, Panel, Row, RowList, SectionTitle, lastDay } from "@skali/kit";
 import type { Changes } from "./eventFields";
-import { byDay, clock, day, dayName, kindNames, kindTones, type CalendarEvent } from "./schedule";
+import type { Noun } from "./query";
+import { byDay, clock, day, dayName, kindName, kindTones, type CalendarEvent } from "./schedule";
+import { calendarTexts } from "./texts";
 
 interface EventListProps {
   /** The earliest first. */
   events: CalendarEvent[];
   /** What they are called; events without it. */
-  noun?: string;
+  noun?: Noun;
   /** Whether there are events after these. */
   more: boolean;
   /** Whether there may be events before these. */
@@ -38,7 +40,7 @@ export function EventList({
       {earlier && (
         <div>
           <Button variant="quiet" size="sm" onClick={onEarlier}>
-            Earlier
+            {calendarTexts.earlier}
           </Button>
         </div>
       )}
@@ -57,7 +59,7 @@ export function EventList({
       {more && (
         <div>
           <Button variant="secondary" onClick={onMore}>
-            Show later {noun}
+            {noun === "games" ? calendarTexts.laterGames : calendarTexts.laterEvents}
           </Button>
         </div>
       )}
@@ -77,14 +79,14 @@ function EventRow({ event, changes, onOpen }: EventRowProps) {
       onOpen={onOpen && (() => onOpen(event))}
       lead={
         event.all_day ? (
-          "All day"
+          calendarTexts.allDay
         ) : (
           <>
             {clock(event.starts_at)}
             {/* The end of a later day is told with its day, beside */}
             {last === day(event.starts_at) && (
               <LeadNote>
-                <span className="sr-only">to </span>
+                <span className="sr-only">{calendarTexts.to} </span>
                 {clock(event.ends_at)}
               </LeadNote>
             )}
@@ -94,29 +96,34 @@ function EventRow({ event, changes, onOpen }: EventRowProps) {
       title={event.home && event.away ? `${event.home} – ${event.away}` : event.title}
       marks={
         <>
-          {cancelled && <Badge tone="danger">Cancelled</Badge>}
+          {cancelled && <Badge tone="danger">{calendarTexts.cancelled}</Badge>}
           {event.team && <Badge>{event.team}</Badge>}
-          <Badge tone={kindTones[event.kind]}>{kindNames[event.kind]}</Badge>
-          {event.origin === "manual" && <Badge>Added in skali</Badge>}
+          <Badge tone={kindTones[event.kind]}>{kindName(event.kind)}</Badge>
+          {event.origin === "manual" && <Badge>{calendarTexts.addedInSkali}</Badge>}
         </>
       }
     >
       {last !== day(event.starts_at) && (
         <p>
-          Until {dayName(last)}
-          {!event.all_day && ` at ${clock(event.ends_at)}`}
+          {event.all_day
+            ? calendarTexts.until(dayName(last))
+            : calendarTexts.untilAt(dayName(last), clock(event.ends_at))}
         </p>
       )}
-      {gathers && <p className="font-semibold text-text">Gather at {clock(event.gathers_at)}</p>}
+      {gathers && (
+        <p className="font-semibold text-text">{calendarTexts.gatherAt(clock(event.gathers_at))}</p>
+      )}
       {event.venue && <p>{event.venue}</p>}
       {event.series && <p>{event.series}</p>}
       {changes && event.origin === "manual" && (
         <div className="relative flex w-fit gap-2 pt-1.5">
           <Button variant="secondary" size="sm" onClick={() => changes.onEdit(event)}>
-            Edit<span className="sr-only"> {event.title}</span>
+            {calendarTexts.edit}
+            <span className="sr-only"> {event.title}</span>
           </Button>
           <Button variant="quiet" size="sm" onClick={() => changes.onDelete(event)}>
-            Delete<span className="sr-only"> {event.title}</span>
+            {calendarTexts.delete}
+            <span className="sr-only"> {event.title}</span>
           </Button>
         </div>
       )}

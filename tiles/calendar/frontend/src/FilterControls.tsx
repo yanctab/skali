@@ -1,9 +1,8 @@
 import { Checkbox, FormField, Hint, MultiSelect, Select, Switch } from "@skali/kit";
 import type { ReactNode } from "react";
-import type { Filter, Kind, Origin, Season } from "./query";
-import { kindNames } from "./schedule";
-
-const originNames: Record<Origin, string> = { svenskalag: "Svenskalag", manual: "Skali" };
+import type { Filter, Kind, Season } from "./query";
+import { kindName, kinds as everyKind } from "./schedule";
+import { calendarTexts } from "./texts";
 
 interface FilterControlsProps {
   filter: Filter;
@@ -22,7 +21,7 @@ export function FilterControls({
   filter,
   teams,
   seasons,
-  kinds = Object.keys(kindNames) as Kind[],
+  kinds = [...everyKind],
   clubSwitch = true,
   onChange,
 }: FilterControlsProps) {
@@ -30,23 +29,23 @@ export function FilterControls({
   return (
     // As wide as the panel, so that the teams' dropdown has room for its names
     <div className="flex flex-col gap-5 self-stretch">
-      <Hint>Where nothing is picked, everything is listed.</Hint>
+      <Hint>{calendarTexts.filtersHint}</Hint>
       {teams.length > 0 && (
         <MultiSelect
-          label="Teams"
-          empty="All teams"
+          label={calendarTexts.teams}
+          empty={calendarTexts.allTeams}
           options={teams}
           picked={filter.teams}
           onPick={(teams) => change({ teams })}
         />
       )}
       <div className="max-w-xs">
-        <FormField label="Season">
+        <FormField label={calendarTexts.season}>
           <Select
             value={filter.season}
             onChange={(event) => change({ season: event.target.value })}
           >
-            <option value="">All seasons</option>
+            <option value="">{calendarTexts.allSeasons}</option>
             {seasons.map(({ name }) => (
               <option key={name} value={name}>
                 {name}
@@ -56,20 +55,23 @@ export function FilterControls({
         </FormField>
       </div>
       <Choices
-        legend="Kinds"
-        options={kinds.map((kind) => [kind, kindNames[kind]])}
+        legend={calendarTexts.kinds}
+        options={kinds.map((kind) => [kind, kindName(kind)])}
         picked={filter.kinds}
         onPick={(kinds) => change({ kinds })}
       />
       <Choices
-        legend="Added in"
-        options={Object.entries(originNames) as [Origin, string][]}
+        legend={calendarTexts.addedIn}
+        options={[
+          ["svenskalag", calendarTexts.svenskalag],
+          ["manual", calendarTexts.skali],
+        ]}
         picked={filter.origins}
         onPick={(origins) => change({ origins })}
       />
       {clubSwitch && (
         <Switch
-          label="Show club events"
+          label={calendarTexts.showClubEvents}
           checked={filter.club}
           onChange={(event) => change({ club: event.target.checked })}
         />
@@ -87,11 +89,11 @@ interface TeamPickerProps {
 
 /** The teams of a calendar that is about teams: always in view. */
 export function TeamPicker({ teams, picked, onPick }: TeamPickerProps) {
-  if (teams?.length === 0) return <p>There are no teams in the calendar yet.</p>;
+  if (teams?.length === 0) return <p>{calendarTexts.noTeams}</p>;
   return (
     <MultiSelect
-      label="Teams"
-      empty="Pick teams"
+      label={calendarTexts.teams}
+      empty={calendarTexts.pickTeams}
       options={teams ?? []}
       picked={picked}
       onPick={onPick}

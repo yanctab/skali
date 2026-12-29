@@ -1,7 +1,7 @@
 import { Badge, Button, Dialog, Message, PlainText, lastDay, type TilePageProps } from "@skali/kit";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Changes } from "./eventFields";
-import { clock, day, dayName, kindTones, type CalendarEvent } from "./schedule";
+import { clock, day, dayName, kindName, kindTones, type CalendarEvent } from "./schedule";
 import { calendarTexts } from "./texts";
 
 /**
@@ -30,14 +30,6 @@ interface EventDetailsProps {
   focusDelete?: boolean;
   onClose: () => void;
 }
-
-const kindName = (kind: CalendarEvent["kind"]) =>
-  ({
-    match: calendarTexts.kindMatch,
-    cup: calendarTexts.kindCup,
-    practice: calendarTexts.kindPractice,
-    event: calendarTexts.kindEvent,
-  })[kind];
 
 /** When it is: a day with its times, or from one day to another. */
 function when(event: CalendarEvent): [string, ReactNode][] {

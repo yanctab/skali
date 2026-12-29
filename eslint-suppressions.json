@@ -39,31 +39,6 @@
       "count": 3
     }
   },
-  "tiles/calendar/frontend/src/CalendarPage.tsx": {
-    "skali/page-texts": {
-      "count": 19
-    }
-  },
-  "tiles/calendar/frontend/src/CalendarViews.tsx": {
-    "skali/page-texts": {
-      "count": 8
-    }
-  },
-  "tiles/calendar/frontend/src/EventForm.tsx": {
-    "skali/page-texts": {
-      "count": 16
-    }
-  },
-  "tiles/calendar/frontend/src/EventList.tsx": {
-    "skali/page-texts": {
-      "count": 11
-    }
-  },
-  "tiles/calendar/frontend/src/FilterControls.tsx": {
-    "skali/page-texts": {
-      "count": 13
-    }
-  },
   "tiles/calendar/frontend/src/Runs.tsx": {
     "skali/page-texts": {
       "count": 21
@@ -82,11 +57,6 @@
   "tiles/calendar/frontend/src/SyncPage.tsx": {
     "skali/page-texts": {
       "count": 24
-    }
-  },
-  "tiles/calendar/frontend/src/eventFields.ts": {
-    "skali/page-texts": {
-      "count": 7
     }
   },
   "tiles/calendar/frontend/src/post/Background.tsx": {
@@ -127,21 +97,6 @@
   "tiles/calendar/frontend/src/post/Venues.tsx": {
     "skali/page-texts": {
       "count": 11
-    }
-  },
-  "tiles/calendar/frontend/src/query.ts": {
-    "skali/page-texts": {
-      "count": 4
-    }
-  },
-  "tiles/calendar/frontend/src/schedule.ts": {
-    "skali/page-texts": {
-      "count": 4
-    }
-  },
-  "tiles/calendar/frontend/src/view.ts": {
-    "skali/page-texts": {
-      "count": 4
     }
   },
   "tiles/context/frontend/src/AdminPage.tsx": {
