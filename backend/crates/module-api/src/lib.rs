@@ -92,9 +92,17 @@
 //! `-`. `skali mcp list` and `skali mcp call` try them from the command
 //! line.
 //!
+//! # Modules that need each other
+//!
+//! A module that offers data to another has a small crate with the name of the
+//! offer and the types of its answer, an [`Offer`]. It declares
+//! `.offers(Roster, roster)`, the other module `.needs(Roster)` and asks with
+//! `ctx.ask(Roster).await?` (ADR 0036). Both depend on the offer crate, never
+//! on each other.
+//!
 //! # The context
 //!
-//! A handler, command or tick that takes a [`Ctx`] gets ten things: who is acting
+//! A handler, command or tick that takes a [`Ctx`] gets eleven things: who is acting
 //! ([`Ctx::actor`]), the permission check for a further action
 //! ([`Ctx::authorize`]), the database ([`Ctx::db`]), the audit log
 //! ([`Ctx::audit`]), the display names of users by their ids
@@ -102,7 +110,8 @@
 //! ([`Ctx::users`], ADR 0037), outgoing mail ([`Ctx::mail`], ADR 0031), also
 //! to every admin ([`Outgoing::send_to_admins`]), skali's one timezone
 //! ([`Ctx::timezone`], ADR 0030), the language in force ([`Ctx::language`],
-//! ADR 0032) and the address of a page ([`Ctx::page_url`], ADR 0034). The database is skali's
+//! ADR 0032), the address of a page ([`Ctx::page_url`], ADR 0034) and what
+//! other modules offer ([`Ctx::ask`], ADR 0036). The database is skali's
 //! one pool; a tile names its tables with its schema, which is its id
 //! (`hello.greeting`). sqlx is re-exported as [`sqlx`].
 
@@ -119,6 +128,7 @@ mod ctx;
 mod deletion;
 mod mail;
 mod note;
+mod offer;
 mod tick;
 mod tool;
 mod users;
@@ -134,6 +144,7 @@ pub use mail::{
     SenderRead, Sent, StateRead,
 };
 pub use note::{NoteHook, NoteTone, TileNote};
+pub use offer::{AskError, Offer, Offered};
 pub use skali_module_api_macros::embed_migrations;
 pub use tick::{Tick, TickResult};
 pub use tool::{Tool, ToolResult};
@@ -475,6 +486,10 @@ pub struct Module {
     /// What skali calls when an account is deleted.
     #[serde(skip)]
     pub user_deleted: Option<UserDeletedHook>,
+    /// The offers of other modules it cannot do without, by name (ADR 0036).
+    pub needs: Vec<String>,
+    /// What it offers other modules.
+    pub offers: Vec<Offered>,
 }
 
 impl Module {
@@ -492,6 +507,8 @@ impl Module {
             tick: None,
             notes: Vec::new(),
             user_deleted: None,
+            needs: Vec::new(),
+            offers: Vec::new(),
         }
     }
 
@@ -554,6 +571,26 @@ impl Module {
         H: for<'a> ForgetUser<'a> + Send + Sync + 'static,
     {
         self.user_deleted = Some(UserDeletedHook::new(handler));
+        self
+    }
+
+    /// Says that the module asks for `offer`, which another module has to
+    /// offer: a build where none does is refused.
+    pub fn needs<O: Offer>(mut self, _offer: O) -> Self {
+        self.needs.push(O::NAME.to_string());
+        self
+    }
+
+    /// Offers `offer` to the modules that need it. The function gets the
+    /// database pool and nothing of who asks, reads the module's own tables
+    /// only and changes nothing (ADR 0036 §4).
+    pub fn offers<O, H, F>(mut self, _offer: O, handler: H) -> Self
+    where
+        O: Offer,
+        H: Fn(sqlx::PgPool) -> F + Send + Sync + 'static,
+        F: std::future::Future<Output = Result<O::Answer, sqlx::Error>> + Send + 'static,
+    {
+        self.offers.push(Offered::new::<O, _, _>(handler));
         self
     }
 

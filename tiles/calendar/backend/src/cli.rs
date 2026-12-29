@@ -12,6 +12,7 @@ use skali_module_api::{CommandResult, Ctx};
 
 use crate::api::{self, RemoveError, SaveError, SourceInput, SyncSourceError};
 use crate::manual;
+use crate::pairs;
 use crate::repo::Stored;
 use crate::source::{
     default_practice_words, Event, Invalid, Kind, Reason, Skipped, Source, SourceRecord, Status,
@@ -66,6 +67,10 @@ pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
         return Err("sync takes one source and its options; see --help".to_string());
     }
     let source = named(&ctx, &matches).await?;
+    let set_up = pairs::teams_set_up(&ctx).await;
+    if !set_up.map_err(|_| "could not read the teams".to_string())? {
+        return Err("set up and sync the teams first, in the teams settings".to_string());
+    }
     let file = matches.get_one::<std::path::PathBuf>("file");
     let fetched = api::fetched(&source);
     // Read or fetched only once the sync asks for it. The path is not

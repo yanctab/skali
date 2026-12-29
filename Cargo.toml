@@ -7,6 +7,7 @@ members = [
     "tiles/calendar/backend",
     "tiles/context/backend",
     "tiles/hello/backend",
+    "tiles/teams/api",
     "tiles/teams/backend",
 ]
 

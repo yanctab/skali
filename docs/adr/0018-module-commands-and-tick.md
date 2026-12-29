@@ -10,6 +10,7 @@
 - Revised by: ADR 0031 (§6: mail is skali's, sent through the contract; §1: `mail` is a reserved
   name)
 - Revised by: ADR 0033 (§1: `secret-key` is a reserved name)
+- Revised by: ADR 0036 (§6: a module may also depend on another module's offer crate)
 
 ## Context
 

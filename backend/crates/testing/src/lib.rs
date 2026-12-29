@@ -44,6 +44,14 @@
 //! assert_eq!(app.delete_user(bo).await, Ok(()));
 //! ```
 //!
+//! A tile that needs what another module offers gives the answer itself
+//! (ADR 0036), and one that offers reads its own with [`TestApp::offered`].
+//!
+//! ```ignore
+//! let app = TestApp::with_offer(crate::module(), Roster, vec![team]).await;
+//! let teams = TestApp::new(crate::module()).await.offered(Roster).await;
+//! ```
+//!
 //! No test sends mail: [`TestApp::outbox`] holds what the tile sent.
 //!
 //! ```ignore

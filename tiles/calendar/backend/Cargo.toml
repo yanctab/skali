@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 skali-module-api = { path = "../../../backend/crates/module-api" }
+tile-teams-api = { path = "../../teams/api" }
 chrono = { version = "0.4", default-features = false, features = ["now", "serde"] }
 chrono-tz = { version = "0.10", default-features = false }
 # TLS is rustls with its own root certificates: no system library is needed

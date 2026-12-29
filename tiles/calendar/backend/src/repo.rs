@@ -467,3 +467,40 @@ pub async fn delete_filter(db: &PgPool, user_id: UserId, tile_id: &str) -> Resul
         .await?;
     Ok(())
 }
+
+/// The pairs chosen by hand: the calendar's team and the id in `teams`, none
+/// for "No team".
+pub async fn team_pairs(db: &PgPool) -> Result<Vec<(String, Option<i64>)>, sqlx::Error> {
+    sqlx::query_as("SELECT team, team_id FROM calendar.team_pair")
+        .fetch_all(db)
+        .await
+}
+
+/// What an admin chose for a calendar team.
+#[derive(Debug, Clone, Copy)]
+pub enum PairChoice {
+    /// This team of `teams`.
+    Team(i64),
+    /// No team: unpaired, whatever its name.
+    NoTeam,
+    /// Paired by its name again: the choice is forgotten.
+    ByName,
+}
+
+/// Stores the choice for a calendar team, or forgets it.
+pub async fn save_team_pair(
+    db: &PgPool,
+    team: &str,
+    choice: PairChoice,
+) -> Result<(), sqlx::Error> {
+    let upsert = "INSERT INTO calendar.team_pair (team, team_id) VALUES ($1, $2)
+                  ON CONFLICT (team) DO UPDATE SET team_id = EXCLUDED.team_id";
+    let query = match choice {
+        PairChoice::Team(id) => sqlx::query(upsert).bind(team).bind(Some(id)),
+        PairChoice::NoTeam => sqlx::query(upsert).bind(team).bind(None::<i64>),
+        PairChoice::ByName => {
+            sqlx::query("DELETE FROM calendar.team_pair WHERE team = $1").bind(team)
+        }
+    };
+    query.execute(db).await.map(|_| ())
+}

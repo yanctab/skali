@@ -48,6 +48,10 @@ pub struct ModuleView<'a> {
     pub tools: Vec<ToolView<'a>>,
     /// Whether `skali tick` calls the module.
     pub tick: bool,
+    /// The offers of other modules it cannot do without (ADR 0036).
+    pub needs: &'a [String],
+    /// What it offers other modules.
+    pub offers: Vec<&'a str>,
     pub roles: Vec<&'a str>,
 }
 
@@ -180,6 +184,8 @@ fn view(module: &Module) -> ModuleView<'_> {
             })
             .collect(),
         tick: module.tick.is_some(),
+        needs: &module.needs,
+        offers: module.offers.iter().map(|offer| offer.name()).collect(),
         roles: module.roles(),
     }
 }
@@ -239,6 +245,12 @@ pub fn as_text(description: &Description) -> String {
         }
         if module.tick {
             out.push_str("  tick        run by skali tick\n");
+        }
+        for need in module.needs {
+            out.push_str(&format!("  needs       {need}\n"));
+        }
+        for offer in &module.offers {
+            out.push_str(&format!("  offers      {offer}\n"));
         }
         for scope_type in module.scope_types {
             out.push_str(&format!(
@@ -536,6 +548,36 @@ mod tests {
         assert_eq!(json["modules"][0]["tick"], true);
         assert!(
             text.contains("\n  tick        run by skali tick\n"),
+            "{text}"
+        );
+    }
+
+    struct Roster;
+
+    impl skali_module_api::Offer for Roster {
+        const NAME: &'static str = "teams.roster";
+        type Answer = ();
+    }
+
+    #[test]
+    fn what_a_module_needs_and_offers_is_listed_in_both_forms() {
+        let modules = [
+            Module::new("calendar").needs(Roster),
+            Module::new("teams").offers(Roster, |_| async { Ok(()) }),
+        ];
+        let description = describe(build("demo"), &modules, layout());
+        let json = serde_json::to_value(&description).unwrap();
+        let text = as_text(&description);
+        assert_eq!(
+            (&json["modules"][0]["needs"], &json["modules"][1]["offers"]),
+            (
+                &serde_json::json!(["teams.roster"]),
+                &serde_json::json!(["teams.roster"])
+            )
+        );
+        assert!(
+            text.contains("\n  needs       teams.roster\n")
+                && text.contains("\n  offers      teams.roster\n"),
             "{text}"
         );
     }

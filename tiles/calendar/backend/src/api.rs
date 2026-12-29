@@ -17,7 +17,7 @@ use skali_module_api::{sqlx, Ctx};
 use crate::events::{Filter, Page};
 use crate::source::{Invalid, Kind, Skipped, Source, SourceRecord, Status};
 use crate::sync::{self, By, Counts, Outcome, Preview, Run, SyncError, Trigger};
-use crate::{events, fetch, repo, season, zone};
+use crate::{events, fetch, pairs, repo, season, zone};
 
 /// A source as it is written: its name, whether it syncs daily, and its kind
 /// with the settings.
@@ -692,6 +692,11 @@ pub async fn sync_now(ctx: Ctx, Path(id): Path<i64>, Json(asked): Json<SyncNow>)
         Ok(None) => return refused(StatusCode::NOT_FOUND, "source_unknown"),
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
+    match pairs::teams_set_up(&ctx).await {
+        Ok(true) => {}
+        Ok(false) => return refused(StatusCode::CONFLICT, "teams_first"),
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
     // A task of its own: a closed page drops the request, and the sync must
     // still come to its end, logged and audited
     let timezone = zone::of(&ctx);

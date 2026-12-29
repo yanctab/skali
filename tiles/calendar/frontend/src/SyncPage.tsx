@@ -10,8 +10,9 @@ import {
   SectionTitle,
   type TilePageProps,
 } from "@skali/kit";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Runs, type Run } from "./Runs";
+import { TeamsFirst, useTeamsSettingsOpen } from "./TeamsFirst";
 import { calendarTexts } from "./texts";
 
 interface Source {
@@ -26,10 +27,11 @@ interface Status {
   runs: Run[];
 }
 
-/** Why the server did not sync. */
-export function refusal(error: unknown): string {
+/** Why the server did not sync; `teamsOpen` whether the person may open the teams settings. */
+export function refusal(error: unknown, teamsOpen = false): ReactNode {
   if (error instanceof ApiError) {
     if (error.status === 403) return calendarTexts.mayNotSync;
+    if (error.reason === "teams_first") return <TeamsFirst teamsOpen={teamsOpen} />;
     if (error.reason === "sync_running") return calendarTexts.syncRunning;
     if (error.reason === "source_unknown") return calendarTexts.sourceUnknown;
   }
@@ -42,6 +44,7 @@ export function SyncPage({ client, moduleId }: TilePageProps) {
   const [sources, setSources] = useState<Source[] | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [failed, setFailed] = useState(false);
+  const teamsOpen = useTeamsSettingsOpen(client);
 
   useEffect(() => {
     client.readModule<{ sources: Source[]; is_admin: boolean }>(moduleId, "/sync/sources").then(
@@ -78,6 +81,7 @@ export function SyncPage({ client, moduleId }: TilePageProps) {
           <SourceSync
             key={source.id}
             source={source}
+            teamsOpen={teamsOpen}
             sync={(confirm) =>
               client.postModule<Run>(moduleId, `/sync/sources/${source.id}`, { confirm })
             }
@@ -92,19 +96,21 @@ export function SyncPage({ client, moduleId }: TilePageProps) {
 
 interface SourceSyncProps {
   source: Source;
+  /** Whether the person may open the teams settings, to be linked to them. */
+  teamsOpen?: boolean;
   sync: (confirm: boolean) => Promise<Run>;
   read: () => Promise<Status>;
 }
 
 /** One source: whether it syncs daily, Sync now and its last runs. */
-export function SourceSync({ source, sync, read }: SourceSyncProps) {
+export function SourceSync({ source, sync, read, teamsOpen = false }: SourceSyncProps) {
   const [status, setStatus] = useState<Status | null>(null);
   const [unread, setUnread] = useState(false);
   // Only the answer to the latest read counts
   const reads = useRef(0);
   const [running, setRunning] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<ReactNode>(null);
   // Whether the question after a stopped sync is open
   const [asking, setAsking] = useState(false);
   const button = useRef<HTMLDivElement>(null);
@@ -143,7 +149,7 @@ export function SourceSync({ source, sync, read }: SourceSyncProps) {
       setRun(ended);
       setAsking(ended.result === "stopped");
     } catch (error) {
-      setMessage(refusal(error));
+      setMessage(refusal(error, teamsOpen));
     }
     // Also after a sync that was refused or not answered: the log says what ran
     load();

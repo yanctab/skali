@@ -42,6 +42,7 @@ calls=""
 # their backtraces should keep file and line
 own="skali-server skali-module-api"
 shared=""
+offers=""
 for id in $tiles; do
     dir="$(find_tile "$id")"
     [[ -f "$dir/backend/Cargo.toml" ]] || die "tile '$id' has no backend crate: $dir/backend/Cargo.toml"
@@ -51,8 +52,10 @@ for id in $tiles; do
     # A shared crate is in the build only when a tile has it (ADR 0028), and
     # Cargo warns about a profile for a crate that is not
     grep -q '^skali-crawling *=' "$dir/backend/Cargo.toml" && shared="skali-crawling"
+    # The offer crates it has (ADR 0036), its own and another tile's
+    offers+="$(sed -n 's/^\(tile-[a-z0-9-]*-api\) *=.*/\1/p' "$dir/backend/Cargo.toml") "
 done
-own+=" $shared"
+own+=" $shared $(tr ' ' '\n' <<< "$offers" | sort -u | tr '\n' ' ')"
 
 profiles='[profile.dev.package."*"]'$'\n''debug = false'$'\n'
 for crate in $own; do

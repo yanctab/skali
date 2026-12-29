@@ -82,6 +82,14 @@ A link stays while the coach's name is on the team's page, whatever heading it i
 not matter. A coach who leaves the page and comes back has no user. A manual coach keeps the link,
 also when changed. Deleting a user takes the links away.
 
+## What other modules get
+
+`teams` offers [`teams.roster`](../../docs/adr/0036-a-module-depends-on-another.md) to modules that
+need it, today `calendar`; its types are in [`api/`](api/src/lib.rs). It gives the active teams,
+manual ones included, in the [order of the teams](#order-of-the-teams): each with `id`, `name`,
+`group` and `coaches`, each coach with their name and the id of the linked user, if any. It checks no
+permission: the module that asks decides who sees what it got.
+
 ## API
 
 Under `/api/modules/teams`. Refusals are `{"reason": "..."}`.

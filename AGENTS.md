@@ -24,7 +24,8 @@ one needs a new decision record, not a quiet exception.
 - `backend/crates/crawling` — `skali-crawling`, shared code a tile may choose to use: the fetch
   of a page and the `robots.txt` reader (ADR 0028).
 - `tiles/<id>/` — one folder per generic tile: `README.md` (the tile
-  spec), `backend/`, later `frontend/`.
+  spec), `backend/`, later `frontend/`, and `api/` when other modules
+  need something of it: the offer crate, only names and types (ADR 0036).
 - `frontend/client` — `@skali/client`, plain TypeScript: the only way
   the frontend talks to the server.
 - `frontend/ui` — the panel app, skali's one frontend. Name, logo,
@@ -70,8 +71,9 @@ one needs a new decision record, not a quiet exception.
   addresses or texts, in code or in docs. Examples use a neutral club.
 - A tile depends only on `skali-module-api` and, if it wants them, on
   skali's shared crates (today `skali-crawling`; a new one takes a
-  decision record, ADR 0028), never on the server crate or on another
-  tile's tables. For its tests only, it may list `skali-testing` under
+  decision record, ADR 0028) and on the offer crates of other modules
+  (`tiles/<id>/api`, ADR 0036), never on the server crate or on another
+  tile's crate or tables. For its tests only, it may list `skali-testing` under
   `[dev-dependencies]`.
 - A new tile goes into the `demo` variant, which must have every tile, and
   into the examples it suits, `club` or `company`; add it to the panel

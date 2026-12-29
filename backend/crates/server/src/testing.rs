@@ -7,7 +7,7 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{header, Request};
 use chrono::Utc;
-use skali_module_api::{Ctx, Mail, MailState, Module};
+use skali_module_api::{Ctx, Mail, MailState, Module, Offer};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
@@ -53,12 +53,56 @@ impl TestApp {
     /// Creates the database, applies the platform's and the tile's
     /// migrations and builds the router. Its panel lists all of the tile's
     /// tiles, without a section. Panics when the tile would not
-    /// pass skali's start-up validation.
+    /// pass skali's start-up validation. What the tile needs of another module
+    /// is not there, so asking for it fails; see [`TestApp::with_offer`].
     pub async fn new(module: Module) -> TestApp {
-        let problems = crate::validate::validate(std::slice::from_ref(&module));
+        TestApp::of(vec![module]).await
+    }
+
+    /// As [`TestApp::new`], with what `ctx.ask(offer)` gives: the test gives
+    /// the answer itself, with no second module and none of its tables (ADR
+    /// 0036 §6).
+    ///
+    /// ```ignore
+    /// let app = TestApp::with_offer(crate::module(), Roster, vec![team]).await;
+    /// ```
+    pub async fn with_offer<O>(module: Module, offer: O, answer: O::Answer) -> TestApp
+    where
+        O: Offer,
+        O::Answer: Clone + Sync,
+    {
+        // A stand-in for the offering module, with the offer and nothing else
+        let owner = O::NAME.split('.').next().unwrap_or(O::NAME);
+        let stand_in = Module::new(owner).offers(offer, move |_| {
+            let answer = answer.clone();
+            async move { Ok(answer) }
+        });
+        // The tile under test stays first
+        TestApp::of(vec![module, stand_in]).await
+    }
+
+    /// What the tile under test answers when another module asks for `offer`.
+    pub async fn offered<O: Offer>(&self, _offer: O) -> O::Answer {
+        let offered = self.state.modules[0]
+            .offers
+            .iter()
+            .find(|offered| offered.name() == O::NAME)
+            .expect("the tile under test offers it");
+        offered
+            .answer::<O>(self.state.pool.clone())
+            .await
+            .expect("the tile answers")
+    }
+
+    async fn of(modules: Vec<Module>) -> TestApp {
+        // A need is of the set of tiles of a build, not of the tile itself
+        let mut alone = modules.clone();
+        if alone.len() == 1 {
+            alone[0].needs.clear();
+        }
+        let problems = crate::validate::validate(&alone);
         assert!(problems.is_empty(), "the tile is not valid: {problems:?}");
         let db = TestDb::new().await;
-        let modules = vec![module];
         crate::database::migrate_command(Some(&db.url()), &modules)
             .await
             .expect("the migrations apply");

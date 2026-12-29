@@ -3,6 +3,7 @@
 use skali_module_api::axum::extract::{DefaultBodyLimit, Path};
 use skali_module_api::axum::handler::Handler;
 use skali_module_api::{Command, Ctx, Module, Permission, Route, Rule, Tile, Visibility};
+use tile_teams_api::Roster;
 
 mod api;
 mod cli;
@@ -10,6 +11,7 @@ mod events;
 mod fetch;
 mod ical;
 mod manual;
+mod pairs;
 mod post;
 mod repo;
 mod saved;
@@ -19,6 +21,8 @@ mod svenskalag;
 mod sync;
 #[cfg(test)]
 mod sync_routes_tests;
+#[cfg(test)]
+mod test_support;
 mod tick;
 mod tools;
 mod zone;
@@ -163,6 +167,8 @@ pub fn module() -> Module {
             Route::get("/sync/sources", "sync", api::sync_list),
             Route::get("/sync/sources/{id}", "runs.read", api::sync_status),
             Route::post("/sync/sources/{id}", "sync", api::sync_now),
+            Route::get("/admin/teams", "configure", pairs::list),
+            Route::put("/admin/teams/pair", "configure", pairs::pair),
             Route::get("/admin/sources", "configure", api::list),
             Route::post("/admin/sources", "configure", api::create),
             Route::put("/admin/sources/{id}", "configure", api::update),
@@ -287,6 +293,7 @@ pub fn module() -> Module {
             Command::new(post::cli::post_command(), "post.send", post::cli::post),
         ])
         .tick(tick::run)
+        .needs(Roster)
         .on_user_deleted(saved::forget)
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }

@@ -1,5 +1,7 @@
 //! `skali calendar post render`, run like the program runs it.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -63,7 +65,7 @@ impl Drop for Dir {
 
 /// An app with an admin and the games of the feed stored.
 async fn with_games(dir: &Dir) -> TestApp {
-    let app = TestApp::new(tile_calendar::module()).await;
+    let app = common::calendar().await;
     app.admin().await;
     app.set_language("sv").await;
     let feed = dir.file("feed.ics");
@@ -144,7 +146,7 @@ const GAMES: &str = r#"{"games": [
 fn with_games_the_games_of_the_file_are_drawn_instead_of_the_stored_ones() {
     run(async {
         let dir = Dir::new();
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         app.admin().await;
         app.set_language("sv").await;
         let games = dir.file("games.json");
@@ -163,7 +165,7 @@ fn with_games_the_games_of_the_file_are_drawn_instead_of_the_stored_ones() {
 /// one, the next weekend.
 async fn render_file(games: &str, date: Option<&str>) -> Result<String, String> {
     let dir = Dir::new();
-    let app = TestApp::new(tile_calendar::module()).await;
+    let app = common::calendar().await;
     app.admin().await;
     app.set_language("sv").await;
     let file = dir.file("games.json");
@@ -214,7 +216,7 @@ fn without_a_weekend_the_next_one_is_drawn() {
 fn a_jpeg_or_webp_background_is_drawn_on_and_another_file_is_refused() {
     run(async {
         let dir = Dir::new();
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         app.admin().await;
         let games = dir.file("games.json");
         std::fs::write(&games, GAMES).unwrap();
@@ -248,7 +250,7 @@ fn fixture(name: &str) -> String {
 fn a_user_without_the_weekend_posts_actions_may_not_render() {
     run(async {
         let dir = Dir::new();
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         app.admin().await;
         app.user("bob@club.example").await;
         let out = dir.file("post.png");
@@ -288,7 +290,7 @@ fn without_venues_the_saved_ones_are_used() {
 fn a_bad_panel_colour_opacity_or_opponent_weight_is_refused() {
     run(async {
         let dir = Dir::new();
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         app.admin().await;
         let games = dir.file("games.json");
         std::fs::write(&games, GAMES).unwrap();
@@ -325,7 +327,7 @@ fn a_bad_panel_colour_opacity_or_opponent_weight_is_refused() {
 fn a_row_spacing_outside_90_to_300_or_not_a_whole_number_is_refused() {
     run(async {
         let dir = Dir::new();
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         app.admin().await;
         let games = dir.file("games.json");
         std::fs::write(&games, GAMES).unwrap();
@@ -349,7 +351,7 @@ fn a_row_spacing_outside_90_to_300_or_not_a_whole_number_is_refused() {
 fn a_heading_size_outside_80_to_200_or_not_a_whole_number_is_refused() {
     run(async {
         let dir = Dir::new();
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         app.admin().await;
         let games = dir.file("games.json");
         std::fs::write(&games, GAMES).unwrap();
@@ -395,7 +397,7 @@ fn without_template_flags_the_stored_templates_are_used() {
 fn a_bad_area_for_many_games_is_refused_like_a_bad_area() {
     run(async {
         let dir = Dir::new();
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         app.admin().await;
         let games = dir.file("games.json");
         std::fs::write(&games, GAMES).unwrap();
@@ -421,7 +423,7 @@ fn a_bad_area_for_many_games_is_refused_like_a_bad_area() {
 fn auto_adjust_changes_the_picture_and_takes_a_heading_size_of_its_own() {
     run(async {
         let dir = Dir::new();
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         let admin = app.admin().await;
         // A new look has auto-adjust on
         let off = json!({ "auto_adjust": false });
@@ -469,7 +471,7 @@ fn long_names() -> String {
 fn a_row_too_wide_for_the_area_is_refused_with_its_game_and_drawn_in_a_wider_one() {
     run(async {
         let dir = Dir::new();
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         app.admin().await;
         let games = dir.file("games.json");
         std::fs::write(&games, long_names()).unwrap();
@@ -504,7 +506,7 @@ fn a_row_too_wide_for_the_area_is_refused_with_its_game_and_drawn_in_a_wider_one
 fn with_name_the_row_is_drawn_and_written_with_the_shorter_name() {
     run(async {
         let dir = Dir::new();
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         app.admin().await;
         let games = dir.file("games.json");
         std::fs::write(&games, long_names()).unwrap();

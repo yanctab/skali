@@ -14,7 +14,7 @@ const URL: &str = "https://calendar.example/feed.ics";
 #[test]
 fn every_source_that_syncs_daily_is_synced_once_by_the_schedule() {
     run(async {
-        let app = TestApp::new(crate::module()).await;
+        let app = crate::test_support::app().await;
         app.admin().await;
         for (name, daily) in [("a", "true"), ("b", "false"), ("c", "true")] {
             let add = ["source", "add", name, "--url", URL, "--sync-daily", daily];
@@ -52,7 +52,7 @@ fn every_source_that_syncs_daily_is_synced_once_by_the_schedule() {
 fn the_tick_logs_how_many_events_were_skipped_and_no_title() {
     let logs = record_logs();
     run(async {
-        let app = TestApp::new(crate::module()).await;
+        let app = crate::test_support::app().await;
         app.admin().await;
         app.command(ADMIN, &["source", "add", "a", "--url", URL])
             .await
@@ -101,7 +101,7 @@ async fn add_background(app: &TestApp) {
 
 /// As [`mailing`], but the picture cannot be made: there is no background.
 async fn mailing_without_background() -> TestApp {
-    let app = TestApp::new(crate::module()).await;
+    let app = crate::test_support::app().await;
     let admin = app.admin().await;
     app.set_language("sv").await;
     let add = [

@@ -4,7 +4,7 @@ mod common;
 
 use common::{next_weekend, TWO};
 use skali_module_api::serde_json::json;
-use skali_testing::{run, TestApp};
+use skali_testing::run;
 
 const SETTINGS: &str = "/admin/weekend-post/settings";
 const RENDER: &str = "/weekend-post/render";
@@ -12,7 +12,7 @@ const RENDER: &str = "/weekend-post/render";
 #[test]
 fn the_text_is_built_from_the_given_rows_with_the_stored_templates() {
     run(async {
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         let (_, ids) = next_weekend(&app, &TWO).await;
         let admin = app.admin().await;
         let templates = json!({
@@ -36,7 +36,7 @@ fn the_text_is_built_from_the_given_rows_with_the_stored_templates() {
 #[test]
 fn a_template_left_out_of_a_save_follows_the_language() {
     run(async {
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         let admin = app.admin().await;
         let change = json!({ "line_template": "{time} {team}" });
         app.send(&admin, "PUT", SETTINGS, change).await;
@@ -65,7 +65,7 @@ fn a_template_left_out_of_a_save_follows_the_language() {
 #[test]
 fn a_template_with_an_unknown_placeholder_is_refused_and_a_saved_one_is_read_back() {
     run(async {
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         let admin = app.admin().await;
         let save = |body| app.send(&admin, "PUT", SETTINGS, body);
         save(json!({ "home_venues": ["Sport Hall"] })).await;
@@ -105,7 +105,7 @@ fn a_template_with_an_unknown_placeholder_is_refused_and_a_saved_one_is_read_bac
 #[test]
 fn an_id_that_is_not_among_next_weekends_rows_is_rows_changed() {
     run(async {
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         let (_, ids) = next_weekend(&app, &TWO).await;
         let admin = app.admin().await;
 

@@ -464,4 +464,24 @@ export const en = {
   weeklyMailSaved: "Weekly mail saved.",
   subjectRefused: "Nothing was saved. Correct the subject.",
   weeklyMailNotSaved: "Could not save the weekly mail. Try again.",
+
+  // The Teams tab of Calendar settings, and a sync before there are teams
+  sourcesTab: "Sources",
+  calendarTeamsTitle: "Teams in the calendar",
+  calendarTeamsHint:
+    "Each team in the calendar is paired with a team from Teams, which gives the calendar its coaches.",
+  teamFor: (name: string) => `Team for ${name}`,
+  pairByName: (team: string) => `By name: ${team}`,
+  pairByNameNone: "By name: no team has this name",
+  unpaired: "Unpaired",
+  pairedCoaches: (names: string) => `Coaches: ${names}`,
+  noCalendarTeams: "No teams in the calendar yet. They appear after a sync.",
+  calendarTeamsUnread: "The teams could not be loaded. Reload the page to try again.",
+  pairSaved: (name: string) => `Saved the team for ${name}.`,
+  pairNotSaved: "Could not save the pair. Reload the page and try again.",
+  teamsFirst: "Set up and sync the teams first.",
+  teamsSettingsLink: "Teams settings",
+  noTeam: "No team",
+  teamsFirstAskAdmin:
+    "Set up and sync the teams first: ask an administrator to do it in Teams settings.",
 };

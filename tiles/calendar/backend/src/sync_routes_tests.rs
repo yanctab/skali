@@ -1,6 +1,6 @@
 //! `POST /sync/sources/{id}`, fetched from a calendar server of the tests.
 
-use skali_testing::{json, run, TestApp};
+use skali_testing::{json, run};
 
 use crate::fetch::tests::{calendar_answer, Server};
 
@@ -31,7 +31,7 @@ fn sync_now_fetches_and_syncs_one_source_and_confirm_runs_a_stopped_sync_through
             calendar_answer(&calendar(uids))
         })
         .await;
-        let app = TestApp::new(crate::module()).await;
+        let app = crate::test_support::app().await;
         let admin = app.admin().await;
         for name in ["club", "other"] {
             let source = json!({ "name": name, "kind": "svenskalag", "url": server.address });
