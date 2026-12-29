@@ -3,7 +3,10 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { readPreview } from "../../../tiles/calendar/frontend/src/post/MailStep";
-import { WeekendPostPage } from "../../../tiles/calendar/frontend/src/post/WeekendPostPage";
+import {
+  SenderSteps,
+  WeekendPostPage,
+} from "../../../tiles/calendar/frontend/src/post/WeekendPostPage";
 
 const client = createClient(
   async () => Response.json({}),
@@ -15,15 +18,28 @@ const page = () =>
     h(WeekendPostPage, { client, moduleId: "calendar", tileId: "weekend-post", params: {} }),
   );
 
-it("shows the three numbered steps and Sent lately at the foot", () => {
-  const headings = [...page().matchAll(/<h2[^>]*>([^<]+)</g)].map(([, text]) => text);
+const headings = (markup: string) =>
+  [...markup.matchAll(/<h2[^>]*>([^<]+)</g)].map(([, text]) => text);
 
-  expect(headings).toEqual([
-    "1. The weekend and its games",
-    "2. Picture and text",
-    "3. Send by mail",
-    "Sent lately",
-  ]);
+const senderSteps = () =>
+  renderToStaticMarkup(
+    h(SenderSteps, {
+      record: { lately: null, failed: false },
+      client,
+      moduleId: "calendar",
+      asked: null,
+      version: 0,
+      onSent: () => {},
+      onRowsChanged: () => {},
+    }),
+  );
+
+it("shows the first two steps before it is known who may send", () => {
+  expect(headings(page())).toEqual(["1. The weekend and its games", "2. Picture and text"]);
+});
+
+it("has the third step and Sent lately at the foot for one who may send", () => {
+  expect(headings(senderSteps())).toEqual(["3. Send by mail", "Sent lately"]);
 });
 
 it("reads the mail's preview of the ticked games, their shorter names and the text", async () => {

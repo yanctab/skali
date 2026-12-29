@@ -244,3 +244,17 @@ fn the_settings_routes_that_sent_the_post_are_gone() {
         assert_eq!(statuses, [404; 4]);
     });
 }
+
+#[test]
+fn the_weekend_tells_the_page_who_may_send() {
+    run(async {
+        let (app, admin) = app().await;
+        app.grant_to_public("weekend-post").await;
+        let mut told = Vec::new();
+        for caller in [&app.anonymous(), &admin] {
+            let weekend = app.get(caller, "/weekend-post/weekend").await.body;
+            told.push(weekend["may_send"].clone());
+        }
+        assert_eq!(told, [json!(false), json!(true)]);
+    });
+}

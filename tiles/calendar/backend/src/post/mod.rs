@@ -69,8 +69,10 @@ pub(crate) async fn games(
     Ok(events::list(ctx, &filter).await?.events)
 }
 
-/// `GET /weekend-post/weekend`: the two days of next weekend.
+/// `GET /weekend-post/weekend`: the two days of next weekend, and whether the
+/// caller may mail the post, so that the page asks for no more than that.
 pub async fn weekend(ctx: Ctx) -> Response {
     let (saturday, sunday) = weekend_of(&ctx, None);
-    Json(json!({ "saturday": saturday, "sunday": sunday })).into_response()
+    let may_send = ctx.authorize("post.send", None).await.is_ok();
+    Json(json!({ "saturday": saturday, "sunday": sunday, "may_send": may_send })).into_response()
 }
