@@ -1,5 +1,14 @@
 import { ApiError } from "@skali/client";
-import { Button, Checkbox, FormField, Message, Select, TextInput } from "@skali/kit";
+import {
+  Button,
+  Checkbox,
+  FormField,
+  Message,
+  Select,
+  TextInput,
+  capitalised,
+  inWords,
+} from "@skali/kit";
 import { useState, type FormEvent } from "react";
 import { calendarTexts } from "../texts";
 import { changes } from "./changes";
@@ -11,7 +20,8 @@ export interface Schedule {
   subject_template: string;
 }
 
-const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+/** A day of each weekday, Monday first, to name the weekday by. */
+const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7].map((day) => `2024-01-0${day}`);
 
 /** Why a subject is refused, by the server's reason. */
 function refusal(reason: string | null): string | undefined {
@@ -60,7 +70,7 @@ export function MailSchedule({ stored, save }: Props) {
     try {
       await saveSchedule(save, saved, schedule);
       setSaved(schedule);
-      setSaid("Weekly mail saved.");
+      setSaid(calendarTexts.weeklyMailSaved);
     } catch (error) {
       const why = error instanceof ApiError ? refusal(error.reason) : undefined;
       if (why) setRefused(why);
@@ -72,39 +82,40 @@ export function MailSchedule({ stored, save }: Props) {
   return (
     <form onSubmit={submit} className="flex flex-col items-start gap-3">
       <Checkbox
-        label="Mail the weekend post every week"
+        label={calendarTexts.weeklyMailEnabled}
         checked={schedule.enabled}
         onChange={(event) => change({ enabled: event.target.checked })}
       />
       <div className="self-stretch">
-        <FormField
-          label="Day to send"
-          hint="The mail is about the first weekend that starts after this day."
-        >
+        <FormField label={calendarTexts.sendDay} hint={calendarTexts.sendDayHint}>
           <Select
             value={schedule.weekday}
             onChange={(event) => change({ weekday: Number(event.target.value) })}
           >
             {WEEKDAYS.map((day, at) => (
               <option key={day} value={at + 1}>
-                {day}
+                {capitalised(inWords(day, { weekday: "long" }))}
               </option>
             ))}
           </Select>
         </FormField>
       </div>
       <div className="self-stretch">
-        <FormField label="Subject" hint={calendarTexts.subjectHint} error={refused}>
+        <FormField
+          label={calendarTexts.mailSubject}
+          hint={calendarTexts.subjectHint}
+          error={refused}
+        >
           <TextInput
             value={schedule.subject_template}
             onChange={(event) => change({ subject_template: event.target.value })}
           />
         </FormField>
       </div>
-      {refused && <Message>Nothing was saved. Correct the subject.</Message>}
-      {failed && <Message>Could not save the weekly mail. Try again.</Message>}
+      {refused && <Message>{calendarTexts.subjectRefused}</Message>}
+      {failed && <Message>{calendarTexts.weeklyMailNotSaved}</Message>}
       <Button type="submit" disabled={saving}>
-        Save weekly mail
+        {calendarTexts.saveWeeklyMail}
       </Button>
       <p role="status" className={said ? "" : "sr-only"}>
         {said}

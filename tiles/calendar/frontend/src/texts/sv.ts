@@ -250,12 +250,12 @@ export const sv: typeof en = {
     "Varje datum är helgens lördag. Ett misslyckat utskick försöks igen tills helgen börjar.",
   sentBy: (name: string) => `Skickat av ${name}.`,
   sendingsUnread: "Det som skickats nyligen kunde inte läsas. Ladda om sidan.",
-  heldNote: (day: string) => `Veckomejlet för helgen ${day} hålls.`,
+  heldNote: (day: string) => `Veckoutskicket för helgen ${day} hålls.`,
   heldThenSent: "Mejlet skickas sedan, fram till att helgen börjar.",
   heldByHand:
-    "Skicka det nu genom att korta ett namn eller avmarkera en match i steg 1 och sedan skicka i steg 3. Veckomejlet går iväg av sig självt bara om kalendern eller bildinställningarna ändras så att bilden kan göras, innan helgen börjar.",
+    "Skicka det nu genom att korta ett namn eller avmarkera en match i steg 1 och sedan skicka i steg 3. Veckoutskicket går iväg av sig självt bara om kalendern eller bildinställningarna ändras så att bilden kan göras, innan helgen börjar.",
   sendingHeld: "Hålls: bilden fick inte plats",
-  heldListTitle: "Meddela när veckomejlet hålls",
+  heldListTitle: "Meddela när veckoutskicket hålls",
   heldEmpty: "Listan är tom. Alla administratörer får veta det.",
   recipientsEmpty: "Inga mottagare än. Lägg till adressen till den som lägger upp helginlägget.",
   addressLabel: "E-postadress",
@@ -455,4 +455,16 @@ export const sv: typeof en = {
   comingVenues: "Platser de kommande 8 veckorna",
   noComingVenues: "Inga matcher med en plats finns sparade för de kommande 8 veckorna.",
   venueGames: (count: number): string => (count === 1 ? "match" : "matcher"),
+
+  // Weekend post: the mail
+  weeklyMailTitle: "Veckoutskick",
+  recipientsTitle: "Mottagare",
+  mailSettingsUnread: "Inställningarna för mejlet kunde inte hämtas. Ladda om sidan.",
+  weeklyMailEnabled: "Mejla helginlägget varje vecka",
+  sendDay: "Utskicksdag",
+  sendDayHint: "Mejlet handlar om den första helg som börjar efter den här dagen.",
+  saveWeeklyMail: "Spara veckoutskicket",
+  weeklyMailSaved: "Veckoutskicket sparades.",
+  subjectRefused: "Inget sparades. Rätta ämnesraden.",
+  weeklyMailNotSaved: "Det gick inte att spara veckoutskicket. Försök igen.",
 };

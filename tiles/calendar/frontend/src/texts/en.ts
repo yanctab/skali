@@ -445,4 +445,16 @@ export const en = {
   comingVenues: "Venues in the next 8 weeks",
   noComingVenues: "No games with a venue are stored for the next 8 weeks.",
   venueGames: (count: number): string => (count === 1 ? "game" : "games"),
+
+  // Weekend post: the mail
+  weeklyMailTitle: "Weekly mail",
+  recipientsTitle: "Recipients",
+  mailSettingsUnread: "The mail settings could not be loaded. Reload the page.",
+  weeklyMailEnabled: "Mail the weekend post every week",
+  sendDay: "Day to send",
+  sendDayHint: "The mail is about the first weekend that starts after this day.",
+  saveWeeklyMail: "Save weekly mail",
+  weeklyMailSaved: "Weekly mail saved.",
+  subjectRefused: "Nothing was saved. Correct the subject.",
+  weeklyMailNotSaved: "Could not save the weekly mail. Try again.",
 };

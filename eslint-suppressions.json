@@ -38,15 +38,5 @@
     "skali/page-texts": {
       "count": 3
     }
-  },
-  "tiles/calendar/frontend/src/post/MailSchedule.tsx": {
-    "skali/page-texts": {
-      "count": 15
-    }
-  },
-  "tiles/calendar/frontend/src/post/PostMailTab.tsx": {
-    "skali/page-texts": {
-      "count": 3
-    }
   }
 }

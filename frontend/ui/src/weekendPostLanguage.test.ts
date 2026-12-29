@@ -5,6 +5,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Background, upload } from "../../../tiles/calendar/frontend/src/post/Background";
 import { LookFields, refusalText, type Look } from "../../../tiles/calendar/frontend/src/post/Look";
+import { MailRecipients } from "../../../tiles/calendar/frontend/src/post/MailRecipients";
+import { MailSchedule } from "../../../tiles/calendar/frontend/src/post/MailSchedule";
+import { MailSendings, type Sending } from "../../../tiles/calendar/frontend/src/post/MailSendings";
+import { MailSendNow } from "../../../tiles/calendar/frontend/src/post/MailSendNow";
+import { MailSendToAll, questions } from "../../../tiles/calendar/frontend/src/post/MailSendToAll";
+import type { MailPreview } from "../../../tiles/calendar/frontend/src/post/MailStep";
 import { HeldNote } from "../../../tiles/calendar/frontend/src/post/HeldNote";
 import { LookSection } from "../../../tiles/calendar/frontend/src/post/LookSection";
 import {
@@ -13,6 +19,7 @@ import {
   PreviewView,
 } from "../../../tiles/calendar/frontend/src/post/Preview";
 import { Picture } from "../../../tiles/calendar/frontend/src/post/Picture";
+import { PostMailTab } from "../../../tiles/calendar/frontend/src/post/PostMailTab";
 import { PostRows, type Post } from "../../../tiles/calendar/frontend/src/post/PostRows";
 import { PostText } from "../../../tiles/calendar/frontend/src/post/PostText";
 import { Sample, SampleView } from "../../../tiles/calendar/frontend/src/post/Sample";
@@ -26,7 +33,18 @@ import {
 
 /** What people have written, and names, which no language changes. */
 const looked = ["F, D", "first", "second", "third", "fourth"];
-const written = [...looked, "North Hall", "Our own line", "{days}", "{day}", "Guests", "F12"];
+/** What the mail tab and the sends show as written: the last two are from the server. */
+const mailed = ["ann@club.example", "Our subject", "Ann Admin", "Mailbox full"];
+const written = [
+  ...looked,
+  ...mailed,
+  "North Hall",
+  "Our own line",
+  "{days}",
+  "{day}",
+  "Guests",
+  "F12",
+];
 
 /** Names, and words that Swedish writes as English does. */
 const same = [
@@ -297,5 +315,130 @@ const weekendPage = () => [
 describe("the Weekend post page in the chosen language", () => {
   it("leaves no English text in Swedish", async () => {
     expect(await english(weekendPage)).toEqual([]);
+  });
+});
+
+const recipients = (list: "recipients" | "held", addresses: string[]) =>
+  h(MailRecipients, {
+    list,
+    recipients: addresses.map((address, id) => ({ id, address })),
+    add: async () => {},
+    remove: async () => {},
+  });
+
+const schedule = h(MailSchedule, {
+  stored: { enabled: true, weekday: 5, subject_template: "Our subject" },
+  save: async () => {},
+});
+
+const mailTab = () =>
+  rendered(
+    h(PostMailTab, tile),
+    schedule,
+    ...(["recipients", "held"] as const).flatMap((list) => [
+      recipients(list, []),
+      recipients(list, ["ann@club.example"]),
+    ]),
+  );
+
+const mail = (count: number): MailPreview => ({
+  saturday: "2098-08-16",
+  sunday: "2098-08-17",
+  from: null,
+  recipients: { count, addresses: [] },
+  subject: "Our subject",
+  text: "Our own line",
+  png_base64: null,
+  picture_refused: null,
+  no_picture_line: null,
+  checks: [
+    {
+      code: "sent_already",
+      blocks: false,
+      sent_at: "2098-08-10T12:00:00Z",
+      by: "Ann Admin",
+      reached: count,
+    },
+  ],
+});
+
+const sendToAll = (count: number) =>
+  h(MailSendToAll, {
+    preview: mail(count),
+    games: 1,
+    disabled: false,
+    send: async () => ({ result: "sent", reason: null }),
+    sent: nothing,
+  });
+
+const results: Sending["result"][] = [
+  "sent",
+  "partly_failed",
+  "failed",
+  "no_games",
+  "no_recipients",
+  "held",
+  "interrupted",
+];
+
+const sendings = h(MailSendings, {
+  sendings: [
+    ...results.map((result, at) => ({
+      saturday: `2098-08-0${at + 1}`,
+      result,
+      reason: null,
+      by: "Ann Admin",
+    })),
+    { saturday: "2098-08-09", result: "failed", reason: "Mailbox full" },
+  ],
+});
+
+const sends = () => [
+  ...rendered(
+    h(MailSendNow, {
+      disabled: false,
+      send: async () => ({ result: "sent", reason: null }),
+      sent: nothing,
+    }),
+    sendToAll(2),
+    sendings,
+    h(MailSendings, { sendings: [] }),
+  ),
+  ...questions(mail(2), 2).flatMap(({ lines, confirm }) => [...lines, confirm]),
+];
+
+describe("the weekend post's mail in the chosen language", () => {
+  it("leaves no English text in Swedish on the Recipients and weekly mail tab", async () => {
+    expect(await english(mailTab)).toEqual([]);
+  });
+
+  it("leaves no English text in Swedish in the sends and the last sendings", async () => {
+    expect(await english(sends)).toEqual([]);
+  });
+
+  it("shows addresses, the subject, names and the server's reason as written", () => {
+    setLanguage("sv");
+    const markup = [schedule, recipients("recipients", ["ann@club.example"]), sendings]
+      .map((view) => renderToStaticMarkup(view))
+      .join("");
+    setLanguage("en");
+
+    expect(mailed.filter((value) => !markup.includes(value))).toEqual([]);
+  });
+
+  it("counts the recipients by each language's own plural", () => {
+    const reads = (language: string) => {
+      setLanguage(language);
+      const [one, two] = [1, 2].map((count) =>
+        renderToStaticMarkup(sendToAll(count)).replace(/\d+/g, ""),
+      );
+      return one === two ? "alike" : "apart";
+    };
+    try {
+      // Swedish has one word for one and for many, English two
+      expect([reads("en"), reads("sv")]).toEqual(["apart", "alike"]);
+    } finally {
+      setLanguage("en");
+    }
   });
 });

@@ -155,6 +155,7 @@ names, which by default are "Tränare", "Assisterande tränare", "Coacher" and "
 | weekly mail | veckoutskick | |
 | send, send now | skicka, skicka nu | |
 | sending (noun) | utskick | |
+| day to send | utskicksdag | The day of the week the weekly mail goes out |
 | sender | avsändare | |
 | recipient | mottagare | |
 | subject | ämne | |

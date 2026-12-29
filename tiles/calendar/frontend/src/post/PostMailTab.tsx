@@ -33,9 +33,9 @@ export function PostMailTab({
 
   return (
     <div className="flex max-w-2xl flex-col gap-6">
-      {failed && <Message>The mail settings could not be loaded. Reload the page.</Message>}
+      {failed && <Message>{calendarTexts.mailSettingsUnread}</Message>}
       <Panel>
-        <SectionTitle>Weekly mail</SectionTitle>
+        <SectionTitle>{calendarTexts.weeklyMailTitle}</SectionTitle>
         {/* Not before it is read: saving an untouched form would replace it */}
         {mail && (
           <MailSchedule
@@ -45,7 +45,7 @@ export function PostMailTab({
         )}
       </Panel>
       <Panel>
-        <SectionTitle>Recipients</SectionTitle>
+        <SectionTitle>{calendarTexts.recipientsTitle}</SectionTitle>
         {mail && (
           <MailRecipients
             recipients={mail.recipients}
