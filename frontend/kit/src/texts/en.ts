@@ -20,6 +20,8 @@ export const en = {
   toReview: "To review",
   movesTo: "moves to",
   eventCount: events,
+  noEventsThisWeek: "No events this week",
+  until: (end: string) => `Until ${end}`,
   search: "Search",
   noMatch: "No match",
   clearAll: "Clear all",

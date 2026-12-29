@@ -141,14 +141,13 @@ describe("a colour dot beside its text", () => {
     }
   });
 
-  it("in a week and a month is held to the title by a space that does not break", () => {
-    const week = renderToStaticMarkup(h(kit.TimeGrid, { days: ["2027-08-16"], events: [ev] }));
+  // A week has boxes beside each other, as a row has (TimeGrid.test.ts): a
+  // browser breaks a line between a dot and a space that does not break
+  it("in a month is on the title's one line", () => {
     const month = renderToStaticMarkup(
       h(kit.MonthGrid, { month: "2027-08", events: [ev], onPickDay() {} }),
     );
-    for (const html of [week, month]) {
-      expect(html).toMatch(/bg-team-3[^>]*><\/span>\u00a0Long-team-name/);
-    }
+    expect(month).toMatch(/bg-team-3[^>]*><\/span>\u00a0Long-team-name/);
   });
 });
 
@@ -396,7 +395,8 @@ describe("the calendar grids and the list row", () => {
 
   it("draws a marked event as at least an hour and a half, with one mark too", () => {
     const height = (event: kit.GridEvent) =>
-      /top:[^;]+;height:([^;"]+)/.exec(
+      // The rows of the day that the event's group takes, not an hour's cell
+      /class="relative [^"]*" style="grid-column:2;grid-row:(\d+ \/ \d+)/.exec(
         renderToStaticMarkup(h(kit.TimeGrid, { days: ["2027-08-16"], events: [event] })),
       )?.[1];
     const short = {
@@ -410,8 +410,8 @@ describe("the calendar grids and the list row", () => {
       request: undefined,
       endsAt: "2027-08-16T11:30:00+02:00",
     };
-    // An hour and a half of the twelve hours of a day
-    expect(height(long)).toBe("12.5%");
+    // Six quarters from 10:00, in a grid that starts at 08:00
+    expect(height(long)).toBe("9 / 15");
     expect([
       height({ ...short, request: undefined }),
       height({ ...short, clash: undefined }),

@@ -91,6 +91,35 @@ none is read as another:
 11. A colour dot stays with the text it belongs to: no line breaks between the
     dot and a team's name or an event's title, also in a long row at 375 px.
     (2026-12-29)
+12. A week stays a list by day under 42rem, and 8 stands: beside the pane the
+    content keeps the 42rem of the grid. Where the grid is narrow, a long word
+    in an event breaks at a syllable with a hyphen (`hyphens: auto`), in the
+    language of the page's `lang`, never inside a word without one. Only a word
+    with no syllable the browser knows breaks where it would overflow.
+    (2026-12-29)
+13. Three or more games at once in a week stay one button with their number,
+    and it shows the marks of all of them: a clash in any one is a clash mark
+    on the button. The day and the list write each of them out. (2026-12-29)
+14. Games at the same time in a narrow day stand one under the other.
+    (2026-12-29)
+15. Under 42rem a week is a list by day, not a day at a time. (2026-12-29)
+
+## A week and a day
+
+A game is read whole: its time, its teams and its marks. Nothing in a calendar
+is cut to fit.
+
+- Under 42rem a week is a list by day, not seven columns. A list, and not one
+  day at a time: the whole week is read by scrolling, with nothing to step
+  through.
+- The grid's hours give way to what is written in them, so an hour can be
+  higher than another. The hour lines still say when.
+- Events at the same time are one under the other, in a week and in a day under
+  42rem: a column is too narrow to share. A wider day sets them side by side.
+  Three or more in a week are a button with their number, which shows the
+  marks of all of them; the day and the list write each one out.
+- Where a column is narrow, a long word breaks at a syllable with a hyphen, in
+  the language of the page, and never inside a word without one.
 
 ## Looking closer
 

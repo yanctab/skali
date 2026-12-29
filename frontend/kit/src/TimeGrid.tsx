@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import { Fragment, type CSSProperties, type ReactNode } from "react";
 import {
   clockOf,
   dayOf,
@@ -14,6 +14,7 @@ import {
 } from "./calendar";
 import { ClashMark } from "./ClashMark";
 import { ColourDot } from "./ColourDot";
+import { DayList } from "./DayList";
 import { Dot } from "./Dot";
 import { capitalised } from "./format";
 import { Panel } from "./Panel";
@@ -27,7 +28,11 @@ interface TimeGridProps {
   events: GridEvent[];
   /** The day that is marked as today. */
   today?: string;
-  /** What is shown in place of a week where there is no room for seven columns. */
+  /**
+   * What is shown in place of a week where there is no room for seven columns,
+   * such as a list whose rows have buttons. Without one, the grid's own list by
+   * day; `null` for nothing, such as while the events are read.
+   */
   fallback?: ReactNode;
   /**
    * An empty hour of a day was tapped, such as to add something then; `time`
@@ -36,33 +41,31 @@ interface TimeGridProps {
    */
   onPickTime?: (day: string, time: string) => void;
   /**
-   * With this, events of a week that would be too narrow side by side are one
-   * button that counts them: more than two always, two where a day's column is
-   * under 9rem. Tapping it calls this, to show their day.
+   * With this, three events or more of a week's day at the same time are one
+   * button that counts them. Tapping it calls this, to show their day.
    */
   onPickDay?: (day: string) => void;
 }
 
-/** The height of an hour, in rem. */
+/** The height of an hour with room to spare, in rem. */
 const HOUR = 3;
+/** The grid's rows of an hour, a quarter each: an event starts and ends on one. */
+const QUARTERS = 4;
 /** The shortest an event is drawn, in minutes, so that its time can be read. */
 const SHORTEST = 40;
 /** The shortest a marked event is drawn: room for its marks and its words. */
 const MARKED = 90;
 /** The hours that are always shown; events outside them widen the grid. */
 const DAYTIME = { first: 8, last: 20 };
-/** How many events of a week's day are read side by side, in a wide column. */
-const SIDE_BY_SIDE = 2;
-// Which of the two is drawn follows the width of the day's column, 9rem: half
-// of it holds a time and a short word
-const WHERE_WIDE = "@max-[9rem]:hidden";
-const WHERE_NARROW = "@min-[9rem]:hidden";
+/** How many events of a week's day at the same time are each written out. */
+const AT_ONCE = 2;
 
 /** Whether an event is in the row at the top rather than at an hour. */
 const atTop = ({ allDay, startsAt, endsAt }: GridEvent) =>
   allDay || lastDay(startsAt, endsAt) !== dayOf(startsAt);
 
 const minutes = (time: string) => Number(time.slice(11, 13)) * 60 + Number(time.slice(14, 16));
+const quarter = 60 / QUARTERS;
 
 interface Placed {
   event: GridEvent;
@@ -80,11 +83,12 @@ interface Placed {
 function place(events: GridEvent[]): Placed[][] {
   const timed = events
     .map((event) => {
-      const from = minutes(event.startsAt);
+      const from = Math.floor(minutes(event.startsAt) / quarter) * quarter;
       // One that is not at the top and ends on a later day ends at midnight
       const end = dayOf(event.endsAt) === dayOf(event.startsAt) ? minutes(event.endsAt) : 24 * 60;
       const shortest = event.clash || event.request ? MARKED : SHORTEST;
-      return { event, from, to: Math.max(end, from + shortest), lane: 0, lanes: 1 };
+      const to = Math.ceil(Math.max(end, from + shortest) / quarter) * quarter;
+      return { event, from, to, lane: 0, lanes: 1 };
     })
     .sort((a, b) => a.from - b.from || b.to - a.to);
   const clusters: Placed[][] = [];
@@ -110,10 +114,12 @@ function place(events: GridEvent[]): Placed[][] {
 }
 
 /**
- * The events of a day or a week against the hours, which run down the side.
- * Events that overlap sit side by side, or are one button where a week has too
- * little room for that; all-day events and those over more than one day sit in
- * a row at the top. It is a panel of its own. For light surfaces.
+ * The events of a day or a week against the hours, which run down the side. An
+ * hour is as high as what is written in it asks for, so that no event is cut.
+ * Events that overlap sit side by side in a wide day, and else one under the
+ * other; all-day events and those over more than one day sit in a row at the
+ * top. Where a week has no room for seven columns it is a list by day. It is a
+ * panel of its own. For light surfaces.
  */
 export function TimeGrid({ days, events, today, fallback, onPickTime, onPickDay }: TimeGridProps) {
   const last = days[days.length - 1]!;
@@ -133,10 +139,12 @@ export function TimeGrid({ days, events, today, fallback, onPickTime, onPickDay 
     ...shown.map(({ to }) => Math.ceil(Math.min(to, 24 * 60) / 60)),
   );
   const hours = Array.from({ length: end - first }, (_, index) => first + index);
-  const share = (minutes: number) => `${(minutes / ((end - first) * 60)) * 100}%`;
+  /** The rows from one time of day to another; what ends later stops at the foot. */
+  const rows = (from: number, to: number) =>
+    `${(from - first * 60) / quarter + 1} / ${(Math.min(to, end * 60) - first * 60) / quarter + 1}`;
   // The hours' column, and one as wide for each day
   const template = { gridTemplateColumns: `3.25rem repeat(${days.length}, minmax(0, 1fr))` };
-  const narrow = days.length > 1 && fallback !== undefined;
+  const week = days.length > 1;
 
   const grid = (
     <Panel>
@@ -178,99 +186,126 @@ export function TimeGrid({ days, events, today, fallback, onPickTime, onPickDay 
             })}
           </div>
         )}
-        <div className="grid pt-3" style={template}>
-          <div aria-hidden className="flex flex-col">
-            {hours.map((hour) => (
-              <p
-                key={hour}
-                className="-translate-y-2 text-badge text-muted tabular-nums"
-                style={{ height: `${HOUR}rem` }}
-              >
-                {String(hour).padStart(2, "0")}:00
-              </p>
-            ))}
-          </div>
-          {columns.map((column, index) => (
-            <div key={days[index]} className="@container/hours relative border-l border-border">
-              {hours.map((hour) => {
-                const line = "border-t border-border/60";
-                const height = { height: `${HOUR}rem` };
-                if (!onPickTime) return <div key={hour} className={line} style={height} />;
-                const day = days[index]!;
-                const time = `${String(hour).padStart(2, "0")}:00`;
-                return (
-                  <button
-                    key={hour}
-                    type="button"
-                    tabIndex={-1}
-                    aria-label={kitTexts.addAt(time, longDay(day))}
-                    onClick={() => onPickTime(day, time)}
-                    className={`block w-full cursor-pointer ${line} hover:bg-primary-tint`}
-                    style={height}
-                  />
-                );
-              })}
-              {column.map((cluster) => {
-                const room = (from: number, to: number) => ({
-                  top: share(from - first * 60),
-                  height: share(Math.min(to, end * 60) - from),
-                });
-                const lanes = cluster[0]!.lanes;
-                const shares = days.length > 1 && lanes > 1;
-                // Whether the group can give way to a button
-                const crowds = shares && onPickDay !== undefined;
-                const day = days[index]!;
-                const button = crowds && (
-                  <Crowd
-                    key="crowd"
-                    day={day}
-                    events={cluster.map(({ event }) => event)}
-                    style={room(cluster[0]!.from, Math.max(...cluster.map(({ to }) => to)))}
-                    className={lanes > SIDE_BY_SIDE ? "" : WHERE_NARROW}
-                    onPick={() => onPickDay(day)}
-                  />
-                );
-                if (crowds && lanes > SIDE_BY_SIDE) return button;
-                const blocks = cluster.map(({ event, from, to, lane }) => (
-                  <Block
-                    key={event.id}
-                    event={event}
-                    className={`absolute ${crowds ? WHERE_WIDE : ""}`}
-                    style={{
-                      ...room(from, to),
-                      left: `${(lane / lanes) * 100}%`,
-                      width: `${100 / lanes}%`,
-                    }}
-                    time={clockOf(event.startsAt)}
-                    narrow={shares}
-                  />
-                ));
-                return [...blocks, button];
-              })}
-            </div>
+        <div
+          className="grid pt-3"
+          style={{
+            ...template,
+            gridTemplateRows: `repeat(${hours.length * QUARTERS}, minmax(${HOUR / QUARTERS}rem, auto))`,
+          }}
+        >
+          {hours.map((hour) => (
+            <p
+              key={hour}
+              aria-hidden
+              className="-translate-y-2 text-badge text-muted tabular-nums"
+              style={{ gridColumn: 1, gridRow: rows(hour * 60, (hour + 1) * 60) }}
+            >
+              {String(hour).padStart(2, "0")}:00
+            </p>
           ))}
+          {columns.map((column, index) => {
+            const day = days[index]!;
+            const gridColumn = index + 2;
+            return (
+              <Fragment key={day}>
+                {hours.map((hour) => {
+                  const line = "border-t border-l border-t-border/60 border-l-border";
+                  const style = { gridColumn, gridRow: rows(hour * 60, (hour + 1) * 60) };
+                  if (!onPickTime) return <div key={hour} className={line} style={style} />;
+                  const time = `${String(hour).padStart(2, "0")}:00`;
+                  return (
+                    <button
+                      key={hour}
+                      type="button"
+                      tabIndex={-1}
+                      aria-label={kitTexts.addAt(time, longDay(day))}
+                      onClick={() => onPickTime(day, time)}
+                      className={`cursor-pointer ${line} hover:bg-primary-tint`}
+                      style={style}
+                    />
+                  );
+                })}
+                {column.map((cluster) => {
+                  const from = cluster[0]!.from;
+                  const style = {
+                    gridColumn,
+                    gridRow: rows(from, Math.max(...cluster.map(({ to }) => to))),
+                  };
+                  const key = cluster[0]!.event.id;
+                  if (week && cluster[0]!.lanes > AT_ONCE && onPickDay) {
+                    return (
+                      <Crowd
+                        key={key}
+                        day={day}
+                        events={cluster.map(({ event }) => event)}
+                        style={style}
+                        onPick={() => onPickDay(day)}
+                      />
+                    );
+                  }
+                  // One under the other, each in the column's full width. A day
+                  // that is wide enough sets them side by side, on its own rows
+                  const beside = !week && cluster[0]!.lanes > 1;
+                  return (
+                    <div
+                      key={key}
+                      className={`relative flex min-w-0 flex-col gap-0.5 ${beside ? "@2xl:grid @2xl:grid-rows-subgrid @2xl:gap-0" : ""}`}
+                      style={{
+                        ...style,
+                        ...(beside && {
+                          gridTemplateColumns: `repeat(${cluster[0]!.lanes}, minmax(0, 1fr))`,
+                        }),
+                      }}
+                    >
+                      {cluster.map((placed) => (
+                        <Block
+                          key={placed.event.id}
+                          event={placed.event}
+                          className="flex-auto"
+                          style={
+                            beside
+                              ? {
+                                  gridColumn: placed.lane + 1,
+                                  // Counted from where its group starts
+                                  gridRow: rows(
+                                    placed.from - from + first * 60,
+                                    Math.min(placed.to, end * 60) - from + first * 60,
+                                  ),
+                                }
+                              : undefined
+                          }
+                          time={clockOf(placed.event.startsAt)}
+                        />
+                      ))}
+                    </div>
+                  );
+                })}
+              </Fragment>
+            );
+          })}
         </div>
       </div>
     </Panel>
   );
 
-  if (!narrow) return grid;
+  // The width of the grid's own box says how events at the same time are set
+  if (!week) return <div className="@container">{grid}</div>;
   return (
     <div className="@container">
       <div className="hidden @2xl:block">{grid}</div>
-      <div className="@2xl:hidden">{fallback}</div>
+      <div className="@2xl:hidden">
+        {fallback === undefined ? <DayList days={days} events={events} /> : fallback}
+      </div>
     </div>
   );
 }
 
 interface BlockProps {
   event: GridEvent;
-  /** When it starts, written before the title; empty for none. */
+  /** When it starts, on a line above the title; empty for none. */
   time: string;
-  style: CSSProperties;
+  style?: CSSProperties;
   className?: string;
-  /** It shares a week's column: the time takes a line, for the words to have it all. */
-  narrow?: boolean;
 }
 
 interface CrowdProps {
@@ -278,16 +313,15 @@ interface CrowdProps {
   /** The earliest first. */
   events: GridEvent[];
   style: CSSProperties;
-  className: string;
   onPick: () => void;
 }
 
 /** Events too many to read side by side: how many, and a dot for each kind. */
-function Crowd({ day, events, style, className, onPick }: CrowdProps) {
+function Crowd({ day, events, style, onPick }: CrowdProps) {
   const time = clockOf(events[0]!.startsAt);
   const marks = marksOf(events);
   return (
-    <div className={`absolute inset-x-0 px-px ${className}`} style={style}>
+    <div className="relative flex min-w-0 flex-col px-px" style={style}>
       <button
         type="button"
         aria-label={[kitTexts.showDay(events.length, time, longDay(day)), ...marks.words].join(
@@ -295,7 +329,7 @@ function Crowd({ day, events, style, className, onPick }: CrowdProps) {
         )}
         title={events.map((event) => inOneLine(clockOf(event.startsAt), event)).join("\n")}
         onClick={onPick}
-        className="flex size-full cursor-pointer flex-col items-start overflow-hidden rounded-field border border-muted bg-surface px-1.5 text-left text-badge leading-tight text-text hover:bg-primary-tint"
+        className="flex w-full flex-auto cursor-pointer flex-col rounded-field border border-muted bg-surface px-1.5 text-left text-badge leading-tight text-text hover:bg-primary-tint"
       >
         <span>
           <span className="mr-1 font-semibold tabular-nums">{time}</span>
@@ -321,12 +355,14 @@ function Crowd({ day, events, style, className, onPick }: CrowdProps) {
  * One event: its kind's fill with an edge, and as much of it written as fits.
  * One that can be opened is a button.
  */
-function Block({ event, time, style, className = "", narrow }: BlockProps) {
+function Block({ event, time, style, className = "" }: BlockProps) {
   const { fill, edge } = tones[event.tone];
-  const box = `relative h-full w-full overflow-hidden rounded-field border-l-3 px-1.5 py-0.5 text-sm break-words ${fill} ${edge} ${event.struck ? "text-muted line-through" : "text-text"}`;
+  // A long word breaks at a syllable, with a hyphen, in the language of the page;
+  // one with none known breaks only where it would overflow
+  const box = `relative w-full flex-auto rounded-field border-l-3 px-1.5 py-0.5 text-sm hyphens-auto wrap-break-word ${fill} ${edge} ${event.struck ? "text-muted line-through" : "text-text"}`;
   const words = (
     <>
-      {/* The marks first: a short event is cut off at its foot */}
+      {/* The marks first: they are what is looked for */}
       {(event.clash || event.request) && (
         <span className="block">
           <span className="inline-flex max-w-full flex-wrap gap-1 pb-0.5">
@@ -335,13 +371,18 @@ function Block({ event, time, style, className = "", narrow }: BlockProps) {
           </span>
         </span>
       )}
-      {time && (
-        <span className={`mr-1 ${narrow ? "block " : ""}font-semibold tabular-nums`}>{time}</span>
+      {time && <span className="block font-semibold tabular-nums">{time}</span>}
+      {/* The dot has a box beside the title's, so that no line parts them */}
+      {event.colour ? (
+        <span className="flex gap-1">
+          <span className="flex h-lh shrink-0 items-center">
+            <ColourDot colour={event.colour} />
+          </span>
+          <span className="min-w-0">{event.title}</span>
+        </span>
+      ) : (
+        event.title
       )}
-      {/* The dot is held to the title by a space that does not break */}
-      {event.colour && <ColourDot colour={event.colour} />}
-      {event.colour ? "\u00a0" : " "}
-      {event.title}
       {event.detail && <span className="block text-muted">{event.detail}</span>}
       <span className="sr-only">
         , {event.kind}
@@ -351,7 +392,11 @@ function Block({ event, time, style, className = "", narrow }: BlockProps) {
     </>
   );
   return (
-    <div className={`min-w-0 px-px ${className}`} style={style} title={inOneLine(time, event)}>
+    <div
+      className={`flex min-w-0 flex-col px-px ${className}`}
+      style={style}
+      title={inOneLine(time, event)}
+    >
       {event.onOpen ? (
         // A button centres what is in it: the column keeps the words at the top
         <button

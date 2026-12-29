@@ -22,6 +22,8 @@ export const sv: typeof en = {
   toReview: "Att granska",
   movesTo: "flyttas till",
   eventCount: events,
+  noEventsThisWeek: "Inga aktiviteter den här veckan",
+  until: (end: string) => `Till ${end}`,
   search: "Sök",
   noMatch: "Ingen träff",
   clearAll: "Rensa alla",
