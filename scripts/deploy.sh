@@ -64,6 +64,18 @@ Restore to a time before they were applied, or deploy a version that has them."
 # Production's other values, which Argo CD reads from the release's tag
 values_file=deploy/production/values.yaml
 
+# require_values <release> <releases, the oldest first>: a release without that
+# file cannot be run
+require_values() {
+    local release oldest=""
+    ! git -C "$REPO_DIR" cat-file -e "$1:$values_file" 2> /dev/null || return 0
+    for release in $2; do
+        ! git -C "$REPO_DIR" cat-file -e "$release:$values_file" 2> /dev/null || { oldest="$release" && break; }
+    done
+    die "$1 lacks $values_file, so production cannot run it, and no pull request was opened.${oldest:+
+The oldest release that can be deployed is $oldest.}"
+}
+
 # Gets what both forms need: the repo on GitHub, its tags and main
 ask_github() {
     local origin
@@ -150,6 +162,7 @@ deploy() (
     [[ "$database" == "$current" ]] || switches=1
     [[ "$version" != "$production" || -n "$switches" ]] ||
         die "production already runs $version${wanted:+ with the database $wanted}"
+    require_values "$version" "$all"
     if [[ "$database" != "$default_database" ]] && ! knows_database_name "$version"; then
         oldest=""
         for release in $all; do

@@ -304,7 +304,8 @@ merge() {
 # A remote with one commit, and no release yet
 fresh() {
     rm -rf "$source_repo/.git" "$source_repo/backend" "$source_repo/deploy" "$origin" "$state" "$runner"
-    mkdir -p "$state"
+    mkdir -p "$state" "$source_repo/deploy/production"
+    echo "# production's other values" > "$source_repo/deploy/production/values.yaml"
     git init -q -b main "$source_repo"
     git -C "$source_repo" add -A
     git -C "$source_repo" commit -qm "feat: the start"
@@ -803,9 +804,18 @@ shows_that_there_is_nothing_newer() {
 check "just deploy says that there is nothing newer when production runs the latest release" \
     shows_that_there_is_nothing_newer
 
+# a remote as it was before production had its values file
+fresh_without_values() {
+    fresh
+    git -C "$source_repo" rm -q "$values"
+    git -C "$source_repo" commit -qm "feat: before production"
+    to_main
+    git -C "$source_repo" rev-parse HEAD > "$state/passed"
+}
+
 # the first releases are from before production's values file
 shows_the_first_version() {
-    fresh
+    fresh_without_values
     release || return 1
     merge "feat: production" "$values"
     release || return 1
@@ -825,6 +835,26 @@ shows_that_there_is_no_release() {
     ! grep -q 'just deploy v' "$tmp/shown" || { cat "$tmp/shown"; return 1; }
 }
 check "just deploy says when there is no release yet" shows_that_there_is_no_release
+
+refuses_a_release_without_values() {
+    fresh_without_values
+    release || return 1
+    merge "feat: production" "$values"
+    release || return 1
+    merge "fix: a fault"
+    release || return 1
+    refused v0.1.0 "v0.1.0 lacks $values" "The oldest release that can be deployed is v0.2.0."
+}
+check "just deploy refuses a release without a values file, names the oldest that can, and changes nothing" \
+    refuses_a_release_without_values
+
+refuses_without_one_to_name() {
+    fresh_without_values
+    release || return 1
+    refused v0.1.0 "v0.1.0 lacks $values" || return 1
+    ! grep -q 'oldest release' "$tmp/run" || { cat "$tmp/run"; return 1; }
+}
+check "just deploy names no other release when none has a values file" refuses_without_one_to_name
 
 # `--database` and `--without-backups`: the switch to a restored database
 # (ADR 0035).
