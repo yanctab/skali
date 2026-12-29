@@ -4,12 +4,21 @@ import {
   DetailPane,
   Message,
   PlainText,
+  dayAndTime,
   lastDay,
   type TilePageProps,
 } from "@skali/kit";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Changes } from "./eventFields";
-import { clock, day, dayName, kindName, kindTones, type CalendarEvent } from "./schedule";
+import {
+  clock,
+  day,
+  dayInText,
+  dayName,
+  kindName,
+  kindTones,
+  type CalendarEvent,
+} from "./schedule";
 import { calendarTexts } from "./texts";
 
 /**
@@ -54,7 +63,7 @@ function when(event: CalendarEvent): [string, ReactNode][] {
   const first = day(event.starts_at);
   const last = lastDay(event.starts_at, event.ends_at);
   if (event.all_day) {
-    const days = first === last ? dayName(first) : `${dayName(first)} – ${dayName(last)}`;
+    const days = first === last ? dayName(first) : `${dayName(first)} – ${dayInText(last)}`;
     return [
       [calendarTexts.day, days],
       [calendarTexts.time, calendarTexts.allDay],
@@ -62,8 +71,8 @@ function when(event: CalendarEvent): [string, ReactNode][] {
   }
   if (first !== last) {
     return [
-      [calendarTexts.starts, `${dayName(first)}, ${clock(event.starts_at)}`],
-      [calendarTexts.ends, `${dayName(last)}, ${clock(event.ends_at)}`],
+      [calendarTexts.starts, dayAndTime(dayName(first), clock(event.starts_at), ", ")],
+      [calendarTexts.ends, dayAndTime(dayName(last), clock(event.ends_at), ", ")],
     ];
   }
   return [

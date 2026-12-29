@@ -87,3 +87,21 @@ it("says of an empty held list that every admin is told", () => {
 
   expect(text(markup)).toContain("Every admin is told");
 });
+
+it("says of a picture that could not be drawn only that, and to upload a new background", () => {
+  const held = { saturday: "2098-08-16", reason: "render_failed", game: null, side: null };
+  const english = note(held);
+  setLanguage("sv");
+  const swedish = note(held);
+  setLanguage("en");
+
+  expect([english, swedish]).toEqual([
+    expect.stringMatching(
+      /is held\. The picture could not be drawn\. Upload a new background on the Picture tab/,
+    ),
+    expect.stringMatching(
+      /hålls\. Bilden gick inte att rita\. Ladda upp en ny bakgrund på fliken Bild/,
+    ),
+  ]);
+  expect(`${english} ${swedish}`).not.toMatch(/untick|shorten|avmarkera|korta|kan inte skickas/i);
+});

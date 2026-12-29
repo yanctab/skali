@@ -2,6 +2,7 @@ const events = (count: number) => `${count} ${count === 1 ? "event" : "events"}`
 
 export const en = {
   cancel: "Cancel",
+  atTime: (time: string) => time,
   close: "Close",
   copy: "Copy",
   copied: "Copied",

@@ -4,6 +4,7 @@ const events = (count: number) => `${count} ${count === 1 ? "aktivitet" : "aktiv
 
 export const sv: typeof en = {
   cancel: "Avbryt",
+  atTime: (time: string) => `kl. ${time}`,
   close: "Stäng",
   copy: "Kopiera",
   copied: "Kopierat",

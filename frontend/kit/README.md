@@ -266,6 +266,7 @@ anywhere else.
 | Export         | Use when                                                                                                           |
 | -------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `dateFormat`   | A date or a time is written: `dateFormat({ day: "numeric", month: "short" }).format(date)`, with `Intl`'s options. |
+| `dayAndTime`   | A day and a time written apart stand as one: `dayAndTime(day, time, ", ")`; Swedish has `kl.` between them.        |
 | `inWords`      | The same for a day as a string, such as `2027-08-16`, which no timezone moves.                                     |
 | `formatNumber` | A number is written. `Figures` does it itself.                                                                     |
 | `compareNames` | Names or titles are sorted; 2 comes before 10.                                                                     |
