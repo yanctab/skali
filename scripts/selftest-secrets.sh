@@ -30,9 +30,11 @@ check() { # check <name> <command...>
 
 # refuses <name> <expected message> <command...>: the command must fail and say why
 refuses() {
-    local name="$1" message="$2"
+    local name="$1" message="$2" status=0
     shift 2
-    if "$@" > "$tmp/output" 2>&1; then
+    "$@" > "$tmp/output" 2>&1 || status=$?
+    cp "$tmp/output" "$tmp/refusal" # for a check of what else it says
+    if [[ $status == 0 ]]; then
         echo "FAIL selftest: $name (the command succeeded)"
         failed=$((failed + 1))
     elif grep -qF -- "$message" "$tmp/output"; then
@@ -87,6 +89,11 @@ makes_the_key() {
         ! grep -q AGE-SECRET-KEY "$tmp/said"
 }
 check "secrets-key makes a key that only its user can read, outside the repo" makes_the_key
+says_where_it_lives() {
+    grep -qF "the key stays on this computer" "$tmp/said" &&
+        grep -qF "the copy in your password manager is a backup" "$tmp/said"
+}
+check "secrets-key says that the key stays on the computer, and the copy is a backup" says_where_it_lives
 keeps_the_key() {
     local before
     before="$(sha256sum "$key")"
@@ -233,6 +240,42 @@ reset_cluster
 touch "$STATE/no-cluster"
 refuses "secrets-apply without a cluster says so" "there is no local cluster" apply club
 
+# just secrets-check: the key is looked at, never shown
+chmod 600 "$key"
+checks() { env PATH="$tmp/bin:$PATH" just secrets-check "$@"; }
+no_key_shows() { ! grep -q AGE-SECRET-KEY "$tmp/refusal" "$tmp/said" "$STATE/calls"; }
+
+reset_cluster
+passes() {
+    checks club > "$tmp/said" 2>&1 || { cat "$tmp/said"; return 1; }
+    grep -qF "$key" "$tmp/said" && no_key_shows
+}
+check "secrets-check passes a key that is there, fits and is its user's only" passes
+refuses "secrets-check without a key says where it is to be" "the age key is missing: $key" \
+    env SOPS_AGE_KEY_FILE="$key" bash -c 'mv "$0" "$0.away"; just secrets-check club; s=$?; mv "$0.away" "$0"; exit $s' "$key"
+check "and how to get it back" grep -qF "Put your copy of it there" "$tmp/refusal"
+mv "$key" "$key.away"
+command age-keygen -o "$key" 2> /dev/null
+refuses "secrets-check with another key says that the secrets are not encrypted to it" "holds another key" checks club
+check "and how to fix it" grep -qF "Put your copy of the right key there" "$tmp/refusal"
+check "without showing a key" no_key_shows
+printf 'AGE-SECRET-KEY-1NOTAKEY\n' > "$key"
+refuses "secrets-check with a broken key file says so" "$key is not an age key" checks club
+check "and how to fix it, without showing what is in it" \
+    bash -c 'grep -qF "Put your copy" "$0" && ! grep -q AGE-SECRET-KEY "$0"' "$tmp/refusal"
+mv "$key.away" "$key"
+for mode in 640 604; do
+    chmod "$mode" "$key"
+    refuses "secrets-check refuses a key with mode $mode, and says how to fix it" "chmod 600 '$key'" checks club
+    check "and says that others can read it, without showing it" \
+        bash -c 'grep -qF "others can read" "$0" && ! grep -q AGE-SECRET-KEY "$0"' "$tmp/refusal"
+done
+chmod 400 "$key"
+check "secrets-check passes a key that its user can only read" checks club
+chmod 600 "$key"
+refuses "secrets-check of a deployment without secrets names the file" \
+    "$repo/deploy/demo-production/secrets.enc.env is missing" checks demo-production
+
 # In skali's own repo the rehearsal's secrets are in deploy/production
 own="$tmp/own"
 mkdir -p "$own/deploy/production"
@@ -302,6 +345,21 @@ mv "$key" "$key.away"
 refuses "backup-storage-up without the age key says so" "the age key is missing: $key" storage up club
 check "and leaves a running storage alone" bash -c '! grep -q "^docker \(run\|rm\)" "$STATE/calls"'
 mv "$key.away" "$key"
+
+# a key that others can read: the recipes that use it warn, and go on
+warning="warning: others can read $key"
+warns() { # warns <command...>: it succeeds, warns and shows no key
+    "$@" > "$tmp/said" 2>&1 && grep -qF "$warning" "$tmp/said" && grep -qF "chmod 600 '$key'" "$tmp/said" &&
+        ! grep -q AGE-SECRET-KEY "$tmp/said" || { cat "$tmp/said"; return 1; }
+}
+quiet() { "$@" > "$tmp/said" 2>&1 && ! grep -qF "others can read" "$tmp/said" || { cat "$tmp/said"; return 1; }; }
+for command in "just secrets-edit" apply "storage up"; do
+    reset_cluster
+    chmod 640 "$key"
+    CONTENT="" check "$command warns when others can read the key" warns $command club
+    chmod 600 "$key"
+    CONTENT="" check "$command does not warn when only its user can" quiet $command club
+done
 
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) of secrets failed."
