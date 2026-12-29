@@ -1,16 +1,17 @@
 import { ApiError, type Client } from "@skali/client";
 import { Badge, FormField, Hint, PictureFrame, Select, type TilePageProps } from "@skali/kit";
 import { useEffect, useState } from "react";
+import { calendarTexts } from "../texts";
 import { refusalText, type Look } from "./Look";
 
 const PREVIEW = "/admin/weekend-post/preview";
 
 /** Why the server drew no picture, by its reason. */
-const undrawn: Record<string, string> = {
-  no_background: "No background yet. Upload one above to see the preview.",
-  too_many_games_for_area: "The made-up games do not fit the area. Make it bigger.",
-  row_too_wide_for_area: "A made-up game is too wide for the area. Make it wider.",
-  render_failed: "The preview could not be drawn. Upload the background again.",
+const undrawn: Record<string, () => string> = {
+  no_background: () => calendarTexts.previewNoBackground,
+  too_many_games_for_area: () => calendarTexts.previewTooMany,
+  row_too_wide_for_area: () => calendarTexts.previewTooWide,
+  render_failed: () => calendarTexts.previewNotDrawn,
 };
 
 interface Drawn {
@@ -44,7 +45,7 @@ export async function drawPreview(
   }>(moduleId, PREVIEW, { ...look, games });
   return {
     image: answer.png_base64 && `data:image/png;base64,${answer.png_base64}`,
-    problem: undrawn[answer.picture_refused ?? ""] ?? null,
+    problem: undrawn[answer.picture_refused ?? ""]?.() ?? null,
     stretched: !!answer.png_base64 && notSquare(answer.png_base64),
   };
 }
@@ -65,14 +66,13 @@ export function PreviewView({ look, image, problem, stretched }: Drawn & { look:
       <p role="status" className={stretched && look.auto_adjust ? "" : "sr-only"}>
         {stretched && look.auto_adjust && (
           <>
-            <Badge tone="accent">Check the background</Badge> The background is not square, so the
-            standard layout is stretched. Upload a square one.
+            <Badge tone="accent">{calendarTexts.checkBackground}</Badge> {calendarTexts.notSquare}
           </>
         )}
       </p>
       {image && (
         <PictureFrame>
-          <img src={image} alt="Preview with made-up games" className="w-full" />
+          <img src={image} alt={calendarTexts.previewAlt} className="w-full" />
           {/* Two lines, so that one of them shows on any background */}
           {areas.map((area, at) => (
             <div
@@ -89,12 +89,7 @@ export function PreviewView({ look, image, problem, stretched }: Drawn & { look:
           ))}
         </PictureFrame>
       )}
-      {image && look.auto_adjust && (
-        <Hint>
-          The dashed lines show where the games are written: the inner area for 1–4 games, the outer
-          one for 5–12.
-        </Hint>
-      )}
+      {image && look.auto_adjust && <Hint>{calendarTexts.dashedLines}</Hint>}
       <p role="status" className={problem ? "text-muted" : "sr-only"}>
         {problem}
       </p>
@@ -111,7 +106,7 @@ interface PreviewProps extends Pick<TilePageProps, "client" | "moduleId"> {
 export function Preview({ client, moduleId, look, background }: PreviewProps) {
   const [drawn, setDrawn] = useState<Drawn>({
     image: null,
-    problem: "Drawing the preview…",
+    problem: calendarTexts.previewDrawing,
     stretched: false,
   });
 
@@ -128,7 +123,7 @@ export function Preview({ client, moduleId, look, background }: PreviewProps) {
         (error) => {
           if (outdated) return;
           const reason = error instanceof ApiError ? error.reason : null;
-          const problem = refusalText(reason) ?? "Could not draw the preview. Try again.";
+          const problem = refusalText(reason) ?? calendarTexts.previewFailed;
           // The last picture stays, with why it is not the look written
           setDrawn((last) => ({ ...last, problem }));
         },
@@ -143,7 +138,7 @@ export function Preview({ client, moduleId, look, background }: PreviewProps) {
   return (
     <div className="flex flex-col gap-3">
       <div className="max-w-40">
-        <FormField label="Made-up games">
+        <FormField label={calendarTexts.madeUpGames}>
           <Select value={games} onChange={(event) => setGames(Number(event.target.value))}>
             {Array.from({ length: MOST }, (_, at) => at + 1).map((count) => (
               <option key={count} value={count}>

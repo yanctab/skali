@@ -1,5 +1,6 @@
 import { Button, Message, Palette, Panel, SectionTitle, type TilePageProps } from "@skali/kit";
 import { useEffect, useState, type FormEvent } from "react";
+import { calendarTexts } from "../texts";
 import { LOOK, LookFields, saveLook, type Look } from "./Look";
 import { LookSaved } from "./LookSaved";
 import { Preview } from "./Preview";
@@ -21,9 +22,7 @@ export function LookSection({ client, moduleId, background }: LookSectionProps) 
   useEffect(() => {
     client
       .readModule<Look>(moduleId, LOOK)
-      .then(setLook, () =>
-        setFailed("The look could not be loaded. Reload the page to try again."),
-      );
+      .then(setLook, () => setFailed(calendarTexts.lookUnread));
   }, [client, moduleId]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -38,14 +37,14 @@ export function LookSection({ client, moduleId, background }: LookSectionProps) 
       setRefused(refused);
       if (!refused) setSaved({ sample });
     } catch {
-      setFailed("Could not save the look. Try again.");
+      setFailed(calendarTexts.lookNotSaved);
     }
     setSaving(false);
   }
 
   return (
     <Panel>
-      <SectionTitle icon={<Palette size={20} />}>Look</SectionTitle>
+      <SectionTitle icon={<Palette size={20} />}>{calendarTexts.lookTitle}</SectionTitle>
       {/* Not before it is read: saving empty fields would replace it */}
       {look ? (
         <div className="flex flex-col gap-6">
@@ -63,10 +62,10 @@ export function LookSection({ client, moduleId, background }: LookSectionProps) 
                 }}
               />
             </div>
-            {refused && <Message>Nothing was saved. Correct the field marked above.</Message>}
+            {refused && <Message>{calendarTexts.lookRefused}</Message>}
             {failed && <Message>{failed}</Message>}
             <Button type="submit" disabled={saving}>
-              Save look
+              {calendarTexts.saveLook}
             </Button>
             {saved && <LookSaved sample={saved.sample} />}
           </form>
