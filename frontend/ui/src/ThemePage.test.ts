@@ -1,11 +1,13 @@
 /// <reference types="node" />
 import type { Theme } from "@skali/client";
+import { setLanguage } from "@skali/kit/language";
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { shownColours } from "./themeDraft";
-import { refusals, ThemeSample } from "./ThemePage";
+import { themeTexts } from "./texts/theme";
+import { refusals, ThemePage, ThemeSample } from "./ThemePage";
 
 const stored: Theme = {
   hero: null,
@@ -49,9 +51,33 @@ describe("the Theme page's sample", () => {
   });
 });
 
+describe("the Theme page in another language", () => {
+  it("is written from its text files in the chosen language", () => {
+    setLanguage("sv");
+    try {
+      const html =
+        renderToStaticMarkup(createElement(ThemePage)) +
+        renderToStaticMarkup(createElement(ThemeSample, { draft: shownColours(stored), stored })) +
+        refusals.low_contrast_accent_on_hero();
+      // The other texts come only after an answer from the server
+      const shown = [
+        themeTexts.title,
+        themeTexts.lead,
+        ...Object.entries(themeTexts)
+          .filter(([name]) => name.startsWith("sample"))
+          .map(([, text]) => text as string),
+        themeTexts.lowContrastAccentOnHero(themeTexts.accent, themeTexts.hero),
+      ];
+      expect(shown.filter((text) => !html.includes(text))).toEqual([]);
+    } finally {
+      setLanguage("en");
+    }
+  });
+});
+
 describe("the Theme page's refusals", () => {
   it("names both colours when the accent is hard to read on the hero", () => {
-    expect(refusals.low_contrast_accent_on_hero).toMatch(/Accent.*Dark surface \(hero\)/);
+    expect(refusals.low_contrast_accent_on_hero()).toMatch(/Accent.*Dark surface \(hero\)/);
   });
 });
 

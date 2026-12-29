@@ -235,37 +235,37 @@ describe("theme presets", () => {
   it("gives all five roles, each readable", () => {
     const readable = (colour: string, texts: string[]) =>
       /^#[0-9a-f]{6}$/.test(colour) && texts.some((text) => contrast(colour, text) >= 4.5);
-    for (const { name, hero, primary, accent, secondary, page } of presets) {
+    for (const { id, hero, primary, accent, secondary, page } of presets) {
       for (const colour of [hero, primary, accent, secondary]) {
-        expect(readable(colour, ["#ffffff", "#1d130d"]), `${name} ${colour}`).toBe(true);
+        expect(readable(colour, ["#ffffff", "#1d130d"]), `${id} ${colour}`).toBe(true);
       }
-      expect(readable(page, [theme.colors.text]), `${name} page`).toBe(true);
+      expect(readable(page, [theme.colors.text]), `${id} page`).toBe(true);
     }
   });
 
   // The accent is also text on the hero
   it("has an accent that reaches 4.5:1 on its hero", () => {
-    for (const { name, hero, accent } of presets) {
-      expect(contrast(accent, hero), name).toBeGreaterThanOrEqual(4.5);
+    for (const { id, hero, accent } of presets) {
+      expect(contrast(accent, hero), id).toBeGreaterThanOrEqual(4.5);
     }
   });
 
   // A badge, say, puts the ink on the role's tint, which is darker than the page
   it("has inks that reach 4.5:1 on the page and on the role's tint", () => {
-    for (const { name, ...colours } of presets) {
+    for (const { id, ...colours } of presets) {
       const vars = themeVars({ ...colours, logo: null, ...plain }, theme.colors);
       for (const role of ["primary", "secondary", "accent"]) {
         const ink = vars[`--theme-${role}-ink`];
         const tint = onPage(vars[`--theme-${role}-tint`], colours.page);
-        expect(contrast(ink, colours.page), `${name} ${role} on page`).toBeGreaterThanOrEqual(4.5);
-        expect(contrast(ink, tint), `${name} ${role} on tint`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(ink, colours.page), `${id} ${role} on page`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(ink, tint), `${id} ${role} on tint`).toBeGreaterThanOrEqual(4.5);
       }
     }
   });
 
   it("offers wine", () => {
     expect(presets).toContainEqual({
-      name: "Wine",
+      id: "wine",
       hero: "#641b29",
       primary: "#862638",
       accent: "#f2882b",

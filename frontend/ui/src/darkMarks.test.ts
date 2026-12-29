@@ -33,10 +33,10 @@ const dark = [
 ];
 
 // An admin's own hero may also be light
-const heroes = [...presets, { ...presets[0], name: "light", hero: theme.colors.page }];
+const heroes = [...presets, { ...presets[0], id: "light", hero: theme.colors.page }];
 
 describe("the marks on a dark surface", () => {
-  it.each(heroes)("reach 4.5:1 on the hero, and on their tint on it: $name", (preset) => {
+  it.each(heroes)("reach 4.5:1 on the hero, and on their tint on it: $id", (preset) => {
     const stored = {
       ...preset,
       logo: null,
