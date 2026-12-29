@@ -52,8 +52,13 @@ async fn club(list: &str) -> (Site, TestApp) {
     (site, app)
 }
 
+/// A sync's report, without the lines on coaches without a user, which have
+/// tests of their own.
 async fn sync(app: &TestApp) -> Result<String, String> {
-    app.command(ADMIN, &["sync"]).await
+    let said = app.command(ADMIN, &["sync"]).await?;
+    let lines = said.lines();
+    let kept = lines.filter(|line| !line.starts_with("coach without user: "));
+    Ok(kept.collect::<Vec<_>>().join("\n"))
 }
 
 /// The name, group and path of each stored team, in the order of the list.
@@ -177,8 +182,13 @@ fn a_new_name_or_group_updates_the_team_which_keeps_its_id() {
     });
 }
 
+/// A dry run's report, without the lines on coaches without a user, as
+/// [`sync`] has it.
 async fn dry_run(app: &TestApp) -> String {
-    app.command(ADMIN, &["sync", "--dry-run"]).await.unwrap()
+    let said = app.command(ADMIN, &["sync", "--dry-run"]).await.unwrap();
+    let lines = said.lines();
+    let kept = lines.filter(|line| !line.starts_with("coach without user: "));
+    kept.collect::<Vec<_>>().join("\n")
 }
 
 #[test]
@@ -237,7 +247,8 @@ fn json_prints_the_result_as_json() {
                 }],
                 "without_coaches": [],
                 "lost_coaches": [],
-                "lost_practices": []
+                "lost_practices": [],
+                "without_user": [{ "team": "Youth Red", "coach": "Anna Example" }]
             })
         );
     });
@@ -985,6 +996,151 @@ fn a_dry_run_prints_the_practices_and_stores_nothing() {
                     "note": "outdoors in May"
                 }),
                 vec![],
+            )
+        );
+    });
+}
+
+/// The lines of a sync's report about coaches without a user.
+fn without_user(said: &str) -> Vec<&str> {
+    let start = "coach without user: ";
+    said.lines()
+        .filter(|line| line.starts_with(start))
+        .collect()
+}
+
+#[test]
+fn a_sync_names_each_coach_without_a_user() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/youth-red", "Youth Red")])).await;
+        let page = team_page(&["Coaches", "Anna Example", "Bertil Example"]);
+        site.serve("/youth-red", 200, &page);
+        let cecilia = app.register_user("Cecilia Example").await;
+        sync(&app).await.unwrap();
+        // One coach added by hand has a user, and is not named
+        sqlx::query(
+            "INSERT INTO teams.coach (team_id, name, role, origin, position, user_id)
+             SELECT id, 'Cecilia Example', '', 'manual', 0, $1 FROM teams.team",
+        )
+        .bind(cecilia)
+        .execute(app.db())
+        .await
+        .unwrap();
+        let said = app.command(ADMIN, &["sync"]).await.unwrap();
+        assert_eq!(
+            without_user(&said),
+            [
+                "coach without user: Youth Red Anna Example",
+                "coach without user: Youth Red Bertil Example"
+            ]
+        );
+    });
+}
+
+#[test]
+fn a_link_stays_while_the_coach_s_name_stays_and_a_manual_coach_keeps_it() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/youth-red", "Youth Red")])).await;
+        let first = ["Coaches", "Anna Example", "Bertil Example"];
+        site.serve("/youth-red", 200, &team_page(&first));
+        sync(&app).await.unwrap();
+        let anna = app.register_user("Anna Example").await;
+        sqlx::query(
+            "INSERT INTO teams.coach (team_id, name, role, origin, position)
+             SELECT id, 'Cecilia Example', '', 'manual', 0 FROM teams.team",
+        )
+        .execute(app.db())
+        .await
+        .unwrap();
+        sqlx::query("UPDATE teams.coach SET user_id = $1")
+            .bind(anna)
+            .execute(app.db())
+            .await
+            .unwrap();
+        // Anna stays under another heading, and Bertil leaves the page
+        let then = ["Leaders", "Anna Example", "David Example"];
+        site.serve("/youth-red", 200, &team_page(&then));
+        sync(&app).await.unwrap();
+        // And is back after that
+        site.serve("/youth-red", 200, &team_page(&first));
+        sync(&app).await.unwrap();
+        let linked: Vec<(String, Option<i64>)> =
+            sqlx::query_as("SELECT name, user_id FROM teams.coach ORDER BY name")
+                .fetch_all(app.db())
+                .await
+                .unwrap();
+        assert_eq!(
+            linked,
+            [
+                ("Anna Example".to_string(), Some(anna)),
+                ("Bertil Example".to_string(), None),
+                ("Cecilia Example".to_string(), Some(anna)),
+            ]
+        );
+    });
+}
+
+#[test]
+fn a_dry_run_names_the_coaches_without_a_user_as_the_sync_then_does() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/youth-red", "Youth Red")])).await;
+        site.serve("/youth-red", 200, &team_page(&["Coaches", "Anna Example"]));
+        sync(&app).await.unwrap();
+        // Anna is linked, and a coach added by hand has a user
+        let anna = app.register_user("Anna Example").await;
+        let cecilia = app.register_user("Cecilia Example").await;
+        sqlx::query("UPDATE teams.coach SET user_id = $1")
+            .bind(anna)
+            .execute(app.db())
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO teams.coach (team_id, name, role, origin, position, user_id)
+             SELECT id, 'Cecilia Example', '', 'manual', 0, $1 FROM teams.team",
+        )
+        .bind(cecilia)
+        .execute(app.db())
+        .await
+        .unwrap();
+        // A team added by hand, with a coach without a user
+        sqlx::query(
+            "WITH walkers AS (
+                 INSERT INTO teams.team (name, origin, group_heading)
+                 VALUES ('Walkers', 'manual', '') RETURNING id)
+             INSERT INTO teams.coach (team_id, name, role, origin, position)
+             SELECT id, 'David Example', '', 'manual', 0 FROM walkers",
+        )
+        .execute(app.db())
+        .await
+        .unwrap();
+        // Bertil is new on the page, and so is the team B
+        let page = team_page(&["Coaches", "Anna Example", "Bertil Example"]);
+        site.serve("/youth-red", 200, &page);
+        let list = list_of(&[("/youth-red", "Youth Red"), ("/b", "B")]);
+        site.serve("/our-teams", 200, &list);
+        let planned = app.command(ADMIN, &["sync", "--dry-run"]).await.unwrap();
+        let json = app.command(ADMIN, &["sync", "--dry-run", "--json"]).await;
+        let json: Value = serde_json::from_str(&json.unwrap()).unwrap();
+        let said = app.command(ADMIN, &["sync"]).await.unwrap();
+        let named = [
+            "coach without user: Youth Red Bertil Example",
+            "coach without user: B Anna Example",
+            "coach without user: Walkers David Example",
+        ];
+        assert_eq!(
+            (
+                without_user(&planned),
+                json["without_user"].clone(),
+                without_user(&said)
+            ),
+            (
+                named.to_vec(),
+                json!([
+                    { "team": "Youth Red", "coach": "Bertil Example" },
+                    { "team": "B", "coach": "Anna Example" },
+                    { "team": "Walkers", "coach": "David Example" }
+                ]),
+                named.to_vec()
             )
         );
     });

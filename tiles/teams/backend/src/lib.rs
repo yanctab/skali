@@ -10,6 +10,7 @@ mod contacts;
 mod entries;
 mod fetching;
 mod html;
+mod links;
 mod list;
 mod page;
 mod practices;
@@ -82,6 +83,22 @@ pub fn module() -> Module {
                 "configure",
                 entries::delete_practice,
             ),
+            Route::get("/admin/users", "configure", links::list),
+            Route::put(
+                "/admin/teams/{id}/coaches/{coach}/user",
+                "configure",
+                links::link,
+            ),
+            Route::post(
+                "/admin/teams/{id}/coaches/{coach}/user",
+                "configure",
+                links::register,
+            ),
+            Route::delete(
+                "/admin/teams/{id}/coaches/{coach}/user",
+                "configure",
+                links::unlink,
+            ),
             Route::get("/admin/source", "configure", api::get_source),
             Route::put("/admin/source", "configure", api::put_source),
             Route::post("/admin/sync", "configure", api::sync_now),
@@ -89,6 +106,7 @@ pub fn module() -> Module {
         ])
         .commands([Command::new(cli::sync_command(), "configure", cli::sync)])
         .tools([tools::list_teams()])
+        .on_user_deleted(links::forget)
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }
 

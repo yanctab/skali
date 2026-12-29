@@ -13,8 +13,8 @@ const youthRed: AdminTeam = {
   status: "active",
   manual: false,
   coaches: [
-    { id: 10, manual: false, name: "Anna Example", role: "Tränare" },
-    { id: 11, manual: true, name: "Kim Sample", role: "Ledare" },
+    { id: 10, manual: false, name: "Anna Example", role: "Tränare", user: null },
+    { id: 11, manual: true, name: "Kim Sample", role: "Ledare", user: null },
   ],
   practices: [
     {
@@ -49,6 +49,12 @@ const roster = (over: Partial<Parameters<typeof Roster>[0]> = {}) =>
       onEdit() {},
       onSave: async () => null,
       onSaveEntry: async () => null,
+      links: {
+        readUsers: () => new Promise<never>(() => {}),
+        onLink: async () => null,
+        onRegister: async () => null,
+        onUnlink: async () => null,
+      },
       onDeleteEntry() {},
       onRemove() {},
       onKeep() {},
@@ -60,7 +66,7 @@ const roster = (over: Partial<Parameters<typeof Roster>[0]> = {}) =>
 describe("the coaches and practices on the Teams tab", () => {
   it("are marked when added by hand, and only those can be changed and deleted", () => {
     expect(text(roster())).toMatch(
-      /Anna Example Tränare Kim Sample Ledare Added by hand Edit coach Kim Sample of Youth Red Delete coach Kim Sample of Youth Red Add coach to Youth Red Monday 17:00–18:00 North Hall Added by hand Edit practice Monday 17:00 of Youth Red Delete practice Monday 17:00 of Youth Red Friday 17:00–18:00 Add practice to Youth Red Remove Youth Red/,
+      /Coach without user Anna Example Tränare No user Link user for coach Anna Example of Youth Red Kim Sample Ledare No user Link user for coach Kim Sample of Youth Red Added by hand Edit coach Kim Sample of Youth Red Delete coach Kim Sample of Youth Red Add coach to Youth Red Monday 17:00–18:00 North Hall Added by hand Edit practice Monday 17:00 of Youth Red Delete practice Monday 17:00 of Youth Red Friday 17:00–18:00 Add practice to Youth Red Remove Youth Red/,
     );
   });
 

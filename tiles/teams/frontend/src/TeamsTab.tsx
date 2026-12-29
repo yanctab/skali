@@ -27,6 +27,7 @@ import { EntryForm } from "./EntryForm";
 import { TeamForm, type TeamValues } from "./TeamForm";
 import { byGroup, type Practice, type Team } from "./TeamsPage";
 import { teamsTexts } from "./texts";
+import { UserForm, type User, type UserList } from "./UserForm";
 
 /** A coach or practice as `GET /admin/teams` has it. */
 type AdminEntry<T> = T & {
@@ -34,7 +35,10 @@ type AdminEntry<T> = T & {
   /** Added by hand, not read from Svenskalag. */
   manual: boolean;
 };
-type AdminCoach = AdminEntry<Team["coaches"][number]>;
+type AdminCoach = AdminEntry<Team["coaches"][number]> & {
+  /** The account they are linked to. */
+  user: User | null;
+};
 type AdminPractice = AdminEntry<Practice>;
 
 /** A team as `GET /admin/teams` has it. */
@@ -54,11 +58,18 @@ export interface EntryRef {
   entry: number | null;
 }
 
+/** The form that gives a coach their user. */
+export interface UserRef {
+  kind: "user";
+  team: number;
+  entry: number;
+}
+
 /**
- * Which form is open: the one for a new team, a manual team's, by its id, or
- * one of a coach or practice.
+ * Which form is open: the one for a new team, a manual team's, by its id, one
+ * of a coach or practice, or the one of a coach's user.
  */
-export type Editing = "add" | number | EntryRef | null;
+export type Editing = "add" | number | EntryRef | UserRef | null;
 
 /** What marks the button that opens a form, so that it gets the focus back. */
 function opener(editing: Editing): string {
@@ -249,6 +260,43 @@ export function TeamsTab({ client, moduleId, teams, failed, reload }: TeamsTabPr
     </>
   );
 
+  const userPath = (team: AdminTeam, coach: AdminCoach) =>
+    `${entryPath(team.id, "coach", coach.id)}/user`;
+  /** Changes a coach's link, and closes its form. */
+  const changeLink = (
+    team: AdminTeam,
+    write: () => Promise<void>,
+    done: string,
+  ): Promise<unknown> =>
+    change(
+      write,
+      (error) => entryRefusal(error, team.name),
+      done,
+      () => setEditing(null),
+    );
+  const links: Links = {
+    readUsers: (name) =>
+      client.readModule<UserList>(moduleId, `/admin/users?like=${encodeURIComponent(name)}`),
+    onLink: (team, coach, user) =>
+      changeLink(
+        team,
+        () => client.writeModule(moduleId, "PUT", userPath(team, coach), { user }),
+        teamsTexts.userLinked(coach.name),
+      ),
+    onRegister: (team, coach) =>
+      changeLink(
+        team,
+        () => client.writeModule(moduleId, "POST", userPath(team, coach), {}),
+        teamsTexts.userRegisteredAndLinked(coach.name),
+      ),
+    onUnlink: (team, coach) =>
+      changeLink(
+        team,
+        () => client.writeModule(moduleId, "DELETE", userPath(team, coach)),
+        teamsTexts.linkRemoved(coach.name),
+      ),
+  };
+
   return (
     <div ref={tab} className="flex flex-col gap-4">
       {teams ? (
@@ -260,6 +308,7 @@ export function TeamsTab({ client, moduleId, teams, failed, reload }: TeamsTabPr
           onEdit={open}
           onSave={save}
           onSaveEntry={saveEntry}
+          links={links}
           onDeleteEntry={setAskedEntry}
           onRemove={setAsked}
           onKeep={setAskedKeep}
@@ -367,7 +416,16 @@ export function Question({ team, onConfirm, onCancel }: QuestionProps) {
   );
 }
 
+/** What is done with the links of the coaches to users. */
+export interface Links {
+  readUsers: (name: string) => Promise<UserList>;
+  onLink: (team: AdminTeam, coach: AdminCoach, user: number) => Promise<unknown>;
+  onRegister: (team: AdminTeam, coach: AdminCoach) => Promise<unknown>;
+  onUnlink: (team: AdminTeam, coach: AdminCoach) => Promise<unknown>;
+}
+
 interface RosterProps {
+  links: Links;
   /** What the last change did, or why one did not: shown in the first panel. */
   notices?: ReactNode;
   teams: AdminTeam[];
@@ -401,6 +459,7 @@ export function Roster({
   onEdit,
   onSave,
   onSaveEntry,
+  links,
   onDeleteEntry,
   onRemove,
   onKeep,
@@ -431,6 +490,23 @@ export function Roster({
   /** The open form of one of the team's coaches or practices, if any. */
   const entryForm = (team: AdminTeam, level: "h2" | "h3") => {
     if (typeof editing !== "object" || editing?.team !== team.id) return null;
+    if (editing.kind === "user") {
+      const coach = team.coaches.find((one) => one.id === editing.entry);
+      // It is gone since the form was opened
+      if (!coach) return null;
+      return (
+        <UserForm
+          key={opener(editing)}
+          level={level}
+          coach={coach}
+          readUsers={links.readUsers}
+          onLink={(user) => links.onLink(team, coach, user)}
+          onRegister={() => links.onRegister(team, coach)}
+          onUnlink={() => links.onUnlink(team, coach)}
+          onCancel={() => onEdit(null)}
+        />
+      );
+    }
     const { kind, entry } = editing;
     const list: (AdminCoach | AdminPractice)[] = kind === "coach" ? team.coaches : team.practices;
     const changed = list.find((one) => one.id === entry);
@@ -643,6 +719,11 @@ function TeamRows({
                   <p className="font-semibold">{team.name}</p>
                   {withGroup && team.group && <Hint>{team.group}</Hint>}
                   {team.manual && <Badge>{teamsTexts.teamAddedByHand}</Badge>}
+                  {team.status !== "removed" && team.coaches.some((coach) => !coach.user) && (
+                    <p>
+                      <Badge tone="accent">{teamsTexts.coachWithoutUser}</Badge>
+                    </p>
+                  )}
                   {choicesUnderName && (
                     <div className="mt-2 flex flex-wrap gap-y-1">{children(team)}</div>
                   )}
@@ -658,6 +739,9 @@ function TeamRows({
                   {(coach) => (
                     <>
                       {coach.name} <span className="text-muted">{coach.role}</span>
+                      {entries && team.status !== "removed" && (
+                        <CoachUser team={team} coach={coach} onEdit={entries.onEdit} />
+                      )}
                     </>
                   )}
                 </EntryList>
@@ -692,6 +776,34 @@ function TeamRows({
         );
       })}
     </ul>
+  );
+}
+
+/** The user of a coach, or that there is none, with the way to the form. */
+function CoachUser({
+  team,
+  coach,
+  onEdit,
+}: {
+  team: AdminTeam;
+  coach: AdminCoach;
+  onEdit: (editing: Editing) => void;
+}) {
+  const ref: UserRef = { kind: "user", team: team.id, entry: coach.id };
+  return (
+    <div className="flex flex-wrap items-center gap-x-1">
+      <span className="mr-1">
+        {coach.user ? (
+          <span className="text-muted">{teamsTexts.linkedTo(coach.user.name)}</span>
+        ) : (
+          <Badge tone="accent">{teamsTexts.noUser}</Badge>
+        )}
+      </span>
+      <Button variant="quiet" size="sm" data-opens={opener(ref)} onClick={() => onEdit(ref)}>
+        {coach.user ? teamsTexts.changeUser : teamsTexts.linkUser}
+        <span className="sr-only"> {teamsTexts.forCoach(coach.name, team.name)}</span>
+      </Button>
+    </div>
   );
 }
 

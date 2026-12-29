@@ -69,6 +69,12 @@ const roster = (teams: AdminTeam[], editing: "add" | null = null) =>
     onEdit() {},
     onSave: async () => null,
     onSaveEntry: async () => null,
+    links: {
+      readUsers: () => new Promise<never>(() => {}),
+      onLink: async () => null,
+      onRegister: async () => null,
+      onUnlink: async () => null,
+    },
     onDeleteEntry() {},
     onRemove() {},
     onKeep() {},

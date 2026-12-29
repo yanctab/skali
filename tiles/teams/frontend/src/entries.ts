@@ -71,6 +71,9 @@ export function entryRefusal(error: unknown, team: string): Wrong {
     if (reason === "team_unknown") return teamsTexts.teamGone(team);
     if (reason === "coach_unknown") return teamsTexts.coachGone(team);
     if (reason === "practice_unknown") return teamsTexts.practiceGone(team);
+    if (reason === "user_unknown") return teamsTexts.userGone;
+    if (reason === "coach_linked") return teamsTexts.coachHasUser(team);
+    if (reason === "forbidden") return teamsTexts.registerForbidden;
     // The answer may have been lost, so it may have been done all the same
     return teamsTexts.entryUnsure(team);
   };
