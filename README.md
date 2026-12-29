@@ -311,6 +311,10 @@ skali settings mail --as ann@club.example
 skali settings mail clear --as ann@club.example
 ```
 
+**The user** is usually the same as the sender address, so `--user` can be left out: with
+`--password-stdin` and no `--user`, the `--from` address signs in. The page does the same when
+User is left empty and a password is typed. For a server that asks for no login, give neither.
+
 A stored setting holds from the next send, without a restart. `set` and `clear` are refused while
 the deployment's settings are in force.
 

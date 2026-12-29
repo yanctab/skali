@@ -304,22 +304,23 @@ impl fmt::Display for SetError {
     }
 }
 
-/// The settings `change` makes, or why it is refused.
+/// The settings `change` makes, or why it is refused. A password that comes
+/// with no user is the sender address's.
 /// With `replaces_password` a user may come without one: there is a stored
 /// password that the change keeps or clears.
 fn checked(change: &MailChange, replaces_password: bool) -> Result<Smtp, SetError> {
     let given = |text: &str| Some(text.to_string()).filter(|text| !text.is_empty());
     let optional = |text: &Option<String>| text.as_deref().and_then(given);
+    let user = optional(&change.user)
+        .or_else(|| optional(&change.password).and_then(|_| given(&change.from)));
+    // What stands in for the stored one is only checked, never stored
+    let stand_in = (replaces_password && user.is_some()).then(String::new);
     Smtp::from_parts(Parts {
         host: given(&change.host),
         port: change.port,
         tls: change.tls.clone(),
-        user: optional(&change.user),
-        // What stands in for the stored one is only checked, never stored
-        password: change
-            .password
-            .clone()
-            .or_else(|| (replaces_password && optional(&change.user).is_some()).then(String::new)),
+        user,
+        password: change.password.clone().or(stand_in),
         from: given(&change.from),
         from_name: optional(&change.from_name),
         test_inbox: change.test_inbox,
@@ -538,6 +539,20 @@ mod tests {
         assert_eq!(
             (in_clear, login(&db, KEY).await),
             (false, Some(("panel".to_string(), PASSWORD.to_string())))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_password_without_a_user_signs_in_as_the_sender_address() {
+        let db = deployment().await;
+        let args = [&SET[..], &["--password-stdin"]].concat();
+        run(&db, ANN, &with_key(KEY), &format!("{PASSWORD}\n"), &args)
+            .await
+            .unwrap();
+        let sender = SET[SET.iter().position(|arg| *arg == "--from").unwrap() + 1];
+        assert_eq!(
+            login(&db, KEY).await,
+            Some((sender.to_string(), PASSWORD.to_string()))
         );
     }
 

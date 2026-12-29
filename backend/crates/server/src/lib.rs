@@ -237,7 +237,7 @@ enum MailSettingsCommand {
         /// none, starttls or tls (starttls when left out)
         #[arg(long)]
         tls: Option<String>,
-        /// The user to sign in as
+        /// The user to sign in as; with a password and no user, the sender address
         #[arg(long)]
         user: Option<String>,
         /// Read that user's password from standard input

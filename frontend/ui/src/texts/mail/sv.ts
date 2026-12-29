@@ -24,6 +24,8 @@ export const sv: typeof en = {
   startTls: "STARTTLS",
   tls: "TLS",
   user: "Användare",
+  userHint:
+    "Oftast samma som avsändaradressen, och kan då lämnas tomt. Bara vissa e-posttjänster ger en annan.",
   password: "Lösenord",
   passwordIsSet: "Ett lösenord är sparat",
   passwordHint:
@@ -32,6 +34,7 @@ export const sv: typeof en = {
   noLogin: "Utan kryptering skickas varken användare eller lösenord.",
   sender: "Avsändaradress",
   senderName: "Avsändarnamn",
+  senderNameHint: "Visas i inkorgen i stället för adressen.",
   isTestInbox: "Det här är en testinkorg",
   save: "Spara e-postservern",
   saved: "Sparat.",
@@ -40,7 +43,6 @@ export const sv: typeof en = {
   noSender: "Skriv adressen som mejlen skickas från.",
   badSender: "Skriv en enda adress, som namn@domän.",
   noPassword: "Skriv lösenordet, eller lämna Användare tomt.",
-  noUser: "Ett lösenord hör till en användare. Skriv användaren.",
   badPort: "Porten är ett tal mellan 1 och 65535.",
   byDeployment: "Driftsättningen ställer nu in mejlen, så de kan inte ändras här. Ladda om sidan.",
   sendTest: "Skicka ett provmejl till mig",
@@ -54,6 +56,8 @@ export const sv: typeof en = {
   testEncryption: (server) =>
     `skali kan inte upprätta en krypterad anslutning till ${server}. Kontrollera krypteringen, porten och serverns certifikat.`,
   testLogin: "Servern godtog inte användaren eller lösenordet.",
+  testLoginNoAt:
+    "Servern godtog inte användaren eller lösenordet. Många e-posttjänster vill ha hela e-postadressen som användare.",
   testRefused: (code) =>
     `Servern avvisade adressen (${code}). Kontrollera avsändaradressen och din egen.`,
   testTimedOut: (server) => `${server} svarade inte i tid. Kontrollera servern och porten.`,

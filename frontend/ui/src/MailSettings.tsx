@@ -69,8 +69,6 @@ function refusalFor(reason: string | null): MailRefusal | null {
       return { from: mailTexts.badSender };
     case "mail_no_password":
       return { password: mailTexts.noPassword };
-    case "mail_no_user":
-      return { user: mailTexts.noUser };
     case "mail_no_key":
       return { password: mailTexts.noKey };
     case "mail_set_by_deployment":
@@ -204,7 +202,11 @@ export function MailSettingsView(props: MailSettingsViewProps) {
               <option value="none">{mailTexts.noEncryption}</option>
             </Select>
           </FormField>
-          <FormField label={mailTexts.user} error={refusal.user}>
+          <FormField
+            label={mailTexts.user}
+            hint={readOnly || noLogin ? undefined : mailTexts.userHint}
+            error={refusal.user}
+          >
             <TextInput
               autoComplete="off"
               autoCapitalize="none"
@@ -238,7 +240,10 @@ export function MailSettingsView(props: MailSettingsViewProps) {
               {...field("from")}
             />
           </FormField>
-          <FormField label={mailTexts.senderName}>
+          <FormField
+            label={mailTexts.senderName}
+            hint={readOnly ? undefined : mailTexts.senderNameHint}
+          >
             <TextInput autoComplete="off" {...field("fromName")} />
           </FormField>
         </div>

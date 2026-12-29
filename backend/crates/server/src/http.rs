@@ -2841,6 +2841,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_password_with_an_empty_user_signs_in_as_the_sender_address() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = mail_state(&db, &[("SKALI_SECRET_KEY", SECRET_KEY)]).await;
+        let cookie = ann_cookie(&state).await;
+        let mut change = mail_change();
+        change.as_object_mut().unwrap().remove("user");
+        put_mail(&state, &cookie, change).await;
+        let mail = json_get(&state, "/api/admin/mail", &cookie).await;
+        assert_eq!(
+            (&mail["settings"]["user"], &mail["state"]),
+            (
+                &serde_json::json!("panel@club.example"),
+                &serde_json::json!("configured")
+            )
+        );
+    }
+
+    #[tokio::test]
     async fn storing_mail_settings_is_audited_without_the_password() {
         let db = crate::testdb::TestDb::new().await;
         let state = mail_state(&db, &[("SKALI_SECRET_KEY", SECRET_KEY)]).await;
@@ -2905,7 +2923,6 @@ mod tests {
             with("from", ""),
             with("from", "the club"),
             with("password", ""),
-            with("user", ""),
             with("tls", "none"),
             with("tls", "ssl"),
             // The deployment has no key
@@ -2924,7 +2941,6 @@ mod tests {
                     "mail_no_sender",
                     "mail_bad_sender",
                     "mail_no_password",
-                    "mail_no_user",
                     "mail_unencrypted_login",
                     "mail_unknown_tls",
                     "mail_no_key",
