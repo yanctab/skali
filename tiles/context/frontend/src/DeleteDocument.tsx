@@ -1,6 +1,7 @@
 import { ApiError } from "@skali/client";
 import { Button, ConfirmDialog, Message } from "@skali/kit";
 import { useEffect, useRef, useState } from "react";
+import { contextTexts } from "./texts";
 
 interface DeleteDocumentProps {
   /** The title the document has in the library. */
@@ -42,9 +43,9 @@ export function DeleteDocument({ title, remove, onGone }: DeleteDocumentProps) {
       if (error instanceof ApiError && error.reason === "no_document") return onGone();
       setMessage(
         error instanceof ApiError && error.status === 403
-          ? "You may no longer delete documents."
+          ? contextTexts.deleteDocumentForbidden
           : // The answer was lost, so the document may well be gone
-            "No answer came back, and the document may or may not be deleted. Reload the page to see.",
+            contextTexts.deleteDocumentUnanswered,
       );
     }
     setWaiting(false);
@@ -56,18 +57,17 @@ export function DeleteDocument({ title, remove, onGone }: DeleteDocumentProps) {
       <div ref={button}>
         {/* Not `disabled` while it waits, which would drop the focus */}
         <Button variant="quiet" aria-disabled={waiting} onClick={ask}>
-          Delete document
+          {contextTexts.deleteDocument}
         </Button>
       </div>
       {asking && (
         <ConfirmDialog
           destructive
-          confirmLabel="Delete document"
+          confirmLabel={contextTexts.deleteDocument}
           onConfirm={confirm}
           onCancel={() => setAsking(false)}
         >
-          Delete “{title}”? It leaves the library, so neither the search nor an LLM finds it any
-          more. This cannot be undone.
+          {contextTexts.deleteDocumentQuestion(title)}
         </ConfirmDialog>
       )}
     </div>

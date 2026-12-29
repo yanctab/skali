@@ -1,5 +1,6 @@
 import { Button, Files, Panel, Row, RowList, SectionTitle } from "@skali/kit";
 import { ChangedOn, type Listed } from "./Listed";
+import { contextTexts } from "./texts";
 
 interface SameNameProps {
   /** The name of the chosen file. */
@@ -17,40 +18,35 @@ export function SameName({ fileName, documents, replace, add, cancel }: SameName
   return (
     <div className="flex max-w-2xl flex-col gap-4">
       <Panel>
-        <SectionTitle icon={<Files size={20} />}>
-          The library already has a file named {fileName}
-        </SectionTitle>
-        <p>
-          If this is a new edition, replace the old one, so that an LLM does not find both. You see
-          the text before anything is changed.
-        </p>
+        <SectionTitle icon={<Files size={20} />}>{contextTexts.sameName(fileName)}</SectionTitle>
+        <p>{contextTexts.sameNameHint}</p>
         <RowList>
           {documents.map((document, index) => (
             <Row
               key={document.id}
-              lead={<ChangedOn changed={document.changed} />}
+              lead={<ChangedOn changed={document.changed} document />}
               title={document.title}
               marks={
                 <Button
                   variant="secondary"
                   size="sm"
                   autoFocus={index === 0}
-                  aria-label={`Replace ${document.title} in ${document.section}`}
+                  aria-label={contextTexts.replaceNamed(document.title, document.section)}
                   onClick={() => replace(document)}
                 >
-                  Replace
+                  {contextTexts.replace}
                 </Button>
               }
             >
-              <p>In {document.section}</p>
+              <p>{contextTexts.inSection(document.section)}</p>
             </Row>
           ))}
         </RowList>
       </Panel>
       <div className="flex flex-wrap items-center gap-3">
-        <Button onClick={add}>Add as a new document</Button>
+        <Button onClick={add}>{contextTexts.addAsNew}</Button>
         <Button variant="quiet" onClick={cancel}>
-          Cancel
+          {contextTexts.cancel}
         </Button>
       </div>
     </div>

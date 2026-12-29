@@ -49,7 +49,7 @@ export function PageList({ pages, last, open }: ListProps) {
             {inSection.map((page) => (
               <Row
                 key={page.id}
-                lead={<ChangedOn changed={page.changed} />}
+                lead={<ChangedOn changed={page.changed} document={page.uploaded} />}
                 title={page.title || contextTexts.untitled}
                 marks={
                   <>

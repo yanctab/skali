@@ -58,7 +58,7 @@ export function Hits({ hits, last, open }: HitsProps) {
         {hits.map((hit) => (
           <Row
             key={hit.id}
-            lead={<ChangedOn changed={hit.changed} />}
+            lead={<ChangedOn changed={hit.changed} document={hit.uploaded} />}
             title={hit.title || contextTexts.untitled}
             marks={
               <>
@@ -86,7 +86,7 @@ export function Hits({ hits, last, open }: HitsProps) {
             )}
             <p>
               {hit.uploaded
-                ? contextTexts.uploadedAt(at(hit.fetched))
+                ? contextTexts.documentUploadedAt(at(hit.fetched))
                 : contextTexts.fetchedAt(at(hit.fetched))}
             </p>
           </Row>

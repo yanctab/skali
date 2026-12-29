@@ -7,6 +7,7 @@ import { FileField } from "./FileField";
 import { ChangedOn, type Listed } from "./Listed";
 import { bySection } from "./PagesTab";
 import { SameName } from "./SameName";
+import { contextTexts, usualSection } from "./texts";
 
 /**
  * What the form shows: a converted file that is not added yet, a document, or
@@ -35,11 +36,19 @@ interface Question {
 }
 
 const MOST_BYTES = 20 * 1024 * 1024;
-const USUAL_SECTION = "Documents";
 
 const sectionsOf = (documents: Listed[]) => [
   ...new Set(documents.map((document) => document.section)),
 ];
+
+/** The section the preview starts with: none when the crawler has the usual one. */
+export async function startingSection(client: Client, moduleId: string): Promise<string> {
+  const { source } = await client.readModule<{
+    source: { sections: { name: string }[] } | null;
+  }>(moduleId, "/admin/source");
+  const taken = source?.sections.some((section) => section.name === usualSection);
+  return taken ? "" : usualSection;
+}
 
 interface ListProps {
   documents: Listed[];
@@ -49,7 +58,7 @@ interface ListProps {
 }
 
 /** The documents by section, the sections and their documents in the chosen language's order. */
-function List({ documents, last, open }: ListProps) {
+export function DocumentList({ documents, last, open }: ListProps) {
   return bySection(documents).map(([section, inSection]) => (
     <Panel key={section}>
       <SectionTitle icon={<FileText size={20} />}>{section}</SectionTitle>
@@ -57,17 +66,17 @@ function List({ documents, last, open }: ListProps) {
         {inSection.map((document) => (
           <Row
             key={document.id}
-            lead={<ChangedOn changed={document.changed} />}
+            lead={<ChangedOn changed={document.changed} document />}
             title={document.title}
             marks={
               <Button
                 variant="secondary"
                 size="sm"
                 autoFocus={document.id === last}
-                aria-label={`Open ${document.title}`}
+                aria-label={contextTexts.openPage(document.title)}
                 onClick={() => open(document.id)}
               >
-                Open
+                {contextTexts.open}
               </Button>
             }
           >
@@ -104,22 +113,13 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
       const answer = await client.readModule<{ documents: Listed[] }>(moduleId, "/admin/documents");
       setDocuments(answer.documents);
     } catch {
-      setMessage("The documents could not be loaded. Reload the page.");
+      setMessage(contextTexts.documentsLoadFailed);
     }
   }, [client, moduleId]);
 
   useEffect(() => {
     list();
   }, [list]);
-
-  /** The section the preview starts with: none when the crawler has the usual one. */
-  async function startingSection(): Promise<string> {
-    const { source } = await client.readModule<{
-      source: { sections: { name: string }[] } | null;
-    }>(moduleId, "/admin/source");
-    const taken = source?.sections.some((section) => section.name === USUAL_SECTION);
-    return taken ? "" : USUAL_SECTION;
-  }
 
   /** Gives up on a file that is being read: the admin has gone elsewhere. */
   function move() {
@@ -140,7 +140,7 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
       show(made);
     } catch (error) {
       if (turn !== turns.current) return;
-      setMessage(refusal(error, "The file could not be read. Try again."));
+      setMessage(refusal(error, contextTexts.fileReadFailed));
       // The document to be replaced is gone: so is the question about it
       if (error instanceof ApiError && error.reason === "no_document") {
         setQuestion(null);
@@ -159,7 +159,7 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
   }
 
   async function newDocument(fileName: string, converted: Converted): Promise<Shown> {
-    const section = await startingSection();
+    const section = await startingSection(client, moduleId);
     return { id: null, fileName, draft: { ...converted, section, url: "" } };
   }
 
@@ -176,7 +176,7 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
   function tooLarge(file: File): boolean {
     if (file.size <= MOST_BYTES) return false;
     move();
-    setMessage(fileTooLarge);
+    setMessage(fileTooLarge());
     return true;
   }
 
@@ -228,7 +228,7 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
       setShown({ id, fileName: file_name, draft });
     } catch (error) {
       if (turn !== turns.current) return;
-      setMessage(refusal(error, "The document could not be opened. Try again."));
+      setMessage(refusal(error, contextTexts.documentOpenFailed));
       list();
     }
   }
@@ -245,7 +245,7 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
   // There from the start, so that a screen reader hears it fill
   const status = (
     <p role="status" className="empty:hidden">
-      {reading && "Reading the file…"}
+      {reading && contextTexts.readingFile}
       {done}
     </p>
   );
@@ -278,19 +278,31 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
     const path = `/admin/documents/${id}`;
     const kind = id === null ? "add" : replaces === undefined ? "edit" : "replace";
     const words = {
-      add: { action: "Add to library", failed: "added", done: "added to the library" },
-      edit: { action: "Save changes", failed: "saved", done: "saved" },
-      replace: { action: "Replace document", failed: "replaced", done: "replaced" },
+      add: {
+        action: contextTexts.addToLibrary,
+        failed: contextTexts.addFailed,
+        done: contextTexts.documentAdded,
+      },
+      edit: {
+        action: contextTexts.saveChanges,
+        failed: contextTexts.saveFailed,
+        done: contextTexts.documentSaved,
+      },
+      replace: {
+        action: contextTexts.replaceDocument,
+        failed: contextTexts.replaceFailed,
+        done: contextTexts.documentReplaced,
+      },
     }[kind];
     return (
       <div className="flex flex-col gap-4">
         {kind === "edit" && id !== null && (
           <div className="flex max-w-3xl flex-col gap-2">
             <Panel>
-              <SectionTitle icon={<FileUp size={20} />}>New edition</SectionTitle>
+              <SectionTitle icon={<FileUp size={20} />}>{contextTexts.newEdition}</SectionTitle>
               <FileField
-                label="Replace with a new file"
-                hint="For a new edition of the document. You see its text before anything is changed. What you have typed below and not saved is dropped."
+                label={contextTexts.replaceFile}
+                hint={contextTexts.replaceFileHint}
                 disabled={reading}
                 choose={(file) => replace(id, file)}
               />
@@ -301,13 +313,17 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
         <DocumentForm
           // The preview of a replacement starts from its own text
           key={kind}
-          heading={kind === "edit" ? `Edit ${fileName}` : `Preview of ${fileName}`}
+          heading={
+            kind === "edit"
+              ? contextTexts.editHeading(fileName)
+              : contextTexts.previewHeading(fileName)
+          }
           previewOf={kind === "edit" ? undefined : fileName}
           replaces={replaces}
           draft={shown.draft}
           sections={sectionsOf(documents ?? [])}
           action={words.action}
-          failed={`The document could not be ${words.failed}. Try again.`}
+          failed={words.failed}
           cancel={() => leave(id)}
           save={async (draft) => {
             const document = { ...draft, file_name: fileName };
@@ -318,7 +334,7 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
               await client.writeModule(moduleId, "PUT", to, document);
             }
             leave(id);
-            setDone(`“${draft.title}” is ${words.done}.`);
+            setDone(words.done(draft.title));
           }}
         />
         {kind === "edit" && (
@@ -329,7 +345,7 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
               // Out of the list at once: its row would take the focus
               setDocuments((documents) => documents?.filter((other) => other.id !== id) ?? null);
               leave(null);
-              setDone(`“${shown.draft.title}” is deleted.`);
+              setDone(contextTexts.documentDeleted(shown.draft.title));
             }}
           />
         )}
@@ -340,20 +356,18 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
   return (
     <div className="flex max-w-2xl flex-col gap-4">
       <Panel>
-        <SectionTitle icon={<FileUp size={20} />}>New document</SectionTitle>
+        <SectionTitle icon={<FileUp size={20} />}>{contextTexts.newDocument}</SectionTitle>
         <FileField
-          label="Add a document"
-          hint="Word (.docx), ODT, PDF, Markdown (.md) or text (.txt), at most 20 MB. Pictures are left out, and you see the text before it is added."
+          label={contextTexts.addDocument}
+          hint={contextTexts.addDocumentHint}
           autoFocus={left !== null && left.id === null}
           disabled={reading}
           choose={add}
         />
         {notices}
       </Panel>
-      {documents?.length === 0 && (
-        <p className="text-muted">No documents yet. Choose a file to add the first.</p>
-      )}
-      {documents && <List documents={documents} last={left?.id ?? null} open={open} />}
+      {documents?.length === 0 && <p className="text-muted">{contextTexts.noDocuments}</p>}
+      {documents && <DocumentList documents={documents} last={left?.id ?? null} open={open} />}
     </div>
   );
 }

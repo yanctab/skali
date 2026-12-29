@@ -11,11 +11,11 @@ export interface Listed {
   changed: string;
 }
 
-/** What leads a document's row: the day its text last changed. */
-export function ChangedOn({ changed }: { changed: string }) {
+/** What leads a row: the day the text of a page, or of an uploaded document, last changed. */
+export function ChangedOn({ changed, document }: { changed: string; document: boolean }) {
   return (
     <>
-      <LeadNote>{contextTexts.changed}</LeadNote>
+      <LeadNote>{document ? contextTexts.documentChanged : contextTexts.changed}</LeadNote>
       <span>{dayMonth.format(new Date(changed))}</span>
       <LeadNote>{new Date(changed).getFullYear()}</LeadNote>
     </>

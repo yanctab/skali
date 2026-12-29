@@ -98,25 +98,5 @@
     "skali/page-texts": {
       "count": 11
     }
-  },
-  "tiles/context/frontend/src/DeleteDocument.tsx": {
-    "skali/page-texts": {
-      "count": 6
-    }
-  },
-  "tiles/context/frontend/src/DocumentForm.tsx": {
-    "skali/page-texts": {
-      "count": 27
-    }
-  },
-  "tiles/context/frontend/src/DocumentsTab.tsx": {
-    "skali/page-texts": {
-      "count": 23
-    }
-  },
-  "tiles/context/frontend/src/SameName.tsx": {
-    "skali/page-texts": {
-      "count": 7
-    }
   }
 }

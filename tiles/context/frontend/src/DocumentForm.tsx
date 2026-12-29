@@ -10,6 +10,7 @@ import {
   TextInput,
 } from "@skali/kit";
 import { useId, useState, type FormEvent } from "react";
+import { contextTexts } from "./texts";
 
 /** What a document is in the library, as the admin fills it in. */
 export interface Draft {
@@ -19,38 +20,33 @@ export interface Draft {
   markdown: string;
 }
 
-/** Why the server refused a file or a document, by its reason. */
-const refusals: Record<string, string> = {
-  file_type_unknown:
-    "Only .docx, .odt, .pdf, .md and .txt files can be used. Save an older .doc file as .docx.",
-  file_too_large: "The file is larger than 20 MB. Choose a smaller one, or split it.",
-  file_not_utf8: "The file is not UTF-8 text. Save it as UTF-8 and choose it again.",
-  file_unreadable:
-    "The file could not be read. Check that it opens without a password, and that its name ends as its type does.",
-  file_scanned:
-    "The PDF has no text, only pictures, as scanned pages do. Choose a file with text, such as the one the pages were printed from.",
-  text_too_large: "The text is larger than 1 MB. Split it into several documents.",
-  converter_missing:
-    "This server has no converter for this type of file. Use a .md or .txt file, or ask whoever runs skali to install pandoc (Word and ODT) or poppler (PDF).",
-  converter_busy: "Another file is being read. Choose the file again in a moment.",
-  conversion_too_slow: "The file took too long to read. Split it into several documents.",
-  conversion_out_of_memory:
-    "The file needs more memory than the server gives. Remove large pictures, or split it.",
-  title_missing: "Give the document a title.",
-  section_missing: "Give the document a section.",
-  url_invalid: "The source address has to begin with http:// or https://, or be left empty.",
-  section_name_taken:
-    "The Svenskalag source has a section of that name. Give the document another section.",
-  no_document: "The document is no longer in the library.",
-};
+/** Why the server refused a file or a document, by its reason: the name of the text. */
+const refusals = {
+  file_type_unknown: "fileTypeUnknown",
+  file_too_large: "fileTooLarge",
+  file_not_utf8: "fileNotUtf8",
+  file_unreadable: "fileUnreadable",
+  file_scanned: "fileScanned",
+  text_too_large: "textTooLarge",
+  converter_missing: "converterMissing",
+  converter_busy: "converterBusy",
+  conversion_too_slow: "conversionTooSlow",
+  conversion_out_of_memory: "conversionOutOfMemory",
+  title_missing: "titleMissing",
+  section_missing: "sectionMissing",
+  url_invalid: "urlInvalid",
+  section_name_taken: "sectionNameTaken",
+  no_document: "noDocument",
+} as const;
 
 export function refusal(error: unknown, otherwise: string): string {
   const reason = error instanceof ApiError ? error.reason : null;
-  return refusals[reason ?? ""] ?? otherwise;
+  const text = refusals[(reason ?? "") as keyof typeof refusals];
+  return text ? contextTexts[text] : otherwise;
 }
 
 /** The reason as the server would give it, for a file that is not even sent. */
-export const fileTooLarge = refusals.file_too_large;
+export const fileTooLarge = () => contextTexts.fileTooLarge;
 
 interface DocumentFormProps {
   heading: string;
@@ -112,23 +108,12 @@ export function DocumentForm({
     <form onSubmit={submit} className="flex max-w-3xl flex-col gap-4">
       <Panel>
         <SectionTitle icon={<FilePen size={20} />}>{heading}</SectionTitle>
-        {replaces !== undefined && (
-          <p>
-            Saving puts this text in place of the text of “{replaces}”. Changes made by hand to the
-            old text are lost.
-          </p>
-        )}
-        {pdf && (
-          <p>
-            A PDF gives plain text: headings and tables are mostly lost. Check the title, which may
-            be only the file’s name, and the text for words that lost their hyphen at a line end and
-            for page headers or footers that remain.
-          </p>
-        )}
-        <FormField label="Title">
+        {replaces !== undefined && <p>{contextTexts.replacesNotice(replaces)}</p>}
+        {pdf && <p>{contextTexts.pdfNotice}</p>}
+        <FormField label={contextTexts.title}>
           <TextInput required autoFocus {...input("title")} />
         </FormField>
-        <FormField label="Section" hint="Choose one that is used already, or type a new one.">
+        <FormField label={contextTexts.section} hint={contextTexts.sectionHint}>
           <TextInput required list={suggestions} {...input("section")} />
         </FormField>
         <datalist id={suggestions}>
@@ -136,28 +121,23 @@ export function DocumentForm({
             <option key={section} value={section} />
           ))}
         </datalist>
-        <FormField
-          label="Source address"
-          hint="Where the document is also published, if it is. It begins with http:// or https://."
-        >
+        <FormField label={contextTexts.sourceAddress} hint={contextTexts.sourceAddressHint}>
           <TextInput inputMode="url" autoComplete="off" spellCheck={false} {...input("url")} />
         </FormField>
-        <FormField label="Text" hint="In Markdown, as an LLM gets it. Correct what came out wrong.">
+        <FormField label={contextTexts.text} hint={contextTexts.textHint}>
           <TextArea rows={20} {...input("markdown")} />
         </FormField>
       </Panel>
 
       {/* Right over the button: the last thing read before saving */}
-      <p className="font-semibold">
-        Everyone who may read the library can read this document, and so can their LLM.
-      </p>
+      <p className="font-semibold">{contextTexts.readByEveryone}</p>
       {message && <Message>{message}</Message>}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" aria-disabled={waiting}>
           {action}
         </Button>
         <Button variant="quiet" onClick={cancel}>
-          Cancel
+          {contextTexts.cancel}
         </Button>
       </div>
     </form>
