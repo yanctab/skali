@@ -210,6 +210,15 @@ backed_up_database() {
     awk '$1 == "kind:" { kind = $2 } kind == "ScheduledBackup" && $1 == "name:" { print $2; exit }' <<< "$rendered"
 }
 
+# keep_backup_storage <deployment> <database>: the storage of the backups runs,
+# also after it was stopped or removed. A removed one needs the access in the
+# secrets of a deployment with backups, which has a database here. That it
+# cannot be started does not stop the cluster.
+keep_backup_storage() {
+    "$SKALI_DIR/scripts/backup-storage.sh" keep "${2:+$1}" ||
+        echo "warning: the backup storage is not up, so nothing is backed up: 'just backup-storage-up $1' starts it" >&2
+}
+
 # storage_has_backups <namespace> <database>: the storage of the backups on this
 # machine holds some under that name. It reads the volume, so that the storage
 # need not run.

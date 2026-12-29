@@ -316,6 +316,8 @@ starts() {
         [[ "$(starts_with)" == *"-v skali-backup-storage:/data"*"rustfs/rustfs:1.1.0@sha256:"* ]]
 }
 check "backup-storage-up starts the pinned S3 server with the access of the secrets" starts
+starts_again_after_a_reboot() { [[ "$(starts_with)" == *"--restart unless-stopped "* ]]; }
+check "the storage starts again after a restart of the machine, unless it was stopped" starts_again_after_a_reboot
 unreachable_from_outside() {
     [[ "$(starts_with)" == *"--network k3d-skali "* ]] &&
         ! grep -E '^docker run .* (-p|-P|--publish|--publish-all|--network[ =]host|--net[ =]host)([ =]|$)' "$STATE/calls"
