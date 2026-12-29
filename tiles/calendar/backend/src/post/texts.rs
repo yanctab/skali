@@ -13,10 +13,14 @@ pub(super) struct Texts {
     pub games_do_not_fit: &'static str,
     pub not_drawn: &'static str,
     /// The mail that says that the weekly mail is held, from the days of the
-    /// weekend: its subject, and its text from the days, why and the address
-    /// of the Weekend post page.
+    /// weekend: its subject, and its text from the days, why and the what to do and the
+    /// address of the Weekend post page.
     pub held_subject: fn(&str) -> String,
-    pub held_text: fn(&str, &str, &str) -> String,
+    pub held_text: fn(&str, &str, &str, &str) -> String,
+    /// What to do about it: a missing background is uploaded, after which the
+    /// mail goes; else it is mailed by hand.
+    pub held_upload: &'static str,
+    pub held_by_hand: &'static str,
     /// Why it is held. A name is too wide in a game.
     pub held_no_background: &'static str,
     pub held_home_too_wide: fn(&str) -> String,
@@ -47,19 +51,25 @@ const ENGLISH: Texts = Texts {
     games_do_not_fit: "the games do not fit in the picture's text area",
     not_drawn: "the picture could not be drawn",
     held_subject: |days| format!("Weekly mail held: {days}"),
-    held_text: |days, why, page| {
+    held_text: |days, why, todo, page| {
         format!(
             "The weekly mail with the post about the home games of {days} has not been sent: \
              the picture could not be made.\n\n{why}\n\n\
-             The mail is sent once the picture can be made, until the weekend starts.\n\n{page}"
+             {todo}\n\n{page}"
         )
     },
+    held_upload: "Upload one on the Picture tab of Weekend post settings. \
+                  The mail is then sent, until the weekend starts.",
+    held_by_hand: "To send it now, mail it by hand from the Weekend post page, where you can \
+                   shorten a name or untick games for that send. The weekly mail goes by itself \
+                   only if the calendar or the picture settings change so that the picture can \
+                   be made, before the weekend starts.",
     held_no_background: "There is no background picture.",
     held_home_too_wide: |game| format!("Our team's name is too wide in {game}."),
     held_away_too_wide: |game| format!("The opponent's name is too wide in {game}."),
     held_do_not_fit: "The games do not fit in the picture's text area.",
     held_not_drawn: "The picture could not be drawn.",
-    subject: "Home games, {datum}",
+    subject: "Home games, {date}",
     post_template: "🏀 This weekend's home games! 🏀\n\n{days}\n\nCome and cheer! 📣",
     line_template: "{time} {home} – {away}",
     day_template: "{Weekday} {day} {month}",
@@ -80,19 +90,25 @@ const SWEDISH: Texts = Texts {
     games_do_not_fit: "matcherna får inte plats i bildens textyta",
     not_drawn: "bilden gick inte att rita",
     held_subject: |days| format!("Veckomejlet hålls: {days}"),
-    held_text: |days, why, page| {
+    held_text: |days, why, todo, page| {
         format!(
             "Veckomejlet med inlägget om hemmamatcherna {days} har inte skickats: \
              bilden kunde inte göras.\n\n{why}\n\n\
-             Mejlet skickas när bilden kan göras, fram till att helgen börjar.\n\n{page}"
+             {todo}\n\n{page}"
         )
     },
+    held_upload: "Ladda upp en bakgrund på fliken Bild i Inställningar för helginlägget. \
+                  Mejlet skickas sedan, fram till att helgen börjar.",
+    held_by_hand: "Skicka det nu genom att mejla inlägget för hand från sidan Helginlägg, \
+                   där du kan korta ett namn och avmarkera matcher för det utskicket. \
+                   Veckomejlet går iväg av sig självt bara om kalendern eller \
+                   bildinställningarna ändras så att bilden kan göras, innan helgen börjar.",
     held_no_background: "Det finns ingen bakgrundsbild.",
     held_home_too_wide: |game| format!("Vårt lags namn är för brett i {game}."),
     held_away_too_wide: |game| format!("Motståndarens namn är för brett i {game}."),
     held_do_not_fit: "Matcherna får inte plats i bildens textyta.",
     held_not_drawn: "Bilden gick inte att rita.",
-    subject: "Hemmamatcher helgen {datum}",
+    subject: "Hemmamatcher helgen {date}",
     post_template: "🏀 Helgens hemmamatcher! 🏀\n\n{days}\n\nKom och heja! 📣",
     line_template: "{time} {home} – {away}",
     day_template: "{Weekday} {day} {month}",

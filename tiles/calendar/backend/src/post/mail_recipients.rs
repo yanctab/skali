@@ -8,6 +8,18 @@ use skali_module_api::well_formed_address;
 /// As many as one mail takes.
 const MOST: i64 = 50;
 
+/// The most bytes of an address that mail can carry.
+const LONGEST: usize = 254;
+
+/// Whether mail can be sent to the address from outside: skali's mail sender
+/// takes a domain without a dot, which a mistyped address often has.
+fn reachable(address: &str) -> bool {
+    let dotted = address
+        .split_once('@')
+        .is_some_and(|(_, domain)| domain.contains('.'));
+    well_formed_address(address) && address.len() <= LONGEST && dotted
+}
+
 #[derive(Debug, Serialize)]
 #[serde(crate = "skali_module_api::serde")]
 pub struct Recipient {
@@ -56,7 +68,7 @@ pub async fn add(
     address: &str,
 ) -> Result<Result<Recipient, Refusal>, sqlx::Error> {
     let address = address.trim();
-    if !well_formed_address(address) {
+    if !reachable(address) {
         return Ok(Err(Refusal::Invalid));
     }
     let mut transaction = db.begin().await?;

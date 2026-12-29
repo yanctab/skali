@@ -1,6 +1,7 @@
 import { ApiError } from "@skali/client";
 import { Button, Checkbox, FormField, Message, Select, TextInput } from "@skali/kit";
 import { useState, type FormEvent } from "react";
+import { calendarTexts } from "../texts";
 import { changes } from "./changes";
 
 export interface Schedule {
@@ -12,13 +13,12 @@ export interface Schedule {
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
-const REFUSALS: Record<string, string> = {
-  subject_empty: "Write a subject for the mail.",
-  subject_placeholder_unknown:
-    "The subject has a placeholder that does not exist. It can use {datum}.",
-  subject_brace_stray:
-    "The subject has a brace that does not belong to a placeholder. Write {datum} with both braces.",
-};
+/** Why a subject is refused, by the server's reason. */
+function refusal(reason: string | null): string | undefined {
+  if (reason === "subject_empty") return calendarTexts.subjectEmpty;
+  if (reason === "subject_placeholder_unknown") return calendarTexts.subjectPlaceholderUnknown;
+  if (reason === "subject_brace_stray") return calendarTexts.subjectBraceStray;
+}
 
 type Save = (change: Partial<Schedule>) => Promise<unknown>;
 
@@ -62,7 +62,7 @@ export function MailSchedule({ stored, save }: Props) {
       setSaved(schedule);
       setSaid("Weekly mail saved.");
     } catch (error) {
-      const why = error instanceof ApiError ? REFUSALS[error.reason ?? ""] : undefined;
+      const why = error instanceof ApiError ? refusal(error.reason) : undefined;
       if (why) setRefused(why);
       else setFailed(true);
     }
@@ -94,11 +94,7 @@ export function MailSchedule({ stored, save }: Props) {
         </FormField>
       </div>
       <div className="self-stretch">
-        <FormField
-          label="Subject"
-          hint="{datum} is replaced with the weekend's dates, such as 3–4 januari."
-          error={refused}
-        >
+        <FormField label="Subject" hint={calendarTexts.subjectHint} error={refused}>
           <TextInput
             value={schedule.subject_template}
             onChange={(event) => change({ subject_template: event.target.value })}

@@ -27,10 +27,14 @@ pub async fn tell(
     }
     let language = names::in_force(ctx);
     let texts = texts::of(language);
-    let days = template::subject("{datum}", saturday, sunday, language);
+    let days = template::subject("{date}", saturday, sunday, language);
     let subject = (texts.held_subject)(&days);
     let why = why(texts, refused);
-    let text = (texts.held_text)(&days, &why, &ctx.page_url(PAGE));
+    let todo = match refused.reason {
+        "no_background" => texts.held_upload,
+        _ => texts.held_by_hand,
+    };
+    let text = (texts.held_text)(&days, &why, todo, &ctx.page_url(PAGE));
     let to: Vec<String> = list.into_iter().map(|one| one.address).collect();
     let reached = if to.is_empty() {
         let mail = MailToAdmins {

@@ -458,12 +458,25 @@ async fn add_to_tell(app: &TestApp, address: &str) {
 
 /// The mail that tells that the weekend of 16–17 August is held, with why.
 fn told(why: &str) -> (String, String) {
+    told_with(why, BY_HAND)
+}
+
+/// What to do about a missing background, and about a picture that the games
+/// do not fit.
+const UPLOAD: &str = "Ladda upp en bakgrund på fliken Bild i Inställningar för helginlägget. \
+     Mejlet skickas sedan, fram till att helgen börjar.";
+const BY_HAND: &str = "Skicka det nu genom att mejla inlägget för hand från sidan Helginlägg, \
+     där du kan korta ett namn och avmarkera matcher för det utskicket. Veckomejlet går iväg av \
+     sig självt bara om kalendern eller bildinställningarna ändras så att bilden kan göras, innan \
+     helgen börjar.";
+
+fn told_with(why: &str, todo: &str) -> (String, String) {
     (
         "Veckomejlet hålls: 16–17 augusti".to_string(),
         format!(
             "Veckomejlet med inlägget om hemmamatcherna 16–17 augusti har inte skickats: \
              bilden kunde inte göras.\n\n{why}\n\n\
-             Mejlet skickas när bilden kan göras, fram till att helgen börjar.\n\n\
+             {todo}\n\n\
              https://skali.example.org/calendar/weekend-post"
         ),
     )
@@ -484,7 +497,7 @@ fn those_on_the_held_list_are_told_once_a_weekend() {
         add_to_tell(&app, "eve@club.example").await;
         tick_at(&app, "2098-08-10T03:00:00Z").await;
         let mails = tick_at(&app, "2098-08-11T03:00:00Z").await;
-        let (subject, text) = told("Det finns ingen bakgrundsbild.");
+        let (subject, text) = told_with("Det finns ingen bakgrundsbild.", UPLOAD);
         assert_eq!(
             said(&mails),
             [(vec!["eve@club.example".to_string()], subject, text)]

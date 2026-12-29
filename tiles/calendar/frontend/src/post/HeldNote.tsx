@@ -12,7 +12,7 @@ export interface Held {
   side: Check["side"] | null;
 }
 
-/** That the weekly mail is held, and why. */
+/** That the weekly mail is held, why, and what gets the post out. */
 export function HeldNote({ held }: { held: Held }) {
   const { saturday, reason, game, side } = held;
   const why = said({
@@ -23,7 +23,8 @@ export function HeldNote({ held }: { held: Held }) {
   });
   return (
     <Note tone="error">
-      {calendarTexts.heldNote(dayName(saturday))} {why}
+      {calendarTexts.heldNote(dayName(saturday))} {why}{" "}
+      {reason === "no_background" ? calendarTexts.heldThenSent : calendarTexts.heldByHand}
     </Note>
   );
 }

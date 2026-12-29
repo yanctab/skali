@@ -384,17 +384,17 @@ They answer only a logged-in caller: a visitor is `401`, also on a tile granted 
 | `GET /admin/weekend-post/settings` | `calendar.post.configure` | `200 {"home_venues": [...], "post_template", "line_template", "day_template"}`; until saved, the venues are empty and the templates the defaults |
 | `PUT /admin/weekend-post/settings` with any of those fields | `calendar.post.configure` | `200` with the settings as stored; a field that is left out stays as it was. Spaces around a venue's name are removed, and blank names and repeats (ignoring case and extra spaces) are dropped. `400 {"reason": "post_placeholder_unknown"}`, `"line_placeholder_unknown"` or `"day_placeholder_unknown"` for a template with a placeholder it does not have, and nothing is saved; `400 {"reason": "settings_invalid"}` when not of this shape |
 | `GET /admin/weekend-post/mail` | `calendar.post.configure` | `200 {"enabled", "weekday", "subject_template", "recipients": [{"id", "address"}], "held_recipients": [{"id", "address"}]}`, each list in the order its addresses were added |
-| `PUT /admin/weekend-post/mail` with any of `enabled`, `weekday` and `subject_template` | `calendar.post.configure` | `200` with the settings as stored, without the recipients; a field that is left out stays as it was. `400 {"reason": "weekday_invalid"}` outside 1 (Monday) to 7 (Sunday), `"subject_empty"`, `"subject_brace_stray"` (a `{` or `}` that is not part of a placeholder, such as an unclosed `{datum`), `"subject_placeholder_unknown"` (the subject has only `{datum}`) or `"settings_invalid"` (not of this shape) |
+| `PUT /admin/weekend-post/mail` with any of `enabled`, `weekday` and `subject_template` | `calendar.post.configure` | `200` with the settings as stored, without the recipients; a field that is left out stays as it was. `400 {"reason": "weekday_invalid"}` outside 1 (Monday) to 7 (Sunday), `"subject_empty"`, `"subject_brace_stray"` (a `{` or `}` that is not part of a placeholder, such as an unclosed `{date`), `"subject_placeholder_unknown"` (the subject has only `{date}`, and its older name `{datum}`) or `"settings_invalid"` (not of this shape) |
 | `POST /admin/weekend-post/mail/recipients` with `{"address"}` | `calendar.post.configure` | `201 {"id", "address"}`, the address without spaces around it. `400 {"reason": "address_invalid"}` for what is not one bare `name@domain`; `409 {"reason": "recipient_taken"}` for one on the list, ignoring case, or `"recipients_full"` when there are 50 |
 | `DELETE /admin/weekend-post/mail/recipients/{id}` | `calendar.post.configure` | `204`; `404 {"reason": "not_found"}` |
 | `POST /admin/weekend-post/mail/held-recipients` and `DELETE .../held-recipients/{id}` | `calendar.post.configure` | those told when the mail is held, as the two routes above |
 | `GET /admin/weekend-post/look` | `calendar.post.configure` | `200` with the fields of [the look](#the-look); until saved, the defaults |
 | `PUT /admin/weekend-post/look` with those fields | `calendar.post.configure` | `200` with the look as stored and `sample_refused`. The sample is then drawn with it, see [the sample](#the-sample): `sample_refused` is `null` when it was stored, else why not, and the look stays saved and the old sample stays. The whole look is replaced: a field that is left out gets its default. `400 {"reason"}` for a value that is refused, see [the look](#the-look), and nothing is saved; `400 {"reason": "look_invalid"}` when not of this shape |
 | `POST /admin/weekend-post/preview` with those fields and `games` | `calendar.post.configure` | `200 {"png_base64", "picture_refused", "picture_refused_game", "picture_refused_side", "picture_refused_row"}`: a PNG in base64 of that look, saved or not, with `games` made-up games (a whole number from 1 to 12, `5` when left out; `400 {"reason": "games_out_of_range"}` for another number) on the stored background, and `picture_refused` as for [the post picture](#post-picture). It stores nothing. Refuses a look as `PUT` does |
-| `GET /weekend-post/sample` | `calendar.post` | the sample, a PNG, with `Cache-Control: no-cache` and `X-Content-Type-Options: nosniff`; `404 {"reason": "not_found"}` before any sample is stored |
+| `GET /weekend-post/sample` | `calendar.post` | the sample, a PNG, with `Cache-Control: no-cache` and `X-Content-Type-Options: nosniff`; `204` with no body before any sample is stored |
 | `GET /admin/weekend-post/venues` | `calendar.post.configure` | `200 {"venues": [{"venue", "count"}]}`: the venues of the stored matches and cups from today (the club's date) to 56 days ahead, of every status, the most used first. A game without a venue is not counted |
 | `POST /admin/weekend-post/background` with the picture as the body | `calendar.post.configure` | `204`; the picture takes the place of the background there was, and [the sample](#the-sample) is drawn anew on it when a look is saved; a sample that cannot be drawn does not fail the upload. PNG, JPEG or WebP, told by its first bytes: `415 {"reason": "unsupported_image"}` for anything else, SVG too; `413 {"reason": "image_too_large"}` over 5 MB |
-| `GET /admin/weekend-post/background` | `calendar.post.configure` | the stored picture, with `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`; `404` before any upload |
+| `GET /admin/weekend-post/background` | `calendar.post.configure` | the stored picture, with `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`; `204` with no body before any upload |
 
 ### Rows of the post
 
@@ -633,7 +633,7 @@ Each [recipient](#data) gets a mail of its own:
 
 | Part | Holds |
 |---|---|
-| Subject | the subject template, with `{datum}` as the two days, such as `3–4 January` (`31 May–1 June` across two months). Until one is saved: `Home games, {datum}`, in Swedish `Hemmamatcher helgen {datum}` |
+| Subject | the subject template, with `{date}` as the two days, such as `3–4 January` (`31 May–1 June` across two months). Until one is saved: `Home games, {date}`, in Swedish `Hemmamatcher helgen {date}`. `{datum}`, which the placeholder was called before, still works |
 | Text | `Here is this week's post about the home games.`, in Swedish `Här är veckans inlägg om hemmamatcherna.`, a blank line, and the [post text](#post-text) of every home game of the weekend |
 | Attachment | the [picture](#post-picture) of the same games as `home-games-<the Saturday>.png`, in Swedish `hemmamatcher-<the Saturday>.png` |
 
@@ -643,7 +643,9 @@ picture can be made the mail is sent as usual, unless someone has sent to everyo
 Those on the list **Tell when the weekly mail is held**, or every admin when the list is empty, are
 mailed once a weekend: the weekend, why (no background picture, the games do not fit, or in which
 game our team's or the opponent's name is too wide) and the address of the Weekend post page, from
-`SKALI_PUBLIC_URL`. A telling mail that reaches nobody is tried again by the next tick. A weekend
+`SKALI_PUBLIC_URL`. The mail and the page also say what to do: a missing background is
+uploaded, after which the weekly mail goes; anything else is mailed by hand, as a shorter name is
+for one send only. A telling mail that reaches nobody is tried again by the next tick. A weekend
 that some recipients have got already is not held: while its picture cannot be made, nothing is
 sent to those it missed and it stays `partly_failed`.
 

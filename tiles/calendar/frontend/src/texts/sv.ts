@@ -157,6 +157,7 @@ export const sv: typeof en = {
   noUpcomingGames: "Det finns inga kommande matcher.",
   weekendPost: "Helginlägg",
   weekendPostLead: "Kommande helgens hemmamatcher, klara att publicera och mejla.",
+  weekendPostVisitorLead: "Kommande helgens hemmamatcher, som bild och text.",
   weekendStep: "1. Helgen och dess matcher",
   pictureStep: "2. Bild och text",
   mailStep: "3. Skicka med e-post",
@@ -167,6 +168,9 @@ export const sv: typeof en = {
   gamesChanged: "Matcherna har ändrats, så listan lästes in på nytt. Kontrollera kryssen.",
   textUnwritten: "Texten kunde inte skrivas. Tryck på Skapa för att försöka igen.",
   beforeGames: "Tryck på Skapa i steg 1 för att göra bilden och texten.",
+  pictureNoVenues: "Det finns ingen bild eller text, eftersom inga hemmaplaner är inställda.",
+  pictureNoGames: "Det finns inga hemmamatcher att göra bild och text av.",
+  pictureNoneTicked: "Kryssa i minst en match i steg 1 för att göra bilden och texten.",
   mailBeforeGames: "Tryck på Skapa i steg 1 för att se mejlet.",
   noGamesThisWeekend: "Inga hemmamatcher på våra planer den här helgen",
   leftOut: (cup: number, cancelled: number) =>
@@ -210,7 +214,7 @@ export const sv: typeof en = {
     "Det finns ingen bakgrundsbild. En administratör laddar upp en i Inställningar för helginlägget.",
   checkUnknown: "Mejlet kan inte skickas.",
   checkSentAlready: (when: string, by: string | null, reached: number) =>
-    `Helgens inlägg skickades ${when} av ${by ?? "veckoutskicket"} till ${reached}.`,
+    `Helgens inlägg skickades ${when} av ${by ?? "veckoutskicket"} till ${reached} mottagare.`,
   toMe: "Till mig först",
   toMeHint: "Mejlet ovan, bara till din egen adress. Det räknas inte som helgens utskick.",
   toEveryone: (count: number) =>
@@ -246,8 +250,10 @@ export const sv: typeof en = {
     "Varje datum är helgens lördag. Ett misslyckat utskick försöks igen tills helgen börjar.",
   sentBy: (name: string) => `Skickat av ${name}.`,
   sendingsUnread: "Det som skickats nyligen kunde inte läsas. Ladda om sidan.",
-  heldNote: (day: string) =>
-    `Veckomejlet för helgen ${day} hålls. Det skickas när bilden kan göras, fram till att helgen börjar.`,
+  heldNote: (day: string) => `Veckomejlet för helgen ${day} hålls.`,
+  heldThenSent: "Mejlet skickas sedan, fram till att helgen börjar.",
+  heldByHand:
+    "Skicka det nu genom att korta ett namn eller avmarkera en match i steg 1 och sedan skicka i steg 3. Veckomejlet går iväg av sig självt bara om kalendern eller bildinställningarna ändras så att bilden kan göras, innan helgen börjar.",
   sendingHeld: "Hålls: bilden fick inte plats",
   heldListTitle: "Meddela när veckomejlet hålls",
   heldEmpty: "Listan är tom. Alla administratörer får veta det.",
@@ -261,6 +267,12 @@ export const sv: typeof en = {
   recipientRemoved: "Mottagaren är borttagen.",
   addressAdded: "Adressen är tillagd.",
   addressRemoved: "Adressen är borttagen.",
+  subjectHint: "{date} byts mot helgens datum, till exempel 3–4 januari.",
+  subjectEmpty: "Skriv en ämnesrad för mejlet.",
+  subjectPlaceholderUnknown:
+    "Ämnesraden har en platshållare som inte finns. Den kan använda {date}.",
+  subjectBraceStray:
+    "Ämnesraden har en klammer som inte hör till någon platshållare. Skriv {date} med båda klamrarna.",
   addressInvalid: "Skriv en e-postadress, till exempel namn@club.example.",
   addressTaken: "Adressen finns redan på listan.",
   addressesFull: "Listan har 50 adresser, det högsta den kan ha. Ta bort en först.",

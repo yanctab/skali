@@ -50,7 +50,7 @@ describe("the problems", () => {
     expect(notes(view({ checks }))).toEqual([
       ["error", "There is no background picture. An admin uploads one in Weekend post settings."],
       ["warning", "The mail server is a test inbox: nobody gets the mail."],
-      ["warning", expect.stringMatching(/was sent on .*10 Aug.* by Ann Admin to 2\./)],
+      ["warning", expect.stringMatching(/was sent on .*10 Aug.* by Ann Admin to 2 recipients\./)],
     ]);
   });
 

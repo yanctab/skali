@@ -69,3 +69,18 @@ fn the_subject_names_both_months_of_a_weekend_across_two() {
         "Matcher 31 maj–1 juni"
     );
 }
+
+#[test]
+fn the_subject_takes_date_and_the_datum_of_one_saved_before() {
+    let day = |date: &str| date.parse::<NaiveDate>().unwrap();
+    let filled = ["Games {date}", "Games {datum}"].map(|template| {
+        assert!(knows_subject(template));
+        subject(
+            template,
+            day("2098-01-03"),
+            day("2098-01-04"),
+            Language::English,
+        )
+    });
+    assert_eq!(filled, ["Games 3–4 January", "Games 3–4 January"]);
+}

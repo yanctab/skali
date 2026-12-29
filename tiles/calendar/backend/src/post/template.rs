@@ -14,7 +14,8 @@ const LINE_PLACEHOLDERS: &[&str] = &[
     "time", "home", "away", "team", "opponent", "venue", "series",
 ];
 const DAY_PLACEHOLDERS: &[&str] = &["weekday", "Weekday", "day", "month", "monthnum"];
-const SUBJECT_PLACEHOLDERS: &[&str] = &["datum"];
+/// `datum` is what `date` was called, which a saved subject may still have.
+const SUBJECT_PLACEHOLDERS: &[&str] = &["date", "datum"];
 
 /// Around the weekday while a heading is filled in: a character that no
 /// template holds.
@@ -46,7 +47,7 @@ pub fn knows_subject(template: &str) -> bool {
     known
 }
 
-/// The subject of the weekly mail of a weekend. `{datum}` is its two days,
+/// The subject of the weekly mail of a weekend. `{date}` is its two days,
 /// as `3–4 januari`, with the month's name in `language`.
 pub fn subject(
     template: &str,
@@ -65,7 +66,9 @@ pub fn subject(
         sunday.day(),
         month(sunday, language)
     );
-    fill(template, |name| (name == "datum").then(|| dates.clone()))
+    fill(template, |name| {
+        SUBJECT_PLACEHOLDERS.contains(&name).then(|| dates.clone())
+    })
 }
 
 /// A piece of a day heading.

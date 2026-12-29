@@ -39,10 +39,8 @@ fn there_is_no_sample_before_one_is_saved() {
 
         let answer = app.get(&admin, SAMPLE).await;
 
-        assert_eq!(
-            (answer.status, answer.body),
-            (404, json!({ "reason": "not_found" }))
-        );
+        // Not an error: a browser logs no failed request for it
+        assert_eq!((answer.status, answer.body), (204, Value::Null));
     });
 }
 
@@ -183,7 +181,7 @@ fn uploading_a_background_with_no_saved_look_makes_no_sample() {
 
         app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
 
-        assert_eq!(app.get(&admin, SAMPLE).await.status, 404);
+        assert_eq!(app.get(&admin, SAMPLE).await.status, 204);
     });
 }
 

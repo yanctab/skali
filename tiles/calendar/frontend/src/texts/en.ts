@@ -154,6 +154,7 @@ export const en = {
   noUpcomingGames: "There are no upcoming games.",
   weekendPost: "Weekend post",
   weekendPostLead: "The coming weekend's home games, ready to post and to mail.",
+  weekendPostVisitorLead: "The coming weekend's home games, as a picture and a text.",
   weekendStep: "1. The weekend and its games",
   pictureStep: "2. Picture and text",
   mailStep: "3. Send by mail",
@@ -164,6 +165,9 @@ export const en = {
   gamesChanged: "The games have changed, so the list was read again. Check the ticks.",
   textUnwritten: "The text could not be written. Press Generate to try again.",
   beforeGames: "Press Generate in step 1 to make the picture and the text.",
+  pictureNoVenues: "There is no picture or text, as no home venues are set.",
+  pictureNoGames: "There are no home games to make a picture or text of.",
+  pictureNoneTicked: "Tick at least one game in step 1 to make the picture and the text.",
   mailBeforeGames: "Press Generate in step 1 to see the mail.",
   noGamesThisWeekend: "No home games at our venues this weekend",
   leftOut: (cup: number, cancelled: number) =>
@@ -205,7 +209,7 @@ export const en = {
     "There is no background picture. An admin uploads one in Weekend post settings.",
   checkUnknown: "The mail cannot be sent.",
   checkSentAlready: (when: string, by: string | null, reached: number) =>
-    `This weekend's post was sent on ${when} by ${by ?? "the weekly mail"} to ${reached}.`,
+    `This weekend's post was sent on ${when} by ${by ?? "the weekly mail"} to ${reached === 1 ? "1 recipient" : `${reached} recipients`}.`,
   toMe: "To me first",
   toMeHint: "The mail above, to your own address only. It does not count as the weekend's sending.",
   toEveryone: (count: number) =>
@@ -241,8 +245,10 @@ export const en = {
     "Each date is the Saturday of the weekend. A failed send is tried again until the weekend starts.",
   sentBy: (name: string) => `Sent by ${name}.`,
   sendingsUnread: "What was sent lately could not be loaded. Reload the page.",
-  heldNote: (day: string) =>
-    `The weekly mail for the weekend of ${day} is held. It is sent once the picture can be made, until the weekend starts.`,
+  heldNote: (day: string) => `The weekly mail for the weekend of ${day} is held.`,
+  heldThenSent: "The mail is then sent, until the weekend starts.",
+  heldByHand:
+    "To send it now, shorten a name or untick a game in step 1, then send it in step 3. The weekly mail goes by itself only if the calendar or the picture settings change so that the picture can be made, before the weekend starts.",
   sendingHeld: "Held: the picture did not fit",
   heldListTitle: "Tell when the weekly mail is held",
   heldEmpty: "Nobody is on the list. Every admin is told.",
@@ -256,6 +262,12 @@ export const en = {
   recipientRemoved: "Recipient removed.",
   addressAdded: "Address added.",
   addressRemoved: "Address removed.",
+  subjectHint: "{date} is replaced with the weekend's dates, such as 3–4 January.",
+  subjectEmpty: "Write a subject for the mail.",
+  subjectPlaceholderUnknown:
+    "The subject has a placeholder that does not exist. It can use {date}.",
+  subjectBraceStray:
+    "The subject has a brace that does not belong to a placeholder. Write {date} with both braces.",
   addressInvalid: "Write one email address, such as someone@club.example.",
   addressTaken: "That address is already on the list.",
   addressesFull: "The list holds 50 addresses, the most it can. Remove one first.",
