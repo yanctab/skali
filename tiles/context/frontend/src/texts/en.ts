@@ -5,14 +5,15 @@ export const en = {
   source: "Source",
   section: "Section",
   noSection: "No section",
-  uploaded: "Uploaded",
+  documentUploaded: "Uploaded",
   fetched: "Fetched",
   changed: "Changed",
+  documentChanged: "Changed",
   status: "Status",
   untitled: "Untitled",
   open: "Open",
   openPage: (name: string) => `Open ${name}`,
-  uploadedAt: (when: string) => `Uploaded ${when}`,
+  documentUploadedAt: (when: string) => `Uploaded ${when}`,
   fetchedAt: (when: string) => `Fetched ${when}`,
   // The reader
   asMarkdown: "The text as an LLM gets it, in Markdown.",
@@ -149,4 +150,81 @@ export const en = {
         ? "Delete the Svenskalag source? The library has no pages from it."
         : `Delete the Svenskalag source and its ${pages} ${pages === 1 ? "page" : "pages"}?`
     } Its sections, excludes and other settings go too. The run history is kept. This cannot be undone.`,
+  // The Documents tab
+  documentsLoadFailed: "The documents could not be loaded. Reload the page.",
+  newDocument: "New document",
+  addDocument: "Add a document",
+  addDocumentHint:
+    "Word (.docx), ODT, PDF, Markdown (.md) or text (.txt), at most 20 MB. Pictures are left out, and you see the text before it is added.",
+  noDocuments: "No documents yet. Choose a file to add the first.",
+  readingFile: "Reading the file…",
+  fileReadFailed: "The file could not be read. Try again.",
+  documentOpenFailed: "The document could not be opened. Try again.",
+  newEdition: "New edition",
+  replaceFile: "Replace with a new file",
+  replaceFileHint:
+    "For a new edition of the document. You see its text before anything is changed. What you have typed below and not saved is dropped.",
+  editHeading: (fileName: string) => `Edit ${fileName}`,
+  previewHeading: (fileName: string) => `Preview of ${fileName}`,
+  addToLibrary: "Add to library",
+  saveChanges: "Save changes",
+  replaceDocument: "Replace document",
+  addFailed: "The document could not be added. Try again.",
+  saveFailed: "The document could not be saved. Try again.",
+  replaceFailed: "The document could not be replaced. Try again.",
+  documentAdded: (title: string) => `“${title}” is added to the library.`,
+  documentSaved: (title: string) => `“${title}” is saved.`,
+  documentReplaced: (title: string) => `“${title}” is replaced.`,
+  documentDeleted: (title: string) => `“${title}” is deleted.`,
+  // A document's form
+  replacesNotice: (title: string) =>
+    `Saving puts this text in place of the text of “${title}”. Changes made by hand to the old text are lost.`,
+  pdfNotice:
+    "A PDF gives plain text: headings and tables are mostly lost. Check the title, which may be only the file’s name, and the text for words that lost their hyphen at a line end and for page headers or footers that remain.",
+  title: "Title",
+  sectionHint: "Choose one that is used already, or type a new one.",
+  sourceAddress: "Source address",
+  sourceAddressHint:
+    "Where the document is also published, if it is. It begins with http:// or https://.",
+  text: "Text",
+  textHint: "In Markdown, as an LLM gets it. Correct what came out wrong.",
+  readByEveryone: "Everyone who may read the library can read this document, and so can their LLM.",
+  cancel: "Cancel",
+  // Why a file or a document is refused
+  fileTypeUnknown:
+    "Only .docx, .odt, .pdf, .md and .txt files can be used. Save an older .doc file as .docx.",
+  fileTooLarge: "The file is larger than 20 MB. Choose a smaller one, or split it.",
+  fileNotUtf8: "The file is not UTF-8 text. Save it as UTF-8 and choose it again.",
+  fileUnreadable:
+    "The file could not be read. Check that it opens without a password, and that its name ends as its type does.",
+  fileScanned:
+    "The PDF has no text, only pictures, as scanned pages do. Choose a file with text, such as the one the pages were printed from.",
+  textTooLarge: "The text is larger than 1 MB. Split it into several documents.",
+  converterMissing:
+    "This server has no converter for this type of file. Use a .md or .txt file, or ask whoever runs skali to install pandoc (Word and ODT) or poppler (PDF).",
+  converterBusy: "Another file is being read. Choose the file again in a moment.",
+  conversionTooSlow: "The file took too long to read. Split it into several documents.",
+  conversionOutOfMemory:
+    "The file needs more memory than the server gives. Remove large pictures, or split it.",
+  titleMissing: "Give the document a title.",
+  sectionMissing: "Give the document a section.",
+  urlInvalid: "The source address has to begin with http:// or https://, or be left empty.",
+  sectionNameTaken:
+    "The Svenskalag source has a section of that name. Give the document another section.",
+  noDocument: "The document is no longer in the library.",
+  // A file whose name a document's file has
+  sameName: (fileName: string) => `The library already has a file named ${fileName}`,
+  sameNameHint:
+    "If this is a new edition, replace the old one, so that an LLM does not find both. You see the text before anything is changed.",
+  replace: "Replace",
+  replaceNamed: (title: string, section: string) => `Replace ${title} in ${section}`,
+  inSection: (section: string) => `In ${section}`,
+  addAsNew: "Add as a new document",
+  // Deleting a document
+  deleteDocument: "Delete document",
+  deleteDocumentForbidden: "You may no longer delete documents.",
+  deleteDocumentUnanswered:
+    "No answer came back, and the document may or may not be deleted. Reload the page to see.",
+  deleteDocumentQuestion: (title: string) =>
+    `Delete “${title}”? It leaves the library, so neither the search nor an LLM finds it any more. This cannot be undone.`,
 };

@@ -82,7 +82,9 @@ export function Facts({ page }: { page: Listed }) {
       </div>
       <div>
         <dt>
-          <Hint as="span">{page.uploaded ? contextTexts.uploaded : contextTexts.fetched}</Hint>
+          <Hint as="span">
+            {page.uploaded ? contextTexts.documentUploaded : contextTexts.fetched}
+          </Hint>
         </dt>
         <dd>{at(page.fetched)}</dd>
       </div>

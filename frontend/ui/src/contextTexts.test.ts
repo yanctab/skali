@@ -61,7 +61,7 @@ it("has the pages and the search in the chosen language, what is written as writ
     contextTexts.source,
     contextTexts.section,
     contextTexts.noSection,
-    contextTexts.uploaded,
+    contextTexts.documentUploaded,
     contextTexts.fetched,
     contextTexts.changed,
     contextTexts.status,

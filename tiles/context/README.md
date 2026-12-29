@@ -152,8 +152,8 @@ A server without pandoc refuses `.docx` and `.odt` files, one without poppler re
 files, and both take the others. A PDF of scanned pages has no text and is refused: there is no
 OCR.
 
-**The preview** has a title (required), a section (required; it starts as "Documents", or blank if
-the crawler has a section of that name, and the sections of the documents are suggested), a source
+**The preview** has a title (required), a section (required; it starts as "Documents" in every language, since it is stored, or
+blank if the crawler has a section of that name, and the sections of the documents are suggested), a source
 address (optional, `http` or `https`) and the text.
 
 <a id="footnotes"></a>**Footnotes and endnotes** of a Word or ODT file are marked `[^1]`, numbered
@@ -445,10 +445,11 @@ None.
 
 In `frontend/` (ADR 0014).
 
-The texts of the Pages tab, the reader and the search page are in `frontend/src/texts/`, one file
-per language, in English and Swedish (ADR 0032). `en.ts` is the master; `index.ts` joins them as
-`contextTexts`. The rest of Context settings is in English still. What the library holds is shown
-as it is stored, and the search is Swedish in either language.
+The texts of Context settings and the search page are in `frontend/src/texts/`, one file per
+language, in English and Swedish (ADR 0032). `en.ts` is the master; `index.ts` joins them as
+`contextTexts`; `usualSection` beside it is the stored name of the section a new document starts
+in, the same in every language. What the library holds, and what has been written, is shown as it is stored, and
+the search is Swedish in either language.
 
 | Route | Tile | Page |
 |---|---|---|

@@ -51,7 +51,11 @@ Where a note says the developer chose, the other word was weighed and turned dow
 | excludes (of a source) | undantag | |
 | page | sida | |
 | document | dokument | |
-| upload | ladda upp | |
+| upload | ladda upp | An uploaded document is "uppladdat", as a document "ändrat": the words agree with "dokument" |
+| new edition (of a document) | ny utgåva | |
+| preview | förhandsgranskning | |
+| source address (of a document) | källans adress | |
+| convert (a file to text) | omvandla | |
 | search | sök | |
 | stale | inaktuell | "Up to date" is "aktuell" |
 
