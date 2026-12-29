@@ -68,6 +68,10 @@ export const sv: typeof en = {
   delete: "Radera",
   deleteQuestion: (email) =>
     `Radera ${email}? Användarens namn, e-postadress och inloggningar tas bort. Det går inte att ångra.`,
+  deleteRegisteredQuestion: (name) =>
+    `Radera ${name}? Användarens namn tas bort. Det går inte att ångra.`,
+  deleteInvitedQuestion: (email) =>
+    `Radera ${email}? Användarens namn och e-postadress tas bort. Det går inte att ångra.`,
   deleteFailed: "Kunde inte radera användaren. Försök igen.",
   manageGroups: "Hantera grupper",
   inNoGroup: "Inte med i någon grupp.",
