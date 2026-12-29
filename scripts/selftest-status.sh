@@ -121,9 +121,21 @@ healthy() {
         > "$state/jobs.json"
 }
 
+# status_demo: `just status demo`, what it says in $tmp/said. Its exit code must
+# be 0 when all is healthy and else not, whatever the check looks for
+status_demo() {
+    local code=0
+    cluster_just status demo > "$tmp/said" 2>&1 || code=$?
+    if grep -q '^not healthy:' "$tmp/said"; then
+        ((code != 0)) || { echo "not healthy, but it exits 0"; cat "$tmp/said"; return 1; }
+    else
+        ((code == 0)) || { echo "healthy, but it exits $code"; cat "$tmp/said"; return 1; }
+    fi
+}
+
 status_shows_every_part() {
     healthy
-    cluster_just status demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    status_demo || return 1
     says '^ +api +ok' '^ +site +ok' '^ +database +ok' '^ +certificate +ok' \
         '^ +tick +ok +tick-2 ' '^ +tick +ok +tick-1 '
 }
@@ -136,7 +148,7 @@ status_shows_what_is_not_healthy() {
     items "$(resource address False 'Issuing certificate')" > "$state/certificates.json"
     items "$(job tick-2 2026-12-25T04:00:00Z Failed)" > "$state/jobs.json"
     echo "error: tick could not reach the database" > "$state/log-tick-2"
-    cluster_just status demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    status_demo || return 1
     says '^ +site +not ok' '^ +database +not ok +Setting up primary' \
         '^ +certificate +not ok +Issuing certificate' '^ +tick +not ok +tick-2 ' \
         'tick could not reach the database'
@@ -145,7 +157,7 @@ check "just status shows each part that is not healthy, and why" status_shows_wh
 
 no_backups_are_said_to_be_none() {
     healthy
-    cluster_just status demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    status_demo || return 1
     says '^ +backup +none +this deployment has no backups' && ! grep -q 'not healthy' "$tmp/said"
 }
 check "just status says that a deployment without backups has none" no_backups_are_said_to_be_none
@@ -171,7 +183,7 @@ backup() {
     echo "{\"metadata\":{\"name\":\"$1\",\"creationTimestamp\":\"$2\"},\"spec\":{\"cluster\":{\"name\":\"database\"}},\"status\":{\"phase\":\"$3\",\"error\":\"${4:-}\"}}"
 }
 status_of_backups() {
-    cluster_just status demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    status_demo || return 1
 }
 
 status_shows_the_latest_backup_and_the_log() {
@@ -257,7 +269,7 @@ a_failed_migration() {
 }
 status_shows_a_failed_migration() {
     a_failed_migration
-    cluster_just status demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    status_demo || return 1
     says '^ +api +not ok +the migration fails' 'column exists'
 }
 check "just status shows a failed migration as why api is down" status_shows_a_failed_migration
@@ -269,7 +281,7 @@ an_image_that_is_not_there_is_shown() {
         > "$state/pods.json"
     items '{"involvedObject":{"name":"site-1"},"reason":"Failed","message":"Error: ErrImageNeverPull"}' \
         > "$state/events.json"
-    cluster_just status demo > "$tmp/said" || { cat "$tmp/said"; return 1; }
+    status_demo || return 1
     says '^ +site +not ok +ErrImageNeverPull: no such image' 'Failed: Error: ErrImageNeverPull'
 }
 check "just status shows why a part does not start, with its events" an_image_that_is_not_there_is_shown

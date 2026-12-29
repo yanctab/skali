@@ -220,7 +220,9 @@ part database "$ready" "$message" "$database" "$database_name"
 backups "$database"
 part certificate "$ready" "$message" "$certificates" address
 ticks
+# a script or a scheduled job goes by the exit code
 if ((${#failing[@]})); then
     list="$(printf '%s, ' "${failing[@]}")"
     echo "not healthy: ${list%, }"
+    exit 1
 fi

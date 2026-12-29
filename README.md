@@ -534,8 +534,9 @@ just logs demo     the log of api: its migration, then skali serve
 ```
 
 `just status` shows under each part that is not healthy its last log lines, or what the cluster says
-about it, and ends with the names of those parts. `just logs` shows the run that ended when a
-container keeps restarting. Both only ever act on the local skali cluster, and take the name of a
+about it, and ends with the names of those parts. It exits 0 only when every part is healthy, and 1
+when it prints "not healthy", so that a script or a scheduled job can tell. `just logs` shows the
+run that ended when a container keeps restarting. Both only ever act on the local skali cluster, and take the name of a
 variant or of another deployment in it, such as `demo-production` (namespace `skali-demo-production`).
 
 When an install fails, `just cluster-up` ends non-zero, names the part that failed and shows its log
