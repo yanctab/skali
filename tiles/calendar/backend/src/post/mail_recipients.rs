@@ -1,4 +1,5 @@
-//! The addresses the weekend post is mailed to.
+//! The two lists of addresses of the weekly mail: who gets the post, and who
+//! is told when it is held. Both have the same rules.
 
 use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, PgPool};
@@ -14,6 +15,23 @@ pub struct Recipient {
     pub address: String,
 }
 
+#[derive(Clone, Copy)]
+pub enum List {
+    /// Those the post is mailed to.
+    Recipients,
+    /// Those told when the weekly mail is held.
+    Held,
+}
+
+impl List {
+    fn table(self) -> &'static str {
+        match self {
+            List::Recipients => "calendar.post_mail_recipient",
+            List::Held => "calendar.post_mail_held",
+        }
+    }
+}
+
 /// Why an address was not added.
 pub enum Refusal {
     Invalid,
@@ -21,12 +39,10 @@ pub enum Refusal {
     Full,
 }
 
-/// The recipients, in the order they were added.
-pub async fn list(db: &PgPool) -> Result<Vec<Recipient>, sqlx::Error> {
-    let rows: Vec<(i64, String)> =
-        sqlx::query_as("SELECT id, address FROM calendar.post_mail_recipient ORDER BY id")
-            .fetch_all(db)
-            .await?;
+/// The addresses of the list, in the order they were added.
+pub async fn list(db: &PgPool, of: List) -> Result<Vec<Recipient>, sqlx::Error> {
+    let query = format!("SELECT id, address FROM {} ORDER BY id", of.table());
+    let rows: Vec<(i64, String)> = sqlx::query_as(&query).fetch_all(db).await?;
     Ok(rows
         .into_iter()
         .map(|(id, address)| Recipient { id, address })
@@ -34,20 +50,24 @@ pub async fn list(db: &PgPool) -> Result<Vec<Recipient>, sqlx::Error> {
 }
 
 /// Adds the address, without the spaces around it.
-pub async fn add(db: &PgPool, address: &str) -> Result<Result<Recipient, Refusal>, sqlx::Error> {
+pub async fn add(
+    db: &PgPool,
+    to: List,
+    address: &str,
+) -> Result<Result<Recipient, Refusal>, sqlx::Error> {
     let address = address.trim();
     if !well_formed_address(address) {
         return Ok(Err(Refusal::Invalid));
     }
     let mut transaction = db.begin().await?;
     // One add at a time, so that two cannot both take the last place
-    sqlx::query("LOCK TABLE calendar.post_mail_recipient IN SHARE ROW EXCLUSIVE MODE")
+    let table = to.table();
+    sqlx::query(&format!("LOCK TABLE {table} IN SHARE ROW EXCLUSIVE MODE"))
         .execute(&mut *transaction)
         .await?;
-    let (taken, count): (bool, i64) = sqlx::query_as(
-        "SELECT COALESCE(bool_or(lower(address) = lower($1)), false), count(*)
-         FROM calendar.post_mail_recipient",
-    )
+    let (taken, count): (bool, i64) = sqlx::query_as(&format!(
+        "SELECT COALESCE(bool_or(lower(address) = lower($1)), false), count(*) FROM {table}"
+    ))
     .bind(address)
     .fetch_one(&mut *transaction)
     .await?;
@@ -57,9 +77,9 @@ pub async fn add(db: &PgPool, address: &str) -> Result<Result<Recipient, Refusal
     if count >= MOST {
         return Ok(Err(Refusal::Full));
     }
-    let id: i64 = sqlx::query_scalar(
-        "INSERT INTO calendar.post_mail_recipient (address) VALUES ($1) RETURNING id",
-    )
+    let id: i64 = sqlx::query_scalar(&format!(
+        "INSERT INTO {table} (address) VALUES ($1) RETURNING id"
+    ))
     .bind(address)
     .fetch_one(&mut *transaction)
     .await?;
@@ -70,11 +90,9 @@ pub async fn add(db: &PgPool, address: &str) -> Result<Result<Recipient, Refusal
     }))
 }
 
-/// Removes the recipient; whether there was one.
-pub async fn remove(db: &PgPool, id: i64) -> Result<bool, sqlx::Error> {
-    let removed = sqlx::query("DELETE FROM calendar.post_mail_recipient WHERE id = $1")
-        .bind(id)
-        .execute(db)
-        .await?;
+/// Removes the address from the list; whether there was one.
+pub async fn remove(db: &PgPool, from: List, id: i64) -> Result<bool, sqlx::Error> {
+    let query = format!("DELETE FROM {} WHERE id = $1", from.table());
+    let removed = sqlx::query(&query).bind(id).execute(db).await?;
     Ok(removed.rows_affected() > 0)
 }

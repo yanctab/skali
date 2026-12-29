@@ -23,7 +23,7 @@ use crate::settings;
 use crate::testdb::TestDb;
 use crate::PanelLayout;
 
-const PUBLIC_URL: &str = "http://localhost:8080";
+const PUBLIC_URL: &str = "https://skali.example.org";
 const ADMIN: &str = "admin@club.example";
 
 /// One tile running on a fresh database, which is dropped with the app.
@@ -286,7 +286,7 @@ impl TestApp {
         });
         let request = Request::post("/mcp")
             // The public address's, without which /mcp refuses the request
-            .header(header::HOST, "localhost:8080")
+            .header(header::HOST, "skali.example.org")
             .header(header::CONTENT_TYPE, "application/json")
             .header(header::ACCEPT, "application/json, text/event-stream")
             .body(Body::from(body.to_string()))

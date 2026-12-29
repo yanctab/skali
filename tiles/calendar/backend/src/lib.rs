@@ -1,6 +1,6 @@
 //! The `calendar` module. See the tile spec in `../../README.md`.
 
-use skali_module_api::axum::extract::DefaultBodyLimit;
+use skali_module_api::axum::extract::{DefaultBodyLimit, Path};
 use skali_module_api::axum::handler::Handler;
 use skali_module_api::{Command, Ctx, Module, Permission, Route, Rule, Tile, Visibility};
 
@@ -22,6 +22,8 @@ mod sync_routes_tests;
 mod tick;
 mod tools;
 mod zone;
+
+use post::mail_recipients::List;
 
 pub fn module() -> Module {
     Module::new("calendar")
@@ -217,12 +219,26 @@ pub fn module() -> Module {
             Route::post(
                 "/admin/weekend-post/mail/recipients",
                 "post.configure",
-                post::mail_routes::add_recipient,
+                |ctx: Ctx, body| post::mail_routes::add_recipient(ctx, List::Recipients, body),
             ),
             Route::delete(
                 "/admin/weekend-post/mail/recipients/{id}",
                 "post.configure",
-                post::mail_routes::remove_recipient,
+                |ctx: Ctx, Path(id): Path<i64>| {
+                    post::mail_routes::remove_recipient(ctx, List::Recipients, id)
+                },
+            ),
+            Route::post(
+                "/admin/weekend-post/mail/held-recipients",
+                "post.configure",
+                |ctx: Ctx, body| post::mail_routes::add_recipient(ctx, List::Held, body),
+            ),
+            Route::delete(
+                "/admin/weekend-post/mail/held-recipients/{id}",
+                "post.configure",
+                |ctx: Ctx, Path(id): Path<i64>| {
+                    post::mail_routes::remove_recipient(ctx, List::Held, id)
+                },
             ),
             Route::get(
                 "/admin/weekend-post/look",

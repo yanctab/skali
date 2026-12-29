@@ -8,14 +8,16 @@ use skali_module_api::serde_json::json;
 use skali_module_api::sqlx;
 use skali_module_api::{Attachment, Ctx, Mail, Sent};
 
+use super::mail_recipients::{self, List};
 use super::mail_sendings::{self, Outcome};
+use super::routes::Refusal;
 use super::texts::Texts;
-use super::{mail_recipients, mail_settings, names, routes, template, texts, weekend};
+use super::{held, mail_settings, names, routes, template, texts, weekend};
 use crate::zone;
 
 /// Sends the post of the first weekend after the mail's last weekday, by the
-/// club's dates, until that weekend has started. A mail that was not sent is
-/// recorded and logged; an error is a post that could not be made or
+/// club's dates, until that weekend has started. A weekend whose picture cannot
+/// be made is held. A mail that was not sent is recorded and logged; an error is a post that could not be made or
 /// recorded.
 ///
 /// `send` is the mail call, given so that a test can have some addresses
@@ -52,14 +54,16 @@ where
     let composed = compose(ctx, &settings.subject_template, saturday, sunday)
         .await
         .ok_or("could not make the weekend post")?;
-    let Some(mut mail) = composed else {
+    if matches!(composed, Composed::NoGames) {
         let outcome = unsent("no_games", before.reached);
         mail_sendings::finish(&mut *claim, saturday, outcome)
             .await
             .map_err(failed)?;
         return claim.commit().await.map_err(failed);
-    };
-    let mut recipients = mail_recipients::list(ctx.db()).await.map_err(failed)?;
+    }
+    let mut recipients = mail_recipients::list(ctx.db(), List::Recipients)
+        .await
+        .map_err(failed)?;
     // Some have the post already: only those it failed for are left
     if !before.reached.is_empty() {
         recipients.retain(|recipient| before.unreached.contains(&recipient.id));
@@ -81,6 +85,22 @@ where
             .map_err(failed)?;
         return claim.commit().await.map_err(failed);
     }
+    let mut mail = match composed {
+        Composed::Ready(mail) => mail,
+        // Some have the post already, so what those left missed stays recorded
+        Composed::Held(_) if !before.reached.is_empty() => return Ok(()),
+        Composed::Held(refused) => {
+            let (game, side) = (refused.game.as_deref(), refused.side);
+            mail_sendings::hold(&mut claim, saturday, refused.reason, game, side)
+                .await
+                .map_err(failed)?;
+            claim.commit().await.map_err(failed)?;
+            return held::tell(ctx, saturday, sunday, &refused)
+                .await
+                .map_err(failed);
+        }
+        Composed::NoGames => return Ok(()),
+    };
     mail.to = addresses;
     claim.commit().await.map_err(failed)?;
     let outcome = attempted(&ids, before.reached, send(mail).await);
@@ -268,41 +288,44 @@ fn attempted(ids: &[i64], mut reached: Vec<i64>, sent: Sent) -> Outcome {
     }
 }
 
-/// The mail of a weekend, to nobody yet: every home game of it in the post.
-/// There is none for a weekend without home games, and `None` around that
-/// when the post cannot be made.
+/// What the weekly mail of a weekend comes to.
+enum Composed {
+    /// The weekend has no home games, so there is no mail.
+    NoGames,
+    /// The picture cannot be made, and the mail does not go without it.
+    Held(Refusal),
+    /// The mail, to nobody yet.
+    Ready(Mail),
+}
+
+/// The mail of a weekend, with every home game of it in the post; `None` when
+/// the post cannot be made.
 async fn compose(
     ctx: &Ctx,
     subject: &str,
     saturday: NaiveDate,
     sunday: NaiveDate,
-) -> Option<Option<Mail>> {
+) -> Option<Composed> {
     let weekend = routes::home_weekend(ctx, saturday, sunday).await?;
     if weekend.listed.days.is_empty() {
-        return Some(None);
+        return Some(Composed::NoGames);
     }
     let made = routes::make(ctx, &weekend.settings, weekend.listed.days).await?;
     let language = names::in_force(ctx);
     let texts = texts::of(language);
-    let (lead, attachment) = match made.picture {
-        Ok(bytes) => (
-            texts.lead.to_string(),
-            Some(Attachment {
-                name: format!("{}-{saturday}.png", texts.file_name),
-                content_type: "image/png".to_string(),
-                bytes,
-            }),
-        ),
-        Err(refused) => {
-            let why = no_picture(texts, refused.reason);
-            (format!("{}\n\n{why}", texts.lead), None)
-        }
+    let bytes = match made.picture {
+        Ok(bytes) => bytes,
+        Err(refused) => return Some(Composed::Held(refused)),
     };
-    Some(Some(Mail {
+    Some(Composed::Ready(Mail {
         to: Vec::new(),
         subject: template::subject(subject, saturday, sunday, language),
-        text: format!("{lead}\n\n{}", made.text),
-        attachments: attachment.into_iter().collect(),
+        text: format!("{}\n\n{}", texts.lead, made.text),
+        attachments: vec![Attachment {
+            name: format!("{}-{saturday}.png", texts.file_name),
+            content_type: "image/png".to_string(),
+            bytes,
+        }],
     }))
 }
 

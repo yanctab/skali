@@ -411,6 +411,7 @@ enum Acting {
 impl Checks {
     fn into_ctx(self, timezone: Timezone, language: Language) -> Ctx {
         let checks = Arc::new(self);
+        let public_url = checks.state.config.public_url.clone();
         Ctx::new(
             match &checks.acting {
                 Acting::For(principal) => principal.actor(),
@@ -423,6 +424,7 @@ impl Checks {
             crate::mail::logged(checks.state.mailer.clone(), &checks.module),
             timezone,
             language,
+            public_url,
         )
     }
 
@@ -470,6 +472,12 @@ impl Directory for Checks {
         ids: &'a [UserId],
     ) -> Pin<Box<dyn Future<Output = Result<DisplayNames, sqlx::Error>> + Send + 'a>> {
         Box::pin(store::display_names(&self.state.pool, ids))
+    }
+
+    fn admin_addresses(
+        &self,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<String>, sqlx::Error>> + Send + '_>> {
+        Box::pin(store::admin_addresses(&self.state.pool))
     }
 }
 

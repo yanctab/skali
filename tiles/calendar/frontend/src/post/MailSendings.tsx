@@ -2,11 +2,13 @@ import type { TilePageProps } from "@skali/kit";
 import { Badge, Hint, LeadNote, Message, Row, RowList, dateFormat } from "@skali/kit";
 import { useEffect, useState } from "react";
 import { calendarTexts } from "../texts";
+import type { Held } from "./HeldNote";
 
 /** One weekend's sending, as the record has it. */
 export interface Sending {
   saturday: string;
-  result: "sent" | "partly_failed" | "failed" | "no_games" | "no_recipients" | "interrupted";
+  result:
+    "sent" | "partly_failed" | "failed" | "no_games" | "no_recipients" | "held" | "interrupted";
   /** Why it failed, for all or some. */
   reason: string | null;
   /** The name of who sent it by hand. */
@@ -20,6 +22,7 @@ function plain(result: Result): string | undefined {
   if (result === "sent") return calendarTexts.sendingSent;
   if (result === "no_games") return calendarTexts.sendingNoGames;
   if (result === "no_recipients") return calendarTexts.sendingNoRecipients;
+  if (result === "held") return calendarTexts.sendingHeld;
 }
 
 /**
@@ -72,25 +75,36 @@ export function MailSendings({ sendings }: { sendings: Sending[] }) {
   );
 }
 
-/** What went out lately, read again when `version` changes. */
-export function SentLately({
-  client,
-  moduleId,
-  version,
-}: Pick<TilePageProps, "client" | "moduleId"> & { version: number }) {
-  const [sendings, setSendings] = useState<Sending[] | null>(null);
+/** What the record says of the weekly mail. */
+export interface Lately {
+  sendings: Sending[];
+  /** The held weekend that has not started. */
+  held: Held | null;
+}
+
+/** The record, read again when `version` changes. */
+export function useLately(
+  { client, moduleId }: Pick<TilePageProps, "client" | "moduleId">,
+  version: number,
+): { lately: Lately | null; failed: boolean } {
+  const [lately, setLately] = useState<Lately | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    client.readModule<{ sendings: Sending[] }>(moduleId, "/weekend-post/mail/sendings").then(
+    client.readModule<Lately>(moduleId, "/weekend-post/mail/sendings").then(
       (read) => {
-        setSendings(read.sendings);
+        setLately(read);
         setFailed(false);
       },
       () => setFailed(true),
     );
   }, [client, moduleId, version]);
 
+  return { lately, failed };
+}
+
+/** What went out lately. */
+export function SentLately({ lately, failed }: ReturnType<typeof useLately>) {
   if (failed) return <Message>{calendarTexts.sendingsUnread}</Message>;
-  return sendings && <MailSendings sendings={sendings} />;
+  return lately && <MailSendings sendings={lately.sendings} />;
 }

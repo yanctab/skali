@@ -5,12 +5,25 @@ use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 
+use crate::ctx::Directory;
+
 /// One mail to send. There is no From, Reply-To or HTML body to set: skali
 /// sends plain text, from the configured sender.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mail {
     /// The addresses, 1 to 50 of them. Each gets a mail of its own.
     pub to: Vec<String>,
+    pub subject: String,
+    /// The body, as plain text.
+    pub text: String,
+    /// At most 10 MB in all.
+    pub attachments: Vec<Attachment>,
+}
+
+/// A mail to every admin: a [`Mail`] without the addresses, which a tile
+/// never gets (ADR 0034 §2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MailToAdmins {
     pub subject: String,
     /// The body, as plain text.
     pub text: String,
@@ -107,7 +120,11 @@ pub trait Mailer: Send + Sync {
 }
 
 /// The mail call of one context.
-pub struct Outgoing<'a>(pub(crate) &'a dyn Mailer);
+pub struct Outgoing<'a> {
+    pub(crate) mailer: &'a dyn Mailer,
+    /// Where the admins' addresses are read.
+    pub(crate) directory: &'a dyn Directory,
+}
 
 impl Outgoing<'_> {
     /// Sends the mail at once, one to each address, with no queue and no
@@ -116,14 +133,49 @@ impl Outgoing<'_> {
     /// command that does.
     pub async fn send(&self, mail: Mail) -> Sent {
         check(&mail)?;
-        self.0.send(mail).await
+        self.mailer.send(mail).await
+    }
+
+    /// Sends one mail to each admin, by the rules of [`send`](Outgoing::send),
+    /// and gives how many it reached. A tile never learns who the admins are;
+    /// skali logs a failure without the address. With no admin nothing is
+    /// sent and the number is 0; of more than 50, the first 50 by user id get
+    /// it.
+    pub async fn send_to_admins(&self, mail: MailToAdmins) -> Result<usize, MailError> {
+        // Refuses an MCP tool also when there is no admin
+        self.mailer.state().await?;
+        let mut to = self
+            .directory
+            .admin_addresses()
+            .await
+            .map_err(|_| MailError::Failed("the admins could not be read".to_string()))?;
+        // One stored address that is not well formed would refuse them all
+        to.retain(|address| well_formed_address(address));
+        to.truncate(MOST_RECIPIENTS);
+        if to.is_empty() {
+            return Ok(0);
+        }
+        let MailToAdmins {
+            subject,
+            text,
+            attachments,
+        } = mail;
+        let sent = self
+            .send(Mail {
+                to,
+                subject,
+                text,
+                attachments,
+            })
+            .await?;
+        Ok(sent.iter().filter(|(_, result)| result.is_ok()).count())
     }
 
     /// Whether mail is set up now: an admin can change it at any time, so
     /// read it when it is shown and do not keep it. An error means that it
     /// could not be read, or that the caller is an MCP tool.
     pub async fn state(&self) -> Result<MailState, MailError> {
-        self.0.state().await
+        self.mailer.state().await
     }
 
     /// The address mails are sent from now, for a tile to show its user a
@@ -131,7 +183,7 @@ impl Outgoing<'_> {
     /// recipient sees it. A tile cannot set it. An error is as for
     /// [`state`](Outgoing::state).
     pub async fn sender_address(&self) -> Result<Option<String>, MailError> {
-        self.0.sender_address().await
+        self.mailer.sender_address().await
     }
 }
 

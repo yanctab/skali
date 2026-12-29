@@ -82,13 +82,14 @@
 //!
 //! # The context
 //!
-//! A handler, command or tick that takes a [`Ctx`] gets eight things: who is acting
+//! A handler, command or tick that takes a [`Ctx`] gets nine things: who is acting
 //! ([`Ctx::actor`]), the permission check for a further action
 //! ([`Ctx::authorize`]), the database ([`Ctx::db`]), the audit log
 //! ([`Ctx::audit`]), the display names of users by their ids
-//! ([`Ctx::display_names`]), outgoing mail ([`Ctx::mail`], ADR 0031),
-//! skali's one timezone ([`Ctx::timezone`], ADR 0030) and the language in
-//! force ([`Ctx::language`], ADR 0032). The database is skali's
+//! ([`Ctx::display_names`]), outgoing mail ([`Ctx::mail`], ADR 0031), also
+//! to every admin ([`Outgoing::send_to_admins`]), skali's one timezone
+//! ([`Ctx::timezone`], ADR 0030), the language in force ([`Ctx::language`],
+//! ADR 0032) and the address of a page ([`Ctx::page_url`], ADR 0034). The database is skali's
 //! one pool; a tile names its tables with its schema, which is its id
 //! (`hello.greeting`). sqlx is re-exported as [`sqlx`].
 
@@ -113,8 +114,8 @@ pub use ctx::{
     ScopedRole, Timezone, User, UserId,
 };
 pub use mail::{
-    well_formed_address, Attachment, Mail, MailError, MailState, Mailer, Outgoing, SenderRead,
-    Sent, StateRead,
+    well_formed_address, Attachment, Mail, MailError, MailState, MailToAdmins, Mailer, Outgoing,
+    SenderRead, Sent, StateRead,
 };
 pub use note::{NoteHook, NoteTone, TileNote};
 pub use skali_module_api_macros::embed_migrations;

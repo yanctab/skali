@@ -1,9 +1,10 @@
 //! Mail a tile sends, read back from the test app's outbox (ADR 0031).
 
 use skali_module_api::axum::Json;
+use skali_module_api::sqlx;
 use skali_module_api::{
-    Attachment, Ctx, Mail, MailError, MailState, Module, Permission, Route, Rule, Tile, Tool,
-    ToolResult,
+    Attachment, Ctx, Mail, MailError, MailState, MailToAdmins, Module, Permission, Route, Rule,
+    Tile, Tool, ToolResult,
 };
 use skali_testing::{json, run, TestApp};
 
@@ -38,6 +39,31 @@ async fn send_news(ctx: Ctx) -> Json<serde_json::Value> {
     sent(&ctx, news()).await
 }
 
+async fn tell_admins(ctx: &Ctx) -> Result<usize, MailError> {
+    let mail = news();
+    ctx.mail()
+        .send_to_admins(MailToAdmins {
+            subject: mail.subject,
+            text: mail.text,
+            attachments: mail.attachments,
+        })
+        .await
+}
+
+async fn send_to_admins(ctx: Ctx) -> Json<serde_json::Value> {
+    Json(match tell_admins(&ctx).await {
+        Ok(reached) => json!({ "reached": reached, "link": ctx.page_url("/notes/all") }),
+        Err(error) => json!({ "error": error.to_string() }),
+    })
+}
+
+async fn send_to_admins_tool(ctx: Ctx, _args: serde_json::Value) -> ToolResult {
+    tell_admins(&ctx)
+        .await
+        .map(|reached| json!(reached))
+        .map_err(|error| error.to_string())
+}
+
 async fn send_news_tool(ctx: Ctx, _args: serde_json::Value) -> ToolResult {
     let sent = ctx.mail().send(news()).await;
     sent.map(|_| json!("sent"))
@@ -58,8 +84,18 @@ fn notes() -> Module {
             Permission::new("read", Rule::LoggedIn),
             Permission::new("tell", Rule::Public),
         ])
-        .routes([Route::get("/news", "read", send_news)])
+        .routes([
+            Route::get("/news", "read", send_news),
+            Route::get("/admins", "read", send_to_admins),
+        ])
         .tools([
+            Tool::new(
+                "tell_admins",
+                "Mails the admins",
+                json!({ "type": "object" }),
+                "tell",
+                send_to_admins_tool,
+            ),
             Tool::new(
                 "send_news",
                 "Sends the news",
@@ -245,6 +281,75 @@ fn an_mcp_tool_may_not_read_whether_mail_is_set_up_either() {
         assert_eq!(
             answer.body["result"]["content"][0]["text"],
             json!("mail is not available to MCP tools")
+        );
+    });
+}
+
+#[test]
+fn a_mail_to_the_admins_reaches_each_active_one_and_gives_their_number() {
+    run(async {
+        let app = TestApp::new(notes()).await;
+        let admin = app.admin().await;
+        app.user("bea@club.example").await;
+        app.user("old@club.example").await;
+        app.user("bob@club.example").await;
+        for change in [
+            "UPDATE skali.users SET is_admin = true
+             WHERE email IN ('bea@club.example', 'old@club.example')",
+            "UPDATE skali.users SET status = 'disabled' WHERE email = 'old@club.example'",
+        ] {
+            sqlx::query(change).execute(app.db()).await.unwrap();
+        }
+        let answer = app.get(&admin, "/admins").await.body;
+        let to: Vec<_> = app.outbox().into_iter().map(|mail| mail.to).collect();
+        assert_eq!(
+            (answer, to),
+            (
+                json!({ "reached": 2, "link": "https://skali.example.org/notes/all" }),
+                vec![vec![
+                    "admin@club.example".to_string(),
+                    "bea@club.example".to_string()
+                ]]
+            )
+        );
+    });
+}
+
+#[test]
+fn with_no_admin_nothing_is_sent_to_the_admins() {
+    run(async {
+        let app = TestApp::new(notes()).await;
+        let bob = app.user("bob@club.example").await;
+        app.grant_to_logged_in("notes").await;
+        app.mcp_settings(true, true).await;
+        // The settings were changed by an admin, who is one no longer
+        sqlx::query("UPDATE skali.users SET is_admin = false")
+            .execute(app.db())
+            .await
+            .unwrap();
+        let answer = app.get(&bob, "/admins").await.body;
+        assert_eq!(
+            (answer["reached"].clone(), app.outbox()),
+            (json!(0), vec![])
+        );
+    });
+}
+
+#[test]
+fn an_mcp_tool_may_not_mail_the_admins() {
+    run(async {
+        let app = TestApp::new(notes()).await;
+        app.admin().await;
+        app.grant_to_public("notes").await;
+        app.mcp_settings(true, true).await;
+        let call = json!({ "name": "tell_admins", "arguments": {} });
+        let answer = app.mcp("tools/call", call).await.body.to_string();
+        assert_eq!(
+            (
+                answer.contains("mail is not available to MCP tools"),
+                app.outbox()
+            ),
+            (true, vec![])
         );
     });
 }

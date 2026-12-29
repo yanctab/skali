@@ -14,6 +14,7 @@ use skali_module_api::serde_json::{json, Value};
 use skali_module_api::{sqlx, Ctx, MailState};
 
 use super::look::{Look, LookInput};
+use super::mail_recipients::List;
 use super::names;
 use super::render::{render_png, NotDrawn};
 use super::rows::{rename, rows, Day, Input, Misnamed, Names, Rows};
@@ -384,7 +385,7 @@ pub async fn setup(ctx: Ctx) -> Response {
     };
     let background = image::background(ctx.db()).await;
     let venues = settings::load(ctx.db(), names::in_force(&ctx)).await;
-    let recipients = mail_recipients::list(ctx.db()).await;
+    let recipients = mail_recipients::list(ctx.db(), List::Recipients).await;
     let (Ok(background), Ok(venues), Ok(recipients)) = (background, venues, recipients) else {
         return failed();
     };
