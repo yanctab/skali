@@ -109,6 +109,8 @@ fn platform_routes(routes: Routes) -> Routes {
         .get("/api/theme", get_theme, RouteRule::Public)
         .patch("/api/admin/theme", change_theme, RouteRule::Admin)
         .delete("/api/admin/theme", reset_theme, RouteRule::Admin)
+        .get("/api/admin/theme/undo", get_theme_undo, RouteRule::Admin)
+        .post("/api/admin/theme/undo", undo_theme, RouteRule::Admin)
         .put("/api/admin/theme/logo", set_logo, RouteRule::Admin)
         .delete("/api/admin/theme/logo", remove_logo, RouteRule::Admin)
         .get("/api/images/logo", get_logo, RouteRule::Public)
@@ -617,6 +619,8 @@ async fn change_theme(
             ApiError::low_contrast("low_contrast_accent_on_hero").into_response()
         }
         Err(ThemeError::NoBackgroundImage) => ApiError::no_background_image().into_response(),
+        // Only an undo says this
+        Err(ThemeError::NothingToUndo) => ApiError::nothing_to_undo().into_response(),
         Err(ThemeError::Database(error)) => {
             tracing::error!(%error, "could not change the theme");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -639,6 +643,38 @@ async fn reset_theme(
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => {
             tracing::error!(%error, "could not reset the theme");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// Whether there are earlier colours to bring back.
+async fn get_theme_undo(State(state): State<AppState>) -> Response {
+    match theme::can_undo(&state.pool).await {
+        Ok(available) => Json(serde_json::json!({ "available": available })).into_response(),
+        Err(error) => {
+            tracing::error!(%error, "could not look for colours to bring back");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn undo_theme(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    match theme::undo(&state.pool, admin.id, Some(ip)).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(ThemeError::NothingToUndo) => ApiError::nothing_to_undo().into_response(),
+        Err(error) => {
+            tracing::error!(?error, "could not undo the change of the theme");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -1766,6 +1802,12 @@ mod tests {
                 ("GET".to_string(), "/api/theme", RouteRule::Public),
                 ("PATCH".to_string(), "/api/admin/theme", RouteRule::Admin),
                 ("DELETE".to_string(), "/api/admin/theme", RouteRule::Admin),
+                ("GET".to_string(), "/api/admin/theme/undo", RouteRule::Admin),
+                (
+                    "POST".to_string(),
+                    "/api/admin/theme/undo",
+                    RouteRule::Admin,
+                ),
                 ("PUT".to_string(), "/api/admin/theme/logo", RouteRule::Admin),
                 (
                     "DELETE".to_string(),
@@ -4341,13 +4383,13 @@ mod tests {
                 [&stored["secondary"], &stored["page"]],
                 audited
                     .iter()
-                    .map(|e| e.details.clone())
+                    .map(|e| [&e.details["secondary"], &e.details["page"]].map(Clone::clone))
                     .collect::<Vec<_>>(),
                 [&after["secondary"], &after["page"]],
             ),
             (
                 [&json!("#9b2d40"), &json!("#f8f3ec")],
-                vec![change],
+                vec![[json!("#9b2d40"), json!("#f8f3ec")]],
                 [&json!(null), &json!(null)],
             )
         );
@@ -4450,22 +4492,195 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn every_theme_change_and_reset_is_audited() {
+    async fn the_audit_log_says_what_the_colours_were_before_a_change() {
         let db = crate::testdb::TestDb::new().await;
         let state = state_with_admin(&db, "correct horse").await;
         let cookie = ann_cookie(&state).await;
         let change = json!({ "hero": "#17402f" });
-        send_json(&state, "PATCH", "/api/admin/theme", &cookie, change.clone()).await;
+        send_json(&state, "PATCH", "/api/admin/theme", &cookie, change).await;
         delete_with_cookie(&state, "/api/admin/theme", &cookie).await;
-        let set = audit_entries(&state, "theme.colours_set").await;
-        let reset = audit_entries(&state, "theme.reset").await;
+        undo_theme(&state, &cookie).await;
+        let mut details = Vec::new();
+        for action in ["theme.colours_set", "theme.reset", "theme.colours_restored"] {
+            let entries = audit_entries(&state, action).await;
+            details.push(entries.into_iter().map(|e| e.details).collect::<Vec<_>>());
+        }
+        let colours = |hero: Option<&str>| json!({ "hero": hero, "accent": null, "primary": null, "secondary": null, "page": null });
         assert_eq!(
-            (
-                set.iter().map(|e| e.details.clone()).collect::<Vec<_>>(),
-                reset.len()
-            ),
-            (vec![change], 1)
+            details,
+            [
+                vec![json!({ "hero": "#17402f", "before": colours(None) })],
+                vec![json!({ "before": colours(Some("#17402f")) })],
+                vec![json!({ "before": colours(None) })],
+            ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_reset_saved_as_a_change_is_logged_as_a_reset() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let patch = |change| send_json(&state, "PATCH", "/api/admin/theme", &cookie, change);
+        patch(json!({ "hero": "#17402f", "page": "#f8f3ec" })).await;
+        // one colour back to the default is a change; the last one is a reset
+        patch(json!({ "page": null })).await;
+        patch(json!({ "hero": null })).await;
+        let changes = audit_entries(&state, "theme.colours_set").await.len();
+        let resets: Vec<_> = audit_entries(&state, "theme.reset")
+            .await
+            .into_iter()
+            .map(|entry| entry.details)
+            .collect();
+        let before = json!({ "hero": "#17402f", "accent": null, "primary": null, "secondary": null, "page": null });
+        assert_eq!((changes, resets), (2, vec![json!({ "before": before })]));
+    }
+
+    #[tokio::test]
+    async fn the_colours_from_before_a_save_can_be_brought_back() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let patch = |change| send_json(&state, "PATCH", "/api/admin/theme", &cookie, change);
+        patch(json!({ "hero": "#17402f", "accent": "#f5cf5b" })).await;
+        patch(json!({ "hero": "#43204f", "accent": "#ffa3b5", "page": "#f8f6f9" })).await;
+        let (status, _) = undo_theme(&state, &cookie).await;
+        let theme = theme_as_visitor(&state).await;
+        assert_eq!(
+            (status, [&theme["hero"], &theme["accent"], &theme["page"]]),
+            (
+                StatusCode::NO_CONTENT,
+                [&json!("#17402f"), &json!("#f5cf5b"), &json!(null)]
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_reset_through_the_api_can_be_undone() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let change = json!({ "hero": "#17402f" });
+        send_json(&state, "PATCH", "/api/admin/theme", &cookie, change).await;
+        delete_with_cookie(&state, "/api/admin/theme", &cookie).await;
+        undo_theme(&state, &cookie).await;
+        assert_eq!(theme_as_visitor(&state).await["hero"], json!("#17402f"));
+    }
+
+    #[tokio::test]
+    async fn what_changes_no_colour_leaves_what_can_be_brought_back() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let patch = |change| send_json(&state, "PATCH", "/api/admin/theme", &cookie, change);
+        patch(json!({ "hero": "#17402f" })).await;
+        patch(json!({ "hero": "#43204f" })).await;
+        // the stored colour again, and the background alone
+        patch(json!({ "hero": "#43204f" })).await;
+        patch(json!({ "background": "plain" })).await;
+        undo_theme(&state, &cookie).await;
+        assert_eq!(theme_as_visitor(&state).await["hero"], json!("#17402f"));
+    }
+
+    #[tokio::test]
+    async fn an_undo_can_be_undone() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let change = json!({ "hero": "#17402f" });
+        send_json(&state, "PATCH", "/api/admin/theme", &cookie, change).await;
+        undo_theme(&state, &cookie).await;
+        let undone = theme_as_visitor(&state).await["hero"].clone();
+        undo_theme(&state, &cookie).await;
+        let redone = theme_as_visitor(&state).await["hero"].clone();
+        assert_eq!((undone, redone), (json!(null), json!("#17402f")));
+    }
+
+    #[tokio::test]
+    async fn a_colour_given_as_null_is_stored_as_skalis_default() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let patch = |change| send_json(&state, "PATCH", "/api/admin/theme", &cookie, change);
+        patch(json!({ "hero": "#17402f", "accent": "#f5cf5b" })).await;
+        let (status, _) = patch(json!({ "hero": null, "accent": null })).await;
+        let theme = theme_as_visitor(&state).await;
+        assert_eq!(
+            (status, [&theme["hero"], &theme["accent"]]),
+            (StatusCode::NO_CONTENT, [&json!(null), &json!(null)])
+        );
+    }
+
+    #[tokio::test]
+    async fn undo_brings_back_the_colours_from_before_they_were_given_as_null() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let patch = |change| send_json(&state, "PATCH", "/api/admin/theme", &cookie, change);
+        patch(json!({ "hero": "#17402f", "accent": "#f5cf5b" })).await;
+        patch(json!({ "hero": null, "accent": null })).await;
+        undo_theme(&state, &cookie).await;
+        let theme = theme_as_visitor(&state).await;
+        assert_eq!(
+            [&theme["hero"], &theme["accent"]],
+            [&json!("#17402f"), &json!("#f5cf5b")]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_default_accent_that_is_hard_to_read_on_the_stored_hero_is_refused() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let patch = |change| send_json(&state, "PATCH", "/api/admin/theme", &cookie, change);
+        // skali's orange on this red is 4.4:1
+        patch(json!({ "hero": "#862638", "accent": "#f5cf5b" })).await;
+        let answer = patch(json!({ "accent": null })).await;
+        assert_eq!(
+            answer,
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({ "reason": "low_contrast_accent_on_hero" })
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn there_is_nothing_to_undo_until_the_colours_have_changed() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let path = "/api/admin/theme/undo";
+        let before = get_with_cookie(&state, path, Some(&cookie)).await.1;
+        let refused = undo_theme(&state, &cookie).await;
+        let change = json!({ "hero": "#17402f" });
+        send_json(&state, "PATCH", "/api/admin/theme", &cookie, change).await;
+        let after = get_with_cookie(&state, path, Some(&cookie)).await.1;
+        assert_eq!(
+            (before, refused, after),
+            (
+                json!({ "available": false }),
+                (StatusCode::CONFLICT, json!({ "reason": "nothing_to_undo" })),
+                json!({ "available": true })
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn only_an_admin_may_undo_a_change_of_the_theme() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        let (_, member) = dee_with_session(&state, &cookie).await;
+        let mut answers = Vec::new();
+        for cookie in ["", member.as_str()] {
+            answers.push(undo_theme(&state, cookie).await.0);
+        }
+        assert_eq!(answers, [StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN]);
+    }
+
+    async fn undo_theme(state: &AppState, cookie: &str) -> (StatusCode, serde_json::Value) {
+        send_json(state, "POST", "/api/admin/theme/undo", cookie, json!({})).await
     }
 
     /// The smallest content skali takes for a PNG: its magic bytes.
@@ -4626,23 +4841,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn removing_the_logo_or_resetting_the_theme_gives_the_default_logo() {
+    async fn removing_the_logo_gives_the_default_logo() {
         let db = crate::testdb::TestDb::new().await;
         let state = state_with_admin(&db, "correct horse").await;
         let cookie = ann_cookie(&state).await;
-        let mut answers = Vec::new();
-        for path in ["/api/admin/theme/logo", "/api/admin/theme"] {
-            put_logo(&state, &cookie, PNG).await;
-            let status = delete_with_cookie(&state, path, &cookie).await;
-            let named = theme_as_visitor(&state).await["logo"].clone();
-            answers.push((status, named, logo_as_visitor(&state).await.0));
-        }
-        let default = (
-            StatusCode::NO_CONTENT,
-            serde_json::Value::Null,
-            StatusCode::NOT_FOUND,
+        put_logo(&state, &cookie, PNG).await;
+        let status = delete_with_cookie(&state, "/api/admin/theme/logo", &cookie).await;
+        let named = theme_as_visitor(&state).await["logo"].clone();
+        assert_eq!(
+            (status, named, logo_as_visitor(&state).await.0),
+            (
+                StatusCode::NO_CONTENT,
+                serde_json::Value::Null,
+                StatusCode::NOT_FOUND
+            )
         );
-        assert_eq!(answers, vec![default; 2]);
     }
 
     #[tokio::test]
@@ -4670,7 +4883,7 @@ mod tests {
         // there is nothing to remove, so nothing to tell
         delete_with_cookie(&state, "/api/admin/theme/logo", &cookie).await;
         put_logo(&state, &cookie, PNG).await;
-        delete_with_cookie(&state, "/api/admin/theme", &cookie).await;
+        delete_with_cookie(&state, "/api/admin/theme/logo", &cookie).await;
         let mut details = Vec::new();
         for action in ["theme.logo_set", "theme.logo_removed"] {
             let entries = audit_entries(&state, action).await;
@@ -4784,31 +4997,57 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn removing_the_background_or_resetting_the_theme_gives_a_plain_one() {
+    async fn removing_the_background_gives_a_plain_one() {
         let db = crate::testdb::TestDb::new().await;
         let state = state_with_admin(&db, "correct horse").await;
         let cookie = ann_cookie(&state).await;
-        let mut answers = Vec::new();
-        for path in ["/api/admin/theme/background-image", "/api/admin/theme"] {
-            put_background(&state, &cookie, PNG).await;
-            let choose = json!({ "background": "image" });
-            send_json(&state, "PATCH", "/api/admin/theme", &cookie, choose).await;
-            let status = delete_with_cookie(&state, path, &cookie).await;
-            let theme = theme_as_visitor(&state).await;
-            answers.push((
+        put_background(&state, &cookie, PNG).await;
+        let choose = json!({ "background": "image" });
+        send_json(&state, "PATCH", "/api/admin/theme", &cookie, choose).await;
+        let path = "/api/admin/theme/background-image";
+        let status = delete_with_cookie(&state, path, &cookie).await;
+        let theme = theme_as_visitor(&state).await;
+        assert_eq!(
+            (
                 status,
                 theme["background"].clone(),
                 theme["background_image"].clone(),
                 background_as_visitor(&state).await.0,
-            ));
-        }
-        let plain = (
-            StatusCode::NO_CONTENT,
-            json!("plain"),
-            serde_json::Value::Null,
-            StatusCode::NOT_FOUND,
+            ),
+            (
+                StatusCode::NO_CONTENT,
+                json!("plain"),
+                serde_json::Value::Null,
+                StatusCode::NOT_FOUND,
+            )
         );
-        assert_eq!(answers, vec![plain; 2]);
+    }
+
+    #[tokio::test]
+    async fn resetting_the_theme_leaves_the_logo_and_the_background_image() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = state_with_admin(&db, "correct horse").await;
+        let cookie = ann_cookie(&state).await;
+        put_logo(&state, &cookie, PNG).await;
+        put_background(&state, &cookie, PNG).await;
+        let choose = json!({ "background": "image" });
+        send_json(&state, "PATCH", "/api/admin/theme", &cookie, choose).await;
+        let before = theme_as_visitor(&state).await;
+        let status = delete_with_cookie(&state, "/api/admin/theme", &cookie).await;
+        assert_eq!(
+            (
+                status,
+                theme_as_visitor(&state).await,
+                logo_as_visitor(&state).await.0,
+                background_as_visitor(&state).await.0,
+            ),
+            (
+                StatusCode::NO_CONTENT,
+                before,
+                StatusCode::OK,
+                StatusCode::OK
+            )
+        );
     }
 
     #[tokio::test]

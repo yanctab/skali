@@ -567,7 +567,7 @@ test.each([
   },
 );
 
-test("the theme is read, changed and reset", async () => {
+test("the theme is read and changed", async () => {
   const calls: unknown[] = [];
   const stored = { hero: "#17402f", accent: null, primary: null, logo: null };
   const fakeFetch: typeof fetch = async (input, init) => {
@@ -577,8 +577,7 @@ test("the theme is read, changed and reset", async () => {
   const client = createClient(fakeFetch);
 
   const theme = await client.theme();
-  await client.updateTheme({ hero: "#17402f", secondary: "#9b2d40", page: "#f8f3ec" });
-  await client.resetTheme();
+  await client.updateTheme({ hero: "#17402f", secondary: "#9b2d40", page: null });
 
   expect([theme, calls]).toEqual([
     stored,
@@ -587,9 +586,28 @@ test("the theme is read, changed and reset", async () => {
       [
         "PATCH",
         "/api/admin/theme",
-        JSON.stringify({ hero: "#17402f", secondary: "#9b2d40", page: "#f8f3ec" }),
+        JSON.stringify({ hero: "#17402f", secondary: "#9b2d40", page: null }),
       ],
-      ["DELETE", "/api/admin/theme", undefined],
+    ],
+  ]);
+});
+
+test("a change of the theme is asked about and undone", async () => {
+  const calls: unknown[] = [];
+  const fakeFetch: typeof fetch = async (input, init) => {
+    calls.push([init?.method ?? "GET", String(input)]);
+    return init?.method ? new Response(null, { status: 204 }) : Response.json({ available: true });
+  };
+  const client = createClient(fakeFetch);
+
+  const available = await client.canUndoTheme();
+  await client.undoTheme();
+
+  expect([available, calls]).toEqual([
+    true,
+    [
+      ["GET", "/api/admin/theme/undo"],
+      ["POST", "/api/admin/theme/undo"],
     ],
   ]);
 });

@@ -4,8 +4,9 @@
 
 use std::net::IpAddr;
 
-use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use serde::{Deserialize, Deserializer, Serialize};
+use sqlx::types::Json;
+use sqlx::{PgPool, Postgres, Transaction};
 
 use crate::auth::audit::{self, Actor};
 use crate::auth::store::UserId;
@@ -26,6 +27,16 @@ pub struct Theme {
     pub background: Background,
 }
 
+/// The five colours as they are stored; `None` is skali's default.
+#[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
+struct Colours {
+    hero: Option<String>,
+    accent: Option<String>,
+    primary: Option<String>,
+    secondary: Option<String>,
+    page: Option<String>,
+}
+
 /// What is behind the panel.
 #[derive(Debug, Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -44,22 +55,32 @@ impl Background {
     }
 }
 
-/// What is left out stays as it is.
+/// What is left out stays as it is. A colour given as `null` is skali's default.
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ThemeChange {
+    #[serde(default, deserialize_with = "given")]
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub hero: Option<String>,
+    pub hero: Option<Option<String>>,
+    #[serde(default, deserialize_with = "given")]
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub accent: Option<String>,
+    pub accent: Option<Option<String>>,
+    #[serde(default, deserialize_with = "given")]
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub primary: Option<String>,
+    pub primary: Option<Option<String>>,
+    #[serde(default, deserialize_with = "given")]
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub secondary: Option<String>,
+    pub secondary: Option<Option<String>>,
+    #[serde(default, deserialize_with = "given")]
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub page: Option<String>,
+    pub page: Option<Option<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background: Option<Background>,
+}
+
+/// Tells a colour given as `null` from one that is left out.
+fn given<'de, D: Deserializer<'de>>(colour: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::deserialize(colour).map(Some)
 }
 
 pub async fn load(pool: &PgPool) -> Result<Theme, sqlx::Error> {
@@ -105,6 +126,8 @@ pub enum ThemeError {
     AccentOnHero,
     /// An image background while no background image is stored.
     NoBackgroundImage,
+    /// The colours have not changed yet, so there are none to bring back.
+    NothingToUndo,
     Database(sqlx::Error),
 }
 
@@ -171,12 +194,13 @@ fn check(part: Part, colour: &str) -> Result<String, ThemeError> {
     Ok(colour)
 }
 
-/// The accent is also text on the hero. Whichever of the two is not given is the
-/// stored one, or else skali's default. A change of neither is not checked.
+/// The accent is also text on the hero. Whichever of the two is left out is the
+/// stored one, or else skali's default, which is also what `Some(None)` asks
+/// for. A change of neither is not checked.
 async fn check_accent_on_hero(
     pool: &PgPool,
-    hero: Option<&str>,
-    accent: Option<&str>,
+    hero: Option<Option<&str>>,
+    accent: Option<Option<&str>>,
 ) -> Result<(), ThemeError> {
     if hero.is_none() && accent.is_none() {
         return Ok(());
@@ -185,8 +209,10 @@ async fn check_accent_on_hero(
         sqlx::query_as("SELECT hero, accent FROM skali.theme")
             .fetch_one(pool)
             .await?;
-    let hero = hero.or(stored.0.as_deref()).unwrap_or(DEFAULT_HERO);
-    let accent = accent.or(stored.1.as_deref()).unwrap_or(DEFAULT_ACCENT);
+    let hero = hero.unwrap_or(stored.0.as_deref()).unwrap_or(DEFAULT_HERO);
+    let accent = accent
+        .unwrap_or(stored.1.as_deref())
+        .unwrap_or(DEFAULT_ACCENT);
     if contrast(accent, hero) < MIN_CONTRAST {
         return Err(ThemeError::AccentOnHero);
     }
@@ -200,11 +226,10 @@ pub async fn change(
     change: &ThemeChange,
     ip: Option<IpAddr>,
 ) -> Result<(), ThemeError> {
-    let colour = |part, given: &Option<String>| {
-        given
-            .as_deref()
-            .map(|colour| check(part, colour))
-            .transpose()
+    let colour = |part, given: &Option<Option<String>>| match given {
+        Some(Some(colour)) => check(part, colour).map(|colour| Some(Some(colour))),
+        // skali's default needs no check of its own
+        other => Ok(other.clone()),
     };
     let checked = ThemeChange {
         hero: colour(Part::Hero, &change.hero)?,
@@ -214,32 +239,42 @@ pub async fn change(
         page: colour(Part::Page, &change.page)?,
         background: change.background,
     };
-    check_accent_on_hero(pool, checked.hero.as_deref(), checked.accent.as_deref()).await?;
+    let hero = checked.hero.as_ref().map(Option::as_deref);
+    let accent = checked.accent.as_ref().map(Option::as_deref);
+    check_accent_on_hero(pool, hero, accent).await?;
     if matches!(change.background, Some(Background::Image))
         && images::url(pool, ImageKind::Background).await?.is_none()
     {
         return Err(ThemeError::NoBackgroundImage);
     }
-    sqlx::query(
-        "UPDATE skali.theme SET hero = COALESCE($1, hero), accent = COALESCE($2, accent),
-             primary_colour = COALESCE($3, primary_colour),
-             secondary = COALESCE($4, secondary), page = COALESCE($5, page)",
-    )
-    .bind(&checked.hero)
-    .bind(&checked.accent)
-    .bind(&checked.primary)
-    .bind(&checked.secondary)
-    .bind(&checked.page)
-    .execute(pool)
-    .await?;
     let colours = ThemeChange {
         background: None,
         ..checked
     };
-    let details = serde_json::json!(colours);
+    let mut details = serde_json::json!(colours);
     if details != serde_json::json!({}) {
-        let action = "theme.colours_set";
-        audit::record(pool, Actor::User(actor), action, None, details, ip).await?;
+        let (mut tx, before, _) = lock(pool).await?;
+        let after = Colours {
+            hero: colours.hero.unwrap_or_else(|| before.hero.clone()),
+            accent: colours.accent.unwrap_or_else(|| before.accent.clone()),
+            primary: colours.primary.unwrap_or_else(|| before.primary.clone()),
+            secondary: colours
+                .secondary
+                .unwrap_or_else(|| before.secondary.clone()),
+            page: colours.page.unwrap_or_else(|| before.page.clone()),
+        };
+        store(&mut tx, &before, &after).await?;
+        // A change that leaves no colour of one's own is a reset, and is
+        // recorded as `reset` records it.
+        let action = if after == Colours::default() {
+            details = serde_json::json!({});
+            "theme.reset"
+        } else {
+            "theme.colours_set"
+        };
+        details["before"] = serde_json::json!(before);
+        audit::record(&mut *tx, Actor::User(actor), action, None, details, ip).await?;
+        tx.commit().await?;
     }
     if let Some(kind) = change.background {
         set_background_kind(pool, actor, kind, ip).await?;
@@ -277,16 +312,76 @@ pub async fn remove_background(
     images::remove(pool, ImageKind::Background, actor, ip).await
 }
 
-/// Back to skali's defaults.
+/// The colours back to skali's defaults. The logo and the background stay.
 pub async fn reset(pool: &PgPool, actor: UserId, ip: Option<IpAddr>) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "UPDATE skali.theme SET hero = NULL, accent = NULL, primary_colour = NULL,
-             secondary = NULL, page = NULL",
+    let (mut tx, before, _) = lock(pool).await?;
+    store(&mut tx, &before, &Colours::default()).await?;
+    let details = serde_json::json!({ "before": before });
+    audit::record(
+        &mut *tx,
+        Actor::User(actor),
+        "theme.reset",
+        None,
+        details,
+        ip,
     )
-    .execute(pool)
     .await?;
-    images::remove(pool, ImageKind::Logo, actor, ip).await?;
-    remove_background(pool, actor, ip).await?;
-    let details = serde_json::json!({});
-    audit::record(pool, Actor::User(actor), "theme.reset", None, details, ip).await
+    tx.commit().await
+}
+
+/// Whether [`undo`] has colours to bring back.
+pub async fn can_undo(pool: &PgPool) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT previous_colours IS NOT NULL FROM skali.theme")
+        .fetch_one(pool)
+        .await
+}
+
+/// Brings back the colours from before the last change of them, which is a
+/// change too: a second undo brings back what the first one took away.
+pub async fn undo(pool: &PgPool, actor: UserId, ip: Option<IpAddr>) -> Result<(), ThemeError> {
+    let (mut tx, before, previous) = lock(pool).await?;
+    let previous = previous.ok_or(ThemeError::NothingToUndo)?;
+    store(&mut tx, &before, &previous).await?;
+    let details = serde_json::json!({ "before": before });
+    let action = "theme.colours_restored";
+    audit::record(&mut *tx, Actor::User(actor), action, None, details, ip).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// The stored colours and those from before them, held against other changes
+/// until the transaction ends.
+async fn lock(
+    pool: &PgPool,
+) -> Result<(Transaction<'_, Postgres>, Colours, Option<Colours>), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let (stored, previous): (Json<Colours>, Option<Json<Colours>>) = sqlx::query_as(
+        "SELECT jsonb_build_object('hero', hero, 'accent', accent, 'primary', primary_colour,
+             'secondary', secondary, 'page', page), previous_colours
+         FROM skali.theme FOR UPDATE",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    Ok((tx, stored.0, previous.map(|colours| colours.0)))
+}
+
+/// Stores `after`, and keeps `before` for [`undo`] if the two differ.
+async fn store(
+    tx: &mut Transaction<'_, Postgres>,
+    before: &Colours,
+    after: &Colours,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE skali.theme SET hero = $1, accent = $2, primary_colour = $3, secondary = $4,
+             page = $5, previous_colours = COALESCE($6, previous_colours)",
+    )
+    .bind(&after.hero)
+    .bind(&after.accent)
+    .bind(&after.primary)
+    .bind(&after.secondary)
+    .bind(&after.page)
+    .bind((before != after).then_some(Json(before)))
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }

@@ -118,13 +118,13 @@ export interface Theme {
   language: string;
 }
 
-/** What is left out stays as it is. */
+/** What is left out stays as it is. A colour given as `null` is skali's default. */
 export interface ThemeChange {
-  hero?: string;
-  accent?: string;
-  primary?: string;
-  secondary?: string;
-  page?: string;
+  hero?: string | null;
+  accent?: string | null;
+  primary?: string | null;
+  secondary?: string | null;
+  page?: string | null;
   background?: "plain" | "image";
 }
 
@@ -308,10 +308,12 @@ export interface Client {
   panel(): Promise<Panel>;
   /** The colours an admin chose; for visitors too. */
   theme(): Promise<Theme>;
-  /** For admins, as is the one below. */
+  /** For admins. */
   updateTheme(change: ThemeChange): Promise<void>;
-  /** Back to skali's defaults. */
-  resetTheme(): Promise<void>;
+  /** Whether there are colours from before the last change to bring back; for admins. */
+  canUndoTheme(): Promise<boolean>;
+  /** Brings them back, which is a change that can be undone too; for admins. */
+  undoTheme(): Promise<void>;
   /** For admins. */
   settings(): Promise<Settings>;
   /**
@@ -512,7 +514,9 @@ export function createClient(
     mcpSettings: () => get<McpSettings>("/api/admin/mcp"),
     updateMcpSettings: (change) => write("/api/admin/mcp", change, refused, "PATCH"),
     updateTheme: (change) => write("/api/admin/theme", change, refused, "PATCH"),
-    resetTheme: () => write("/api/admin/theme", undefined, refused, "DELETE"),
+    canUndoTheme: async () =>
+      (await get<{ available: boolean }>("/api/admin/theme/undo")).available,
+    undoTheme: () => write("/api/admin/theme/undo", undefined, refused),
     uploadLogo: (file) => write("/api/admin/theme/logo", file, refused, "PUT"),
     removeLogo: () => write("/api/admin/theme/logo", undefined, refused, "DELETE"),
     uploadBackgroundImage: (file) =>

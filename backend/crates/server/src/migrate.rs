@@ -328,6 +328,12 @@ pub(crate) fn platform_migrations() -> Vec<Migration> {
                 ADD CONSTRAINT users_registered_is_no_admin
                     CHECK (status <> 'registered' OR NOT is_admin);",
         ),
+        Migration::new(
+            24,
+            "keep the colours from before the last change of the theme",
+            // A NULL is nothing to bring back
+            "ALTER TABLE skali.theme ADD COLUMN previous_colours jsonb;",
+        ),
     ]
 }
 
@@ -758,8 +764,8 @@ mod tests {
             migrate(&mut second, &modules)
         );
         let applied = a.unwrap().applied.len() + b.unwrap().applied.len();
-        // the platform's migrations 1 to 23 and the club's migration 1
-        assert_eq!(applied, 24);
+        // the platform's migrations 1 to 24 and the club's migration 1
+        assert_eq!(applied, 25);
     }
 
     #[tokio::test]
@@ -800,6 +806,11 @@ mod tests {
             ("skali", 21, "give the mail settings a password"),
             ("skali", 22, "add the language to the general settings"),
             ("skali", 23, "let a user be registered without an address"),
+            (
+                "skali",
+                24,
+                "keep the colours from before the last change of the theme",
+            ),
             ("club", 1, "create teams"),
             ("shop", 1, "create items"),
         ]
@@ -832,7 +843,7 @@ mod tests {
                 true
             )
         );
-        assert_eq!(rows.len(), 24);
+        assert_eq!(rows.len(), 25);
     }
 
     #[tokio::test]
