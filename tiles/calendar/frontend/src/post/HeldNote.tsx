@@ -1,5 +1,5 @@
 import { Note } from "@skali/kit";
-import { dayName } from "../schedule";
+import { dayInText } from "../schedule";
 import { calendarTexts } from "../texts";
 import { said, type Check } from "./checks";
 
@@ -12,18 +12,25 @@ export interface Held {
   side: Check["side"] | null;
 }
 
+/**
+ * Why the weekend is held. That games do not fit is told without what to do,
+ * which the note says once, after it.
+ */
+function why({ reason, game, side }: Held): string {
+  if (reason === "row_too_wide_for_area") {
+    const tooWide = side === "home" ? calendarTexts.heldTooWideHome : calendarTexts.heldTooWideAway;
+    return tooWide(game ?? "");
+  }
+  if (reason === "too_many_games_for_area") return calendarTexts.heldTooMany;
+  return said({ code: reason, blocks: true });
+}
+
 /** That the weekly mail is held, why, and what gets the post out. */
 export function HeldNote({ held }: { held: Held }) {
-  const { saturday, reason, game, side } = held;
-  const why = said({
-    code: reason,
-    blocks: true,
-    game: game ?? undefined,
-    side: side ?? undefined,
-  });
+  const { saturday, reason } = held;
   return (
     <Note tone="error">
-      {calendarTexts.heldNote(dayName(saturday))} {why}{" "}
+      {calendarTexts.heldNote(dayInText(saturday))} {why(held)}{" "}
       {reason === "no_background" ? calendarTexts.heldThenSent : calendarTexts.heldByHand}
     </Note>
   );

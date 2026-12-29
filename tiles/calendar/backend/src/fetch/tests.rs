@@ -36,6 +36,24 @@ pub fn calendar_answer(calendar: &[u8]) -> Vec<u8> {
     answer("200 OK", "Content-Type: text/calendar\r\n", calendar)
 }
 
+/// Takes TLS connections with the certificate the tests trust.
+fn acceptor() -> TlsAcceptor {
+    let key = PrivatePkcs8KeyDer::from(CERTIFICATE.signing_key.serialize_der());
+    // Ring, as reqwest uses; rustls marks it as without post-quantum keys
+    #[allow(deprecated)]
+    let provider = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());
+    let config = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .expect("the versions are supported")
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![CERTIFICATE.cert.der().clone()],
+            PrivateKeyDer::from(key),
+        )
+        .expect("the certificate is usable");
+    TlsAcceptor::from(Arc::new(config))
+}
+
 pub struct Server {
     /// Such as `https://127.0.0.1:40001`.
     pub address: String,
@@ -46,20 +64,7 @@ pub struct Server {
 impl Server {
     /// Answers each request with what `respond` makes of its path.
     pub async fn start(respond: impl Fn(&str) -> Vec<u8> + Send + Sync + 'static) -> Server {
-        let key = PrivatePkcs8KeyDer::from(CERTIFICATE.signing_key.serialize_der());
-        // Ring, as reqwest uses; rustls marks it as without post-quantum keys
-        #[allow(deprecated)]
-        let provider = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());
-        let config = ServerConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .expect("the versions are supported")
-            .with_no_client_auth()
-            .with_single_cert(
-                vec![CERTIFICATE.cert.der().clone()],
-                PrivateKeyDer::from(key),
-            )
-            .expect("the certificate is usable");
-        let acceptor = TlsAcceptor::from(Arc::new(config));
+        let acceptor = acceptor();
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
         let port = listener.local_addr().expect("an address").port();
         let requests = Arc::new(Mutex::new(Vec::new()));
@@ -208,13 +213,39 @@ fn an_answer_of_more_than_20_mb_is_refused() {
 }
 
 #[test]
-fn a_server_that_does_not_answer_is_given_up_on_after_60_seconds() {
+fn a_connection_that_is_not_made_is_given_up_on_after_30_seconds() {
     on_one_thread(async {
-        // Connections are taken by the system and never answered
+        // Taken by the system, and the TLS handshake is never answered
         let silent = TcpListener::bind("127.0.0.1:0").await.expect("a port");
         let address = format!("https://{}/", silent.local_addr().expect("an address"));
         // The clock jumps to the next timer when there is nothing to do
         tokio::time::pause();
+        let start = tokio::time::Instant::now();
+        let got = calendar(&address).await;
+        assert_eq!(
+            (got, start.elapsed().as_secs()),
+            (
+                Err("could not connect to the calendar server within 30 seconds".to_string()),
+                30
+            )
+        );
+    });
+}
+
+#[test]
+fn a_server_that_does_not_answer_is_given_up_on_after_60_seconds() {
+    on_one_thread(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+        let address = format!("https://{}/", listener.local_addr().expect("an address"));
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.expect("a connection");
+            let mut stream = acceptor().accept(stream).await.expect("a handshake");
+            // Only now, so that the clock does not jump past the handshake
+            tokio::time::pause();
+            let mut request = Vec::new();
+            // Ends when the client gives up
+            let _ = stream.read_to_end(&mut request).await;
+        });
         let start = tokio::time::Instant::now();
         let got = calendar(&address).await;
         assert_eq!(

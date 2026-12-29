@@ -20,7 +20,7 @@ export const sv: typeof en = {
   renameFailed: "Kunde inte byta namn på gruppen. Försök igen.",
   deleteGroup: "Radera gruppen",
   deleteQuestion: (title) =>
-    `Radera gruppen "${title}"? Medlemmarna förlorar behörigheten som den ger dem.`,
+    `Radera gruppen ”${title}”? Medlemmarna förlorar behörigheten som den ger dem.`,
   deleteFailed: "Kunde inte radera gruppen. Försök igen.",
   members: "Medlemmar",
   usersLoadFailed: "Kunde inte läsa in användarna.",

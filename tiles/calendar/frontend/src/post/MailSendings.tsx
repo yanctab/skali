@@ -18,12 +18,21 @@ export interface Sending {
 
 type Result = Sending["result"];
 
+/** Why a weekend is held, by the reason the record has. */
+function held(reason: string | null): string {
+  if (reason === "no_background") return calendarTexts.sendingHeldNoBackground;
+  if (reason === "row_too_wide_for_area" || reason === "too_many_games_for_area") {
+    return calendarTexts.sendingHeld;
+  }
+  return calendarTexts.sendingHeldNotDrawn;
+}
+
 /** What a row says when all went as it should. */
-function plain(result: Result): string | undefined {
+function plain({ result, reason }: Sending): string | undefined {
   if (result === "sent") return calendarTexts.sendingSent;
   if (result === "no_games") return calendarTexts.sendingNoGames;
   if (result === "no_recipients") return calendarTexts.sendingNoRecipients;
-  if (result === "held") return calendarTexts.sendingHeld;
+  if (result === "held") return held(reason);
 }
 
 /**
@@ -36,10 +45,11 @@ function state(result: Result): string | undefined {
   if (result === "interrupted") return calendarTexts.sendingInterrupted;
 }
 
-function title({ result, reason }: Sending): string {
+function title(sending: Sending): string {
+  const { result, reason } = sending;
   if (result === "interrupted") return calendarTexts.sendingInterruptedTitle;
   const why = reason ? reason[0]?.toUpperCase() + reason.slice(1) : undefined;
-  return plain(result) ?? why ?? calendarTexts.sendingNoReason;
+  return plain(sending) ?? why ?? calendarTexts.sendingNoReason;
 }
 
 const month = dateFormat({ month: "short", timeZone: "UTC" });

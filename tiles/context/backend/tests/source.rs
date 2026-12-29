@@ -38,6 +38,30 @@ fn there_is_no_source_at_first_and_the_defaults_have_the_svenskalag_sections() {
 }
 
 #[test]
+fn the_sections_a_new_source_starts_with_are_in_the_language_in_force() {
+    run(async {
+        let app = TestApp::new(tile_context::module()).await;
+        let admin = app.admin().await;
+        let english = app.get(&admin, DEFAULTS).await.body;
+        app.set_language("sv").await;
+        let swedish = app.get(&admin, DEFAULTS).await.body;
+        let written = |defaults: &Value| -> Vec<Value> {
+            defaults["sections"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .flat_map(|section| [section["name"].clone(), section["description"].clone()])
+                .collect()
+        };
+        let unchanged: Vec<Value> = written(&swedish)
+            .into_iter()
+            .filter(|text| written(&english).contains(text))
+            .collect();
+        assert_eq!(unchanged, Vec::<Value>::new());
+    });
+}
+
+#[test]
 fn the_default_excludes_leave_out_people_news_dates_and_what_has_no_text() {
     run(async {
         let app = TestApp::new(tile_context::module()).await;

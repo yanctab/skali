@@ -142,3 +142,12 @@ describe("the Groups page", () => {
     }
   });
 });
+
+it("quotes the group's name in Swedish as the other questions do", () => {
+  setLanguage("sv");
+  try {
+    expect(groupsTexts.deleteQuestion("The Board")).toContain("”The Board”");
+  } finally {
+    setLanguage("en");
+  }
+});

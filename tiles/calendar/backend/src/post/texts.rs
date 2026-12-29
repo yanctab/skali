@@ -89,10 +89,10 @@ const SWEDISH: Texts = Texts {
     no_background: "det finns ingen bakgrundsbild",
     games_do_not_fit: "matcherna får inte plats i bildens textyta",
     not_drawn: "bilden gick inte att rita",
-    held_subject: |days| format!("Veckomejlet hålls: {days}"),
+    held_subject: |days| format!("Veckoutskicket hålls: {days}"),
     held_text: |days, why, todo, page| {
         format!(
-            "Veckomejlet med inlägget om hemmamatcherna {days} har inte skickats: \
+            "Veckoutskicket med inlägget om hemmamatcherna {days} har inte skickats: \
              bilden kunde inte göras.\n\n{why}\n\n\
              {todo}\n\n{page}"
         )
@@ -101,7 +101,7 @@ const SWEDISH: Texts = Texts {
                   Mejlet skickas sedan, fram till att helgen börjar.",
     held_by_hand: "Skicka det nu genom att mejla inlägget för hand från sidan Helginlägg, \
                    där du kan korta ett namn och avmarkera matcher för det utskicket. \
-                   Veckomejlet går iväg av sig självt bara om kalendern eller \
+                   Veckoutskicket går iväg av sig självt bara om kalendern eller \
                    bildinställningarna ändras så att bilden kan göras, innan helgen börjar.",
     held_no_background: "Det finns ingen bakgrundsbild.",
     held_home_too_wide: |game| format!("Vårt lags namn är för brett i {game}."),
@@ -123,7 +123,7 @@ const SWEDISH: Texts = Texts {
     },
     sent_for: |days| format!("Skickat för {days}"),
     not_ready: "Inte klart: inställningar saknas",
-    held_note: "Veckomejlet hålls",
+    held_note: "Veckoutskicket hålls",
 };
 
 /// The texts in `language`.

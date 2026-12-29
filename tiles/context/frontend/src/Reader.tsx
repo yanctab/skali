@@ -90,7 +90,9 @@ export function Facts({ page }: { page: Listed }) {
       </div>
       <div>
         <dt>
-          <Hint as="span">{contextTexts.changed}</Hint>
+          <Hint as="span">
+            {page.uploaded ? contextTexts.documentChanged : contextTexts.changed}
+          </Hint>
         </dt>
         <dd>{at(page.changed)}</dd>
       </div>

@@ -179,3 +179,20 @@ it("starts a new document in the section Documents in every language", async () 
     setLanguage("en");
   }
 });
+
+it("says of a document's reader when it changed with a text of a document's own", () => {
+  setLanguage("sv");
+  const upload = {
+    ...document,
+    url: "",
+    fetched: document.changed,
+    uploaded: true,
+    path: "/dokument/1",
+    status: "current" as const,
+  };
+  const facts = renderToStaticMarkup(h(Facts, { page: upload }));
+  const expected = contextTexts.documentChanged;
+  setLanguage("en");
+
+  expect(facts).toContain(`>${expected}<`);
+});

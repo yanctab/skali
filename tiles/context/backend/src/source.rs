@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use skali_module_api::serde::{Deserialize, Serialize};
+use skali_module_api::Language;
 use url::Url;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -212,23 +213,32 @@ const EXCLUDES: &[&str] = &[
 
 /// What a new source starts with: what holds for any Svenskalag site. There
 /// is no catch-all section, so a page that matches none is not fetched.
-pub fn defaults() -> Source {
+pub fn defaults(language: Language) -> Source {
+    let [fixed, start] = language.pick(
+        [
+            (
+                "Fixed pages",
+                "Pages about the club, such as fees and rules",
+            ),
+            (
+                "Team and start pages",
+                "The start page, the teams and the contacts",
+            ),
+        ],
+        [
+            (
+                "Fasta sidor",
+                "Sidor om klubben, till exempel avgifter och regler",
+            ),
+            ("Lag- och startsidor", "Startsidan, lagen och kontakterna"),
+        ],
+    );
     Source {
         start_url: String::new(),
         other_urls: Vec::new(),
         sections: vec![
-            section(
-                "Fixed pages",
-                "Pages about the club, such as fees and rules",
-                &["/sida/*"],
-                Interval::Week,
-            ),
-            section(
-                "Team and start pages",
-                "The start page, the teams and the contacts",
-                &["/", "/lag", "/kontakt"],
-                Interval::Day,
-            ),
+            section(fixed.0, fixed.1, &["/sida/*"], Interval::Week),
+            section(start.0, start.1, &["/", "/lag", "/kontakt"], Interval::Day),
         ],
         excludes: strings(EXCLUDES),
         pause_ms: 1500,

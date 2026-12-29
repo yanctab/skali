@@ -466,15 +466,15 @@ fn told(why: &str) -> (String, String) {
 const UPLOAD: &str = "Ladda upp en bakgrund på fliken Bild i Inställningar för helginlägget. \
      Mejlet skickas sedan, fram till att helgen börjar.";
 const BY_HAND: &str = "Skicka det nu genom att mejla inlägget för hand från sidan Helginlägg, \
-     där du kan korta ett namn och avmarkera matcher för det utskicket. Veckomejlet går iväg av \
+     där du kan korta ett namn och avmarkera matcher för det utskicket. Veckoutskicket går iväg av \
      sig självt bara om kalendern eller bildinställningarna ändras så att bilden kan göras, innan \
      helgen börjar.";
 
 fn told_with(why: &str, todo: &str) -> (String, String) {
     (
-        "Veckomejlet hålls: 16–17 augusti".to_string(),
+        "Veckoutskicket hålls: 16–17 augusti".to_string(),
         format!(
-            "Veckomejlet med inlägget om hemmamatcherna 16–17 augusti har inte skickats: \
+            "Veckoutskicket med inlägget om hemmamatcherna 16–17 augusti har inte skickats: \
              bilden kunde inte göras.\n\n{why}\n\n\
              {todo}\n\n\
              https://skali.example.org/calendar/weekend-post"
@@ -657,7 +657,7 @@ fn a_held_weekend_is_said_by_the_card_and_read_by_the_page() {
         assert_eq!(
             (note(&app).await, held(&app).await),
             (
-                json!({ "text": "Veckomejlet hålls", "tone": "attention" }),
+                json!({ "text": "Veckoutskicket hålls", "tone": "attention" }),
                 json!({
                     "saturday": "2098-08-16",
                     "reason": "no_background",
@@ -682,7 +682,7 @@ fn a_held_weekend_that_has_started_is_no_longer_said() {
         .unwrap();
         let text = note(&app).await["text"].clone();
         assert_eq!(
-            (text == json!("Veckomejlet hålls"), held(&app).await),
+            (text == json!("Veckoutskicket hålls"), held(&app).await),
             (false, Value::Null)
         );
     });

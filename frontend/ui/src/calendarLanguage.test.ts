@@ -40,7 +40,7 @@ const written = [
 ];
 
 /** Names, and words that Swedish writes as English does. */
-const same = ["Svenskalag", "Skali", "Match", "Cup", "September"];
+const same = ["Svenskalag", "skali", "Match", "Cup", "September"];
 
 /** Whether something is left of a text without the names and the words that are the same. */
 const translatable = (text: string) =>

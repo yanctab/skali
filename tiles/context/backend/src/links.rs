@@ -48,10 +48,11 @@ pub fn normalise(href: &str, page: &Url, source: &Source) -> Option<String> {
 mod tests {
     use super::*;
     use crate::source;
+    use skali_module_api::Language;
 
     #[test]
     fn links_become_paths_of_the_site_and_queries_and_files_are_skipped() {
-        let mut source = source::defaults();
+        let mut source = source::defaults(Language::new("en"));
         source.start_url = "https://club.example".to_string();
         source.other_urls = vec!["http://old.club.example".to_string()];
         let page = Url::parse("https://club.example/lag/start").unwrap();
