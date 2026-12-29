@@ -59,7 +59,8 @@ pub async fn status(db: &PgPool) -> Result<Status, String> {
         for (_, page) in pages {
             status.pages += 1;
             status.oldest_fetch = status.oldest_fetch.into_iter().chain([page.fetched]).min();
-            status.due += u32::from(due::due(Some(page.fetched), section.interval, now, false));
+            let fetched = source.as_ref().and_then(|source| page.fetched_from(source));
+            status.due += u32::from(due::due(fetched, section.interval, now, false));
         }
         sections.push(status);
     }

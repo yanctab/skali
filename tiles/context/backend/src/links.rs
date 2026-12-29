@@ -16,21 +16,23 @@ const FILES: &[&str] = &[
     "webm", "wmv",
 ];
 
+/// Whether the address is on the source's site: at the start address or one
+/// of the other addresses.
+pub fn ours(url: &Url, source: &Source) -> bool {
+    std::iter::once(&source.start_url)
+        .chain(&source.other_urls)
+        .filter_map(|address| Url::parse(address).ok())
+        .any(|address| url.origin() == address.origin())
+}
+
 /// The path on the source's site that `href`, found on the page at `page`,
 /// leads to, if it is a page to crawl: without query and fragment, and
 /// without a slash at the end. An address of the same site under another
 /// name counts as the start address.
 pub fn normalise(href: &str, page: &Url, source: &Source) -> Option<String> {
     let url = page.join(href.trim()).ok()?;
-    let start = Url::parse(&source.start_url).ok()?;
-    let ours = url.origin() == start.origin()
-        || source
-            .other_urls
-            .iter()
-            .filter_map(|other| Url::parse(other).ok())
-            .any(|other| url.origin() == other.origin());
     // A link within the page leads to no other one
-    if href.trim().starts_with('#') || !ours || url.query().is_some() {
+    if href.trim().starts_with('#') || !ours(&url, source) || url.query().is_some() {
         return None;
     }
     let path = url.path().trim_end_matches('/');

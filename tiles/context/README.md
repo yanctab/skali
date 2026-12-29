@@ -266,14 +266,27 @@ the same address otherwise, such as with a slash at the end, is followed at once
 cannot be fetched for another reason is counted as an error and what
 the library holds of it stays; the run goes on.
 
+**A start page that leads away.** When the start page `/` redirects to another website, that is,
+to an address that is neither on the start address nor on one of the other addresses (`www.` and
+`https` count as another one), the run stops as `failed`. Its reason names the address, and says
+to use it as the start address or to add it to the other addresses; `skali context crawl` says the
+same. No other page is asked for, and what the library holds stays.
+
+**A new start address.** When the start address moves to another website, what is remembered of
+the old one no longer counts as fetched: the next crawl fetches the start page and the pages it
+knows, without waiting for their intervals. The pages stored from the old website are kept until a
+crawl replaces them, or finds them gone or moved. A change of only the path, or of a slash at the
+end, makes no page due.
+
 **Page limit.** A run fetches at most the source's "most pages in one run". It then stops and says
 so; the next run carries on with what is left.
 
 **Fetching.** The requests carry the source's User-Agent, each page waits the source's pause
 first, and a page is given up on after 30 seconds. `robots.txt` is read first and its rules for
 `User-agent: *` are followed, with `*` and `$`; the longest rule that matches wins, and of two as
-long the one that allows. If `robots.txt` cannot be read (any answer but success), nothing is
-fetched or removed.
+long the one that allows. A redirect of `robots.txt` within the start address and the other
+addresses is followed; one to another website fails the run as a start page that leads away does.
+If `robots.txt` cannot be read (any other answer but success), nothing is fetched or removed.
 
 **Runs.** Every crawl is recorded as a run; a dry run is not. Only one run goes at a time: while
 one is going another is refused with "a crawl is already running" (a Postgres advisory lock). The

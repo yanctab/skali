@@ -76,18 +76,30 @@ pub struct Options {
     pub dry_run: bool,
 }
 
-/// The rules of the site; without them nothing is fetched.
-async fn robots_of(client: &Client, start: &Url) -> Result<Robots, String> {
-    let url = start
+/// The rules of the site; without them nothing is fetched. A redirect within
+/// the site is followed, and one to another site is the site leading away, as
+/// its start page then does too.
+async fn robots_of(client: &Client, start: &Url, source: &Source) -> Result<Robots, String> {
+    let unread = |why| format!("could not read robots.txt, nothing is fetched: {why}");
+    let mut url = start
         .join("/robots.txt")
         .map_err(|_| "the start address is not valid")?;
-    fetch::fetch(client, &url)
-        .await
-        .and_then(|answer| match answer {
-            Answer::Text(text) => Ok(robots::parse(&text)),
-            Answer::Gone | Answer::Moved(_) => Err("the site has none there".to_string()),
-        })
-        .map_err(|error| format!("could not read robots.txt, nothing is fetched: {error}"))
+    for _ in 0..=HOPS {
+        let location = match fetch::fetch(client, &url).await.map_err(unread)? {
+            Answer::Text(text) => return Ok(robots::parse(&text)),
+            Answer::Gone => return Err(unread("the site has none there".to_string())),
+            Answer::Moved(location) => location,
+        };
+        if let Some(mut away) = elsewhere(&url, &location, source) {
+            away.set_path("/");
+            away.set_query(None);
+            return Err(leads_away(&away));
+        }
+        url = url
+            .join(&location)
+            .map_err(|_| unread("the redirect leads to no address".to_string()))?;
+    }
+    Err(unread("too many redirects".to_string()))
 }
 
 /// What asking for a page led to.
@@ -98,8 +110,25 @@ enum Reply {
         url: Url,
     },
     Gone,
-    /// A redirect to another page: its path, if it is one to crawl.
-    Moved(Option<String>),
+    /// A redirect to another page: its path, if it is one to crawl, and its
+    /// address, if it is of another site.
+    Moved(Option<String>, Option<Url>),
+}
+
+/// The address of another website that a redirect from `url` leads to, if it
+/// does.
+fn elsewhere(url: &Url, location: &str, source: &Source) -> Option<Url> {
+    url.join(location)
+        .ok()
+        .filter(|to| matches!(to.scheme(), "http" | "https") && !links::ours(to, source))
+}
+
+/// Why a run whose start page is not on the source's site fails.
+fn leads_away(to: &Url) -> String {
+    format!(
+        "the start page leads to another site, {to}: use that as the start address, \
+         or add it to the other addresses"
+    )
 }
 
 /// The most redirects to the same page that are followed.
@@ -119,7 +148,8 @@ async fn ask(client: &Client, url: &Url, path: &str, source: &Source) -> Result<
         };
         let target = links::normalise(&location, &url, source);
         if target.as_deref() != Some(path) {
-            return Ok(Reply::Moved(target));
+            let away = elsewhere(&url, &location, source);
+            return Ok(Reply::Moved(target, away));
         }
         url = url
             .join(&location)
@@ -146,6 +176,7 @@ fn wanted<'a>(
 /// Whether the run fetches a page of `section` that was fetched as `before`
 /// says.
 fn fetches(
+    source: &Source,
     section: &Section,
     before: Option<&Known>,
     options: &Options,
@@ -157,7 +188,7 @@ fn fetches(
         .as_ref()
         .is_none_or(|name| name == &section.name)
         && due::due(
-            before.map(|page| page.fetched),
+            before.and_then(|page| page.fetched_from(source)),
             section.interval,
             now,
             options.all || named,
@@ -308,7 +339,7 @@ pub async fn start_scheduled(
     let lock = lock(db).await?;
     let mut plan = plan(db, options).await.map_err(NotStarted::Refused)?;
     let robots = match fetch::client(&plan.source.user_agent) {
-        Ok(client) => robots_of(&client, &plan.start).await,
+        Ok(client) => robots_of(&client, &plan.start, &plan.source).await,
         Err(error) => Err(error),
     };
     if let Ok(robots) = &robots {
@@ -388,7 +419,7 @@ async fn nothing_to_do(
             continue;
         };
         let before = known.get(&path);
-        if fetches(section, before, options, now) {
+        if fetches(source, section, before, options, now) {
             return Ok(false);
         }
         if let Some(page) = before {
@@ -436,7 +467,7 @@ async fn walk(
         Some(robots) => robots?,
         // Not even robots.txt is fetched
         None if options.dry_run => robots::parse(""),
-        None => robots_of(&client, &start).await?,
+        None => robots_of(&client, &start, &source).await?,
     };
     let removals = match options.dry_run {
         true => Vec::new(),
@@ -470,7 +501,7 @@ async fn walk(
             }
         };
         let before = known.get(&path);
-        let fetch_now = fetches(section, before, options, now);
+        let fetch_now = fetches(&source, section, before, options, now);
         if fetch_now && asked_for == max {
             counts.limit_reached = true;
             break;
@@ -496,7 +527,7 @@ async fn walk(
         if let Some(run) = run {
             let to_fetch = queue.paths.iter().filter(|path| {
                 wanted(path, &source, &robots)
-                    .is_ok_and(|section| fetches(section, known.get(*path), options, now))
+                    .is_ok_and(|section| fetches(&source, section, known.get(*path), options, now))
             });
             let progress = run::Progress {
                 fetched: i64::from(asked_for - 1),
@@ -526,7 +557,10 @@ async fn walk(
                 tell(queue.paths.len(), "gone");
                 continue;
             }
-            Reply::Moved(target) => {
+            // Stops before any other page is asked for, and nothing is noted:
+            // what the library holds stays, and the start page is still due
+            Reply::Moved(_, Some(away)) if path == "/" => return Err(leads_away(&away)),
+            Reply::Moved(target, _) => {
                 store::away(db, &path, url.as_str(), Away::Moved(target.as_deref()), now)
                     .await
                     .map_err(|_| format!("could not remember where {path} moved"))?;
