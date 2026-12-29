@@ -15,6 +15,7 @@ use axum::Json;
 use serde::Serialize;
 
 use crate::mail::{Mailer, Outgoing};
+use crate::offer::{AskError, Offer, Offered};
 use crate::users::{ListedUser, Users, UsersError};
 
 pub type UserId = i64;
@@ -247,6 +248,9 @@ pub struct Ctx {
     language: Language,
     /// Empty when the deployment has none.
     public_url: String,
+    /// What the module has declared that it needs, and what the build offers.
+    needs: Arc<[String]>,
+    offers: Arc<[Offered]>,
 }
 
 impl Ctx {
@@ -274,7 +278,31 @@ impl Ctx {
             timezone,
             language,
             public_url,
+            needs: Arc::new([]),
+            offers: Arc::new([]),
         }
+    }
+
+    /// Given by skali: what the module needs and what the build's modules
+    /// offer, for [`Ctx::ask`].
+    #[doc(hidden)]
+    pub fn asking(mut self, needs: &[String], offers: Vec<Offered>) -> Self {
+        self.needs = needs.into();
+        self.offers = offers.into();
+        self
+    }
+
+    /// What another module offers, such as the teams: `ctx.ask(Roster)`. The
+    /// module has declared that it needs it, or this is an error. It checks no
+    /// permission: the route or tool that asks decides who sees what it got
+    /// (ADR 0036 §4).
+    pub async fn ask<O: Offer>(&self, _offer: O) -> Result<O::Answer, AskError> {
+        if !self.needs.iter().any(|need| need == O::NAME) {
+            return Err(AskError::NotNeeded(O::NAME));
+        }
+        let offered = self.offers.iter().find(|offered| offered.name() == O::NAME);
+        let offered = offered.ok_or(AskError::NotOffered(O::NAME))?;
+        offered.answer::<O>(self.db.clone()).await
     }
 
     /// Who is acting.

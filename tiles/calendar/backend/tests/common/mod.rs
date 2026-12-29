@@ -3,15 +3,45 @@
 use chrono::NaiveDate;
 use skali_module_api::serde_json::{json, Value};
 use skali_testing::{Caller, TestApp};
+use tile_teams_api::{Coach, Roster, Team};
 
 pub const ADMIN: &str = "admin@club.example";
 /// Nothing listens there, and it holds a key that must not be shown.
 pub const URL: &str = "https://127.0.0.1:1/feed.ics?key=private-key";
 
-/// The calendar with the module's tiles, and its admin.
+/// A team of the `teams` module, with these coaches, linked to no user.
+#[allow(dead_code)] // Not every test binary uses it
+pub fn team(id: i64, name: &str, coaches: &[&str]) -> Team {
+    Team {
+        id,
+        name: name.to_string(),
+        group: String::new(),
+        coaches: coaches
+            .iter()
+            .map(|coach| Coach {
+                name: coach.to_string(),
+                user: None,
+            })
+            .collect(),
+    }
+}
+
+/// The calendar in a build where `teams` has these teams.
+#[allow(dead_code)] // Not every test binary uses it
+pub async fn with_teams(teams: Vec<Team>) -> TestApp {
+    TestApp::with_offer(tile_calendar::module(), Roster, teams).await
+}
+
+/// The calendar in a build where `teams` has a team, so that it can be synced.
+#[allow(dead_code)] // Not every test binary uses it
+pub async fn calendar() -> TestApp {
+    with_teams(vec![team(1, "F11", &[])]).await
+}
+
+/// [`calendar`], and its admin.
 #[allow(dead_code)] // Not every test binary uses it
 pub async fn app() -> (TestApp, Caller) {
-    let app = TestApp::new(tile_calendar::module()).await;
+    let app = calendar().await;
     let admin = app.admin().await;
     (app, admin)
 }

@@ -474,4 +474,24 @@ export const sv: typeof en = {
   weeklyMailSaved: "Veckoutskicket sparades.",
   subjectRefused: "Inget sparades. Rätta ämnesraden.",
   weeklyMailNotSaved: "Det gick inte att spara veckoutskicket. Försök igen.",
+
+  // Fliken Lag i Kalenderinställningar, och en synkning innan det finns lag
+  sourcesTab: "Källor",
+  calendarTeamsTitle: "Lag i kalendern",
+  calendarTeamsHint:
+    "Varje lag i kalendern kopplas till ett lag i Lag, som ger kalendern lagets ledare.",
+  teamFor: (name: string) => `Lag för ${name}`,
+  pairByName: (team: string) => `Efter namn: ${team}`,
+  pairByNameNone: "Efter namn: inget lag har det namnet",
+  unpaired: "Okopplat",
+  pairedCoaches: (names: string) => `Ledare: ${names}`,
+  noCalendarTeams: "Inga lag i kalendern än. De visas efter en synkning.",
+  calendarTeamsUnread: "Lagen kunde inte hämtas. Ladda om sidan och försök igen.",
+  pairSaved: (name: string) => `Laget för ${name} sparades.`,
+  pairNotSaved: "Det gick inte att spara kopplingen. Ladda om sidan och försök igen.",
+  teamsFirst: "Ställ in och synka lagen först.",
+  teamsSettingsLink: "Laginställningar",
+  noTeam: "Inget lag",
+  teamsFirstAskAdmin:
+    "Ställ in och synka lagen först: be en administratör göra det i Laginställningar.",
 };

@@ -3349,6 +3349,7 @@ dependencies = [
  "resvg",
  "skali-module-api",
  "skali-testing",
+ "tile-teams-api",
  "tokio",
  "tokio-rustls",
  "tracing",
@@ -3390,9 +3391,17 @@ dependencies = [
  "skali-crawling",
  "skali-module-api",
  "skali-testing",
+ "tile-teams-api",
  "tokio",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "tile-teams-api"
+version = "0.1.0"
+dependencies = [
+ "skali-module-api",
 ]
 
 [[package]]

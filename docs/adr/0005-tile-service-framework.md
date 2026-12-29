@@ -27,6 +27,7 @@
 - Revised by: ADR 0032 (§2: the id is no translation namespace; §3: a tile's title and description
   are plain text, with other languages beside; §4: no translation function; §7: where the language
   is chosen; §12 and §13: typed text files, not Fluent files in the backend)
+- Revised by: ADR 0036 (§1: a module may also depend on another module's offer crate)
 - Date: 2026-12-19
 
 ## Context

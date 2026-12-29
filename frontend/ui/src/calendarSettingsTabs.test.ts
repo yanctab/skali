@@ -19,14 +19,14 @@ const postSettings = () => drawn("/calendar/weekend-post-admin", "weekend-post-a
 const tabsOf = (page: string) =>
   [...page.matchAll(/role="tab"[^>]*>([^<]*)</g)].map((tab) => tab[1]);
 
-it("has only the sources in the calendar's settings", () => {
+it("has the sources and the teams in the calendar's settings", () => {
   const page = calendarSettings();
 
   expect([
     tabsOf(page),
     page.includes(">Add source<"),
     /Background|Templates|Weekly mail|weekend post/.test(page),
-  ]).toEqual([[], true, false]);
+  ]).toEqual([["Sources", "Teams"], true, false]);
 });
 
 it("has three tabs for the weekend post, each with its own settings", () => {

@@ -428,6 +428,16 @@ enum Acting {
 
 impl Checks {
     fn into_ctx(self, timezone: Timezone, language: Language) -> Ctx {
+        let modules = &self.state.modules;
+        let needs = modules
+            .iter()
+            .find(|module| module.id == self.module)
+            .map(|module| module.needs.clone())
+            .unwrap_or_default();
+        let offers: Vec<_> = modules
+            .iter()
+            .flat_map(|module| module.offers.clone())
+            .collect();
         let checks = Arc::new(self);
         let public_url = checks.state.config.public_url.clone();
         Ctx::new(
@@ -444,6 +454,7 @@ impl Checks {
             language,
             public_url,
         )
+        .asking(&needs, offers)
     }
 
     async fn action(&self, action: &str, scope: Option<&Scope>) -> Result<(), ApiError> {

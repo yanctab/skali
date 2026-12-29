@@ -1,6 +1,7 @@
 //! The `teams` module. See the tile spec in `../../README.md`.
 
 use skali_module_api::{Command, Module, Permission, Route, Rule, Tile, Visibility};
+use tile_teams_api::Roster;
 
 mod api;
 mod changes;
@@ -15,6 +16,7 @@ mod list;
 mod page;
 mod practices;
 mod repo;
+mod roster;
 mod run;
 mod source;
 mod sync;
@@ -106,6 +108,7 @@ pub fn module() -> Module {
         ])
         .commands([Command::new(cli::sync_command(), "configure", cli::sync)])
         .tools([tools::list_teams()])
+        .offers(Roster, roster::read)
         .on_user_deleted(links::forget)
         .migrations(skali_module_api::embed_migrations!("migrations"))
 }

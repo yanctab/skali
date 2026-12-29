@@ -344,6 +344,13 @@ shared_crates_keep_line_tables() {
 }
 check "a build with a shared crate keeps its line tables, one without it does not name it" \
     shared_crates_keep_line_tables
+# A module may need another (ADR 0036): the build script asks the program it
+# has just compiled
+printf '{"tiles": ["calendar"]}\n' > variants/alone.json
+panel_config panel-alone.json "Alone" calendar
+refuses "just build refuses a variant that lacks a module another needs, naming both" \
+    'calendar needs teams.roster, and the module teams is not in this build' just build alone --program-only
+rm variants/alone.json panel-alone.json
 
 new_tile_page_is_built() {
     just build club --quiet > /dev/null || return 1

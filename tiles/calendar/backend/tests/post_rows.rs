@@ -53,7 +53,7 @@ async fn save_venues(app: &TestApp, admin: &Caller, venues: Value) {
 #[test]
 fn the_saved_venues_are_tidied_and_the_coming_venues_are_counted() {
     run(async {
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         let admin = app.admin().await;
         let on = |days| today() + TimeDelta::days(days);
         let events = [
@@ -90,7 +90,7 @@ fn the_saved_venues_are_tidied_and_the_coming_venues_are_counted() {
 #[test]
 fn next_weekends_home_games_are_answered_as_rows() {
     run(async {
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         let admin = app.admin().await;
         let weekend = app.get(&admin, "/weekend-post/weekend").await.body;
         let saturday: NaiveDate = weekend["saturday"].as_str().unwrap().parse().unwrap();
@@ -137,7 +137,7 @@ fn next_weekends_home_games_are_answered_as_rows() {
 #[test]
 fn the_rows_take_calendar_post_and_the_settings_and_venues_calendar_configure() {
     run(async {
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         let bob = app.user("bob@club.example").await;
         let visitor = app.anonymous();
         let ungranted = [

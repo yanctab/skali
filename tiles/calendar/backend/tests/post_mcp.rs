@@ -18,7 +18,7 @@ async fn call(app: &TestApp, tool: &str, arguments: Value) -> String {
 
 /// An app with an admin, no venues saved and the game schedule granted to the public.
 async fn public() -> TestApp {
-    let app = TestApp::new(tile_calendar::module()).await;
+    let app = common::calendar().await;
     app.admin().await;
     app.mcp_settings(true, true).await;
     app.grant_to_public("games").await;
@@ -100,7 +100,7 @@ fn game(time: &str, team: &str, opponent: &str) -> Told {
 #[test]
 fn list_weekend_home_games_gives_next_weekends_home_games_by_day() {
     run(async {
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         let admin = app.admin().await;
         let (saturday, sunday) = next_weekend(&app, &admin).await;
         let friday = saturday - Days::new(1);
@@ -144,7 +144,7 @@ fn august() -> (NaiveDate, NaiveDate) {
 #[test]
 fn list_weekend_home_games_takes_the_weekend_of_a_date() {
     run(async {
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         let admin = app.admin().await;
         let (saturday, sunday) = august();
         let events = [event("a", saturday, "10", "P12", "North IF")];
@@ -177,7 +177,7 @@ fn list_weekend_home_games_refuses_a_weekend_that_is_not_a_date() {
 #[test]
 fn list_weekend_home_games_gives_an_internal_game_once_with_both_teams() {
     run(async {
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         let admin = app.admin().await;
         let (saturday, _) = august();
         let events = ["F11", "P12"].map(|team| event(team, saturday, "10", team, "Example Club 2"));
@@ -193,7 +193,7 @@ fn list_weekend_home_games_gives_an_internal_game_once_with_both_teams() {
 #[test]
 fn list_weekend_home_games_gives_a_cup_of_two_teams_once_per_team() {
     run(async {
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         let admin = app.admin().await;
         let (saturday, _) = august();
         let cup = |team: &str| {
@@ -221,7 +221,7 @@ fn list_weekend_home_games_gives_a_cup_of_two_teams_once_per_team() {
 #[test]
 fn list_weekend_home_games_marks_the_cancelled_and_the_all_day_games() {
     run(async {
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         let admin = app.admin().await;
         let (saturday, _) = august();
         let cancelled = |event: String| event.replace("END:VEVENT", "STATUS:CANCELLED\nEND:VEVENT");
@@ -286,7 +286,7 @@ async fn listed(app: &TestApp) -> bool {
 #[test]
 fn list_weekend_home_games_is_public_only_with_the_game_schedule() {
     run(async {
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         app.admin().await;
         app.mcp_settings(true, true).await;
         app.grant_to_public("calendar").await;

@@ -18,6 +18,8 @@
 - Revised by: ADR 0030 (§2: the context also gives skali's timezone)
 - Revised by: ADR 0031 (§2: the context also sends mail; §3: mail is no longer the module's own)
 - Revised by: ADR 0032 (§2: the context also gives the language in force)
+- Revised by: ADR 0036 (§2: the contract also holds what a module needs and offers, and the context
+  calls it; §7: how one module needs another)
 - Revised by: ADR 0033 (§2: the context also says whether mail is set up)
 - Revised by: ADR 0034 (§2: the contract also holds a tile's note on its card; the context also
   gives a page's address)

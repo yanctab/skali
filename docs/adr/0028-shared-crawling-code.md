@@ -5,6 +5,7 @@
 - Changes: ADR 0005 (§1: which shared crates; §10: the fetch and the `robots.txt` reader are
   shared), ADR 0010 (§5: what the two crawlers share), ADR 0012 (§3: the first shared code),
   ADR 0018 (§6: the crates a module depends on). See "Edits made in other documents" at the end.
+- Revised by: ADR 0036 (§1: a tile may also depend on another module's offer crate)
 
 ## Context
 

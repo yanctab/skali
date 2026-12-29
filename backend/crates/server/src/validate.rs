@@ -15,8 +15,32 @@ pub fn validate(modules: &[Module]) -> Vec<String> {
     // Over MCP all modules share the tool names: the name and who has it
     let mut tool_names = HashMap::new();
     let platform_commands = crate::platform_commands();
+    let offered: HashSet<&str> = modules
+        .iter()
+        .flat_map(|module| &module.offers)
+        .map(|offer| offer.name())
+        .collect();
 
     for module in modules {
+        for need in module
+            .needs
+            .iter()
+            .filter(|need| !offered.contains(need.as_str()))
+        {
+            problems.push(unmet(modules, &module.id, need));
+        }
+        for offer in &module.offers {
+            let name = offer.name();
+            if name
+                .strip_prefix(&module.id)
+                .is_none_or(|rest| !rest.starts_with('.'))
+            {
+                problems.push(format!(
+                    "{}: offers '{name}', whose name must start with '{}.'",
+                    module.id, module.id
+                ));
+            }
+        }
         if !is_module_id(&module.id) {
             problems.push(format!(
                 "module id '{}' must be lowercase letters and digits, starting with a letter",
@@ -236,6 +260,19 @@ pub fn validate(modules: &[Module]) -> Vec<String> {
     problems
 }
 
+/// Why the need of the module `asking` for `need` is not met. The module
+/// that should offer it is the first part of its name.
+fn unmet(modules: &[Module], asking: &str, need: &str) -> String {
+    let owner = need.split('.').next().unwrap_or(need);
+    if modules.iter().any(|module| module.id == owner) {
+        return format!("{asking} needs {need}, and the module {owner} does not offer it");
+    }
+    format!(
+        "{asking} needs {need}, and the module {owner} is not in this build: \
+         add \"{owner}\" to the variant's tiles, or take out \"{asking}\""
+    )
+}
+
 fn is_module_id(id: &str) -> bool {
     let mut chars = id.chars();
     chars.next().is_some_and(|c| c.is_ascii_lowercase())
@@ -274,7 +311,53 @@ fn is_action(action: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use skali_module_api::{Command, Migration, Permission, Route, Rule, ScopeType, Tile, Tool};
+    use skali_module_api::{
+        Command, Migration, Offer, Permission, Route, Rule, ScopeType, Tile, Tool,
+    };
+
+    struct Roster;
+
+    impl Offer for Roster {
+        const NAME: &'static str = "teams.roster";
+        type Answer = ();
+    }
+
+    #[test]
+    fn a_need_no_module_offers_is_refused_naming_both_sides() {
+        let calendar = Module::new("calendar").needs(Roster);
+        assert_eq!(
+            validate(&[calendar]),
+            [
+                "calendar needs teams.roster, and the module teams is not in this build: \
+              add \"teams\" to the variant's tiles, or take out \"calendar\""
+            ]
+        );
+    }
+
+    #[test]
+    fn a_need_the_named_module_does_not_offer_is_refused() {
+        let modules = [Module::new("calendar").needs(Roster), Module::new("teams")];
+        assert_eq!(
+            validate(&modules),
+            ["calendar needs teams.roster, and the module teams does not offer it"]
+        );
+    }
+
+    #[test]
+    fn a_need_that_is_offered_is_accepted() {
+        let teams = Module::new("teams").offers(Roster, |_| async { Ok(()) });
+        let modules = [Module::new("calendar").needs(Roster), teams];
+        assert_eq!(validate(&modules), Vec::<String>::new());
+    }
+
+    #[test]
+    fn an_offer_is_named_after_its_module() {
+        let other = Module::new("other").offers(Roster, |_| async { Ok(()) });
+        assert_eq!(
+            validate(&[other]),
+            ["other: offers 'teams.roster', whose name must start with 'other.'"]
+        );
+    }
 
     fn hello() -> Module {
         Module::new("hello")

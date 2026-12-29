@@ -7,6 +7,26 @@ MCP. Those who are given the team calendar read the events of the teams they pic
 events. Those who are given the game schedule read the matches and cups, on a page and over MCP. Those who are given the weekend post see the days of next weekend and make the post of its home
 games.
 
+## Teams
+
+`calendar` needs `teams` in the build (ADR 0036): a variant that lists `calendar` and not `teams`
+does not build. It reads the teams, their coaches and each coach's linked user through
+`teams.roster` only, never a table of `teams`.
+
+**A sync waits for the teams.** While `teams` has no team, "Sync now" is refused with "Set up and
+sync the teams first" and a link to `teams-admin` to one whose panel gives them that tile (an admin
+also when the panel config does not list it); anyone else is told to ask an administrator. The
+command `skali calendar sync` is refused the same way, also as a dry run, and the daily sync of the
+tick is skipped with a warning in the log. The rest of the tick runs.
+
+**Pairing.** Each team that has an event in the calendar (the team of a feed's title, or of an event
+added by hand) is paired with the team of `teams` whose name is the same when only letters and digits
+are compared, ignoring case. When no team or more than one has the name, it is unpaired. On the Teams
+tab of Calendar settings an admin can choose the team instead, or "No team", also for a team that
+its name would pair; the choice is stored, and holds until it is set back to "By name". While the
+chosen team is gone from `teams`, the calendar team is unpaired, not paired by its name again, and
+the dropdown shows "No team". An unpaired team has no coaches.
+
 ## Tiles
 
 | Id | Title | Icon | Who gets it | On the panel when locked |
@@ -100,6 +120,7 @@ Schema `calendar`:
 | `post_mail_recipient` | `id`, `address` (unique ignoring case), `created_at`; at most 50. Plain addresses, not skali users: deleting an account does not touch the list |
 | `post_mail_held` | those told when the weekly mail is held: `id`, `address` (unique ignoring case), `created_at`; at most 50, with the rules of `post_mail_recipient` |
 | `post_sending` | one sending of a weekend's post: `id`, `saturday`, `scheduled` (true for the weekly mail, of which there is one per weekend; no new row is false: such rows are of sends to one address by an earlier version), `result` (see [the weekly mail](#the-weekly-mail); empty while under way or when interrupted), `reason`, `reached` and `unreached` (ids of `post_mail_recipient`: who got the post, and who the last attempt could not send to), `sent_by` (the id of the user who sent it to everyone by hand; empty for the weekly mail), `held_game` and `held_side` (of a held weekend whose name is too wide; `reason` then holds the picture's [`picture_refused`](#post-picture)), `held_told` (whether the telling mail went out), `at` |
+| `team_pair` | the pairs chosen by hand: `team` (a team of the calendar) and `team_id` (its id in `teams`, with no key to it) |
 | `run` | `id`, `source_id` (deleted with the source), `trigger` (`manual` for the button, `cli` for the command, or `schedule` for the tick), `actor_user_id` (the user's id only, ADR 0016; empty for the tick), `started_at`, `finished_at`, `result` (`ok`, `failed` or `stopped`), `added`, `updated`, `cancelled`, `deleted`, `error`, `skipped` (`jsonb`: the events of the feed that could not be read, each with `title`, `date` and `reason`) |
 
 `manual` events are written only as in [Manual events](#manual-events), and no sync touches them.
@@ -253,7 +274,7 @@ the page runs to its end also when the page is closed.
 ## Scheduled syncs
 
 `skali tick` (`just tick <variant>`) syncs every source with `sync_daily` on, once at each tick, as
-the system, with the trigger `schedule` and never confirmed. A deployment runs it once a day (see
+the system, with the trigger `schedule` and never confirmed, once [`teams` has a team](#teams). A deployment runs it once a day (see
 [Running the tick](../../README.md#running-the-tick)), so a `failed` or `stopped` sync is tried
 again the next day. A source with `sync_daily` off is synced only by hand.
 
@@ -271,13 +292,15 @@ A source is written as `{"name", "sync_daily", "kind": "svenskalag", "url", "tea
 
 | Route | Permission | Answers |
 |---|---|---|
+| `GET /admin/teams` | `calendar.configure` | `200 {"teams": [...], "roster": [...]}`: the calendar's teams by name, each with `name`, `team_id` (the paired team, or null), `by_hand`, `name_match` (the team its name alone pairs it with, or null) and `coaches` (names); and the teams of `teams`, each with `id`, `name` and `group` |
+| `PUT /admin/teams/pair` with `{"team", "team_id", "unpaired"}` | `calendar.configure` | pairs the calendar's team by hand, or by its name again when `team_id` is null; with `"unpaired": true` and a null `team_id` it is "No team", unpaired whatever its name (`by_hand` true, `team_id` null): `204`; `404 {"reason": "calendar_team_unknown"}`; `400 {"reason": "team_unknown"}` or `"pair_invalid"` |
 | `GET /admin/sources` | `calendar.configure` | `200 {"sources": [...]}`, by name: each as above with `id` and `events`, the number of its stored events |
 | `POST /admin/sources` | `calendar.configure` | `201` with the source; `400 {"reason": "name_empty"}`, `"url_not_https"` or `"source_invalid"` (not of this shape); `409 {"reason": "name_taken"}` |
 | `PUT /admin/sources/{id}` | `calendar.configure` | replaces the source: `200` with it; refused as above, and `404 {"reason": "source_unknown"}` |
 | `DELETE /admin/sources/{id}` | `calendar.configure` | `204`; `404 {"reason": "source_unknown"}`; `409 {"reason": "sync_running"}` |
 | `GET /sync/sources` | `calendar.sync` | `200 {"sources": [{"id", "name", "sync_daily"}], "is_admin"}` |
 | `GET /sync/sources/{id}` | `calendar.runs.read` | `200 {"id", "name", "sync_daily", "source", "runs"}`, `source` being `{"kind", "team_suffix", "cup_words", "practice_words"}`, without the address, and `runs` the last ten, the latest first; `404 {"reason": "source_unknown"}` |
-| `POST /sync/sources/{id}` with `{"confirm": false}` | `calendar.sync` | fetches and syncs the source: `200` with the run, whether its `result` is `ok`, `failed` or `stopped`; `409 {"reason": "sync_running"}`; `404 {"reason": "source_unknown"}`. `confirm` lets it delete more than half. The counts of a `stopped` run are of what it did not do |
+| `POST /sync/sources/{id}` with `{"confirm": false}` | `calendar.sync` | fetches and syncs the source: `200` with the run, whether its `result` is `ok`, `failed` or `stopped`; `409 {"reason": "sync_running"}`, or `"teams_first"` while `teams` has no team; `404 {"reason": "source_unknown"}`. `confirm` lets it delete more than half. The counts of a `stopped` run are of what it did not do |
 
 A run is `{"id", "trigger", "started_at", "finished_at", "result", "added", "updated",
 "cancelled", "deleted", "error", "skipped", "skipped_count"}`, its times in the club's timezone.
@@ -715,7 +738,7 @@ The preview gives `checks`, a list of `{"code", "blocks"}`; every send checks ag
 | `/calendar` | `calendar` | the club calendar, see [The calendar page](#the-calendar-page) |
 | `/calendar/team` | `team-calendar` | the team calendar: [the calendar page](#the-calendar-page) with a team picker above its filters, filled from `GET /team/teams`. Nothing is read until a team is picked. It has no switch for club events. Calls `/team...` only |
 | `/calendar/games` | `games` | the game schedule: [the calendar page](#the-calendar-page), opening in its list, with the matches and cups only. Calls `/games...` only |
-| `/calendar/admin` | `calendar-admin` | the sources, with add, change and delete |
+| `/calendar/admin` | `calendar-admin` | two tabs: Sources, with add, change and delete, and Teams, see [Teams](#teams) |
 | `/calendar/weekend-post-admin` | `weekend-post-admin` | three tabs: Picture, Text and venues, and Recipients and weekly mail, see [The settings tabs of the weekend post](#the-settings-tabs-of-the-weekend-post). Calls `/admin/weekend-post...` only |
 | `/calendar/weekend-post` | `weekend-post` | next weekend's post in three steps, see [The Weekend post page](#the-weekend-post-page). Calls `/weekend-post...` only |
 | `/calendar/sync` | `calendar-sync` | each source with "Sync now", whether it syncs daily and its last runs, with the events each skipped |

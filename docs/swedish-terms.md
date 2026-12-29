@@ -131,6 +131,7 @@ The words of the kit's marks on a game (`frontend/kit/src/texts`), accepted by t
 | English | Swedish | Note |
 |---|---|---|
 | team | lag | |
+| pair (a calendar team with a team) | koppla | An unpaired one is "okopplat", as "link" is "koppla" |
 | coach | ledare | Chosen by the developer. See below |
 | practice times | träningstider | |
 | hall | hall | |

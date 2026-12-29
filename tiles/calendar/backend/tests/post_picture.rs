@@ -6,7 +6,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use common::{next_weekend, TWO};
 use skali_module_api::serde_json::{json, Value};
-use skali_testing::{record_logs, run, TestApp};
+use skali_testing::{record_logs, run};
 
 const BACKGROUND: &str = "/admin/weekend-post/background";
 const RENDER: &str = "/weekend-post/render";
@@ -17,7 +17,7 @@ const PNG: &[u8] = include_bytes!("fixtures/background.png");
 #[test]
 fn the_answer_has_the_picture_as_a_png_of_the_backgrounds_size() {
     run(async {
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         let (_, ids) = next_weekend(&app, &TWO).await;
         let admin = app.admin().await;
         app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
@@ -48,7 +48,7 @@ fn the_answer_has_the_picture_as_a_png_of_the_backgrounds_size() {
 #[test]
 fn a_game_too_wide_for_the_area_is_named_in_place_of_the_picture() {
     run(async {
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         // Too wide for the right half at any size of the font
         let opponent = "Far ".repeat(60);
         let (_, ids) = next_weekend(&app, &[("P12", "10", &opponent)]).await;
@@ -82,7 +82,7 @@ fn a_game_too_wide_for_the_area_is_named_in_place_of_the_picture() {
 
 /// Why the picture of one game of these teams is refused, and the side.
 async fn refused_side(team: &str, opponent: &str) -> (Value, Value) {
-    let app = TestApp::new(tile_calendar::module()).await;
+    let app = common::calendar().await;
     let (_, ids) = next_weekend(&app, &[(team, "10", opponent)]).await;
     let admin = app.admin().await;
     app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
@@ -115,7 +115,7 @@ fn a_row_too_wide_says_whether_the_home_or_the_away_name_is_too_wide() {
 #[test]
 fn a_shorter_name_for_the_too_wide_side_is_drawn_and_written() {
     run(async {
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         let long = "Far ".repeat(60);
         let games = [("P12", "10", long.trim()), ("F11", "13", "South BK")];
         let (_, ids) = next_weekend(&app, &games).await;
@@ -150,7 +150,7 @@ fn a_shorter_name_for_the_too_wide_side_is_drawn_and_written() {
 #[test]
 fn the_shorter_names_are_not_stored() {
     run(async {
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         let (saturday, ids) = next_weekend(&app, &TWO).await;
         let admin = app.admin().await;
         let names = json!({ &ids[0]: { "home": "Shorter", "away": "Briefer" } });
@@ -180,7 +180,7 @@ fn the_shorter_names_are_not_stored() {
 #[test]
 fn a_blank_or_long_name_or_one_for_a_row_not_in_the_post_is_refused() {
     run(async {
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         let (_, ids) = next_weekend(&app, &TWO).await;
         let admin = app.admin().await;
         let app = &app;
@@ -215,7 +215,7 @@ fn a_blank_or_long_name_or_one_for_a_row_not_in_the_post_is_refused() {
 #[test]
 fn too_many_games_of_usual_length_are_still_said_to_be_too_many() {
     run(async {
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         let (_, ids) = next_weekend(&app, &TWO).await;
         let admin = app.admin().await;
         app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
@@ -246,7 +246,7 @@ fn too_many_games_of_usual_length_are_still_said_to_be_too_many() {
 #[test]
 fn without_a_background_there_is_no_picture_and_the_reason_is_given() {
     run(async {
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         let (_, ids) = next_weekend(&app, &TWO).await;
         let admin = app.admin().await;
 
@@ -270,7 +270,7 @@ fn a_background_that_cannot_be_decoded_gives_the_text_and_logs_why() {
         .build()
         .unwrap();
     let (answer, logged) = runtime.block_on(async {
-        let app = TestApp::new(tile_calendar::module()).await;
+        let app = common::calendar().await;
         let (_, ids) = next_weekend(&app, &TWO).await;
         let admin = app.admin().await;
         // The header says PNG of 320 by 240, and the pixels are cut off

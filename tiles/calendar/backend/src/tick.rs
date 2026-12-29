@@ -10,7 +10,7 @@ use crate::api;
 use crate::post::mail;
 use crate::source::SourceRecord;
 use crate::sync::{self, By, SyncError, Trigger};
-use crate::zone;
+use crate::{pairs, zone};
 
 /// The module's tick: every source that syncs daily, its calendar fetched,
 /// and the weekend post mailed when it is due.
@@ -38,7 +38,14 @@ where
     };
     let mut unsynced = Vec::new();
     let mut syncing_elsewhere = false;
-    for listed in sources(ctx).await? {
+    let mut daily = sources(ctx).await?;
+    daily.retain(|source| source.sync_daily);
+    // The mail below still goes out: it needs no team
+    if !daily.is_empty() && !teams_set_up(ctx).await? {
+        tracing::warn!("not synced: set up and sync the teams first");
+        daily.clear();
+    }
+    for listed in daily {
         // Read anew: the syncs before this one can have taken minutes, and
         // the source may have been changed since
         let now_there = sources(ctx).await?;
@@ -81,6 +88,12 @@ where
     } else {
         Err(format!("could not sync {}", unsynced.join(", ")))
     }
+}
+
+async fn teams_set_up(ctx: &Ctx) -> Result<bool, String> {
+    pairs::teams_set_up(ctx)
+        .await
+        .map_err(|_| "could not read the teams".to_string())
 }
 
 async fn sources(ctx: &Ctx) -> Result<Vec<SourceRecord>, String> {

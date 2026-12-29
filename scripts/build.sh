@@ -39,6 +39,12 @@ variant_cargo_build "$app" "$variant" skali "$@"
 
 profile=debug
 [[ " $* " == *" --release "* ]] && profile=release
+# The program refuses a set of tiles that does not fit together, such as one
+# that lacks a module another needs (ADR 0036 §3), and a bad panel config
+check="$("$REPO_DIR/target/variant/$variant/$profile/skali" --version 2>&1)" || {
+    echo "$check" >&2
+    exit 1
+}
 echo "built: target/variant/$variant/$profile/skali"
 $program_only && exit 0
 
