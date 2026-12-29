@@ -412,3 +412,69 @@ test("teams are picked in a dropdown, by keyboard, and are found again", async (
   await page.getByRole("heading", { name: "Team calendar" }).click();
   await expect(list).toBeHidden();
 });
+
+/**
+ * The texts of a view that are cut: outside a box that hides what overflows, or
+ * a time broken over two lines. Only a browser lays the text out.
+ */
+const cutTexts = (page: Page) =>
+  page.getByRole("tabpanel").evaluate((panel) => {
+    const cut: string[] = [];
+    const texts = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
+    for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const lines = [...range.getClientRects()];
+      if (!lines.length || node.parentElement!.closest(".sr-only")) continue;
+      const text = node.textContent!;
+      if (/^\d\d:\d\d$/.test(text) && lines.length > 1) cut.push(text);
+      for (let box = node.parentElement!; box !== panel; box = box.parentElement!) {
+        if (getComputedStyle(box).overflow === "visible") continue;
+        const edge = box.getBoundingClientRect();
+        const out = lines.some((l) => l.bottom > edge.bottom + 1 || l.right > edge.right + 1);
+        if (out) cut.push(text);
+      }
+    }
+    return cut;
+  });
+
+// Two games at once, which is where a calendar has the least room
+test("the week and the day show two games at the same time whole", async ({ page }) => {
+  await logIn(page);
+  await expect(page.getByRole("banner").locator("button[aria-expanded]")).toBeVisible();
+  const games = [
+    ["Skogsby Innebandyklubb", "Norrvikens Idrottsförening"],
+    ["Östra Ekebyvik", "Södra Sandarna"],
+  ];
+  await page.evaluate(async (games) => {
+    const now = new Date();
+    const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+      .map((part) => String(part).padStart(2, "0"))
+      .join("-");
+    for (const [home, away] of games) {
+      const answer = await fetch("/api/modules/calendar/events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...{ kind: "match", title: `${home} - ${away}`, home, away },
+          ...{ team: "Herons", venue: "Idrottshallen", description: "" },
+          ...{ starts_at: `${today}T10:00`, ends_at: `${today}T11:00` },
+          ...{ series: null, gathers_at: null },
+        }),
+      });
+      if (!answer.ok) throw new Error(await answer.text());
+    }
+  }, games);
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const view of ["Week", "Day"]) {
+      await page.goto("/calendar/games");
+      await page.getByRole("tab", { name: view }).click();
+      for (const [home, away] of games) {
+        const title = page.getByRole("tabpanel").getByText(`${home} – ${away}`);
+        await expect(title.filter({ visible: true }).first()).toBeVisible();
+      }
+      expect(await cutTexts(page), `${view} at ${width} px`).toEqual([]);
+    }
+  }
+});
