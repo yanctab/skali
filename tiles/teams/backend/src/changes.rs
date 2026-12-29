@@ -3,11 +3,12 @@
 use std::collections::{HashMap, HashSet};
 
 use skali_module_api::serde::Serialize;
+use skali_module_api::UserId;
 
 use crate::coaches::{Coach, Reading};
 use crate::list::Listed;
 use crate::practices::Practice;
-use crate::repo::Stored;
+use crate::repo::{AdminEntry, AdminTeam, LinkedCoach, Stored};
 
 /// What a sync changes, or would change.
 #[derive(Debug, Default, Serialize)]
@@ -32,6 +33,28 @@ pub struct Changes {
     pub lost_coaches: Vec<Named>,
     /// The teams that had practices from their page before, and now none.
     pub lost_practices: Vec<Named>,
+    /// The coaches of the active teams that are linked to no user, as they
+    /// stand after the sync, or would after a dry run.
+    pub without_user: Vec<WithoutUser>,
+    /// For a dry run: the coaches of the active teams as the sync would leave
+    /// them, which [`without_user`] makes `without_user` of.
+    #[serde(skip)]
+    pub coaches_after: Vec<Linked>,
+}
+
+/// A coach of an active team, and the user they are linked to.
+#[derive(Debug)]
+pub struct Linked {
+    pub team: String,
+    pub coach: String,
+    pub user: Option<UserId>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct WithoutUser {
+    pub team: String,
+    pub coach: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -113,6 +136,8 @@ pub fn between(listed: &[Listed], stored: &HashMap<String, Stored>) -> Changes {
         without_coaches: Vec::new(),
         lost_coaches: Vec::new(),
         lost_practices: Vec::new(),
+        without_user: Vec::new(),
+        coaches_after: Vec::new(),
     }
 }
 
@@ -192,4 +217,109 @@ impl Changes {
             unread: read.unread.clone(),
         });
     }
+}
+
+/// The coaches of the active teams, in their order, with their users.
+pub fn linked(teams: Vec<AdminTeam>) -> Vec<Linked> {
+    let active = teams.into_iter().filter(|team| team.status == "active");
+    active
+        .flat_map(|team| {
+            let name = team.name;
+            team.coaches.into_iter().map(move |coach| Linked {
+                team: name.clone(),
+                coach: coach.entry.coach.name,
+                user: coach.entry.user_id,
+            })
+        })
+        .collect()
+}
+
+/// Those of the coaches whose user is not one of `users`: an id that no
+/// account has is no user (ADR 0037).
+pub fn without_user(coaches: Vec<Linked>, users: impl Fn(UserId) -> bool) -> Vec<WithoutUser> {
+    coaches
+        .into_iter()
+        .filter(|coach| !coach.user.is_some_and(&users))
+        .map(|coach| WithoutUser {
+            team: coach.team,
+            coach: coach.coach,
+        })
+        .collect()
+}
+
+/// The coaches of the active teams as storing this sync would leave them,
+/// in the order [`crate::repo::all`] would then give: `listed` with what was
+/// read of each one's `pages`, against the teams that are stored now.
+pub fn after(listed: &[Listed], pages: &[Option<Reading>], stored: Vec<AdminTeam>) -> Vec<Linked> {
+    let (crawled, manual): (Vec<_>, Vec<_>) = stored.into_iter().partition(|team| !team.manual);
+    let mut crawled: HashMap<String, AdminTeam> = crawled
+        .into_iter()
+        .filter_map(|team| Some((team.path.clone()?, team)))
+        .collect();
+    let mut teams = Vec::new();
+    for ((position, team), page) in (0_i32..).zip(listed).zip(pages) {
+        let before = crawled.remove(&team.path);
+        // One removed meanwhile is left as it is
+        if before.as_ref().is_some_and(|team| team.status == "removed") {
+            continue;
+        }
+        let mut coaches = before.map(|team| team.coaches).unwrap_or_default();
+        if let Some(read) = page {
+            // As storing does: one whose name is still there keeps their link
+            let (gone, kept): (Vec<_>, Vec<_>) =
+                coaches.into_iter().partition(|coach| !coach.manual);
+            let links: HashMap<String, UserId> = gone
+                .into_iter()
+                .filter_map(|coach| {
+                    let user = coach.entry.user_id?;
+                    Some((coach.entry.coach.name.to_lowercase(), user))
+                })
+                .collect();
+            let read = read.coaches.iter().map(|coach| AdminEntry {
+                id: 0,
+                manual: false,
+                entry: LinkedCoach {
+                    coach: coach.clone(),
+                    user_id: links.get(&coach.name.to_lowercase()).copied(),
+                    user: None,
+                },
+            });
+            coaches = read.chain(kept).collect();
+        }
+        teams.push(AdminTeam {
+            id: i64::MAX,
+            status: "active".to_string(),
+            manual: false,
+            group: team.group.clone(),
+            name: team.name.clone(),
+            coaches,
+            practices: Vec::new(),
+            path: Some(team.path.clone()),
+            position,
+        });
+    }
+    // The order of `all`: a manual team after the last listed team of its
+    // group, those of a group not listed after them
+    let mut last: HashMap<String, i32> = HashMap::new();
+    for team in &teams {
+        last.insert(team.group.clone(), team.position);
+    }
+    teams.extend(manual.into_iter().filter(|team| team.status == "active"));
+    teams.sort_by_cached_key(|team| {
+        let place = match team.manual {
+            true => last.get(&team.group).copied(),
+            false => Some(team.position),
+        };
+        (
+            team.group.is_empty(),
+            place.is_none(),
+            place,
+            team.manual,
+            team.group.clone(),
+            team.position,
+            team.name.clone(),
+            team.id,
+        )
+    });
+    linked(teams)
 }

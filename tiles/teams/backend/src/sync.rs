@@ -167,13 +167,22 @@ async fn read(
             }
         }
     }
-    if let Some(run) = run {
-        run::progress(db, run, listed.len(), 0, None)
-            .await
-            .map_err(|_| "could not record the run")?;
-        repo::store(db, run, &listed, &pages, &changes)
-            .await
-            .map_err(|_| "could not store the teams")?;
+    match run {
+        Some(run) => {
+            run::progress(db, run, listed.len(), 0, None)
+                .await
+                .map_err(|_| "could not record the run")?;
+            repo::store(db, run, &listed, &pages, &changes)
+                .await
+                .map_err(|_| "could not store the teams")?;
+        }
+        // What storing would leave, for the coaches without a user
+        None => {
+            let teams = repo::all(db)
+                .await
+                .map_err(|_| "could not read the coaches")?;
+            changes.coaches_after = changes::after(&listed, &pages, teams);
+        }
     }
     Ok(changes)
 }

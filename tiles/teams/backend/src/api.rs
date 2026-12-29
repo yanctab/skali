@@ -15,7 +15,7 @@ use url::Url;
 use crate::repo::{Change, Keep, Removal, Restore};
 use crate::source::Source;
 use crate::sync::NotStarted;
-use crate::{repo, run, source, sync, website};
+use crate::{links, repo, run, source, sync, website};
 
 /// The teams that are shown to those who have the `teams` tile.
 pub async fn read_teams(ctx: &Ctx) -> Result<Vec<repo::Team>, sqlx::Error> {
@@ -32,10 +32,18 @@ pub async fn teams(ctx: Ctx) -> Response {
 
 /// `GET /admin/teams`: every team, removed ones too.
 pub async fn admin_teams(ctx: Ctx) -> Response {
-    match repo::all(ctx.db()).await {
-        Ok(teams) => Json(json!({ "teams": teams })).into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    let Ok(mut teams) = repo::all(ctx.db()).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let users = match links::users(&ctx).await {
+        Ok(users) => users,
+        Err(error) => return error.into_response(),
+    };
+    for coach in teams.iter_mut().flat_map(|team| &mut team.coaches) {
+        let id = coach.entry.user_id;
+        coach.entry.user = id.and_then(|id| users.get(&id).cloned());
     }
+    Json(json!({ "teams": teams })).into_response()
 }
 
 /// What an admin writes of a team that the website does not have.

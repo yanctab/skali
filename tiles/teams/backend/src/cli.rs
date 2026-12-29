@@ -4,9 +4,9 @@ use skali_module_api::clap::{Arg, ArgAction, ArgMatches, Command};
 use skali_module_api::serde_json;
 use skali_module_api::{CommandResult, Ctx};
 
-use crate::changes::{Changes, Kind, Named, Page};
+use crate::changes::{self, Changes, Kind, Named, Page, WithoutUser};
 use crate::practices::{self, Practice};
-use crate::sync;
+use crate::{links, repo, sync};
 
 /// `skali teams sync`.
 pub fn sync_command() -> Command {
@@ -33,7 +33,8 @@ pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
         .audit(&ctx)
         .await
         .map_err(|_| "could not write to the audit log, so nothing was synced")?;
-    let changes = started.go(ctx.db()).await?;
+    let mut changes = started.go(ctx.db()).await?;
+    changes.without_user = without_user(&ctx, &mut changes, dry_run).await?;
     if matches.get_flag("json") {
         return serde_json::to_string(&changes).map_err(|error| error.to_string());
     }
@@ -48,6 +49,25 @@ pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
             lines.collect::<Vec<_>>().join("\n")
         }
     })
+}
+
+/// The coaches of the active teams that are linked to no user: after the
+/// sync, or for a dry run as it would leave them.
+async fn without_user(
+    ctx: &Ctx,
+    changes: &mut Changes,
+    dry_run: bool,
+) -> Result<Vec<WithoutUser>, String> {
+    let why = match dry_run {
+        true => "the coaches without a user could not be read",
+        false => "the teams are synced, but the coaches without a user could not be read",
+    };
+    let coaches = match dry_run {
+        true => std::mem::take(&mut changes.coaches_after),
+        false => changes::linked(repo::all(ctx.db()).await.map_err(|_| why)?),
+    };
+    let users = links::users(ctx).await.map_err(|_| why)?;
+    Ok(changes::without_user(coaches, |id| users.contains_key(&id)))
 }
 
 /// The teams that left the list and those that are on it again.
@@ -84,11 +104,16 @@ fn notes(changes: &Changes) -> Vec<String> {
             .iter()
             .map(|line| format!("unread: {} {}: {line}", page.name, page.path))
     });
+    let without_user = changes
+        .without_user
+        .iter()
+        .map(|one| format!("coach without user: {} {}", one.team, one.coach));
     failed
         .chain(lost)
         .chain(lost_practices)
         .chain(without)
         .chain(unread)
+        .chain(without_user)
         .collect()
 }
 

@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, PgConnection, PgPool, Row};
+use skali_module_api::{ListedUser, UserId};
 
 use crate::changes::Changes;
 use crate::coaches::{Coach, Reading};
@@ -48,9 +49,27 @@ pub struct AdminTeam {
     /// The heading it is listed under; empty when there is none.
     pub group: String,
     pub name: String,
-    pub coaches: Vec<AdminEntry<Coach>>,
+    pub coaches: Vec<AdminEntry<LinkedCoach>>,
     /// From Monday to Sunday.
     pub practices: Vec<AdminEntry<Practice>>,
+    /// The path of its page; none for a manual team.
+    #[serde(skip)]
+    pub path: Option<String>,
+    /// Its place in the list it was last on.
+    #[serde(skip)]
+    pub position: i32,
+}
+
+/// A coach as an admin sees them: with the user they are linked to.
+#[derive(Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct LinkedCoach {
+    #[serde(flatten)]
+    pub coach: Coach,
+    #[serde(skip)]
+    pub user_id: Option<UserId>,
+    /// The account behind `user_id`, once it is looked up.
+    pub user: Option<ListedUser>,
 }
 
 /// A coach or practice as an admin sees it: with its `id`, which a sync
@@ -71,7 +90,11 @@ impl AdminTeam {
         Team {
             name: self.name,
             group: self.group,
-            coaches: self.coaches.into_iter().map(|coach| coach.entry).collect(),
+            coaches: self
+                .coaches
+                .into_iter()
+                .map(|coach| coach.entry.coach)
+                .collect(),
             practices: self.practices.into_iter().map(|one| one.entry).collect(),
         }
     }
@@ -96,7 +119,8 @@ pub async fn all(db: &PgPool) -> Result<Vec<AdminTeam>, sqlx::Error> {
         .execute(&mut *transaction)
         .await?;
     let teams = sqlx::query(
-        "SELECT t.id, t.name, group_heading, t.status, t.origin = 'manual' AS manual
+        "SELECT t.id, t.name, group_heading, t.status, t.origin = 'manual' AS manual,
+             t.source_ref, t.position
          FROM teams.team t
          LEFT JOIN (
              SELECT group_heading, max(position) AS last FROM teams.team
@@ -110,9 +134,9 @@ pub async fn all(db: &PgPool) -> Result<Vec<AdminTeam>, sqlx::Error> {
     .fetch_all(&mut *transaction)
     .await?;
     // Those added by hand after those of the page
-    let mut coaches: HashMap<i64, Vec<AdminEntry<Coach>>> = HashMap::new();
+    let mut coaches: HashMap<i64, Vec<AdminEntry<LinkedCoach>>> = HashMap::new();
     for row in sqlx::query(
-        "SELECT id, team_id, name, role, origin = 'manual' AS manual
+        "SELECT id, team_id, name, role, user_id, origin = 'manual' AS manual
          FROM teams.coach ORDER BY manual, position, id",
     )
     .fetch_all(&mut *transaction)
@@ -124,9 +148,13 @@ pub async fn all(db: &PgPool) -> Result<Vec<AdminTeam>, sqlx::Error> {
             .push(AdminEntry {
                 id: row.try_get("id")?,
                 manual: row.try_get("manual")?,
-                entry: Coach {
-                    name: row.try_get("name")?,
-                    role: row.try_get("role")?,
+                entry: LinkedCoach {
+                    coach: Coach {
+                        name: row.try_get("name")?,
+                        role: row.try_get("role")?,
+                    },
+                    user_id: row.try_get("user_id")?,
+                    user: None,
                 },
             });
     }
@@ -169,6 +197,8 @@ pub async fn all(db: &PgPool) -> Result<Vec<AdminTeam>, sqlx::Error> {
                 group: row.try_get("group_heading")?,
                 coaches: coaches.remove(&id).unwrap_or_default(),
                 practices: practices.remove(&id).unwrap_or_default(),
+                path: row.try_get("source_ref")?,
+                position: row.try_get("position")?,
             })
         })
         .collect()
@@ -480,25 +510,36 @@ pub async fn store(
     transaction.commit().await
 }
 
-/// Replaces the coaches that a team's page gave with those it gives now.
+/// Replaces the coaches that a team's page gave with those it gives now. One
+/// whose name is still there keeps their link to a user.
 async fn store_coaches(
     db: &mut PgConnection,
     team: i64,
     coaches: &[Coach],
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("DELETE FROM teams.coach WHERE team_id = $1 AND origin = 'svenskalag'")
-        .bind(team)
-        .execute(&mut *db)
-        .await?;
+    // What is returned is as the rows were when they went, so a link made
+    // while the sync was going is kept too
+    let before: Vec<(String, Option<UserId>)> = sqlx::query_as(
+        "DELETE FROM teams.coach WHERE team_id = $1 AND origin = 'svenskalag'
+         RETURNING name, user_id",
+    )
+    .bind(team)
+    .fetch_all(&mut *db)
+    .await?;
+    let links: HashMap<String, UserId> = before
+        .into_iter()
+        .filter_map(|(name, user)| Some((name.to_lowercase(), user?)))
+        .collect();
     for (position, coach) in (0_i32..).zip(coaches) {
         sqlx::query(
-            "INSERT INTO teams.coach (team_id, name, role, origin, position)
-             VALUES ($1, $2, $3, 'svenskalag', $4)",
+            "INSERT INTO teams.coach (team_id, name, role, origin, position, user_id)
+             VALUES ($1, $2, $3, 'svenskalag', $4, $5)",
         )
         .bind(team)
         .bind(&coach.name)
         .bind(&coach.role)
         .bind(position)
+        .bind(links.get(&coach.name.to_lowercase()))
         .execute(&mut *db)
         .await?;
     }

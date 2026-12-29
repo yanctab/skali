@@ -10,6 +10,7 @@ import {
   Roster,
   type AdminTeam,
 } from "../../../tiles/teams/frontend/src/TeamsTab";
+import { UserChoice } from "../../../tiles/teams/frontend/src/UserForm";
 
 const team = (id: number, name: string, over: Partial<AdminTeam> = {}): AdminTeam => ({
   id,
@@ -24,7 +25,7 @@ const team = (id: number, name: string, over: Partial<AdminTeam> = {}): AdminTea
 
 const teams = [
   team(1, "Youth Red", {
-    coaches: [{ id: 10, manual: false, name: "Kim Sample", role: "Ledare" }],
+    coaches: [{ id: 10, manual: false, name: "Kim Sample", role: "Ledare", user: null }],
     practices: [
       {
         id: 20,
@@ -62,7 +63,7 @@ describe("the Teams tab", () => {
   it("lists the teams under their groups, with the removed ones apart", () => {
     const shown = text(roster({ teams }));
     expect(shown).toMatch(
-      /Youth Youth Red Kim Sample Ledare Add coach to Youth Red Monday 17:00–18:00 North Hall, outdoors in May Add practice to Youth Red Remove Youth Red Adults Seniors No coach listed Add coach to Seniors No practice times listed Add practice to Seniors Remove Seniors Removed teams .*Summer camp .*Restore Summer camp/,
+      /Youth Youth Red Coach without user Kim Sample Ledare No user Link user for coach Kim Sample of Youth Red Add coach to Youth Red Monday 17:00–18:00 North Hall, outdoors in May Add practice to Youth Red Remove Youth Red Adults Seniors No coach listed Add coach to Seniors No practice times listed Add practice to Seniors Remove Seniors Removed teams .*Summer camp .*Restore Summer camp/,
     );
   });
 });
@@ -75,6 +76,12 @@ const roster = (over: Partial<Parameters<typeof Roster>[0]> = {}) =>
       onEdit() {},
       onSave: async () => null,
       onSaveEntry: async () => null,
+      links: {
+        readUsers: async () => ({ users: [], can_register: false }),
+        onLink: async () => null,
+        onRegister: async () => null,
+        onUnlink: async () => null,
+      },
       onDeleteEntry() {},
       onRemove() {},
       onKeep() {},
@@ -126,5 +133,50 @@ describe("a change of a team that is refused", () => {
     [400, "name_empty", "needs a name"],
   ])("says why in words: %i %s", (status, reason, words) => {
     expect(refusal(new ApiError(status, reason), "Youth Red")).toContain(words);
+  });
+});
+
+describe("the link of a coach to a user", () => {
+  const bo = { id: 7, name: "Bo Berg", status: "registered" as const };
+  const coach = { id: 10, manual: false, name: "Bo Berg", role: "Ledare", user: null };
+  const linked = { ...coach, user: bo };
+
+  it("marks a team only while one of its coaches has no user", () => {
+    const of = (coaches: AdminTeam["coaches"]) =>
+      text(roster({ teams: [team(1, "Youth Red", { coaches })] }));
+    expect(of([linked, { ...coach, id: 11 }])).toContain("Coach without user");
+    expect(of([linked])).not.toContain("Coach without user");
+    expect(of([linked])).toContain("Linked to Bo Berg Change user for coach Bo Berg");
+  });
+
+  it("is not offered for a removed team", () => {
+    const removed = team(1, "Summer camp", { status: "removed", coaches: [coach] });
+    expect(text(roster({ teams: [removed] }))).not.toMatch(/Coach without user|Link user/);
+  });
+
+  const choice = (over: Partial<Parameters<typeof UserChoice>[0]> = {}) =>
+    renderToStaticMarkup(
+      h(UserChoice, {
+        coach,
+        users: [bo, { id: 3, name: "Anna Example", status: "active" }],
+        canRegister: true,
+        onLink: async () => null,
+        onRegister: async () => null,
+        onUnlink: async () => null,
+        onCancel() {},
+        ...over,
+      }),
+    );
+
+  it("offers the users in the order given, those that match first", () => {
+    const options = [...choice().matchAll(/<option[^>]*>([^<]*)</g)].map((found) => found[1]);
+    expect(options).toEqual(["Choose a user", "Bo Berg (Registered)", "Anna Example (Active)"]);
+  });
+
+  it("offers Register to an admin alone, for a coach without a user", () => {
+    expect(text(choice())).toContain("Register as new user");
+    expect(text(choice({ canRegister: false }))).not.toContain("Register as new user");
+    expect(text(choice({ coach: linked }))).not.toContain("Register as new user");
+    expect(text(choice({ coach: linked }))).toContain("Remove link");
   });
 });
