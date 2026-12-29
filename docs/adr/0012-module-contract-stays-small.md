@@ -21,6 +21,7 @@
 - Revised by: ADR 0033 (§2: the context also says whether mail is set up)
 - Revised by: ADR 0034 (§2: the contract also holds a tile's note on its card; the context also
   gives a page's address)
+- Revised by: ADR 0036 (§2 and §7: a module needs and calls what another one offers)
 
 ## Context
 
@@ -130,6 +131,7 @@ Nothing else is part of the contract now.
 - A module still never reads another module's tables. When the first split happens, the second
   module calls functions that the owner of the data offers. How a module declares that it needs
   another one is decided then, in its own decision record.
+  (ADR 0036: the one way a module gets another module's data is to call what that module offers.)
 - Permissions are checked by the server on every request, never only by hiding things in the
   UI. A route that shows another module's data needs a permission strict enough for that data.
 
