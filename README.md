@@ -772,9 +772,12 @@ Postgres's log) is written as it happens. Switching them on restarts the databas
 [restored](#restoring) with `just db-restore`.
 
 `just status <deployment>` shows the age of the latest backup and whether the log is being written,
-or that the deployment has no backups. It can take some minutes before a storage that has stopped
-shows. While the log is not written, Postgres keeps it in the database's own storage, which fills up
-in time.
+or that the deployment has no backups. While a database's first base backup is being made, as right
+after a switch to a restored one, it says that it is under way, and so is the log when the cluster
+has not reported on it yet. A first backup that has not ended within an hour is stuck, and a
+database with no backup and none being made is not healthy either. While the backup storage is down,
+it says that, and that whether the log is written cannot be read. While the log is not written,
+Postgres keeps it in the database's own storage, which fills up in time.
 
 **Backups are filed under the database's own name**, in a place for each deployment:
 `skali-backups/skali-<deployment>/<database>`; the database is `database` until it is restored into

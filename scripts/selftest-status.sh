@@ -207,9 +207,23 @@ a_storage_that_is_down_is_a_fault() {
     touch "$state/storage-down"
     status_of_backups &&
         says "^ +storage +not ok +the backup storage is down: 'just backup-storage-up demo' starts it" \
-            '^not healthy: storage$'
+            '^not healthy: storage, backup log$'
 }
 check "just status says that the backup storage is down, and how to start it" a_storage_that_is_down_is_a_fault
+
+# the cluster still holds what it last heard of the log
+a_storage_that_is_down_leaves_the_log_unread() {
+    local archiving
+    for archiving in True False; do
+        backed_up "$archiving"
+        touch "$state/storage-down"
+        status_of_backups &&
+            says '^ +backup log +not ok +it cannot be read while the backup storage is down' \
+                '^not healthy: .*backup log' || { echo "with ContinuousArchiving $archiving" && return 1; }
+    done
+}
+check "just status does not call the log written when the backup storage is down" \
+    a_storage_that_is_down_leaves_the_log_unread
 
 no_backups_need_no_storage() {
     healthy
@@ -225,6 +239,68 @@ no_backup_is_a_fault() {
     status_of_backups && says '^ +backup +not ok +there is none yet' '^not healthy: backup$'
 }
 check "just status shows that there is no backup as a fault" no_backup_is_a_fault
+
+# A database that was just switched to has no backup until its first one ends.
+# CloudNativePG names no phase for one it has not looked at yet
+a_first_backup_under_way_is_no_fault() {
+    local phase
+    for phase in '' pending started running finalizing; do
+        backed_up True
+        recovery_window ''
+        items "$(backup database-1 "$(ago '1 minute')" "$phase")" > "$state/backups.json"
+        status_of_backups &&
+            says '^ +backup +running +the first one is under way' &&
+            ! grep -q 'not healthy' "$tmp/said" || { echo "with the phase '$phase'" && return 1; }
+    done
+}
+check "just status says that the first backup is under way, not that it is a fault" a_first_backup_under_way_is_no_fault
+
+# what the cluster has yet to say of the log is no fault while the first backup
+# is under way; that it is not being written is one
+a_log_not_heard_of_is_under_way_with_the_first_backup() {
+    backed_up True
+    recovery_window ''
+    sed -i 's/,{"type":"ContinuousArchiving"[^}]*}//' "$state/database.json"
+    items "$(backup database-1 "$(ago '1 minute')" running)" > "$state/backups.json"
+    status_of_backups &&
+        says '^ +backup log +running +under way with the first backup' && ! grep -q 'not healthy' "$tmp/said" || return 1
+    items "$(backup database-1 "$(ago '70 minutes')" running)" > "$state/backups.json"
+    status_of_backups &&
+        says '^ +backup log +not ok +none has been written yet' '^not healthy: backup, backup log$' || return 1
+    backed_up False
+    recovery_window ''
+    items "$(backup database-1 "$(ago '1 minute')" running)" > "$state/backups.json"
+    status_of_backups && says '^ +backup log +not ok +it is not being written' '^not healthy: backup log$'
+}
+check "just status counts a log not heard of as under way during the first backup" \
+    a_log_not_heard_of_is_under_way_with_the_first_backup
+
+# the oldest one that has not ended counts: a later one that waits for it does
+# not start the hour again
+a_first_backup_that_takes_over_an_hour_is_a_fault() {
+    backed_up True
+    recovery_window ''
+    items "$(backup database-1 "$(ago '50 minutes')" running)" > "$state/backups.json"
+    status_of_backups && says '^ +backup +running ' || return 1
+    items "$(backup database-1 "$(ago '70 minutes')" running)" \
+        "$(backup database-2 "$(ago '1 minute')" pending)" > "$state/backups.json"
+    status_of_backups &&
+        says '^ +backup +not ok +first backup stuck: under way for 1h' '^not healthy: backup$'
+}
+check "just status shows a first backup that does not end within an hour as stuck" \
+    a_first_backup_that_takes_over_an_hour_is_a_fault
+
+# neither one that has ended nor one of the database that was switched away from
+# counts as under way
+no_backup_and_none_running_is_a_fault() {
+    backed_up True
+    recovery_window ''
+    items "$(backup database-1 "$(ago '1 hour')" completed)" \
+        "$(backup other-1 "$(ago '1 minute')" running | sed 's/"name":"database"}/"name":"other"}/')" \
+        > "$state/backups.json"
+    status_of_backups && says '^ +backup +not ok +there is none yet' '^not healthy: backup$'
+}
+check "just status shows no backup and none running as a fault" no_backup_and_none_running_is_a_fault
 
 a_failed_backup_is_a_fault() {
     backed_up True

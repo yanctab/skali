@@ -139,7 +139,7 @@ database_name() {
 # backups <clusters>: the latest backup of the database and whether its log is
 # being written, or that the deployment has none
 backups() {
-    local cluster plugin name primary archiving store_name stores made window success failed latest="" age="" newest
+    local cluster plugin name primary archiving store_name stores made window success failed latest="" age="" made_of_it newest running under_way="" storage_down=""
     cluster="$(jq -c --arg database "$database_name" 'first(.items[] | select(.metadata.name == $database))' <<< "$1")"
     [[ -n "$cluster" ]] || return 0
     plugin="$(jq -c 'first(.spec.plugins[]? | select(.name == "barman-cloud.cloudnative-pg.io"))' <<< "$cluster")"
@@ -149,8 +149,10 @@ backups() {
     fi
     # outside the cluster, which does not say at once that it is gone; one that
     # keeps restarting is down too
-    [[ -n "$(docker ps -q -f "name=^$SKALI_BACKUP_STORAGE\$" -f status=running)" ]] ||
+    if [[ -z "$(docker ps -q -f "name=^$SKALI_BACKUP_STORAGE\$" -f status=running)" ]]; then
+        storage_down=1
         line storage "not ok" "the backup storage is down: 'just backup-storage-up $deployment' starts it"
+    fi
     # the name the backups are filed under
     name="$(jq -r '.parameters.serverName // $database' --arg database "$database_name" <<< "$plugin")"
     store_name="$(jq -r .parameters.barmanObjectName <<< "$plugin")"
@@ -179,10 +181,15 @@ run 'just db-backups-remove $deployment${production_flag}', then 'just cluster-u
         'first(.items[] | select(.metadata.name == $store)).status.serverRecoveryWindow[$name] // {}' <<< "$stores")"
     success="$(jq -r '.lastSuccessfulBackupTime // ""' <<< "$window")"
     [[ -z "$success" ]] || latest="latest $(age_of "$success") old"
+    made_of_it="$(items backups.postgresql.cnpg.io |
+        jq -c --arg database "$database_name" '[.items[] | select(.spec.cluster.name == $database)]')"
     # the newest backup that has ended
-    newest="$(items backups.postgresql.cnpg.io | jq -c --arg database "$database_name" '[.items[] | select(.spec.cluster.name == $database
-        and (.status.phase == "completed" or .status.phase == "failed"))]
-        | sort_by(.metadata.creationTimestamp) | last // {}')"
+    newest="$(jq -c '[.[] | select(.status.phase == "completed" or .status.phase == "failed")]
+        | sort_by(.metadata.creationTimestamp) | last // {}' <<< "$made_of_it")"
+    # when the oldest one that has not ended was made, if any; CloudNativePG names
+    # no phase for one it has not looked at
+    running="$(jq -r '[.[] | select(.status.phase // "" | IN("", "pending", "started", "running", "finalizing"))
+        | .metadata.creationTimestamp] | min // ""' <<< "$made_of_it")"
     if [[ "$(jq -r '.status.phase // ""' <<< "$newest")" == failed ]]; then
         failed="the last one failed: $(jq -r '.status.error // "no reason given"' <<< "$newest")"
     elif jq -e '(.lastFailedBackupTime // "") > (.lastSuccessfulBackupTime // "")' <<< "$window" > /dev/null; then
@@ -190,16 +197,35 @@ run 'just db-backups-remove $deployment${production_flag}', then 'just cluster-u
     fi
     if [[ -n "${failed:-}" ]]; then
         line backup "not ok" "$failed; ${latest:-there is no good one}"
+    elif [[ -z "$latest" && -n "$running" ]]; then
+        # as after a switch to a restored database, but not for more than an hour
+        if jq -en --arg time "$running" 'now - ($time | fromdate) > 3600' > /dev/null; then
+            line backup "not ok" "first backup stuck: under way for $(age_of "$running")"
+        else
+            under_way=1
+            line backup running "the first one is under way"
+        fi
     elif [[ -z "$latest" ]]; then
         line backup "not ok" "there is none yet"
     else
         line backup ok "$latest, made $success"
     fi
 
+    # the cluster still holds what it last heard of the log
+    if [[ -n "$storage_down" ]]; then
+        line "backup log" "not ok" "it cannot be read while the backup storage is down"
+        return
+    fi
     case "$(jq -r '.status // ""' <<< "$archiving")" in
         True) line "backup log" ok "being written" ;;
         False) line "backup log" "not ok" "it is not being written: $(jq -r .message <<< "$archiving")" ;;
-        *) line "backup log" "not ok" "none has been written yet" ;;
+        *)
+            if [[ -n "$under_way" ]]; then
+                line "backup log" running "under way with the first backup"
+            else
+                line "backup log" "not ok" "none has been written yet"
+            fi
+            ;;
     esac
 }
 
