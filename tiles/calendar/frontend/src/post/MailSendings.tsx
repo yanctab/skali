@@ -1,3 +1,4 @@
+import type { Client } from "@skali/client";
 import type { TilePageProps } from "@skali/kit";
 import { Badge, Hint, LeadNote, Message, Row, RowList, dateFormat } from "@skali/kit";
 import { useEffect, useState } from "react";
@@ -82,23 +83,30 @@ export interface Lately {
   held: Held | null;
 }
 
+/** The record of the weekly mail; nothing is asked for one who may not send. */
+export function readLately(client: Client, moduleId: string, maySend: boolean) {
+  // The route is for logged-in users: its 401 would send a visitor to the login page
+  return maySend ? client.readModule<Lately>(moduleId, "/weekend-post/mail/sendings") : null;
+}
+
 /** The record, read again when `version` changes. */
 export function useLately(
   { client, moduleId }: Pick<TilePageProps, "client" | "moduleId">,
   version: number,
+  maySend: boolean,
 ): { lately: Lately | null; failed: boolean } {
   const [lately, setLately] = useState<Lately | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    client.readModule<Lately>(moduleId, "/weekend-post/mail/sendings").then(
+    readLately(client, moduleId, maySend)?.then(
       (read) => {
         setLately(read);
         setFailed(false);
       },
       () => setFailed(true),
     );
-  }, [client, moduleId, version]);
+  }, [client, moduleId, version, maySend]);
 
   return { lately, failed };
 }

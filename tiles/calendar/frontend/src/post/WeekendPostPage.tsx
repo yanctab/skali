@@ -21,6 +21,27 @@ import { Sample } from "./Sample";
 interface Weekend {
   saturday: string;
   sunday: string;
+  may_send: boolean;
+}
+
+type SenderStepsProps = ComponentProps<typeof MailStep> & {
+  record: ReturnType<typeof useLately>;
+};
+
+/** The third step and Sent lately, for one who may mail the post. */
+export function SenderSteps({ record, ...mail }: SenderStepsProps) {
+  return (
+    <>
+      <Panel>
+        <SectionTitle as="h2">{calendarTexts.mailStep}</SectionTitle>
+        <MailStep {...mail} />
+      </Panel>
+      <Panel>
+        <SectionTitle as="h2">{calendarTexts.sentLately}</SectionTitle>
+        <SentLately {...record} />
+      </Panel>
+    </>
+  );
 }
 
 /** The weekend the post is about, and on Generate its home games and the text and picture. */
@@ -46,7 +67,8 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
 
   // Grows after each send: the checks and what was sent have changed
   const [version, setVersion] = useState(0);
-  const record = useLately({ client, moduleId }, version);
+  const maySend = weekend?.may_send ?? false;
+  const record = useLately({ client, moduleId }, version, maySend);
   const current = useMemo(() => post && askedFor(post, unticked, names), [post, unticked, names]);
   // The games and names the text in the box was written for
   const [written, setWritten] = useState<typeof current>(null);
@@ -189,9 +211,9 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
             {text !== null && <PostText text={text} onText={setText} />}
           </div>
         </Panel>
-        <Panel>
-          <SectionTitle as="h2">{calendarTexts.mailStep}</SectionTitle>
-          <MailStep
+        {maySend && (
+          <SenderSteps
+            record={record}
             client={client}
             moduleId={moduleId}
             asked={asked}
@@ -202,11 +224,7 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
               void read();
             }}
           />
-        </Panel>
-        <Panel>
-          <SectionTitle as="h2">{calendarTexts.sentLately}</SectionTitle>
-          <SentLately {...record} />
-        </Panel>
+        )}
       </div>
     </PageLayout>
   );
