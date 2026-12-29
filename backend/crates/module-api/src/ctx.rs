@@ -154,6 +154,12 @@ pub trait Directory: Send + Sync {
         &'a self,
         ids: &'a [UserId],
     ) -> Pin<Box<dyn Future<Output = Result<DisplayNames, sqlx::Error>> + Send + 'a>>;
+
+    /// The addresses of the active admins, by user id. It is for
+    /// [`Outgoing::send_to_admins`]; a tile cannot ask.
+    fn admin_addresses(
+        &self,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<String>, sqlx::Error>> + Send + '_>>;
 }
 
 /// skali's one timezone, as an admin has set it (ADR 0030): a name from the
@@ -226,6 +232,8 @@ pub struct Ctx {
     mailer: Arc<dyn Mailer>,
     timezone: Timezone,
     language: Language,
+    /// Empty when the deployment has none.
+    public_url: String,
 }
 
 impl Ctx {
@@ -241,6 +249,7 @@ impl Ctx {
         mailer: Arc<dyn Mailer>,
         timezone: Timezone,
         language: Language,
+        public_url: String,
     ) -> Self {
         Ctx {
             actor,
@@ -251,6 +260,7 @@ impl Ctx {
             mailer,
             timezone,
             language,
+            public_url,
         }
     }
 
@@ -320,8 +330,28 @@ impl Ctx {
     /// set up is read with `ctx.mail().state().await`, which gives a
     /// [`MailState`](crate::MailState).
     pub fn mail(&self) -> Outgoing<'_> {
-        Outgoing(self.mailer.as_ref())
+        Outgoing {
+            mailer: self.mailer.as_ref(),
+            directory: self.directory.as_ref(),
+        }
     }
+
+    /// The address of a page, for a link in a mail or another message that
+    /// leaves skali: the public address joined with `route`, a route of the
+    /// frontend such as the one of [`Tile::route`](crate::Tile::route). With
+    /// no public address set it is the route alone (ADR 0034 §3).
+    pub fn page_url(&self, route: &str) -> String {
+        join(&self.public_url, route)
+    }
+}
+
+/// `public_url` and `route` with one `/` between them.
+fn join(public_url: &str, route: &str) -> String {
+    if public_url.is_empty() {
+        return route.to_string();
+    }
+    let base = public_url.trim_end_matches('/');
+    format!("{base}/{}", route.trim_start_matches('/'))
 }
 
 impl<S: Send + Sync> FromRequestParts<S> for Ctx {
@@ -335,5 +365,30 @@ impl<S: Send + Sync> FromRequestParts<S> for Ctx {
             .get::<Ctx>()
             .cloned()
             .ok_or(StatusCode::INTERNAL_SERVER_ERROR)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_url_has_one_slash_between_the_address_and_the_route() {
+        let given = [
+            ("https://club.example", "/notes"),
+            ("https://club.example/", "/notes"),
+            ("https://club.example", "notes"),
+            ("", "/notes"),
+        ]
+        .map(|(public_url, route)| join(public_url, route));
+        assert_eq!(
+            given,
+            [
+                "https://club.example/notes",
+                "https://club.example/notes",
+                "https://club.example/notes",
+                "/notes"
+            ]
+        );
     }
 }

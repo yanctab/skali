@@ -1,26 +1,48 @@
 import { ApiError } from "@skali/client";
 import { Button, FormField, Message, TextInput } from "@skali/kit";
 import { useState, type FormEvent } from "react";
+import { calendarTexts } from "../texts";
 
 export interface Recipient {
   id: number;
   address: string;
 }
 
-const REFUSALS: Record<string, string> = {
-  address_invalid: "Write one email address, such as someone@club.example.",
-  recipient_taken: "That address is already on the list.",
-  recipients_full: "The list holds 50 addresses, the most it can. Remove one first.",
-};
+/** What to say when the server refuses an address. */
+function refusal(reason: string | undefined): string | undefined {
+  if (reason === "address_invalid") return calendarTexts.addressInvalid;
+  if (reason === "recipient_taken") return calendarTexts.addressTaken;
+  if (reason === "recipients_full") return calendarTexts.addressesFull;
+}
+
+/** What differs between the two lists: the post's, and who is told when it is held. */
+function words(list: "recipients" | "held") {
+  return list === "held"
+    ? {
+        empty: calendarTexts.heldEmpty,
+        add: calendarTexts.addAddress,
+        added: calendarTexts.addressAdded,
+        removed: calendarTexts.addressRemoved,
+      }
+    : {
+        empty: calendarTexts.recipientsEmpty,
+        add: calendarTexts.addRecipient,
+        added: calendarTexts.recipientAdded,
+        removed: calendarTexts.recipientRemoved,
+      };
+}
 
 interface Props {
+  /** Which list this is; the post's recipients when left out. */
+  list?: "recipients" | "held";
   recipients: Recipient[];
   add: (address: string) => Promise<void>;
   remove: (id: number) => Promise<void>;
 }
 
-/** The addresses the post is mailed to: added one at a time, removed by row. */
-export function MailRecipients({ recipients, add, remove }: Props) {
+/** A list of addresses: added one at a time, removed by row. */
+export function MailRecipients({ list = "recipients", recipients, add, remove }: Props) {
+  const texts = words(list);
   const [address, setAddress] = useState("");
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
@@ -37,7 +59,7 @@ export function MailRecipients({ recipients, add, remove }: Props) {
       await work();
       setSaid(done);
     } catch (error) {
-      const why = error instanceof ApiError ? REFUSALS[error.reason ?? ""] : undefined;
+      const why = error instanceof ApiError ? refusal(error.reason ?? undefined) : undefined;
       if (why) setRefused(why);
       else setFailed(otherwise);
     }
@@ -54,17 +76,15 @@ export function MailRecipients({ recipients, add, remove }: Props) {
         // Else the emptied field that must be filled in shows as wrong
         form.reset();
       },
-      "Recipient added.",
-      "Could not add the address. Try again.",
+      texts.added,
+      calendarTexts.addressNotAdded,
     );
   }
 
   return (
     <div className="flex flex-col gap-3">
       {recipients.length === 0 ? (
-        <p className="text-muted">
-          No recipients yet. Add the address of whoever posts the weekend post.
-        </p>
+        <p className="text-muted">{texts.empty}</p>
       ) : (
         <ul className="flex flex-col divide-y divide-border">
           {recipients.map((recipient) => (
@@ -77,12 +97,13 @@ export function MailRecipients({ recipients, add, remove }: Props) {
                 onClick={() =>
                   void change(
                     () => remove(recipient.id),
-                    "Recipient removed.",
-                    "Could not remove the address. Reload the page to see whether it is still there.",
+                    texts.removed,
+                    calendarTexts.addressNotRemoved,
                   )
                 }
               >
-                Remove<span className="sr-only"> {recipient.address}</span>
+                {calendarTexts.removeAddress}
+                <span className="sr-only"> {recipient.address}</span>
               </Button>
             </li>
           ))}
@@ -90,7 +111,11 @@ export function MailRecipients({ recipients, add, remove }: Props) {
       )}
       <form onSubmit={submit} className="flex flex-col items-start gap-3">
         <div className="self-stretch">
-          <FormField label="Email address" hint="They need no account in skali." error={refused}>
+          <FormField
+            label={calendarTexts.addressLabel}
+            hint={calendarTexts.addressHint}
+            error={refused}
+          >
             <TextInput
               type="email"
               required
@@ -100,7 +125,7 @@ export function MailRecipients({ recipients, add, remove }: Props) {
           </FormField>
         </div>
         <Button type="submit" variant="secondary" disabled={busy}>
-          Add recipient
+          {texts.add}
         </Button>
       </form>
       {failed && <Message>{failed}</Message>}

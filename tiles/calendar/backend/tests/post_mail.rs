@@ -266,3 +266,114 @@ fn the_audit_log_says_a_recipient_was_added_or_removed_and_never_which_address()
         );
     });
 }
+
+const HELD: &str = "/admin/weekend-post/mail/held-recipients";
+
+async fn held_addresses(app: &TestApp, admin: &Caller) -> Vec<Value> {
+    let body = app.get(admin, MAIL).await.body;
+    body["held_recipients"]
+        .as_array()
+        .expect("the list is read with the mail")
+        .iter()
+        .map(|recipient| recipient["address"].clone())
+        .collect()
+}
+
+#[test]
+fn an_address_is_added_to_the_held_list_and_removed_apart_from_the_recipients() {
+    run(async {
+        let (app, admin) = app().await;
+        let body = json!({ "address": " eve@club.example " });
+        let added = app.send(&admin, "POST", HELD, body).await;
+        let listed = (
+            held_addresses(&app, &admin).await,
+            addresses(&app, &admin).await,
+        );
+        let path = format!("{HELD}/{}", added.body["id"]);
+        let removed = app.send(&admin, "DELETE", &path, json!({})).await.status;
+        assert_eq!(
+            (
+                added.status,
+                listed,
+                removed,
+                held_addresses(&app, &admin).await
+            ),
+            (201, (vec![json!("eve@club.example")], vec![]), 204, vec![])
+        );
+    });
+}
+
+#[test]
+fn the_held_list_refuses_what_the_recipients_refuse() {
+    run(async {
+        let (app, admin) = app().await;
+        let mut answers = Vec::new();
+        // The same address may be a recipient too
+        add(&app, &admin, "address0@club.example").await;
+        for number in 0..51 {
+            let body = json!({ "address": format!("address{number}@club.example") });
+            answers.push(app.send(&admin, "POST", HELD, body).await);
+        }
+        for address in ["ADDRESS1@club.example", "not an address"] {
+            let body = json!({ "address": address });
+            answers.push(app.send(&admin, "POST", HELD, body).await);
+        }
+        let said: Vec<_> = [0, 50, 51, 52]
+            .map(|at| (answers[at].status, answers[at].body["reason"].clone()))
+            .into();
+        let unknown = format!("{HELD}/999999");
+        let gone = app.send(&admin, "DELETE", &unknown, json!({})).await.status;
+        assert_eq!(
+            (said, gone),
+            (
+                vec![
+                    (201, Value::Null),
+                    (409, json!("recipients_full")),
+                    (409, json!("recipient_taken")),
+                    (400, json!("address_invalid")),
+                ],
+                404
+            )
+        );
+    });
+}
+
+#[test]
+fn only_those_who_configure_the_post_change_the_held_list() {
+    run(async {
+        let (app, _) = app().await;
+        let bob = app.user("bob@club.example").await;
+        app.grant_to_user("weekend-post", "bob@club.example").await;
+        let body = json!({ "address": "eve@club.example" });
+        let refused = app.send(&bob, "POST", HELD, body.clone()).await.status;
+        let remove = format!("{HELD}/1");
+        let kept = app.send(&bob, "DELETE", &remove, json!({})).await.status;
+        app.grant_to_user("weekend-post-admin", "bob@club.example")
+            .await;
+        let allowed = app.send(&bob, "POST", HELD, body).await.status;
+        assert_eq!((refused, kept, allowed), (403, 403, 201));
+    });
+}
+
+#[test]
+fn the_audit_log_never_names_an_address_of_the_held_list() {
+    run(async {
+        let (app, admin) = app().await;
+        let body = json!({ "address": "eve@club.example" });
+        let added = app.send(&admin, "POST", HELD, body).await;
+        let path = format!("{HELD}/{}", added.body["id"]);
+        app.send(&admin, "DELETE", &path, json!({})).await;
+        let entries = audited(&app).await;
+        let said: Vec<_> = entries
+            .iter()
+            .map(|(action, _, entry)| (action.as_str(), entry.contains("eve@")))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("calendar.weekend_post.held_recipient_added", false),
+                ("calendar.weekend_post.held_recipient_removed", false),
+            ]
+        );
+    });
+}

@@ -84,6 +84,15 @@ pub enum Change {
     LastAdmin,
 }
 
+/// The addresses of the active admins, by user id.
+pub async fn admin_addresses(pool: &PgPool) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT email FROM skali.users WHERE is_admin AND status = 'active' ORDER BY id",
+    )
+    .fetch_all(pool)
+    .await
+}
+
 /// Locks the active admins, in a fixed order so that concurrent changes
 /// queue up instead of deadlocking, and says whether `user` is the only one.
 async fn is_last_admin(

@@ -114,11 +114,6 @@
       "count": 5
     }
   },
-  "tiles/calendar/frontend/src/post/MailRecipients.tsx": {
-    "skali/page-texts": {
-      "count": 12
-    }
-  },
   "tiles/calendar/frontend/src/post/MailSchedule.tsx": {
     "skali/page-texts": {
       "count": 19

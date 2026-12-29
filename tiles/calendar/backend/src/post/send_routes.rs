@@ -2,6 +2,7 @@
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use chrono::Utc;
 use skali_module_api::axum::extract::rejection::JsonRejection;
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
@@ -12,6 +13,7 @@ use skali_module_api::Ctx;
 use super::hand::{self, Asked, Stop, ToEveryone};
 use super::mail_sendings::{self, Outcome};
 use super::routes::{failed, refused};
+use crate::zone;
 
 fn stopped(stop: Stop) -> Response {
     match stop {
@@ -91,9 +93,13 @@ pub async fn send_to_all(ctx: Ctx, body: Result<Json<ToEveryone>, JsonRejection>
 }
 
 /// `GET /weekend-post/mail/sendings`: the last weekly sendings, with who sent
-/// each by hand.
+/// each by hand, and the held weekend that has not started.
 pub async fn sendings(ctx: Ctx) -> Response {
     let Ok(sendings) = mail_sendings::last(ctx.db()).await else {
+        return failed();
+    };
+    let today = Utc::now().with_timezone(&zone::of(&ctx)).date_naive();
+    let Ok(held) = mail_sendings::held(ctx.db(), today).await else {
         return failed();
     };
     let ids: Vec<_> = sendings.iter().filter_map(|one| one.sent_by).collect();
@@ -109,5 +115,5 @@ pub async fn sendings(ctx: Ctx) -> Response {
             listed
         })
         .collect();
-    Json(json!({ "sendings": sendings })).into_response()
+    Json(json!({ "sendings": sendings, "held": held })).into_response()
 }

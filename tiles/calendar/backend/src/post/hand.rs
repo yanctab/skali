@@ -12,6 +12,7 @@ use skali_module_api::{sqlx, Attachment, Ctx, Mail, Sent, UserId};
 
 use super::checks::{self, Check, Facts, SentAlready};
 use super::mail::{self, Saw, SentNow, ToAll};
+use super::mail_recipients::List;
 use super::routes::{self, Refusal};
 use super::rows::Names;
 use super::texts::Texts;
@@ -113,7 +114,9 @@ pub async fn draft(ctx: &Ctx, asked: Asked) -> Result<Draft, Stop> {
         Ok(bytes) => (Some(bytes), None),
         Err(refused) => (None, Some(refused)),
     };
-    let recipients = mail_recipients::list(ctx.db()).await.map_err(failed)?;
+    let recipients = mail_recipients::list(ctx.db(), List::Recipients)
+        .await
+        .map_err(failed)?;
     let sending = mail_sendings::state(ctx.db(), saturday)
         .await
         .map_err(failed)?;

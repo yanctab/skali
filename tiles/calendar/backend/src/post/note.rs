@@ -1,16 +1,26 @@
 //! What the Weekend post tile says on its card (ADR 0034 §1).
 
+use chrono::Utc;
 use skali_module_api::{sqlx, Ctx, MailState, NoteTone, TileNote};
 
-use super::{image, mail_recipients, mail_sendings, names, routes, template, texts};
+use super::mail_recipients::{self, List};
+use super::{image, mail_sendings, names, routes, template, texts};
+use crate::zone;
 
-/// The coming weekend and its number of home games, that its post has been
-/// sent, or that something is not set up. It is about sending, so only one who
+/// That the weekly mail is held; else the coming weekend and its number of home
+/// games, that its post has been sent, or that something is not set up. It is about sending, so only one who
 /// may send is told.
 pub async fn note(ctx: Ctx) -> Option<TileNote> {
     ctx.authorize("post.send", None).await.ok()?;
     let language = names::in_force(&ctx);
     let texts = texts::of(language);
+    let today = Utc::now().with_timezone(&zone::of(&ctx)).date_naive();
+    if mail_sendings::held(ctx.db(), today).await.ok()?.is_some() {
+        return Some(TileNote {
+            text: texts.held_note.to_string(),
+            tone: NoteTone::Attention,
+        });
+    }
     let weekend = routes::next_weekend(&ctx).await?;
     let days = template::subject("{datum}", weekend.saturday, weekend.sunday, language);
     let sending = mail_sendings::state(ctx.db(), weekend.saturday)
@@ -41,5 +51,7 @@ async fn set_up(ctx: &Ctx, venues: bool) -> Result<bool, sqlx::Error> {
     Ok(mail
         && venues
         && image::background(ctx.db()).await?.is_some()
-        && !mail_recipients::list(ctx.db()).await?.is_empty())
+        && !mail_recipients::list(ctx.db(), List::Recipients)
+            .await?
+            .is_empty())
 }

@@ -84,9 +84,23 @@ fn the_tick_logs_how_many_events_were_skipped_and_no_title() {
     });
 }
 
-/// The calendar with a source, a home venue and one address on the mail's
-/// list, and the weekly mail on. The mail's weekday is Sunday.
+/// The calendar with all that the weekly mail needs, and the mail on: a
+/// source, a home venue, a background and one address on the mail's list. The
+/// mail's weekday is Sunday.
 async fn mailing() -> TestApp {
+    let app = mailing_without_background().await;
+    add_background(&app).await;
+    app
+}
+
+async fn add_background(app: &TestApp) {
+    let admin = app.admin().await;
+    app.post_file(&admin, "/admin/weekend-post/background", PNG.to_vec())
+        .await;
+}
+
+/// As [`mailing`], but the picture cannot be made: there is no background.
+async fn mailing_without_background() -> TestApp {
     let app = TestApp::new(crate::module()).await;
     let admin = app.admin().await;
     app.set_language("sv").await;
@@ -419,18 +433,244 @@ fn with_no_recipients_nothing_is_sent_and_that_is_recorded() {
 }
 
 #[test]
-fn without_a_picture_the_mail_has_the_text_and_says_why() {
+fn a_picture_that_cannot_be_made_holds_the_mail_and_says_why() {
+    run(async {
+        let app = mailing_without_background().await;
+        let sent = tick_at(&app, "2098-08-10T03:00:00Z").await;
+        let to_recipients = sent.iter().filter(|mail| mail.to == ["ann@club.example"]);
+        assert_eq!(
+            (to_recipients.count(), sendings(&app).await),
+            (
+                0,
+                json!([{ "saturday": "2098-08-16", "result": "held", "reason": "no_background", "by": null }])
+            )
+        );
+    });
+}
+
+/// Puts an address on the list of those told when the weekly mail is held.
+async fn add_to_tell(app: &TestApp, address: &str) {
+    let admin = app.admin().await;
+    let body = json!({ "address": address });
+    let path = "/admin/weekend-post/mail/held-recipients";
+    app.send(&admin, "POST", path, body).await;
+}
+
+/// The mail that tells that the weekend of 16–17 August is held, with why.
+fn told(why: &str) -> (String, String) {
+    (
+        "Veckomejlet hålls: 16–17 augusti".to_string(),
+        format!(
+            "Veckomejlet med inlägget om hemmamatcherna 16–17 augusti har inte skickats: \
+             bilden kunde inte göras.\n\n{why}\n\n\
+             Mejlet skickas när bilden kan göras, fram till att helgen börjar.\n\n\
+             https://skali.example.org/calendar/weekend-post"
+        ),
+    )
+}
+
+/// Who each mail went to, its subject and its text.
+fn said(mails: &[Mail]) -> Vec<(Vec<String>, String, String)> {
+    mails
+        .iter()
+        .map(|mail| (mail.to.clone(), mail.subject.clone(), mail.text.clone()))
+        .collect()
+}
+
+#[test]
+fn those_on_the_held_list_are_told_once_a_weekend() {
+    run(async {
+        let app = mailing_without_background().await;
+        add_to_tell(&app, "eve@club.example").await;
+        tick_at(&app, "2098-08-10T03:00:00Z").await;
+        let mails = tick_at(&app, "2098-08-11T03:00:00Z").await;
+        let (subject, text) = told("Det finns ingen bakgrundsbild.");
+        assert_eq!(
+            said(&mails),
+            [(vec!["eve@club.example".to_string()], subject, text)]
+        );
+    });
+}
+
+#[test]
+fn with_nobody_on_the_held_list_every_admin_is_told() {
+    run(async {
+        let app = mailing_without_background().await;
+        let mails = tick_at(&app, "2098-08-10T03:00:00Z").await;
+        let to: Vec<_> = mails.iter().map(|mail| mail.to.clone()).collect();
+        assert_eq!(to, [vec![ADMIN.to_string()]]);
+    });
+}
+
+#[test]
+fn a_telling_mail_that_fails_is_sent_by_a_later_tick() {
+    run(async {
+        let app = mailing_without_background().await;
+        add_to_tell(&app, "eve@club.example").await;
+        let address = "UPDATE calendar.post_mail_held SET address = $1";
+        // Behind the routes, which refuse a malformed one
+        let set = |to: &'static str| sqlx::query(address).bind(to).execute(app.db());
+        set("not an address").await.unwrap();
+        let failed = tick_at(&app, "2098-08-10T03:00:00Z").await.len();
+        set("eve@club.example").await.unwrap();
+        let later = tick_at(&app, "2098-08-11T03:00:00Z").await.len();
+        assert_eq!((failed, later), (0, 1));
+    });
+}
+
+#[test]
+fn the_telling_mail_says_whose_name_is_too_wide_and_in_which_game() {
     run(async {
         let app = mailing().await;
-        let sent = tick_at(&app, "2098-08-10T03:00:00Z").await;
-        let start = "Här är veckans inlägg om hemmamatcherna.\n\n\
-                     Bilden kunde inte göras: det finns ingen bakgrundsbild.\n\n\
-                     🏀 Helgens hemmamatcher! 🏀\n";
+        let ctx = app.system_context().await;
+        let feed = format!(
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:far\n\
+             SUMMARY:Match: Example Club - {} // P12 Example Club\n\
+             DTSTART;TZID=Europe/Stockholm:20980816T100000\nLOCATION:Sport Hall\n\
+             END:VEVENT\nEND:VCALENDAR\n",
+            "Far ".repeat(60).trim()
+        );
+        let now = "2098-08-10T03:00:00Z".parse().unwrap();
+        run_due(&ctx, now, |_| async { Ok(feed.clone().into_bytes()) })
+            .await
+            .unwrap();
+        let text = app.outbox().pop().map(|mail| mail.text).unwrap_or_default();
+        let why = format!(
+            "Motståndarens namn är för brett i Saturday 10:00 P12 – {}.",
+            "Far ".repeat(60).trim()
+        );
+        assert_eq!(text, told(&why).1);
+    });
+}
+
+#[test]
+fn a_held_weekend_is_mailed_by_a_later_tick_once_the_picture_fits() {
+    run(async {
+        let app = mailing_without_background().await;
+        tick_at(&app, "2098-08-10T03:00:00Z").await;
+        add_background(&app).await;
+        let mails = tick_at(&app, "2098-08-11T03:00:00Z").await;
+        let to_recipients = mails.iter().filter(|mail| mail.to == ["ann@club.example"]);
         assert_eq!(
-            (sent[0].text.starts_with(start), &sent[0].attachments),
-            (true, &vec![]),
-            "{}",
-            sent[0].text
+            (to_recipients.count(), sendings(&app).await),
+            (
+                1,
+                json!([{ "saturday": "2098-08-16", "result": "sent", "reason": null, "by": null }])
+            )
+        );
+    });
+}
+
+#[test]
+fn a_held_weekend_that_was_sent_by_hand_is_not_mailed_by_the_tick() {
+    run(async {
+        let app = mailing_without_background().await;
+        tick_at(&app, "2098-08-10T03:00:00Z").await;
+        add_background(&app).await;
+        let ctx = app.system_context().await;
+        let pressed = press(&ctx, saw(&ctx).await).await;
+        let before = app.outbox().len();
+        let after = tick_at(&app, MONDAY).await.len();
+        assert_eq!((pressed, after - before), ("sent", 0));
+    });
+}
+
+#[test]
+fn a_held_weekend_is_not_mailed_once_it_has_started() {
+    run(async {
+        let app = mailing_without_background().await;
+        tick_at(&app, "2098-08-10T03:00:00Z").await;
+        add_background(&app).await;
+        let before = app.outbox().len();
+        let after = tick_at(&app, "2098-08-16T03:00:00Z").await.len();
+        assert_eq!(after - before, 0);
+    });
+}
+
+/// What those left missed stays recorded, so that the sending is not lost.
+#[test]
+fn a_partly_sent_weekend_whose_picture_then_fails_sends_nothing_and_stays_partly_sent() {
+    run(async {
+        let app = mailing().await;
+        add_recipient(&app, "bob@club.example").await;
+        let ctx = app.system_context().await;
+        sync_games(&app).await;
+        let now = "2098-08-10T03:00:00Z".parse().unwrap();
+        mail::scheduled(&ctx, now, |mail| async {
+            let mut results: Vec<_> = mail.to.into_iter().map(|to| (to, Ok(()))).collect();
+            results[1].1 = Err(MailError::Failed("refused".to_string()));
+            Ok(results)
+        })
+        .await
+        .unwrap();
+        sqlx::query("DELETE FROM calendar.post_image")
+            .execute(app.db())
+            .await
+            .unwrap();
+        let mails = tick_at(&app, "2098-08-11T03:00:00Z").await;
+        assert_eq!(
+            (mails, sendings(&app).await[0]["result"].clone()),
+            (vec![], json!("partly_failed"))
+        );
+    });
+}
+
+/// What the Weekend post page reads of a held weekend.
+async fn held(app: &TestApp) -> Value {
+    let admin = app.admin().await;
+    let answer = app.get(&admin, "/weekend-post/mail/sendings").await;
+    answer.body["held"].clone()
+}
+
+/// The note on the admin's Weekend post card.
+async fn note(app: &TestApp) -> Value {
+    let admin = app.admin().await;
+    let panel = app.panel(&admin).await.body;
+    panel["sections"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|section| section["tiles"].as_array().into_iter().flatten())
+        .find(|tile| tile["id"] == "weekend-post")
+        .expect("the tile is on the panel")["note"]
+        .clone()
+}
+
+#[test]
+fn a_held_weekend_is_said_by_the_card_and_read_by_the_page() {
+    run(async {
+        let app = mailing_without_background().await;
+        tick_at(&app, "2098-08-10T03:00:00Z").await;
+        assert_eq!(
+            (note(&app).await, held(&app).await),
+            (
+                json!({ "text": "Veckomejlet hålls", "tone": "attention" }),
+                json!({
+                    "saturday": "2098-08-16",
+                    "reason": "no_background",
+                    "game": null,
+                    "side": null
+                })
+            )
+        );
+    });
+}
+
+#[test]
+fn a_held_weekend_that_has_started_is_no_longer_said() {
+    run(async {
+        let app = mailing().await;
+        sqlx::query(
+            "INSERT INTO calendar.post_sending (saturday, result, reason)
+             VALUES ('2020-08-15', 'held', 'no_background')",
+        )
+        .execute(app.db())
+        .await
+        .unwrap();
+        let text = note(&app).await["text"].clone();
+        assert_eq!(
+            (text == json!("Veckomejlet hålls"), held(&app).await),
+            (false, Value::Null)
         );
     });
 }

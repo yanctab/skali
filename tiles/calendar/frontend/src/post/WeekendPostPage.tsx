@@ -10,7 +10,8 @@ import {
 import { type ComponentProps, useEffect, useMemo, useState } from "react";
 import { dayName } from "../schedule";
 import { calendarTexts } from "../texts";
-import { SentLately } from "./MailSendings";
+import { HeldNote } from "./HeldNote";
+import { SentLately, useLately } from "./MailSendings";
 import { MailStep } from "./MailStep";
 import { Picture } from "./Picture";
 import { PostRows, type Post, type ShortNames, type Side } from "./PostRows";
@@ -45,6 +46,7 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
 
   // Grows after each send: the checks and what was sent have changed
   const [version, setVersion] = useState(0);
+  const record = useLately({ client, moduleId }, version);
   const current = useMemo(() => post && askedFor(post, unticked, names), [post, unticked, names]);
   // The games and names the text in the box was written for
   const [written, setWritten] = useState<typeof current>(null);
@@ -140,6 +142,7 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
         <Panel>
           <SectionTitle as="h2">{calendarTexts.weekendStep}</SectionTitle>
           <div className="flex flex-col gap-4">
+            {record.lately?.held && <HeldNote held={record.lately.held} />}
             {failed && <Message>{calendarTexts.weekendUnread}</Message>}
             {weekend && (
               <>
@@ -202,7 +205,7 @@ export function WeekendPostPage({ client, moduleId }: TilePageProps) {
         </Panel>
         <Panel>
           <SectionTitle as="h2">{calendarTexts.sentLately}</SectionTitle>
-          <SentLately client={client} moduleId={moduleId} version={version} />
+          <SentLately {...record} />
         </Panel>
       </div>
     </PageLayout>

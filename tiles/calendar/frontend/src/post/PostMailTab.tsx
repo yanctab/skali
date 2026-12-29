@@ -1,11 +1,12 @@
 import { Message, Panel, SectionTitle, type TilePageProps } from "@skali/kit";
 import { useCallback, useEffect, useState } from "react";
+import { calendarTexts } from "../texts";
 import { MailRecipients, type Recipient } from "./MailRecipients";
 import { MailSchedule, type Schedule } from "./MailSchedule";
 
 const MAIL = "/admin/weekend-post/mail";
 
-type Mail = Schedule & { recipients: Recipient[] };
+type Mail = Schedule & { recipients: Recipient[]; held_recipients: Recipient[] };
 
 /** When the weekend post is mailed, and to whom. It is sent from the Weekend post page. */
 export function PostMailTab({
@@ -57,6 +58,23 @@ export function PostMailTab({
               await client.writeModule(moduleId, "DELETE", `${MAIL}/recipients/${id}`);
               await load();
               onChanged?.();
+            }}
+          />
+        )}
+      </Panel>
+      <Panel>
+        <SectionTitle>{calendarTexts.heldListTitle}</SectionTitle>
+        {mail && (
+          <MailRecipients
+            list="held"
+            recipients={mail.held_recipients}
+            add={async (address) => {
+              await client.writeModule(moduleId, "POST", `${MAIL}/held-recipients`, { address });
+              await load();
+            }}
+            remove={async (id) => {
+              await client.writeModule(moduleId, "DELETE", `${MAIL}/held-recipients/${id}`);
+              await load();
             }}
           />
         )}

@@ -124,6 +124,9 @@ enum Command {
         /// The Postgres to use; it must be migrated already
         #[arg(long, env = "SKALI_DATABASE_URL")]
         database_url: Option<String>,
+        /// The address users reach skali on, for the links of mails
+        #[arg(long, env = "SKALI_PUBLIC_URL")]
+        public_url: Option<String>,
     },
     /// Load example users with known passwords (development only)
     Seed {
@@ -691,7 +694,8 @@ async fn cli_state(
     database::ensure_migrated(database_url, &modules).await?;
     let pool = database::pool(database_url).await?;
     let mailer = mail::in_force(pool.clone(), deployment.clone());
-    // A command builds no link and has no client, so it needs no address
+    // A command has no client, and only the tick builds links: it sets its
+    // own address
     Ok(http::AppState {
         modules: std::sync::Arc::new(modules),
         layout: std::sync::Arc::new(panel),
@@ -829,11 +833,15 @@ fn execute(
             });
             print_result(result, "the mcp command failed")
         }
-        Command::Tick { database_url } => {
+        Command::Tick {
+            database_url,
+            public_url,
+        } => {
             let result = block_on(async {
                 // Before the database is checked, so that nothing migrates in between
                 let lock = tick::lock(database_url.as_deref()).await?;
-                let state = cli_state(database_url.as_deref(), modules, panel, mailer).await?;
+                let mut state = cli_state(database_url.as_deref(), modules, panel, mailer).await?;
+                state.config.public_url = public_url.unwrap_or_default();
                 let ran = tick::run(state).await.map(|()| String::new());
                 // Held until here: closing the connection releases it
                 drop(lock);

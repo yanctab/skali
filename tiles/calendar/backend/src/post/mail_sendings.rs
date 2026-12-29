@@ -66,7 +66,7 @@ pub struct Outcome {
 }
 
 /// Records that the weekend is being mailed; `None` when it is not to be. A
-/// sending that failed, for all or some, is claimed again. Another tick that
+/// sending that failed, for all or some, or was held, is claimed again. Another tick that
 /// claims it waits until this one commits or gives up.
 pub async fn claim(
     db: &mut PgConnection,
@@ -78,13 +78,91 @@ pub async fn claim(
              SET result = NULL, reason = NULL, at = now(),
                  -- One that reached nobody is the weekly mail's from here
                  sent_by = CASE WHEN old.result = 'partly_failed' THEN old.sent_by END
-             WHERE old.result IN ('failed', 'partly_failed')
+             WHERE old.result IN ('failed', 'partly_failed', 'held')
          RETURNING reached, unreached",
     )
     .bind(saturday)
     .fetch_optional(db)
     .await?;
     Ok(claimed.map(|(reached, unreached)| Before { reached, unreached }))
+}
+
+/// Records that the weekend's mail is held, as its picture cannot be made.
+pub async fn hold(
+    db: &mut PgConnection,
+    saturday: NaiveDate,
+    reason: &str,
+    game: Option<&str>,
+    side: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE calendar.post_sending
+         SET result = 'held', reason = $2, held_game = $3, held_side = $4, at = now()
+         WHERE scheduled AND saturday = $1",
+    )
+    .bind(saturday)
+    .bind(reason)
+    .bind(game)
+    .bind(side)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// A weekend that is held: why, and for a name too wide in which game and on
+/// which side.
+#[derive(Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Held {
+    pub saturday: NaiveDate,
+    pub reason: String,
+    pub game: Option<String>,
+    pub side: Option<String>,
+}
+
+/// The held weekend that has not started by `today`, if there is one: the
+/// nearest, as nothing is sent for one that has.
+pub async fn held(db: &PgPool, today: NaiveDate) -> Result<Option<Held>, sqlx::Error> {
+    type Row = (NaiveDate, String, Option<String>, Option<String>);
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT saturday, reason, held_game, held_side FROM calendar.post_sending
+         WHERE scheduled AND result = 'held' AND saturday > $1
+         ORDER BY saturday LIMIT 1",
+    )
+    .bind(today)
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(|(saturday, reason, game, side)| Held {
+        saturday,
+        reason,
+        game,
+        side,
+    }))
+}
+
+/// Takes on the telling that the weekend is held; whether it was still to be
+/// done. Two ticks at once cannot both take it.
+pub async fn take_telling(db: &PgPool, saturday: NaiveDate) -> Result<bool, sqlx::Error> {
+    let taken = sqlx::query(
+        "UPDATE calendar.post_sending SET held_told = true
+         WHERE scheduled AND saturday = $1 AND result = 'held' AND NOT held_told",
+    )
+    .bind(saturday)
+    .execute(db)
+    .await?;
+    Ok(taken.rows_affected() > 0)
+}
+
+/// Leaves the telling to a later tick, as the mail did not go out.
+pub async fn untold(db: &PgPool, saturday: NaiveDate) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE calendar.post_sending SET held_told = false
+         WHERE scheduled AND saturday = $1",
+    )
+    .bind(saturday)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// What the weekend's row says of its sending.
@@ -137,7 +215,7 @@ pub async fn claim_again(
         "INSERT INTO calendar.post_sending AS old (saturday, sent_by) VALUES ($1, $3)
          ON CONFLICT (saturday) WHERE scheduled DO UPDATE
              SET result = NULL, reason = NULL, at = now(), sent_by = $3
-             WHERE old.result IN ('failed', 'no_games', 'no_recipients')
+             WHERE old.result IN ('failed', 'no_games', 'no_recipients', 'held')
                  OR (old.result IS NULL AND old.at < now() - interval '1 hour')
                  OR (old.result IN ('sent', 'partly_failed') AND old.at = $2)
          RETURNING reached, unreached",
