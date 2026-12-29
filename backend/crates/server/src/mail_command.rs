@@ -22,10 +22,25 @@ pub(crate) async fn test(state: &AppState, acting: &str, to: &str) -> Result<Str
     if !well_formed_address(to) {
         return Err("the address given with --to is not a well formed address".to_string());
     }
-    send_test_mail(state, to)
-        .await
-        .map(|()| "The test mail was sent.".to_string())
-        .map_err(|error| format!("the test mail was not sent: {error}"))
+    let Err(error) = send_test_mail(state, to).await else {
+        return Ok("The test mail was sent.".to_string());
+    };
+    let mut said = format!("the test mail was not sent: {error}");
+    if cause(&error) == Cause::Login && user_has_no_at(state).await {
+        said.push_str("\nMany mail services want the whole email address as the user.");
+    }
+    Err(said)
+}
+
+/// Whether the settings in force sign in as a user that is no whole address.
+async fn user_has_no_at(state: &AppState) -> bool {
+    let Ok(InForce::Settings(smtp)) = mail_settings::in_force(&state.pool, &state.mail).await
+    else {
+        return false;
+    };
+    smtp.security
+        .login()
+        .is_some_and(|login| !login.user.contains('@'))
 }
 
 /// Sends the test mail to this address by the settings in force.
@@ -282,6 +297,35 @@ mod tests {
             [
                 Err("the test mail was not sent: mail is not configured".to_string()),
                 Err("the test mail was not sent: mail is not available to MCP tools".to_string()),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refused_login_of_a_user_with_no_at_says_that_the_whole_address_is_often_wanted() {
+        let refused = "the mail server did not accept the login: 535";
+        let mut said = Vec::new();
+        for user in ["panel", "panel@club.example"] {
+            let failing = Failing(Err(MailError::Failed(refused.to_string())));
+            let (_db, mut state) = deployment(Arc::new(failing)).await;
+            state.mail = mail_settings::Deployment::read(|variable| match variable {
+                "SKALI_SMTP_HOST" => Some("smtp.club.example".to_string()),
+                "SKALI_SMTP_FROM" => Some("panel@club.example".to_string()),
+                "SKALI_SMTP_USER" => Some(user.to_string()),
+                "SKALI_SMTP_PASSWORD" => Some("secret".to_string()),
+                _ => None,
+            })
+            .unwrap();
+            said.push(test(&state, ANN, TO).await);
+        }
+        assert_eq!(
+            said,
+            [
+                Err(format!(
+                    "the test mail was not sent: {refused}\nMany mail services want the whole \
+                     email address as the user."
+                )),
+                Err(format!("the test mail was not sent: {refused}")),
             ]
         );
     }

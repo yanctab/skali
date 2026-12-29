@@ -20,9 +20,9 @@ const failed = (failure: MailTest["failure"], code: string | null = null): MailT
   code,
 });
 
-const view = (outcome: MailTestOutcome | null = null, waiting = false) =>
+const view = (outcome: MailTestOutcome | null = null, waiting = false, user?: string) =>
   renderToStaticMarkup(
-    createElement(MailTestView, { outcome, waiting, onSend: () => undefined }),
+    createElement(MailTestView, { outcome, waiting, user, onSend: () => undefined }),
   ).replaceAll("&#x27;", "'");
 
 /** What is read out as something that went wrong. */
@@ -81,6 +81,17 @@ describe("the test mail of the Mail part", () => {
     const html = view(result);
     expect(alert(html)).toBe(words);
     expect(status(html)).toBe("");
+  });
+
+  it("says that many services want the whole address, for a user with no @", () => {
+    expect([
+      alert(view(failed("login"), false, "panel")),
+      alert(view(failed("login"), false, "panel@club.example")),
+    ]).toEqual([
+      "The server did not accept the user or the password. " +
+        "Many mail services want the whole email address as the user.",
+      "The server did not accept the user or the password.",
+    ]);
   });
 
   it("says so when skali did not answer", () => {

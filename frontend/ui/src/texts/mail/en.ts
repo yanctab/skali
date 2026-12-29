@@ -22,6 +22,8 @@ export const en = {
   startTls: "STARTTLS",
   tls: "TLS",
   user: "User",
+  userHint:
+    "Usually the same as the sender address, and can then be left empty. Only some mail services give another one.",
   password: "Password",
   passwordIsSet: "A password is set",
   passwordHint:
@@ -30,6 +32,7 @@ export const en = {
   noLogin: "With no encryption, no user or password is sent.",
   sender: "Sender address",
   senderName: "Sender name",
+  senderNameHint: "Shown in the inbox instead of the address.",
   isTestInbox: "This is a test inbox",
   save: "Save mail server",
   saved: "Saved.",
@@ -38,7 +41,6 @@ export const en = {
   noSender: "Type the address the mail is sent from.",
   badSender: "Type one address only, as name@domain.",
   noPassword: "Type the password, or leave User empty.",
-  noUser: "A password goes with a user. Type the user.",
   badPort: "The port is a number from 1 to 65535.",
   byDeployment: "The deployment sets mail now, so it cannot be changed here. Reload the page.",
   sendTest: "Send a test mail to me",
@@ -53,6 +55,8 @@ export const en = {
   testEncryption: (server: string) =>
     `skali cannot make an encrypted connection to ${server}. Check the encryption, the port and the server's certificate.`,
   testLogin: "The server did not accept the user or the password.",
+  testLoginNoAt:
+    "The server did not accept the user or the password. Many mail services want the whole email address as the user.",
   testRefused: (code: string) =>
     `The server refused the address (${code}). Check the sender address and your own.`,
   testTimedOut: (server: string) =>

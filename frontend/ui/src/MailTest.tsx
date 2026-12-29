@@ -10,7 +10,7 @@ import { mailTexts } from "./texts/mail";
 export type MailTestOutcome = MailTest | "unanswered";
 
 /** What went wrong and what to do about it. */
-function failureText(result: MailTest & { failure: string }): string {
+function failureText(result: MailTest & { failure: string }, user?: string): string {
   const server = result.server ?? "";
   switch (result.failure) {
     case "not_configured":
@@ -22,7 +22,7 @@ function failureText(result: MailTest & { failure: string }): string {
     case "encryption":
       return mailTexts.testEncryption(server);
     case "login":
-      return mailTexts.testLogin;
+      return user && !user.includes("@") ? mailTexts.testLoginNoAt : mailTexts.testLogin;
     case "refused":
       return mailTexts.testRefused(result.code ?? "");
     case "timed_out":
@@ -35,10 +35,12 @@ function failureText(result: MailTest & { failure: string }): string {
 interface MailTestViewProps {
   outcome: MailTestOutcome | null;
   waiting: boolean;
+  /** Who signs in to the server, if anyone does. */
+  user?: string;
   onSend: () => void;
 }
 
-export function MailTestView({ outcome, waiting, onSend }: MailTestViewProps) {
+export function MailTestView({ outcome, waiting, user, onSend }: MailTestViewProps) {
   let news = "";
   let wrong: string | null = null;
   if (waiting) {
@@ -46,7 +48,7 @@ export function MailTestView({ outcome, waiting, onSend }: MailTestViewProps) {
   } else if (outcome === "unanswered") {
     wrong = mailTexts.testUnanswered;
   } else if (outcome?.failure) {
-    wrong = failureText({ ...outcome, failure: outcome.failure });
+    wrong = failureText({ ...outcome, failure: outcome.failure }, user);
   } else if (outcome) {
     news = outcome.test_inbox ? mailTexts.testCaught(outcome.to) : mailTexts.testSent(outcome.to);
   }
@@ -92,6 +94,7 @@ export function MailTestPart({ settings }: { settings: MailSettings }) {
     <MailTestView
       outcome={answered?.of === settings ? answered.outcome : null}
       waiting={waiting}
+      user={settings.settings?.user ?? undefined}
       onSend={() => void send()}
     />
   );

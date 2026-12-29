@@ -155,6 +155,14 @@ describe("the Mail part of the General page", () => {
     expect(await sent({ port: "mail" })).toBeUndefined();
   });
 
+  it("says under User that it is usually the sender address", () => {
+    expect(view()).toContain("Usually the same as the sender address");
+  });
+
+  it("says under Sender name where it is shown", () => {
+    expect(view()).toContain("Shown in the inbox instead of the address.");
+  });
+
   it("is written from its text files in the chosen language", () => {
     setLanguage("sv");
     try {
@@ -175,10 +183,12 @@ describe("the Mail part of the General page", () => {
         mailTexts.encryption,
         mailTexts.noEncryption,
         mailTexts.user,
+        mailTexts.userHint,
         mailTexts.password,
         mailTexts.passwordIsSet,
         mailTexts.sender,
         mailTexts.senderName,
+        mailTexts.senderNameHint,
         mailTexts.isTestInbox,
         mailTexts.save,
       ];
