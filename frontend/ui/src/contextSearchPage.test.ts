@@ -9,6 +9,7 @@ import {
   searchAddress,
   searcher,
   type Searched,
+  searchFor,
   summary,
 } from "../../../tiles/context/frontend/src/SearchPage";
 
@@ -107,5 +108,95 @@ describe("an empty context search", () => {
     await searches.run("");
     await earlier;
     expect(shown).toEqual(nothing);
+  });
+});
+
+/** A client whose searches are answered when the test says so, in any order. */
+function held() {
+  const asked: string[] = [];
+  const waiting = new Map<string, () => void>();
+  const client = createClient(
+    (input) =>
+      new Promise<Response>((resolve) => {
+        const q = new URL(String(input), "https://club.example").searchParams.get("q")!;
+        asked.push(q);
+        waiting.set(q, () => resolve(Response.json({ hits: [] })));
+      }),
+    () => {},
+    () => {},
+  );
+  return { client, asked, answer: (q: string) => waiting.get(q)!() };
+}
+
+describe("new words while a context search runs", () => {
+  it("are searched for, and keep their results when the older answer comes last", async () => {
+    const { client, asked, answer } = held();
+    let shown: Searched | undefined;
+    const searches = searcher(client, "context", (now) => (shown = now));
+    const older = searches.run("fees");
+    const newer = searches.run("dues");
+    answer("dues");
+    await newer;
+    answer("fees");
+    await older;
+    expect([asked, shown?.found?.query]).toEqual([["fees", "dues"], "dues"]);
+  });
+
+  it("do not stand above the results of the words before them", async () => {
+    const { client, answer } = held();
+    let shown: Searched | undefined;
+    const searches = searcher(client, "context", (now) => (shown = now));
+    const first = searches.run("fees");
+    answer("fees");
+    await first;
+    void searches.run("dues");
+    expect(shown).toEqual({ found: null, searching: true, failed: false });
+  });
+
+  it("are not asked for twice when they are the same as those on their way", () => {
+    const { client, asked } = held();
+    const searches = searcher(client, "context", () => {});
+    void searches.run("fees");
+    void searches.run("fees");
+    expect(asked).toEqual(["fees"]);
+  });
+});
+
+/** The browser's history, as far as the page uses it. */
+function browser() {
+  const entries = ["/context/search"];
+  let now = 0;
+  const go = (url: string) => readAddress(new URL(url, "https://club.example").search).q;
+  return {
+    state: null,
+    pushState: (_state: unknown, _unused: string, url?: string | URL | null) => {
+      entries.splice(++now, entries.length, String(url));
+    },
+    replaceState: (_state: unknown, _unused: string, url?: string | URL | null) => {
+      entries[now] = String(url);
+    },
+    back: () => go(entries[--now]),
+    forward: () => go(entries[++now]),
+  };
+}
+
+describe("the history of the context search page", () => {
+  it("has the first of two searches behind Back and the second behind Forward", () => {
+    const history = browser();
+    searchFor(history, "", "fees");
+    searchFor(history, "fees", "dues");
+    expect([history.back(), history.back(), history.forward(), history.forward()]).toEqual([
+      "fees",
+      "",
+      "fees",
+      "dues",
+    ]);
+  });
+
+  it("gets no new step from the same words again", () => {
+    const history = browser();
+    searchFor(history, "", "fees");
+    searchFor(history, "fees", "fees");
+    expect(history.back()).toBe("");
   });
 });

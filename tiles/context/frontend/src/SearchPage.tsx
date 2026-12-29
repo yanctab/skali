@@ -120,6 +120,21 @@ export function readAddress(search: string): Address {
 }
 
 /**
+ * The address of a search for `wanted`, put into the browser's history: a new
+ * step for other words than those searched for `now`, so that Back leads there.
+ */
+export function searchFor(
+  history: Pick<History, "state" | "pushState" | "replaceState">,
+  now: string,
+  wanted: string,
+): Address {
+  const next = { q: wanted, page: null };
+  const how = wanted === now ? "replaceState" : "pushState";
+  history[how](history.state, "", searchAddress(next));
+  return next;
+}
+
+/**
  * A search for nothing, which the server answers only a user who may search:
  * the client the shell gives a page shows that one who may not is refused.
  */
@@ -137,7 +152,7 @@ export interface Searched {
 
 const NOT_SEARCHED: Searched = { found: null, searching: false, failed: false };
 
-/** The page's searches, one after the other: `show` is given what to show. */
+/** The page's searches, where the last one asked for wins: `show` is given what to show. */
 export function searcher(client: Client, moduleId: string, show: (now: Searched) => void) {
   // The words of the last search, sent to the server unless there are none
   let asked = "";
@@ -149,9 +164,13 @@ export function searcher(client: Client, moduleId: string, show: (now: Searched)
   return {
     asked: () => asked,
     async run(wanted: string) {
+      // The same words are on their way already
+      if (wanted === asked && shown.searching) return;
       asked = wanted;
       if (!wanted) return change(NOT_SEARCHED);
-      change({ ...shown, searching: true, failed: false });
+      // Other words do not stand above the results of these
+      const found = shown.found?.query === wanted ? shown.found : null;
+      change({ found, searching: true, failed: false });
       try {
         const { hits } = await client.readModule<{ hits: Hit[] }>(
           moduleId,
@@ -195,7 +214,10 @@ export function SearchPage({ client, moduleId }: TilePageProps) {
   }, []);
 
   useEffect(() => {
-    if (ready && at.q !== searches.asked()) searches.run(at.q);
+    if (!ready || at.q === searches.asked()) return;
+    // Back or forward to other words: no hit of theirs was read last
+    setLast(null);
+    searches.run(at.q);
   }, [ready, at.q]);
 
   // Not through the shell's router, which a tile page may not import (ADR 0014)
@@ -207,10 +229,8 @@ export function SearchPage({ client, moduleId }: TilePageProps) {
   function search(event: FormEvent) {
     event.preventDefault();
     const wanted = query.trim();
-    // An empty field clears the results, also of a search still on its way
-    if (wanted && searching) return;
     setLast(null);
-    go({ q: wanted, page: null }, "replaceState");
+    setAt(searchFor(window.history, at.q, wanted));
     searches.run(wanted);
   }
 
@@ -250,9 +270,7 @@ export function SearchPage({ client, moduleId }: TilePageProps) {
                   />
                 </FormField>
               </div>
-              <Button type="submit" aria-disabled={searching}>
-                {contextTexts.search}
-              </Button>
+              <Button type="submit">{contextTexts.search}</Button>
             </form>
           </Panel>
           {failed && <Message>{contextTexts.searchFailed}</Message>}
