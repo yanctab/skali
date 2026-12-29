@@ -11,6 +11,7 @@ import {
 } from "@skali/kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SourceForm, type Source } from "./SourceForm";
+import { calendarTexts } from "./texts";
 
 /** A source as an admin is given it. */
 export interface StoredSource extends Source {
@@ -23,8 +24,6 @@ interface TabProps {
   client: Client;
   moduleId: string;
 }
-
-const count = (events: number) => `${events} ${events === 1 ? "event" : "events"}`;
 
 /** The Sources tab: the list as the server has it, and the form of a new one. */
 export function SourcesTab({ client, moduleId }: TabProps) {
@@ -57,7 +56,7 @@ export function SourcesTab({ client, moduleId }: TabProps) {
     <div className="flex max-w-2xl flex-col gap-4">
       {sources?.length === 0 && !adding && (
         <Panel>
-          <p>No sources yet. Add the club's Svenskalag calendar to fill the calendar.</p>
+          <p>{calendarTexts.noSources}</p>
         </Panel>
       )}
       {sources && (
@@ -73,7 +72,7 @@ export function SourcesTab({ client, moduleId }: TabProps) {
       {adding ? (
         <Panel>
           <SectionTitle as="h2" icon={<CalendarDays size={20} />}>
-            New source
+            {calendarTexts.newSource}
           </SectionTitle>
           <SourceForm
             source={null}
@@ -86,10 +85,10 @@ export function SourcesTab({ client, moduleId }: TabProps) {
         </Panel>
       ) : (
         <div>
-          <Button onClick={() => setAdding(true)}>Add source</Button>
+          <Button onClick={() => setAdding(true)}>{calendarTexts.addSource}</Button>
         </div>
       )}
-      {failed && <Message>The sources could not be loaded. Reload the page.</Message>}
+      {failed && <Message>{calendarTexts.sourcesUnread}</Message>}
     </div>
   );
 }
@@ -118,9 +117,9 @@ export function SourceList({ sources, save, remove }: ListProps) {
 /** Why a source was not deleted, by the server's reason. */
 function notDeleted(error: unknown): string {
   if (error instanceof ApiError && error.reason === "sync_running") {
-    return "A sync of this source is running, so nothing is deleted. Wait a minute, then try again.";
+    return calendarTexts.deleteWhileSyncing;
   }
-  return "Could not delete the source. Reload the page to see whether it is still there.";
+  return calendarTexts.sourceNotDeleted;
 }
 
 interface CardProps {
@@ -166,14 +165,15 @@ function SourceCard({ source, save, remove }: CardProps) {
             {source.name}
           </SectionTitle>
           <div className="flex flex-wrap items-center gap-2">
-            <Badge>{source.sync_daily ? "Syncs daily" : "By hand only"}</Badge>
-            <Hint as="span">{count(source.events)}</Hint>
+            <Badge>{source.sync_daily ? calendarTexts.syncsDaily : calendarTexts.byHandOnly}</Badge>
+            <Hint as="span">{calendarTexts.sourceEvents(source.events)}</Hint>
           </div>
         </div>
         {!editing && (
           <div ref={buttons} className="flex gap-2">
             <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
-              Edit<span className="sr-only"> {source.name}</span>
+              {calendarTexts.edit}
+              <span className="sr-only"> {source.name}</span>
             </Button>
             <Button
               variant="quiet"
@@ -183,7 +183,8 @@ function SourceCard({ source, save, remove }: CardProps) {
                 setAsking(true);
               }}
             >
-              Delete<span className="sr-only"> {source.name}</span>
+              {calendarTexts.delete}
+              <span className="sr-only"> {source.name}</span>
             </Button>
           </div>
         )}
@@ -202,12 +203,11 @@ function SourceCard({ source, save, remove }: CardProps) {
       {asking && (
         <ConfirmDialog
           destructive
-          confirmLabel="Delete source"
+          confirmLabel={calendarTexts.deleteSource}
           onConfirm={confirm}
           onCancel={() => setAsking(false)}
         >
-          Delete {source.name}, its {count(source.events)} and its sync log? Events added by hand
-          stay. This cannot be undone.
+          {calendarTexts.askDeleteSource(source.name, source.events)}
         </ConfirmDialog>
       )}
     </Panel>

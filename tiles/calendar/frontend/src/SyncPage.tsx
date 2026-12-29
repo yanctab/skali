@@ -12,6 +12,7 @@ import {
 } from "@skali/kit";
 import { useEffect, useRef, useState } from "react";
 import { Runs, type Run } from "./Runs";
+import { calendarTexts } from "./texts";
 
 interface Source {
   id: number;
@@ -25,23 +26,16 @@ interface Status {
   runs: Run[];
 }
 
-/** Why the server did not sync, by its reason. */
-const refusals: Record<string, string> = {
-  sync_running: "A sync of this source is already running. Wait a minute, then try again.",
-  source_unknown: "This source is no longer there. Reload the page.",
-};
-
-function refusal(error: unknown): string {
+/** Why the server did not sync. */
+export function refusal(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.status === 403) return "You may no longer sync the calendar.";
-    const known = refusals[error.reason ?? ""];
-    if (known) return known;
+    if (error.status === 403) return calendarTexts.mayNotSync;
+    if (error.reason === "sync_running") return calendarTexts.syncRunning;
+    if (error.reason === "source_unknown") return calendarTexts.sourceUnknown;
   }
   // The answer was lost, so the sync may well have run
-  return "No answer came back, and the sync may or may not have run. Press Sync now to see.";
+  return calendarTexts.syncUnanswered;
 }
-
-const events = (count: number) => `${count} ${count === 1 ? "event" : "events"}`;
 
 /** The sources, each with its button and its runs. Only `/sync/...` is called. */
 export function SyncPage({ client, moduleId }: TilePageProps) {
@@ -61,15 +55,15 @@ export function SyncPage({ client, moduleId }: TilePageProps) {
 
   return (
     <PageLayout
-      title="Sync calendar"
-      lead="Bring each source's events up to date. A sync goes on if you leave the page."
+      title={calendarTexts.syncTitle}
+      lead={calendarTexts.syncLead}
       actions={
         isAdmin && (
           <a
             href="/calendar/admin"
             className={`${buttonClass("ghost", "sm")} no-underline text-on-hero`}
           >
-            Calendar settings
+            {calendarTexts.calendarSettings}
           </a>
         )
       }
@@ -77,7 +71,7 @@ export function SyncPage({ client, moduleId }: TilePageProps) {
       <div className="flex max-w-2xl flex-col gap-4">
         {sources?.length === 0 && (
           <Panel>
-            <p>No sources yet. An admin adds them in Calendar settings.</p>
+            <p>{calendarTexts.noSourcesToSync}</p>
           </Panel>
         )}
         {sources?.map((source) => (
@@ -90,9 +84,7 @@ export function SyncPage({ client, moduleId }: TilePageProps) {
             read={() => client.readModule<Status>(moduleId, `/sync/sources/${source.id}`)}
           />
         ))}
-        {failed && (
-          <Message>The sources could not be loaded. Reload the page to try again.</Message>
-        )}
+        {failed && <Message>{calendarTexts.syncSourcesUnread}</Message>}
       </div>
     </PageLayout>
   );
@@ -165,44 +157,39 @@ export function SourceSync({ source, sync, read }: SourceSyncProps) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 flex-col items-start gap-1">
             <SectionTitle as="h2">{source.name}</SectionTitle>
-            <Badge>{source.sync_daily ? "Syncs daily" : "By hand only"}</Badge>
+            <Badge>{source.sync_daily ? calendarTexts.syncsDaily : calendarTexts.byHandOnly}</Badge>
           </div>
           <div ref={button}>
             <Button disabled={running} onClick={() => start(false)}>
-              {running ? "Syncing" : "Sync now"}
+              {running ? calendarTexts.syncing : calendarTexts.syncNow}
               <span className="sr-only"> {source.name}</span>
             </Button>
           </div>
         </div>
         {/* There from the start, so that a screen reader hears it fill */}
         <div role="status">
-          {running && <p className="pt-3">Fetching the calendar. This can take a minute.</p>}
-          {run?.result === "ok" && <p className="pt-3 font-semibold">Synced.</p>}
+          {running && <p className="pt-3">{calendarTexts.syncFetching}</p>}
+          {run?.result === "ok" && <p className="pt-3 font-semibold">{calendarTexts.syncDone}</p>}
           {run?.result === "stopped" && (
             <p className="pt-3">
-              <strong>Stopped, nothing is changed.</strong> The sync would have deleted{" "}
-              {events(run.deleted)}.
+              <strong>{calendarTexts.syncStopped}</strong>{" "}
+              {calendarTexts.syncWouldDelete(run.deleted)}
             </p>
           )}
         </div>
       </div>
-      {run?.result === "failed" && (
-        <Message>The sync failed, nothing is changed: {run.error}.</Message>
-      )}
+      {run?.result === "failed" && <Message>{calendarTexts.syncFailed(run.error)}</Message>}
       {message && <Message>{message}</Message>}
-      {unread && (
-        <Message>The syncs of {source.name} could not be loaded. Reload the page.</Message>
-      )}
+      {unread && <Message>{calendarTexts.syncsUnread(source.name)}</Message>}
       {status && <Runs runs={status.runs} />}
       {asking && run && (
         <ConfirmDialog
           destructive
-          confirmLabel="Delete and sync"
+          confirmLabel={calendarTexts.deleteAndSync}
           onConfirm={() => start(true)}
           onCancel={() => setAsking(false)}
         >
-          Syncing {source.name} would delete {events(run.deleted)}, more than half of those stored
-          from 30 days ago on. Go on? The calendar is fetched again, so the number can differ.
+          {calendarTexts.askSyncDeleting(source.name, run.deleted)}
         </ConfirmDialog>
       )}
     </Panel>

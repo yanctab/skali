@@ -85,6 +85,11 @@ Where a note says the developer chose, the other word was weighed and turned dow
 | cancelled | inställd | |
 | sync (verb, noun) | synka, synkning | Shorter than "synkronisera", and common |
 | sync date | synkdatum | No page shows one today |
+| sync log | synklogg | |
+| synced, failed, stopped (a run) | synkad, misslyckad, stoppad | After a sync: "Synkningen är klar." |
+| skipped | hoppades över | |
+| team suffix | lagtillägg | |
+| cup words, practice words | cupord, träningsord | The words that mark an event as a cup or a practice |
 | weekend post | helginlägg | "Inlägg" is what the mail of today calls it |
 | post picture, post text | inläggsbild, inläggstext | |
 | background | bakgrundsbild | |
