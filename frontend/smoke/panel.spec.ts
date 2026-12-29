@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 // The browser tests, against the whole stack. The account is the admin of `skali seed`.
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -167,11 +167,11 @@ async function flip(page: Page, path: string, name: string, api: string) {
   const before = await flipped.isChecked();
   await page.route(api, async (route) => {
     if (route.request().method() !== "PATCH") {
-      return route.continue();
+      return route.fallback();
     }
     writes++;
     await new Promise<void>((resolve) => (answer = resolve));
-    await (refuse ? route.fulfill({ status: 500 }) : route.continue());
+    await (refuse ? route.fulfill({ status: 500 }) : route.fallback());
   });
   const press = async () => {
     const sent = writes;
@@ -231,11 +231,11 @@ test("Save on the General page keeps the keyboard focus while it saves", async (
   await page.goto("/admin/general");
   await page.route("**/api/admin/settings", async (route) => {
     if (route.request().method() !== "PUT") {
-      return route.continue();
+      return route.fallback();
     }
     writes++;
     await new Promise<void>((resolve) => (answer = resolve));
-    await route.continue();
+    await route.fallback();
   });
 
   await page.getByLabel("Timezone").fill("europe/stockholm");

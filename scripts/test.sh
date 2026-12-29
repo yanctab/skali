@@ -9,10 +9,12 @@
 # test variant is generated, in .skali/test/.
 #
 #   test.sh [target] [--rust | --frontend] [--no-variants]
+#   test.sh --smoke
 #
 # A target (a tile or a crate) runs only its tests, and no variant checks.
 # --rust and --frontend run one side's tests. The variant checks go with the
 # Rust side, so --frontend leaves them out, as does --no-variants.
+# --smoke runs only the browser smoke test (skali only), and goes alone.
 #
 # A tile's page tests are the test files in frontend/ui/src that import from
 # the tile's frontend, found on every run. Only a file's own imports count: a
@@ -25,16 +27,19 @@
 # two runs at once use up the connections of one Postgres.
 source "$(dirname "$0")/lib.sh"
 
-usage="usage: just test [target] [--rust | --frontend] [--no-variants]"
+usage="usage: just test [target] [--rust | --frontend] [--no-variants], or just test --smoke"
 target=""
 run_rust=true
 run_frontend=true
 check_variants=true
+smoke_only=false
+arguments=$#
 while (($#)); do
     case "$1" in
         --rust) run_frontend=false ;;
         --frontend) run_rust=false check_variants=false ;;
         --no-variants) check_variants=false ;;
+        --smoke) smoke_only=true ;;
         -*) die "unknown option '$1': $usage" ;;
         *)
             [[ -z "$target" ]] || die "only one target at a time: $usage"
@@ -43,6 +48,11 @@ while (($#)); do
     esac
     shift
 done
+if $smoke_only; then
+    ((arguments == 1)) || die "--smoke goes alone: $usage"
+    [[ "$REPO_DIR" == "$SKALI_DIR" ]] || die "only skali itself has a smoke test"
+    exec "$SKALI_DIR/scripts/smoke.sh"
+fi
 $run_rust || $run_frontend || die "--rust and --frontend exclude each other: $usage"
 
 # Prints the page tests of tile <id>, as paths in frontend/ui. The panel app is

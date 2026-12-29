@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests which page tests `just test <tile>` runs, the way a variant repo uses
-# the recipe, in a temporary repo outside this one. pnpm is a stand-in (a
-# system boundary) that records what it was asked to run. Part of `just selftest`.
+# the recipe, in a temporary repo outside this one, and what `just test --smoke`
+# runs, in a stand-in for skali's own repo. pnpm is a stand-in (a system
+# boundary) that records what it was asked to run. Part of `just selftest`.
 set -euo pipefail
 
 skali="$(cd "$(dirname "$0")/.." && pwd)"
@@ -92,6 +93,51 @@ rust_side_only() {
     [[ ! -s "$tmp/pnpm.log" ]] && ! grep -q 'page tests' "$tmp/said" || { cat "$tmp/said" "$tmp/pnpm.log"; return 1; }
 }
 check "just test <tile> --rust runs no page tests" rust_side_only
+
+# skali's own repo, as far as --smoke goes: the real recipe and script, and a
+# stand-in for the smoke test itself, which needs a database and a browser
+own="$tmp/own"
+mkdir -p "$own/scripts"
+cp "$skali/skali.just" "$own/"
+cp "$skali/scripts/lib.sh" "$skali/scripts/test.sh" "$own/scripts/"
+echo "import 'skali.just'" > "$own/justfile"
+cat > "$own/scripts/smoke.sh" << 'SMOKE'
+#!/usr/bin/env bash
+echo smoke >> "$SMOKE_LOG"
+[[ -z "${FAILING_SMOKE:-}" ]]
+SMOKE
+printf '#!/usr/bin/env bash\necho "cargo $*" >> "$PNPM_LOG"\n' > "$tmp/bin/cargo"
+chmod +x "$own/scripts/smoke.sh" "$tmp/bin/cargo"
+
+# own_recipe <args...>: `just test <args>` in it
+own_recipe() {
+    : > "$tmp/pnpm.log"
+    : > "$tmp/smoke.log"
+    env -C "$own" PATH="$tmp/bin:$PATH" PNPM_LOG="$tmp/pnpm.log" SMOKE_LOG="$tmp/smoke.log" just test "$@"
+}
+
+runs_only_the_smoke_test() {
+    own_recipe --smoke || return 1
+    [[ "$(cat "$tmp/smoke.log")" == smoke && ! -s "$tmp/pnpm.log" ]] || { cat "$tmp/smoke.log" "$tmp/pnpm.log"; return 1; }
+}
+check "just test --smoke runs the smoke test and nothing else" runs_only_the_smoke_test
+a_failing_smoke_test_fails_the_recipe() {
+    ! FAILING_SMOKE=1 own_recipe --smoke && [[ "$(cat "$tmp/smoke.log")" == smoke ]]
+}
+check "just test --smoke fails when the smoke test fails" a_failing_smoke_test_fails_the_recipe
+
+refuses_and_says() { # refuses_and_says <message> <command...>
+    local message="$1"
+    shift
+    ! "$@" > "$tmp/said" 2>&1 && grep -q -- "$message" "$tmp/said" && [[ ! -s "$tmp/smoke.log" ]] ||
+        { cat "$tmp/said"; return 1; }
+}
+for other in --rust --frontend --no-variants hello; do
+    check "just test --smoke $other is refused" refuses_and_says "--smoke goes alone" own_recipe --smoke "$other"
+done
+: > "$tmp/smoke.log"
+check "just test --smoke in a variant repo says that it has no smoke test" \
+    refuses_and_says "only skali itself has a smoke test" recipe --smoke
 
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) failed."
