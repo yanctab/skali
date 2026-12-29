@@ -63,9 +63,10 @@ events it moves.
 ## The texts of the pages
 
 The club calendar, the team calendar and the game schedule are in the language in force, with their
-views, filters and event form; their texts are in `frontend/src/texts/`, `en.ts` and `sv.ts`
-([ADR 0032](../../docs/adr/0032-interface-language.md)). Titles, team names and venues are shown as
-written.
+views, filters and event form, and so are Sync calendar and the calendar's sources; their texts are
+in `frontend/src/texts/`, `en.ts` and `sv.ts`
+([ADR 0032](../../docs/adr/0032-interface-language.md)). Titles, team names, venues and the names of
+sources are shown as written, and so is the error of a failed sync, which is stored in English.
 
 ## The language of the weekend post
 

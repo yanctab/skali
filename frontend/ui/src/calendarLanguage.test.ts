@@ -14,11 +14,30 @@ import { missing, newFields, refusal } from "../../../tiles/calendar/frontend/sr
 import { EventList } from "../../../tiles/calendar/frontend/src/EventList";
 import { FilterControls, TeamPicker } from "../../../tiles/calendar/frontend/src/FilterControls";
 import { emptyText, filtersLabel, noFilter } from "../../../tiles/calendar/frontend/src/query";
+import {
+  refusal as sourceRefusal,
+  SourceForm,
+} from "../../../tiles/calendar/frontend/src/SourceForm";
+import { SourceList, SourcesTab } from "../../../tiles/calendar/frontend/src/Sources";
+import { Runs, type Run } from "../../../tiles/calendar/frontend/src/Runs";
 import type { CalendarEvent } from "../../../tiles/calendar/frontend/src/schedule";
+import {
+  refusal as syncRefusal,
+  SourceSync,
+  SyncPage,
+} from "../../../tiles/calendar/frontend/src/SyncPage";
 import { views } from "../../../tiles/calendar/frontend/src/view";
 
 /** What people have written, and names, which no language changes. */
-const written = ["Youth Red", "Autumn party", "North Hall", "Spring series", "Red – Blue", "HT-98"];
+const written = [
+  "Youth Red",
+  "Autumn party",
+  "North Hall",
+  "Spring series",
+  "Red – Blue",
+  "HT-98",
+  "no answer",
+];
 
 /** Names, and words that Swedish writes as English does. */
 const same = ["Svenskalag", "Skali", "Match", "Cup", "September"];
@@ -185,4 +204,126 @@ describe("a refused save or delete of an event", () => {
     const said = () => `<p>${refusal(new ApiError(status, reason))}</p>`;
     expect(english(() => said())).toEqual([]);
   });
+});
+
+const run: Run = {
+  id: 1,
+  trigger: "schedule",
+  started_at: "2098-09-01T05:00:00+02:00",
+  result: "ok",
+  added: 1,
+  updated: 1,
+  cancelled: 1,
+  deleted: 1,
+  error: null,
+  skipped: [],
+  skipped_count: 0,
+};
+
+const reasons = ["no_start", "no_uid", "same_uid", "recurrence_not_understood"] as const;
+
+const runs = h(Runs, {
+  runs: [
+    {
+      ...run,
+      skipped: [{ title: "Autumn party", date: null, reason: "no_start" }],
+      skipped_count: 1,
+    },
+    {
+      ...run,
+      id: 2,
+      trigger: "manual",
+      result: "failed",
+      error: "no answer",
+      skipped: reasons.map((reason) => ({ title: "Autumn party", date: "2098-09-01", reason })),
+      skipped_count: 7,
+    },
+    { ...run, id: 3, trigger: "cli", result: "stopped", error: "no answer" },
+  ],
+});
+
+const sourceSync = (sync_daily: boolean) =>
+  h(SourceSync, {
+    source: { id: 1, name: "Youth Red", sync_daily },
+    sync: async () => run,
+    read: async () => ({ runs: [] }),
+  });
+
+describe("Sync calendar in the chosen language", () => {
+  it.each<[string, () => ReactElement]>([
+    ["on the page", () => h(SyncPage, page)],
+    ["at a source that syncs daily", () => sourceSync(true)],
+    ["at a source that is synced by hand", () => sourceSync(false)],
+    ["in the runs", () => runs],
+    ["without runs", () => h(Runs, { runs: [] })],
+  ])("leaves no English text in Swedish %s", (_, shown) => {
+    expect(english(() => renderToStaticMarkup(shown()))).toEqual([]);
+  });
+
+  it.each([
+    [409, "sync_running"],
+    [404, "source_unknown"],
+    [403, null],
+    [500, null],
+  ])("explains in Swedish why there is no sync: %s %s", (status, reason) => {
+    const said = () => `<p>${syncRefusal(new ApiError(status, reason))}</p>`;
+    expect(english(said)).toEqual([]);
+  });
+
+  it("counts in a run by the plural of Swedish", () => {
+    const said = (count: number) => {
+      const of = { added: count, updated: count, cancelled: count, deleted: count };
+      return renderToStaticMarkup(h(Runs, { runs: [{ ...run, ...of }] })).replace(/\d+/g, "");
+    };
+    setLanguage("sv");
+    try {
+      expect(said(1)).not.toEqual(said(2));
+    } finally {
+      setLanguage("en");
+    }
+  });
+});
+
+const source = (id: number, events: number, sync_daily: boolean) => ({
+  id,
+  events,
+  sync_daily,
+  name: "Youth Red",
+  kind: "svenskalag" as const,
+  url: "",
+  team_suffix: "",
+  cup_words: ["Cup"],
+  practice_words: ["träning"],
+});
+
+describe("the calendar's sources in the chosen language", () => {
+  const save = async () => {};
+
+  it.each<[string, () => ReactElement]>([
+    ["on the tab", () => h(SourcesTab, { client: client as never, moduleId: "calendar" })],
+    [
+      "in the list",
+      () =>
+        h(SourceList, {
+          sources: [source(1, 1, true), source(2, 12, false)],
+          save,
+          remove: save,
+        }),
+    ],
+    ["in the form of a new source", () => h(SourceForm, { source: null, save })],
+    [
+      "in the form of a stored source",
+      () => h(SourceForm, { source: source(1, 1, true), save, cancel: nothing }),
+    ],
+  ])("leaves no English text in Swedish %s", (_, shown) => {
+    expect(english(() => renderToStaticMarkup(shown()))).toEqual([]);
+  });
+
+  it.each(["name_empty", "name_taken", "url_not_https", null])(
+    "explains in Swedish why a source is not saved: %s",
+    (reason) => {
+      const said = () => `<p>${sourceRefusal(new ApiError(400, reason))}</p>`;
+      expect(english(said)).toEqual([]);
+    },
+  );
 });

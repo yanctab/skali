@@ -1,6 +1,7 @@
 import { ApiError } from "@skali/client";
 import { Button, Checkbox, FormField, Message, TextInput } from "@skali/kit";
 import { useState, type FormEvent } from "react";
+import { calendarTexts } from "./texts";
 
 /** A source as it is written. */
 export interface Source {
@@ -14,16 +15,13 @@ export interface Source {
   practice_words: string[];
 }
 
-/** Why the server refused a source, by its reason. */
-const refusals: Record<string, string> = {
-  name_empty: "The source needs a name.",
-  name_taken: "Another source already has this name.",
-  url_not_https: "The calendar address has to start with https:// or webcal://.",
-};
-
+/** Why the server refused a source. */
 export function refusal(error: unknown): string {
   const reason = error instanceof ApiError ? error.reason : null;
-  return refusals[reason ?? ""] ?? "Could not save the source. Try again.";
+  if (reason === "name_empty") return calendarTexts.sourceNameEmpty;
+  if (reason === "name_taken") return calendarTexts.sourceNameTaken;
+  if (reason === "url_not_https") return calendarTexts.sourceUrlNotHttps;
+  return calendarTexts.sourceNotSaved;
 }
 
 /** The source as the fields show it; for a new one, what it starts with. */
@@ -90,45 +88,33 @@ export function SourceForm({ source, save, cancel }: SourceFormProps) {
   return (
     <form onSubmit={submit} className="flex max-w-sm flex-col gap-4">
       {message && <Message>{message}</Message>}
-      <FormField label="Name">
+      <FormField label={calendarTexts.sourceName}>
         <TextInput required {...input("name")} />
       </FormField>
-      <FormField
-        label="Calendar address"
-        hint="From Svenskalag. It can hold a private key, so share it with no one."
-      >
+      <FormField label={calendarTexts.sourceUrl} hint={calendarTexts.sourceUrlHint}>
         <TextInput required inputMode="url" autoCapitalize="none" {...input("url")} />
       </FormField>
-      <FormField
-        label="Team suffix"
-        hint="What the calendar adds to a team's name, such as the club's."
-      >
+      <FormField label={calendarTexts.teamSuffix} hint={calendarTexts.teamSuffixHint}>
         <TextInput {...input("teamSuffix")} />
       </FormField>
-      <FormField
-        label="Cup words"
-        hint="A title with one of these is a cup. Separate them with commas."
-      >
+      <FormField label={calendarTexts.cupWords} hint={calendarTexts.cupWordsHint}>
         <TextInput {...input("cupWords")} />
       </FormField>
-      <FormField
-        label="Practice words"
-        hint="A title with one of these is a practice. Separate them with commas."
-      >
+      <FormField label={calendarTexts.practiceWords} hint={calendarTexts.practiceWordsHint}>
         <TextInput {...input("practiceWords")} />
       </FormField>
       <Checkbox
-        label="Sync every day"
+        label={calendarTexts.syncEveryDay}
         checked={form.syncDaily}
         onChange={(event) => setForm({ ...form, syncDaily: event.target.checked })}
       />
       <div className="flex items-center gap-2">
         <Button type="submit" disabled={waiting}>
-          {source ? "Save source" : "Add source"}
+          {source ? calendarTexts.saveSource : calendarTexts.addSource}
         </Button>
         {cancel && (
           <Button variant="quiet" onClick={cancel}>
-            Cancel
+            {calendarTexts.cancelForm}
           </Button>
         )}
       </div>

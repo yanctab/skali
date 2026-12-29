@@ -1,4 +1,5 @@
 import { Badge, LeadNote, Row, RowList, inWords } from "@skali/kit";
+import { calendarTexts } from "./texts";
 
 /** One sync, as the log has it. The counts of a stopped one are of what it did not do. */
 export interface Run {
@@ -24,31 +25,32 @@ export interface SkippedEvent {
   reason: "no_start" | "no_uid" | "same_uid" | "recurrence_not_understood";
 }
 
-const triggers: Record<Run["trigger"], string> = {
-  manual: "Sync now",
-  cli: "Command",
-  schedule: "Daily",
-};
+// Asked for where they are shown: the language is not known before
+function triggered(trigger: Run["trigger"]): string {
+  if (trigger === "manual") return calendarTexts.syncNow;
+  return trigger === "cli" ? calendarTexts.byCommand : calendarTexts.byDaily;
+}
 
 // In the words of the command
-const reasons: Record<SkippedEvent["reason"], string> = {
-  no_start: "no readable start",
-  no_uid: "no uid",
-  same_uid: "the uid of an earlier event",
-  recurrence_not_understood: "recurrence not understood",
-};
+function skippedFor(reason: SkippedEvent["reason"]): string {
+  return {
+    no_start: calendarTexts.skippedNoStart,
+    no_uid: calendarTexts.skippedNoUid,
+    same_uid: calendarTexts.skippedSameUid,
+    recurrence_not_understood: calendarTexts.skippedRecurrence,
+  }[reason];
+}
 
-const results: Record<Run["result"], string> = {
-  ok: "Synced",
-  failed: "Failed",
-  stopped: "Stopped",
-};
+function resulted(result: Run["result"]): string {
+  if (result === "ok") return calendarTexts.resultOk;
+  return result === "failed" ? calendarTexts.resultFailed : calendarTexts.resultStopped;
+}
 
 function said({ result, added, updated, cancelled, deleted, error }: Run): string {
-  const counts = `${added} added, ${updated} updated, ${cancelled} cancelled, ${deleted} deleted`;
+  const counts = calendarTexts.runCounts(added, updated, cancelled, deleted);
   if (result === "ok") return `${counts}.`;
-  if (result === "failed") return `Why: ${error}.`;
-  return `Why: ${error}. It would have been ${counts}.`;
+  if (result === "failed") return calendarTexts.runWhy(error);
+  return calendarTexts.runWhyStopped(error, counts);
 }
 
 function shortDate(time: string, year?: "numeric"): string {
@@ -61,16 +63,14 @@ function Skipped({ skipped, skipped_count }: Run) {
   const leftOut = skipped_count - skipped.length;
   return (
     <>
-      <p className="pt-1">
-        {skipped_count} {skipped_count === 1 ? "event" : "events"} skipped:
-      </p>
+      <p className="pt-1">{calendarTexts.eventsSkipped(skipped_count)}</p>
       <ul>
         {skipped.map(({ title, date, reason }, index) => (
           <li key={index}>
-            {`${date ? shortDate(date, "numeric") : "no date"}, ${title}: ${reasons[reason]}`}
+            {`${date ? shortDate(date, "numeric") : calendarTexts.noDate}, ${title}: ${skippedFor(reason)}`}
           </li>
         ))}
-        {leftOut > 0 && <li>and {leftOut} more</li>}
+        {leftOut > 0 && <li>{calendarTexts.andMore(leftOut)}</li>}
       </ul>
     </>
   );
@@ -78,7 +78,7 @@ function Skipped({ skipped, skipped_count }: Run) {
 
 /** The last syncs of a source, the latest first. */
 export function Runs({ runs }: { runs: Run[] }) {
-  if (runs.length === 0) return <p className="text-muted">No syncs yet.</p>;
+  if (runs.length === 0) return <p className="text-muted">{calendarTexts.noSyncs}</p>;
   return (
     <RowList>
       {runs.map((run) => (
@@ -90,11 +90,11 @@ export function Runs({ runs }: { runs: Run[] }) {
               <LeadNote>{shortDate(run.started_at)}</LeadNote>
             </>
           }
-          title={results[run.result]}
+          title={resulted(run.result)}
           marks={
             <>
-              <Badge>{triggers[run.trigger]}</Badge>
-              {run.result !== "ok" && <Badge tone="danger">Nothing changed</Badge>}
+              <Badge>{triggered(run.trigger)}</Badge>
+              {run.result !== "ok" && <Badge tone="danger">{calendarTexts.nothingChanged}</Badge>}
             </>
           }
         >

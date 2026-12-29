@@ -39,26 +39,6 @@
       "count": 3
     }
   },
-  "tiles/calendar/frontend/src/Runs.tsx": {
-    "skali/page-texts": {
-      "count": 21
-    }
-  },
-  "tiles/calendar/frontend/src/SourceForm.tsx": {
-    "skali/page-texts": {
-      "count": 17
-    }
-  },
-  "tiles/calendar/frontend/src/Sources.tsx": {
-    "skali/page-texts": {
-      "count": 14
-    }
-  },
-  "tiles/calendar/frontend/src/SyncPage.tsx": {
-    "skali/page-texts": {
-      "count": 24
-    }
-  },
   "tiles/calendar/frontend/src/post/Background.tsx": {
     "skali/page-texts": {
       "count": 10
