@@ -65,6 +65,10 @@ export const en = {
   delete: "Delete",
   deleteQuestion: (email: string) =>
     `Delete ${email}? Their name, email and logins are erased. This cannot be undone.`,
+  deleteRegisteredQuestion: (name: string) =>
+    `Delete ${name}? Their name is erased. This cannot be undone.`,
+  deleteInvitedQuestion: (email: string) =>
+    `Delete ${email}? Their name and email are erased. This cannot be undone.`,
   deleteFailed: "Could not delete the user. Try again.",
   manageGroups: "Manage groups",
   inNoGroup: "In no group.",

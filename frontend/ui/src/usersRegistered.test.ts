@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import { addUser } from "./addUser";
+import { deleteQuestion } from "./deleteQuestion";
 import { InviteForm } from "./InviteForm";
 import { SessionProvider } from "./session";
 import { SetupLink } from "./SetupLink";
@@ -138,6 +139,52 @@ describe("a registered user in the list", () => {
     } finally {
       setLanguage("en");
     }
+  });
+});
+
+describe("two users with the same name", () => {
+  it("are told apart by the mark of the one without an address, and the other's address", () => {
+    const seen = [bo, { ...invited, id: 3, status: "active" as const }].map((user) => {
+      const html = item(user);
+      return [html.includes(`>${usersTexts.registered}<`), html.includes(">bo@club.example<")];
+    });
+    expect(seen).toEqual([
+      [true, false],
+      [false, true],
+    ]);
+  });
+});
+
+describe("the question before deleting a user", () => {
+  const asked = (user: UserSummary) => {
+    const english = deleteQuestion(user);
+    setLanguage("sv");
+    try {
+      return [english, deleteQuestion(user)];
+    } finally {
+      setLanguage("en");
+    }
+  };
+
+  it("names only the name of a registered user", () => {
+    expect(asked(bo)).toEqual([
+      "Delete Bo Berg? Their name is erased. This cannot be undone.",
+      "Radera Bo Berg? Användarens namn tas bort. Det går inte att ångra.",
+    ]);
+  });
+
+  it("names the name and the address of an invited user, who has no logins yet", () => {
+    expect(asked(invited)).toEqual([
+      "Delete bo@club.example? Their name and email are erased. This cannot be undone.",
+      "Radera bo@club.example? Användarens namn och e-postadress tas bort. Det går inte att ångra.",
+    ]);
+  });
+
+  it("is unchanged for a user with an address and logins", () => {
+    expect(asked({ ...invited, status: "active" })).toEqual([
+      "Delete bo@club.example? Their name, email and logins are erased. This cannot be undone.",
+      "Radera bo@club.example? Användarens namn, e-postadress och inloggningar tas bort. Det går inte att ångra.",
+    ]);
   });
 });
 

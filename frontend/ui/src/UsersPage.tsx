@@ -15,6 +15,7 @@ import {
 import { useEffect, useState } from "react";
 import { AddressForm } from "./AddressForm";
 import { client } from "./client";
+import { deleteQuestion } from "./deleteQuestion";
 import { InviteForm } from "./InviteForm";
 import { Reveal } from "./Reveal";
 import { useSession } from "./session";
@@ -208,7 +209,7 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
             },
             failed: usersTexts.deleteFailed,
             confirm: {
-              question: usersTexts.deleteQuestion(name),
+              question: deleteQuestion(user),
               label: usersTexts.delete,
               destructive: true,
             },
