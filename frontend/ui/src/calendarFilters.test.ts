@@ -23,7 +23,7 @@ it("offers the teams, season, kinds, origins and club events", () => {
   );
   const offered = [
     ...["All teams", "All seasons", "HT-98", "VT-98"],
-    ...["Match", "Cup", "Practice", "Event", "Svenskalag", "Skali", "Show club events"],
+    ...["Match", "Cup", "Practice", "Event", "Svenskalag", "skali", "Show club events"],
   ];
   expect(offered.filter((text) => !html.includes(`${text}<`))).toEqual([]);
 });

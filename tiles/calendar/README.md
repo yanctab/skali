@@ -213,7 +213,7 @@ A feed that is cut off or not UTF-8 is refused.
 A sync without a saved file fetches the source's address:
 
 - over `https` only, also after a redirect, with at most 5 redirects and no `Referer`;
-- within 60 seconds for the whole fetch, the answer's body included;
+- within 30 seconds for the connection, and 60 seconds for the whole fetch, the answer's body included;
 - with `User-Agent: skali-calendar/<version>`;
 - reading at most 20 MB, counted as it arrives. Nothing is asked for compressed, and nothing is
   unpacked.

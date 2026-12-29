@@ -9,6 +9,9 @@ use std::time::Duration;
 
 use reqwest::redirect::Policy;
 
+/// For the connection, the TLS handshake included. reqwest gives up on a
+/// connection that nobody answers after this long whatever [`TIMEOUT`] says.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// For the whole fetch, the body included.
 const TIMEOUT: Duration = Duration::from_secs(60);
 /// The largest calendar that is read.
@@ -19,6 +22,7 @@ const MAX_REDIRECTS: usize = 5;
 pub async fn calendar(url: &str) -> Result<Vec<u8>, String> {
     let builder = reqwest::Client::builder()
         .https_only(true)
+        .connect_timeout(CONNECT_TIMEOUT)
         .timeout(TIMEOUT)
         .redirect(Policy::limited(MAX_REDIRECTS))
         .referer(false)
@@ -46,7 +50,9 @@ pub async fn calendar(url: &str) -> Result<Vec<u8>, String> {
 }
 
 fn reason(error: reqwest::Error) -> String {
-    let reason = if error.is_timeout() {
+    let reason = if error.is_connect() && error.is_timeout() {
+        "could not connect to the calendar server within 30 seconds"
+    } else if error.is_timeout() {
         "the calendar server did not answer within 60 seconds"
     } else if error.is_redirect() {
         "the calendar address redirects to one that is not https, or more than 5 times"

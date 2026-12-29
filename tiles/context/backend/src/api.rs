@@ -85,8 +85,8 @@ async fn delete(ctx: &Ctx) -> Result<Response, ()> {
 }
 
 /// `GET /admin/source/defaults`: what setting up a source starts from.
-pub async fn defaults(_ctx: Ctx) -> Json<Source> {
-    Json(source::defaults())
+pub async fn defaults(ctx: Ctx) -> Json<Source> {
+    Json(source::defaults(ctx.language()))
 }
 
 /// The body of Crawl now.

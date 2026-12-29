@@ -19,6 +19,7 @@ Where a note says the developer chose, the other word was weighed and turned dow
 | registered (a user) | registrerad | A user with a name and no email address: no login and no mail |
 | link (a coach to a user) | koppla | The link is a "koppling" |
 | member | medlem | Both of the organization and of a group |
+| club (the organization) | klubb | Chosen by the developer, over "förening", as skali writes elsewhere: "Klubbkalender", "Sidor om klubben" |
 | admin (a person) | administratör | Written out; the menu heading "Admin" is "Administration" |
 | access (to a tile) | behörighet | "Vem får använda" where a sentence reads better. Not "åtkomst", which is the technical word |
 | the public | alla | The mark on a tile is "Öppen för alla" |

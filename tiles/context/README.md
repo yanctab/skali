@@ -48,7 +48,9 @@ One source per deployment, set up on the Svenskalag tab of `context-admin`.
 | "Remove" lines (Advanced) | `remove` | `×`, `Redigera sidrubrik`, `Spara`, `Avbryt` |
 
 The default sections. There is no catch-all section, so a page that matches no section is not
-fetched; an admin adds the patterns of the organization's own teams.
+fetched; an admin adds the patterns of the organization's own teams. Their names and
+descriptions are offered in the language in force, here in English; what an admin saves is kept
+as written.
 
 | Section | Patterns | Interval |
 |---|---|---|

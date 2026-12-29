@@ -411,13 +411,14 @@ impl<'a> Writer<'a> {
 mod tests {
     use super::*;
     use crate::source;
+    use skali_module_api::Language;
     use url::Url;
 
     const FEES: &str = include_str!("../tests/fixtures/example-club-fees.html");
 
     fn extracted(html: &str) -> Extracted {
         let base = Url::parse("https://club.example/sida/1/avgifter").unwrap();
-        extract(html, &base, &source::defaults())
+        extract(html, &base, &source::defaults(Language::new("en")))
     }
 
     const NEWS: &str = include_str!("../tests/fixtures/example-club-news.html");
@@ -519,13 +520,13 @@ mod tests {
     fn a_form_around_the_whole_page_leaves_its_text_and_title() {
         let base = Url::parse("https://club.example/sida/1").unwrap();
         // With the listed ids, and with none of them
-        let mut unlisted = source::defaults();
+        let mut unlisted = source::defaults(Language::new("en"));
         unlisted.content_ids.clear();
         for html in [
             include_str!("../tests/fixtures/example-club-aspnet-container.html"),
             include_str!("../tests/fixtures/example-club-aspnet-sitecol.html"),
         ] {
-            for source in [&source::defaults(), &unlisted] {
+            for source in [&source::defaults(Language::new("en")), &unlisted] {
                 let page = extract(html, &base, source);
                 assert_eq!(
                     (page.title.as_str(), page.markdown.as_str()),
@@ -576,7 +577,7 @@ mod tests {
     #[test]
     fn the_sites_footer_is_left_out_whatever_the_cut_lines_are() {
         let base = Url::parse("https://club.example/sida/1").unwrap();
-        let mut source = source::defaults();
+        let mut source = source::defaults(Language::new("en"));
         source.cut_at.clear();
         let page = extract(
             r#"<div id="siteCol"><p>Text.</p><div class="footer"><div class="footer-footer">
@@ -593,10 +594,10 @@ mod tests {
     #[test]
     fn of_a_page_with_a_main_column_only_that_is_read() {
         let base = Url::parse("https://club.example/").unwrap();
-        let mut unlisted = source::defaults();
+        let mut unlisted = source::defaults(Language::new("en"));
         unlisted.content_ids.clear();
         let html = include_str!("../tests/fixtures/example-club-columns.html");
-        for source in [&source::defaults(), &unlisted] {
+        for source in [&source::defaults(Language::new("en")), &unlisted] {
             let page = extract(html, &base, source);
             assert_eq!(
                 (page.title.as_str(), page.markdown.as_str()),
@@ -615,7 +616,7 @@ mod tests {
             let html = format!(
                 "<head>{head}</head><body><div id=\"siteCol\"><h1>Cup won</h1></div></body>"
             );
-            extract(&html, &base, &source::defaults()).title
+            extract(&html, &base, &source::defaults(Language::new("en"))).title
         };
         assert_eq!(
             [

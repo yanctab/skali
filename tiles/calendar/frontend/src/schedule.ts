@@ -55,8 +55,8 @@ export function today(timezone?: string): string {
   }
 }
 
-/** A day in words, such as `Saturday 16 August`, with the year when it is not this one. */
-export function dayName(date: string): string {
+/** A day as running text writes it: in Swedish, without a capital letter. */
+export function dayInText(date: string): string {
   const words = inWords(date, {
     weekday: "long",
     day: "numeric",
@@ -64,7 +64,12 @@ export function dayName(date: string): string {
     year: date.slice(0, 4) === today().slice(0, 4) ? undefined : "numeric",
   });
   // A year brings a comma with it: left out, so that all headings read alike
-  return capitalised(words.replace(",", ""));
+  return words.replace(",", "");
+}
+
+/** A day in words, such as `Saturday 16 August`, with the year when it is not this one. */
+export function dayName(date: string): string {
+  return capitalised(dayInText(date));
 }
 
 /** The events under the day each starts on; they come in time order. */
