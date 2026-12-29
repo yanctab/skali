@@ -143,11 +143,10 @@ export function PostRows({ post, unticked, onTick, names = {}, refused, onName }
                     checked={ticked}
                     onChange={(event) => onTick(row.id, event.target.checked)}
                     label={
-                      <span className="flex flex-col gap-1">
-                        <span className="flex flex-wrap items-center gap-2">
-                          <span className="font-semibold tabular-nums">
-                            {clock(drawn.starts_at)}
-                          </span>
+                      // The time in a column of its own, so that what wraps stays beside it
+                      <span className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1">
+                        <span className="font-semibold tabular-nums">{clock(drawn.starts_at)}</span>
+                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           {/* A home match of the feed can be of no team */}
                           {drawn.chips[0] && <Badge tone="primary">{drawn.chips[0]}</Badge>}
                           {drawn.chips[0] && (drawn.chips[1] || drawn.opponent) && <span>–</span>}
@@ -158,7 +157,9 @@ export function PostRows({ post, unticked, onTick, names = {}, refused, onName }
                           )}
                           {wide && <Badge tone="danger">{calendarTexts.tooWide}</Badge>}
                         </span>
-                        <Hint as="span">{drawn.venue}</Hint>
+                        <span className="col-start-2">
+                          <Hint as="span">{drawn.venue}</Hint>
+                        </span>
                       </span>
                     }
                   />

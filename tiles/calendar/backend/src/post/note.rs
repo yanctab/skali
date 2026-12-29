@@ -22,7 +22,7 @@ pub async fn note(ctx: Ctx) -> Option<TileNote> {
         });
     }
     let weekend = routes::next_weekend(&ctx).await?;
-    let days = template::subject("{datum}", weekend.saturday, weekend.sunday, language);
+    let days = template::subject("{date}", weekend.saturday, weekend.sunday, language);
     let sending = mail_sendings::state(ctx.db(), weekend.saturday)
         .await
         .ok()?;

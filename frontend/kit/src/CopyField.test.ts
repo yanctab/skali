@@ -15,7 +15,10 @@ describe("CopyField", () => {
 
   it("shows its value in the look of a field", () => {
     const markup = renderToStaticMarkup(h(CopyField, { label: "Address", value: "x" }));
-    const classes = /<input\b[^>]*?class="([^"]*)"/.exec(markup)![1].split(" ");
+    const classes = /<input\b[^>]*?class="([^"]*)"/
+      .exec(markup)![1]
+      .replaceAll("&amp;", "&")
+      .split(" ");
     for (const name of fieldClass.split(" ")) expect(classes).toContain(name);
   });
 });

@@ -7,7 +7,7 @@ export const focusRing =
 
 // Neither hover, on a disabled or an invalid control: the error stays in sight
 export const hoverBorder =
-  "not-disabled:not-aria-disabled:not-aria-invalid:not-user-invalid:hover:border-primary";
+  "not-disabled:not-aria-disabled:not-aria-invalid:not-user-invalid:not-[[readonly]]:hover:border-primary";
 
 export const invalidBorder = "aria-invalid:border-danger user-invalid:border-danger";
 
@@ -17,6 +17,9 @@ export const controlMotion = "transition-colors duration-(--motion-duration) eas
 export const fieldClass = [
   "min-h-11 min-w-0 rounded-field border border-field bg-surface px-3 py-2 text-base text-text",
   "disabled:opacity-60",
+  // Read only: sunk into the surface, its value still to be selected. By the
+  // attribute, as `:read-only` is every `<select>` too
+  "[&[readonly]]:border-border [&[readonly]]:bg-bg [&[readonly]]:text-muted",
   controlMotion,
   focusRing,
   hoverBorder,

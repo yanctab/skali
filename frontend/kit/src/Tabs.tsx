@@ -24,10 +24,9 @@ export interface TabsProps {
   onSelect?: (id: string) => void;
 }
 
-// The line under the row is a shadow, so that the selected tab's lies over it
-// in a row that scrolls. A tab is `relative` so that the hidden words of its
-// mark are placed in it, inside the row: otherwise, out at the row's far end,
-// they widen the page on a phone
+// The line under the row is a shadow, so that the selected tab's lies over it.
+// The tabs take more lines where they do not fit, so that none is out of sight.
+// A tab is `relative` so that the hidden words of its mark are placed in it
 const looks = {
   light: {
     row: "shadow-[inset_0_-1px_0_var(--theme-border)]",
@@ -89,7 +88,7 @@ export function useTabs({ label, tabs, on = "light", selected: chosen, onSelect 
       role="tablist"
       aria-label={label}
       onKeyDown={move}
-      className={`flex gap-1 overflow-x-auto ${looks[on].row}`}
+      className={`flex flex-wrap gap-x-1 ${looks[on].row}`}
     >
       {tabs.map((tab) => (
         <button
@@ -101,7 +100,7 @@ export function useTabs({ label, tabs, on = "light", selected: chosen, onSelect 
           aria-selected={tab.id === selected}
           tabIndex={tab.id === selected ? 0 : -1}
           onClick={() => setSelected(tab.id)}
-          className={`relative min-h-11 shrink-0 cursor-pointer border-b-3 px-3.5 font-[650] whitespace-nowrap ease-(--motion-ease) focus-visible:-outline-offset-2 motion-safe:transition-colors motion-safe:duration-(--motion-duration) ${
+          className={`relative min-h-11 max-w-full cursor-pointer border-b-3 px-3.5 font-[650] ease-(--motion-ease) focus-visible:-outline-offset-2 motion-safe:transition-colors motion-safe:duration-(--motion-duration) ${
             looks[on][tab.id === selected ? "selected" : "other"]
           }`}
         >

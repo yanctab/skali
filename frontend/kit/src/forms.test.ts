@@ -6,7 +6,10 @@ import { Checkbox, Select, Switch, TextArea, TextInput } from "./index";
 /** The classes of the control itself, the first `input` or `select` of it. */
 function classesOf(element: ReactElement): string[] {
   const markup = renderToStaticMarkup(element);
-  return /<(?:input|select|textarea)\b[^>]*?class="([^"]*)"/.exec(markup)![1].split(" ");
+  return /<(?:input|select|textarea)\b[^>]*?class="([^"]*)"/
+    .exec(markup)![1]
+    .replaceAll("&amp;", "&")
+    .split(" ");
 }
 
 describe("form controls", () => {
@@ -45,6 +48,14 @@ describe("form controls", () => {
       for (const name of ["rounded-field", "border-field", "bg-surface", "min-h-11", "text-base"]) {
         expect(classes).toContain(name);
       }
+    }
+  });
+
+  it("draws a field that cannot be written in as one, with no answer to the pointer", () => {
+    const classes = classesOf(h(TextInput, { readOnly: true }));
+    expect(classes).toContain("[&[readonly]]:bg-bg");
+    for (const name of classes.filter((name) => /hover:border-/.test(name))) {
+      expect(name).toContain("not-[[readonly]]:");
     }
   });
 

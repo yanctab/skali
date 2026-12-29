@@ -30,7 +30,7 @@ fn the_mail_is_off_on_sundays_until_saved_and_keeps_what_is_saved() {
                 [
                     &json!(false),
                     &json!(7),
-                    &json!("Hemmamatcher helgen {datum}")
+                    &json!("Hemmamatcher helgen {date}")
                 ],
                 200,
                 [&json!(true), &json!(5), &json!("Games {datum}")]
@@ -51,8 +51,8 @@ fn the_default_subject_follows_the_language_until_one_is_saved() {
         assert_eq!(
             [english, swedish],
             [
-                json!("Home games, {datum}"),
-                json!("Hemmamatcher helgen {datum}")
+                json!("Home games, {date}"),
+                json!("Hemmamatcher helgen {date}")
             ]
         );
     });
@@ -67,7 +67,7 @@ fn a_weekday_or_subject_that_cannot_be_used_is_refused_and_nothing_is_saved() {
             json!({ "enabled": true, "weekday": 0 }),
             json!({ "enabled": true, "weekday": 8 }),
             json!({ "enabled": true, "subject_template": "  " }),
-            json!({ "enabled": true, "subject_template": "Games {date}" }),
+            json!({ "enabled": true, "subject_template": "Games {day}" }),
             json!({ "enabled": true, "subject_template": "Games {datum" }),
             json!({ "enabled": true, "subject_template": "Games datum}" }),
             json!({ "enabled": true, "subject_template": "Games {da{datum}" }),
@@ -162,6 +162,38 @@ fn a_malformed_or_repeated_recipient_is_refused() {
         assert_eq!(
             (refused, addresses(&app, &admin).await.len()),
             (expected, 1)
+        );
+    });
+}
+
+#[test]
+fn an_address_without_a_dot_in_its_domain_or_over_254_characters_is_refused_in_both_lists() {
+    run(async {
+        let (app, admin) = app().await;
+        // 254 with `@club.example`, and one more
+        let longest = format!("{}@club.example", "a".repeat(241));
+        let over = format!("a{longest}");
+        let mut answers = Vec::new();
+        for list in [RECIPIENTS, "/admin/weekend-post/mail/held-recipients"] {
+            for address in ["a@b", over.as_str(), longest.as_str()] {
+                let answer = app
+                    .send(&admin, "POST", list, json!({ "address": address }))
+                    .await;
+                answers.push((answer.status, answer.body["reason"].clone()));
+            }
+        }
+        let refused = (400, json!("address_invalid"));
+        let added = (201, Value::Null);
+        assert_eq!(
+            answers,
+            [
+                refused.clone(),
+                refused.clone(),
+                added.clone(),
+                refused.clone(),
+                refused,
+                added
+            ]
         );
     });
 }

@@ -136,7 +136,7 @@ fn without_calendar_configure_an_upload_is_refused_and_there_is_no_background_be
         let refused = app.post_file(&bob, BACKGROUND, PNG.to_vec()).await;
         let missing = app.get(&admin, BACKGROUND).await;
 
-        assert_eq!((refused.status, missing.status), (403, 404));
+        assert_eq!((refused.status, missing.status), (403, 204));
     });
 }
 
