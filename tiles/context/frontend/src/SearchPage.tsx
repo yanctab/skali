@@ -14,6 +14,7 @@ import {
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { ChangedOn } from "./Listed";
 import { at, Reader, Source } from "./Reader";
+import { contextTexts } from "./texts";
 
 /** A page that matches, with its best chunk, as `GET /search` has it. */
 interface Hit {
@@ -38,9 +39,9 @@ interface Found {
 }
 
 export function summary({ query, hits }: { query: string; hits: unknown[] }) {
-  if (hits.length === 0) return `Nothing matches “${query}”. Try fewer words or other ones.`;
-  if (hits.length === MOST) return `The ${MOST} best results. Add a word to narrow the search.`;
-  return hits.length === 1 ? "1 result." : `${hits.length} results.`;
+  if (hits.length === 0) return contextTexts.nothingMatches(query);
+  if (hits.length === MOST) return contextTexts.bestResults(MOST);
+  return contextTexts.results(hits.length);
 }
 
 interface HitsProps {
@@ -58,23 +59,25 @@ export function Hits({ hits, last, open }: HitsProps) {
           <Row
             key={hit.id}
             lead={<ChangedOn changed={hit.changed} />}
-            title={hit.title || "Untitled"}
+            title={hit.title || contextTexts.untitled}
             marks={
               <>
-                {hit.stale && <Badge tone="accent">Stale</Badge>}
+                {hit.stale && <Badge tone="accent">{contextTexts.stale}</Badge>}
                 <Button
                   variant="secondary"
                   size="sm"
                   autoFocus={hit.id === last}
-                  aria-label={`Open ${hit.title || hit.url}`}
+                  aria-label={contextTexts.openPage(hit.title || hit.url)}
                   onClick={() => open(hit.id)}
                 >
-                  Open
+                  {contextTexts.open}
                 </Button>
               </>
             }
           >
-            {hit.heading_path.length > 0 && <p>Under {hit.heading_path.join(" › ")}</p>}
+            {hit.heading_path.length > 0 && (
+              <p>{contextTexts.under(hit.heading_path.join(" › "))}</p>
+            )}
             <p className="my-1 text-text">{hit.extract}</p>
             {hit.url && (
               <p>
@@ -82,7 +85,9 @@ export function Hits({ hits, last, open }: HitsProps) {
               </p>
             )}
             <p>
-              {hit.uploaded ? "Uploaded" : "Fetched"} {at(hit.fetched)}
+              {hit.uploaded
+                ? contextTexts.uploadedAt(at(hit.fetched))
+                : contextTexts.fetchedAt(at(hit.fetched))}
             </p>
           </Row>
         ))}
@@ -222,14 +227,14 @@ export function SearchPage({ client, moduleId }: TilePageProps) {
   }
 
   return (
-    <PageLayout title="Context search" lead="Find what the library has on some words.">
+    <PageLayout title={contextTexts.searchTitle} lead={contextTexts.searchLead}>
       {!ready ? null : at.page !== null ? (
         <Reader
           key={at.page}
           client={client}
           moduleId={moduleId}
           path={`/pages/${at.page}`}
-          back={at.q ? "Back to the results" : "Back to the search"}
+          back={at.q ? contextTexts.backToResults : contextTexts.backToSearch}
           close={close}
         />
       ) : (
@@ -237,10 +242,7 @@ export function SearchPage({ client, moduleId }: TilePageProps) {
           <Panel>
             <form role="search" onSubmit={search} className="flex flex-col items-start gap-3">
               <div className="w-full">
-                <FormField
-                  label="Search the library"
-                  hint='All words must match. "A phrase", or and -word work too.'
-                >
+                <FormField label={contextTexts.searchLabel} hint={contextTexts.searchHint}>
                   <TextInput
                     type="search"
                     value={query}
@@ -249,13 +251,13 @@ export function SearchPage({ client, moduleId }: TilePageProps) {
                 </FormField>
               </div>
               <Button type="submit" aria-disabled={searching}>
-                Search
+                {contextTexts.search}
               </Button>
             </form>
           </Panel>
-          {failed && <Message>The search did not go through. Try it again.</Message>}
+          {failed && <Message>{contextTexts.searchFailed}</Message>}
           <p role="status" className="wrap-anywhere text-muted">
-            {searching ? "Searching…" : found && summary(found)}
+            {searching ? contextTexts.searching : found && summary(found)}
           </p>
           {found && found.hits.length > 0 && <Hits hits={found.hits} last={last} open={open} />}
         </div>

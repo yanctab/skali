@@ -12,6 +12,7 @@ import {
 import { useEffect, useState } from "react";
 import { ChangedOn } from "./Listed";
 import { at, type Listed, Reader, Source, Status } from "./Reader";
+import { contextTexts } from "./texts";
 
 /** Between two reads of the list, so that what a crawl stores turns up. */
 const AGAIN = 10_000;
@@ -36,18 +37,20 @@ export function bySection<T extends Pick<Listed, "id" | "section" | "title">>(
   ]);
 }
 
-function List({ pages, last, open }: ListProps) {
+export function PageList({ pages, last, open }: ListProps) {
   return (
     <div className="flex max-w-2xl flex-col gap-4">
       {bySection(pages).map(([section, inSection]) => (
         <Panel key={section}>
-          <SectionTitle icon={<FileText size={20} />}>{section || "No section"}</SectionTitle>
+          <SectionTitle icon={<FileText size={20} />}>
+            {section || contextTexts.noSection}
+          </SectionTitle>
           <RowList>
             {inSection.map((page) => (
               <Row
                 key={page.id}
                 lead={<ChangedOn changed={page.changed} />}
-                title={page.title || "Untitled"}
+                title={page.title || contextTexts.untitled}
                 marks={
                   <>
                     <Status page={page} />
@@ -55,10 +58,10 @@ function List({ pages, last, open }: ListProps) {
                       variant="secondary"
                       size="sm"
                       autoFocus={page.id === last}
-                      aria-label={`Open ${page.title || page.url}`}
+                      aria-label={contextTexts.openPage(page.title || page.url)}
                       onClick={() => open(page.id)}
                     >
-                      Open
+                      {contextTexts.open}
                     </Button>
                   </>
                 }
@@ -66,7 +69,7 @@ function List({ pages, last, open }: ListProps) {
                 <p>
                   <Source url={page.url} />
                 </p>
-                <p>Fetched {at(page.fetched)}</p>
+                <p>{contextTexts.fetchedAt(at(page.fetched))}</p>
               </Row>
             ))}
           </RowList>
@@ -118,7 +121,7 @@ export function PagesTab({ client, moduleId }: PagesTabProps) {
         client={client}
         moduleId={moduleId}
         path={`/admin/pages/${open}`}
-        back="All pages"
+        back={contextTexts.allPages}
         close={() => {
           setLast(open);
           setOpen(null);
@@ -132,13 +135,13 @@ export function PagesTab({ client, moduleId }: PagesTabProps) {
       {pages?.length === 0 && (
         <div className="max-w-2xl">
           <Panel>
-            <p>No pages yet. Crawl the website on the Svenskalag tab.</p>
+            <p>{contextTexts.noPages}</p>
           </Panel>
         </div>
       )}
-      {pages && pages.length > 0 && <List pages={pages} last={last} open={setOpen} />}
+      {pages && pages.length > 0 && <PageList pages={pages} last={last} open={setOpen} />}
       {/* Below the list: above it would be the band */}
-      {unread && <Message>The pages could not be loaded. Reload the page.</Message>}
+      {unread && <Message>{contextTexts.pagesLoadFailed}</Message>}
     </div>
   );
 }

@@ -11,6 +11,7 @@ import {
   dateFormat,
 } from "@skali/kit";
 import { useEffect, useState } from "react";
+import { contextTexts } from "./texts";
 
 /** A page of the library, as `GET /admin/pages` has it. */
 export interface Listed {
@@ -29,11 +30,6 @@ export interface Listed {
 interface Page extends Listed {
   markdown: string;
 }
-
-const statuses = {
-  current: { word: "Up to date", tone: "secondary" },
-  stale: { word: "Stale", tone: "accent" },
-} as const;
 
 export const dayMonth = dateFormat({ day: "numeric", month: "short" });
 const full = dateFormat({
@@ -54,8 +50,11 @@ export function Source({ url }: { url: string }) {
 }
 
 export function Status({ page }: { page: Listed }) {
-  const { word, tone } = statuses[page.status];
-  return <Badge tone={tone}>{word}</Badge>;
+  return page.status === "current" ? (
+    <Badge tone="secondary">{contextTexts.upToDate}</Badge>
+  ) : (
+    <Badge tone="accent">{contextTexts.stale}</Badge>
+  );
 }
 
 /**
@@ -68,7 +67,7 @@ export function Facts({ page }: { page: Listed }) {
       {page.url && (
         <div>
           <dt>
-            <Hint as="span">Source</Hint>
+            <Hint as="span">{contextTexts.source}</Hint>
           </dt>
           <dd>
             <Source url={page.url} />
@@ -77,26 +76,26 @@ export function Facts({ page }: { page: Listed }) {
       )}
       <div>
         <dt>
-          <Hint as="span">Section</Hint>
+          <Hint as="span">{contextTexts.section}</Hint>
         </dt>
-        <dd>{page.section || "No section"}</dd>
+        <dd>{page.section || contextTexts.noSection}</dd>
       </div>
       <div>
         <dt>
-          <Hint as="span">{page.uploaded ? "Uploaded" : "Fetched"}</Hint>
+          <Hint as="span">{page.uploaded ? contextTexts.uploaded : contextTexts.fetched}</Hint>
         </dt>
         <dd>{at(page.fetched)}</dd>
       </div>
       <div>
         <dt>
-          <Hint as="span">Changed</Hint>
+          <Hint as="span">{contextTexts.changed}</Hint>
         </dt>
         <dd>{at(page.changed)}</dd>
       </div>
       {!page.uploaded && (
         <div>
           <dt>
-            <Hint as="span">Status</Hint>
+            <Hint as="span">{contextTexts.status}</Hint>
           </dt>
           <dd>
             <Status page={page} />
@@ -128,8 +127,8 @@ export function Reader({ client, moduleId, path, back, close }: ReaderProps) {
       .then(setPage, (error) =>
         setMessage(
           error instanceof ApiError && error.reason === "no_page"
-            ? "The page is no longer in the library."
-            : "The page could not be loaded. Go back and open it again.",
+            ? contextTexts.noPage
+            : contextTexts.pageLoadFailed,
         ),
       );
   }, [client, moduleId, path]);
@@ -152,8 +151,10 @@ export function Reader({ client, moduleId, path, back, close }: ReaderProps) {
       {page && (
         <div className="min-w-0">
           <Panel>
-            <SectionTitle icon={<FileText size={20} />}>{page.title || "Untitled"}</SectionTitle>
-            <Hint>The text as an LLM gets it, in Markdown.</Hint>
+            <SectionTitle icon={<FileText size={20} />}>
+              {page.title || contextTexts.untitled}
+            </SectionTitle>
+            <Hint>{contextTexts.asMarkdown}</Hint>
             <PlainText>{page.markdown}</PlainText>
           </Panel>
         </div>
