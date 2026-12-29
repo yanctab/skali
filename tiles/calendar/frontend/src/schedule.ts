@@ -1,4 +1,5 @@
 import { capitalised, inWords, isoDay, type GridEvent } from "@skali/kit";
+import { calendarTexts } from "./texts";
 
 /** An event as `GET /events` answers it. */
 export interface CalendarEvent {
@@ -24,12 +25,15 @@ export interface CalendarEvent {
 export const day = (time: string) => time.slice(0, 10);
 export const clock = (time: string) => time.slice(11, 16);
 
-export const kindNames: Record<CalendarEvent["kind"], string> = {
-  match: "Match",
-  cup: "Cup",
-  practice: "Practice",
-  event: "Event",
-};
+export const kinds: readonly CalendarEvent["kind"][] = ["match", "cup", "practice", "event"];
+
+export const kindName = (kind: CalendarEvent["kind"]) =>
+  ({
+    match: calendarTexts.kindMatch,
+    cup: calendarTexts.kindCup,
+    practice: calendarTexts.kindPractice,
+    event: calendarTexts.kindEvent,
+  })[kind];
 
 /** One colour to each kind, wherever events are shown. */
 export const kindTones: Record<CalendarEvent["kind"], GridEvent["tone"]> = {

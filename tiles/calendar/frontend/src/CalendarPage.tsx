@@ -37,23 +37,26 @@ import {
   stillThere,
   type Filter,
   type Kind,
+  type Noun,
   type Season,
 } from "./query";
 import { savedCalendar, type Shown } from "./savedFilter";
 import { day, dayName, today, type CalendarEvent } from "./schedule";
+import { calendarTexts } from "./texts";
 import { period, type View } from "./view";
 
 /** What tells the calendar pages of the tiles apart. */
 export interface Preset {
-  title: string;
-  /** What the page is for, under the title. */
-  lead: string;
+  /**
+   * The title and what the page is for, under it: asked for when the page is
+   * drawn, in the language then in force.
+   */
+  heading: () => { title: string; lead: string };
   /** What the routes of the tile's seasons and teams start with, under the module. */
   prefix: string;
   /** The route that reads the tile's list. */
   list: string;
-  /** What the list is of, and the name the route answers it under. */
-  noun: "events" | "games";
+  noun: Noun;
   /** The only kinds the tile lists; every kind without it. */
   kinds?: Kind[];
   /** Set to false where there is no switch for the club events. */
@@ -65,7 +68,7 @@ export interface Preset {
 }
 
 /** A page of the list, under the preset's noun. */
-type Answer = Partial<Record<Preset["noun"], CalendarEvent[]>> & { more: boolean };
+type Answer = Partial<Record<Noun, CalendarEvent[]>> & { more: boolean };
 
 interface Listed {
   /** The filter it was read with, and the day its pages go from. */
@@ -410,7 +413,8 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
       .then(done, (error) => setRefused(refusal(error)));
   }
 
-  const one = preset.noun === "games" ? "game" : "event";
+  const words = wordsOf(preset.noun);
+  const { title, lead } = preset.heading();
   const events = listed ? [...listed.before, ...listed.ahead] : [];
   // What the view shows, and the filter it was read with
   const shown =
@@ -431,12 +435,12 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
 
   return (
     <PageLayout
-      title={preset.title}
-      lead={preset.lead}
+      title={title}
+      lead={lead}
       actions={
         editor && (
           <Button variant="accent" onClick={() => changes.onAdd(dayToAdd(view, start, date))}>
-            Add {one}
+            {words.add}
           </Button>
         )
       }
@@ -446,13 +450,13 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
         {form && (
           <Panel>
             <div className="flex flex-col gap-4">
-              <SectionTitle as="h2">{form.event ? `Edit ${one}` : `New ${one}`}</SectionTitle>
+              <SectionTitle as="h2">{form.event ? words.edit : words.new}</SectionTitle>
               <EventForm
                 key={form.asked}
                 initial={form.fields}
                 kinds={preset.kinds}
                 teams={teams ?? []}
-                submit={form.event ? `Save ${one}` : `Add ${one}`}
+                submit={form.event ? words.save : words.add}
                 save={async (event) => {
                   const [method, path] = form.event
                     ? (["PUT", `/events/${form.event.id}`] as const)
@@ -493,27 +497,25 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
                 onChange={change}
               />
               <Button variant="secondary" size="sm" onClick={reset}>
-                Reset
+                {calendarTexts.reset}
               </Button>
             </div>
           </details>
         </Panel>
         {/* Nothing stands above the first panel, where the band is */}
-        {(failed || unlisted) && (
-          <Message>The {preset.noun} could not be loaded. Reload the page to try again.</Message>
-        )}
+        {(failed || unlisted) && <Message>{words.unread}</Message>}
         {refused && <Message>{refused}</Message>}
         {deleting && (
           <ConfirmDialog
             destructive
-            confirmLabel={`Delete ${one}`}
+            confirmLabel={words.delete}
             onConfirm={() => remove(deleting)}
             onCancel={keep}
           >
-            Delete {deleting.title} on {dayName(day(deleting.starts_at))}? This cannot be undone.
+            {calendarTexts.askDelete(deleting.title, dayName(day(deleting.starts_at)))}
           </ConfirmDialog>
         )}
-        {waiting && <p>Pick a team above to see its events and the club's.</p>}
+        {waiting && <p>{calendarTexts.pickTeamAbove}</p>}
         {view === "list" && listed && events.length === 0 && (
           <p>{emptyText(preset.noun, listed.filter, preset)}</p>
         )}
@@ -555,9 +557,30 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
   );
 }
 
+/** What a page says of its events, or of its games: Swedish inflects the two apart. */
+function wordsOf(noun: Noun) {
+  const t = calendarTexts;
+  return noun === "games"
+    ? {
+        add: t.addGame,
+        new: t.newGame,
+        edit: t.editGame,
+        save: t.saveGame,
+        delete: t.deleteGame,
+        unread: t.scheduleUnread,
+      }
+    : {
+        add: t.addEvent,
+        new: t.newEvent,
+        edit: t.editEvent,
+        save: t.saveEvent,
+        delete: t.deleteEvent,
+        unread: t.eventsUnread,
+      };
+}
+
 const club: Preset = {
-  title: "Club calendar",
-  lead: "Everything that happens in the club.",
+  heading: () => ({ title: calendarTexts.clubTitle, lead: calendarTexts.clubLead }),
   prefix: "",
   list: "/events",
   noun: "events",
@@ -570,8 +593,7 @@ export function CalendarPage(props: TilePageProps) {
 }
 
 export const teamCalendar: Preset = {
-  title: "Team calendar",
-  lead: "What your teams have on, and the club events.",
+  heading: () => ({ title: calendarTexts.teamTitle, lead: calendarTexts.teamLead }),
   prefix: "/team",
   list: "/team/events",
   noun: "events",
@@ -587,8 +609,7 @@ export function TeamCalendarPage(props: TilePageProps) {
 }
 
 const schedule: Preset = {
-  title: "Game schedule",
-  lead: "The club's matches and cups.",
+  heading: () => ({ title: calendarTexts.scheduleTitle, lead: calendarTexts.scheduleLead }),
   prefix: "/games",
   list: "/games",
   noun: "games",

@@ -11,6 +11,9 @@ export interface PageAt {
   offset: number;
 }
 
+/** What a page lists, and the name its route answers the list under. */
+export type Noun = "events" | "games";
+
 export type Kind = CalendarEvent["kind"];
 export type Origin = CalendarEvent["origin"];
 
@@ -50,13 +53,18 @@ export function stillThere(
  */
 export function filtersLabel(filter: Filter, page: { needsTeam?: boolean }): string {
   const count = filterCount(filter, page);
-  return count > 0 ? `Filters (${count})` : "Filters";
+  return calendarTexts.filters(count);
 }
 
 /** What a list without events says, of the filter it was read with. */
-export function emptyText(noun: string, filter: Filter, page: { needsTeam?: boolean }): string {
-  if (filterCount(filter, page) > 0) return `No ${noun} match the filters.`;
-  if (!page.needsTeam) return `There are no upcoming ${noun}.`;
+export function emptyText(noun: Noun, filter: Filter, page: { needsTeam?: boolean }): string {
+  const games = noun === "games";
+  if (filterCount(filter, page) > 0) {
+    return games ? calendarTexts.noMatchingGames : calendarTexts.noMatchingEvents;
+  }
+  if (!page.needsTeam) {
+    return games ? calendarTexts.noUpcomingGames : calendarTexts.noUpcomingEvents;
+  }
   return nothingPlanned(filter.teams.length);
 }
 

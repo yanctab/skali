@@ -11,8 +11,10 @@ import {
 import { useRef, type Ref, type RefObject } from "react";
 import type { Changes } from "./eventFields";
 import { EventList } from "./EventList";
-import { kindNames, kindTones, today, type CalendarEvent } from "./schedule";
-import { period, step, viewNames, views, type PeriodView, type View } from "./view";
+import type { Noun } from "./query";
+import { kindName, kindTones, today, type CalendarEvent } from "./schedule";
+import { calendarTexts } from "./texts";
+import { period, step, viewName, views, type PeriodView, type View } from "./view";
 
 /** What the list view can read more of, at its two ends. */
 interface Paging {
@@ -33,7 +35,7 @@ interface CalendarViewsProps {
   /** What the view shows, the earliest first; null until it is read. */
   events: CalendarEvent[] | null;
   /** What they are called; events without it. */
-  noun?: string;
+  noun?: Noun;
   paging?: Paging;
   /** Given to those who may add, edit and delete events. */
   changes?: Changes;
@@ -54,7 +56,7 @@ function gridEvent(
     startsAt: event.starts_at,
     endsAt: event.ends_at,
     allDay: event.all_day,
-    kind: kindNames[event.kind],
+    kind: kindName(event.kind),
     tone: kindTones[event.kind],
     struck: event.status === "cancelled",
   };
@@ -67,12 +69,12 @@ export function CalendarViews(props: CalendarViewsProps) {
   const picked = useRef(false);
   return (
     <Tabs
-      label="View"
+      label={calendarTexts.viewLabel}
       selected={view}
       onSelect={(id) => onView(id as View)}
       tabs={views.map((id) => ({
         id,
-        label: viewNames[id],
+        label: viewName(id),
         content: id !== view ? null : <Body {...props} picked={picked} />,
       }))}
     />
@@ -140,7 +142,9 @@ function Body(props: CalendarViewsProps & { picked: RefObject<boolean> }) {
             view !== "week" ? undefined : !events ? null : events.length > 0 ? (
               list(events)
             ) : (
-              <p>There are no {noun} this week.</p>
+              <p>
+                {noun === "games" ? calendarTexts.noGamesThisWeek : calendarTexts.noEventsThisWeek}
+              </p>
             )
           }
         />
@@ -166,10 +170,10 @@ function OwnEvents({ view, events, changes, onOpen }: OwnEventsProps) {
   const own = events.filter((event) => event.origin === "manual");
   const content = (
     <div className="flex flex-col gap-3">
-      {view !== "month" && <Hint>Tap an empty hour in the grid to add an event then.</Hint>}
+      {view !== "month" && <Hint>{calendarTexts.tapHour}</Hint>}
       {own.length > 0 && (
         <section className="flex flex-col gap-3">
-          <SectionTitle as="h2">Added in skali</SectionTitle>
+          <SectionTitle as="h2">{calendarTexts.addedInSkali}</SectionTitle>
           <EventList
             events={own}
             headings="h3"
@@ -214,13 +218,13 @@ function PeriodBar({ view, date, onDate, today, titleRef }: PeriodBarProps) {
       </p>
       <div className="flex gap-1">
         <Button variant="quiet" size="sm" onClick={() => onDate(step(view, date, -1))}>
-          Previous
+          {calendarTexts.previous}
         </Button>
         <Button variant="quiet" size="sm" onClick={() => onDate(today)}>
-          Today
+          {calendarTexts.today}
         </Button>
         <Button variant="quiet" size="sm" onClick={() => onDate(step(view, date, 1))}>
-          Next
+          {calendarTexts.next}
         </Button>
       </div>
     </div>
