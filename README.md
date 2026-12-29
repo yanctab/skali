@@ -626,6 +626,7 @@ creation_rules:
 | `just secrets-key` | makes this machine's age key, once; an existing one is never overwritten |
 | `just secrets-edit <deployment>` | opens the decrypted file in your editor (`SOPS_EDITOR` or `EDITOR`) and saves it encrypted; also makes a new file |
 | `just secrets-apply <deployment>` | decrypts it and puts it into `skali-<deployment>` in the local cluster; safe to run again |
+| `just secrets-check <deployment>` | checks your age key without showing it: that it is there, that the deployment's secrets are encrypted to it, and that only you can read it |
 
 Secrets reach the cluster only when `just secrets-apply` is run, also after a change that is merged.
 The file holds the access to [the backup storage](#the-backup-storage), which becomes the Secret
@@ -639,8 +640,10 @@ BACKUP_STORAGE_SECRET_ACCESS_KEY=<a long random text, such as openssl rand -hex 
 ### Keep the age key safe
 
 The key is `~/.config/sops/age/keys.txt` (or the file `SOPS_AGE_KEY_FILE` names), readable by you
-only. **Without it the secrets in git cannot be read**, and a lost cluster cannot be rebuilt. Keep a
-copy in your password manager, once, right after `just secrets-key`:
+only. **The key stays on your computer**: the recipes read it from that file every time.
+**The copy in your password manager is a backup**, for the day the file is gone, so do not delete
+the file once the copy is saved. **Without the key the secrets in git cannot be read**, and a lost
+cluster cannot be rebuilt. Make the copy once, right after `just secrets-key`:
 
 1. Make a secure note in your password manager, for example "skali age key".
 2. In a terminal of your own, not one that is recorded, shared or read by a coding agent, run
@@ -650,15 +653,67 @@ copy in your password manager, once, right after `just secrets-key`:
 4. Clear the terminal (`clear && printf '\033[3J'`), and copy some other text so that the key does
    not stay in the clipboard.
 
-To put it back on a new machine, make the file with your editor, paste the note, and make it
-readable by you only:
+Never put the key in a repo, a mail or a chat. `just secrets-check <deployment>` tells you that the
+key is in place, without showing it. When others on the computer can read the file,
+`just secrets-edit`, `just secrets-apply` and `just backup-storage-up` warn; `chmod 600` on the file
+puts it right.
 
-```
-mkdir -p ~/.config/sops/age && (umask 077 && touch ~/.config/sops/age/keys.txt)
-"${EDITOR:-nano}" ~/.config/sops/age/keys.txt
-```
+#### A new computer
 
-Never put the key in a repo, a mail or a chat.
+The new computer gets the same key, from your copy. Do not run `just secrets-key` there: it would
+make another key, which cannot read the secrets.
+
+1. Clone the repo and run `just setup`.
+2. Make the key file with your editor, readable by you only, and paste the note from your password
+   manager into it:
+
+   ```
+   mkdir -p ~/.config/sops/age && (umask 077 && touch ~/.config/sops/age/keys.txt)
+   "${EDITOR:-nano}" ~/.config/sops/age/keys.txt
+   ```
+
+3. `just secrets-check <deployment>`.
+
+When the old computer is not to be used again, delete its key file. When it is lost or stolen, the
+key has leaked.
+
+#### A changed key
+
+The secrets are encrypted anew to the new key. The old key is needed to do it.
+
+1. Set the old key aside and make the new one:
+
+   ```
+   mv ~/.config/sops/age/keys.txt ~/.config/sops/age/old.txt
+   just secrets-key
+   ```
+
+2. Copy the new key to your password manager, in a note of its own, as above.
+3. In `.sops.yaml` of every repo with secrets, put the new public key in place of the old.
+4. For every `secrets.enc.env`, from the root of its repo:
+
+   ```
+   SOPS_AGE_KEY_FILE=~/.config/sops/age/old.txt sops rotate --in-place \
+       --add-age "$(age-keygen -y ~/.config/sops/age/keys.txt)" \
+       --rm-age "$(age-keygen -y ~/.config/sops/age/old.txt)" \
+       deploy/<variant>/secrets.enc.env
+   ```
+
+5. `just secrets-check <deployment>` for each deployment, and commit.
+6. Delete `~/.config/sops/age/old.txt` and the old note.
+
+#### A leaked key
+
+Somebody else may have the key: the file or the note has been seen, or the computer is lost or
+stolen. **A new key is not enough.** Git keeps the old files, and the leaked key still reads them,
+so **the secrets themselves are changed too**.
+
+1. Do all of [a changed key](#a-changed-key). Without the computer, take the old key from your
+   password manager and put it in `old.txt`.
+2. Give every deployment new secrets: `just secrets-edit <deployment>`, and write a new value for
+   each name, such as `openssl rand -hex 24` prints. Commit.
+3. Put them in use: `just secrets-apply <deployment>`, and `just backup-storage-up <deployment>`,
+   which starts the storage again with the new access and keeps its backups.
 
 ## The backup storage
 

@@ -6,6 +6,7 @@
 #   secrets.sh edit <deployment>    open its secrets in an editor, and encrypt them again
 #   secrets.sh apply <deployment>   put them into its namespace skali-<deployment> of the
 #                                   local cluster, as Kubernetes Secrets
+#   secrets.sh check <deployment>   check this machine's age key for it, without showing it
 #
 # A deployment's secrets are the file secrets.enc.env beside its values file, in
 # the repo the recipe is run in (REPO_DIR). .sops.yaml there names the public keys
@@ -32,14 +33,16 @@ make_key() {
     echo "made an age key in $file, readable by you only"
     echo "its public key, which .sops.yaml names:"
     age-keygen -y "$file"
-    echo "keep a copy of the file in your password manager: without it the secrets cannot be read"
+    echo "the key stays on this computer, in that file: the recipes read it from there"
+    echo "the copy in your password manager is a backup: put one there now, and keep the file."
+    echo "without the key the secrets cannot be read"
 }
 
 edit_secrets() {
     local file config="$REPO_DIR/.sops.yaml" private status=0
     require sops
     file="$(secrets_file "$1")" || exit 1
-    require_key "$file"
+    require_key
     [[ -f "$config" ]] || die "$config is missing: it names the public keys the secrets are encrypted to.
 This line, with your public key from 'age-keygen -y $SKALI_AGE_KEY_FILE', is enough:
 
@@ -58,6 +61,19 @@ This line, with your public key from 'age-keygen -y $SKALI_AGE_KEY_FILE', is eno
         200) echo "nothing was changed" ;; # sops's own status for that
         *) die "$file is unchanged: sops or the editor failed" ;;
     esac
+}
+
+check_key() {
+    local file
+    require age-keygen
+    file="$(secrets_file "$1")" || exit 1
+    find_key
+    ! others_can_read || die "others can read $SKALI_AGE_KEY_FILE, the age key.
+Make it readable by you only: chmod 600 '$SKALI_AGE_KEY_FILE'"
+    [[ -f "$file" ]] || die "$file is missing: $1 has no secrets; 'just secrets-edit $1' makes them"
+    require_recipient "$file"
+    echo "the age key in $SKALI_AGE_KEY_FILE is fine: $1's secrets are encrypted to it,
+and only you can read it"
 }
 
 apply_secrets() {
@@ -86,5 +102,6 @@ case "${1:-}" in
     key) make_key ;;
     edit) edit_secrets "${2:-}" ;;
     apply) apply_secrets "${2:-}" ;;
-    *) die "usage: secrets.sh key | edit <deployment> | apply <deployment>" ;;
+    check) check_key "${2:-}" ;;
+    *) die "usage: secrets.sh key | edit <deployment> | apply <deployment> | check <deployment>" ;;
 esac

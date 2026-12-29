@@ -98,6 +98,10 @@ secrets-edit deployment:
 secrets-apply deployment:
     @"{{ skali_dir }}/scripts/secrets.sh" apply "{{ deployment }}"
 
+# check the age key for a deployment's secrets, without showing it, e.g. just secrets-check demo-production
+secrets-check deployment:
+    @"{{ skali_dir }}/scripts/secrets.sh" check "{{ deployment }}"
+
 # start the storage of the backups on this machine, with the access in a deployment's secrets
 backup-storage-up deployment:
     @"{{ skali_dir }}/scripts/backup-storage.sh" up "{{ deployment }}"

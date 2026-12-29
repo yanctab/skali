@@ -19,29 +19,48 @@ secrets_file() {
     echo "$(dirname "$values")/secrets.enc.env"
 }
 
-# require_key <sops file>: this machine has an age key
-require_key() {
+# others_can_read: the key file is not its user's only
+others_can_read() {
+    (( 8#$(stat -Lc %a "$SKALI_AGE_KEY_FILE") & 8#044 ))
+}
+
+# find_key: this machine has an age key
+find_key() {
     [[ -f "$SKALI_AGE_KEY_FILE" ]] && return
     die "the age key is missing: $SKALI_AGE_KEY_FILE
 Put your copy of it there, readable by you only, or make a first one with 'just secrets-key'"
 }
 
+# require_key: as find_key, and warns when others can read it
+require_key() {
+    find_key
+    ! others_can_read || echo "warning: others can read $SKALI_AGE_KEY_FILE, the age key.
+Make it readable by you only: chmod 600 '$SKALI_AGE_KEY_FILE'" >&2
+}
+
+# require_recipient <sops file>: this machine's age key is one that the file is
+# encrypted to
+require_recipient() {
+    local file="$1" mine recipients recipient
+    # what age-keygen says of a file it cannot read may quote it: not shown
+    mine="$(age-keygen -y "$SKALI_AGE_KEY_FILE" 2> /dev/null)" || die "$SKALI_AGE_KEY_FILE is not an age key
+Put your copy of the key there, as your password manager has it, readable by you only"
+    recipients="$(sed -n 's/^sops_age__list_[0-9]*__map_recipient=//p' "$file")"
+    while IFS= read -r recipient; do
+        ! grep -qxF -- "$recipient" <<< "$mine" || return 0
+    done <<< "$recipients"
+    die "the age key for $file is missing: it is encrypted to ${recipients:0:24}...,
+and $SKALI_AGE_KEY_FILE holds another key.
+Put your copy of the right key there, as your password manager has it, readable by you only"
+}
+
 # decrypt <sops file>: prints what it holds, to be piped on. Says which key is
 # missing when this machine's is not one it is encrypted to.
 decrypt() {
-    local file="$1" mine recipients recipient
     require sops age-keygen
-    require_key "$file"
-    mine="$(age-keygen -y "$SKALI_AGE_KEY_FILE")" || die "$SKALI_AGE_KEY_FILE is not an age key"
-    recipients="$(sed -n 's/^sops_age__list_[0-9]*__map_recipient=//p' "$file")"
-    while IFS= read -r recipient; do
-        if grep -qxF -- "$recipient" <<< "$mine"; then
-            SOPS_AGE_KEY_FILE="$SKALI_AGE_KEY_FILE" sops decrypt "$file" || die "sops could not decrypt $file"
-            return
-        fi
-    done <<< "$recipients"
-    die "the age key for $file is missing: it is encrypted to ${recipients:0:24}...,
-and $SKALI_AGE_KEY_FILE holds another key"
+    require_key
+    require_recipient "$1"
+    SOPS_AGE_KEY_FILE="$SKALI_AGE_KEY_FILE" sops decrypt "$1" || die "sops could not decrypt $1"
 }
 
 # read_storage_access <deployment>: decrypts its secrets, and sets `access` to
