@@ -1,4 +1,7 @@
 import { Children, cloneElement, isValidElement, type ReactNode } from "react";
+import { ClashMark, type ClashKind } from "./ClashMark";
+import { ColourDot, type TeamColour } from "./ColourDot";
+import { RequestMark, RequestOutline, type EventRequest } from "./RequestMark";
 
 /** Rows of like things, one under the other with a line between. For light surfaces. */
 export function RowList({ children }: { children: ReactNode }) {
@@ -12,6 +15,12 @@ interface RowProps {
    */
   lead: ReactNode;
   title: string;
+  /** What is wrong with when it is. */
+  clash?: ClashKind;
+  /** Where a request about it stands; its outline goes round the row. */
+  request?: EventRequest;
+  /** Its team's colour, a dot before the title. */
+  colour?: TeamColour;
   /** Badges and the like, under the title. */
   marks?: ReactNode;
   /** What else there is to know, set quietly. */
@@ -56,11 +65,18 @@ function narrowColons(node: ReactNode): ReactNode {
 }
 
 /** One row of a `RowList`. */
-export function Row({ lead, title, marks, children, struck = false, onOpen }: RowProps) {
+export function Row(props: RowProps) {
+  const { lead, title, clash, request, colour, marks, children, struck = false, onOpen } = props;
   const off = struck ? "line-through text-muted" : "";
   const ink = struck ? off : "text-primary-ink";
   return (
-    <li className={`flex gap-3.5 py-3.5 first:pt-0 last:pb-0 ${onOpen ? "relative" : ""}`}>
+    // An outlined row keeps its room also first and last, for the line round it
+    <li
+      className={`flex gap-3.5 py-3.5 ${request ? "" : "first:pt-0 last:pb-0"} ${onOpen || request ? "relative" : ""}`}
+    >
+      {request && (
+        <RequestOutline state={request.state} className="-inset-x-2.5 inset-y-1 rounded-box" />
+      )}
       <div
         className={`flex w-19 shrink-0 flex-col font-display text-row-lead font-extrabold tabular-nums [&_.text-sm]:font-body [&_.text-sm]:font-normal ${ink}`}
       >
@@ -69,6 +85,11 @@ export function Row({ lead, title, marks, children, struck = false, onOpen }: Ro
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
           <p className={`font-[650] wrap-anywhere ${off}`}>
+            {colour && (
+              <span className="mr-1.5 inline-flex">
+                <ColourDot colour={colour} />
+              </span>
+            )}
             {onOpen ? (
               <button
                 type="button"
@@ -81,7 +102,13 @@ export function Row({ lead, title, marks, children, struck = false, onOpen }: Ro
               title
             )}
           </p>
-          {marks && <div className="flex flex-wrap items-center gap-2">{marks}</div>}
+          {(clash || request || marks) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {clash && <ClashMark kind={clash} />}
+              {request && <RequestMark {...request} />}
+              {marks}
+            </div>
+          )}
         </div>
         {children && <div className="text-detail wrap-anywhere text-muted">{children}</div>}
       </div>

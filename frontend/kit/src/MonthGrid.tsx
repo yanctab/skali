@@ -1,16 +1,23 @@
+import { MessageSquare, TriangleAlert } from "lucide-react";
 import {
   clockOf,
   dayOf,
+  dotsOf,
   inWords,
   lastDay,
   longDay,
+  marksOf,
   monthDays,
   openName,
   tones,
   type GridEvent,
 } from "./calendar";
+import { ClashMark } from "./ClashMark";
+import { ColourDot } from "./ColourDot";
+import { Dot } from "./Dot";
 import { capitalised } from "./format";
 import { Panel } from "./Panel";
+import { RequestMark, RequestOutline } from "./RequestMark";
 import { kitTexts } from "./texts";
 
 interface MonthGridProps {
@@ -54,6 +61,7 @@ export function MonthGrid({ month, events, today, limit = 3, onPickDay }: MonthG
           {days.map((day) => {
             const onThatDay = on(day);
             const outside = day.slice(0, 7) !== month;
+            const marks = marksOf(onThatDay);
             // The day's button lies under what is written on it, which lets
             // the pointer through to it but for the events that are buttons
             return (
@@ -67,6 +75,7 @@ export function MonthGrid({ month, events, today, limit = 3, onPickDay }: MonthG
                     longDay(day),
                     day === today && kitTexts.today,
                     onThatDay.length > 0 && kitTexts.eventCount(onThatDay.length),
+                    ...marks.words,
                   ]
                     .filter(Boolean)
                     .join(", ")}
@@ -80,7 +89,7 @@ export function MonthGrid({ month, events, today, limit = 3, onPickDay }: MonthG
                   >
                     {Number(day.slice(8))}
                   </span>
-                  <span className="hidden flex-col gap-0.5 @2xl:flex">
+                  <span className="hidden @container/cell flex-col gap-0.5 @2xl:flex">
                     {onThatDay.slice(0, limit).map((event) => (
                       <Chip key={event.id} event={event} day={day} />
                     ))}
@@ -91,10 +100,19 @@ export function MonthGrid({ month, events, today, limit = 3, onPickDay }: MonthG
                     )}
                   </span>
                   <span aria-hidden className="flex flex-wrap justify-center gap-1 @2xl:hidden">
-                    {[...new Map(onThatDay.map(({ kind, tone }) => [kind, tone]))].map(
-                      ([kind, tone]) => (
-                        <span key={kind} className={`size-2 rounded-full ${tones[tone].dot}`} />
-                      ),
+                    {dotsOf(onThatDay).map(([key, look]) => (
+                      <Dot key={key} {...look} />
+                    ))}
+                    {/* No room for words: a sign for each kind of mark */}
+                    {marks.words.length > 0 && (
+                      <span className="flex basis-full justify-center gap-0.5">
+                        {marks.clashes.length > 0 && (
+                          <TriangleAlert size={14} className="text-danger" />
+                        )}
+                        {marks.requests.length > 0 && (
+                          <MessageSquare size={14} className="text-primary-ink" />
+                        )}
+                      </span>
                     )}
                   </span>
                 </div>
@@ -120,11 +138,21 @@ export function MonthGrid({ month, events, today, limit = 3, onPickDay }: MonthG
 /** An event on a day, on one line; one that can be opened is a button. */
 function Chip({ event, day }: { event: GridEvent; day: string }) {
   const time = !event.allDay && dayOf(event.startsAt) === day ? clockOf(event.startsAt) : "";
-  const box = `truncate rounded-field border-l-3 px-1 text-badge ${tones[event.tone].fill} ${tones[event.tone].edge} ${event.struck ? "text-muted line-through" : ""}`;
+  const box = `relative rounded-field border-l-3 px-1 text-badge ${tones[event.tone].fill} ${tones[event.tone].edge} ${event.struck ? "text-muted line-through" : ""}`;
   const words = (
     <>
-      {time && <span className="mr-1 font-semibold tabular-nums">{time}</span>}
-      {event.title}
+      <span className="block truncate">
+        {time && <span className="mr-1 font-semibold tabular-nums">{time}</span>}
+        {event.colour && <ColourDot colour={event.colour} />} {event.title}
+      </span>
+      {(event.clash || event.request) && (
+        // Atomic, so that the line through a cancelled event leaves the marks
+        <span className="inline-flex max-w-full flex-wrap gap-1 py-0.5">
+          {event.clash && <ClashMark kind={event.clash} />}
+          {event.request && <RequestMark {...event.request} />}
+        </span>
+      )}
+      {event.request && <RequestOutline state={event.request.state} />}
     </>
   );
   if (!event.onOpen) {
