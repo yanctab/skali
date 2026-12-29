@@ -1,5 +1,6 @@
 import { LeadNote } from "@skali/kit";
 import { dayMonth } from "./Reader";
+import { contextTexts } from "./texts";
 
 /** A document as `GET /admin/documents` has it. */
 export interface Listed {
@@ -14,7 +15,7 @@ export interface Listed {
 export function ChangedOn({ changed }: { changed: string }) {
   return (
     <>
-      <LeadNote>Changed</LeadNote>
+      <LeadNote>{contextTexts.changed}</LeadNote>
       <span>{dayMonth.format(new Date(changed))}</span>
       <LeadNote>{new Date(changed).getFullYear()}</LeadNote>
     </>

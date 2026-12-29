@@ -189,29 +189,9 @@
       "count": 23
     }
   },
-  "tiles/context/frontend/src/Listed.tsx": {
-    "skali/page-texts": {
-      "count": 1
-    }
-  },
-  "tiles/context/frontend/src/PagesTab.tsx": {
-    "skali/page-texts": {
-      "count": 8
-    }
-  },
-  "tiles/context/frontend/src/Reader.tsx": {
-    "skali/page-texts": {
-      "count": 13
-    }
-  },
   "tiles/context/frontend/src/SameName.tsx": {
     "skali/page-texts": {
       "count": 7
-    }
-  },
-  "tiles/context/frontend/src/SearchPage.tsx": {
-    "skali/page-texts": {
-      "count": 20
     }
   },
   "tiles/context/frontend/src/SourceForm.tsx": {

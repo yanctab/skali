@@ -432,6 +432,11 @@ None.
 
 In `frontend/` (ADR 0014).
 
+The texts of the Pages tab, the reader and the search page are in `frontend/src/texts/`, one file
+per language, in English and Swedish (ADR 0032). `en.ts` is the master; `index.ts` joins them as
+`contextTexts`. The rest of Context settings is in English still. What the library holds is shown
+as it is stored, and the search is Swedish in either language.
+
 | Route | Tile | Page |
 |---|---|---|
 | `/context/admin` | `context-admin` | a tab per kind of source, so far Svenskalag: **Set up** before there is one, then **Crawl now** with the latest run and the run history, then the source's settings, the less used ones folded away under "Advanced", and **Delete source**; says why a save is refused. A Pages tab lists every page of the library by section, with its title, URL, fetched, changed and status ("Up to date" or "Stale"), read again every 10 seconds; a page opened there shows its Markdown beside its source URL, section, dates and status. It has no search box. A Documents tab has the file field, the documents by section with title, file name, changed and **Open**, and in their place the preview of a chosen file or the opened document, with **Replace with a new file** and **Delete document**; before the preview, the question what to do with a file whose name is taken |
