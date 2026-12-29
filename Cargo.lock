@@ -2875,6 +2875,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "clap",
+ "futures-util",
  "lettre",
  "rand 0.10.5",
  "rcgen",

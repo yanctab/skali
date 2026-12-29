@@ -74,12 +74,146 @@ pub async fn invite(
         ip,
     )
     .await?;
-    let secret = links::issue(pool, Purpose::Invitation, user.id, Some(actor), now).await?;
+    let link = invitation_link(pool, actor, user.id, public_url, ip, now).await?;
+    Ok(Invitation { user, link })
+}
+
+/// Why no user was registered.
+#[derive(Debug)]
+pub enum RegisterError {
+    /// The name is blank.
+    NameRequired,
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for RegisterError {
+    fn from(error: sqlx::Error) -> Self {
+        RegisterError::Database(error)
+    }
+}
+
+/// An admin registers a user with a name and no address (ADR 0037).
+/// Audited.
+pub async fn register(
+    pool: &PgPool,
+    actor: store::UserId,
+    name: &str,
+    ip: Option<IpAddr>,
+) -> Result<store::UserSummary, RegisterError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(RegisterError::NameRequired);
+    }
+    let user = store::register_user(pool, name, actor).await?;
+    audit::record(
+        pool,
+        Actor::User(actor),
+        "user.created",
+        Some(("user", &user.id.to_string())),
+        serde_json::json!({ "display_name": user.display_name }),
+        ip,
+    )
+    .await?;
+    Ok(user)
+}
+
+/// Why an address was not added, corrected or taken away.
+#[derive(Debug)]
+pub enum AddressError {
+    /// The address is not well formed.
+    Invalid,
+    Store(store::AddressError),
+}
+
+impl From<store::AddressError> for AddressError {
+    fn from(error: store::AddressError) -> Self {
+        AddressError::Store(error)
+    }
+}
+
+impl From<sqlx::Error> for AddressError {
+    fn from(error: sqlx::Error) -> Self {
+        AddressError::Store(error.into())
+    }
+}
+
+/// An admin adds an address to a registered user, or corrects that of an
+/// invited one (ADR 0037 §2). The account is `invited` and its link to set a
+/// password is returned once. Audited, without the address.
+pub async fn set_address(
+    pool: &PgPool,
+    actor: store::UserId,
+    user: store::UserId,
+    email: &str,
+    public_url: &str,
+    ip: Option<IpAddr>,
+    now: DateTime<Utc>,
+) -> Result<Invitation, AddressError> {
+    let email = store::normalise_email(email);
+    if !skali_module_api::well_formed_address(&email) {
+        return Err(AddressError::Invalid);
+    }
+    let change = store::set_address(pool, actor, user, Some(&email)).await?;
+    address_audit(pool, actor, user, change, ip).await?;
+    let link = invitation_link(pool, actor, user, public_url, ip, now).await?;
+    let user = store::summary(pool, user)
+        .await?
+        .ok_or(store::AddressError::NotFound)?;
+    Ok(Invitation { user, link })
+}
+
+/// An admin takes the address from an invited user, who is then registered
+/// again. Audited.
+pub async fn remove_address(
+    pool: &PgPool,
+    actor: store::UserId,
+    user: store::UserId,
+    ip: Option<IpAddr>,
+) -> Result<(), AddressError> {
+    let change = store::set_address(pool, actor, user, None).await?;
+    address_audit(pool, actor, user, change, ip).await?;
+    Ok(())
+}
+
+async fn address_audit(
+    pool: &PgPool,
+    actor: store::UserId,
+    user: store::UserId,
+    change: store::AddressChange,
+    ip: Option<IpAddr>,
+) -> Result<(), sqlx::Error> {
+    let action = match change {
+        store::AddressChange::Added => "user.address_added",
+        store::AddressChange::Changed => "user.address_changed",
+        store::AddressChange::Removed => "user.address_removed",
+    };
+    audit::record(
+        pool,
+        Actor::User(actor),
+        action,
+        Some(("user", &user.to_string())),
+        serde_json::json!({}),
+        ip,
+    )
+    .await
+}
+
+/// Issues the invitation link of a user and returns it. Audited, without
+/// the link's secret.
+async fn invitation_link(
+    pool: &PgPool,
+    actor: store::UserId,
+    user: store::UserId,
+    public_url: &str,
+    ip: Option<IpAddr>,
+    now: DateTime<Utc>,
+) -> Result<String, sqlx::Error> {
+    let secret = links::issue(pool, Purpose::Invitation, user, Some(actor), now).await?;
     audit::record(
         pool,
         Actor::User(actor),
         "link.issued",
-        Some(("user", &id)),
+        Some(("user", &user.to_string())),
         serde_json::json!({
             "purpose": "invitation",
             "expires_at": now + Purpose::Invitation.lifetime(),
@@ -87,15 +221,25 @@ pub async fn invite(
         ip,
     )
     .await?;
-    Ok(Invitation {
-        user,
-        link: format!("{}/setup#{secret}", public_url.trim_end_matches('/')),
-    })
+    Ok(format!(
+        "{}/setup#{secret}",
+        public_url.trim_end_matches('/')
+    ))
+}
+
+/// What asking for a password link came to.
+#[derive(Debug, PartialEq, Eq)]
+pub enum PasswordLink {
+    Issued(String),
+    /// There is no such user.
+    NotFound,
+    /// The user has no address, and so no password (ADR 0037).
+    Registered,
 }
 
 /// An admin makes a one-time link for a user to set a new password; the
 /// link is returned once. The step is audited, without the link's
-/// secret. `None` when there is no such user.
+/// secret.
 pub async fn password_link(
     pool: &PgPool,
     actor: store::UserId,
@@ -103,9 +247,11 @@ pub async fn password_link(
     public_url: &str,
     ip: Option<IpAddr>,
     now: DateTime<Utc>,
-) -> Result<Option<String>, sqlx::Error> {
-    if !store::user_exists(pool, user).await? {
-        return Ok(None);
+) -> Result<PasswordLink, sqlx::Error> {
+    match store::status_of(pool, user).await?.as_deref() {
+        None => return Ok(PasswordLink::NotFound),
+        Some("registered") => return Ok(PasswordLink::Registered),
+        Some(_) => {}
     }
     let secret = links::issue(pool, Purpose::Password, user, Some(actor), now).await?;
     audit::record(
@@ -120,7 +266,7 @@ pub async fn password_link(
         ip,
     )
     .await?;
-    Ok(Some(format!(
+    Ok(PasswordLink::Issued(format!(
         "{}/setup#{secret}",
         public_url.trim_end_matches('/')
     )))
@@ -195,12 +341,13 @@ pub async fn set_admin(
 /// admin cannot be deleted, and no admin their own account.
 pub async fn delete_user(
     pool: &PgPool,
+    modules: &[skali_module_api::Module],
     actor: store::UserId,
     user: store::UserId,
     ip: Option<IpAddr>,
 ) -> Result<store::Erasure, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let erasure = store::erase_account(&mut tx, actor, user).await?;
+    let erasure = store::erase_account(&mut tx, modules, actor, user).await?;
     if erasure != store::Erasure::Done {
         return Ok(erasure);
     }
@@ -902,8 +1049,8 @@ mod tests {
                 ids.push(id);
             }
             let (first, second) = tokio::join!(
-                delete_user(&pool, ids[0], ids[1], None),
-                delete_user(&pool, ids[1], ids[0], None),
+                delete_user(&pool, &[], ids[0], ids[1], None),
+                delete_user(&pool, &[], ids[1], ids[0], None),
             );
             let admins: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM skali.users WHERE is_admin AND status = 'active'",

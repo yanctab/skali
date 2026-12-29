@@ -16,6 +16,7 @@ Where a note says the developer chose, the other word was weighed and turned dow
 | section (of the panel or the library) | avsnitt | Not "sektion", which in a club is a department, such as the football section |
 | group | grupp | |
 | user | användare | An account in skali |
+| registered (a user) | registrerad | A user with a name and no email address: no login and no mail |
 | member | medlem | Both of the organization and of a group |
 | admin (a person) | administratör | Written out; the menu heading "Admin" is "Administration" |
 | access (to a tile) | behörighet | "Vem får använda" where a sentence reads better. Not "åtkomst", which is the technical word |

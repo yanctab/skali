@@ -10,7 +10,7 @@ import { groupRefusal } from "./groupRefusals";
 import { groupsTexts } from "./texts/groups";
 import { tileRefusal } from "./tileRefusals";
 
-const ann: UserSummary = {
+const ann: UserSummary & { email: string } = {
   id: 1,
   email: "ann@club.example",
   display_name: "Ann Example",
@@ -21,7 +21,7 @@ const ann: UserSummary = {
   last_login_at: null,
 };
 
-const bo: UserSummary = { ...ann, id: 2, email: "bo@club.example", groups: [] };
+const bo: UserSummary & { email: string } = { ...ann, id: 2, email: "bo@club.example", groups: [] };
 
 const open: AdminTile = {
   id: "hello",

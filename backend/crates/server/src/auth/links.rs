@@ -72,7 +72,7 @@ pub async fn issue(
     sqlx::query(
         "INSERT INTO skali.one_time_links (secret_hash, purpose, user_id, expires_at, created_at, created_by)
          SELECT $1, $2, id, $4, $5, $6 FROM skali.users
-         WHERE id = $3 AND status <> 'deleted' FOR SHARE",
+         WHERE id = $3 AND status NOT IN ('registered', 'deleted') FOR SHARE",
     )
     .bind(hash_secret(&secret))
     .bind(purpose.name())

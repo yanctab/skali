@@ -369,6 +369,8 @@ The game schedule's routes are its own, so that its grant opens nothing else.
 | `PUT` of the same paths, with a filter or `null` | the read action of the tile | `204`: the filter takes the place of the saved one, and `null` clears it; `400 {"reason": "filter_invalid"}` |
 
 They answer only a logged-in caller: a visitor is `401`, also on a tile granted to the public.
+Deleting an account removes the user's saved filters
+([ADR 0037](../../docs/adr/0037-registered-users.md) §5).
 
 ### The weekend post's routes
 

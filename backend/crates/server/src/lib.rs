@@ -25,6 +25,7 @@ mod describe;
 mod fake_smtp;
 mod http;
 mod images;
+mod invitation_mail;
 mod language;
 mod listing;
 mod logging;
@@ -509,50 +510,99 @@ enum UsersCommand {
         #[arg(long)]
         name: Option<String>,
     },
+    /// Add a user with a name and no email address: they cannot log in
+    Register {
+        /// The user's display name
+        #[arg(long)]
+        name: String,
+    },
     /// Print the users with status, groups, scoped roles and last login
     List,
     /// Make a one-time link for a user to set a new password
     PasswordLink {
-        /// The user's email
-        #[arg(long)]
-        email: String,
+        #[command(flatten)]
+        who: Who,
     },
     /// Disable an account: it cannot log in and its sessions end
     Disable {
-        /// The user's email
-        #[arg(long)]
-        email: String,
+        #[command(flatten)]
+        who: Who,
     },
     /// Enable a disabled account again
     Enable {
-        /// The user's email
-        #[arg(long)]
-        email: String,
+        #[command(flatten)]
+        who: Who,
     },
     /// End every session of a user; the account stays active
     LogoutEverywhere {
-        /// The user's email
-        #[arg(long)]
-        email: String,
+        #[command(flatten)]
+        who: Who,
     },
     /// Make a user an administrator
     MakeAdmin {
-        /// The user's email
-        #[arg(long)]
-        email: String,
+        #[command(flatten)]
+        who: Who,
     },
     /// Take the administrator role from a user; refused for the last admin
     RevokeAdmin {
-        /// The user's email
-        #[arg(long)]
-        email: String,
+        #[command(flatten)]
+        who: Who,
     },
     /// Delete an account: its name, email and logins are erased; cannot be undone
     Delete {
-        /// The user's email
-        #[arg(long)]
-        email: String,
+        #[command(flatten)]
+        who: Who,
     },
+}
+
+/// The account a users command is about: by its email, or by its id, which
+/// is the way to one without an address.
+#[derive(Debug, Clone, clap::Args)]
+#[group(required = true, multiple = false)]
+struct Who {
+    /// The user's email
+    #[arg(long)]
+    email: Option<String>,
+    /// The user's id, as `users list` prints it
+    #[arg(long)]
+    id: Option<i64>,
+}
+
+impl From<&str> for Who {
+    fn from(email: &str) -> Self {
+        Who {
+            email: Some(email.to_string()),
+            id: None,
+        }
+    }
+}
+
+impl std::fmt::Display for Who {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match (&self.email, self.id) {
+            (Some(email), _) => f.write_str(email),
+            (None, id) => write!(f, "user {}", id.unwrap_or_default()),
+        }
+    }
+}
+
+impl Who {
+    fn not_an_account(&self) -> String {
+        format!("{self} is not an account")
+    }
+
+    /// The id of the account. One given by id may not exist, which what is
+    /// done with it then says.
+    async fn find(&self, pool: &sqlx::PgPool) -> Result<auth::store::UserId, String> {
+        if let Some(id) = self.id {
+            return Ok(id);
+        }
+        let email = self.email.as_deref().unwrap_or_default();
+        auth::store::find_user_id(pool, email)
+            .await
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| self.not_an_account())
+    }
 }
 
 /// The names skali's command line has, or will have: a module's commands
@@ -920,55 +970,61 @@ fn execute(
                     name.as_deref(),
                     &modules,
                 )),
+                UsersCommand::Register { name } => block_on(admin_users_register(
+                    database_url.as_deref(),
+                    &acting,
+                    &name,
+                    &modules,
+                )),
                 UsersCommand::List => {
                     block_on(admin_users_list(database_url.as_deref(), &acting, &modules))
                 }
-                UsersCommand::PasswordLink { email } => block_on(admin_users_password_link(
+                UsersCommand::PasswordLink { who } => block_on(admin_users_password_link(
                     database_url.as_deref(),
                     public_url.as_deref(),
                     &acting,
-                    &email,
+                    who,
                     &modules,
                 )),
-                UsersCommand::Disable { email } => block_on(admin_users_change(
+                UsersCommand::Disable { who } => block_on(admin_users_change(
                     database_url.as_deref(),
                     &acting,
-                    &email,
+                    who,
                     UserChange::Disable,
                     &modules,
                 )),
-                UsersCommand::Enable { email } => block_on(admin_users_change(
+                UsersCommand::Enable { who } => block_on(admin_users_change(
                     database_url.as_deref(),
                     &acting,
-                    &email,
+                    who,
                     UserChange::Enable,
                     &modules,
                 )),
-                UsersCommand::LogoutEverywhere { email } => block_on(admin_users_change(
+                UsersCommand::LogoutEverywhere { who } => block_on(admin_users_change(
                     database_url.as_deref(),
                     &acting,
-                    &email,
+                    who,
                     UserChange::LogoutEverywhere,
                     &modules,
                 )),
-                UsersCommand::MakeAdmin { email } => block_on(admin_users_change(
+                UsersCommand::MakeAdmin { who } => block_on(admin_users_change(
                     database_url.as_deref(),
                     &acting,
-                    &email,
+                    who,
                     UserChange::MakeAdmin,
                     &modules,
                 )),
-                UsersCommand::RevokeAdmin { email } => block_on(admin_users_change(
+                UsersCommand::RevokeAdmin { who } => block_on(admin_users_change(
                     database_url.as_deref(),
                     &acting,
-                    &email,
+                    who,
                     UserChange::RevokeAdmin,
                     &modules,
                 )),
-                UsersCommand::Delete { email } => block_on(admin_users_delete(
+                UsersCommand::Delete { who } => block_on(admin_users_delete(
                     database_url.as_deref(),
                     &acting,
-                    &email,
+                    who,
                     &modules,
                 )),
             };
@@ -1358,7 +1414,7 @@ async fn admin_users_password_link(
     database_url: Option<&str>,
     public_url: Option<&str>,
     acting: &str,
-    email: &str,
+    who: impl Into<Who>,
     modules: &[Module],
 ) -> Result<String, String> {
     let public_url = public_url
@@ -1366,22 +1422,24 @@ async fn admin_users_password_link(
     database::ensure_migrated(database_url, modules).await?;
     let pool = database::pool(database_url).await?;
     let admin = require_admin(&pool, acting).await?;
-    let not_an_account = || format!("{email} is not an account");
-    let user = auth::store::find_user_id(&pool, email)
-        .await
-        .map_err(|error| error.to_string())?
-        .ok_or_else(not_an_account)?;
+    let who = who.into();
+    let user = who.find(&pool).await?;
     let link =
         auth::admin::password_link(&pool, admin.id, user, public_url, None, chrono::Utc::now())
             .await
-            .map_err(|error| error.to_string())?
-            .ok_or_else(not_an_account)?;
+            .map_err(|error| error.to_string())?;
+    let link = match link {
+        auth::admin::PasswordLink::Issued(link) => link,
+        auth::admin::PasswordLink::NotFound => return Err(who.not_an_account()),
+        auth::admin::PasswordLink::Registered => return Err(REGISTERED.to_string()),
+    };
     serde_json::to_string_pretty(&serde_json::json!({ "link": link }))
         .map_err(|error| error.to_string())
 }
 
 const LAST_ADMIN: &str = "refused: that is the only active admin";
 const OWN_ACCOUNT: &str = "refused: an admin cannot delete their own account";
+const REGISTERED: &str = "refused: that user is registered, without an email address";
 
 /// What `skali admin users disable|enable|logout-everywhere|make-admin|revoke-admin` does to a user.
 #[derive(Clone, Copy)]
@@ -1398,18 +1456,15 @@ enum UserChange {
 async fn admin_users_change(
     database_url: Option<&str>,
     acting: &str,
-    email: &str,
+    who: impl Into<Who>,
     change: UserChange,
     modules: &[Module],
 ) -> Result<String, String> {
     database::ensure_migrated(database_url, modules).await?;
     let pool = database::pool(database_url).await?;
     let admin = require_admin(&pool, acting).await?;
-    let not_an_account = || format!("{email} is not an account");
-    let user = auth::store::find_user_id(&pool, email)
-        .await
-        .map_err(|error| error.to_string())?
-        .ok_or_else(not_an_account)?;
+    let who = who.into();
+    let user = who.find(&pool).await?;
     let now = chrono::Utc::now();
     let outcome = match change {
         UserChange::Disable => {
@@ -1451,8 +1506,9 @@ async fn admin_users_change(
     .map_err(|error| error.to_string())?;
     match outcome {
         auth::store::Change::Done => {}
-        auth::store::Change::NotFound => return Err(not_an_account()),
+        auth::store::Change::NotFound => return Err(who.not_an_account()),
         auth::store::Change::LastAdmin => return Err(LAST_ADMIN.to_string()),
+        auth::store::Change::Registered => return Err(REGISTERED.to_string()),
     }
     Ok(serde_json::json!({ "ok": true }).to_string())
 }
@@ -1462,26 +1518,47 @@ async fn admin_users_change(
 async fn admin_users_delete(
     database_url: Option<&str>,
     acting: &str,
-    email: &str,
+    who: impl Into<Who>,
     modules: &[Module],
 ) -> Result<String, String> {
     database::ensure_migrated(database_url, modules).await?;
     let pool = database::pool(database_url).await?;
     let admin = require_admin(&pool, acting).await?;
-    let not_an_account = || format!("{email} is not an account");
-    let user = auth::store::find_user_id(&pool, email)
-        .await
-        .map_err(|error| error.to_string())?
-        .ok_or_else(not_an_account)?;
-    let erasure = auth::admin::delete_user(&pool, admin.id, user, None)
+    let who = who.into();
+    let user = who.find(&pool).await?;
+    let erasure = auth::admin::delete_user(&pool, modules, admin.id, user, None)
         .await
         .map_err(|error| error.to_string())?;
     match erasure {
         auth::store::Erasure::Done => Ok(serde_json::json!({ "ok": true }).to_string()),
-        auth::store::Erasure::NotFound => Err(not_an_account()),
+        auth::store::Erasure::NotFound => Err(who.not_an_account()),
         auth::store::Erasure::LastAdmin => Err(LAST_ADMIN.to_string()),
         auth::store::Erasure::OwnAccount => Err(OWN_ACCOUNT.to_string()),
+        auth::store::Erasure::ModuleFailed(module) => Err(format!(
+            "nothing was deleted: the module {module} failed to remove what it holds about the user"
+        )),
     }
+}
+
+/// `skali admin users register --name <name> --as <email>`: the new user, as
+/// JSON.
+async fn admin_users_register(
+    database_url: Option<&str>,
+    acting: &str,
+    name: &str,
+    modules: &[Module],
+) -> Result<String, String> {
+    database::ensure_migrated(database_url, modules).await?;
+    let pool = database::pool(database_url).await?;
+    let admin = require_admin(&pool, acting).await?;
+    let user = auth::admin::register(&pool, admin.id, name, None)
+        .await
+        .map_err(|error| match error {
+            auth::admin::RegisterError::NameRequired => "--name is blank".to_string(),
+            auth::admin::RegisterError::Database(error) => error.to_string(),
+        })?;
+    serde_json::to_string_pretty(&serde_json::json!({ "user": user }))
+        .map_err(|error| error.to_string())
 }
 
 /// `skali admin users list --as <email>`: the users as JSON.
@@ -3296,5 +3373,52 @@ mod tests {
                     .to_vec()
             )
         );
+    }
+
+    #[test]
+    fn admin_users_register_adds_a_user_without_an_address_who_is_then_named_by_id() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let db = runtime.block_on(async { db_with_admin().await.0 });
+        let url = db.url();
+        let users = |args: &[&str]| {
+            let line = [
+                &["skali", "admin", "users"][..],
+                args,
+                &["--database-url", &url, "--as", "ann@club.example"],
+            ]
+            .concat();
+            exit_of(&line)
+        };
+        let status_of_bo = || {
+            runtime.block_on(async {
+                let pool = db.pool().await;
+                sqlx::query_as::<_, (i64, String)>(
+                    "SELECT id, status FROM skali.users WHERE display_name = 'Bo Berg'
+                        OR deleted_at IS NOT NULL",
+                )
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+            })
+        };
+        let registered = users(&["register", "--name", "Bo Berg"]);
+        let (bo, status) = status_of_bo();
+        let bo = bo.to_string();
+        let link = users(&["password-link", "--id", &bo]);
+        let both = users(&["delete", "--id", &bo, "--email", "ann@club.example"]);
+        let deleted = users(&["delete", "--id", &bo]);
+        assert_eq!(
+            (registered, status, link, both, deleted, status_of_bo().1),
+            (
+                format!("{:?}", ExitCode::SUCCESS),
+                "registered".to_string(),
+                format!("{:?}", ExitCode::FAILURE),
+                format!("{:?}", ExitCode::from(2)),
+                format!("{:?}", ExitCode::SUCCESS),
+                "deleted".to_string(),
+            )
+        );
+        // Dropped on a runtime, which dropping the database needs
+        runtime.block_on(async { drop(db) });
     }
 }

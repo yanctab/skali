@@ -17,12 +17,13 @@ use std::time::Duration;
 
 use axum::extract::ConnectInfo;
 use skali_module_api::{
-    Actor, Audit, AuditError, Authorize, Ctx, Directory, DisplayNames, Language, Refused, Scope,
-    Timezone, UserId,
+    Actor, Audit, AuditError, Authorize, Ctx, Directory, DisplayNames, Language, ListedUser,
+    Refused, Scope, Timezone, UserId, UsersError,
 };
 
 use super::{ApiError, AppState};
 use crate::auth::access::ScopeRef;
+use crate::auth::admin::{self, RegisterError};
 use crate::auth::audit;
 use crate::auth::extractor::{authorize, authorize_action};
 use crate::auth::panel::{Panel, PanelNote, TileState};
@@ -221,6 +222,10 @@ pub(crate) async fn context(
     let checks = permitted(state, principal, module, permission, ip)
         .await
         .map_err(NoContext::Refused)?;
+    finish(checks).await
+}
+
+async fn finish(checks: Checks) -> Result<Ctx, NoContext> {
     let (zone, language) = context_settings(&checks.state)
         .await
         .map_err(|(setting, error)| NoContext::Unread(setting, error))?;
@@ -252,13 +257,15 @@ async fn permitted(
         acting: Acting::For(principal),
         module,
         ip,
+        tool: false,
     };
     checks.action(permission, None).await?;
     Ok(checks)
 }
 
 /// The context of an MCP tool call: that of [`context`], with a sender that
-/// refuses every mail, so that an LLM cannot cause one to be sent.
+/// refuses every mail, so that an LLM cannot cause one to be sent, and with
+/// no list of users.
 pub(crate) async fn tool_context(
     state: AppState,
     principal: Principal,
@@ -271,7 +278,14 @@ pub(crate) async fn tool_context(
         mail: Default::default(),
         ..state
     };
-    context(state, principal, module, permission, ip).await
+    let checks = permitted(state, principal, module, permission, ip)
+        .await
+        .map_err(NoContext::Refused)?;
+    finish(Checks {
+        tool: true,
+        ..checks
+    })
+    .await
 }
 
 /// The context of a module's tick, whose actor is the system. Only
@@ -283,6 +297,7 @@ pub(crate) async fn system_context(state: AppState, module: String) -> Result<Ct
         acting: Acting::System,
         module,
         ip: None,
+        tool: false,
     }
     .into_ctx(zone, language))
 }
@@ -327,6 +342,7 @@ pub(crate) async fn add_notes(state: &AppState, principal: &Principal, panel: &m
                 acting: Acting::For(principal.clone()),
                 module: tile.module.clone(),
                 ip: None,
+                tool: false,
             };
             let ctx = checks.into_ctx(zone.clone(), language);
             // A task of its own, so that a panic ends the hook and no more
@@ -399,6 +415,8 @@ struct Checks {
     acting: Acting,
     module: String,
     ip: Option<IpAddr>,
+    /// Whether it is an MCP tool that is called.
+    tool: bool,
 }
 
 /// Whom a context works for. The system is not a [`Principal`]: that is who
@@ -472,6 +490,46 @@ impl Directory for Checks {
         ids: &'a [UserId],
     ) -> Pin<Box<dyn Future<Output = Result<DisplayNames, sqlx::Error>> + Send + 'a>> {
         Box::pin(store::display_names(&self.state.pool, ids))
+    }
+
+    fn list_users<'a>(
+        &'a self,
+        like: Option<&'a str>,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<ListedUser>, UsersError>> + Send + 'a>> {
+        Box::pin(async move {
+            if self.tool {
+                return Err(UsersError::NotAvailableToTools);
+            }
+            store::listed_users(&self.state.pool, like)
+                .await
+                .map_err(|error| {
+                    tracing::error!(%error, module = %self.module, "could not list the users");
+                    UsersError::Failed
+                })
+        })
+    }
+
+    fn register_user<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<UserId, UsersError>> + Send + 'a>> {
+        Box::pin(async move {
+            if self.tool {
+                return Err(UsersError::NotAvailableToTools);
+            }
+            let admin = match &self.acting {
+                Acting::For(Principal::User(user)) if user.is_admin => user.id,
+                _ => return Err(UsersError::NotAdmin),
+            };
+            match admin::register(&self.state.pool, admin, name, self.ip).await {
+                Ok(user) => Ok(user.id),
+                Err(RegisterError::NameRequired) => Err(UsersError::NameRequired),
+                Err(RegisterError::Database(error)) => {
+                    tracing::error!(%error, module = %self.module, "could not register a user");
+                    Err(UsersError::Failed)
+                }
+            }
+        })
     }
 
     fn admin_addresses(

@@ -20,7 +20,9 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 
 use crate::auth::access::Grant;
-use crate::auth::admin::{self, GroupError, InviteError, TileGrantError};
+use crate::auth::admin::{
+    self, AddressError, GroupError, InviteError, PasswordLink, RegisterError, TileGrantError,
+};
 use crate::auth::audit::{self, Actor};
 use crate::auth::csrf;
 use crate::auth::extractor::session_cookie;
@@ -30,6 +32,7 @@ use crate::auth::ScopedRole;
 use crate::auth::{hashing, password_rules, sessions, store, throttle, Principal};
 use crate::config::{Config, Unusable};
 use crate::images::{self, ImageError, ImageKind};
+use crate::invitation_mail;
 use crate::language::{self, Language};
 use crate::mail_command::send_to_me;
 use crate::mail_settings::{self, MailChange, SetError as MailSetError};
@@ -144,6 +147,21 @@ fn platform_routes(routes: Routes) -> Routes {
         .get("/api/admin/audit", audit_log, RouteRule::Admin)
         .post("/api/admin/users", invite_user, RouteRule::Admin)
         .get("/api/admin/users", list_users, RouteRule::Admin)
+        .post(
+            "/api/admin/users/registered",
+            register_user,
+            RouteRule::Admin,
+        )
+        .put(
+            "/api/admin/users/{id}/email",
+            set_user_address,
+            RouteRule::Admin,
+        )
+        .delete(
+            "/api/admin/users/{id}/email",
+            remove_user_address,
+            RouteRule::Admin,
+        )
         .get("/api/admin/users/{id}/tiles", user_tiles, RouteRule::Admin)
         .delete("/api/admin/users/{id}", delete_user, RouteRule::Admin)
         .post(
@@ -982,6 +1000,114 @@ async fn invite_user(
     }
 }
 
+#[derive(Deserialize)]
+struct RegisterUser {
+    name: String,
+}
+
+async fn register_user(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Json(body): Json<RegisterUser>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    match admin::register(&state.pool, admin.id, &body.name, Some(ip)).await {
+        Ok(user) => (
+            StatusCode::CREATED,
+            Json(serde_json::json!({ "user": user })),
+        )
+            .into_response(),
+        Err(RegisterError::NameRequired) => ApiError::name_required().into_response(),
+        Err(RegisterError::Database(error)) => {
+            tracing::error!(%error, "could not register the user");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Address {
+    email: String,
+}
+
+async fn set_user_address(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Path(user): Path<store::UserId>,
+    Json(body): Json<Address>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    let added = admin::set_address(
+        &state.pool,
+        admin.id,
+        user,
+        &body.email,
+        &state.config.public_url,
+        Some(ip),
+        Utc::now(),
+    )
+    .await;
+    match added {
+        Ok(invitation) => {
+            let user = invitation.user;
+            let to = user.email.as_deref().unwrap_or_default();
+            let mail =
+                invitation_mail::send(&state, to, &user.display_name, &invitation.link).await;
+            Json(serde_json::json!({ "user": user, "link": invitation.link, "mail": mail }))
+                .into_response()
+        }
+        Err(error) => address_refusal(error),
+    }
+}
+
+async fn remove_user_address(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    principal: Principal,
+    Path(user): Path<store::UserId>,
+) -> Response {
+    let Principal::User(admin) = principal else {
+        return ApiError::login_required().into_response();
+    };
+    let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
+    let ip = state.config.client_ip(&headers, peer);
+    match admin::remove_address(&state.pool, admin.id, user, Some(ip)).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => address_refusal(error),
+    }
+}
+
+fn address_refusal(error: AddressError) -> Response {
+    use store::AddressError as Refused;
+    match error {
+        AddressError::Invalid => ApiError::invalid_email().into_response(),
+        AddressError::Store(Refused::NotFound) => StatusCode::NOT_FOUND.into_response(),
+        AddressError::Store(Refused::Fixed) => ApiError::address_fixed().into_response(),
+        AddressError::Store(Refused::Registered) => ApiError::registered().into_response(),
+        AddressError::Store(Refused::Taken) => ApiError::email_taken().into_response(),
+        AddressError::Store(Refused::AdminNeedsAddress) => {
+            ApiError::admin_needs_address().into_response()
+        }
+        AddressError::Store(Refused::Database(error)) => {
+            tracing::error!(%error, "could not change the address of the user");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
 async fn disable_user(
     state: State<AppState>,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
@@ -1079,6 +1205,7 @@ fn change_response(change: store::Change) -> Response {
         store::Change::Done => StatusCode::NO_CONTENT.into_response(),
         store::Change::NotFound => StatusCode::NOT_FOUND.into_response(),
         store::Change::LastAdmin => ApiError::last_admin().into_response(),
+        store::Change::Registered => ApiError::registered().into_response(),
     }
 }
 
@@ -1094,11 +1221,16 @@ async fn delete_user(
     };
     let peer = peer.map_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)), |info| info.0 .0);
     let ip = state.config.client_ip(&headers, peer);
-    match admin::delete_user(&state.pool, admin.id, user, Some(ip)).await {
+    match admin::delete_user(&state.pool, &state.modules, admin.id, user, Some(ip)).await {
         Ok(store::Erasure::Done) => StatusCode::NO_CONTENT.into_response(),
         Ok(store::Erasure::NotFound) => StatusCode::NOT_FOUND.into_response(),
         Ok(store::Erasure::LastAdmin) => ApiError::last_admin().into_response(),
         Ok(store::Erasure::OwnAccount) => ApiError::own_account().into_response(),
+        Ok(store::Erasure::ModuleFailed(module)) => (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({ "reason": "module_failed", "module": module })),
+        )
+            .into_response(),
         Err(error) => {
             tracing::error!(%error, "could not delete the user");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -1150,12 +1282,13 @@ async fn make_password_link(
     )
     .await
     {
-        Ok(Some(link)) => (
+        Ok(PasswordLink::Issued(link)) => (
             StatusCode::CREATED,
             Json(serde_json::json!({ "link": link })),
         )
             .into_response(),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Ok(PasswordLink::NotFound) => StatusCode::NOT_FOUND.into_response(),
+        Ok(PasswordLink::Registered) => ApiError::registered().into_response(),
         Err(error) => {
             tracing::error!(%error, "could not make a password link");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -1520,6 +1653,7 @@ mod tests {
     mod language_test;
     mod mail_test;
     mod note_test;
+    mod registered_test;
 
     fn modules() -> Vec<Module> {
         vec![
@@ -1679,6 +1813,21 @@ mod tests {
                 ("GET".to_string(), "/api/admin/audit", RouteRule::Admin),
                 ("POST".to_string(), "/api/admin/users", RouteRule::Admin),
                 ("GET".to_string(), "/api/admin/users", RouteRule::Admin),
+                (
+                    "POST".to_string(),
+                    "/api/admin/users/registered",
+                    RouteRule::Admin
+                ),
+                (
+                    "PUT".to_string(),
+                    "/api/admin/users/{id}/email",
+                    RouteRule::Admin
+                ),
+                (
+                    "DELETE".to_string(),
+                    "/api/admin/users/{id}/email",
+                    RouteRule::Admin
+                ),
                 (
                     "GET".to_string(),
                     "/api/admin/users/{id}/tiles",
@@ -4909,7 +5058,7 @@ mod tests {
             .await
             .unwrap()
             .into_iter()
-            .find(|u| u.email == "dee@club.example")
+            .find(|u| u.email.as_deref() == Some("dee@club.example"))
             .unwrap();
         for name in ["coaches", "board"] {
             crate::auth::store::create_group(&state.pool, name, name)

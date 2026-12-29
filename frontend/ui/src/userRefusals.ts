@@ -8,6 +8,11 @@ export const userGone = () => usersTexts.userGone;
 /** By the server's reason. */
 const refusals: Record<string, () => string> = {
   email_taken: () => usersTexts.emailTaken,
+  name_required: () => usersTexts.nameRequired,
+  invalid_email: () => usersTexts.invalidEmail,
+  address_fixed: () => usersTexts.addressFixed,
+  admin_needs_address: () => usersTexts.adminNeedsAddress,
+  registered: () => usersTexts.isRegistered,
   last_admin: () => usersTexts.lastAdmin,
   own_account: () => usersTexts.ownAccount,
   forbidden: () => usersTexts.forbidden,
@@ -22,6 +27,9 @@ export function userRefusal(error: unknown, otherwise: string): string {
     return userGone();
   }
   const reason = refused?.reason;
+  if (reason === "module_failed" && refused?.module) {
+    return usersTexts.moduleFailed(refused.module);
+  }
   if (!reason) {
     return otherwise;
   }

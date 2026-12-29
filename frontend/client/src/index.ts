@@ -242,13 +242,22 @@ export interface User {
   scoped_roles: { role: string; scope_type: string; scope_id: string }[];
 }
 
-export type UserStatus = "invited" | "active" | "disabled";
+/** `registered` is a name without an email address: no login and no mail. */
+export type UserStatus = "registered" | "invited" | "active" | "disabled";
 
 /** An account as admins list them. */
-export interface UserSummary extends User {
+export interface UserSummary extends Omit<User, "email"> {
+  /** Null for a registered user. */
+  email: string | null;
   status: UserStatus;
   /** An ISO 8601 time; null for someone who never logged in. */
   last_login_at: string | null;
+}
+
+/** An address just given to a user, and the one-time link to set its password. */
+export interface AddressAdded extends Invitation {
+  /** What became of the mail with the link. */
+  mail: "sent" | "failed" | "not_configured";
 }
 
 /** A new account and the one-time link to set its password. */
@@ -265,6 +274,8 @@ export class ApiError extends Error {
     readonly reason: string | null,
     /** Why a password was refused: the code that comes with `weak_password`. */
     readonly weakness: string | null = null,
+    /** The module that stopped a deletion: what comes with `module_failed`. */
+    readonly module: string | null = null,
   ) {
     super(`${status} ${reason ?? "without a reason"}`);
     this.name = "ApiError";
@@ -282,8 +293,14 @@ async function failure(response: Response): Promise<Error> {
   const body = (await response.json().catch(() => null)) as {
     reason?: string;
     weakness?: string;
+    module?: string;
   } | null;
-  return new ApiError(response.status, body?.reason ?? null, body?.weakness ?? null);
+  return new ApiError(
+    response.status,
+    body?.reason ?? null,
+    body?.weakness ?? null,
+    body?.module ?? null,
+  );
 }
 
 export interface Client {
@@ -360,6 +377,12 @@ export interface Client {
   /** Adds an account; a name left out is taken from the email. For admins. */
   inviteUser(invite: { email: string; name?: string }): Promise<Invitation>;
   /** A new one-time link to set the user's password; an earlier one stops working. For admins. */
+  /** A user with a name and no email address. */
+  registerUser(name: string): Promise<UserSummary>;
+  /** Adds the address of a registered user, or corrects that of an invited one. */
+  addAddress(id: number, email: string): Promise<AddressAdded>;
+  /** Takes the address from an invited user, who is then registered. */
+  removeAddress(id: number): Promise<void>;
   passwordLink(id: number): Promise<{ link: string }>;
   /** Shuts the account out and ends its sessions. For admins, as are the five below. */
   disableUser(id: number): Promise<void>;
@@ -533,6 +556,17 @@ export function createClient(
     userTiles: (id) => get<UserTileList>(`${userPath(id)}/tiles`),
     inviteUser: async (invite) =>
       (await (await send("/api/admin/users", invite)).json()) as Invitation,
+    registerUser: async (name) =>
+      (
+        (await (await send("/api/admin/users/registered", { name })).json()) as {
+          user: UserSummary;
+        }
+      ).user,
+    addAddress: async (id, email) =>
+      (await (
+        await send(`${userPath(id)}/email`, { email }, refused, "PUT")
+      ).json()) as AddressAdded,
+    removeAddress: (id) => write(`${userPath(id)}/email`, undefined, refused, "DELETE"),
     passwordLink: async (id) =>
       (await (await send(`${userPath(id)}/password-link`)).json()) as { link: string },
     disableUser: (id) => write(`${userPath(id)}/disable`),

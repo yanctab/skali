@@ -35,6 +35,15 @@
 //! assert!(logs.text().contains("nothing was due"));
 //! ```
 //!
+//! A tile that declares `on_user_deleted` deletes an account as an admin
+//! would, with [`TestApp::delete_user`]; [`TestApp::register_user`] makes a
+//! user without an email and [`TestApp::user_id`] gives the id of one by email.
+//!
+//! ```ignore
+//! let bo = app.register_user("Bo Berg").await;
+//! assert_eq!(app.delete_user(bo).await, Ok(()));
+//! ```
+//!
 //! No test sends mail: [`TestApp::outbox`] holds what the tile sent.
 //!
 //! ```ignore

@@ -94,7 +94,7 @@ pub(crate) async fn write<'e>(
 pub(super) async fn erase_user(
     conn: &mut PgConnection,
     user: UserId,
-    email: &str,
+    email: Option<&str>,
 ) -> Result<(), sqlx::Error> {
     let id = user.to_string();
     sqlx::query(

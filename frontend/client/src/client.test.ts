@@ -392,6 +392,37 @@ test("passwordLink posts through the same-origin helper and returns the link", a
   });
 });
 
+test("registerUser posts the name and returns the user", async () => {
+  const sent: unknown[] = [];
+  const fakeFetch: typeof fetch = async (input, init) => {
+    sent.push([input, init?.method, init?.body]);
+    return Response.json({ user: { id: 2 } }, { status: 201 });
+  };
+
+  const made = await createClient(fakeFetch).registerUser("Bo Berg");
+
+  expect({ made, sent }).toEqual({
+    made: { id: 2 },
+    sent: [["/api/admin/users/registered", "POST", '{"name":"Bo Berg"}']],
+  });
+});
+
+test("addAddress puts the address and returns the link", async () => {
+  const answer = { user: { id: 2 }, link: "https://club.example/setup#s3cret", mail: "sent" };
+  const sent: unknown[] = [];
+  const fakeFetch: typeof fetch = async (input, init) => {
+    sent.push([input, init?.method, init?.body]);
+    return Response.json(answer);
+  };
+
+  const added = await createClient(fakeFetch).addAddress(2, "bo@club.example");
+
+  expect({ added, sent }).toEqual({
+    added: answer,
+    sent: [["/api/admin/users/2/email", "PUT", '{"email":"bo@club.example"}']],
+  });
+});
+
 test("a taken email is the one error type with the reason email_taken", async () => {
   const client = createClient(async () =>
     Response.json({ reason: "email_taken" }, { status: 409 }),
@@ -417,6 +448,7 @@ test.each<[string, (client: Client) => Promise<void>, string, string]>([
   ["makeAdmin", (client) => client.makeAdmin(7), "POST", "/api/admin/users/7/admin"],
   ["unmakeAdmin", (client) => client.unmakeAdmin(7), "DELETE", "/api/admin/users/7/admin"],
   ["deleteUser", (client) => client.deleteUser(7), "DELETE", "/api/admin/users/7"],
+  ["removeAddress", (client) => client.removeAddress(7), "DELETE", "/api/admin/users/7/email"],
 ])("%s goes through the same-origin helper", async (_, ask, method, path) => {
   const sent: unknown[] = [];
   const fakeFetch: typeof fetch = async (input, init) => {
