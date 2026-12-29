@@ -81,7 +81,7 @@ Where a note says the developer chose, the other word was weighed and turned dow
 | series | serie | |
 | gathering | samling | As the calendar's own descriptions write it |
 | venue | plats | |
-| home venues | hemmaplaner | |
+| home venues | hemmaplaner | Also in counts: "1 hemmaplan", "3 hemmaplaner" |
 | cancelled | inställd | |
 | sync (verb, noun) | synka, synkning | Shorter than "synkronisera", and common |
 | sync date | synkdatum | No page shows one today |
@@ -92,6 +92,14 @@ Where a note says the developer chose, the other word was weighed and turned dow
 | cup words, practice words | cupord, träningsord | The words that mark an event as a cup or a practice |
 | weekend post | helginlägg | "Inlägg" is what the mail of today calls it |
 | post picture, post text | inläggsbild, inläggstext | |
+| game line (template) | matchrad | Chosen by the developer, over "matrad" |
+| day heading | dagrubrik | |
+| weight (of a font): regular, semibold, bold | tjocklek: normal, halvfet, fet | |
+| team chips | lagmärken | |
+| panel behind the list | bakgrundsruta | Chosen by the developer: "panel" is skali's word for the start page, and "platta" was turned down |
+| opacity | opacitet | Chosen by the developer, over "täckning". 0 % is no background panel |
+| switch | reglage | |
+| standard layout | standardlayout | |
 | background | bakgrundsbild | |
 | template | mall | |
 

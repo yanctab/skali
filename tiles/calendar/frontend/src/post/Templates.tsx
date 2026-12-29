@@ -10,6 +10,7 @@ import {
   type TilePageProps,
 } from "@skali/kit";
 import { useEffect, useState, type FormEvent } from "react";
+import { calendarTexts } from "../texts";
 import { changes } from "./changes";
 
 const SETTINGS = "/admin/weekend-post/settings";
@@ -25,28 +26,32 @@ const fields = [
   {
     key: "post_template",
     reason: "post_placeholder_unknown",
-    label: "Post",
     rows: 6,
-    hint: "The whole text. {days} is where the days and their games go.",
-    refusal: "The post has a placeholder that does not exist. It can use {days}.",
+    said: () => ({
+      label: calendarTexts.postTemplate,
+      hint: calendarTexts.postTemplateHint,
+      refusal: calendarTexts.postTemplateRefused,
+    }),
   },
   {
     key: "line_template",
     reason: "line_placeholder_unknown",
-    label: "Game line",
     rows: 2,
-    hint: "One game. It can use {time}, {home}, {away}, {team}, {opponent}, {venue} and {series}.",
-    refusal:
-      "The game line has a placeholder that does not exist. It can use {time}, {home}, {away}, {team}, {opponent}, {venue} and {series}.",
+    said: () => ({
+      label: calendarTexts.lineTemplate,
+      hint: calendarTexts.lineTemplateHint,
+      refusal: calendarTexts.lineTemplateRefused,
+    }),
   },
   {
     key: "day_template",
     reason: "day_placeholder_unknown",
-    label: "Day heading",
     rows: 2,
-    hint: "Over each day's games. It can use {weekday}, {Weekday}, {day}, {month} and {monthnum}.",
-    refusal:
-      "The day heading has a placeholder that does not exist. It can use {weekday}, {Weekday}, {day}, {month} and {monthnum}.",
+    said: () => ({
+      label: calendarTexts.dayTemplate,
+      hint: calendarTexts.dayTemplateHint,
+      refusal: calendarTexts.dayTemplateRefused,
+    }),
   },
 ] as const;
 
@@ -88,21 +93,24 @@ export function TemplatesView(props: TemplatesViewProps) {
   const { templates, saving, said, refused, failed, onChange, onSave } = props;
   return (
     <form onSubmit={onSave} className="flex flex-col items-start gap-3">
-      {fields.map(({ key, reason, label, rows, hint, refusal }) => (
-        <div key={key} className="self-stretch">
-          <FormField label={label} hint={hint} error={refused === reason ? refusal : undefined}>
-            <TextArea
-              rows={rows}
-              value={templates[key]}
-              onChange={(event) => onChange({ ...templates, [key]: event.target.value })}
-            />
-          </FormField>
-        </div>
-      ))}
-      {refused && <Message>Nothing was saved. Correct the template marked above.</Message>}
+      {fields.map(({ key, reason, rows, said: texts }) => {
+        const { label, hint, refusal } = texts();
+        return (
+          <div key={key} className="self-stretch">
+            <FormField label={label} hint={hint} error={refused === reason ? refusal : undefined}>
+              <TextArea
+                rows={rows}
+                value={templates[key]}
+                onChange={(event) => onChange({ ...templates, [key]: event.target.value })}
+              />
+            </FormField>
+          </div>
+        );
+      })}
+      {refused && <Message>{calendarTexts.templateRefused}</Message>}
       {failed && <Message>{failed}</Message>}
       <Button type="submit" disabled={saving}>
-        Save templates
+        {calendarTexts.saveTemplates}
       </Button>
       <p role="status" className={said ? "" : "sr-only"}>
         {said}
@@ -129,7 +137,7 @@ export function Templates({ client, moduleId }: Pick<TilePageProps, "client" | "
         setTemplates(read);
         setSaved(read);
       },
-      () => setFailed("The templates could not be loaded. Reload the page to try again."),
+      () => setFailed(calendarTexts.templatesUnread),
     );
   }, [client, moduleId]);
 
@@ -145,17 +153,19 @@ export function Templates({ client, moduleId }: Pick<TilePageProps, "client" | "
       setRefused(reason);
       if (!reason) {
         setSaved(templates);
-        setSaid("Templates saved.");
+        setSaid(calendarTexts.templatesSaved);
       }
     } catch {
-      setFailed("Could not save the templates. Try again.");
+      setFailed(calendarTexts.templatesNotSaved);
     }
     setSaving(false);
   }
 
   return (
     <Panel>
-      <SectionTitle icon={<MessageSquareText size={20} />}>Templates</SectionTitle>
+      <SectionTitle icon={<MessageSquareText size={20} />}>
+        {calendarTexts.templatesTitle}
+      </SectionTitle>
       {/* Not before they are read: saving empty boxes would replace them */}
       {templates ? (
         <TemplatesView

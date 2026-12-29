@@ -10,28 +10,29 @@ import {
   type TilePageProps,
 } from "@skali/kit";
 import { useState, type ChangeEvent } from "react";
+import { calendarTexts } from "../texts";
 
 const path = "/admin/weekend-post/background";
 const types = ["image/png", "image/webp", "image/jpeg"];
 const maxBytes = 5 * 1024 * 1024;
 
 /** Why a picture is refused, by the server's reason. */
-const refusals: Record<string, string> = {
-  unsupported_image: "That file is not a PNG, WebP or JPEG picture. Choose another one.",
-  image_too_large: "That picture is over 5 MB. Choose a smaller one.",
+const refusals: Record<string, () => string> = {
+  unsupported_image: () => calendarTexts.backgroundUnsupported,
+  image_too_large: () => calendarTexts.backgroundTooLarge,
 };
 
 /** Sends the picture unless the server would refuse it; why it was not stored, or null. */
 export async function upload(client: Client, moduleId: string, file: Blob): Promise<string | null> {
   // The server looks at the content and has the last word
-  if (!types.includes(file.type)) return refusals.unsupported_image!;
-  if (file.size > maxBytes) return refusals.image_too_large!;
+  if (!types.includes(file.type)) return refusals.unsupported_image!();
+  if (file.size > maxBytes) return refusals.image_too_large!();
   try {
     await client.writeModule(moduleId, "POST", path, file);
     return null;
   } catch (error) {
     const reason = error instanceof ApiError ? error.reason : null;
-    return refusals[reason ?? ""] ?? "Could not upload the picture. Try again.";
+    return refusals[reason ?? ""]?.() ?? calendarTexts.backgroundNotUploaded;
   }
 }
 
@@ -64,28 +65,28 @@ export function Background({
     }
     setVersion((stored) => stored + 1);
     setMissing(false);
-    setDone("Background uploaded.");
+    setDone(calendarTexts.backgroundDone);
     onUploaded?.();
   }
 
   return (
     <Panel>
-      <SectionTitle icon={<ImageIcon size={20} />}>Background</SectionTitle>
-      <p>The picture the weekend's games are drawn on.</p>
+      <SectionTitle icon={<ImageIcon size={20} />}>{calendarTexts.backgroundTitle}</SectionTitle>
+      <p>{calendarTexts.backgroundLead}</p>
       {missing ? (
-        <p className="text-muted">No background yet. Upload one to draw the games on.</p>
+        <p className="text-muted">{calendarTexts.backgroundNone}</p>
       ) : (
         <PictureFrame>
           <img
             key={version}
             src={`/api/modules/${moduleId}${path}?v=${version}`}
-            alt="The stored background"
+            alt={calendarTexts.backgroundAlt}
             onError={() => setMissing(true)}
             className="max-h-64 max-w-full"
           />
         </PictureFrame>
       )}
-      <FormField label="Upload a background" hint="PNG, WebP or JPEG, at most 5 MB.">
+      <FormField label={calendarTexts.uploadBackground} hint={calendarTexts.backgroundHint}>
         <TextInput type="file" accept={types.join(",")} disabled={waiting} onChange={choose} />
       </FormField>
       {refusal && <Message>{refusal}</Message>}

@@ -12,6 +12,7 @@ import {
   type TilePageProps,
 } from "@skali/kit";
 import { useEffect, useState, type FormEvent } from "react";
+import { calendarTexts } from "../texts";
 
 const SETTINGS = "/admin/weekend-post/settings";
 
@@ -44,21 +45,18 @@ export function VenuesView(props: VenuesViewProps) {
   const { text, coming, saving, said, failed, onText, onSave } = props;
   return (
     <Panel>
-      <SectionTitle icon={<MapPin size={20} />}>Venues</SectionTitle>
+      <SectionTitle icon={<MapPin size={20} />}>{calendarTexts.venuesTitle}</SectionTitle>
       {failed && <Message>{failed}</Message>}
       {/* Not before they are read: saving an empty box would remove them */}
       {text !== null && (
         <form onSubmit={onSave} className="flex flex-col items-start gap-3">
           <div className="self-stretch">
-            <FormField
-              label="Home venues"
-              hint="One a line. A game is a home game when its venue contains one of them."
-            >
+            <FormField label={calendarTexts.setupVenues} hint={calendarTexts.homeVenuesHint}>
               <TextArea rows={6} value={text} onChange={(event) => onText(event.target.value)} />
             </FormField>
           </div>
           <Button type="submit" disabled={saving}>
-            Save venues
+            {calendarTexts.saveVenues}
           </Button>
           <p role="status" className={said ? "" : "sr-only"}>
             {said}
@@ -67,9 +65,9 @@ export function VenuesView(props: VenuesViewProps) {
       )}
       {coming && (
         <section className="flex flex-col gap-2">
-          <SectionTitle as="h3">Venues in the next 8 weeks</SectionTitle>
+          <SectionTitle as="h3">{calendarTexts.comingVenues}</SectionTitle>
           {coming.length === 0 ? (
-            <p className="text-muted">No games with a venue are stored for the next 8 weeks.</p>
+            <p className="text-muted">{calendarTexts.noComingVenues}</p>
           ) : (
             <RowList>
               {coming.map(({ venue, count }) => (
@@ -78,7 +76,7 @@ export function VenuesView(props: VenuesViewProps) {
                   lead={
                     <>
                       {count}
-                      <LeadNote>{count === 1 ? "game" : "games"}</LeadNote>
+                      <LeadNote>{calendarTexts.venueGames(count)}</LeadNote>
                     </>
                   }
                   title={venue}
@@ -104,7 +102,7 @@ export function Venues({
   const [failed, setFailed] = useState<string | false>(false);
 
   useEffect(() => {
-    const unread = () => setFailed("The venues could not be loaded. Reload the page to try again.");
+    const unread = () => setFailed(calendarTexts.venuesUnread);
     client
       .readModule<Settings>(moduleId, SETTINGS)
       .then(({ home_venues }) => setText(home_venues.join("\n")), unread);
@@ -124,10 +122,10 @@ export function Venues({
       // Read back: the server drops blanks and repeats
       const stored = await client.readModule<Settings>(moduleId, SETTINGS);
       setText(stored.home_venues.join("\n"));
-      setSaid("Venues saved.");
+      setSaid(calendarTexts.venuesSaved);
       onSaved?.();
     } catch {
-      setFailed("Could not save the venues. Try again.");
+      setFailed(calendarTexts.venuesNotSaved);
     }
     setSaving(false);
   }
