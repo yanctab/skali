@@ -1,0 +1,22 @@
+import { test as base } from "@playwright/test";
+
+export { expect, type Page } from "@playwright/test";
+
+/**
+ * Playwright's `test`, with every request of the browser sent by Node instead.
+ * Chromium fails requests under way with net::ERR_NETWORK_CHANGED when the
+ * host's network changes, which other sessions' docker runs cause on a shared
+ * machine; an in-page fetch then says "TypeError: Failed to fetch". Every smoke
+ * test takes `test` from here. A route of a test's own ends in
+ * `route.fallback()`, not `route.continue()`, so that its request comes here.
+ */
+export const test = base.extend({
+  context: async ({ context }, use) => {
+    // The browser's headers, its Origin among them, and the context's cookies
+    await context.route("**/*", async (route) => route.fulfill({ response: await route.fetch() }));
+    await use(context);
+    // A request still under way when the test ends is not its failure
+    for (const page of context.pages()) await page.unrouteAll({ behavior: "ignoreErrors" });
+    await context.unrouteAll({ behavior: "ignoreErrors" });
+  },
+});
