@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Revised by: ADR 0017 (§2: tile grants to the user are erased)
+- Revised by: ADR 0037 (§5: a module is told of a deletion and removes its own rows)
 - Date: 2026-12-23
 - Changes: ADR 0002 (the admin's powers; the audit log's erasure step)
 
@@ -91,6 +92,8 @@ Both are answered with status 409 and a reason:
   (ADR 0012); a hook gets its own decision record when a tile stores personal data.
 - **What a tile author must know:** a stored user id stays valid as a number, but after a deletion
   it no longer resolves to a user. A tile has to cope with that.
+  (ADR 0037: a module declares a function that skali runs inside the deletion, to remove what
+  the module holds about the person.)
 - A tile that copies a user's email or name is itself responsible for erasing it. Storing only the
   user's id avoids this.
 
