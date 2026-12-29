@@ -35,38 +35,49 @@ import {
 import { useEffect, useState, type ChangeEvent, type CSSProperties, type FormEvent } from "react";
 import { client } from "./client";
 import { imageProblem, imageTypes, type ImageKind } from "./imageFile";
+import { themeTexts } from "./texts/theme";
 import { applyTheme, useLogo } from "./theme";
 import { fromPreset, sampleVars, shownColours, type Draft, type Part } from "./themeDraft";
 import { presets } from "./themeVars";
 
-const labels: Record<Part, string> = {
-  hero: "Dark surface (hero)",
-  accent: "Accent",
-  primary: "Primary",
-  secondary: "Secondary",
-  page: "Page background",
+/** The presets' names on their buttons. Asked when shown, like every text here. */
+const presetNames: Record<(typeof presets)[number]["id"], () => string> = {
+  blue: () => themeTexts.presetBlue,
+  green: () => themeTexts.presetGreen,
+  plum: () => themeTexts.presetPlum,
+  wine: () => themeTexts.presetWine,
+};
+
+/** The pickers' names, in the order they are shown. */
+const labels: Record<Part, () => string> = {
+  hero: () => themeTexts.hero,
+  accent: () => themeTexts.accent,
+  primary: () => themeTexts.primary,
+  secondary: () => themeTexts.secondary,
+  page: () => themeTexts.page,
 };
 
 /** What each picker colours, so that the admin knows where to look in the sample. */
-const hints: Record<Part, string> = {
-  hero: "The menu bar and the panel.",
-  accent: "What stands out on the dark surface.",
-  primary: "Main buttons and links.",
-  secondary: "A second highlight.",
-  page: "Behind admin and form pages.",
+const hints: Record<Part, () => string> = {
+  hero: () => themeTexts.heroHint,
+  accent: () => themeTexts.accentHint,
+  primary: () => themeTexts.primaryHint,
+  secondary: () => themeTexts.secondaryHint,
+  page: () => themeTexts.pageHint,
 };
 
 const parts = Object.keys(labels) as Part[];
 
 /** Why the server refused the colours, by its reason. */
-export const refusals: Record<string, string> = {
+export const refusals: Record<string, () => string> = {
   ...Object.fromEntries(
     parts.flatMap((part) => [
-      [`invalid_colour_${part}`, `${labels[part]}: write the colour as # and six hex digits.`],
-      [`low_contrast_${part}`, `${labels[part]}: text on this colour would be hard to read.`],
+      [`invalid_colour_${part}`, () => themeTexts.invalidColour(labels[part]())],
+      [`low_contrast_${part}`, () => themeTexts.lowContrast(labels[part]())],
     ]),
   ),
-  low_contrast_accent_on_hero: `${labels.accent} and ${labels.hero}: text in the accent colour would be hard to read on the dark surface.`,
+  low_contrast_accent_on_hero: () =>
+    themeTexts.lowContrastAccentOnHero(labels.accent(), labels.hero()),
 };
 
 /**
@@ -75,14 +86,14 @@ export const refusals: Record<string, string> = {
  */
 export function ThemeSample({ draft, stored }: { draft: Draft; stored: Theme }) {
   return (
-    <Preview label="Sample" style={sampleVars(draft, stored) as CSSProperties}>
+    <Preview label={themeTexts.sample} style={sampleVars(draft, stored) as CSSProperties}>
       <div className="surface-dark panel-glow flex flex-col gap-9 px-4 py-9 sm:px-6">
-        <Hero as="p" eyebrow="Spring season" title="Everything the club needs, in one place">
+        <Hero as="p" eyebrow={themeTexts.sampleEyebrow} title={themeTexts.sampleTitle}>
           <Button variant="accent" size="lg" trailingIcon={<ArrowRight className="size-5" />}>
-            Join the club
+            {themeTexts.sampleJoin}
           </Button>
           <Button variant="ghost" size="lg">
-            See the calendar
+            {themeTexts.sampleSeeCalendar}
           </Button>
         </Hero>
         <TileGrid>
@@ -90,8 +101,8 @@ export function ThemeSample({ draft, stored }: { draft: Draft; stored: Theme }) 
             <button type="button" className={cardTargetClass}>
               <Card
                 icon={<CalendarDays size={18} />}
-                title="Calendar"
-                description="Meetings and match days."
+                title={themeTexts.sampleCalendar}
+                description={themeTexts.sampleCalendarDescription}
                 sign={<ArrowRight size={18} />}
               />
             </button>
@@ -100,8 +111,8 @@ export function ThemeSample({ draft, stored }: { draft: Draft; stored: Theme }) 
             <button type="button" className={cardTargetClass}>
               <Card
                 icon={<FileText size={18} />}
-                title="Minutes"
-                description="What the board decided."
+                title={themeTexts.sampleMinutes}
+                description={themeTexts.sampleMinutesDescription}
                 sign={<ArrowRight size={18} />}
               />
             </button>
@@ -109,9 +120,9 @@ export function ThemeSample({ draft, stored }: { draft: Draft; stored: Theme }) 
           <li>
             <Card
               icon={<BookOpen size={18} />}
-              title="Archive"
-              description="Papers from earlier years."
-              status="Switched off"
+              title={themeTexts.sampleArchive}
+              description={themeTexts.sampleArchiveDescription}
+              status={themeTexts.sampleSwitchedOff}
               switchedOff
             />
           </li>
@@ -120,11 +131,11 @@ export function ThemeSample({ draft, stored }: { draft: Draft; stored: Theme }) 
       <div className="flex flex-col gap-6 bg-page px-6 py-10 text-text sm:px-10">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-col gap-1">
-            <Eyebrow>Members</Eyebrow>
-            <SectionTitle as="h3">Who does what this spring</SectionTitle>
+            <Eyebrow>{themeTexts.sampleMembers}</Eyebrow>
+            <SectionTitle as="h3">{themeTexts.sampleWhoDoesWhat}</SectionTitle>
           </div>
           <ArrowLink href="#" onClick={(event) => event.preventDefault()}>
-            All members
+            {themeTexts.sampleAllMembers}
           </ArrowLink>
         </div>
         <div className="grid gap-4 md:grid-cols-3">
@@ -133,10 +144,10 @@ export function ThemeSample({ draft, stored }: { draft: Draft; stored: Theme }) 
               <IconChip>
                 <Users size={20} />
               </IconChip>
-              <span className="font-semibold">The board</span>
+              <span className="font-semibold">{themeTexts.sampleBoard}</span>
               <span className="flex flex-wrap gap-1.5">
-                <Badge tone="primary">Admin</Badge>
-                <Badge>5 members</Badge>
+                <Badge tone="primary">{themeTexts.sampleAdmin}</Badge>
+                <Badge>{themeTexts.sampleMemberCount}</Badge>
               </span>
             </Panel>
           </button>
@@ -145,25 +156,25 @@ export function ThemeSample({ draft, stored }: { draft: Draft; stored: Theme }) 
               <IconChip tone="secondary">
                 <CalendarDays size={20} />
               </IconChip>
-              <span className="font-semibold">Event crew</span>
+              <span className="font-semibold">{themeTexts.sampleEventCrew}</span>
               <span className="flex flex-wrap gap-1.5">
-                <Badge tone="secondary">Volunteers</Badge>
-                <Badge tone="accent">New</Badge>
-                <Badge tone="danger">Disabled</Badge>
+                <Badge tone="secondary">{themeTexts.sampleVolunteers}</Badge>
+                <Badge tone="accent">{themeTexts.sampleNew}</Badge>
+                <Badge tone="danger">{themeTexts.sampleDisabled}</Badge>
               </span>
             </Panel>
           </button>
           <Panel>
-            <FormField label="Name of the meeting" hint="As members will see it.">
-              <TextInput placeholder="Annual meeting" />
+            <FormField label={themeTexts.sampleMeetingName} hint={themeTexts.sampleMeetingHint}>
+              <TextInput placeholder={themeTexts.sampleMeetingPlaceholder} />
             </FormField>
           </Panel>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <Button>Save meeting</Button>
-          <Button variant="secondary">Invite member</Button>
-          <Button variant="quiet">Cancel</Button>
-          <Button variant="danger">Delete meeting</Button>
+          <Button>{themeTexts.sampleSaveMeeting}</Button>
+          <Button variant="secondary">{themeTexts.sampleInviteMember}</Button>
+          <Button variant="quiet">{themeTexts.sampleCancel}</Button>
+          <Button variant="danger">{themeTexts.sampleDeleteMeeting}</Button>
         </div>
       </div>
     </Preview>
@@ -171,16 +182,22 @@ export function ThemeSample({ draft, stored }: { draft: Draft; stored: Theme }) 
 }
 
 /** Why an image or a background was refused, by the reason. */
-const imageRefusals: Record<ImageKind, Record<string, string>> = {
+const imageRefusals: Record<ImageKind, Record<string, () => string>> = {
   logo: {
-    unsupported_image: "The logo must be a PNG, WebP or JPEG image.",
-    image_too_large: "The logo may be at most 1 MB.",
+    unsupported_image: () => themeTexts.logoUnsupported,
+    image_too_large: () => themeTexts.logoTooLarge,
   },
   background: {
-    unsupported_image: "The background must be a PNG, WebP or JPEG image.",
-    image_too_large: "The background may be at most 2 MB.",
-    no_background_image: "Upload an image first.",
+    unsupported_image: () => themeTexts.backgroundUnsupported,
+    image_too_large: () => themeTexts.backgroundTooLarge,
+    no_background_image: () => themeTexts.noBackgroundImage,
   },
+};
+
+/** What to say when the server gives no account of a failed change. */
+const imageFailures: Record<ImageKind, () => string> = {
+  logo: () => themeTexts.logoFailed,
+  background: () => themeTexts.backgroundFailed,
 };
 
 /** The changes of one of the images, and what to say about them. */
@@ -203,7 +220,7 @@ function useImageChange(kind: ImageKind, onChange: () => Promise<void>) {
       setDone(said);
     } catch (error) {
       const reason = error instanceof ApiError ? error.reason : null;
-      setMessage(imageRefusals[kind][reason ?? ""] ?? `Could not change the ${kind}. Try again.`);
+      setMessage((imageRefusals[kind][reason ?? ""] ?? imageFailures[kind])());
     } finally {
       setWaiting(false);
     }
@@ -222,7 +239,7 @@ function useImageChange(kind: ImageKind, onChange: () => Promise<void>) {
       const problem = imageProblem(kind, file);
       if (problem) {
         setDone(null);
-        setMessage(imageRefusals[kind][problem]);
+        setMessage(imageRefusals[kind][problem]());
         return;
       }
       void send(() => write(file), said);
@@ -244,15 +261,15 @@ function LogoSettings({
 
   return (
     <Panel>
-      <SectionTitle icon={<Image size={20} />}>Logo</SectionTitle>
-      <p>Shown in the menu bar and as the browser tab's icon.</p>
-      <img src={logo} alt="Current logo" className="size-16 object-contain" />
-      <FormField label="Upload a logo" hint="PNG, WebP or JPEG, at most 1 MB.">
+      <SectionTitle icon={<Image size={20} />}>{themeTexts.logo}</SectionTitle>
+      <p>{themeTexts.logoText}</p>
+      <img src={logo} alt={themeTexts.currentLogo} className="size-16 object-contain" />
+      <FormField label={themeTexts.uploadLogo} hint={themeTexts.logoHint}>
         <TextInput
           type="file"
           accept={imageTypes.join(",")}
           disabled={waiting}
-          onChange={chosen((file) => client.uploadLogo(file), "Logo uploaded.")}
+          onChange={chosen((file) => client.uploadLogo(file), themeTexts.logoUploaded)}
         />
       </FormField>
       {uploaded && (
@@ -260,9 +277,9 @@ function LogoSettings({
           <Button
             variant="quiet"
             disabled={waiting}
-            onClick={() => void send(() => client.removeLogo(), "Logo removed.")}
+            onClick={() => void send(() => client.removeLogo(), themeTexts.logoRemoved)}
           >
-            Remove logo
+            {themeTexts.removeLogo}
           </Button>
         </div>
       )}
@@ -285,24 +302,24 @@ function BackgroundSettings({
 
   return (
     <Panel>
-      <SectionTitle icon={<Wallpaper size={20} />}>Background</SectionTitle>
-      <p>What is behind the panel. An image is shown under a veil of the hero colour.</p>
+      <SectionTitle icon={<Wallpaper size={20} />}>{themeTexts.background}</SectionTitle>
+      <p>{themeTexts.backgroundText}</p>
       <Switch
-        label="Show the image behind the panel"
+        label={themeTexts.showImage}
         checked={stored.background === "image"}
         disabled={!uploaded}
         aria-disabled={waiting}
         onChange={(event) => {
           const background = event.target.checked ? "image" : "plain";
-          void send(() => client.updateTheme({ background }), "Background saved.");
+          void send(() => client.updateTheme({ background }), themeTexts.backgroundSaved);
         }}
       />
-      <FormField label="Upload a background image" hint="PNG, WebP or JPEG, at most 2 MB.">
+      <FormField label={themeTexts.uploadImage} hint={themeTexts.imageHint}>
         <TextInput
           type="file"
           accept={imageTypes.join(",")}
           disabled={waiting}
-          onChange={chosen((file) => client.uploadBackgroundImage(file), "Image uploaded.")}
+          onChange={chosen((file) => client.uploadBackgroundImage(file), themeTexts.imageUploaded)}
         />
       </FormField>
       {uploaded && (
@@ -310,9 +327,9 @@ function BackgroundSettings({
           <Button
             variant="quiet"
             disabled={waiting}
-            onClick={() => void send(() => client.removeBackgroundImage(), "Image removed.")}
+            onClick={() => void send(() => client.removeBackgroundImage(), themeTexts.imageRemoved)}
           >
-            Remove image
+            {themeTexts.removeImage}
           </Button>
         </div>
       )}
@@ -344,7 +361,7 @@ export function ThemePage() {
   }
 
   useEffect(() => {
-    load().catch(() => setMessage("Could not load the theme. Reload the page."));
+    load().catch(() => setMessage(themeTexts.loadFailed));
   }, []);
 
   async function send(write: () => Promise<void>) {
@@ -357,7 +374,7 @@ export function ThemePage() {
       setSaved(true);
     } catch (error) {
       const reason = error instanceof ApiError ? error.reason : null;
-      setMessage(refusals[reason ?? ""] ?? "Could not save the theme. Try again.");
+      setMessage(refusals[reason ?? ""]?.() ?? themeTexts.saveFailed);
     } finally {
       setWaiting(false);
     }
@@ -381,32 +398,32 @@ export function ThemePage() {
   }
 
   return (
-    <PageLayout title="Theme" lead="The colours, logo and background that everyone sees.">
+    <PageLayout title={themeTexts.title} lead={themeTexts.lead}>
       <div className="flex flex-col gap-5">
         {draft && (
           <>
             <Panel>
-              <SectionTitle icon={<Palette size={20} />}>Colours</SectionTitle>
+              <SectionTitle icon={<Palette size={20} />}>{themeTexts.colours}</SectionTitle>
               <form onSubmit={save} className="flex flex-col gap-5">
                 <div
                   role="group"
-                  aria-label="Start from"
+                  aria-label={themeTexts.startFrom}
                   className="flex flex-wrap items-center gap-1"
                 >
-                  <span className="mr-2 font-semibold">Start from</span>
+                  <span className="mr-2 font-semibold">{themeTexts.startFrom}</span>
                   {presets.map((preset) => (
                     <Button
-                      key={preset.name}
+                      key={preset.id}
                       variant="quiet"
                       onClick={() => choose(fromPreset(preset))}
                     >
-                      {preset.name}
+                      {presetNames[preset.id]()}
                     </Button>
                   ))}
                 </div>
                 <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-5">
                   {parts.map((part) => (
-                    <FormField key={part} label={labels[part]} hint={hints[part]}>
+                    <FormField key={part} label={labels[part]()} hint={hints[part]()}>
                       <TextInput
                         value={draft[part]}
                         onChange={(event) => choose({ [part]: event.target.value.trim() })}
@@ -420,17 +437,17 @@ export function ThemePage() {
                 {message && <Message>{message}</Message>}
                 <div className="flex flex-wrap items-center gap-3">
                   <Button type="submit" disabled={waiting}>
-                    Save
+                    {themeTexts.save}
                   </Button>
                   <Button
                     variant="quiet"
                     disabled={waiting}
                     onClick={() => void send(() => client.resetTheme())}
                   >
-                    Reset to defaults
+                    {themeTexts.reset}
                   </Button>
                   {/* Always there, so that screen readers notice when it gets its text */}
-                  <p role="status">{saved && "Saved."}</p>
+                  <p role="status">{saved && themeTexts.saved}</p>
                 </div>
               </form>
             </Panel>

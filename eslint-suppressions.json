@@ -9,11 +9,6 @@
       "count": 10
     }
   },
-  "frontend/ui/src/ThemePage.tsx": {
-    "skali/page-texts": {
-      "count": 75
-    }
-  },
   "frontend/ui/src/TileEditBox.tsx": {
     "skali/page-texts": {
       "count": 31
@@ -32,11 +27,6 @@
   "frontend/ui/src/cards.ts": {
     "skali/page-texts": {
       "count": 5
-    }
-  },
-  "frontend/ui/src/themeVars.ts": {
-    "skali/page-texts": {
-      "count": 4
     }
   },
   "frontend/ui/src/tileRefusals.ts": {

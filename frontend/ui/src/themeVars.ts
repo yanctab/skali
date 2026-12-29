@@ -22,7 +22,7 @@ export type ThemeDefaults = Record<
 /** Where to start from; every colour can then be changed. Blue is skali's default. */
 export const presets = [
   {
-    name: "Blue",
+    id: "blue" as const,
     hero: "#10344e",
     primary: "#1f5f8b",
     accent: "#ff9f6e",
@@ -30,7 +30,7 @@ export const presets = [
     page: "#f6f7f9",
   },
   {
-    name: "Green",
+    id: "green" as const,
     hero: "#17402f",
     primary: "#216349",
     accent: "#f5cf5b",
@@ -38,7 +38,7 @@ export const presets = [
     page: "#f4f7f4",
   },
   {
-    name: "Plum",
+    id: "plum" as const,
     hero: "#43204f",
     primary: "#6f3482",
     accent: "#ffa3b5",
@@ -46,7 +46,7 @@ export const presets = [
     page: "#f8f6f9",
   },
   {
-    name: "Wine",
+    id: "wine" as const,
     hero: "#641b29",
     primary: "#862638",
     accent: "#f2882b",
