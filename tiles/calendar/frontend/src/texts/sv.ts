@@ -257,6 +257,9 @@ export const sv: typeof en = {
   heldTooWideHome: (game: string) => `Vårt lags namn är för brett i ${game}.`,
   heldTooWideAway: (game: string) => `Motståndarens namn är för brett i ${game}.`,
   heldTooMany: "Matcherna får inte plats i bildens textyta.",
+  heldNotDrawn: "Bilden gick inte att rita.",
+  heldNewBackground:
+    "Ladda upp en ny bakgrund på fliken Bild i Inställningar för helginlägget. Mejlet skickas sedan, fram till att helgen börjar.",
   heldByHand:
     "Skicka det nu genom att korta ett namn eller avmarkera en match i steg 1 och sedan skicka i steg 3. Veckoutskicket går iväg av sig självt bara om kalendern eller bildinställningarna ändras så att bilden kan göras, innan helgen börjar.",
   sendingHeld: "Hålls: bilden fick inte plats",

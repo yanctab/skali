@@ -252,6 +252,9 @@ export const en = {
   heldTooWideHome: (game: string) => `Our team's name is too wide in ${game}.`,
   heldTooWideAway: (game: string) => `The opponent's name is too wide in ${game}.`,
   heldTooMany: "The games do not fit in the picture's text area.",
+  heldNotDrawn: "The picture could not be drawn.",
+  heldNewBackground:
+    "Upload a new background on the Picture tab of Weekend post settings. The mail is then sent, until the weekend starts.",
   heldByHand:
     "To send it now, shorten a name or untick a game in step 1, then send it in step 3. The weekly mail goes by itself only if the calendar or the picture settings change so that the picture can be made, before the weekend starts.",
   sendingHeld: "Held: the picture did not fit",

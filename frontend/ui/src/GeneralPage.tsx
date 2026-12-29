@@ -4,6 +4,7 @@ import { ApiError, type Settings, type SettingsChange } from "@skali/client";
 import {
   Button,
   dateFormat,
+  dayAndTime,
   FormField,
   Hint,
   Message,
@@ -47,7 +48,11 @@ function localTime(timeZone: string, now: Date): string | null {
     return null;
   }
   const part = Object.fromEntries(format.formatToParts(now).map((p) => [p.type, p.value]));
-  return `${part.weekday} ${part.day} ${part.month}, ${part.hour}:${part.minute}`;
+  return dayAndTime(
+    `${part.weekday} ${part.day} ${part.month}`,
+    `${part.hour}:${part.minute}`,
+    ", ",
+  );
 }
 
 /** Saves the zone as the list spells it, else as written; answers why it was refused, or null. */

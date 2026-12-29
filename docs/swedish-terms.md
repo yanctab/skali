@@ -35,6 +35,8 @@ Where a note says the developer chose, the other word was weighed and turned dow
 | theme | tema | |
 | language | språk | |
 | timezone | tidszon | |
+| at (a time of day) | kl. | Before the time of a written date: "29 dec. kl. 16:16", and in a sentence that names a day and a time: "lördag kl. 14:00". Not in compact rows and lists, nor before a time on its own |
+| Monday … Sunday | måndag … söndag | With a small letter inside a sentence or a date; a capital only where the day begins a heading, a line or a list item |
 | General (admin page) | Allmänt | |
 | audit log | händelselogg | |
 | settings | inställningar | "Calendar settings" is "Kalenderinställningar" |

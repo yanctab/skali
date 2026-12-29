@@ -14,6 +14,7 @@ import {
   SectionTitle,
   Summary,
   dateFormat,
+  dayAndTime,
 } from "@skali/kit";
 import { useEffect, useState } from "react";
 import { contextTexts } from "./texts";
@@ -70,7 +71,7 @@ const WHILE_IDLE = 10_000;
 
 const date = dateFormat({ day: "numeric", month: "short" });
 const clock = dateFormat({ hour: "2-digit", minute: "2-digit" });
-const at = (time: string) => `${date.format(new Date(time))} ${clock.format(new Date(time))}`;
+const at = (time: string) => dayAndTime(date.format(new Date(time)), clock.format(new Date(time)));
 
 function elapsed(from: string, to: string): string {
   const seconds = Math.max(0, Math.floor((Date.parse(to) - Date.parse(from)) / 1000));

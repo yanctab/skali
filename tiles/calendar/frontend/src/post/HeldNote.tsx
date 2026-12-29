@@ -22,16 +22,22 @@ function why({ reason, game, side }: Held): string {
     return tooWide(game ?? "");
   }
   if (reason === "too_many_games_for_area") return calendarTexts.heldTooMany;
+  if (reason === "render_failed") return calendarTexts.heldNotDrawn;
   return said({ code: reason, blocks: true });
+}
+
+/** What gets the post out: a background, a new one, or a send by hand. */
+function todo(reason: string): string {
+  if (reason === "no_background") return calendarTexts.heldThenSent;
+  if (reason === "render_failed") return calendarTexts.heldNewBackground;
+  return calendarTexts.heldByHand;
 }
 
 /** That the weekly mail is held, why, and what gets the post out. */
 export function HeldNote({ held }: { held: Held }) {
-  const { saturday, reason } = held;
   return (
     <Note tone="error">
-      {calendarTexts.heldNote(dayInText(saturday))} {why(held)}{" "}
-      {reason === "no_background" ? calendarTexts.heldThenSent : calendarTexts.heldByHand}
+      {calendarTexts.heldNote(dayInText(held.saturday))} {why(held)} {todo(held.reason)}
     </Note>
   );
 }

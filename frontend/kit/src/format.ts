@@ -3,6 +3,7 @@
 // `just lint` refuses `Intl` and its relatives anywhere else.
 
 import { languageInForce } from "./language";
+import { kitTexts } from "./texts";
 
 /** Where a language has rules of its own to choose between: English is British. */
 const locales: Record<string, string> = { en: "en-GB", sv: "sv-SE" };
@@ -16,16 +17,40 @@ function locale(): string {
 /**
  * A way of writing a date or a time, as `Intl.DateTimeFormat` with the same
  * options, in the language that is chosen when it writes: it may be kept in a
- * constant. A timezone that is not known is refused at once.
+ * constant. A timezone that is not known is refused at once. A date written
+ * with its time has the language's word before the time, such as `kl.`;
+ * `formatToParts` gives the parts as they are, to be joined by `dayAndTime`.
  */
 export function dateFormat(options: Intl.DateTimeFormatOptions) {
   // Made to be refused here rather than where the first date is written
   new Intl.DateTimeFormat("en-GB", options);
   const inLanguage = () => new Intl.DateTimeFormat(locale(), options);
   return {
-    format: (time: Date) => inLanguage().format(time),
+    format: (time: Date) => {
+      const format = inLanguage();
+      // Empty where a language puts no word before a time
+      const word = kitTexts.atTime("").trim();
+      const parts = format.formatToParts(time);
+      const dated = parts.some((part) => part.type === "day");
+      // Some ways of writing a date have the word already
+      if (!word || !dated || parts.some((part) => part.value.includes(word))) {
+        return format.format(time);
+      }
+      return parts
+        .map((part) => (part.type === "hour" ? kitTexts.atTime(part.value) : part.value))
+        .join("");
+    },
     formatToParts: (time: Date) => inLanguage().formatToParts(time),
   };
+}
+
+/**
+ * A day and a time, each written already, as one. `between` parts them where
+ * the language puts no word before a time.
+ */
+export function dayAndTime(day: string, time: string, between = " "): string {
+  const at = kitTexts.atTime(time);
+  return at === time ? `${day}${between}${time}` : `${day} ${at}`;
 }
 
 /** The day of a time in a timezone, as `2027-08-16`, whatever the language is. */

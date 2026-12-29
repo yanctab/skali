@@ -80,6 +80,27 @@ fn a_game_too_wide_for_the_area_is_named_in_place_of_the_picture() {
     });
 }
 
+#[test]
+fn a_game_too_wide_is_named_with_a_swedish_day_where_that_is_chosen() {
+    run(async {
+        let app = common::calendar().await;
+        app.set_language("sv").await;
+        let opponent = "Far ".repeat(60);
+        let (_, ids) = next_weekend(&app, &[("P12", "10", &opponent)]).await;
+        let admin = app.admin().await;
+        app.post_file(&admin, BACKGROUND, PNG.to_vec()).await;
+
+        let answer = app
+            .send(&admin, "POST", RENDER, json!({ "rows": ids }))
+            .await;
+
+        assert_eq!(
+            answer.body["picture_refused_game"],
+            format!("lördag kl. 10:00 P12 – {}", opponent.trim())
+        );
+    });
+}
+
 /// Why the picture of one game of these teams is refused, and the side.
 async fn refused_side(team: &str, opponent: &str) -> (Value, Value) {
     let app = common::calendar().await;

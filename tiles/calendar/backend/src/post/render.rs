@@ -14,6 +14,7 @@ use super::look::{chip_colour, chip_text, Area, Font, Look, Weight};
 use super::names::{weekday, Language};
 use super::rows::{Day, Row};
 use super::template::Templates;
+use super::texts;
 
 #[cfg(test)]
 mod tests;
@@ -93,18 +94,19 @@ impl From<&str> for NotDrawn {
     }
 }
 
-/// A game as a message names it, such as `Saturday 10:00 P12 – North IF`.
-fn name(day: &Day, row: &Row) -> String {
+/// A game as a message names it, such as `Saturday 10:00 P12 – North IF`,
+/// with the day and time as `language` writes them within a sentence.
+fn name(day: &Day, row: &Row, language: Language) -> String {
     let teams: Vec<&str> = row
         .chips
         .iter()
         .chain(&row.opponent)
         .map(|team| team.trim())
         .collect();
+    let time = row.starts_at.format("%H:%M").to_string();
     format!(
-        "{} {} {}",
-        weekday(day.date, Language::English),
-        row.starts_at.format("%H:%M"),
+        "{} {}",
+        (texts::of(language).day_at)(weekday(day.date, language), &time),
         teams.join(" – ")
     )
 }
@@ -138,7 +140,7 @@ pub fn render_png(
             Refused::TooWide { block, row, side } => {
                 let day = &days[block];
                 NotDrawn::TooWide {
-                    game: name(day, &day.rows[row]),
+                    game: name(day, &day.rows[row], language),
                     row: day.rows[row].id.clone(),
                     side,
                 }

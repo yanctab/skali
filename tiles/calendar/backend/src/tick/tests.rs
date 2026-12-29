@@ -549,10 +549,58 @@ fn the_telling_mail_says_whose_name_is_too_wide_and_in_which_game() {
             .unwrap();
         let text = app.outbox().pop().map(|mail| mail.text).unwrap_or_default();
         let why = format!(
-            "Motståndarens namn är för brett i Saturday 10:00 P12 – {}.",
+            "Motståndarens namn är för brett i lördag kl. 10:00 P12 – {}.",
             "Far ".repeat(60).trim()
         );
         assert_eq!(text, told(&why).1);
+    });
+}
+
+/// What to do about a background that cannot be drawn.
+const NEW_BACKGROUND: &str = "Ladda upp en ny bakgrund på fliken Bild i Inställningar för \
+     helginlägget. Mejlet skickas sedan, fram till att helgen börjar.";
+
+/// A weekend post whose stored background is cut off, so it cannot be drawn.
+async fn mailing_with_broken_background() -> TestApp {
+    let app = mailing_without_background().await;
+    let admin = app.admin().await;
+    app.post_file(&admin, "/admin/weekend-post/background", PNG[..40].to_vec())
+        .await;
+    app
+}
+
+#[test]
+fn the_telling_mail_says_the_picture_could_not_be_drawn_and_what_to_do() {
+    run(async {
+        let app = mailing_with_broken_background().await;
+        let mails = tick_at(&app, "2098-08-10T03:00:00Z").await;
+        let text = mails
+            .last()
+            .map(|mail| mail.text.clone())
+            .unwrap_or_default();
+        assert_eq!(
+            text,
+            told_with("Bilden gick inte att rita.", NEW_BACKGROUND).1
+        );
+    });
+}
+
+#[test]
+fn in_english_the_telling_mail_says_the_picture_could_not_be_drawn() {
+    run(async {
+        let app = mailing_with_broken_background().await;
+        app.set_language("en").await;
+        let mails = tick_at(&app, "2098-08-10T03:00:00Z").await;
+        let text = mails
+            .last()
+            .map(|mail| mail.text.clone())
+            .unwrap_or_default();
+        let todo = "Upload a new background on the Picture tab of Weekend post settings. \
+                    The mail is then sent, until the weekend starts.";
+        assert!(
+            text.contains(&format!("The picture could not be drawn.\n\n{todo}\n\n")),
+            "{text}"
+        );
     });
 }
 

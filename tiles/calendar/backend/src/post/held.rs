@@ -32,6 +32,7 @@ pub async fn tell(
     let why = why(texts, refused);
     let todo = match refused.reason {
         "no_background" => texts.held_upload,
+        "render_failed" => texts.held_new_background,
         _ => texts.held_by_hand,
     };
     let text = (texts.held_text)(&days, &why, todo, &ctx.page_url(PAGE));

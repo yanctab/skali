@@ -1,5 +1,5 @@
 import { addDays, capitalised, inWords, monday, monthDays } from "@skali/kit";
-import { dayName } from "./schedule";
+import { dayInText, dayName } from "./schedule";
 import { calendarTexts } from "./texts";
 
 export const views = ["list", "day", "week", "month"] as const;
@@ -33,7 +33,7 @@ export function period(view: PeriodView, date: string): Period {
   }
   const from = monday(date);
   const to = addDays(from, 6);
-  return { from, to, title: `${dayName(from)} – ${dayName(to)}` };
+  return { from, to, title: `${dayName(from)} – ${dayInText(to)}` };
 }
 
 /** The date a day, a week or a month before or after a date. */

@@ -25,7 +25,7 @@ export { Hint } from "./Hint";
 export * from "./icons";
 export { IconChip } from "./IconChip";
 export { KeyLines } from "./KeyLines";
-export { capitalised, compareNames, dateFormat, formatNumber, isoDay } from "./format";
+export { capitalised, compareNames, dateFormat, dayAndTime, formatNumber, isoDay } from "./format";
 export { oneLanguageTexts, texts } from "./language";
 export { Menu } from "./Menu";
 export type { MenuGroup, MenuItem } from "./Menu";
