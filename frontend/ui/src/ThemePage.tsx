@@ -1,7 +1,7 @@
 // The panel's colours, logo and background. The sample is styled by the same mapping as the panel,
 // and the server says which colours it refuses.
 
-import { ApiError, type Theme, type ThemeChange } from "@skali/client";
+import { ApiError, type Theme } from "@skali/client";
 import {
   ArrowLink,
   Badge,
@@ -36,8 +36,16 @@ import { useEffect, useState, type ChangeEvent, type CSSProperties, type FormEve
 import { client } from "./client";
 import { imageProblem, imageTypes, type ImageKind } from "./imageFile";
 import { themeTexts } from "./texts/theme";
-import { applyTheme, useLogo } from "./theme";
-import { fromPreset, sampleVars, shownColours, type Draft, type Part } from "./themeDraft";
+import { applyTheme, theme, useLogo } from "./theme";
+import {
+  changedColours,
+  defaultColours,
+  fromPreset,
+  sampleVars,
+  shownColours,
+  type Draft,
+  type Part,
+} from "./themeDraft";
 import { presets } from "./themeVars";
 
 /** The presets' names on their buttons. Asked when shown, like every text here. */
@@ -344,7 +352,9 @@ export function ThemePage() {
   const [stored, setStored] = useState<Theme | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  // What the last write of the colours did
+  const [done, setDone] = useState<string | null>(null);
+  const [undoable, setUndoable] = useState(false);
   const [waiting, setWaiting] = useState(false);
 
   /** Takes over what the server has, on the whole document and as stored here. */
@@ -358,20 +368,21 @@ export function ThemePage() {
   /** The colours being edited too. An image change leaves them as they are. */
   async function load() {
     setDraft(shownColours(await takeOver()));
+    setUndoable(await client.canUndoTheme());
   }
 
   useEffect(() => {
     load().catch(() => setMessage(themeTexts.loadFailed));
   }, []);
 
-  async function send(write: () => Promise<void>) {
+  async function send(write: () => Promise<void>, said: string) {
     setMessage(null);
-    setSaved(false);
+    setDone(null);
     setWaiting(true);
     try {
       await write();
       await load();
-      setSaved(true);
+      setDone(said);
     } catch (error) {
       const reason = error instanceof ApiError ? error.reason : null;
       setMessage(refusals[reason ?? ""]?.() ?? themeTexts.saveFailed);
@@ -382,19 +393,13 @@ export function ThemePage() {
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const before = shownColours(stored!);
-    const change: ThemeChange = {};
-    for (const part of parts) {
-      if (draft![part] !== before[part]) {
-        change[part] = draft![part];
-      }
-    }
-    void send(() => client.updateTheme(change));
+    const change = changedColours(stored!, draft!);
+    void send(() => client.updateTheme(change), themeTexts.saved);
   }
 
   function choose(colours: Partial<Draft>) {
     setDraft((now) => ({ ...now!, ...colours }));
-    setSaved(false);
+    setDone(null);
   }
 
   return (
@@ -425,7 +430,7 @@ export function ThemePage() {
                   {parts.map((part) => (
                     <FormField key={part} label={labels[part]()} hint={hints[part]()}>
                       <TextInput
-                        value={draft[part]}
+                        value={draft[part] ?? theme.colors[part]}
                         onChange={(event) => choose({ [part]: event.target.value.trim() })}
                         maxLength={7}
                         spellCheck={false}
@@ -439,15 +444,26 @@ export function ThemePage() {
                   <Button type="submit" disabled={waiting}>
                     {themeTexts.save}
                   </Button>
+                  {/* Only fills in the form, as a preset does: Save stores it */}
+                  {/* Not while a write is under way: its answer refills the form */}
                   <Button
                     variant="quiet"
                     disabled={waiting}
-                    onClick={() => void send(() => client.resetTheme())}
+                    onClick={() => choose(defaultColours())}
                   >
                     {themeTexts.reset}
                   </Button>
+                  {undoable && (
+                    <Button
+                      variant="quiet"
+                      disabled={waiting}
+                      onClick={() => void send(() => client.undoTheme(), themeTexts.undone)}
+                    >
+                      {themeTexts.undo}
+                    </Button>
+                  )}
                   {/* Always there, so that screen readers notice when it gets its text */}
-                  <p role="status">{saved && themeTexts.saved}</p>
+                  <p role="status">{done}</p>
                 </div>
               </form>
             </Panel>

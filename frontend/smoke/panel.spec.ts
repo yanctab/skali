@@ -140,6 +140,111 @@ test("the edit box fits its content", async ({ page }) => {
   expect(last.y + last.height).toBeLessThanOrEqual(content.y + content.height);
 });
 
+/** Logs in and opens the Theme page, with its two buttons and the hero's field. */
+async function themePage(page: Page) {
+  await logIn(page);
+  await expect(page.getByRole("banner").locator("button[aria-expanded]")).toBeVisible();
+  await page.goto("/admin/theme");
+  const hero = page.getByLabel("Dark surface (hero)");
+  const reset = page.getByRole("button", { name: "Reset to defaults" });
+  const save = async () => {
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+  };
+  return { hero, reset, save };
+}
+
+// Only a browser can leave the page and come back to it
+test("Reset changes nothing for one who leaves the Theme page", async ({ page }) => {
+  const { hero, reset, save } = await themePage(page);
+  await hero.fill("#17402f");
+  await save();
+
+  await reset.click();
+  await page.reload();
+
+  await expect(hero).toHaveValue("#17402f");
+});
+
+test("Reset shows the defaults in the sample, and Save stores them", async ({ page }) => {
+  const { hero, reset, save } = await themePage(page);
+  const join = page
+    .getByRole("group", { name: "Sample" })
+    .getByRole("button", { name: "Join the club" });
+  await page.getByRole("button", { name: "Plum" }).click();
+  await save();
+
+  await reset.click();
+  await expect(hero).toHaveValue("#10344e");
+  // The default accent, not the plum one
+  await expect(join).toHaveCSS("background-color", "rgb(255, 159, 110)");
+  await save();
+  await page.reload();
+
+  await expect(hero).toHaveValue("#10344e");
+});
+
+test("A saved reset stores no colour of the club's own, and Undo brings them back", async ({
+  page,
+}) => {
+  const { hero, reset, save } = await themePage(page);
+  const stored = async () => (await page.request.get("/api/theme")).json();
+  await page.getByRole("button", { name: "Plum" }).click();
+  await save();
+  const plum = await stored();
+
+  await reset.click();
+  await save();
+  expect(await stored()).toMatchObject({
+    hero: null,
+    accent: null,
+    primary: null,
+    secondary: null,
+    page: null,
+  });
+
+  await page.getByRole("button", { name: "Undo last save" }).click();
+  await expect(hero).toHaveValue(plum.hero);
+  expect(await stored()).toEqual(plum);
+});
+
+test("Reset pressed while a save is under way is not lost", async ({ page }) => {
+  const { hero, reset } = await themePage(page);
+  let answer: (() => void) | undefined;
+  await page.route("**/api/admin/theme", async (route) => {
+    await new Promise<void>((resolve) => (answer = resolve));
+    await route.fallback();
+  });
+  await hero.fill("#17402f");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => answer).toBeDefined();
+
+  // The press lands now, or as soon as the button can be pressed
+  const pressed = reset.click();
+  await Promise.race([pressed, page.waitForTimeout(1000)]);
+  answer!();
+  await pressed;
+  // The save is over, and has refilled the form
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+
+  await expect(hero).toHaveValue("#10344e");
+});
+
+test("Undo brings the colours from before a save back, also after a reload", async ({ page }) => {
+  const { hero, save } = await themePage(page);
+  await hero.fill("#17402f");
+  await save();
+  await hero.fill("#43204f");
+  await save();
+
+  await page.reload();
+  await page.getByRole("button", { name: "Undo last save" }).click();
+
+  await expect(hero).toHaveValue("#17402f");
+  await page.reload();
+  await expect(hero).toHaveValue("#17402f");
+});
+
 /**
  * The space bar on a switch of the page at `path`: saved, refused and saved
  * again, each with its write to `api` held back until it has been looked at.

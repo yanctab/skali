@@ -106,6 +106,15 @@ impl ApiError {
         }
     }
 
+    /// 409: there are no earlier colours of the theme to bring back.
+    pub fn nothing_to_undo() -> Self {
+        ApiError {
+            status: StatusCode::CONFLICT,
+            reason: "nothing_to_undo",
+            weakness: None,
+        }
+    }
+
     /// 401: the visitor has to log in.
     pub fn login_required() -> Self {
         ApiError {

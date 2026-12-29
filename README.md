@@ -84,7 +84,12 @@ An early skeleton. What works today:
   switch it on or off and to choose who may use it: groups, single users, all logged-in users or
   the public
   ([ADR 0017](docs/adr/0017-panel-layout-in-build-theme-in-admin.md)); admin pages for users,
-  groups, the theme, MCP and the timezone; login and logout, a page at `/setup`
+  groups, the theme, MCP and the timezone (a reset of the theme, on the page or with
+  `DELETE /api/admin/theme`, is about its colours only and leaves the logo and the background
+  image; once stored, the club has no colours of its own and follows skali's default; the colours
+  from before the last change can be brought back, on the page or with
+  `POST /api/admin/theme/undo`; the audit log has either reset as `theme.reset`, with the
+  colours from before); login and logout, a page at `/setup`
   where an invitation, setup or reset
   link sets a password, an account page at `/account` with the password
   change, and a not found page (`frontend/client`, `frontend/kit`,

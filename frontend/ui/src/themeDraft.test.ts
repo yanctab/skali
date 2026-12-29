@@ -1,7 +1,7 @@
 import type { Theme } from "@skali/client";
 import { describe, expect, it } from "vitest";
 import { theme } from "./theme";
-import { fromPreset, sampleVars, shownColours } from "./themeDraft";
+import { changedColours, defaultColours, fromPreset, sampleVars, shownColours } from "./themeDraft";
 import { presets } from "./themeVars";
 
 const nothingStored: Theme = {
@@ -29,9 +29,15 @@ describe("theme draft", () => {
     expect(vars["--theme-hero"]).toBe(theme.colors.hero);
   });
 
-  it("shows skali's defaults in the pickers after a reset", () => {
-    const { hero, accent, primary, secondary, page } = theme.colors;
-    expect(shownColours(nothingStored)).toEqual({ hero, accent, primary, secondary, page });
+  it("saves a reset as skali's default, not as today's colours", () => {
+    const stored = { ...nothingStored, hero: "#43204f", accent: theme.colors.accent };
+    expect(changedColours(stored, defaultColours())).toEqual({ hero: null, accent: null });
+  });
+
+  it("saves no colour that only shows what is in force already", () => {
+    const stored = { ...nothingStored, hero: "#43204f" };
+    const blue = presets.find(({ id }) => id === "blue")!;
+    expect(changedColours(stored, { ...fromPreset(blue), hero: "#43204f" })).toEqual({});
   });
 
   it("fills all five pickers from a preset", () => {
