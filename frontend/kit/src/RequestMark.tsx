@@ -1,4 +1,5 @@
 import { ArrowRight, Ban, Check, Eye, FilePen, Send, Timer } from "lucide-react";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { kitTexts } from "./texts";
 
 export type RequestState =
@@ -36,33 +37,109 @@ const stateWord = (state: RequestState): string =>
 export const requestWords = ({ state, movesTo }: EventRequest): string =>
   movesTo ? `${stateWord(state)} ${kitTexts.movesTo} ${movesTo}` : stateWord(state);
 
+/** How much of a request mark is seen: all its words, its word alone, or its icon alone. */
+export type RequestFit = "all" | "word" | "icon";
+
+/** The widths, in pixels, of the parts of a mark and of the room it has. */
+export interface MarkSizes {
+  /** The mark's own padding and border, left and right. */
+  chrome: number;
+  icon: number;
+  /** Between the icon and the word, and between the word and the new time. */
+  gap: number;
+  word: number;
+  /** The new time with its arrow; 0 for none. */
+  moves: number;
+  room: number;
+}
+
+/** How much of a mark fits its room: the new time goes first, then the word. */
+export function requestFit({ chrome, icon, gap, word, moves, room }: MarkSizes): RequestFit {
+  const withWord = chrome + icon + gap + word;
+  if (withWord + (moves ? gap + moves : 0) <= room) return "all";
+  return withWord <= room ? "word" : "icon";
+}
+
+const px = (value: string) => parseFloat(value) || 0;
+
+/** The box whose width the mark's line has: the first one up that is not inline. */
+function lineOf(element: HTMLElement): HTMLElement | null {
+  let up = element.parentElement;
+  while (up && /^(inline|contents)/.test(getComputedStyle(up).display)) up = up.parentElement;
+  return up;
+}
+
+/** How much of the mark fits where it is, measured again whenever its line's width changes. */
+function useFit(pill: RefObject<HTMLSpanElement | null>): RequestFit {
+  const [fit, setFit] = useState<RequestFit>("all");
+  useLayoutEffect(() => {
+    const mark = pill.current;
+    const line = mark && lineOf(mark);
+    if (!mark || !line) return;
+    const [icon, word, moves] = mark.children as unknown as HTMLElement[];
+    const measure = () => {
+      const own = getComputedStyle(mark);
+      const box = getComputedStyle(line);
+      setFit(
+        requestFit({
+          chrome:
+            px(own.paddingLeft) +
+            px(own.paddingRight) +
+            px(own.borderLeftWidth) +
+            px(own.borderRightWidth),
+          icon: icon?.getBoundingClientRect().width ?? 0,
+          gap: px(own.columnGap),
+          // A part left out is still there for a screen reader, so its width can be read
+          word: word?.scrollWidth ?? 0,
+          moves: moves?.scrollWidth ?? 0,
+          room: line.clientWidth - px(box.paddingLeft) - px(box.paddingRight),
+        }),
+      );
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(line);
+    let gone = false;
+    // The words are measured again once the fonts are in
+    void document.fonts?.ready.then(() => gone || measure());
+    return () => {
+      gone = true;
+      watch.disconnect();
+    };
+  }, [pill]);
+  return fit;
+}
+
 /**
  * Where a request about an event stands: an outlined pill with an icon and the
  * state's word, never filled, so that it is not taken for a `ClashMark`. For
- * light surfaces.
+ * light surfaces. Where its words do not fit, in any view, it leaves out the new
+ * time, and then the word, and is its icon alone; a word is never broken.
  */
 export function RequestMark({ state, movesTo }: EventRequest) {
   const { outline, ink, Icon } = looks[state];
+  const pill = useRef<HTMLSpanElement>(null);
+  const fit = useFit(pill);
   // Its words are its name and its tooltip, also where only its icon is seen
   const said = requestWords({ state, movesTo });
   return (
     <span
+      ref={pill}
       role="img"
       aria-label={said}
       title={said}
-      className={`inline-flex w-fit max-w-full items-center gap-1 rounded-box border-2 bg-surface px-1.5 text-badge font-[650] ${outline} ${ink}`}
+      className={`inline-flex w-fit max-w-full items-center gap-1 overflow-hidden rounded-box border-2 bg-surface px-1.5 text-badge font-[650] ${outline} ${ink}`}
     >
       <Icon aria-hidden size={12} className="shrink-0" />
-      <span className="min-w-0 break-words @max-[8rem]/cell:sr-only @max-[8rem]/hours:sr-only">
-        {stateWord(state)}
-        {movesTo && (
-          <span className="@max-[12rem]/hours:sr-only">
-            <ArrowRight aria-hidden size={12} className="mx-0.5 inline" />
-            <span className="sr-only"> {kitTexts.movesTo} </span>
-            <span className="tabular-nums">{movesTo}</span>
-          </span>
-        )}
-      </span>
+      <span className={fit === "icon" ? "sr-only" : "whitespace-nowrap"}>{stateWord(state)}</span>
+      {movesTo && (
+        <span className={fit === "all" ? "whitespace-nowrap" : "sr-only"}>
+          <ArrowRight aria-hidden size={12} className="mr-0.5 inline" />
+          <span className="sr-only"> {kitTexts.movesTo} </span>
+          <span className="tabular-nums">{movesTo}</span>
+        </span>
+      )}
     </span>
   );
 }

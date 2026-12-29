@@ -793,16 +793,19 @@ season that is over. A saved team or season that the page no longer has to pick 
 the page opens, and is gone from what is saved at the next change; when the teams or seasons cannot
 be read, nothing is dropped. A visitor's saved filter is not moved to the server on login.
 
-A click, a tap or Enter on an event opens its **details** over the page, in all four views of the
-three pages: the full title, the kind and, when it is so, that it is cancelled; the team; of a game
-the home team, the away team and the series; the day, the start and the end (of an event over more
-days, the day and time of each), or the day or days and that it lasts all day; when to gather, when
-that is not the start; the venue; the description; and whether it was imported or added in skali.
-What the event lacks has no row. The description is read as the details open, by
-[a route of its own](#reading-events), and only a logged-in user is given it. The details fill the
-width of a phone and scroll. Escape and "Close" close them, and the focus goes back to the event.
-Where a month is narrow it shows dots and no events, and a week folds events that are too many into
-one button: they are opened from the day. In a month a tap elsewhere on a day still shows the day.
+A click, a tap or Enter on an event opens its **details**, in all four views of the three pages:
+beside the calendar where the window is 70rem or more, and else as a sheet from the foot, as at
+1024 px, so that a week keeps its grid. They are for reading, for everyone with the tile: the full
+title and the kind; the team; of a game the home team and the away team; whether it is scheduled or
+cancelled; the day, the start and the end (of an event over more days, the day and time of each), or
+the day or days and that it lasts all day; when to gather, when that is not the start; the venue; the
+series; and whether it was imported or added in skali. What the event lacks has no row. Under the
+rows comes the description, of an imported event as of one added in skali, when there is one. It is
+read as the details open, by [a route of its own](#reading-events), and only a logged-in user is
+given it: a visitor is answered as for an event without one, so sees none and is not sent to log in.
+Escape, "Close" and a tap outside close them, and the focus goes back to the event. Where a month is
+narrow it shows dots and no events, and a week folds events that are too many into one button: they
+are opened from the day. In a month a tap elsewhere on a day still shows the day.
 
 A holder of `calendar-edit` has "Add event" (in the game schedule "Add game") at the top of each
 of the three pages, and "Edit" and "Delete" on every event added in skali: in its details, on its

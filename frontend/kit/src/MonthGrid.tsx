@@ -143,7 +143,9 @@ function Chip({ event, day }: { event: GridEvent; day: string }) {
     <>
       <span className="block truncate">
         {time && <span className="mr-1 font-semibold tabular-nums">{time}</span>}
-        {event.colour && <ColourDot colour={event.colour} />} {event.title}
+        {event.colour && <ColourDot colour={event.colour} />}
+        {event.colour ? "\u00a0" : " "}
+        {event.title}
       </span>
       {(event.clash || event.request) && (
         // Atomic, so that the line through a cancelled event leaves the marks

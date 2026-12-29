@@ -1,4 +1,12 @@
-import { Badge, Button, Dialog, Message, PlainText, lastDay, type TilePageProps } from "@skali/kit";
+import {
+  Badge,
+  Button,
+  DetailPane,
+  Message,
+  PlainText,
+  lastDay,
+  type TilePageProps,
+} from "@skali/kit";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Changes } from "./eventFields";
 import { clock, day, dayName, kindName, kindTones, type CalendarEvent } from "./schedule";
@@ -6,7 +14,8 @@ import { calendarTexts } from "./texts";
 
 /**
  * An event's description, which no list has, read through the routes of the
- * tile whose page asks. Empty when there is none, or none for this reader.
+ * tile whose page asks. Empty when there is none, and for a visitor, whom the
+ * routes answer as for an event without one.
  */
 export async function readDescription(
   client: TilePageProps["client"],
@@ -18,7 +27,7 @@ export async function readDescription(
   return (await client.readModule<{ description: string }>(moduleId, path)).description;
 }
 
-interface EventDetailsProps {
+interface FactsProps {
   event: CalendarEvent;
   /** Empty while it is read, and when there is none. */
   description: string;
@@ -28,7 +37,16 @@ interface EventDetailsProps {
   changes?: Changes;
   /** The focus goes to Delete, as when a delete asked from here was cancelled. */
   focusDelete?: boolean;
+}
+
+interface EventDetailsProps extends Omit<FactsProps, "event" | "description" | "failed"> {
+  /** The one that is opened; null when none is. */
+  event: CalendarEvent | null;
+  /** Reads the description of the event with an id. */
+  read: (id: number) => Promise<string>;
   onClose: () => void;
+  /** The calendar it is read beside. */
+  children: ReactNode;
 }
 
 /** When it is: a day with its times, or from one day to another. */
@@ -55,21 +73,46 @@ function when(event: CalendarEvent): [string, ReactNode][] {
   ];
 }
 
-/** Everything about one event, over the page it was opened from. */
-export function EventDetails({
-  event,
-  description,
-  failed,
-  changes,
-  focusDelete,
-  onClose,
-}: EventDetailsProps) {
+/**
+ * The calendar, with one event of it read closer: beside it on a wide screen,
+ * and as a sheet on a narrow one. Its description is read as it opens.
+ */
+export function EventDetails({ event, read, onClose, children, ...facts }: EventDetailsProps) {
+  return (
+    <DetailPane
+      open={event !== null}
+      title={event?.title ?? ""}
+      onClose={onClose}
+      // One of its own for each event, so that the next one takes over nothing
+      detail={event && <OpenedFacts key={event.id} event={event} read={read} {...facts} />}
+    >
+      {children}
+    </DetailPane>
+  );
+}
+
+type OpenedFactsProps = Omit<FactsProps, "description" | "failed"> &
+  Pick<EventDetailsProps, "read">;
+
+/** The facts of an event that was opened: its description is read now. */
+function OpenedFacts({ read, ...props }: OpenedFactsProps) {
+  const [description, setDescription] = useState("");
+  const [failed, setFailed] = useState(false);
+  const { id } = props.event;
+  useEffect(() => {
+    read(id).then(setDescription, () => setFailed(true));
+  }, [read, id]);
+  return <EventFacts {...props} description={description} failed={failed} />;
+}
+
+/** All that is shown of an event, with its description under the rows. */
+export function EventFacts({ event, description, failed, changes, focusDelete }: FactsProps) {
   const cancelled = event.status === "cancelled";
   const gathers = !cancelled && !event.all_day && event.gathers_at !== event.starts_at;
   // Only what was added in skali can be changed
   const own = event.origin === "manual" ? changes : undefined;
   const deleteButton = useRef<HTMLButtonElement>(null);
-  // After the dialog has opened, which puts the focus on its first button
+  // After the pane or the sheet has opened, which takes the focus itself
   useEffect(() => {
     if (focusDelete) deleteButton.current?.focus();
   }, [focusDelete]);
@@ -77,20 +120,22 @@ export function EventDetails({
     [calendarTexts.team, event.team],
     [calendarTexts.homeTeam, event.home],
     [calendarTexts.awayTeam, event.away],
-    [calendarTexts.series, event.series],
+    [
+      calendarTexts.status,
+      cancelled ? <Badge tone="danger">{calendarTexts.cancelled}</Badge> : calendarTexts.scheduled,
+    ],
     ...when(event),
     [calendarTexts.gathering, gathers && clock(event.gathers_at)],
     [calendarTexts.venue, event.venue],
-    [calendarTexts.description, description && <PlainText>{description}</PlainText>],
+    [calendarTexts.series, event.series],
     [
       calendarTexts.source,
       event.origin === "manual" ? calendarTexts.addedInSkali : calendarTexts.imported,
     ],
   ];
   return (
-    <Dialog title={event.title} onClose={onClose}>
+    <>
       <div className="flex flex-wrap gap-2">
-        {cancelled && <Badge tone="danger">{calendarTexts.cancelled}</Badge>}
         <Badge tone={kindTones[event.kind]}>{kindName(event.kind)}</Badge>
       </div>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">
@@ -104,6 +149,7 @@ export function EventDetails({
             ),
         )}
       </dl>
+      {description && <PlainText>{description}</PlainText>}
       {failed && <Message>{calendarTexts.descriptionFailed}</Message>}
       {own && (
         <div className="flex gap-2">
@@ -118,22 +164,6 @@ export function EventDetails({
           </span>
         </div>
       )}
-    </Dialog>
+    </>
   );
-}
-
-type OpenedEventProps = Omit<EventDetailsProps, "description" | "failed"> & {
-  /** Reads the description of the event with an id. */
-  read: (id: number) => Promise<string>;
-};
-
-/** The details of an event that was opened: its description is read now. */
-export function OpenedEvent({ read, ...props }: OpenedEventProps) {
-  const [description, setDescription] = useState("");
-  const [failed, setFailed] = useState(false);
-  const { id } = props.event;
-  useEffect(() => {
-    read(id).then(setDescription, () => setFailed(true));
-  }, [read, id]);
-  return <EventDetails {...props} description={description} failed={failed} />;
 }

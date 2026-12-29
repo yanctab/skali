@@ -72,17 +72,31 @@ none is read as another:
 3. A marked event is drawn at least 90 minutes high in a day and a week, with
    one mark too.
 4. Where a week's column is narrow, the request mark is its icon alone; its
-   words are its tooltip (`title`) and its accessible name.
+   words are its tooltip (`title`) and its accessible name. Since 10, this
+   holds wherever its words do not fit.
 5. `DetailPane` wraps the content it stands beside, so its signature differs
    from the story's notes (see the [catalogue](README.md#looking-closer)).
 6. The Swedish words of the marks are in `docs/swedish-terms.md`.
 7. No showcase page: the parts are in the [catalogue](README.md).
+8. `DetailPane` stands beside the content from 70rem, and is a sheet under it,
+   as at 1024 px: there a pane beside would narrow a week until its grid became
+   a list. From 70rem the content keeps the 42rem the grid needs.
+9. When `DetailPane` closes, by its button, Escape or a tap outside, the focus
+   goes back to the event (button or row) that opened it; a tap on something
+   else leaves the focus there.
+10. The request mark is its icon alone whenever its word does not fit, in any
+    view, such as two events side by side in a wide week: it measures its room,
+    not the view. It leaves out the new time first, and never breaks a word.
+    Its words stay its tooltip (`title`) and its accessible name. (2026-12-29)
+11. A colour dot stays with the text it belongs to: no line breaks between the
+    dot and a team's name or an event's title, also in a long row at 375 px.
+    (2026-12-29)
 
 ## Looking closer
 
 What is tapped is shown in a `DetailPane`: beside the content where the window
-is wide, so that both are read at once, and as a sheet from the foot of a narrow
-one. A `Dialog` is for what has to be finished before going back.
+is 70rem or more, so that both are read at once, and as a sheet from the foot of
+a narrower one. Closed, it gives the focus back to what opened it. A `Dialog` is for what has to be finished before going back.
 
 ## A look the kit lacks
 

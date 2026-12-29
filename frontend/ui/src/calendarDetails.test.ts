@@ -3,7 +3,11 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import { CalendarViews } from "../../../tiles/calendar/frontend/src/CalendarViews";
-import { EventDetails, readDescription } from "../../../tiles/calendar/frontend/src/EventDetails";
+import {
+  EventDetails,
+  EventFacts,
+  readDescription,
+} from "../../../tiles/calendar/frontend/src/EventDetails";
 import type { CalendarEvent } from "../../../tiles/calendar/frontend/src/schedule";
 import { views } from "../../../tiles/calendar/frontend/src/view";
 
@@ -41,9 +45,12 @@ const changes = { onAdd() {}, onEdit() {}, onDelete() {} };
 
 afterEach(() => setLanguage("en"));
 
-const details = (event: CalendarEvent, description = "", may = false) =>
+/** Reads no description: the markup is drawn before it would be read. */
+const read = async () => "";
+
+const details = (event: CalendarEvent, may = false) =>
   renderToStaticMarkup(
-    h(EventDetails, { event, description, changes: may ? changes : undefined, onClose() {} }),
+    h(EventDetails, { event, read, changes: may ? changes : undefined, onClose() {} } as never),
   );
 
 /** The names and values of the rows. */
@@ -72,21 +79,44 @@ it("has a button that opens each event in all four views", () => {
   expect(unopened).toEqual([]);
 });
 
+/** The facts of an event, with the description read for it. */
+const facts = (event: CalendarEvent, description: string, failed = false) =>
+  renderToStaticMarkup(h(EventFacts, { event, description, failed }));
+
+it("shows the description under the rows when there is one, of any event", () => {
+  const shown = [match, practice].map((event) => {
+    const html = facts(event, "Bring a ball");
+    return html.indexOf("Bring a ball") > html.indexOf("</dl>");
+  });
+  expect([shown, rows(facts(match, "Bring a ball")).some((row) => row.includes("ball"))]).toEqual([
+    [true, true],
+    false,
+  ]);
+});
+
+it("has no room for a description an event lacks, or one not given to a visitor", () => {
+  expect(facts(practice, "")).not.toContain("<pre");
+});
+
+it("says so when the description could not be read", () => {
+  expect(facts(practice, "", true)).toContain("could not be loaded");
+});
+
 it("shows all that an event has", () => {
-  const html = details(match, "Bring a ball", true);
+  const html = details(match, true);
   expect([html.includes(">Derby<"), rows(html)]).toEqual([
     true,
     [
       "Team: F11",
       "Home team: Home Side",
       "Away team: Away Side",
-      "Series: League 3",
+      "Status: Scheduled",
       "Day: Monday 1 September 2098",
       "Starts: 18:00",
       "Ends: 19:30",
       "Gathering: 17:15",
       "Venue: North Hall",
-      "Description: Bring a ball",
+      "Series: League 3",
       "Source: Added in skali",
     ],
   ]);
@@ -96,6 +126,7 @@ it("shows all that an event has", () => {
 
 it("leaves no row for what an event lacks", () => {
   expect(rows(details(practice))).toEqual([
+    "Status: Scheduled",
     "Day: Monday 1 September 2098",
     "Starts: 18:00",
     "Ends: 19:30",
@@ -113,15 +144,19 @@ it("says that an event lasts all day, over which days, and that it is cancelled"
     ends_at: "2098-09-03T00:00:00+02:00",
   };
   const html = details(camp);
-  expect([rows(html).slice(0, 2), html.includes(">Cancelled<")]).toEqual([
-    ["Day: Monday 1 September 2098 – Tuesday 2 September 2098", "Time: All day"],
+  expect([rows(html).slice(0, 3), html.includes(">Cancelled<")]).toEqual([
+    [
+      "Status: Cancelled",
+      "Day: Monday 1 September 2098 – Tuesday 2 September 2098",
+      "Time: All day",
+    ],
     true,
   ]);
 });
 
 it("tells the day of the start and of the end of an event over more days", () => {
   const cup = { ...practice, ends_at: "2098-09-02T12:00:00+02:00" };
-  expect(rows(details(cup)).slice(0, 2)).toEqual([
+  expect(rows(details(cup)).slice(1, 3)).toEqual([
     "Starts: Monday 1 September 2098, 18:00",
     "Ends: Tuesday 2 September 2098, 12:00",
   ]);
@@ -129,18 +164,18 @@ it("tells the day of the start and of the end of an event over more days", () =>
 
 it("is written in Swedish where that is chosen", () => {
   setLanguage("sv");
-  const html = details(match, "Ta med boll", true);
+  const html = details(match, true);
   expect(rows(html).map((row) => row.split(":")[0])).toEqual([
     "Lag",
     "Hemmalag",
     "Bortalag",
-    "Serie",
+    "Status",
     "Dag",
     "Börjar",
     "Slutar",
     "Samling",
     "Plats",
-    "Beskrivning",
+    "Serie",
     "Källa",
   ]);
   expect(html).toContain(">Redigera<");
@@ -150,9 +185,9 @@ it("is written in Swedish where that is chosen", () => {
 it("has edit and delete for those who may, of an event added in skali only", () => {
   const has = (html: string) => [html.includes(">Edit<"), html.includes(">Delete<")];
   expect([
-    has(details(match, "", true)),
+    has(details(match, true)),
     has(details(match)),
-    has(details({ ...match, origin: "svenskalag" }, "", true)),
+    has(details({ ...match, origin: "svenskalag" }, true)),
   ]).toEqual([
     [true, true],
     [false, false],
@@ -160,15 +195,41 @@ it("has edit and delete for those who may, of an event added in skali only", () 
   ]);
 });
 
+it("has Delete next to Edit in the details, for those who may", () => {
+  const html = details(match, true);
+  const [actions] = /<div class="flex gap-2">.*?<\/div>/.exec(html) ?? [""];
+  expect([
+    actions.indexOf(">Edit<") >= 0,
+    actions.indexOf(">Delete<") > actions.indexOf(">Edit<"),
+  ]).toEqual([true, true]);
+});
+
 it("reads the description through the routes of the tile", async () => {
   type Read = (moduleId: string, path: string) => Promise<{ description: string }>;
   const readModule = vi.fn<Read>(async () => ({ description: "Words" }));
   const client = { readModule } as never;
-  const read = await Promise.all(
+  const described = await Promise.all(
     ["", "/team", "/games"].map((prefix) => readDescription(client, "calendar", prefix, 7)),
   );
-  expect([read, readModule.mock.calls.map(([, path]) => path)]).toEqual([
+  expect([described, readModule.mock.calls.map(([, path]) => path)]).toEqual([
     ["Words", "Words", "Words"],
     ["/events/7/description", "/team/events/7/description", "/games/events/7/description"],
+  ]);
+});
+
+/** The pane round a calendar, with this event opened, or none. */
+const pane = (event: CalendarEvent | null) =>
+  renderToStaticMarkup(
+    h(EventDetails, { event, read, onClose() {} } as never, h("p", null, "The calendar")),
+  );
+
+it("opens in the kit's detail pane, which keeps the calendar in place", () => {
+  const kept = /data-pane-content[^>]*><p>The calendar<\/p>/;
+  expect([
+    [kept.test(pane(match)), pane(match).includes(">Derby<")],
+    [kept.test(pane(null)), pane(null).includes("<dl")],
+  ]).toEqual([
+    [true, true],
+    [true, false],
   ]);
 });
