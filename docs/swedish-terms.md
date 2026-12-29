@@ -103,6 +103,25 @@ Where a note says the developer chose, the other word was weighed and turned dow
 | background | bakgrundsbild | |
 | template | mall | |
 
+## Clashes and requests
+
+The words of the kit's marks on a game (`frontend/kit/src/texts`), accepted by the developer.
+
+| English | Swedish | Note |
+|---|---|---|
+| clash | krock | Two games at the same time for the same people |
+| tight | snävt | Too little time between two games |
+| same cup | samma cup | Two games in one cup, the mildest |
+| no coach | ingen ledare | "Ledare", as for coach above |
+| draft (a request) | utkast | |
+| requested | begärd | |
+| in progress | pågår | |
+| accepted | godkänd | |
+| declined | avböjd | |
+| to review | att granska | |
+| moves to (a new time) | flyttas till | Before the new time of an accepted request |
+| remove (a pick) | ta bort | On a chip: "Ta bort Ann" |
+
 ## Teams
 
 | English | Swedish | Note |

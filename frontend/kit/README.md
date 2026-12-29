@@ -117,6 +117,32 @@ tone for one kind. Times are shown as written, in no other timezone.
 | `MonthGrid` | light   | A whole month is seen at once: each day shows its first `limit` events and "+N more", or a dot for each kind where it is narrow, and `onPickDay` is called when a day is tapped. An event with `onOpen` is a button of its own where events are written: a tap on it calls that, a tap elsewhere on the day still `onPickDay`. It is a panel of its own. `monthDays(month)` gives the days it shows, to read the events of.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `TimeGrid`  | light   | The events of one day, or the seven of a week, are read against the hours. Overlapping ones sit side by side. Give a week `onPickDay`: two that overlap stay side by side where a day's column is at least 9rem, and are otherwise one button with their time and number; three or more side by side are always that button. It calls `onPickDay` to show the day, where all are read. All-day ones and those over more than a day sit in a row at the top. Give a week a `fallback`, such as a list by day, for where seven columns have no room. With `onPickTime` a tap on an empty hour calls it with the day and the time, such as to add an event then; offer the same by a button too. An event with `onOpen` is a button that calls it; one without is none. Those folded into a counting button are not reached so: offer what `onOpen` does elsewhere too. It is a panel of its own: don't put it in a `Panel`. |
 
+## Marks on an event
+
+Something wrong, a request and a team are told by three shapes, so that one
+event can carry all three ([`DESIGN.md`](DESIGN.md)). A `GridEvent` takes them
+as `clash`, `request` and `colour`, and a `Row` under the same names; both
+grids, and the row, then draw them themselves, with the request's outline round
+the event or row. A month that is too narrow for words shows a warning sign for
+a clash and a speech bubble for a request, and the day's button says the words.
+In a day or a week a marked event is drawn as at least an hour and a half, so
+that its marks can be read. Where a day's column is narrow, the request mark
+there leaves out the new time, and narrower still is its icon alone; its words
+are its tooltip and its name for a screen reader, and in the event's name. The
+team colours are fixed and stay the same in every theme.
+
+| Component     | Surface | Use when                                                                                                                                                                                                                                |
+| ------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ClashMark`   | light   | Something is wrong with when an event is. `kind` is `clash`, `tight`, `same-cup` (the mildest, and the quietest) or `no-coach`: a filled block with that word.                                                                          |
+| `RequestMark` | light   | A request about an event stands somewhere. `state` is `draft`, `requested`, `in-progress`, `accepted`, `declined` or `to-review`: an outlined pill with an icon and the word. `movesTo` is the new time of an accepted one, as written. |
+| `ColourDot`   | either  | A team is told apart by its colour, beside its name. `colour` is 1 to 16 (`TeamColour`), and `teamColours` is the set in the order to hand them out; `on="dark"` on the hero. It says nothing to a screen reader.                       |
+
+## Looking closer
+
+| Component    | Surface | Use when                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DetailPane` | light   | One of many things is read closer while the others stay in view, such as an event of a calendar. It wraps the content it stands beside (its children): `detail` is shown under `title` while `open`, in a column beside the content where the window is 64rem or more, and else as a sheet from the foot. `aside` stands in that column while nothing is open (under the content where narrow). Escape, a tap outside and its button call `onClose`. The content is its children and the pane's own is `detail`, since the pane lays out both: it wraps the content to set it beside or under itself. |
+
 ## Buttons
 
 `Button` is `type="button"` unless told otherwise: give a form's button
@@ -168,6 +194,7 @@ its words.
 | `TextArea`    | Several lines are typed, such as a list with one value a line.                                                                                        |
 | `Select`      | One is chosen from a list; its children are `<option>`s.                                                                                              |
 | `MultiSelect` | Several are chosen from a long list, in a dropdown that narrows as one types. It has its own `label`.                                                 |
+| `CoachChips`  | A few people are picked from many by typing a name: each pick stands as a chip that a tap removes. It has its own `label`.                            |
 | `Checkbox`    | A yes or no is one of several, or is sent with its form. It has its own `label`: don't put it in a `FormField`.                                       |
 | `Switch`      | A yes or no takes effect as soon as it is changed. It has its own `label`: don't put it in a `FormField`.                                             |
 | `CopyField`   | A value is to be passed on, such as a link: read only, with a button that copies it. For light surfaces.                                              |

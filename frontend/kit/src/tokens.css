@@ -41,6 +41,45 @@
   --color-glass-line-hover: var(--theme-glass-line-hover);
   --color-glow-2: var(--theme-glow-2);
 
+  /*
+   * The team colours, for the page and for the hero: fixed, so that a team keeps
+   * its colour whatever the theme. Eight hues, each in a lighter and a darker
+   * shade, seen at 3:1 or more on the light surfaces and on the hero of every
+   * preset (themeVars.test.ts).
+   */
+  --color-team-1: #0081cb;
+  --color-team-1-on-dark: #008cd7;
+  --color-team-2: #cc565f;
+  --color-team-2-on-dark: #d65f67;
+  --color-team-3: #00904a;
+  --color-team-3-on-dark: #119953;
+  --color-team-4: #7e6ed3;
+  --color-team-4-on-dark: #8576dc;
+  --color-team-5: #bb6600;
+  --color-team-5-on-dark: #c56f00;
+  --color-team-6: #008b93;
+  --color-team-6-on-dark: #00939a;
+  --color-team-7: #b55ba8;
+  --color-team-7-on-dark: #bf64b1;
+  --color-team-8: #847f00;
+  --color-team-8-on-dark: #8d8800;
+  --color-team-9: #005197;
+  --color-team-9-on-dark: #58c6ff;
+  --color-team-10: #972434;
+  --color-team-10-on-dark: #ffa1a7;
+  --color-team-11: #005e1a;
+  --color-team-11-on-dark: #5dd187;
+  --color-team-12: #533fa0;
+  --color-team-12-on-dark: #beb1ff;
+  --color-team-13: #893700;
+  --color-team-13-on-dark: #ffa84b;
+  --color-team-14: #005962;
+  --color-team-14-on-dark: #00d0d7;
+  --color-team-15: #832c78;
+  --color-team-15-on-dark: #fa9bea;
+  --color-team-16: #585200;
+  --color-team-16-on-dark: #c4c13b;
+
   --shadow-tile:
     inset 0 1px 0 var(--theme-glass-edge), 0 1px 2px var(--theme-shade-near),
     0 14px 30px -14px var(--theme-shade-far);
@@ -66,6 +105,20 @@
     [data-page-body] > :first-child:not([hidden]) > :first-child > .kit-panel:first-child,
     [data-page-body]
       > :first-child:not([hidden])
+      > :first-child
+      > :first-child
+      > .kit-panel:first-child,
+    [data-page-body] > [data-pane]:first-child > [data-pane-content] > .kit-panel:first-child,
+    [data-page-body]
+      > [data-pane]:first-child
+      > [data-pane-content]
+      > :first-child
+      > :first-child
+      > .kit-panel:first-child,
+    [data-page-body]
+      > :first-child:not([hidden])
+      > [data-pane]:first-child
+      > [data-pane-content]
       > :first-child
       > :first-child
       > .kit-panel:first-child,

@@ -8,6 +8,11 @@ interface DialogProps {
   /** Escape or the close button closed it: stop rendering it. */
   onClose: () => void;
   children: ReactNode;
+  /**
+   * It rises from the foot of the window, as wide as that, and a tap on the page
+   * over it closes it too: for reading, with nothing that could be lost.
+   */
+  sheet?: boolean;
 }
 
 /**
@@ -15,7 +20,7 @@ interface DialogProps {
  * of reach while it is open. It fills the width of a phone and scrolls where it
  * is higher than the window. Closed, it gives the focus back to what had it.
  */
-export function Dialog({ title, onClose, children }: DialogProps) {
+export function Dialog({ title, onClose, children, sheet = false }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
 
@@ -35,9 +40,18 @@ export function Dialog({ title, onClose, children }: DialogProps) {
       onClose={(event) => {
         if (!event.currentTarget.open) onClose();
       }}
-      className="surface-light m-auto max-h-[calc(100dvh-2rem)] w-full max-w-full scroll-pt-24 overflow-y-auto overscroll-contain rounded-panel px-5.5 pb-5.5 wrap-anywhere shadow-panel backdrop:bg-text/40 sm:max-w-lg"
+      // The dialog itself is the target only of a tap beside its content
+      onClick={(event) => {
+        if (sheet && event.target === event.currentTarget) event.currentTarget.close();
+      }}
+      className={`surface-light w-full max-w-full scroll-pt-24 overflow-y-auto overscroll-contain wrap-anywhere shadow-panel backdrop:bg-text/40 ${
+        sheet
+          ? "mt-auto mb-0 max-h-[85dvh] rounded-t-panel"
+          : "m-auto max-h-[calc(100dvh-2rem)] rounded-panel sm:max-w-lg"
+      }`}
     >
-      <div className="flex flex-col gap-4">
+      {/* The room round the content is its own, so that a tap there is not one beside */}
+      <div className="flex flex-col gap-4 px-5.5 pb-5.5">
         <div className="sticky top-0 flex items-start gap-3 bg-surface pt-5.5">
           <h2
             id={heading}

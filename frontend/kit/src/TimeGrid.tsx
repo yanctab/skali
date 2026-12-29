@@ -2,16 +2,22 @@ import type { CSSProperties, ReactNode } from "react";
 import {
   clockOf,
   dayOf,
+  dotsOf,
   inOneLine,
   inWords,
   lastDay,
   longDay,
+  marksOf,
   openName,
   tones,
   type GridEvent,
 } from "./calendar";
+import { ClashMark } from "./ClashMark";
+import { ColourDot } from "./ColourDot";
+import { Dot } from "./Dot";
 import { capitalised } from "./format";
 import { Panel } from "./Panel";
+import { RequestMark, RequestOutline } from "./RequestMark";
 import { kitTexts } from "./texts";
 
 interface TimeGridProps {
@@ -41,6 +47,8 @@ interface TimeGridProps {
 const HOUR = 3;
 /** The shortest an event is drawn, in minutes, so that its time can be read. */
 const SHORTEST = 40;
+/** The shortest a marked event is drawn: room for its marks and its words. */
+const MARKED = 90;
 /** The hours that are always shown; events outside them widen the grid. */
 const DAYTIME = { first: 8, last: 20 };
 /** How many events of a week's day are read side by side, in a wide column. */
@@ -75,7 +83,8 @@ function place(events: GridEvent[]): Placed[][] {
       const from = minutes(event.startsAt);
       // One that is not at the top and ends on a later day ends at midnight
       const end = dayOf(event.endsAt) === dayOf(event.startsAt) ? minutes(event.endsAt) : 24 * 60;
-      return { event, from, to: Math.max(end, from + SHORTEST), lane: 0, lanes: 1 };
+      const shortest = event.clash || event.request ? MARKED : SHORTEST;
+      return { event, from, to: Math.max(end, from + shortest), lane: 0, lanes: 1 };
     })
     .sort((a, b) => a.from - b.from || b.to - a.to);
   const clusters: Placed[][] = [];
@@ -182,7 +191,7 @@ export function TimeGrid({ days, events, today, fallback, onPickTime, onPickDay 
             ))}
           </div>
           {columns.map((column, index) => (
-            <div key={days[index]} className="@container relative border-l border-border">
+            <div key={days[index]} className="@container/hours relative border-l border-border">
               {hours.map((hour) => {
                 const line = "border-t border-border/60";
                 const height = { height: `${HOUR}rem` };
@@ -276,11 +285,14 @@ interface CrowdProps {
 /** Events too many to read side by side: how many, and a dot for each kind. */
 function Crowd({ day, events, style, className, onPick }: CrowdProps) {
   const time = clockOf(events[0]!.startsAt);
+  const marks = marksOf(events);
   return (
     <div className={`absolute inset-x-0 px-px ${className}`} style={style}>
       <button
         type="button"
-        aria-label={kitTexts.showDay(events.length, time, longDay(day))}
+        aria-label={[kitTexts.showDay(events.length, time, longDay(day)), ...marks.words].join(
+          ", ",
+        )}
         title={events.map((event) => inOneLine(clockOf(event.startsAt), event)).join("\n")}
         onClick={onPick}
         className="flex size-full cursor-pointer flex-col items-start overflow-hidden rounded-field border border-muted bg-surface px-1.5 text-left text-badge leading-tight text-text hover:bg-primary-tint"
@@ -289,9 +301,15 @@ function Crowd({ day, events, style, className, onPick }: CrowdProps) {
           <span className="mr-1 font-semibold tabular-nums">{time}</span>
           {kitTexts.eventCount(events.length)}
         </span>
-        <span aria-hidden className="flex flex-wrap gap-1">
-          {[...new Map(events.map(({ kind, tone }) => [kind, tone]))].map(([kind, tone]) => (
-            <span key={kind} className={`size-2 rounded-full ${tones[tone].dot}`} />
+        <span aria-hidden className="flex flex-wrap items-center gap-1">
+          {dotsOf(events).map(([key, look]) => (
+            <Dot key={key} {...look} />
+          ))}
+          {marks.clashes.map((kind) => (
+            <ClashMark key={kind} kind={kind} />
+          ))}
+          {marks.requests.map((request) => (
+            <RequestMark key={`${request.state} ${request.movesTo}`} {...request} />
           ))}
         </span>
       </button>
@@ -305,18 +323,28 @@ function Crowd({ day, events, style, className, onPick }: CrowdProps) {
  */
 function Block({ event, time, style, className = "", narrow }: BlockProps) {
   const { fill, edge } = tones[event.tone];
-  const box = `h-full w-full overflow-hidden rounded-field border-l-3 px-1.5 py-0.5 text-sm break-words ${fill} ${edge} ${event.struck ? "text-muted line-through" : "text-text"}`;
+  const box = `relative h-full w-full overflow-hidden rounded-field border-l-3 px-1.5 py-0.5 text-sm break-words ${fill} ${edge} ${event.struck ? "text-muted line-through" : "text-text"}`;
   const words = (
     <>
+      {/* The marks first: a short event is cut off at its foot */}
+      {(event.clash || event.request) && (
+        <span className="block">
+          <span className="inline-flex max-w-full flex-wrap gap-1 pb-0.5">
+            {event.clash && <ClashMark kind={event.clash} />}
+            {event.request && <RequestMark {...event.request} />}
+          </span>
+        </span>
+      )}
       {time && (
         <span className={`mr-1 ${narrow ? "block " : ""}font-semibold tabular-nums`}>{time}</span>
       )}
-      {event.title}
+      {event.colour && <ColourDot colour={event.colour} />} {event.title}
       {event.detail && <span className="block text-muted">{event.detail}</span>}
       <span className="sr-only">
         , {event.kind}
         {event.struck && `, ${kitTexts.cancelled}`}
       </span>
+      {event.request && <RequestOutline state={event.request.state} />}
     </>
   );
   return (

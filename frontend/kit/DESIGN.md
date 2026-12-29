@@ -42,6 +42,48 @@ Of the skill's generic tells, lint catches only some. Keep these out too:
 - gradient washes as decoration;
 - numbered markers on what is not a sequence.
 
+## Marks on an event
+
+Three questions have three shapes, so that one event can answer all of them and
+none is read as another:
+
+| Question                    | Shape                                                                        | Part          |
+| --------------------------- | ---------------------------------------------------------------------------- | ------------- |
+| Is something wrong?         | A **filled** block with square corners and a word                            | `ClashMark`   |
+| Where does a request stand? | An **outline**: a pill with icon and word, and the same line round the event | `RequestMark` |
+| Whose is it?                | A **dot** beside the name                                                    | `ColourDot`   |
+
+- A filled mark is only for what is wrong. A request state is never filled.
+- Colour is never the only thing that tells: a mark has its word, and a team's
+  colour stands beside its name.
+- Where there is no room for words, as in a month on a phone, a mark is an icon
+  of its own shape, and the words are in the name of the day.
+- The team colours are sixteen: eight fixed hues, each in a lighter and a darker
+  shade. They tell teams apart and mean nothing else.
+
+### Decided by the developer (2026-12-29)
+
+1. The marks keep their looks: Clash red, Tight orange (the accent), Same cup
+   grey, No coach dark.
+2. Team colours are fixed hues in `tokens.css` and do not follow the theme, so
+   a team keeps its colour when the theme changes. Each is seen at 3:1 or more
+   on the light surfaces and on the hero of every preset; a new preset is
+   checked by the test of the team colours in `themeVars.test.ts`.
+3. A marked event is drawn at least 90 minutes high in a day and a week, with
+   one mark too.
+4. Where a week's column is narrow, the request mark is its icon alone; its
+   words are its tooltip (`title`) and its accessible name.
+5. `DetailPane` wraps the content it stands beside, so its signature differs
+   from the story's notes (see the [catalogue](README.md#looking-closer)).
+6. The Swedish words of the marks are in `docs/swedish-terms.md`.
+7. No showcase page: the parts are in the [catalogue](README.md).
+
+## Looking closer
+
+What is tapped is shown in a `DetailPane`: beside the content where the window
+is wide, so that both are read at once, and as a sheet from the foot of a narrow
+one. A `Dialog` is for what has to be finished before going back.
+
 ## A look the kit lacks
 
 It goes into the kit, with its entry in the [catalogue](README.md), and is never

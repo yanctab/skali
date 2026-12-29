@@ -1,3 +1,5 @@
+/// <reference types="node" />
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { theme } from "./theme";
 import { presets, themeVars } from "./themeVars";
@@ -300,5 +302,58 @@ describe("the colours on a dark surface", () => {
     }
     const onHero = vars["--theme-on-hero"];
     expect(onTint(onHero, onHero, 12), `${name} neutral`).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe("the team colours", () => {
+  // Fixed in the kit's tokens, so that a team keeps its colour whatever the theme
+  const tokens = readFileSync(new URL("../../kit/src/tokens.css", import.meta.url), "utf8");
+  const numbers = Array.from({ length: 16 }, (_, index) => index + 1);
+  const named = (end = "") =>
+    numbers.map(
+      (number) => new RegExp(`--color-team-${number}${end}: ([^;]+);`).exec(tokens)?.[1] ?? "",
+    );
+  const [light, dark] = [named(), named("-on-dark")];
+  const themes = [{ id: "default", ...theme.colors }, ...presets];
+
+  it("are sixteen fixed colours, the same in every theme", () => {
+    expect([...light, ...dark].every((colour) => /^#[0-9a-f]{6}$/.test(colour))).toBe(true);
+    for (const { id, ...colours } of presets) {
+      const vars = themeVars({ ...colours, logo: null, ...plain }, theme.colors);
+      expect(
+        Object.keys(vars).filter((name) => name.includes("team")),
+        id,
+      ).toEqual([]);
+    }
+  });
+
+  it("are 16 apart on the light surfaces and on the dark one", () => {
+    expect([new Set(light).size, new Set(dark).size]).toEqual([16, 16]);
+  });
+
+  // A dot is a part of the page that is to be seen, so 3:1 (WCAG 1.4.11)
+  it.each(themes)("are seen at 3:1 on each surface of the theme: $id", ({ id, ...colours }) => {
+    const vars = themeVars({ ...colours, logo: null, ...plain }, theme.colors);
+    const page = vars["--theme-page"]!;
+    const surfaces = [
+      page,
+      "#ffffff",
+      ...["primary", "secondary", "accent"].map((role) =>
+        onPage(vars[`--theme-${role}-tint`]!, page),
+      ),
+    ];
+    for (const colour of light) {
+      for (const surface of surfaces) {
+        expect(contrast(colour, surface), `${id} ${colour} on ${surface}`).toBeGreaterThanOrEqual(
+          3,
+        );
+      }
+    }
+    for (const colour of dark) {
+      expect(
+        contrast(colour, vars["--theme-hero"]!),
+        `${id} ${colour} on the hero`,
+      ).toBeGreaterThanOrEqual(3);
+    }
   });
 });
