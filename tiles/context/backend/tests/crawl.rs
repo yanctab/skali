@@ -476,3 +476,138 @@ fn a_page_robots_txt_newly_disallows_leaves_the_library() {
         );
     });
 }
+
+/// Two sites, of which the first is the source and redirects `/` to the
+/// second.
+async fn redirecting_start() -> (Site, Site, String) {
+    let (site, other) = (site_of(&[]).await, site_of(&[("/", &[])]).await);
+    let target = format!("{}/", other.address);
+    site.serve("/", 301, &target);
+    let reason = format!(
+        "the start page leads to another site, {target}: use that as the start address, \
+         or add it to the other addresses"
+    );
+    (site, other, reason)
+}
+
+#[test]
+fn a_start_page_that_leads_to_another_site_fails_the_crawl_and_names_the_address() {
+    run(async {
+        let (site, _other, reason) = redirecting_start().await;
+        let app = app_crawling(&site).await;
+        let crawled = app.command(ADMIN, &["crawl"]).await;
+        let admin = app.admin().await;
+        let last = app.get(&admin, "/admin/runs").await.body["runs"][0].clone();
+        assert_eq!(
+            (crawled, last["status"].clone(), last["errors"].clone()),
+            (Err(reason.clone()), json!("failed"), json!([reason]))
+        );
+    });
+}
+
+#[test]
+fn after_the_start_address_moves_to_another_site_the_start_page_is_fetched_again() {
+    run(async {
+        let (site, other) = (site_of(&[("/", &[])]).await, site_of(&[("/", &[])]).await);
+        let app = app_crawling(&site).await;
+        fetched_by(&app, &site, &["crawl"]).await;
+        set(&app, "start_url", json!(other.address)).await;
+        assert_eq!(fetched_by(&app, &other, &["crawl"]).await, ["/"]);
+    });
+}
+
+#[test]
+fn a_change_of_only_the_path_or_a_slash_leaves_what_was_fetched_not_due() {
+    run(async {
+        let site = site_of(&[("/", &[])]).await;
+        let app = app_crawling(&site).await;
+        fetched_by(&app, &site, &["crawl"]).await;
+        let mut asked = Vec::new();
+        for path in ["/", "/start"] {
+            set(&app, "start_url", json!(format!("{}{path}", site.address))).await;
+            asked.extend(fetched_by(&app, &site, &["crawl"]).await);
+        }
+        assert_eq!(asked, Vec::<String>::new());
+    });
+}
+
+#[test]
+fn a_start_page_that_redirects_to_one_of_the_other_addresses_is_followed() {
+    run(async {
+        let (site, other) = (site_of(&[]).await, site_of(&[("/", &[])]).await);
+        site.serve("/", 301, &format!("{}/", other.address));
+        let app = app_crawling(&site).await;
+        set(&app, "other_urls", json!([other.address])).await;
+        let said = app.command(ADMIN, &["crawl"]).await;
+        assert_eq!(
+            said,
+            Ok("1 new, 0 changed, 0 unchanged, 0 removed, 0 errors".to_string())
+        );
+    });
+}
+
+#[test]
+fn a_redirect_to_another_site_from_another_page_than_the_start_page_fails_nothing() {
+    run(async {
+        let site = site_of(&[("/", &["/sida/1"])]).await;
+        site.serve("/sida/1", 301, "https://elsewhere.example/sida/1");
+        let app = app_crawling(&site).await;
+        let said = app.command(ADMIN, &["crawl"]).await;
+        assert_eq!(
+            said,
+            Ok("1 new, 0 changed, 0 unchanged, 0 removed, 0 errors".to_string())
+        );
+    });
+}
+
+#[test]
+fn pages_of_the_old_site_are_kept_when_the_start_address_moves_to_a_site_that_leads_away() {
+    run(async {
+        let site = site_of(&[("/", &["/sida/1"]), ("/sida/1", &[])]).await;
+        let app = app_crawling(&site).await;
+        fetched_by(&app, &site, &["crawl"]).await;
+        let (moved, _other, reason) = redirecting_start().await;
+        set(&app, "start_url", json!(moved.address)).await;
+        let crawled = app.command(ADMIN, &["crawl"]).await;
+        let held: i64 = sqlx::query_scalar("SELECT count(*) FROM context.page WHERE status = 'ok'")
+            .fetch_one(app.db())
+            .await
+            .unwrap();
+        assert_eq!((crawled, held), (Err(reason), 2));
+    });
+}
+
+#[test]
+fn a_site_that_redirects_robots_txt_too_fails_the_crawl_with_the_address_to_use() {
+    run(async {
+        let (site, target) = (site_of(&[]).await, Site::start().await);
+        let address = format!("{}/", target.address);
+        site.serve("/robots.txt", 301, &format!("{address}robots.txt"));
+        let app = app_crawling(&site).await;
+        let crawled = app.command(ADMIN, &["crawl"]).await;
+        assert_eq!(
+            crawled,
+            Err(format!(
+                "the start page leads to another site, {address}: use that as the start \
+                 address, or add it to the other addresses"
+            ))
+        );
+    });
+}
+
+#[test]
+fn a_robots_txt_that_redirects_to_one_of_the_other_addresses_is_read_there() {
+    run(async {
+        let (site, other) = (site_of(&[]).await, site_of(&[("/", &[])]).await);
+        for path in ["/", "/robots.txt"] {
+            site.serve(path, 301, &format!("{}{path}", other.address));
+        }
+        let app = app_crawling(&site).await;
+        set(&app, "other_urls", json!([other.address])).await;
+        let said = app.command(ADMIN, &["crawl"]).await;
+        assert_eq!(
+            said,
+            Ok("1 new, 0 changed, 0 unchanged, 0 removed, 0 errors".to_string())
+        );
+    });
+}

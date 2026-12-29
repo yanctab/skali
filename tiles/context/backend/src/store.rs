@@ -5,8 +5,10 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 use skali_module_api::sqlx::{self, PgConnection, PgPool, Row};
+use url::Url;
 
-use crate::chunk;
+use crate::source::Source;
+use crate::{chunk, links};
 
 /// What a page was to the library.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,16 +35,28 @@ pub struct Known {
     /// It is a page of the library.
     pub held: bool,
     pub fetched: DateTime<Utc>,
+    /// The address it was asked for at.
+    url: String,
     /// Where its redirect leads.
     pub redirect_to: Option<String>,
     pub links: Vec<String>,
+}
+
+impl Known {
+    /// When the page was fetched from the source's site. What is remembered
+    /// of another site, which the start address has moved from, is none.
+    pub fn fetched_from(&self, source: &Source) -> Option<DateTime<Utc>> {
+        Url::parse(&self.url)
+            .is_ok_and(|url| links::ours(&url, source))
+            .then_some(self.fetched)
+    }
 }
 
 /// Every page of the site that the library knows, by path. Uploaded documents
 /// are none of the crawler's.
 pub async fn known(db: &PgPool) -> Result<BTreeMap<String, Known>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT path, status, fetched, redirect_to, links FROM context.page WHERE origin = 'site'",
+        "SELECT path, status, fetched, url, redirect_to, links FROM context.page WHERE origin = 'site'",
     )
     .fetch_all(db)
     .await?;
@@ -53,6 +67,7 @@ pub async fn known(db: &PgPool) -> Result<BTreeMap<String, Known>, sqlx::Error> 
                 gone: status == "gone",
                 held: status == "ok",
                 fetched: row.try_get("fetched")?,
+                url: row.try_get("url")?,
                 redirect_to: row.try_get("redirect_to")?,
                 links: row.try_get("links")?,
             };
