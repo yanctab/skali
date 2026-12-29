@@ -22,6 +22,8 @@
 - Revised by: ADR 0034 (§2: the contract also holds a tile's note on its card; the context also
   gives a page's address)
 - Revised by: ADR 0036 (§2 and §7: a module needs and calls what another one offers)
+- Revised by: ADR 0037 (§2: the context also lists and registers users, mails a user by id, and
+  a module may declare what to do when an account is deleted)
 
 ## Context
 

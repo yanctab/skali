@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-24
 - Changes: ADR 0012 (§2: what the contract holds)
+- Revised by: ADR 0037 (a tile can also list the users and register one)
 
 ## Context
 

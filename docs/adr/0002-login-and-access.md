@@ -9,6 +9,7 @@
   to a single user)
 - Revised by: ADR 0033 (the SMTP settings, password included, may also be stored by an admin on
   the General page, with the password encrypted)
+- Revised by: ADR 0037 (a user may be registered without an email address)
 - Date: 2026-12-19
 
 ## Context
@@ -30,6 +31,8 @@
 
 - **Username is the email address.** Non-technical users remember it, and it is the key that
   later login methods (OIDC, Nextcloud, BankID via a broker) can match on.
+  (ADR 0037: a user may also be registered with a name only, and cannot log in until an address
+  is added.)
 - **Accounts are created by an administrator**, never by the user. The new user gets an
   invitation email with a one-time link and sets their own password; nobody else ever knows it.
 - **Password rules (NIST style):** at least 10 characters, no rules about symbols or digits,

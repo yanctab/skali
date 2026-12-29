@@ -13,6 +13,8 @@
   module seeing their addresses)
 - Revised by: ADR 0033 (§2: `ctx.mail()` also gives the sender's address, to show a mail before
   it is sent)
+- Revised by: ADR 0037 (§2: mail to users by id, and a Reply-To of the person acting in a mail sent
+  by hand)
 
 ## Context
 
