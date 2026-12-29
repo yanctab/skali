@@ -193,3 +193,8 @@ db-restore deployment *args:
 [positional-arguments]
 db-remove deployment database:
     @"{{ skali_dir }}/scripts/db-restore.sh" remove "$@"
+
+# remove every backup of a deployment that no longer runs from the backup storage; shows them and asks first
+[positional-arguments]
+db-backups-remove deployment *args:
+    @"{{ skali_dir }}/scripts/db-restore.sh" remove-backups "$@"

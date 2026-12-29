@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests `just db-restore` and `just db-remove` (ADR 0035), with a copy of skali
-# in a temporary repo. docker, k3d, kubectl, sops and age-keygen are stand-ins
+# Tests `just db-restore`, `just db-remove` and `just db-backups-remove` (ADR
+# 0035), with a copy of skali in a temporary repo. docker, k3d, kubectl, sops and age-keygen are stand-ins
 # (system boundaries); helm renders the real chart. No cluster is needed. Part
 # of `just selftest`.
 set -euo pipefail
@@ -37,6 +37,47 @@ git -C "$repo" commit -qm "a club's skali"
 git clone -q --bare "$repo" "$origin"
 git -C "$repo" remote add origin "$origin"
 
+# The storage's S3, for the programs that are run with barman's image: boto3 for
+# the objects in $STATE/objects, a line each with the key and when it was written.
+# It lists two a page, and knows nothing about removing a bucket
+mkdir -p "$tmp/fake"
+cat > "$tmp/fake/boto3.py" << 'FAKE'
+import datetime, os
+
+path = os.environ["STATE"] + "/objects"
+
+
+def lines():
+    with open(path) as f:
+        return [line.split() for line in f]
+
+
+class Client:
+    def get_paginator(self, name):
+        assert name == "list_objects_v2"
+        return self
+
+    def paginate(self, Bucket, Prefix=""):
+        assert Bucket == "skali-backups"
+        found = [{"Key": k, "LastModified": datetime.datetime.fromisoformat(t)}
+                 for k, t in lines() if k.startswith(Prefix)]
+        for start in range(0, len(found), 2):
+            yield {"Contents": found[start:start + 2]}
+        if not found:
+            yield {}
+
+    def delete_object(self, Bucket, Key):
+        assert Bucket == "skali-backups"
+        kept = [line for line in lines() if line[0] != Key]
+        with open(path, "w") as f:
+            f.writelines(f"{k} {t}\n" for k, t in kept)
+
+
+def client(service, endpoint_url):
+    assert service == "s3" and endpoint_url == "http://skali-backup-storage:9000"
+    return Client()
+FAKE
+
 cat > "$tmp/bin/age-keygen" << 'STUB'
 #!/usr/bin/env bash
 echo age1mine
@@ -47,6 +88,7 @@ printf 'BACKUP_STORAGE_ACCESS_KEY_ID=the-id\nBACKUP_STORAGE_SECRET_ACCESS_KEY=th
 STUB
 cat > "$tmp/bin/k3d" << 'STUB'
 #!/usr/bin/env bash
+[[ ! -e "$STATE/cluster-stopped" ]] || { echo '[{"name":"skali","serversRunning":0}]'; exit 0; }
 echo '[{"name":"skali","serversRunning":1}]'
 STUB
 # the storage holds, under the name in $STATE/kept, two backups, the first ended
@@ -56,6 +98,12 @@ cat > "$tmp/bin/docker" << 'STUB'
 echo "docker $*" >> "$STATE/calls"
 case "$*" in
     "ps "*) [[ -e "$STATE/storage-down" ]] || echo 1234 ;;
+    "volume ls "*) echo skali-backup-storage ;;
+    *"--entrypoint find"*)
+        # the volume holds a folder for each object: /data/<bucket>/<key>/xl.meta
+        [[ "$*" =~ /data/skali-backups/([^*]*)\* ]]
+        ! grep -q "^${BASH_REMATCH[1]}" "$STATE/objects" || echo /data/found/xl.meta
+        ;;
     *barman-cloud-backup-list*)
         [[ "${*: -1}" == "$(cat "$STATE/kept")" ]] || { echo '{"backups_list": []}'; exit 0; }
         echo '{"backups_list": [
@@ -63,7 +111,11 @@ case "$*" in
             {"status": "FAILED", "end_time_iso": null},
             {"status": "DONE", "end_time_iso": "2026-12-27T03:00:05+00:00"}]}'
         ;;
-    *python3*) echo "2026-12-28T12:00:00+00:00" ;;
+    *python3*)
+        [[ -e "$STATE/objects" ]] || { echo "2026-12-28T12:00:00+00:00"; exit 0; }
+        while [[ "$1" != -c ]]; do shift; done
+        PYTHONPATH="$STATE/../fake" PYTHONDONTWRITEBYTECODE=1 exec python3 "$@"
+        ;;
 esac
 STUB
 # objects of the namespace are files $STATE/<kind>-<name>; what is applied is
@@ -85,9 +137,10 @@ case "${words[0]}" in
     get)
         kind="${words[1]%%.*}" name="${words[2]:-}"
         # without a name: every object of the kind
-        if [[ -z "$name" && "$kind" == cluster ]]; then
-            for file in "$STATE"/cluster-*; do
-                [[ ! -e "$file" ]] || echo "cluster.postgresql.cnpg.io/${file##*/cluster-}"
+        if [[ -z "$name" ]]; then
+            [[ "$kind" != deployment ]] || words[1]=deployment.apps
+            for file in "$STATE/$kind"-*; do
+                [[ ! -e "$file" ]] || echo "${words[1]}/${file##*/$kind-}"
             done
             exit 0
         fi
@@ -289,6 +342,147 @@ refuses_the_one_git_names() {
     [[ ! -e "$state/cluster-database" && -e "$state/cluster-database-new" ]] || { ls "$state"; return 1; }
 }
 check "db-remove removes the old database, and refuses the one that api or git names" refuses_the_one_git_names
+
+# The club's deployment is removed from the cluster; the storage still holds its
+# backups, and those of others, one of them with a name that begins alike
+removed_club() {
+    rm -rf "$state" && mkdir -p "$state"
+    cat > "$state/objects" << 'OBJECTS'
+skali-club/database/base/20261220T030000/backup.info 2026-12-20T03:00:05+00:00
+skali-club/database/base/20261227T030000/data.tar.gz 2026-12-27T03:00:05+00:00
+skali-club/database/wals/0000000100000000/000000010000000000000001.gz 2026-12-28T12:00:00+00:00
+skali-club/database-old/base/20261201T030000/data.tar.gz 2026-12-01T03:00:05+00:00
+skali-clubhouse/database/base/20261228T030000/data.tar.gz 2026-12-28T03:00:05+00:00
+skali-demo-production/database/base/20261228T030000/data.tar.gz 2026-12-28T03:00:05+00:00
+OBJECTS
+    cp "$state/objects" "$tmp/all-objects"
+}
+cp "$repo/deploy/production/secrets.enc.env" "$repo/examples/club/secrets.enc.env"
+nothing_removed() { diff "$tmp/all-objects" "$state/objects"; }
+remove_backups() { db remove-backups "$@"; }
+
+asks_before_it_removes() {
+    local answer
+    for answer in n ""; do
+        removed_club
+        ! remove_backups club <<< "$answer" || { said; return 1; }
+        says_all "s3://skali-backups/skali-club/" "objects: 4" "newest backup: 2026-12-27T03:00:05Z" &&
+            nothing_removed || return 1
+    done
+    removed_club
+    ! remove_backups club < /dev/null || { said; return 1; }
+    nothing_removed
+}
+check "db-backups-remove shows what it will remove, and removes nothing without a yes" asks_before_it_removes
+
+removes_after_a_yes() {
+    removed_club
+    remove_backups club <<< y || { said; return 1; }
+    ! grep -q '^skali-club/' "$state/objects" || { said; return 1; }
+    removed_club
+    remove_backups club --yes < /dev/null || { said; return 1; }
+    ! grep -q '^skali-club/' "$state/objects" || { said; return 1; }
+    ! grep -q 'the-secret' "$state/calls" "$tmp/said"
+}
+check "db-backups-remove removes them after a yes, or with --yes" removes_after_a_yes
+
+refuses_a_running_one() {
+    removed_club
+    echo database-app > "$state/deployment-api"
+    ! remove_backups club --yes || { said; return 1; }
+    says_all "club still runs on the cluster" "deployment.apps/api" && nothing_removed
+}
+check "db-backups-remove refuses a deployment that still runs on the cluster" refuses_a_running_one
+
+refuses_one_backed_up_now() {
+    removed_club
+    touch "$state/cluster-database"
+    ! remove_backups club --yes || { said; return 1; }
+    says_all "database of club is in the cluster" "cluster.postgresql.cnpg.io/database" "backed up" &&
+        nothing_removed
+}
+check "db-backups-remove refuses a deployment whose database is in the cluster, to be backed up" \
+    refuses_one_backed_up_now
+
+# what runs cannot be told of a cluster that does not
+refuses_a_stopped_cluster() {
+    removed_club
+    touch "$state/cluster-stopped"
+    ! remove_backups club --yes || { said; return 1; }
+    says_all "no local cluster that runs" && nothing_removed
+}
+check "db-backups-remove refuses while the cluster does not run" refuses_a_stopped_cluster
+
+# the rehearsal of production, gone from the cluster
+refuses_production_without_the_flag() {
+    removed_club
+    ! remove_backups demo-production --yes || { said; return 1; }
+    says_all "--production" && nothing_removed || return 1
+    remove_backups demo-production --production <<< n && { said; return 1; }
+    nothing_removed || return 1
+    remove_backups demo-production --production --yes || { said; return 1; }
+    ! grep -q '^skali-demo-production/' "$state/objects" || { said; return 1; }
+}
+check "db-backups-remove removes demo-production's only with --production" refuses_production_without_the_flag
+
+refuses_a_short_name_of_production() {
+    removed_club
+    remove_backups production --production --yes
+    remove_backups demo --production --yes
+    nothing_removed
+}
+check "db-backups-remove takes no other name for demo-production" refuses_a_short_name_of_production
+
+removes_only_its_own() {
+    removed_club
+    remove_backups club --yes || { said; return 1; }
+    diff <(grep -v '^skali-club/' "$tmp/all-objects") "$state/objects" || return 1
+    ! grep -qE '^docker (rm|stop|kill|volume)|^kubectl .* delete' "$state/calls" || { cat "$state/calls"; return 1; }
+}
+check "db-backups-remove removes that deployment's prefix only, and leaves the storage" removes_only_its_own
+
+says_when_there_are_none() {
+    removed_club
+    cp "$repo/deploy/production/secrets.enc.env" "$repo/examples/company/secrets.enc.env"
+    remove_backups company < /dev/null || { said; return 1; }
+    says_all "no backups under s3://skali-backups/skali-company/" && nothing_removed
+}
+check "db-backups-remove says so when there are none" says_when_there_are_none
+
+# `just cluster-up` makes no empty database where backups lie under its name
+# (ADR 0035). The images are built by a stand-in, and helm installs nothing
+repo_for_cluster_up() {
+    rm -rf "$tmp/upped" && cp -r "$repo" "$tmp/upped" && cp -r "$skali/variants" "$tmp/upped/"
+    printf 'backups:\n  enabled: true\n' >> "$tmp/upped/examples/club/values.yaml"
+    printf '#!/usr/bin/env bash\nprintf "program=p\\nsite=s\\n"\n' > "$tmp/upped/scripts/package.sh"
+}
+cluster_up() {
+    (cd "$tmp/upped" && env STATE="$state" PATH="$tmp/up:$tmp/bin:$PATH" XDG_DATA_HOME="$data" \
+        scripts/cluster.sh up club) < /dev/null > "$tmp/said" 2>&1
+}
+mkdir -p "$tmp/up"
+cat > "$tmp/up/helm" << STUB
+#!/usr/bin/env bash
+[[ "\$1" != template ]] || exec "$(command -v helm)" "\$@"
+echo "helm \$*" >> "\$STATE/calls"
+STUB
+cat > "$tmp/up/curl" << 'STUB'
+#!/usr/bin/env bash
+[[ "$*" != *healthz* ]] || { echo '{"status":"ok"}'; exit 0; }
+echo '<div id="root"></div>'
+STUB
+chmod +x "$tmp/up/"*
+
+makes_an_empty_database_again() {
+    removed_club
+    repo_for_cluster_up
+    ! cluster_up || { said; return 1; }
+    says_all "No empty database is made over them" || return 1
+    remove_backups club --yes || { said; return 1; }
+    cluster_up || { said; return 1; }
+    grep -q '^helm .*upgrade --install skali-club ' "$state/calls" || { said; return 1; }
+}
+check "after db-backups-remove, cluster-up makes a new empty database under that name" makes_an_empty_database_again
 
 if ((failed)); then
     echo "$failed selftest check(s) failed."

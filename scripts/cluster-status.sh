@@ -157,12 +157,14 @@ backups() {
     if [[ "$(jq -r .status <<< "$archiving")" == False ]]; then
         primary="$(jq -r '.status.currentPrimary // ($database + "-1")' --arg database "$database_name" <<< "$cluster")"
         if grep -q 'Expected empty archive' <<< "$(container_log "$primary" plugin-barman-cloud 0 --tail=200)"; then
+            local production_flag=""
+            [[ "$deployment" != demo-production ]] || production_flag=" --production"
             line backup "not ok" "the name $name is taken: the storage has another database's backups under it"
             detail <<< "They are left as they are, and this database is not backed up.
 To bring the old data back, keep the storage as it is: 'just db-restore $deployment --to \"<time>\"'
 restores it into a database with a new name.
-Starting over without it deletes every deployment's backups:
-run 'just backup-storage-delete', then 'just backup-storage-up $deployment'."
+Starting over without it removes this deployment's backups, once it no longer runs in the cluster:
+run 'just db-backups-remove $deployment${production_flag}', then 'just cluster-up $deployment'."
             line "backup log" "not ok" "it is not being written"
             return
         fi

@@ -25,6 +25,8 @@ add_apt_repo() {
 }
 
 need jq || sudo apt-get install -y jq
+# The selftest of `just db-backups-remove` runs its programs for the backup storage with it
+need python3 || sudo apt-get install -y python3
 need psql || sudo apt-get install -y postgresql-client
 # Reads the Word and ODT files that are uploaded to the context library
 need pandoc || sudo apt-get install -y pandoc
