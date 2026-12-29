@@ -11,7 +11,7 @@ import {
 } from "@skali/kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarViews } from "./CalendarViews";
-import { OpenedEvent, readDescription } from "./EventDetails";
+import { EventDetails, readDescription } from "./EventDetails";
 import { EventForm } from "./EventForm";
 import {
   dayToAdd,
@@ -445,114 +445,112 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
         )
       }
     >
-      {/* No change is taken before the saved filter is in place: it would be lost */}
-      <div className="flex flex-col gap-6" inert={!restored}>
-        {form && (
-          <Panel>
-            <div className="flex flex-col gap-4">
-              <SectionTitle as="h2">{form.event ? words.edit : words.new}</SectionTitle>
-              <EventForm
-                key={form.asked}
-                initial={form.fields}
-                kinds={preset.kinds}
-                teams={teams ?? []}
-                submit={form.event ? words.save : words.add}
-                save={async (event) => {
-                  const [method, path] = form.event
-                    ? (["PUT", `/events/${form.event.id}`] as const)
-                    : (["POST", "/events"] as const);
-                  await client.writeModule(moduleId, method, path, event);
-                  done();
-                  back.give();
-                }}
-                cancel={() => {
-                  setForm(null);
-                  back.give();
-                }}
-                remove={form.event ? () => changes.onDelete(form.event!) : undefined}
-              />
-            </div>
-          </Panel>
-        )}
-        <Panel>
-          {preset.needsTeam && (
-            <div className="mb-4">
-              <TeamPicker
-                teams={teams}
-                picked={filter.teams}
-                onPick={(teams) => change({ ...filter, teams })}
-              />
-            </div>
+      <EventDetails
+        event={details}
+        read={description}
+        changes={editor ? fromDetails : undefined}
+        focusDelete={backToDelete}
+        onClose={() => setDetails(null)}
+      >
+        {/* No change is taken before the saved filter is in place: it would be lost */}
+        <div className="flex flex-col gap-6" inert={!restored}>
+          {form && (
+            <Panel>
+              <div className="flex flex-col gap-4">
+                <SectionTitle as="h2">{form.event ? words.edit : words.new}</SectionTitle>
+                <EventForm
+                  key={form.asked}
+                  initial={form.fields}
+                  kinds={preset.kinds}
+                  teams={teams ?? []}
+                  submit={form.event ? words.save : words.add}
+                  save={async (event) => {
+                    const [method, path] = form.event
+                      ? (["PUT", `/events/${form.event.id}`] as const)
+                      : (["POST", "/events"] as const);
+                    await client.writeModule(moduleId, method, path, event);
+                    done();
+                    back.give();
+                  }}
+                  cancel={() => {
+                    setForm(null);
+                    back.give();
+                  }}
+                  remove={form.event ? () => changes.onDelete(form.event!) : undefined}
+                />
+              </div>
+            </Panel>
           )}
-          <details>
-            <Summary>{filtersLabel(filter, preset)}</Summary>
-            <div className="flex flex-col items-start gap-5 pt-4">
-              <FilterControls
-                filter={filter}
-                // A picker of its own stands above
-                teams={preset.needsTeam ? [] : (teams ?? [])}
-                seasons={seasons}
-                kinds={preset.kinds}
-                clubSwitch={preset.clubSwitch}
-                onChange={change}
-              />
-              <Button variant="secondary" size="sm" onClick={reset}>
-                {calendarTexts.reset}
-              </Button>
-            </div>
-          </details>
-        </Panel>
-        {/* Nothing stands above the first panel, where the band is */}
-        {(failed || unlisted) && <Message>{words.unread}</Message>}
-        {refused && <Message>{refused}</Message>}
-        {deleting && (
-          <ConfirmDialog
-            destructive
-            confirmLabel={words.delete}
-            onConfirm={() => remove(deleting)}
-            onCancel={keep}
-          >
-            {calendarTexts.askDelete(deleting.title, dayName(day(deleting.starts_at)))}
-          </ConfirmDialog>
-        )}
-        {waiting && <p>{calendarTexts.pickTeamAbove}</p>}
-        {view === "list" && listed && events.length === 0 && (
-          <p>{emptyText(preset.noun, listed.filter, preset)}</p>
-        )}
-        {/* The club events are still listed, under it */}
-        {teamHasNothing && <p>{nothingPlanned(shownFilter.teams.length)}</p>}
-        <CalendarViews
-          view={view}
-          onView={changeView}
-          changes={editor ? changes : undefined}
-          onOpen={openDetails}
-          date={date}
-          onDate={setPicked}
-          noun={preset.noun}
-          timezone={timezone}
-          events={shown}
-          paging={
-            listed
-              ? {
-                  earlier: listed.earlier,
-                  more: listed.more,
-                  onEarlier: () => load(true),
-                  onMore: () => load(false),
-                }
-              : undefined
-          }
-        />
-        {details && (
-          <OpenedEvent
-            key={details.id}
-            event={details}
-            read={description}
-            changes={editor ? fromDetails : undefined}
-            focusDelete={backToDelete}
-            onClose={() => setDetails(null)}
+          <Panel>
+            {preset.needsTeam && (
+              <div className="mb-4">
+                <TeamPicker
+                  teams={teams}
+                  picked={filter.teams}
+                  onPick={(teams) => change({ ...filter, teams })}
+                />
+              </div>
+            )}
+            <details>
+              <Summary>{filtersLabel(filter, preset)}</Summary>
+              <div className="flex flex-col items-start gap-5 pt-4">
+                <FilterControls
+                  filter={filter}
+                  // A picker of its own stands above
+                  teams={preset.needsTeam ? [] : (teams ?? [])}
+                  seasons={seasons}
+                  kinds={preset.kinds}
+                  clubSwitch={preset.clubSwitch}
+                  onChange={change}
+                />
+                <Button variant="secondary" size="sm" onClick={reset}>
+                  {calendarTexts.reset}
+                </Button>
+              </div>
+            </details>
+          </Panel>
+          {/* Nothing stands above the first panel, where the band is */}
+          {(failed || unlisted) && <Message>{words.unread}</Message>}
+          {refused && <Message>{refused}</Message>}
+          {deleting && (
+            <ConfirmDialog
+              destructive
+              confirmLabel={words.delete}
+              onConfirm={() => remove(deleting)}
+              onCancel={keep}
+            >
+              {calendarTexts.askDelete(deleting.title, dayName(day(deleting.starts_at)))}
+            </ConfirmDialog>
+          )}
+          {waiting && <p>{calendarTexts.pickTeamAbove}</p>}
+          {view === "list" && listed && events.length === 0 && (
+            <p>{emptyText(preset.noun, listed.filter, preset)}</p>
+          )}
+          {/* The club events are still listed, under it */}
+          {teamHasNothing && <p>{nothingPlanned(shownFilter.teams.length)}</p>}
+          <CalendarViews
+            view={view}
+            onView={changeView}
+            changes={editor ? changes : undefined}
+            onOpen={openDetails}
+            date={date}
+            onDate={setPicked}
+            noun={preset.noun}
+            timezone={timezone}
+            events={shown}
+            paging={
+              listed
+                ? {
+                    earlier: listed.earlier,
+                    more: listed.more,
+                    onEarlier: () => load(true),
+                    onMore: () => load(false),
+                  }
+                : undefined
+            }
           />
-        )}
-      </div>
+        </div>
+      </EventDetails>
     </PageLayout>
   );
 }

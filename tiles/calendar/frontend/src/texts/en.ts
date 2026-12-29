@@ -59,6 +59,8 @@ export const en = {
   kindPractice: "Practice",
   kindEvent: "Event",
   cancelled: "Cancelled",
+  status: "Status",
+  scheduled: "Scheduled",
   team: "Team",
   homeTeam: "Home team",
   awayTeam: "Away team",

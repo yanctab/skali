@@ -63,6 +63,8 @@ export const sv: typeof en = {
   kindPractice: "Träning",
   kindEvent: "Övrigt",
   cancelled: "Inställd",
+  status: "Status",
+  scheduled: "Planerad",
   team: "Lag",
   homeTeam: "Hemmalag",
   awayTeam: "Bortalag",

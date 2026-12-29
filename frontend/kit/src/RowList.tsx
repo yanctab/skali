@@ -84,23 +84,26 @@ export function Row(props: RowProps) {
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-          <p className={`font-[650] wrap-anywhere ${off}`}>
+          {/* The dot has a box of its own beside the title's, so it never stands alone on a line */}
+          <p className={`flex gap-1.5 font-[650] wrap-anywhere ${off}`}>
             {colour && (
-              <span className="mr-1.5 inline-flex">
+              <span className="flex h-lh shrink-0 items-center">
                 <ColourDot colour={colour} />
               </span>
             )}
-            {onOpen ? (
-              <button
-                type="button"
-                onClick={onOpen}
-                className={`cursor-pointer text-left after:absolute after:inset-0 hover:underline ${off}`}
-              >
-                {title}
-              </button>
-            ) : (
-              title
-            )}
+            <span className="min-w-0">
+              {onOpen ? (
+                <button
+                  type="button"
+                  onClick={onOpen}
+                  className={`cursor-pointer text-left after:absolute after:inset-0 hover:underline ${off}`}
+                >
+                  {title}
+                </button>
+              ) : (
+                title
+              )}
+            </span>
           </p>
           {(clash || request || marks) && (
             <div className="flex flex-wrap items-center gap-2">

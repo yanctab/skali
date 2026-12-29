@@ -113,6 +113,11 @@
       > [data-pane]:first-child
       > [data-pane-content]
       > :first-child
+      > .kit-panel:first-child,
+    [data-page-body]
+      > [data-pane]:first-child
+      > [data-pane-content]
+      > :first-child
       > :first-child
       > .kit-panel:first-child,
     [data-page-body]

@@ -338,7 +338,10 @@ function Block({ event, time, style, className = "", narrow }: BlockProps) {
       {time && (
         <span className={`mr-1 ${narrow ? "block " : ""}font-semibold tabular-nums`}>{time}</span>
       )}
-      {event.colour && <ColourDot colour={event.colour} />} {event.title}
+      {/* The dot is held to the title by a space that does not break */}
+      {event.colour && <ColourDot colour={event.colour} />}
+      {event.colour ? "\u00a0" : " "}
+      {event.title}
       {event.detail && <span className="block text-muted">{event.detail}</span>}
       <span className="sr-only">
         , {event.kind}

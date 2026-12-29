@@ -2,8 +2,9 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Chips, suggested, Suggestions } from "./CoachChips";
-import { onDismiss, PaneLayout } from "./DetailPane";
+import { besideAt, giveFocusBack, onDismiss, openerOf, PaneLayout } from "./DetailPane";
 import * as kit from "./index";
+import { requestFit } from "./RequestMark";
 import { buttons } from "./testButtons";
 
 /** The words of some markup, as one run. */
@@ -78,6 +79,76 @@ describe("the request mark", () => {
       new Set(looks).size,
       looks.filter((look) => /[ "]bg-(danger|accent|secondary|primary|text|border)[ "]/.test(look)),
     ]).toEqual([states.length, []]);
+  });
+});
+
+describe("the request mark where its words do not fit", () => {
+  // The widths, in pixels, of what the mark is made of and of the room it has
+  const mark = { chrome: 16, icon: 12, gap: 4, word: 60, moves: 50 };
+
+  it("shows all its words where they fit, in any view", () => {
+    expect(requestFit({ ...mark, room: 146 })).toBe("all");
+    expect(requestFit({ ...mark, moves: 0, room: 92 })).toBe("all");
+  });
+
+  it("leaves out the new time first, then the word, and is its icon alone", () => {
+    expect([
+      requestFit({ ...mark, room: 145 }),
+      requestFit({ ...mark, room: 92 }),
+      requestFit({ ...mark, room: 91 }),
+      requestFit({ ...mark, moves: 0, room: 91 }),
+    ]).toEqual(["word", "word", "icon", "icon"]);
+  });
+
+  it("never breaks a word, and is not told how wide the view is", () => {
+    const html = renderToStaticMarkup(
+      h(kit.RequestMark, { state: "accepted", movesTo: "Sat 18:00" }),
+    );
+    const parts = [...html.matchAll(/<span class="([^"]*)">(?=[A-Z<])/g)].map(([, c]) => c);
+    expect([
+      parts.filter((c) => /(^| )whitespace-nowrap( |$)/.test(c)).length,
+      /@max-|@container|break-words/.test(html),
+    ]).toEqual([2, false]);
+  });
+});
+
+describe("a colour dot beside its text", () => {
+  const ev = {
+    id: 1,
+    title: "Long-team-name-of-a-club",
+    startsAt: "2027-08-16T10:00:00+02:00",
+    endsAt: "2027-08-16T11:30:00+02:00",
+    allDay: false,
+    kind: "Match",
+    tone: "neutral" as const,
+    colour: 3 as const,
+  };
+
+  it("in a row stands in a box of its own that never wraps away from the title", () => {
+    for (const onOpen of [undefined, () => {}]) {
+      const html = renderToStaticMarkup(
+        h(kit.Row, { lead: "10:00", title: ev.title, colour: 3, onOpen }),
+      );
+      const [line] = /<p class="[^"]*"><span class="[^"]*"><span aria-hidden[^>]*bg-team-3/.exec(
+        html,
+      ) ?? [""];
+      const [p, box] = [...line.matchAll(/class="([^"]*)"/g)].map(([, c]) => c.split(" "));
+      expect([p?.includes("flex"), p?.includes("flex-wrap"), box?.includes("shrink-0")]).toEqual([
+        true,
+        false,
+        true,
+      ]);
+    }
+  });
+
+  it("in a week and a month is held to the title by a space that does not break", () => {
+    const week = renderToStaticMarkup(h(kit.TimeGrid, { days: ["2027-08-16"], events: [ev] }));
+    const month = renderToStaticMarkup(
+      h(kit.MonthGrid, { month: "2027-08", events: [ev], onPickDay() {} }),
+    );
+    for (const html of [week, month]) {
+      expect(html).toMatch(/bg-team-3[^>]*><\/span>\u00a0Long-team-name/);
+    }
   });
 });
 
@@ -168,6 +239,49 @@ describe("the detail pane", () => {
     ]).toEqual([0, 1, 1, 2]);
     stop();
     expect(send("click", outside)).toBe(2);
+  });
+});
+
+describe("the detail pane's width", () => {
+  it("is a sheet at 1024 px, so that a week keeps its grid, and beside the content from 1120 px", () => {
+    expect([besideAt(1024), besideAt(1119), besideAt(1120), besideAt(1280)]).toEqual([
+      false,
+      false,
+      true,
+      true,
+    ]);
+  });
+});
+
+describe("the detail pane's focus", () => {
+  /** A thing that takes the focus, and says whether it was given it. */
+  const focusable = (connected = true) => {
+    const thing = { isConnected: connected, focused: false, focus: () => (thing.focused = true) };
+    return thing;
+  };
+  const body = {};
+  const page = (activeElement: unknown) => ({ body, activeElement }) as unknown as Document;
+
+  it("goes back to what opened it once closed by its button, Escape or a tap outside", () => {
+    // Each leaves the focus on the page itself: the pane that had it is gone
+    const opener = focusable();
+    giveFocusBack(page(body), opener as unknown as HTMLElement);
+    const lost = focusable();
+    giveFocusBack(page(null), lost as unknown as HTMLElement);
+    expect([opener.focused, lost.focused]).toEqual([true, true]);
+  });
+
+  it("stays where a tap outside gave it, and with no opener that has left the page", () => {
+    const opener = focusable();
+    giveFocusBack(page(focusable()), opener as unknown as HTMLElement);
+    const gone = focusable(false);
+    giveFocusBack(page(body), gone as unknown as HTMLElement);
+    expect([opener.focused, gone.focused]).toEqual([false, false]);
+  });
+
+  it("is opened by the button, link or row a tap or Enter was on", () => {
+    const row = { closest: (selector: string) => (selector.includes("button") ? "row" : null) };
+    expect([openerOf(row as unknown as EventTarget), openerOf(null)]).toEqual(["row", null]);
   });
 });
 
@@ -270,21 +384,8 @@ describe("the calendar grids and the list row", () => {
     expect(off).toMatch(/<span class="block"><span class="inline-flex[^"]*">/);
   });
 
-  it("gives the request mark less to write in a narrow column of a day", () => {
-    const mark = renderToStaticMarkup(kit.RequestMark(game.request));
-    // Narrow hours leave out the new time, and a narrower column the word too,
-    // which a screen reader still has
-    expect([
-      mark.includes("@max-[12rem]/hours:sr-only"),
-      mark.includes("@max-[8rem]/hours:sr-only"),
-      mark.includes("@max-[8rem]/cell:sr-only"),
-      day.includes("@container/hours"),
-      month.includes("@container/cell"),
-    ]).toEqual([true, true, true, true, true]);
-  });
-
   it("has its words as its name and its tooltip, for where only its icon is seen", () => {
-    const mark = renderToStaticMarkup(kit.RequestMark(game.request));
+    const mark = renderToStaticMarkup(h(kit.RequestMark, game.request));
     const [pill] = /<span[^>]*>/.exec(mark) ?? [""];
     expect([
       pill.includes('role="img"'),

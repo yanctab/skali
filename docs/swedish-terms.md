@@ -85,6 +85,7 @@ Where a note says the developer chose, the other word was weighed and turned dow
 | venue | plats | |
 | home venues | hemmaplaner | Also in counts: "1 hemmaplan", "3 hemmaplaner" |
 | cancelled | inställd | |
+| scheduled | planerad | An event's status, beside "inställd" |
 | sync (verb, noun) | synka, synkning | Shorter than "synkronisera", and common |
 | sync date | synkdatum | No page shows one today |
 | sync log | synklogg | |

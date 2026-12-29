@@ -25,8 +25,16 @@ interface DetailPaneProps {
   children: ReactNode;
 }
 
-/** From here up the window has room for the pane beside the content. */
-const WIDE = "(min-width: 64rem)";
+/**
+ * From here up, in rem, the window has room for the pane beside the content,
+ * and the content still for a week's grid (42rem) beside the pane's 22rem, the
+ * gap, the page's sides and a scroll bar. Under it, as at 1024 px, it is a sheet.
+ */
+const WIDE_FROM = 70;
+const WIDE = `(min-width: ${WIDE_FROM}rem)`;
+
+/** Whether a window this many pixels wide has the pane beside the content. */
+export const besideAt = (pixels: number, rem = 16) => pixels >= WIDE_FROM * rem;
 
 function watchWidth(changed: () => void) {
   const query = window.matchMedia(WIDE);
@@ -43,12 +51,42 @@ const isWide = () => window.matchMedia(WIDE).matches;
  */
 export function DetailPane(props: DetailPaneProps) {
   const wide = useSyncExternalStore(watchWidth, isWide, () => false);
-  return <PaneLayout wide={wide} {...props} />;
+  const opener = useRef<HTMLElement | null>(null);
+  const wasOpen = useRef(props.open);
+  // After the pane or the sheet is gone, and whatever closed it
+  useEffect(() => {
+    if (wasOpen.current && !props.open) giveFocusBack(document, opener.current);
+    wasOpen.current = props.open;
+  }, [props.open]);
+  return (
+    <PaneLayout wide={wide} onPress={(target) => (opener.current = openerOf(target))} {...props} />
+  );
+}
+
+/** The button, link or row of the content that a tap or Enter was on. */
+export function openerOf(target: EventTarget | null): HTMLElement | null {
+  return (target as Element | null)?.closest?.<HTMLElement>("button, a[href], [tabindex]") ?? null;
+}
+
+/**
+ * Gives the focus back to what opened the pane, once it has closed: by its
+ * button and by Escape the focus was in it, and a tap beside anything leaves it
+ * on the page itself. Where a tap gave it to something else, it stays there.
+ */
+export function giveFocusBack(page: Document, opener: HTMLElement | null) {
+  const lost = !page.activeElement || page.activeElement === page.body;
+  if (lost && opener?.isConnected) opener.focus({ preventScroll: true });
+}
+
+interface PaneLayoutProps extends DetailPaneProps {
+  wide: boolean;
+  /** A tap or Enter in the content, before what it opens. */
+  onPress?: (target: EventTarget | null) => void;
 }
 
 /** The pane in the form the window's width gives it. */
-export function PaneLayout(props: DetailPaneProps & { wide: boolean }) {
-  const { wide, open, title, onClose, detail, aside, children } = props;
+export function PaneLayout(props: PaneLayoutProps) {
+  const { wide, open, title, onClose, detail, aside, children, onPress } = props;
   const beside = wide && open;
   return (
     <div
@@ -59,7 +97,11 @@ export function PaneLayout(props: DetailPaneProps & { wide: boolean }) {
           : "flex flex-col gap-5"
       }
     >
-      <div data-pane-content className="flex min-w-0 flex-col gap-5">
+      <div
+        data-pane-content
+        className="flex min-w-0 flex-col gap-5"
+        onClickCapture={(event) => onPress?.(event.target)}
+      >
         {children}
       </div>
       {beside && (
@@ -117,14 +159,9 @@ function SidePane({ title, onClose, children }: SidePaneProps) {
     close.current = onClose;
   });
 
-  // It takes the focus, and gives it back if it still has it when it closes
+  // It takes the focus; the pane round it gives it back when it closes
   useLayoutEffect(() => {
-    const element = pane.current!;
-    const before = document.activeElement as HTMLElement | null;
-    element.focus({ preventScroll: true });
-    return () => {
-      if (element.contains(document.activeElement)) before?.focus({ preventScroll: true });
-    };
+    pane.current!.focus({ preventScroll: true });
   }, []);
 
   useEffect(() => onDismiss(pane.current!, () => close.current()), []);
