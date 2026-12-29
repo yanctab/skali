@@ -241,7 +241,14 @@ the last change cannot be restored to"
     apply <<< "$manifest" > /dev/null || die "$name is restored, but could not be set as the chart has it"
 
     report "$name" "$target"
-    echo "Nothing uses it yet, and the database in use, $in_use, is as it was. To switch to it:"
+    local kept
+    kept="$(k get cluster.postgresql.cnpg.io "$in_use" --ignore-not-found -o name)" ||
+        die "$name is restored, but the local cluster does not answer"
+    if [[ -n "$kept" ]]; then
+        echo "Nothing uses it yet, and the database in use, $in_use, is as it was. To switch to it:"
+    else
+        echo "Nothing uses it yet. The database that was in use, $in_use, is gone from the cluster. To switch to it:"
+    fi
     if [[ "$REPO_DIR" == "$SKALI_DIR" && "$deployment" == demo-production ]]; then
         echo "  just deploy <version> --database $name     then merge the pull request"
     else
