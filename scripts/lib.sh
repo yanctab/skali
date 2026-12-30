@@ -22,6 +22,11 @@ export CARGO_PROFILE_TEST_INCREMENTAL=false
 # repo's own Cargo.toml does not say it, so cargo gets it as an option.
 SKALI_NO_DEP_DEBUG=(--config 'profile.dev.package."*".debug=false')
 
+# The deployment that is production to the recipes: it has its files in
+# deploy/production and follows the version file. It is the rehearsal; only
+# `just rehearsal-check` names another, a scratch one (skali only)
+SKALI_PRODUCTION_DEPLOYMENT="${SKALI_PRODUCTION_DEPLOYMENT:-demo-production}"
+
 die() {
     echo "error: $*" >&2
     exit 1
