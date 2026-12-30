@@ -398,8 +398,10 @@ The game schedule's routes are its own, so that its grant opens nothing else.
 | Route | Permission | Answers |
 |---|---|---|
 | `GET /games` | `calendar.games.read` | `200 {"games": [...], "more"}`: the events of kind `match` and `cup`, as [`GET /events`](#reading-events) gives them. It takes the same parameters and refuses the same; `kind` only narrows the two, so that another kind lists nothing. It also takes `coach`, any number of times, a name of `GET /games/coaches`: those coaches' games are listed with those of `team`, without games of no team (a visitor's `coach` is passed over); and `clashes=true` and `other_halls=true`, the two boxes (`clashes_invalid` and `other_halls_invalid` for another value than `true` or `false`) |
+| `POST /games` | `calendar.games.read` | as `GET /games`, with the same parameters, and a body `{"links": [{"coach", "team"}]}`: a visitor's [own links](#own-links), which count where a box is ticked. `400 {"reason": "link_invalid"}` when the body cannot be read; a logged-in user's is passed over |
 | `GET /games/clashes` | `calendar.games.read` | `200 {"games", "coaches", "count"}`: the coming games that [clash](#clashes), the earliest first, each as `GET /games` gives it with `clash`, its mark (`clash`, `tight` or `not-final`), and `clashes`, a list of `{"with", "mark", "coaches"}`: the other game's `id` and the shared coaches' names. `coaches` holds each team's coaches under the calendar's name of it. To a visitor both `coaches` are empty. It takes the parameters of `GET /games` but the boxes: with a `coach`, only the clashes of the checked coaches are told (see [the picks](#picks-on-the-game-schedule)), and `count` is `{"games", "clashing"}`: the coming games that the parameters list, not cancelled, and how many of them clash |
-| `GET /games/coaches` | `calendar.games.read` | `200 {"coaches": [{"name", "teams"}]}`: who can be picked, by name, each with the calendar's names of their teams that have a match or a cup. Empty to a visitor |
+| `POST /games/clashes` | `calendar.games.read` | as `GET /games/clashes`, with the same parameters and the body of `POST /games` |
+| `GET /games/coaches` | `calendar.games.read` | `200 {"coaches": [{"name", "teams"}]}`: who can be picked, by name, each with the calendar's names of their teams that have a match or a cup, with those of the caller's [own links](#own-links). Empty to a visitor |
 | `GET /games/events/{id}/description` | `calendar.games.read` | as `GET /events/{id}/description`, of a match or a cup only; another event is `404` |
 | `GET /games/seasons` | `calendar.games.read` | as `GET /seasons`, counting matches and cups only |
 | `GET /games/teams` | `calendar.games.read` | as `GET /teams`, the teams with a match or a cup |
@@ -868,7 +870,7 @@ page is opened again: a logged-in user's on the server, a visitor's in the brows
 under the tile's id, both as `{"teams", "season", "kinds", "origins", "club_events", "view"}`. Each
 change is saved at once. The game schedule also keeps [the picked coaches and its boxes](#picks-on-the-game-schedule),
 as `"coaches"`, `"clashes"` and `"other_halls"`, each left out by the server when nothing is picked or
-ticked. "Reset", under "Filters", clears what is saved and goes back to how the
+ticked, and its [own links](#own-links) as `"links"`, a list of `{"coach", "team"}`, left out when there are none. "Reset", under "Filters", clears what is saved but the links, which say who the reader is, and goes back to how the
 page first opens. The date is not saved: a page opens on today, or on the first day of a saved
 season that is over. A saved team or season that the page no longer has to pick from is dropped as
 the page opens, and is gone from what is saved at the next change; when the teams or seasons cannot
@@ -947,6 +949,27 @@ picked every coach is checked, also when teams are picked.
 On the band, above the views, two counters say how many coming games there are of what is picked and
 filtered, and how many of them have a mark; the boxes do not change them, and a cancelled or played
 game is not counted. The **Clashes** button beside them opens the list with "Clashes" ticked.
+
+#### Own links
+
+Under the boxes, "Teams I also play in" opens the reader's own links, each a coach by name and a team
+of the calendar, such as for a coach who also plays. A linked team's games are busy time for that
+coach: in the marks, the two boxes, the counters and the coach picks of that reader only. No one
+else's page changes, and no MCP answer does. A link does not make anyone a coach of the team in the
+game's details.
+
+A logged-in user's links are kept with the saved filter on the server, and deleted with the account.
+Where a change cannot be saved, the page says so above the section, since the marks would leave the
+new link out.
+The name is that of a coach who can be picked, ignoring case, else of a new person, who is then among
+the chips. A coach linked to no user is, with a link, busy with the coached team and the linked one.
+
+A visitor's links are kept in the browser and sent in the body of `POST /games` and
+`POST /games/clashes`, never in an address, so that the names typed are in no access log. They are not moved to the
+server at login. A visitor's name is **never** matched with a coach of the club, since the marks
+would then tell which teams that coach has
+([ADR 0036](../../docs/adr/0036-a-module-depends-on-another.md) §5). A visitor's person is only what
+the links say, so a visitor who coaches adds the coached team too, under the same name.
 
 ## MCP
 

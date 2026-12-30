@@ -10,6 +10,7 @@ use skali_module_api::serde_json::json;
 use skali_module_api::sqlx::PgConnection;
 use skali_module_api::{Ctx, DeletionResult, Refused, UserId};
 
+use crate::links::Link;
 use crate::repo;
 use crate::source::Kind;
 
@@ -32,6 +33,9 @@ pub struct SavedFilter {
     origins: Vec<Origin>,
     club_events: bool,
     view: View,
+    /// The caller's own links, on the game schedule.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<Link>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

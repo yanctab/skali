@@ -525,4 +525,18 @@ export const en = {
   sharedCoaches: (names: string, count: number) =>
     `${count === 1 ? "Shared coach" : "Shared coaches"}: ${names}`,
   clashesUnread: "The clashes could not be checked. Reload the page to try again.",
+
+  // Own links on the Game schedule
+  ownLinks: (count: number) =>
+    count > 0 ? `Teams I also play in (${count})` : "Teams I also play in",
+  ownLinksHint:
+    "Their games count as busy time, in your view only. Not logged in? Add the team you coach too, under the same name.",
+  playsIn: (coach: string, team: string) => `${coach} plays in ${team}`,
+  removeLink: "Remove",
+  coachName: "Coach name",
+  coachNameMissing: "Write the coach's name.",
+  pickTeam: "Pick a team",
+  teamMissing: "Pick a team.",
+  addTeamLink: "Add team",
+  linksUnsaved: "Your teams could not be saved, so your marks do not count them yet. Try again.",
 };

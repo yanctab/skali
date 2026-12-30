@@ -535,4 +535,19 @@ export const sv: typeof en = {
   sharedCoaches: (names: string, count: number) =>
     `${count === 1 ? "Gemensam ledare" : "Gemensamma ledare"}: ${names}`,
   clashesUnread: "Krockarna kunde inte kontrolleras. Ladda om sidan och försök igen.",
+
+  // Own links on the Game schedule
+  ownLinks: (count: number) =>
+    count > 0 ? `Lag jag också spelar i (${count})` : "Lag jag också spelar i",
+  ownLinksHint:
+    "Deras matcher räknas som upptagen tid, bara i din vy. Inte inloggad? Lägg också till laget du leder, under samma namn.",
+  playsIn: (coach: string, team: string) => `${coach} spelar i ${team}`,
+  removeLink: "Ta bort",
+  coachName: "Ledarens namn",
+  coachNameMissing: "Skriv ledarens namn.",
+  pickTeam: "Välj ett lag",
+  teamMissing: "Välj ett lag.",
+  addTeamLink: "Lägg till lag",
+  linksUnsaved:
+    "Dina lag kunde inte sparas, så dina markeringar räknar inte med dem än. Försök igen.",
 };

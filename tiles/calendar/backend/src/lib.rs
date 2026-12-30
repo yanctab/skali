@@ -11,6 +11,7 @@ mod cli;
 mod events;
 mod fetch;
 mod ical;
+mod links;
 mod manual;
 mod pairs;
 mod post;
@@ -172,6 +173,9 @@ pub fn module() -> Module {
                 api::read_game_description,
             ),
             Route::get("/games/clashes", "games.read", api::read_clashes),
+            // As the two `GET`s, with a visitor's own links in the body
+            Route::post("/games", "games.read", links::read_games),
+            Route::post("/games/clashes", "games.read", links::read_clashes),
             Route::get("/games/coaches", "games.read", api::read_coaches),
             Route::get("/games/seasons", "games.read", api::read_game_seasons),
             Route::get("/games/teams", "games.read", api::read_game_teams),

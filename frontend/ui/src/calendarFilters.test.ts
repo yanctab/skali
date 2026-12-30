@@ -46,6 +46,7 @@ it("asks for what the filters say", () => {
     club: false,
     clashes: false,
     otherHalls: false,
+    links: [],
   };
   expect(eventsPath("/events", "2098-09-01", first, filter)).toBe(
     `/events?from=2098-09-01&${page}&team=P12&team=F11&season=HT-98&kind=match&kind=cup&origin=manual&club=false`,
@@ -74,6 +75,7 @@ it("says in the closed part how many filters narrow the list", () => {
     club: false,
     clashes: false,
     otherHalls: false,
+    links: [],
   };
   expect([
     filtersLabel(noFilter, {}),
