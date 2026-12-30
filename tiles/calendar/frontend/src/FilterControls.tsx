@@ -1,6 +1,6 @@
 import { Checkbox, CoachChips, FormField, Hint, MultiSelect, Select, Switch } from "@skali/kit";
 import type { ReactNode } from "react";
-import type { Coach, Filter, Kind, Season } from "./query";
+import { isGroup, type Coach, type Filter, type Kind, type Season } from "./query";
 import { kindName, kinds as everyKind, type TeamColours } from "./schedule";
 import { calendarTexts } from "./texts";
 
@@ -114,6 +114,13 @@ export function SchedulePicks({ filter, coaches, onChange }: SchedulePicksProps)
           checked={filter.otherHalls}
           onChange={(event) => change({ otherHalls: event.target.checked })}
         />
+        {isGroup(filter) && (
+          <Checkbox
+            label={calendarTexts.noCoach}
+            checked={filter.noCoach ?? false}
+            onChange={(event) => change({ noCoach: event.target.checked })}
+          />
+        )}
       </div>
     </div>
   );

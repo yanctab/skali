@@ -53,6 +53,22 @@ export interface Clashes {
   coaches: Partial<Record<string, string[]>>;
   /** The coming games of what is picked, and those of them that clash. */
   count: { games: number; clashing: number };
+  /** Where two or more coaches are picked. */
+  group?: Group;
+}
+
+/** A game that needs one of the picked coaches. */
+export interface GroupGame extends CalendarEvent {
+  free: string[];
+  /** Who cannot, each with their game that is in the way. */
+  busy: { coach: string; game: CalendarEvent; hall: boolean }[];
+  suggested: string | null;
+  no_coach: boolean;
+}
+
+export interface Group {
+  /** The earliest first. */
+  games: GroupGame[];
 }
 
 export const readClashes = (
@@ -65,7 +81,24 @@ export const readClashes = (
 export type ClashMarks = Partial<Record<number, ClashKind>>;
 
 export const clashMarks = (clashes: Clashes): ClashMarks =>
-  Object.fromEntries(clashes.games.map(({ id, clash }) => [id, clash]));
+  Object.fromEntries([
+    ...clashes.games.map(({ id, clash }) => [id, clash]),
+    // The worst mark there is, so it takes the place of a clash's
+    ...(clashes.group?.games ?? []).filter((game) => game.no_coach).map(noCoach),
+  ]);
+
+const noCoach = ({ id }: GroupGame) => [id, "no-coach"] as const;
+
+/** A line about some games, by their ids. */
+export type GameNotes = Partial<Record<number, string>>;
+
+/** The coach suggested for each game of a group that has one. */
+export const suggestions = (clashes: Clashes): GameNotes =>
+  Object.fromEntries(
+    (clashes.group?.games ?? []).flatMap(({ id, suggested }) =>
+      suggested ? [[id, calendarTexts.suggestedCoach(suggested)]] : [],
+    ),
+  );
 
 /** What a game is called by: its two sides, where both are told. */
 export const gameTitle = ({ home, away, title }: CalendarEvent) =>

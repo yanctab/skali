@@ -550,4 +550,20 @@ export const sv: typeof en = {
   addTeamLink: "Lägg till lag",
   linksUnsaved:
     "Dina lag kunde inte sparas, så dina markeringar räknar inte med dem än. Försök igen.",
+  // Group mode of the Game schedule
+  suggestedCoach: (name: string) => `Föreslagen ledare: ${name}`,
+  noCoach: "Ingen ledare",
+  withoutCoach: "Utan ledare",
+  daysWithoutCoach: "Dagar utan ledare",
+  pickedCoaches: "De valda ledarna",
+  noCoachCan: "Ingen ledare kan ta den här matchen",
+  ownLinkNotCounted: "Egen koppling: räknas inte som utan ledare",
+  freeCoaches: (names: string) => `Lediga: ${names}`,
+  freeButTaken: (names: string) =>
+    `Lediga: ${names}, men upptagna av en annan av gruppens matcher samtidigt`,
+  noneFree: "Ingen av ledarna är ledig",
+  busyCoach: (name: string) => `Upptagen: ${name}`,
+  anotherHall: "Annan hall samma dag",
+  gamesWithoutCoach: "Matcher utan ledare",
+  allHaveCoach: "Alla matcher har en ledare.",
 };

@@ -34,6 +34,8 @@ export interface Filter {
   otherHalls: boolean;
   /** The reader's own links on the game schedule, which narrow nothing. */
   links: OwnLink[];
+  /** Only for two or more picked coaches; it is not saved. */
+  noCoach?: boolean;
 }
 
 /** "I also play in this team": a coach, by name, and a team. */
@@ -158,6 +160,11 @@ export function onlyClubEvents(filter: Filter, { events, ahead, more }: ShownEve
   );
 }
 
+/** Two or more picked coaches share the games between them. */
+export const isGroup = ({ coaches }: Filter) => coaches.length > 1;
+
+const narrowsToNoCoach = (filter: Filter) => filter.noCoach === true && isGroup(filter);
+
 /** Whether what the game schedule keeps in view narrows the list. */
 const pickedAbove = ({ coaches, clashes, otherHalls }: Filter) =>
   coaches.length > 0 || clashes || otherHalls;
@@ -228,6 +235,7 @@ function filtered(list: string, query: URLSearchParams, filter: Filter): string 
   asQuery(query, filter);
   if (filter.clashes) query.append("clashes", "true");
   if (filter.otherHalls) query.append("other_halls", "true");
+  if (narrowsToNoCoach(filter)) query.append("no_coach", "true");
   return `${list}?${query}`;
 }
 

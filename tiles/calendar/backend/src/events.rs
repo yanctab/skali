@@ -12,7 +12,7 @@ use crate::zone;
 /// An event as the read API and the MCP tools answer it: nothing of its
 /// source, and not the description, which is free text of many people and is
 /// read one event at a time, by [`description`].
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(crate = "skali_module_api::serde")]
 pub struct Listed {
     pub id: i64,

@@ -18,6 +18,7 @@ import {
   today,
   type CalendarEvent,
   type ClashMarks,
+  type GameNotes,
   type TeamColours,
 } from "./schedule";
 import { calendarTexts } from "./texts";
@@ -44,6 +45,8 @@ interface CalendarViewsProps {
   colours?: TeamColours;
   /** The mark of each game that clashes. */
   marks?: ClashMarks;
+  /** What else is said of a game. */
+  notes?: GameNotes;
   /** What a week that is a list says when it has nothing. */
   emptyWeek?: string;
   /** What they are called; events without it. */
@@ -61,12 +64,13 @@ function gridEvent(
   onOpen?: (event: CalendarEvent) => void,
   colours?: TeamColours,
   marks?: ClashMarks,
+  notes?: GameNotes,
 ): GridEvent {
   return {
     onOpen: onOpen && (() => onOpen(event)),
     id: event.id,
     title: gameTitle(event),
-    detail: [event.team, withVenue && event.venue].filter(Boolean).join(", "),
+    detail: [event.team, withVenue && event.venue, notes?.[event.id]].filter(Boolean).join(", "),
     startsAt: event.starts_at,
     endsAt: event.ends_at,
     allDay: event.all_day,
@@ -114,7 +118,7 @@ export function focusPicked(picked: RefObject<boolean>) {
 
 function Body(props: CalendarViewsProps & { picked: RefObject<boolean> }) {
   const { view, onView, date, onDate, events, noun = "events", paging, changes, picked } = props;
-  const { onOpen, colours, marks } = props;
+  const { onOpen, colours, marks, notes } = props;
   const now = today(props.timezone);
   // Without paging there is nothing to read more of, such as in a week
   const list = (listed: CalendarEvent[], pages?: Paging) => (
@@ -122,6 +126,7 @@ function Body(props: CalendarViewsProps & { picked: RefObject<boolean> }) {
       events={listed}
       colours={colours}
       marks={marks}
+      notes={notes}
       noun={noun}
       changes={changes}
       onOpen={onOpen}
@@ -154,7 +159,7 @@ function Body(props: CalendarViewsProps & { picked: RefObject<boolean> }) {
         <TimeGrid
           days={daysOf(view, date)}
           events={(events ?? []).map((event) =>
-            gridEvent(event, view === "day", onOpen, colours, marks),
+            gridEvent(event, view === "day", onOpen, colours, marks, notes),
           )}
           today={now}
           onPickTime={changes?.onAdd}
@@ -180,6 +185,7 @@ function Body(props: CalendarViewsProps & { picked: RefObject<boolean> }) {
           events={events ?? []}
           colours={colours}
           marks={marks}
+          notes={notes}
           changes={changes}
           onOpen={onOpen}
         />
@@ -194,6 +200,7 @@ interface OwnEventsProps {
   events: CalendarEvent[];
   colours?: TeamColours;
   marks?: ClashMarks;
+  notes?: GameNotes;
   changes: Changes;
   onOpen?: (event: CalendarEvent) => void;
 }
@@ -202,7 +209,7 @@ interface OwnEventsProps {
  * Under a grid, what can be changed of its period: the events added in skali,
  * each with its buttons. A narrow week is a list, whose rows have them.
  */
-function OwnEvents({ view, events, colours, marks, changes, onOpen }: OwnEventsProps) {
+function OwnEvents({ view, events, colours, marks, notes, changes, onOpen }: OwnEventsProps) {
   const own = events.filter((event) => event.origin === "manual");
   const content = (
     <div className="flex flex-col gap-3">
@@ -214,6 +221,7 @@ function OwnEvents({ view, events, colours, marks, changes, onOpen }: OwnEventsP
             events={own}
             colours={colours}
             marks={marks}
+            notes={notes}
             headings="h3"
             changes={changes}
             onOpen={onOpen}

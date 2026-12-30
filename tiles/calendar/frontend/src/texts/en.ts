@@ -539,4 +539,20 @@ export const en = {
   teamMissing: "Pick a team.",
   addTeamLink: "Add team",
   linksUnsaved: "Your teams could not be saved, so your marks do not count them yet. Try again.",
+  // Group mode of the Game schedule
+  suggestedCoach: (name: string) => `Suggested coach: ${name}`,
+  noCoach: "No coach",
+  withoutCoach: "Without a coach",
+  daysWithoutCoach: "Days without a coach",
+  pickedCoaches: "The picked coaches",
+  noCoachCan: "No coach can take this game",
+  ownLinkNotCounted: "Own link: not counted as without a coach",
+  freeCoaches: (names: string) => `Free: ${names}`,
+  freeButTaken: (names: string) =>
+    `Free: ${names}, but busy with another of the group's games at the same time`,
+  noneFree: "None of the coaches is free",
+  busyCoach: (name: string) => `Busy: ${name}`,
+  anotherHall: "Another hall the same day",
+  gamesWithoutCoach: "Games without a coach",
+  allHaveCoach: "All games have a coach.",
 };

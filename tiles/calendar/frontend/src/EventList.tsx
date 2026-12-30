@@ -21,6 +21,7 @@ import {
   kindName,
   type CalendarEvent,
   type ClashMarks,
+  type GameNotes,
   type TeamColours,
 } from "./schedule";
 import { calendarTexts } from "./texts";
@@ -31,6 +32,8 @@ interface EventListProps {
   colours?: TeamColours;
   /** The mark of each game that clashes. */
   marks?: ClashMarks;
+  /** What else is said of a game. */
+  notes?: GameNotes;
   /** What they are called; events without it. */
   noun?: Noun;
   /** Whether there are events after these. */
@@ -52,6 +55,7 @@ export function EventList({
   events,
   colours,
   marks,
+  notes,
   noun = "events",
   more,
   earlier,
@@ -81,6 +85,7 @@ export function EventList({
                   event={event}
                   colour={colours?.[event.team]}
                   clash={marks?.[event.id]}
+                  note={notes?.[event.id]}
                   changes={changes}
                   onOpen={onOpen}
                 />
@@ -104,9 +109,10 @@ type EventRowProps = Pick<EventListProps, "changes" | "onOpen"> & {
   event: CalendarEvent;
   colour?: TeamColour;
   clash?: ClashKind;
+  note?: string;
 };
 
-function EventRow({ event, colour, clash, changes, onOpen }: EventRowProps) {
+function EventRow({ event, colour, clash, note, changes, onOpen }: EventRowProps) {
   const cancelled = event.status === "cancelled";
   const last = lastDay(event.starts_at, event.ends_at);
   const gathers = !cancelled && event.gathers_at !== event.starts_at;
@@ -154,6 +160,7 @@ function EventRow({ event, colour, clash, changes, onOpen }: EventRowProps) {
       )}
       {event.venue && <p>{event.venue}</p>}
       {event.series && <p>{event.series}</p>}
+      {note && <p className="font-semibold text-text">{note}</p>}
       {changes && event.origin === "manual" && (
         <div className="relative flex w-fit gap-2 pt-1.5">
           <Button variant="secondary" size="sm" onClick={() => changes.onEdit(event)}>

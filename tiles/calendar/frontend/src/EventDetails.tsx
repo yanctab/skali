@@ -12,6 +12,7 @@ import {
 } from "@skali/kit";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { GameClashes } from "./Clashes";
+import { GameGroup } from "./Group";
 import type { Changes } from "./eventFields";
 import {
   clock,
@@ -207,6 +208,9 @@ export function EventFacts(props: FactsProps) {
             ),
         )}
       </dl>
+      {clashes?.group && onShow && (
+        <GameGroup event={event} group={clashes.group} onShow={onShow} />
+      )}
       {clashes && onShow && <GameClashes event={event} clashes={clashes} onShow={onShow} />}
       {description && <PlainText>{description}</PlainText>}
       {failed && <Message>{calendarTexts.descriptionFailed}</Message>}
