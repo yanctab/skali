@@ -239,6 +239,9 @@ the last change cannot be restored to"
     # as the chart renders it, so that Argo CD or Helm can take it over at a switch
     manifest="$(render database.yaml --set "database.name=$name")" || exit 1
     apply <<< "$manifest" > /dev/null || die "$name is restored, but could not be set as the chart has it"
+    # by another field manager than Helm's, so that Helm and Argo CD leave it there
+    k annotate "cluster.postgresql.cnpg.io/$name" "skali/restored-from=$from" "skali/restored-to=$target" > /dev/null ||
+        die "$name is restored, but could not be marked with where it came from"
 
     report "$name" "$target"
     local kept

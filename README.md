@@ -814,6 +814,15 @@ storage up and the local cluster running, and reads the access to the storage fr
 in use. It ends by showing the time, the latest migrations, the number of users and of entries in
 the audit log, and the newest of those entries.
 
+The restored database is otherwise set as the chart has it, so its `spec.bootstrap` says `initdb`
+also when it was restored. Where it came from is in two annotations on it, which stay after the
+switch: `skali/restored-from`, the database whose backups it was restored from, and
+`skali/restored-to`, the time in UTC.
+
+```
+kubectl -n skali-demo-production get cluster.postgresql.cnpg.io <name> -o jsonpath='{.metadata.annotations}'
+```
+
 A time after the last change that reached the storage cannot be restored to: the restore fails, the
 new database is removed, and you can try an earlier time. The range that `just db-restore` gives ends
 when the log was last written, and Postgres also writes it when nothing changed, so the last change

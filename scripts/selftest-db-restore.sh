@@ -249,6 +249,15 @@ is_as_the_chart_has_it() {
 }
 check "the restored database ends up as the chart renders it, with nothing that Argo CD tracks" is_as_the_chart_has_it
 
+# Helm and Argo CD keep an annotation that they did not apply themselves
+says_where_it_came_from() {
+    local noted="$state/annotated-$(new_name)"
+    grep -qF 'skali/restored-from=database skali/restored-to=2026-12-28T10:00:00Z' "$noted" 2> /dev/null ||
+        { cat "$state/calls"; return 1; }
+    ! grep -q 'skali/restored' "$state"/applied-* || { grep 'skali/restored' "$state"/applied-*; return 1; }
+}
+check "the restored database says which database it was restored from, and to what time" says_where_it_came_from
+
 # Helm applies server-side, and refuses a field that another one has applied
 applies_as_helm_does() {
     local applied
