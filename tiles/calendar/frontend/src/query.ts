@@ -1,3 +1,4 @@
+import type { TilePageProps } from "@skali/kit";
 import { calendarTexts } from "./texts";
 import type { CalendarEvent } from "./schedule";
 
@@ -31,6 +32,14 @@ export interface Filter {
   /** The boxes of the game schedule: any ticked one lists what matches it. */
   clashes: boolean;
   otherHalls: boolean;
+  /** The reader's own links on the game schedule, which narrow nothing. */
+  links: OwnLink[];
+}
+
+/** "I also play in this team": a coach, by name, and a team. */
+export interface OwnLink {
+  coach: string;
+  team: string;
 }
 
 export const noFilter: Filter = {
@@ -42,6 +51,7 @@ export const noFilter: Filter = {
   club: true,
   clashes: false,
   otherHalls: false,
+  links: [],
 };
 
 /** The list with Clashes ticked, which the Clashes button opens. */
@@ -221,7 +231,23 @@ function filtered(list: string, query: URLSearchParams, filter: Filter): string 
   return `${list}?${query}`;
 }
 
-/** Adds what the filter says, but for the boxes. */
+/**
+ * Reads a list by its path, with the reader's own links. They go in the body of
+ * a `POST`, so that the names a visitor typed are in no address, and so in no
+ * access log. A logged-in reader's are passed over for those on the server.
+ */
+export function readLinked<T>(
+  client: TilePageProps["client"],
+  moduleId: string,
+  path: string,
+  links: OwnLink[],
+): Promise<T> {
+  return links.length > 0
+    ? client.postModule<T>(moduleId, path, { links })
+    : client.readModule<T>(moduleId, path);
+}
+
+/** Adds what the filter says, but for the boxes and the links. */
 function asQuery(
   query: URLSearchParams,
   { teams, coaches, season, kinds, origins, club }: Filter,

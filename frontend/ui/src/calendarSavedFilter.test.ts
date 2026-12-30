@@ -16,6 +16,7 @@ const picked = {
     club: false,
     clashes: true,
     otherHalls: true,
+    links: [],
   },
   view: "month" as const,
 };

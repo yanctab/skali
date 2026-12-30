@@ -19,7 +19,7 @@ use crate::clashes::{self, Marked, Person};
 use crate::events::{Filter, Listed, Page};
 use crate::source::{Invalid, Kind, Skipped, Source, SourceRecord, Status};
 use crate::sync::{self, By, Counts, Outcome, Preview, Run, SyncError, Trigger};
-use crate::{events, fetch, pairs, repo, season, zone};
+use crate::{events, fetch, links, pairs, repo, season, zone};
 use tile_teams_api::Team;
 
 /// A source as it is written: its name, whether it syncs daily, and its kind
@@ -74,6 +74,8 @@ pub struct Asked {
     /// The coaches picked on the game schedule, whose games are listed with
     /// those of `teams`. Only its routes hear this.
     pub coaches: Vec<String>,
+    /// A visitor's own links, from the body of a `POST`, see [`links`].
+    pub links: Vec<links::Link>,
     /// `true` lists the games that clash, of the game schedule only.
     pub clashes: Option<String>,
     /// `true` lists the games on a day with games in other halls, of the game
@@ -141,6 +143,7 @@ pub enum ReadError {
     ClubInvalid,
     ClashesInvalid,
     OtherHallsInvalid,
+    LinkInvalid,
     LimitInvalid,
     OffsetInvalid,
     /// The team calendar was asked for no team.
@@ -244,43 +247,54 @@ struct Picked {
 
 /// What the coaches and teams that are asked for come to; none where no coach
 /// is. A visitor picks no coach, as coach names never reach one.
-async fn picked(
-    ctx: &Ctx,
-    teams: &[String],
-    coaches: &[String],
-) -> Result<Option<Picked>, sqlx::Error> {
-    if coaches.is_empty() || ctx.actor().user().is_none() {
-        return Ok(None);
-    }
-    let paired = pairs::paired_teams(ctx).await?;
+fn picked(seen: &links::Seen, teams: &[String], coaches: &[String]) -> Picked {
     let asked: HashSet<String> = teams.iter().map(|team| team.to_lowercase()).collect();
-    let mut users: HashSet<UserId> = paired
+    let mut users: HashSet<UserId> = seen
+        .teams
         .iter()
         .filter(|(name, _)| asked.contains(&name.to_lowercase()))
         .flat_map(|(_, team)| &team.coaches)
         .filter_map(|coach| coach.user)
         .collect();
     let mut teams: BTreeSet<String> = teams.iter().cloned().collect();
-    for person in pickable(ctx, paired).await? {
+    for person in &seen.people {
         if coaches.contains(&person.name) {
-            users.extend(person.users);
-            teams.extend(person.teams);
+            users.extend(&person.users);
+            teams.extend(person.teams.iter().cloned());
         }
     }
-    Ok(Some(Picked {
+    Picked {
         teams: teams.into_iter().collect(),
         users,
-    }))
+    }
 }
 
-/// What the game schedule is asked for, but for the boxes: the games of the
-/// filter, and whose they are where a coach is picked.
-async fn games_asked(ctx: &Ctx, mut asked: Asked) -> Result<(Filter, Option<Picked>), ReadError> {
+/// What the game schedule is asked for, but for the boxes.
+struct Schedule {
+    /// The games of the filter.
+    filter: Filter,
+    /// Whose they are, where a coach is picked.
+    picked: Option<Picked>,
+    /// The teams and coaches as the caller sees them: read where a coach is
+    /// picked or the clashes are wanted.
+    seen: Option<links::Seen>,
+}
+
+/// Reads what is asked for. `clashes` is set where the clash rules will run,
+/// which need the teams as the caller sees them.
+async fn games_asked(ctx: &Ctx, mut asked: Asked, clashes: bool) -> Result<Schedule, ReadError> {
     let coaches = std::mem::take(&mut asked.coaches);
+    let own = std::mem::take(&mut asked.links);
     let mut filter = filter(asked)?;
-    let picked = picked(ctx, &filter.teams, &coaches)
-        .await
-        .map_err(|_| ReadError::Database)?;
+    let pick = !coaches.is_empty() && ctx.actor().user().is_some();
+    let seen = match pick || clashes {
+        true => Some(links::seen(ctx, &own).await?),
+        false => None,
+    };
+    let picked = seen
+        .as_ref()
+        .filter(|_| pick)
+        .map(|seen| picked(seen, &filter.teams, &coaches));
     if let Some(picked) = &picked {
         filter.teams = picked.teams.clone();
         filter.club = false;
@@ -295,7 +309,11 @@ async fn games_asked(ctx: &Ctx, mut asked: Asked) -> Result<(Filter, Option<Pick
         kinds.clear();
     }
     filter.kinds = Some(kinds);
-    Ok((filter, picked))
+    Ok(Schedule {
+        filter,
+        picked,
+        seen,
+    })
 }
 
 /// The matches and cups a reader asked for, the earliest first. The kinds
@@ -307,10 +325,14 @@ pub async fn games(ctx: &Ctx, asked: Asked) -> Result<Page, ReadError> {
         false,
         ReadError::OtherHallsInvalid,
     )?;
-    let (mut filter, picked) = games_asked(ctx, asked).await?;
-    if clashing || apart {
+    let Schedule {
+        mut filter,
+        picked,
+        seen,
+    } = games_asked(ctx, asked, clashing || apart).await?;
+    if let Some(seen) = seen.filter(|_| clashing || apart) {
         let checked = picked.as_ref().map(|picked| &picked.users);
-        let ids = ticked(ctx, checked, clashing, apart)
+        let ids = ticked(ctx, &seen.teams, checked, clashing, apart)
             .await
             .map_err(|_| ReadError::Database)?;
         filter.ids = Some(ids);
@@ -323,19 +345,19 @@ pub async fn games(ctx: &Ctx, asked: Asked) -> Result<Page, ReadError> {
 /// The games that the ticked boxes list, any of them.
 async fn ticked(
     ctx: &Ctx,
+    teams: &HashMap<String, Team>,
     checked: Option<&HashSet<UserId>>,
     clashing: bool,
     apart: bool,
 ) -> Result<Vec<i64>, sqlx::Error> {
     let events = coming(ctx).await?;
-    let teams = pairs::paired_teams(ctx).await?;
     let now = Utc::now();
     let mut ids = HashSet::new();
     if clashing {
-        ids.extend(clashes::marks(&events, &teams, checked, now).into_keys());
+        ids.extend(clashes::marks(&events, teams, checked, now).into_keys());
     }
     if apart {
-        ids.extend(clashes::other_halls(&events, &teams, checked, now));
+        ids.extend(clashes::other_halls(&events, teams, checked, now));
     }
     Ok(ids.into_iter().collect())
 }
@@ -420,16 +442,21 @@ pub struct Clashes {
 /// teams where a coach is picked, and the count of what is asked for, which the
 /// boxes do not narrow. Coach names never reach a visitor (ADR 0036 §5).
 pub async fn clashes(ctx: &Ctx, asked: Asked) -> Result<Clashes, ReadError> {
-    let (mut filter, picked) = games_asked(ctx, asked).await?;
+    let Schedule {
+        mut filter,
+        picked,
+        seen,
+    } = games_asked(ctx, asked, true).await?;
+    // Always read for the clashes
+    let seen = seen.ok_or(ReadError::Database)?;
     filter.status = Some(Status::Scheduled);
     filter.from = filter.from.max(Some(zone::today(ctx)));
     (filter.before, filter.limit, filter.offset) = (None, None, 0);
     let failed = |_| ReadError::Database;
     let events = coming(ctx).await.map_err(failed)?;
-    let teams = pairs::paired_teams(ctx).await.map_err(failed)?;
     let checked = picked.as_ref().map(|picked| &picked.users);
     let now = Utc::now();
-    let mut marked = clashes::marks(&events, &teams, checked, now);
+    let mut marked = clashes::marks(&events, &seen.teams, checked, now);
     let counted = events::list(ctx, &filter).await.map_err(failed)?.events;
     let counted: Vec<_> = counted
         .into_iter()
@@ -462,7 +489,8 @@ pub async fn clashes(ctx: &Ctx, asked: Asked) -> Result<Clashes, ReadError> {
         }
         return Ok(answer);
     }
-    answer.coaches = teams
+    answer.coaches = seen
+        .paired
         .into_iter()
         .map(|(name, team)| {
             let coaches = team.coaches.into_iter().map(|coach| coach.name);
@@ -482,16 +510,17 @@ pub async fn read_clashes(ctx: Ctx, Query(parameters): Query<Vec<(String, String
 
 /// The coaches who can be picked, those of the teams that have games. None to
 /// a visitor.
-pub async fn coaches(ctx: &Ctx) -> Result<Vec<Person>, sqlx::Error> {
+pub async fn coaches(ctx: &Ctx) -> Result<Vec<Person>, ReadError> {
     if ctx.actor().user().is_none() {
         return Ok(Vec::new());
     }
-    pickable(ctx, pairs::paired_teams(ctx).await?).await
+    // A logged-in user's links are those on the server: none are asked for
+    Ok(links::seen(ctx, &[]).await?.people)
 }
 
 /// The coaches of those of the `paired` teams that have games. A pick is told
 /// and resolved among the same ones, so that a name means the same in both.
-async fn pickable(
+pub async fn pickable(
     ctx: &Ctx,
     mut paired: HashMap<String, Team>,
 ) -> Result<Vec<Person>, sqlx::Error> {
@@ -502,11 +531,14 @@ async fn pickable(
 
 /// `GET /games/coaches`.
 pub async fn read_coaches(ctx: Ctx) -> Response {
-    listed("coaches", coaches(&ctx).await)
+    match coaches(&ctx).await {
+        Ok(coaches) => Json(json!({ "coaches": coaches })).into_response(),
+        Err(error) => unread(error),
+    }
 }
 
 /// A page of events under `name`, or why there is none.
-fn answered(name: &str, read: Result<Page, ReadError>) -> Response {
+pub fn answered(name: &str, read: Result<Page, ReadError>) -> Response {
     match read {
         Ok(page) => Json(json!({ name: page.events, "more": page.more })).into_response(),
         Err(error) => unread(error),
@@ -514,7 +546,7 @@ fn answered(name: &str, read: Result<Page, ReadError>) -> Response {
 }
 
 /// Why nothing was read.
-fn unread(error: ReadError) -> Response {
+pub fn unread(error: ReadError) -> Response {
     let reason = match error {
         ReadError::DateInvalid => "date_invalid",
         ReadError::SeasonInvalid => "season_invalid",
@@ -523,6 +555,7 @@ fn unread(error: ReadError) -> Response {
         ReadError::ClubInvalid => "club_invalid",
         ReadError::ClashesInvalid => "clashes_invalid",
         ReadError::OtherHallsInvalid => "other_halls_invalid",
+        ReadError::LinkInvalid => "link_invalid",
         ReadError::LimitInvalid => "limit_invalid",
         ReadError::OffsetInvalid => "offset_invalid",
         ReadError::TeamMissing => "team_missing",

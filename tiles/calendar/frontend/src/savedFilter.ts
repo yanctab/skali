@@ -1,11 +1,21 @@
 import type { TilePageProps } from "@skali/kit";
-import type { Filter, Kind, Origin } from "./query";
+import { noFilter, type Filter, type Kind, type Origin, type OwnLink } from "./query";
 import { views, type View } from "./view";
 
 /** What of a calendar page is found again. The date is not: a page opens on today. */
 export interface Shown {
   filter: Filter;
   view: View;
+}
+
+/**
+ * What a reset leaves of a filter, and what is then saved: the own links stay,
+ * as they say who the reader is and narrow nothing. Without any, nothing is
+ * saved.
+ */
+export function afterReset(filter: Filter, view: View): { filter: Filter; saved: Shown | null } {
+  const left = { ...noFilter, links: filter.links };
+  return { filter: left, saved: left.links.length > 0 ? { filter: left, view } : null };
 }
 
 /** How it is written, on the server and in the browser alike. */
@@ -20,11 +30,14 @@ interface Saved {
   origins: Origin[];
   club_events: boolean;
   view: View;
+  /** Missing where there are none. */
+  links?: OwnLink[];
 }
 
 function toSaved({ filter, view }: Shown): Saved {
-  const { club, otherHalls, ...kept } = filter;
-  return { ...kept, other_halls: otherHalls, club_events: club, view };
+  const { club, otherHalls, links, ...kept } = filter;
+  const saved = { ...kept, other_halls: otherHalls, club_events: club, view };
+  return links.length > 0 ? { ...saved, links } : saved;
 }
 
 /** As far as the browser's local storage is used here. */
@@ -56,8 +69,8 @@ export function savedCalendar(
         : fromBrowser();
       if (!saved) return null;
       const { teams, coaches = [], season, kinds, origins, club_events: club, view } = saved;
-      const { clashes = false, other_halls: otherHalls = false } = saved;
-      const filter = { teams, coaches, season, kinds, origins, club, clashes, otherHalls };
+      const { clashes = false, other_halls: otherHalls = false, links = [] } = saved;
+      const filter = { teams, coaches, season, kinds, origins, club, clashes, otherHalls, links };
       return { filter, view };
     },
 
@@ -83,7 +96,11 @@ export function savedCalendar(
         [saved.teams, saved.kinds, saved.origins, saved.coaches ?? []].every(Array.isArray) &&
         typeof saved.season === "string" &&
         typeof saved.club_events === "boolean" &&
-        views.includes(saved.view);
+        views.includes(saved.view) &&
+        Array.isArray(saved.links ?? []) &&
+        (saved.links ?? []).every(
+          (link) => typeof link?.coach === "string" && typeof link.team === "string",
+        );
       return whole ? saved : null;
     } catch {
       return null;

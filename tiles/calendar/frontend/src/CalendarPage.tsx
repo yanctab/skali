@@ -26,6 +26,7 @@ import {
   type WrittenEvent,
 } from "./eventFields";
 import { FilterControls, SchedulePicks, TeamPicker } from "./FilterControls";
+import { OwnLinks } from "./OwnLinks";
 import {
   clashesList,
   emptyText,
@@ -37,15 +38,17 @@ import {
   onlyClubEvents,
   periodPath,
   pickedTeams,
+  readLinked,
   startDay,
   stillThere,
   type Coach,
   type Filter,
   type Kind,
   type Noun,
+  type OwnLink,
   type Season,
 } from "./query";
-import { savedCalendar, type Shown } from "./savedFilter";
+import { afterReset, savedCalendar, type Shown } from "./savedFilter";
 import {
   clashMarks,
   day,
@@ -214,6 +217,8 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
   // Null until they are read, and on a page that marks none
   const [clashes, setClashes] = useState<Clashes | null>(null);
   const [unchecked, setUnchecked] = useState(false);
+  // Set when the own links could not be saved
+  const [linksUnsaved, setLinksUnsaved] = useState(false);
   // The details a delete was asked from, which come back if it is cancelled,
   // and whether the focus then goes to their Delete
   const [askedFrom, setAskedFrom] = useState<CalendarEvent | null>(null);
@@ -249,7 +254,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
   const read = useCallback(
     async (filter: Filter, start: string, earlier: boolean, offset: number) => {
       const path = eventsPath(preset.list, start, { earlier, offset }, filter);
-      const answer = await client.readModule<Answer>(moduleId, path);
+      const answer = await readLinked<Answer>(client, moduleId, path, filter.links);
       return { events: answer[preset.noun] ?? [], more: answer.more };
     },
     [client, moduleId, preset.list, preset.noun],
@@ -345,7 +350,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     if (!path) return;
     let wanted = true;
     setFailed(false);
-    client.readModule<Answer>(moduleId, path).then(
+    readLinked<Answer>(client, moduleId, path, filter.links).then(
       (answer) => {
         if (wanted) setRead({ path, events: answer[preset.noun] ?? [] });
       },
@@ -356,7 +361,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     return () => {
       wanted = false;
     };
-  }, [client, moduleId, preset.noun, path, changed]);
+  }, [client, moduleId, preset.noun, path, filter.links, changed]);
 
   /** A save that fails leaves the page as it is: the next change saves again. */
   function save(shown: Shown | null) {
@@ -368,6 +373,33 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     if (changed.season !== filter.season) setPicked(null);
     setFilter(changed);
     save({ filter: changed, view });
+  }
+
+  /**
+   * A change of the own links. The marks of a logged-in reader go by those on
+   * the server, so everything is read again once they are there, and a picked
+   * coach who was only a link is dropped.
+   */
+  function changeLinks(links: OwnLink[]) {
+    const next = { ...filter, links };
+    setFilter(next);
+    saved.save({ filter: next, view }).then(
+      () => {
+        setLinksUnsaved(false);
+        setChanged((count) => count + 1);
+        readCoaches(client, moduleId).then(
+          (coaches) =>
+            setFilter((now) => {
+              const kept = stillThere(now, null, null, coaches);
+              // The same object where nothing is dropped, so that nothing is read again
+              return kept.coaches.length === now.coaches.length ? now : kept;
+            }),
+          () => setUnlisted(true),
+        );
+      },
+      // The marks of a logged-in reader would leave the new links out
+      () => setLinksUnsaved(true),
+    );
   }
 
   function changeView(changed: View) {
@@ -382,12 +414,13 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     save(shown);
   }
 
-  /** Back to how the page opens the first time, with nothing saved. */
+  /** Back to how the page opens the first time, but for the own links. */
   function reset() {
     setPicked(null);
-    setFilter(noFilter);
+    const left = afterReset(filter, preset.view);
+    setFilter(left.filter);
     setView(preset.view);
-    save(null);
+    save(left.saved);
   }
 
   /** Reads one more page, at one end of the list. */
@@ -650,8 +683,15 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
               </div>
             )}
             {preset.clashes && (
-              <div className="mb-4">
+              <div className="mb-4 flex flex-col gap-3">
                 <SchedulePicks filter={filter} coaches={coaches} onChange={change} />
+                <OwnLinks
+                  coaches={coaches.map(({ name }) => name)}
+                  teams={teams ?? []}
+                  links={filter.links}
+                  unsaved={linksUnsaved}
+                  onChange={changeLinks}
+                />
               </div>
             )}
             <details>
