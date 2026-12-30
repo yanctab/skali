@@ -102,7 +102,9 @@ require_storage() {
 utc() { date -u -d "$1" +%Y-%m-%dT%H:%M:%SZ; }
 
 # covered <database>: sets `first` and `last`, the times its backups cover. A
-# restore needs a whole backup from before the time, and the log up to it.
+# restore needs a whole backup from before the time, and the log up to it. With
+# one backup and no log written since, only the moment it ended can be restored:
+# `first` and `last` are both that, and `only` is the backup's id, else empty.
 # `last` is when the log was last written: Postgres also writes it when no
 # change was made, so the last change can be earlier, which the storage does
 # not tell
@@ -121,6 +123,10 @@ covered() {
     first="$(utc "@$(($(head -n 1 <<< "$ends") + 1))")"
     last="$(utc "@$(tail -n 1 <<< "$ends")")"
     [[ -z "$written" ]] || [[ "$(utc "$written")" < "$last" ]] || last="$(utc "$written")"
+    only=""
+    [[ "$last" < "$first" ]] || return 0
+    last="$first"
+    only="$(jq -r '.backups_list[] | select(.status == "DONE") | .backup_id' <<< "$listed")"
 }
 
 # query <pod> <sql>: rows with spaces between
@@ -193,7 +199,7 @@ restore() {
     target="$(utc "$to")" || die "'$to' is no time"
 
     set_deployment "$wanted"
-    local backed_up first last in_use
+    local backed_up first last only in_use
     backed_up="$(backed_up_database "$namespace" "$values")" || exit 1
     [[ -n "$backed_up" ]] || die "$deployment has no backups: $values does not switch them on"
     read_storage_access "$deployment"
@@ -204,6 +210,13 @@ restore() {
     local range="from $first to at most $last (UTC).
 $last is when the log was last written, and the last change in it can be earlier: a time after
 the last change cannot be restored to"
+    local earlier=". Try an earlier time"
+    if [[ -n "$only" ]]; then
+        range="only $first (UTC), the moment of their base
+backup: no log has been written since it. Later times can be restored to once the log has been
+written, within five minutes of a change"
+        earlier=""
+    fi
     [[ ! "$target" < "$first" && ! "$target" > "$last" ]] ||
         die "the backups do not cover $target: those of the database $from cover $range"
 
@@ -225,16 +238,18 @@ the last change cannot be restored to"
             argocd.argoproj.io/compare-options=IgnoreExtraneous > /dev/null || die "$each could not be marked to be kept"
     done
 
-    local name manifest
+    local name manifest ending=()
     name="database-$(date -u +%Y%m%d%H%M%S)"
+    # Postgres fails a restore to a time that no change in the log comes after
+    [[ -z "$only" ]] || ending=(--set-string "database.restore.backupID=$only")
     manifest="$(render database.yaml --set "database.name=$name" --set "database.restore.from=$from" \
-        --set-string "database.restore.targetTime=$target")" || exit 1
+        --set-string "database.restore.targetTime=$target" "${ending[@]}")" || exit 1
     echo "restoring $from of $deployment to $target (UTC) into the new database $name; this takes some minutes"
     apply <<< "$manifest" > /dev/null || die "the database $name could not be made"
     if ! restored "$name"; then
         why_not "$name" >&2
         k delete cluster.postgresql.cnpg.io "$name" --ignore-not-found > /dev/null || true
-        die "the restore did not work, see above, and $name is removed again. The backups cover $range. Try an earlier time"
+        die "the restore did not work, see above, and $name is removed again. The backups cover $range$earlier"
     fi
     # as the chart renders it, so that Argo CD or Helm can take it over at a switch
     manifest="$(render database.yaml --set "database.name=$name")" || exit 1

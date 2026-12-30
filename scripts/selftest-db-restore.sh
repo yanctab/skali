@@ -92,7 +92,9 @@ cat > "$tmp/bin/k3d" << 'STUB'
 echo '[{"name":"skali","serversRunning":1}]'
 STUB
 # the storage holds, under the name in $STATE/kept, two backups, the first ended
-# 2026-12-20 03:00:05, and a log written until 2026-12-28 12:00
+# 2026-12-20 03:00:05, and a log written until 2026-12-28 12:00. With
+# $STATE/one-backup it holds the first alone, and the log was last written at the
+# time in that file, never when the file is empty
 cat > "$tmp/bin/docker" << 'STUB'
 #!/usr/bin/env bash
 echo "docker $*" >> "$STATE/calls"
@@ -106,12 +108,15 @@ case "$*" in
         ;;
     *barman-cloud-backup-list*)
         [[ "${*: -1}" == "$(cat "$STATE/kept")" ]] || { echo '{"backups_list": []}'; exit 0; }
+        [[ ! -e "$STATE/one-backup" ]] || { echo '{"backups_list": [{"status": "DONE",
+            "backup_id": "20261220T030000", "end_time_iso": "2026-12-20T03:00:05.896969+00:00"}]}'; exit 0; }
         echo '{"backups_list": [
             {"status": "DONE", "end_time_iso": "2026-12-20T03:00:05.896969+00:00"},
             {"status": "FAILED", "end_time_iso": null},
             {"status": "DONE", "end_time_iso": "2026-12-27T03:00:05+00:00"}]}'
         ;;
     *python3*)
+        [[ ! -e "$STATE/one-backup" ]] || { cat "$STATE/one-backup"; exit 0; }
         [[ -e "$STATE/objects" ]] || { echo "2026-12-28T12:00:00+00:00"; exit 0; }
         while [[ "$1" != -c ]]; do shift; done
         PYTHONPATH="$STATE/../fake" PYTHONDONTWRITEBYTECODE=1 exec python3 "$@"
@@ -297,6 +302,50 @@ refuses_a_time_not_covered() {
     done
 }
 check "db-restore refuses a time that the backups do not cover, and says which they cover" refuses_a_time_not_covered
+
+# one backup and no log written after it: only where the backup ended
+one_backup() { # one_backup [when the log was last written]
+    running
+    echo "${1:-}" > "$state/one-backup"
+}
+
+names_the_one_moment() {
+    local written time
+    # none at all, and none since the backup ended
+    for written in "" 2026-12-20T03:00:05+00:00; do
+        for time in 2026-12-20T03:00:05Z 2026-12-28T00:00:00Z; do
+            one_backup "$written"
+            ! db restore demo-production --to "$time" || { said; return 1; }
+            says_all "cover only 2026-12-20T03:00:06Z (UTC)" "no log has been written since" \
+                "within five minutes of a change" && ! grep -qF "to at most" "$tmp/said" && nothing_applied ||
+                { said; return 1; }
+        done
+    done
+}
+check "db-restore names the backup's moment as the only one while no log is written after it" names_the_one_moment
+
+# Postgres finds no time to stop at without a later log, so the restore ends
+# where the backup did
+restores_the_one_moment() {
+    one_backup
+    db restore demo-production --to "2026-12-20T03:00:06Z" || { said; return 1; }
+    local made
+    made="$(clusters_applied | head -n 1)"
+    grep -q 'backupID: "20261220T030000"' "$made" && grep -q 'targetImmediate: true' "$made" &&
+        ! grep -q 'targetTime' "$made" || { cat "$made"; return 1; }
+    says_all "restored to 2026-12-20T03:00:06Z (UTC)"
+}
+check "db-restore restores to the moment that it names for a backup without a later log" restores_the_one_moment
+
+restores_to_a_time_with_a_later_log() {
+    one_backup 2026-12-28T12:00:00+00:00
+    restore || { said; return 1; }
+    local made
+    made="$(clusters_applied | head -n 1)"
+    grep -q 'targetTime: "2026-12-28T10:00:00Z"' "$made" && ! grep -qE 'backupID|targetImmediate' "$made" ||
+        { cat "$made"; return 1; }
+}
+check "db-restore restores one backup with a later log to the time asked for" restores_to_a_time_with_a_later_log
 
 works_when_the_database_is_gone() {
     gone

@@ -43,7 +43,13 @@ spec:
       database: skali
       owner: skali
       recoveryTarget:
+        {{- if .backupID }}
+        # where this backup ended: no log after it has a time to stop at
+        backupID: {{ .backupID | quote }}
+        targetImmediate: true
+        {{- else }}
         targetTime: {{ .targetTime | quote }}
+        {{- end }}
     {{- else }}
     initdb:
       database: skali
