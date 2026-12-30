@@ -520,6 +520,33 @@ impl Directory for Checks {
         })
     }
 
+    fn users_holding<'a>(
+        &'a self,
+        tile: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<ListedUser>, UsersError>> + Send + 'a>> {
+        Box::pin(async move {
+            if self.tool {
+                return Err(UsersError::NotAvailableToTools);
+            }
+            let own = self
+                .state
+                .modules
+                .iter()
+                .filter(|module| module.id == self.module)
+                .flat_map(|module| &module.tiles)
+                .any(|own| own.id == tile);
+            if !own {
+                return Err(UsersError::NotOwnTile);
+            }
+            store::users_holding(&self.state.pool, tile)
+                .await
+                .map_err(|error| {
+                    tracing::error!(%error, module = %self.module, "could not list who holds a tile");
+                    UsersError::Failed
+                })
+        })
+    }
+
     fn register_user<'a>(
         &'a self,
         name: &'a str,

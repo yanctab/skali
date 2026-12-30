@@ -40,6 +40,8 @@ pub enum UsersError {
     NotAdmin,
     /// The name is blank.
     NameRequired,
+    /// The tile asked about is not one of the module's own.
+    NotOwnTile,
     /// skali could not do its part; it has logged why.
     Failed,
 }
@@ -48,7 +50,7 @@ impl UsersError {
     /// The status and `reason` of the response.
     fn answer(self) -> (StatusCode, &'static str) {
         match self {
-            UsersError::NotAvailableToTools | UsersError::NotAdmin => {
+            UsersError::NotAvailableToTools | UsersError::NotAdmin | UsersError::NotOwnTile => {
                 (StatusCode::FORBIDDEN, "forbidden")
             }
             UsersError::NameRequired => (StatusCode::BAD_REQUEST, "name_required"),
@@ -63,6 +65,7 @@ impl fmt::Display for UsersError {
             UsersError::NotAvailableToTools => "the users are not available to MCP tools",
             UsersError::NotAdmin => "only an admin registers a user",
             UsersError::NameRequired => "a user needs a name",
+            UsersError::NotOwnTile => "a module may ask only who holds its own tiles",
             UsersError::Failed => "the users could not be read or written",
         })
     }
@@ -91,6 +94,16 @@ impl Users<'_> {
     /// user.
     pub async fn list(&self, like: Option<&str>) -> Result<Vec<ListedUser>, UsersError> {
         self.directory.list_users(like).await
+    }
+
+    /// The users who hold this tile through the grants, by name: granted
+    /// directly, through a group, or with all logged-in users. An admin is in
+    /// the list only when granted like anyone else, a deleted user never, and
+    /// a public grant changes nothing. Whatever status they have, the caller
+    /// picks. It checks no permission, as [`Users::list`] does not. The tile
+    /// is one of the module's own; any other is refused.
+    pub async fn holding(&self, tile: &str) -> Result<Vec<ListedUser>, UsersError> {
+        self.directory.users_holding(tile).await
     }
 
     /// Makes a registered user for a name a person typed, and gives its id.

@@ -537,6 +537,27 @@ pub async fn listed_users(
     Ok(users)
 }
 
+/// Those of [`listed_users`] who have `tile` through a grant of their own,
+/// of a group or of all logged-in users. The admin flag and a public grant
+/// give nobody a place in it.
+pub async fn users_holding(pool: &PgPool, tile: &str) -> Result<Vec<ListedUser>, sqlx::Error> {
+    let holders: std::collections::HashSet<UserId> = sqlx::query_scalar(
+        "SELECT u.id FROM skali.users u WHERE EXISTS (
+             SELECT 1 FROM skali.tile_grants t
+             LEFT JOIN skali.group_members m ON m.group_id = t.group_id
+             WHERE t.tile_id = $1
+               AND (t.grantee_kind = 'logged_in' OR t.user_id = u.id OR m.user_id = u.id))",
+    )
+    .bind(tile)
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .collect();
+    let mut users = listed_users(pool, None).await?;
+    users.retain(|user| holders.contains(&user.id));
+    Ok(users)
+}
+
 /// Creates an account in status `invited`; `None` when the email is taken.
 pub async fn invite_user(
     pool: &PgPool,

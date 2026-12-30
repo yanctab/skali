@@ -1705,6 +1705,7 @@ mod tests {
     use sqlx::Row;
     use tower::ServiceExt;
 
+    mod holding_test;
     mod language_test;
     mod mail_test;
     mod note_test;

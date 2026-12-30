@@ -93,6 +93,8 @@ The names below show the shape; the code may settle them.
 ```rust
 // Every account that is not deleted. Those whose name matches `like` come first.
 ctx.users().list(like: Option<&str>) -> Vec<User>  // User { id, name, status }
+// Those who hold one of the module's own tiles (revised, see below).
+ctx.users().holding(tile_id: &str) -> Vec<User>
 // A registered user, for a name a person typed. Gives its id.
 ctx.users().register(name: &str) -> UserId
 ```
@@ -109,7 +111,20 @@ ctx.users().register(name: &str) -> UserId
 - `register` is done on its own, not in the tile's transaction. If the tile then fails to store its
   link, a registered user with no link is left, which an admin can delete.
 - Two users may have the same name. `register` does not refuse it.
-- Both calls are refused to MCP tools.
+- All three calls are refused to MCP tools.
+
+Revised on 2026-12-30: a tile may also see **which users hold its own tiles**, never their groups or
+other grants.
+
+- `holding` lists a user who has the tile granted directly, is in a granted group, or any user when
+  the tile is granted to all logged-in users, each once. A public grant changes nothing: a visitor is
+  no user.
+- **An admin is listed only when granted the tile like anyone else**, though an admin may use every
+  tile.
+- A deleted user is never listed. A registered or disabled user is, with that status, and the caller
+  picks.
+- A tile asks only for its own module's tiles; another tile's id is refused.
+- It checks no permission of its own, as `list` does not.
 
 ### 5. Telling a tile of a deletion
 

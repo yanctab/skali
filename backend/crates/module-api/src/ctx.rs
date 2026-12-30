@@ -163,6 +163,12 @@ pub trait Directory: Send + Sync {
         like: Option<&'a str>,
     ) -> Pin<Box<dyn Future<Output = Result<Vec<ListedUser>, UsersError>> + Send + 'a>>;
 
+    /// See [`Users::holding`].
+    fn users_holding<'a>(
+        &'a self,
+        tile: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<ListedUser>, UsersError>> + Send + 'a>>;
+
     /// See [`Users::register`].
     fn register_user<'a>(
         &'a self,
@@ -367,8 +373,8 @@ impl Ctx {
         self.directory.display_names(ids).await
     }
 
-    /// The users: `ctx.users().list(..)` and `ctx.users().register(..)`,
-    /// both refused to MCP tools (ADR 0037 §4).
+    /// The users: `ctx.users().list(..)`, `ctx.users().holding(..)` and
+    /// `ctx.users().register(..)`, all refused to MCP tools (ADR 0037 §4).
     pub fn users(&self) -> Users<'_> {
         Users {
             directory: self.directory.as_ref(),
