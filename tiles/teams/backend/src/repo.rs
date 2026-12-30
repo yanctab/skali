@@ -414,17 +414,20 @@ pub async fn crawled(db: &PgPool) -> Result<HashMap<String, Stored>, sqlx::Error
         .collect()
 }
 
-/// The paths of the teams that have coaches from their page.
-pub async fn coached(db: &PgPool) -> Result<HashSet<String>, sqlx::Error> {
-    let paths: Vec<String> = sqlx::query_scalar(
-        "SELECT t.source_ref FROM teams.team t
-         WHERE t.source_ref IS NOT NULL AND EXISTS (
-             SELECT 1 FROM teams.coach c
-             WHERE c.team_id = t.id AND c.origin = 'svenskalag')",
+/// The names of the coaches from their page, of the teams that have any, by
+/// the team's path.
+pub async fn coached(db: &PgPool) -> Result<HashMap<String, Vec<String>>, sqlx::Error> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT t.source_ref, c.name FROM teams.coach c JOIN teams.team t ON t.id = c.team_id
+         WHERE t.source_ref IS NOT NULL AND c.origin = 'svenskalag'",
     )
     .fetch_all(db)
     .await?;
-    Ok(paths.into_iter().collect())
+    let mut coached: HashMap<String, Vec<String>> = HashMap::new();
+    for (path, name) in rows {
+        coached.entry(path).or_default().push(name);
+    }
+    Ok(coached)
 }
 
 /// The paths of the teams that have practices from their page.

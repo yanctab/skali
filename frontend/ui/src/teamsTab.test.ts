@@ -1,4 +1,5 @@
 import { ApiError, createClient } from "@skali/client";
+import { setLanguage } from "@skali/kit/language";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -178,5 +179,26 @@ describe("the link of a coach to a user", () => {
     expect(text(choice({ canRegister: false }))).not.toContain("Register as new user");
     expect(text(choice({ coach: linked }))).not.toContain("Register as new user");
     expect(text(choice({ coach: linked }))).toContain("Remove link");
+  });
+});
+
+describe.each(["en", "sv"])("Change user, in %s", (language) => {
+  it("opens with the user the coach is linked to chosen", () => {
+    const user = { id: 3, name: "Anna Example", status: "active" as const };
+    setLanguage(language);
+    const markup = renderToStaticMarkup(
+      h(UserChoice, {
+        coach: { name: "Bo Berg", user },
+        users: [{ id: 7, name: "Bo Berg", status: "registered" }, user],
+        canRegister: true,
+        onLink: async () => null,
+        onRegister: async () => null,
+        onUnlink: async () => null,
+        onCancel() {},
+      }),
+    );
+    setLanguage("en");
+    const chosen = [...markup.matchAll(/<option value="([^"]*)" selected="">/g)];
+    expect(chosen.map((option) => option[1])).toEqual(["3"]);
   });
 });
