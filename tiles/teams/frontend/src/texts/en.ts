@@ -73,6 +73,11 @@ export const en = {
   registerUser: "Register as new user",
   registerHint: (name: string) =>
     `Is ${name} not in the list? Register them as a new user, with no email address and no login.`,
+  sameName: (users: string) =>
+    `A user with this name already exists: ${users}. If it is the same person, choose the user in the list and press Link user. Register a new user only for another person with the same name.`,
+  registerAnyway: "Register a new user anyway",
+  userNameExists:
+    "A user with that name is there now. Press Link user for the coach again, to link that user or register a new one.",
   removeLink: "Remove link",
   readingUsers: "Loading the users…",
   usersLoadFailed: "The users could not be loaded. Cancel and try again.",

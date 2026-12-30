@@ -75,6 +75,11 @@ export const sv: typeof en = {
   registerUser: "Registrera som ny användare",
   registerHint: (name: string) =>
     `Finns ${name} inte i listan? Registrera då en ny användare, utan e-postadress och inloggning.`,
+  sameName: (users: string) =>
+    `Det finns redan en användare med det namnet: ${users}. Om det är samma person, välj användaren i listan och tryck på Koppla användare. Registrera en ny användare bara för en annan person med samma namn.`,
+  registerAnyway: "Registrera en ny ändå",
+  userNameExists:
+    "Nu finns det en användare med det namnet. Tryck på Koppla användare för ledaren igen, för att koppla den eller registrera en ny.",
   removeLink: "Ta bort kopplingen",
   readingUsers: "Läser in användarna…",
   usersLoadFailed: "Användarna kunde inte läsas in. Avbryt och försök igen.",

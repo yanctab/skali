@@ -1,5 +1,5 @@
-import { Button, FormField, Message, SectionTitle, Select } from "@skali/kit";
-import { useEffect, useState, type FormEvent } from "react";
+import { Button, FormField, Message, Note, SectionTitle, Select } from "@skali/kit";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { teamsTexts } from "./texts";
 
 /** An account a coach can be linked to. */
@@ -7,6 +7,8 @@ export interface User {
   id: number;
   name: string;
   status: "registered" | "invited" | "active" | "disabled";
+  /** Whether it has the very name asked for; only the list of users says it. */
+  same_name?: boolean;
 }
 
 /** What `GET /admin/users` answers. */
@@ -27,7 +29,8 @@ const statusName = (status: User["status"]) =>
 interface Choices {
   coach: { name: string; user: User | null };
   onLink: (user: number) => Promise<unknown>;
-  onRegister: () => Promise<unknown>;
+  /** `newPerson`: the coach is not the user or users who have their name. */
+  onRegister: (newPerson: boolean) => Promise<unknown>;
   onUnlink: () => Promise<unknown>;
   onCancel: () => void;
 }
@@ -71,9 +74,15 @@ export function UserForm({ level = "h2", readUsers, ...choices }: UserFormProps)
   );
 }
 
+/** What is thought of before a user is registered with a name a user has. */
+export function SameNameWarning({ users }: { users: User[] }) {
+  const named = users.map((user) => teamsTexts.userOption(user.name, statusName(user.status)));
+  return <Note tone="warning">{teamsTexts.sameName(named.join(", "))}</Note>;
+}
+
 /**
  * One of the users is picked, or for a coach without one a user is registered
- * with the coach's name.
+ * with the coach's name. When a user has that name, Register warns first.
  */
 export function UserChoice({
   coach,
@@ -89,12 +98,28 @@ export function UserChoice({
   // Not `disabled`, which would drop the focus
   const [waiting, setWaiting] = useState(false);
   const registers = canRegister && !coach.user;
+  const sameName = users.filter((user) => user.same_name);
+  const [warned, setWarned] = useState(false);
+  const list = useRef<HTMLSelectElement>(null);
 
   async function run(act: () => Promise<unknown>) {
     if (waiting) return;
     setWaiting(true);
     await act();
     setWaiting(false);
+  }
+
+  function register() {
+    if (warned || sameName.length === 0) {
+      run(() => onRegister(warned));
+      return;
+    }
+    setWarned(true);
+    setMissing(false);
+    // With one user of the name there is no doubt which one is meant
+    if (sameName.length === 1) setPicked(String(sameName[0].id));
+    // On to the list, so that a second press does not register
+    list.current?.focus();
   }
 
   function submit(event: FormEvent) {
@@ -105,12 +130,19 @@ export function UserChoice({
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
+      {warned && (
+        // Read out when it appears, which a `Note` alone is not
+        <div role="alert">
+          <SameNameWarning users={sameName} />
+        </div>
+      )}
       <FormField
         label={teamsTexts.user}
-        hint={registers ? teamsTexts.registerHint(coach.name) : undefined}
+        hint={registers && !warned ? teamsTexts.registerHint(coach.name) : undefined}
         error={missing ? teamsTexts.chooseUserFirst : undefined}
       >
         <Select
+          ref={list}
           autoFocus
           value={picked}
           onChange={(event) => {
@@ -131,8 +163,8 @@ export function UserChoice({
           {teamsTexts.linkUser}
         </Button>
         {registers && (
-          <Button variant="secondary" aria-disabled={waiting} onClick={() => run(onRegister)}>
-            {teamsTexts.registerUser}
+          <Button variant="secondary" aria-disabled={waiting} onClick={register}>
+            {warned ? teamsTexts.registerAnyway : teamsTexts.registerUser}
           </Button>
         )}
         {coach.user && (

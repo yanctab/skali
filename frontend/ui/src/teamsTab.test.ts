@@ -3,6 +3,7 @@ import { setLanguage } from "@skali/kit/language";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { entryRefusal } from "../../../tiles/teams/frontend/src/entries";
 import { AdminPage } from "../../../tiles/teams/frontend/src/AdminPage";
 import { TeamList } from "../../../tiles/teams/frontend/src/TeamsPage";
 import {
@@ -11,7 +12,7 @@ import {
   Roster,
   type AdminTeam,
 } from "../../../tiles/teams/frontend/src/TeamsTab";
-import { UserChoice } from "../../../tiles/teams/frontend/src/UserForm";
+import { SameNameWarning, UserChoice } from "../../../tiles/teams/frontend/src/UserForm";
 
 const team = (id: number, name: string, over: Partial<AdminTeam> = {}): AdminTeam => ({
   id,
@@ -200,5 +201,38 @@ describe.each(["en", "sv"])("Change user, in %s", (language) => {
     setLanguage("en");
     const chosen = [...markup.matchAll(/<option value="([^"]*)" selected="">/g)];
     expect(chosen.map((option) => option[1])).toEqual(["3"]);
+  });
+});
+
+describe.each([
+  ["en", "A user with this name already exists: Bo Berg (Registered).", "press Link user"],
+  [
+    "sv",
+    "Det finns redan en användare med det namnet: Bo Berg (Registrerad).",
+    "tryck på Koppla användare",
+  ],
+])("Register for a name that a user has, in %s", (language, names, points) => {
+  it("warns, names the user and points to picking them", () => {
+    setLanguage(language);
+    const shown = text(
+      renderToStaticMarkup(
+        h(SameNameWarning, { users: [{ id: 7, name: "Bo Berg", status: "registered" }] }),
+      ),
+    );
+    setLanguage("en");
+    expect(shown).toContain(names);
+    expect(shown).toContain(points);
+  });
+});
+
+describe.each([
+  ["en", "A user with that name is there now."],
+  ["sv", "Nu finns det en användare med det namnet."],
+])("a Register that the server stops for the name, in %s", (language, words) => {
+  it("says why", () => {
+    setLanguage(language);
+    const wrong = entryRefusal(new ApiError(409, "name_exists"), "Youth Red");
+    setLanguage("en");
+    expect(wrong.words).toContain(words);
   });
 });
