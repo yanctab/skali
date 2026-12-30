@@ -7,7 +7,9 @@
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^5.2.0",
+    "@fontsource/dancing-script": "^5.2.0",
     "@fontsource/schibsted-grotesk": "^5.2.0",
+    "@fontsource/unbounded": "^5.2.0",
     "@skali/client": "workspace:*",
     "@skali/kit": "workspace:*",
     "lucide-react": "^1.95.0",

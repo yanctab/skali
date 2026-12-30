@@ -2,7 +2,9 @@
 // section 5). Pages take them from here and never write their own.
 // The fonts are built into the frontend: nothing is fetched from another host.
 import "@fontsource-variable/figtree";
+import "@fontsource/dancing-script/latin-400.css";
 import "@fontsource/schibsted-grotesk/800.css";
+import "@fontsource/unbounded/latin-700.css";
 import type { Theme } from "@skali/client";
 import { useSyncExternalStore } from "react";
 import logo from "./logo.svg";
@@ -32,6 +34,10 @@ export const theme = {
     /** Headings and the name in the menu bar. */
     display: '"Schibsted Grotesk", system-ui, sans-serif',
     body: '"Figtree Variable", system-ui, sans-serif',
+    /** The word before skáli's name in the footer, as if written by hand. */
+    hand: '"Dancing Script", system-ui, sans-serif',
+    /** skáli's own name in the footer. */
+    wordmark: '"Unbounded", system-ui, sans-serif',
   },
 };
 
@@ -62,4 +68,6 @@ export function applyTheme(root: HTMLElement, stored: Theme | null = null) {
   }
   root.style.setProperty("--theme-font-display", theme.fonts.display);
   root.style.setProperty("--theme-font-body", theme.fonts.body);
+  root.style.setProperty("--theme-font-hand", theme.fonts.hand);
+  root.style.setProperty("--theme-font-wordmark", theme.fonts.wordmark);
 }

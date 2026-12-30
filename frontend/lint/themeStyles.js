@@ -9,7 +9,7 @@ const REFUSED = [
   // A radius and a shadow
   /^(rounded|shadow|inset-shadow|drop-shadow)(-.+)?$/,
   // A font family. font-[600] and font-semibold are weights
-  /^font-(sans|serif|mono|display|body)$|^font-(\[(?!\d+\])|\((?!(font-)?weight:))/,
+  /^font-(sans|serif|mono|display|body|hand|wordmark)$|^font-(\[(?!\d+\])|\((?!(font-)?weight:))/,
   // A type size: Tailwind's own scale or an arbitrary one. text-[var(--theme-…)]
   // is a colour, and a named token of the theme, such as text-row-lead, is fine
   /^text-(xs|sm|base|lg|([2-9])?xl)(\/.+)?$|^text-\[(\d|\.\d|calc\(|clamp\(|min\(|max\(|length:)|^text-\(length:/,
