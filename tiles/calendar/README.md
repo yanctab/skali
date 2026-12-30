@@ -397,9 +397,9 @@ The game schedule's routes are its own, so that its grant opens nothing else.
 
 | Route | Permission | Answers |
 |---|---|---|
-| `GET /games` | `calendar.games.read` | `200 {"games": [...], "more"}`: the events of kind `match` and `cup`, as [`GET /events`](#reading-events) gives them. It takes the same parameters and refuses the same; `kind` only narrows the two, so that another kind lists nothing. It also takes `coach`, any number of times, a name of `GET /games/coaches`: those coaches' games are listed with those of `team`, without games of no team (a visitor's `coach` is passed over); and `clashes=true` and `other_halls=true`, the two boxes (`clashes_invalid` and `other_halls_invalid` for another value than `true` or `false`) |
+| `GET /games` | `calendar.games.read` | `200 {"games": [...], "more"}`: the events of kind `match` and `cup`, as [`GET /events`](#reading-events) gives them. It takes the same parameters and refuses the same; `kind` only narrows the two, so that another kind lists nothing. It also takes `coach`, any number of times, a name of `GET /games/coaches`: those coaches' games are listed with those of `team`, without games of no team (a visitor's `coach` is passed over); and `clashes=true`, `other_halls=true` and `no_coach=true`, the three boxes (`clashes_invalid`, `other_halls_invalid` and `no_coach_invalid` for another value than `true` or `false`). `no_coach` is passed over with fewer than two coaches |
 | `POST /games` | `calendar.games.read` | as `GET /games`, with the same parameters, and a body `{"links": [{"coach", "team"}]}`: a visitor's [own links](#own-links), which count where a box is ticked. `400 {"reason": "link_invalid"}` when the body cannot be read; a logged-in user's is passed over |
-| `GET /games/clashes` | `calendar.games.read` | `200 {"games", "coaches", "count"}`: the coming games that [clash](#clashes), the earliest first, each as `GET /games` gives it with `clash`, its mark (`clash`, `tight` or `not-final`), and `clashes`, a list of `{"with", "mark", "coaches"}`: the other game's `id` and the shared coaches' names. `coaches` holds each team's coaches under the calendar's name of it. To a visitor both `coaches` are empty. It takes the parameters of `GET /games` but the boxes: with a `coach`, only the clashes of the checked coaches are told (see [the picks](#picks-on-the-game-schedule)), and `count` is `{"games", "clashing"}`: the coming games that the parameters list, not cancelled, and how many of them clash |
+| `GET /games/clashes` | `calendar.games.read` | `200 {"games", "coaches", "count"}`: the coming games that [clash](#clashes), the earliest first, each as `GET /games` gives it with `clash`, its mark (`clash`, `tight` or `not-final`), and `clashes`, a list of `{"with", "mark", "coaches"}`: the other game's `id` and the shared coaches' names. `coaches` holds each team's coaches under the calendar's name of it. To a visitor both `coaches` are empty. It takes the parameters of `GET /games` but the boxes: with a `coach`, only the clashes of the checked coaches are told (see [the picks](#picks-on-the-game-schedule)), and `count` is `{"games", "clashing"}`: the coming games that the parameters list, not cancelled, and how many of them clash. With two or more coaches it also has `group`, see [Group mode](#group-mode): `{"games": [...]}`, the listed games that need a coach, each as `GET /games` gives it with `free` (names), `busy` (`{"coach", "game", "hall"}`: their game in the way, and whether it is the hall and not the time), `suggested` (a name, or null) and `no_coach` |
 | `POST /games/clashes` | `calendar.games.read` | as `GET /games/clashes`, with the same parameters and the body of `POST /games` |
 | `GET /games/coaches` | `calendar.games.read` | `200 {"coaches": [{"name", "teams"}]}`: who can be picked, by name, each with the calendar's names of their teams that have a match or a cup, with those of the caller's [own links](#own-links). Empty to a visitor |
 | `GET /games/events/{id}/description` | `calendar.games.read` | as `GET /events/{id}/description`, of a match or a cup only; another event is `404` |
@@ -434,6 +434,35 @@ either, so where a rule marks it, the mark is **Not final**: an overlap, Tight w
 be told, one team on a day, and three halls in a day where a match without a venue may be the third
 hall (then every change of hall of that day is Not final). A game takes its worst mark: Clash, then
 Tight, then Not final. A played game has no mark and takes no part.
+
+### Group mode
+
+With two or more coaches picked, the game schedule says who of them can take which game. Like the
+clashes, it goes by the coming matches that are not cancelled, so a cup is never given a coach and
+never counts as without one. It goes by the teams of each picked coach.
+
+- **Shared teams** are the picked teams; with none picked, those that more than one picked coach
+  has; where there is none either, all their teams. Each game of a shared team needs one coach, and
+  any picked coach may be given it, also a coach of another team. Each coach's games of their other
+  teams are **fixed**: the coach is there anyway.
+- A day is **crowded** when its shared and fixed games are more than two, in more than two halls.
+  On it a coach is in one hall only, else in two at most.
+- A coach is **busy** for a shared game when a fixed game of theirs clashes with it by time (Clash,
+  Tight or Not final), or when being at it too would take them to more halls that day than allowed.
+  Otherwise they are **free**.
+- Shared games that clash with each other, or are on one day in different halls, are searched
+  together. The search gives as many of them as it can a free coach: no two that clash, no one team
+  in two halls on a day, and no more halls than allowed. Among equal answers, the coach picked first
+  and the earlier game win. Up to 14 such games every way is tried; with more, each game in turn
+  gets the first coach who can.
+- The search has a budget of a million steps for one answer, over all its games. When it runs out,
+  the games then searched take the better of what was found and the first coach who can, and those
+  after them get the first coach who can. The answer may then leave more games without a coach than
+  it has to; #179 is to make the search exact again for such cases.
+- A game left over has **No coach**. A team that a picked coach has only as an own link is never
+  without a coach: nobody can tell whether it has one. A visitor picks no coach, so has no group.
+
+Halls are compared as for the clashes, and a game without a venue is in no known hall.
 
 ### Saved filters
 
@@ -940,6 +969,8 @@ Above "Filters" stand, always in view:
   that match it, and with both ticked to those that match either. "Same day in different halls" is a
   match on a day on which its team, or one of its coaches, has matches in two halls or more; a match
   without a venue is in no known hall.
+- **No coach**, with two or more coaches picked: the matches that [none of them can take](#group-mode).
+  It is not saved with the filter.
 
 With coaches picked, the teams of those coaches and the teams picked under "Filters" are listed
 together, without games of no team, and the marks and the boxes go by the picked coaches and the
@@ -949,6 +980,13 @@ picked every coach is checked, also when teams are picked.
 On the band, above the views, two counters say how many coming games there are of what is picked and
 filtered, and how many of them have a mark; the boxes do not change them, and a cancelled or played
 game is not counted. The **Clashes** button beside them opens the list with "Clashes" ticked.
+
+With two or more coaches picked, a match that none of them can take is marked **No coach**, in place
+of a clash mark, and each match that is given one says "Suggested coach" on its row, and in the day
+and the week. Two more counters say how many games are without a coach and how many days they fall
+on. A game's details say who is suggested and who is free, and for each busy coach their other game,
+with "Show that game". **Games without a coach**, the first twelve, stands where "Next clashes"
+does.
 
 #### Own links
 

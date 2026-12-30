@@ -26,6 +26,7 @@ import {
   type WrittenEvent,
 } from "./eventFields";
 import { FilterControls, SchedulePicks, TeamPicker } from "./FilterControls";
+import { GamesWithoutCoach } from "./Group";
 import { OwnLinks } from "./OwnLinks";
 import {
   clashesList,
@@ -54,6 +55,7 @@ import {
   day,
   dayName,
   readClashes,
+  suggestions,
   today,
   type CalendarEvent,
   type Clashes,
@@ -582,7 +584,11 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     <PageLayout
       title={title}
       lead={lead}
-      foot={clashes && <ClashCounters count={clashes.count} onShow={showClashes} />}
+      foot={
+        clashes && (
+          <ClashCounters count={clashes.count} group={clashes.group} onShow={showClashes} />
+        )
+      }
       actions={
         editor && (
           <Button variant="accent" onClick={() => changes.onAdd(dayToAdd(view, start, date))}>
@@ -602,13 +608,16 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
         onShow={showGame}
         focusFacts={focusFacts}
         aside={
-          clashes && (
+          clashes &&
+          (clashes.group ? (
+            <GamesWithoutCoach group={clashes.group} onShow={openDetails} />
+          ) : (
             <NextClashes
               clashes={clashes}
               teams={pickedTeams(filter, coaches)}
               onShow={openDetails}
             />
-          )
+          ))
         }
         editing={
           inPane && {
@@ -745,6 +754,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
             events={shown}
             colours={colours}
             marks={clashes ? clashMarks(clashes) : undefined}
+            notes={clashes ? suggestions(clashes) : undefined}
             emptyWeek={emptyWeekText(preset.noun, filter, preset)}
             paging={
               listed

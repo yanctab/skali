@@ -88,7 +88,6 @@ pub struct Seen {
 impl Seen {
     /// Whether the coach has this team of the calendar by an own link only.
     /// A coach that is linked to no user has a made-up, negative id.
-    #[allow(dead_code)] // For group mode
     pub fn only_own(&self, user: UserId, team: &str) -> bool {
         self.own.contains(&(user, team.to_string()))
     }

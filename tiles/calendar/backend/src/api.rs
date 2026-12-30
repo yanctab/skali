@@ -19,7 +19,7 @@ use crate::clashes::{self, Marked, Person};
 use crate::events::{Filter, Listed, Page};
 use crate::source::{Invalid, Kind, Skipped, Source, SourceRecord, Status};
 use crate::sync::{self, By, Counts, Outcome, Preview, Run, SyncError, Trigger};
-use crate::{events, fetch, links, pairs, repo, season, zone};
+use crate::{events, fetch, group, links, pairs, repo, season, zone};
 use tile_teams_api::Team;
 
 /// A source as it is written: its name, whether it syncs daily, and its kind
@@ -81,6 +81,9 @@ pub struct Asked {
     /// `true` lists the games on a day with games in other halls, of the game
     /// schedule only. With `clashes` it lists the games of either.
     pub other_halls: Option<String>,
+    /// `true` lists the games without a coach, where two or more coaches are
+    /// picked, along with those of the other boxes.
+    pub no_coach: Option<String>,
     pub kinds: Vec<String>,
     /// A season, such as `HT-26`.
     pub season: Option<String>,
@@ -117,6 +120,7 @@ impl From<Vec<(String, String)>> for Asked {
                 "coach" => asked.coaches.push(value),
                 "clashes" => asked.clashes = Some(value),
                 "other_halls" => asked.other_halls = Some(value),
+                "no_coach" => asked.no_coach = Some(value),
                 "kind" => asked.kinds.push(value),
                 "season" => asked.season = Some(value),
                 "from" => asked.from = Some(value),
@@ -144,6 +148,7 @@ pub enum ReadError {
     ClashesInvalid,
     OtherHallsInvalid,
     LinkInvalid,
+    NoCoachInvalid,
     LimitInvalid,
     OffsetInvalid,
     /// The team calendar was asked for no team.
@@ -243,6 +248,17 @@ struct Picked {
     teams: Vec<String>,
     /// Their coaches, who are the ones checked.
     users: HashSet<UserId>,
+    /// The picked coaches, in the order they were picked.
+    coaches: Vec<group::Coach>,
+    /// The teams picked besides them.
+    named: Vec<String>,
+}
+
+impl Picked {
+    /// Group mode: two or more coaches share the games between them.
+    fn is_group(&self) -> bool {
+        self.coaches.len() > 1
+    }
 }
 
 /// What the coaches and teams that are asked for come to; none where no coach
@@ -256,16 +272,37 @@ fn picked(seen: &links::Seen, teams: &[String], coaches: &[String]) -> Picked {
         .flat_map(|(_, team)| &team.coaches)
         .filter_map(|coach| coach.user)
         .collect();
+    let named = teams.to_vec();
     let mut teams: BTreeSet<String> = teams.iter().cloned().collect();
-    for person in &seen.people {
-        if coaches.contains(&person.name) {
-            users.extend(&person.users);
-            teams.extend(person.teams.iter().cloned());
-        }
+    let mut people: Vec<&Person> = seen
+        .people
+        .iter()
+        .filter(|person| coaches.contains(&person.name))
+        .collect();
+    people.sort_by_key(|person| coaches.iter().position(|name| *name == person.name));
+    for person in &people {
+        users.extend(&person.users);
+        teams.extend(person.teams.iter().cloned());
     }
+    let coaches = people
+        .into_iter()
+        .map(|person| {
+            let only_own = |team: &&String| {
+                let mut users = person.users.iter();
+                users.any(|&user| seen.only_own(user, team))
+            };
+            group::Coach {
+                name: person.name.clone(),
+                teams: person.teams.clone(),
+                own: person.teams.iter().filter(only_own).cloned().collect(),
+            }
+        })
+        .collect();
     Picked {
         teams: teams.into_iter().collect(),
         users,
+        coaches,
+        named,
     }
 }
 
@@ -325,14 +362,16 @@ pub async fn games(ctx: &Ctx, asked: Asked) -> Result<Page, ReadError> {
         false,
         ReadError::OtherHallsInvalid,
     )?;
+    let without = flag(asked.no_coach.as_deref(), false, ReadError::NoCoachInvalid)?;
     let Schedule {
         mut filter,
         picked,
         seen,
     } = games_asked(ctx, asked, clashing || apart).await?;
-    if let Some(seen) = seen.filter(|_| clashing || apart) {
-        let checked = picked.as_ref().map(|picked| &picked.users);
-        let ids = ticked(ctx, &seen.teams, checked, clashing, apart)
+    // Without a group there is no coach to be without: the box is passed over
+    let without = without && picked.as_ref().is_some_and(Picked::is_group);
+    if let Some(seen) = seen.filter(|_| clashing || apart || without) {
+        let ids = ticked(ctx, &seen.teams, picked.as_ref(), clashing, apart, without)
             .await
             .map_err(|_| ReadError::Database)?;
         filter.ids = Some(ids);
@@ -346,10 +385,12 @@ pub async fn games(ctx: &Ctx, asked: Asked) -> Result<Page, ReadError> {
 async fn ticked(
     ctx: &Ctx,
     teams: &HashMap<String, Team>,
-    checked: Option<&HashSet<UserId>>,
+    picked: Option<&Picked>,
     clashing: bool,
     apart: bool,
+    without: bool,
 ) -> Result<Vec<i64>, sqlx::Error> {
+    let checked = picked.map(|picked| &picked.users);
     let events = coming(ctx).await?;
     let now = Utc::now();
     let mut ids = HashSet::new();
@@ -358,6 +399,11 @@ async fn ticked(
     }
     if apart {
         ids.extend(clashes::other_halls(&events, teams, checked, now));
+    }
+    if let Some(picked) = picked.filter(|_| without) {
+        let games = group::group(&events, teams, &picked.coaches, &picked.named, now);
+        let without = games.into_iter().filter(|game| game.no_coach);
+        ids.extend(without.map(|game| game.game.id));
     }
     Ok(ids.into_iter().collect())
 }
@@ -436,6 +482,9 @@ pub struct Clashes {
     /// By the calendar's name of the team.
     pub coaches: BTreeMap<String, Vec<String>>,
     pub count: Count,
+    /// Where two or more coaches are picked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<group::Group>,
 }
 
 /// Which coming games clash, by the picked coaches and those of the picked
@@ -469,6 +518,13 @@ pub async fn clashes(ctx: &Ctx, asked: Asked) -> Result<Clashes, ReadError> {
             .filter(|game| marked.contains_key(&game.id))
             .count(),
     };
+    let group = picked
+        .as_ref()
+        .filter(|picked| picked.is_group())
+        .map(|picked| {
+            let games = group::group(&events, &seen.teams, &picked.coaches, &picked.named, now);
+            group::among(games, &counted)
+        });
     let games = events
         .into_iter()
         .filter_map(|game| {
@@ -480,6 +536,7 @@ pub async fn clashes(ctx: &Ctx, asked: Asked) -> Result<Clashes, ReadError> {
         games,
         coaches: BTreeMap::new(),
         count,
+        group,
     };
     if ctx.actor().user().is_none() {
         for game in &mut answer.games {
@@ -556,6 +613,7 @@ pub fn unread(error: ReadError) -> Response {
         ReadError::ClashesInvalid => "clashes_invalid",
         ReadError::OtherHallsInvalid => "other_halls_invalid",
         ReadError::LinkInvalid => "link_invalid",
+        ReadError::NoCoachInvalid => "no_coach_invalid",
         ReadError::LimitInvalid => "limit_invalid",
         ReadError::OffsetInvalid => "offset_invalid",
         ReadError::TeamMissing => "team_missing",

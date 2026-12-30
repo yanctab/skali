@@ -10,6 +10,7 @@ mod clashes;
 mod cli;
 mod events;
 mod fetch;
+mod group;
 mod ical;
 mod links;
 mod manual;

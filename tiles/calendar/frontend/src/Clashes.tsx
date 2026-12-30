@@ -9,11 +9,11 @@ import {
   SectionTitle,
   inWords,
 } from "@skali/kit";
-import { clock, day, gameTitle, type CalendarEvent, type Clashes } from "./schedule";
+import { clock, day, gameTitle, type CalendarEvent, type Clashes, type Group } from "./schedule";
 import { calendarTexts } from "./texts";
 
 /** The day and the time a row of a game is led by. */
-function Lead({ game }: { game: CalendarEvent }) {
+export function Lead({ game }: { game: CalendarEvent }) {
   return (
     <>
       {inWords(day(game.starts_at), { day: "numeric", month: "short" })}
@@ -24,6 +24,8 @@ function Lead({ game }: { game: CalendarEvent }) {
 
 interface ClashCountersProps {
   count: Clashes["count"];
+  /** Where two or more coaches are picked. */
+  group?: Group;
   onShow: () => void;
 }
 
@@ -31,14 +33,16 @@ interface ClashCountersProps {
  * How many games are picked and how many of them clash, on the dark band, with
  * the way to the list of those.
  */
-export function ClashCounters({ count, onShow }: ClashCountersProps) {
+export function ClashCounters({ count, group, onShow }: ClashCountersProps) {
   return (
     <div className="flex flex-wrap items-center gap-4">
-      <div className="w-full max-w-md">
+      {/* Four counts need more room to stand in a row than two */}
+      <div className={`w-full ${group ? "max-w-2xl" : "max-w-md"}`}>
         <Figures
           on="dark"
           figures={[
             { label: calendarTexts.gamesCounted, value: count.games },
+            ...(group ? withoutCoach(group) : []),
             { label: calendarTexts.gamesClashing, value: count.clashing },
           ]}
         />
@@ -48,6 +52,16 @@ export function ClashCounters({ count, onShow }: ClashCountersProps) {
       </Button>
     </div>
   );
+}
+
+/** The group's games without a coach, and how many days they fall on. */
+function withoutCoach({ games }: Group) {
+  const without = games.filter((game) => game.no_coach);
+  const days = new Set(without.map((game) => day(game.starts_at)));
+  return [
+    { label: calendarTexts.withoutCoach, value: without.length },
+    { label: calendarTexts.daysWithoutCoach, value: days.size },
+  ];
 }
 
 interface GameClashesProps {

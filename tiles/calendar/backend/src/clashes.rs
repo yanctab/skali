@@ -106,27 +106,27 @@ pub fn people(teams: &HashMap<String, Team>) -> Vec<Person> {
 
 /// Which team a game is of: that of `teams`, else the calendar's own name.
 #[derive(PartialEq, Eq, Hash)]
-enum Side {
+pub(crate) enum Side {
     Team(i64),
     Named(String),
 }
 
 /// What the rules read of a coming game.
-struct Game<'a> {
-    id: i64,
-    side: Side,
+pub(crate) struct Game<'a> {
+    pub(crate) id: i64,
+    pub(crate) side: Side,
     /// Each coach of the team that is linked to a user, with the name shown.
     coaches: Vec<(UserId, &'a str)>,
     busy_from: DateTime<Tz>,
     busy_to: DateTime<Tz>,
-    first_day: NaiveDate,
-    last_day: NaiveDate,
+    pub(crate) first_day: NaiveDate,
+    pub(crate) last_day: NaiveDate,
     /// Empty when none is written.
-    hall: String,
+    pub(crate) hall: String,
 }
 
 impl Game<'_> {
-    fn on(&self, day: NaiveDate) -> bool {
+    pub(crate) fn on(&self, day: NaiveDate) -> bool {
         (self.first_day..=self.last_day).contains(&day)
     }
 
@@ -185,6 +185,11 @@ fn between(one: &Game, other: &Game) -> Option<Mark> {
     {
         return None;
     }
+    by_times(one, other)
+}
+
+/// The clash of two teams' games by their times, whoever coaches them.
+pub(crate) fn by_times(one: &Game, other: &Game) -> Option<Mark> {
     if one.busy_from < other.busy_to && other.busy_from < one.busy_to {
         let known = !one.hall.is_empty() && !other.hall.is_empty();
         return Some(if known { Mark::Clash } else { Mark::NotFinal });
@@ -195,7 +200,7 @@ fn between(one: &Game, other: &Game) -> Option<Mark> {
 
 /// The coming matches that are not cancelled, the earliest first. A coach is
 /// one person by the user linked to it, and a coach without one has no clashes.
-fn coming<'a>(
+pub(crate) fn coming<'a>(
     events: &[Listed],
     teams: &'a HashMap<String, Team>,
     checked: Option<&HashSet<UserId>>,
