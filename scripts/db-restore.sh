@@ -56,7 +56,7 @@ render() {
 # main of the repo with the releases, else the one in the values
 named_in_git() {
     local from=origin version
-    if [[ "$REPO_DIR" == "$SKALI_DIR" && "$deployment" == demo-production ]]; then
+    if [[ "$REPO_DIR" == "$SKALI_DIR" && "$deployment" == "$SKALI_PRODUCTION_DEPLOYMENT" ]]; then
         ! work_is_on_gitea || from="$(releases_url)" || exit 1
         git -C "$REPO_DIR" fetch --quiet "$from" main || die "main could not be fetched, which names the database in use"
         version="$(git -C "$REPO_DIR" show "FETCH_HEAD:$version_file" 2> /dev/null)" || true
@@ -252,7 +252,7 @@ the last change cannot be restored to"
     else
         echo "Nothing uses it yet. The database that was in use, $in_use, is gone from the cluster. To switch to it:"
     fi
-    if [[ "$REPO_DIR" == "$SKALI_DIR" && "$deployment" == demo-production ]]; then
+    if [[ "$REPO_DIR" == "$SKALI_DIR" && "$deployment" == "$SKALI_PRODUCTION_DEPLOYMENT" ]]; then
         echo "  just deploy <version> --database $name     then merge the pull request"
     else
         echo "  set database.name to $name in $values, then 'just cluster-up $deployment'"
@@ -325,8 +325,9 @@ remove_backups() {
     # also checks the name, which goes into the prefix
     deployment_values "$deployment" > /dev/null || exit 1
     namespace="skali-$deployment"
-    [[ "$deployment" != demo-production || -n "$production" ]] ||
-        die "demo-production is the rehearsal of production: its backups are removed only with --production as well"
+    # demo-production stays guarded when another deployment is named production
+    [[ "$deployment" != demo-production && "$deployment" != "$SKALI_PRODUCTION_DEPLOYMENT" || -n "$production" ]] ||
+        die "$deployment is the rehearsal of production: its backups are removed only with --production as well"
     require docker k3d kubectl jq
     require_running_cluster
     refuse_in_use

@@ -248,7 +248,8 @@ lost_database() {
     echo "  just secrets-apply $deployment, just backup-storage-up $deployment, then"
     echo "  just db-restore $deployment --from $database --to \"<time>\""
     local production_flag=""
-    [[ "$deployment" != demo-production ]] || production_flag=" --production"
+    [[ "$deployment" != demo-production && "$deployment" != "$SKALI_PRODUCTION_DEPLOYMENT" ]] ||
+        production_flag=" --production"
     echo "and use it as the README says under Backups. To start without the old data instead,"
     echo "'just db-backups-remove $deployment$production_flag' removes the backups of $deployment."
 }

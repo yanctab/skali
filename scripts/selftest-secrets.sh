@@ -289,6 +289,11 @@ applies_the_rehearsals() {
         [[ "$(applied .metadata.namespace)" == skali-demo-production ]]
 }
 check "in skali the rehearsal's secrets come from deploy/production" applies_the_rehearsals
+applies_the_named_ones() {
+    env -C "$own" PATH="$tmp/bin:$PATH" SKALI_PRODUCTION_DEPLOYMENT=e2e-101 just secrets-apply e2e-101 &&
+        [[ "$(applied .metadata.namespace)" == skali-e2e-101 ]]
+}
+check "SKALI_PRODUCTION_DEPLOYMENT names another deployment with its files in deploy/production" applies_the_named_ones
 
 # just backup-storage-*: docker is a stand-in, which notes its arguments and what
 # it gets in its environment

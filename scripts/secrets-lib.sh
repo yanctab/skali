@@ -1,11 +1,11 @@
 # What the scripts that use a deployment's secrets share: secrets.sh and
 # backup-storage.sh. Sourced after lib.sh, not run.
 
-# The values file of a deployment; it need not exist. In skali's repo the
-# rehearsal, demo-production, has its files in deploy/production.
+# The values file of a deployment; it need not exist. In skali's repo production,
+# which is rehearsed as demo-production, has its files in deploy/production.
 deployment_values() {
     [[ "$1" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "name the deployment, such as demo-production"
-    if [[ "$REPO_DIR" == "$SKALI_DIR" && "$1" == demo-production ]]; then
+    if [[ "$REPO_DIR" == "$SKALI_DIR" && "$1" == "$SKALI_PRODUCTION_DEPLOYMENT" ]]; then
         echo "$REPO_DIR/deploy/production/values.yaml"
     else
         values_file "$1"

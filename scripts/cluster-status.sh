@@ -164,7 +164,8 @@ backups() {
         primary="$(jq -r '.status.currentPrimary // ($database + "-1")' --arg database "$database_name" <<< "$cluster")"
         if grep -q 'Expected empty archive' <<< "$(container_log "$primary" plugin-barman-cloud 0 --tail=200)"; then
             local production_flag=""
-            [[ "$deployment" != demo-production ]] || production_flag=" --production"
+            [[ "$deployment" != demo-production && "$deployment" != "$SKALI_PRODUCTION_DEPLOYMENT" ]] ||
+                production_flag=" --production"
             line backup "not ok" "the name $name is taken: the storage has another database's backups under it"
             detail <<< "They are left as they are, and this database is not backed up.
 To bring the old data back, keep the storage as it is: 'just db-restore $deployment --to \"<time>\"'

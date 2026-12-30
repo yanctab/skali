@@ -890,6 +890,60 @@ and the repo are all that is needed besides.
 A variant's own deployment does the same with `just cluster-up <variant>` in steps 1 and 5, and
 `database.name` in its values file in step 4.
 
+### Checking backups and restore from end to end
+
+```
+just rehearsal-check          run it, and remove what it made
+just rehearsal-check --keep   leave the deployment there, to look at
+```
+
+It runs the steps above on a scratch deployment of its own on the local cluster, `e2e-101`
+(namespace `skali-e2e-101`, backups under `skali-backups/skali-e2e-101/`), with the recipes a person
+uses, and says of each step whether it passed. Run it after a change to backups, restore or deploy,
+and on the `main` that becomes the release, before [every release that touches them](#releases).
+It is skali's own, and not part of `just test`: it needs the local cluster with Argo CD (run
+`just argocd-up` first), your age key, and about a quarter of an hour; it builds two
+releases from your working copy. What it does and says is in
+`~/.local/share/skali/rehearsal-check.log`. It steps through:
+
+1. a scratch deployment with backups, from a release with backups, until `just status` shows a fresh
+   backup and the log being written;
+2. `just deploy` refusing a release from before backups, without `--without-backups`;
+3. Argo CD's page showing no secret that can be read;
+4. going back past a migration: `just deploy` refuses, `just db-restore` shows what it holds, and
+   `just deploy --database` and a merge bring the older version back, with the data from before and
+   not after; then forward again;
+5. deleted data restored;
+6. the deployment removed from the cluster and Argo CD, and brought back from the repo, the key and
+   the storage;
+7. `skali-demo` and `skali-demo-production` being as they were.
+
+**What differs from production:**
+
+- **GitHub is stood in for.** The repo is a bare repo on your machine, which a git server in the
+  cluster's network hands to Argo CD. A `gh` of the script's own answers about releases and the
+  version pull request; merging it moves `main` to its branch, without a review or CI.
+- **The releases are built here** and loaded into the cluster: no CI, no `just release`, no
+  registry and no digests. The newer one adds a migration that only the check has.
+- **A scratch deployment**, not the rehearsal. The environment variable
+  `SKALI_PRODUCTION_DEPLOYMENT` (by default `demo-production`) names it to `just deploy`,
+  `just db-restore` and `just secrets-apply`. Its secrets are a copy of the rehearsal's.
+- **Its own project and ApplicationSet in Argo CD**, made from `production.yaml`. `just argocd-up`
+  is not run, as it also acts on the test environment and the rehearsal.
+- **A lost deployment, not a lost cluster.** Only the namespace and its objects in Argo CD are
+  removed; the cluster, its operators, Argo CD and the running backup storage stay.
+- **No waiting.** It asks Argo CD to look at git at once, and Postgres to close its log, so that it
+  reaches the storage at once and not within five minutes.
+
+**What a person still checks by hand:**
+
+- a release made by CI and published on GitHub, and the version pull request there: its text, the
+  approval and the merge;
+- `just cluster-down` and the steps under [a cluster that is gone](#a-cluster-that-is-gone) as
+  written, with `just argocd-up`, and then `just try`;
+- the age key from the password manager, on a machine that does not have it;
+- Argo CD's page as it looks in a browser.
+
 ## The test environment
 
 ```
@@ -981,6 +1035,13 @@ yet.
 GitHub from the branch `candidate`, where CI checks it, and you merge it there. CI's job `release` then runs `just release` here, after the check
 has passed on the push to `main`. Only that job may write packages and releases. It ends after the release:
 production moves only when a person runs [`just deploy`](#another-release).
+
+**Before a release that touches backups, restore or deploy**, run
+[`just rehearsal-check`](#checking-backups-and-restore-from-end-to-end) on the `main` that
+`just sync` brings to GitHub, and say in the sync pull request that it passed, and on which commit.
+That is any change to the database's backups or restore, `just deploy`, `just db-restore`,
+`just secrets-apply`, or the parts of the chart and of Argo CD that they use. Merging that pull
+request makes the release, so the check comes before the merge.
 
 - **Which commit.** The newest on `main` whose CI has passed, so several quick merges give one
   release, also when their CI runs finish in another order.

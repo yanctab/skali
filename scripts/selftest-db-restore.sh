@@ -452,6 +452,17 @@ refuses_a_short_name_of_production() {
 }
 check "db-backups-remove takes no other name for demo-production" refuses_a_short_name_of_production
 
+# The other name that SKALI_PRODUCTION_DEPLOYMENT gives production is guarded
+# alike, and demo-production stays guarded
+guards_the_named_one_too() {
+    local name
+    for name in e2e-101 demo-production; do
+        ! (export SKALI_PRODUCTION_DEPLOYMENT=e2e-101 && remove_backups "$name" --yes) || { said; return 1; }
+        says_all "removed only with --production" || return 1
+    done
+}
+check "db-backups-remove wants --production for the deployment SKALI_PRODUCTION_DEPLOYMENT names" guards_the_named_one_too
+
 removes_only_its_own() {
     removed_club
     remove_backups club --yes || { said; return 1; }

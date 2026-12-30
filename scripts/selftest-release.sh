@@ -987,6 +987,12 @@ goes_back_with_a_restore() {
 check "just deploy goes back past a migration with a restored database that fits, and else says why not" \
     goes_back_with_a_restore
 
+names_the_set_deployment() {
+    back_past_a_migration || return 1
+    SKALI_PRODUCTION_DEPLOYMENT=e2e-101 switch_refused "just db-restore e2e-101" v0.1.0
+}
+check "just deploy acts on the deployment that SKALI_PRODUCTION_DEPLOYMENT names" names_the_set_deployment
+
 refuses_a_release_without_backups() {
     fresh
     released_and_merged v0.1.0 || return 1

@@ -32,7 +32,7 @@ switch_text() {
     echo "**This switches to the database \`$1\`**, restored from backups. What was written to"
     echo "\`$2\` after the restored time is not in it. It is backed up under its own name."
     echo
-    echo "\`$2\` is kept until \`just db-remove demo-production $2\` removes it."
+    echo "\`$2\` is kept until \`just db-remove $SKALI_PRODUCTION_DEPLOYMENT $2\` removes it."
 }
 
 # database_fits <database> <version file folder>: the database is in the
@@ -40,11 +40,11 @@ switch_text() {
 database_fits() {
     local database="$1" work="$2" pod misfits described
     require docker
-    in_local_deployment demo-production
+    in_local_deployment "$SKALI_PRODUCTION_DEPLOYMENT"
     pod="$("${kube[@]}" get cluster.postgresql.cnpg.io "$database" --ignore-not-found \
         -o 'jsonpath={.status.currentPrimary}' --request-timeout=10s)" || die "the local cluster does not answer"
-    [[ -n "$pod" ]] || die "there is no database $database in the deployment demo-production, so no pull request
-was opened: 'just db-restore demo-production' makes one"
+    [[ -n "$pod" ]] || die "there is no database $database in the deployment $SKALI_PRODUCTION_DEPLOYMENT, so no pull request
+was opened: 'just db-restore $SKALI_PRODUCTION_DEPLOYMENT' makes one"
     "${kube[@]}" exec "$pod" -c postgres --request-timeout=30s -- \
         psql -d skali -qXtA -F $'\t' -v ON_ERROR_STOP=1 \
         -c "SELECT module, version, checksum, description FROM skali.migration_history ORDER BY module, version" \
@@ -196,7 +196,7 @@ opened. 'just deploy $version --without-backups' does it all the same."
 skali refuses a database with migrations it does not know (ADR 0027), and these lie between
 $version and $production, which production runs now:
 $lost
-First restore to a time before they were applied, with 'just db-restore demo-production --to \"<time>\"',
+First restore to a time before they were applied, with 'just db-restore $SKALI_PRODUCTION_DEPLOYMENT --to \"<time>\"',
 then run 'just deploy $version --database <the new database>'."
         older_text "$version" "$production" > "$work/text.md" || die "the text could not be written"
         [[ -z "$switches" ]] || { echo && switch_text "$database" "$current"; } >> "$work/text.md"

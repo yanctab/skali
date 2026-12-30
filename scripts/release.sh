@@ -26,7 +26,7 @@ documentation_and_tests=(
     '\.(test|spec)\.(js|ts|tsx)$'
     '^frontend/smoke/'
     '^backend/crates/testing/'
-    '^scripts/(selftest[a-z-]*|test|chart-test|smoke|contract-[a-z-]*)\.sh$'
+    '^scripts/(selftest[a-z-]*|test|chart-test|smoke|rehearsal-check|contract-[a-z-]*)\.sh$'
     "^${version_file//./\\.}\$"
 )
 
