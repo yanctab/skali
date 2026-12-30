@@ -67,6 +67,11 @@ newer_main() {
 cat > "$tmp/bin/docker" << 'STUB'
 #!/usr/bin/env bash
 echo "docker $*" >> "$STATE/calls"
+# $STATE/start-says is what docker writes when the storage's container cannot start
+if [[ "$1" == start && -e "$STATE/start-says" ]]; then
+    cat "$STATE/start-says" >&2
+    exit 1
+fi
 # the storage of the backups: its container, which $STATE/storage says is running
 # or stopped, else there is none
 if [[ "$*" == "ps "*skali-backup-storage* ]]; then
@@ -389,6 +394,28 @@ starts_a_stopped_storage() {
         ! grep -q '^docker \(run -d\|rm\) ' "$state/calls" || { said; cat "$state/calls"; return 1; }
 }
 check "cluster-up starts a stopped backup storage, and has it start by itself from then on" starts_a_stopped_storage
+
+# What Docker writes when the network that a container was on is gone, as
+# after `just cluster-down`
+remakes_a_storage_without_its_network_quietly() {
+    with_backups stopped
+    printf '%s\n' 'Error response from daemon: failed to set up container networking: network 3f2a9c not found' \
+        'failed to start containers: skali-backup-storage' > "$state/start-says"
+    cluster_just cluster-up || { said; return 1; }
+    made_on_the_kept_volume && ! grep -qE 'Error response from daemon|failed to start containers' "$tmp/said" ||
+        { said; return 1; }
+}
+check "cluster-up makes a storage whose network is gone again, without Docker's error lines" \
+    remakes_a_storage_without_its_network_quietly
+
+shows_why_a_storage_does_not_start() {
+    with_backups stopped
+    echo 'Error response from daemon: error while mounting volume: input/output error' > "$state/start-says"
+    cluster_just cluster-up || { said; return 1; }
+    grep -q '^Error response from daemon: error while mounting volume' "$tmp/said" || { said; return 1; }
+}
+check "cluster-up shows Docker's error when the storage does not start for another reason" \
+    shows_why_a_storage_does_not_start
 
 makes_no_storage_without_a_volume() {
     with_backups
