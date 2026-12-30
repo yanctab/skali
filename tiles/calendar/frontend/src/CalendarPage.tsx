@@ -11,7 +11,7 @@ import {
 } from "@skali/kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarViews } from "./CalendarViews";
-import { NextClashes } from "./Clashes";
+import { ClashCounters, NextClashes } from "./Clashes";
 import { EventDetails, readDescription } from "./EventDetails";
 import { EventForm } from "./EventForm";
 import {
@@ -25,8 +25,9 @@ import {
   type EventFields,
   type WrittenEvent,
 } from "./eventFields";
-import { FilterControls, TeamPicker } from "./FilterControls";
+import { FilterControls, SchedulePicks, TeamPicker } from "./FilterControls";
 import {
+  clashesList,
   emptyText,
   emptyWeekText,
   eventsPath,
@@ -35,8 +36,10 @@ import {
   nothingPlanned,
   onlyClubEvents,
   periodPath,
+  pickedTeams,
   startDay,
   stillThere,
+  type Coach,
   type Filter,
   type Kind,
   type Noun,
@@ -122,6 +125,12 @@ function readSeasons(
   return client.readModule<{ seasons: Season[] }>(moduleId, path).then(({ seasons }) => seasons);
 }
 
+function readCoaches(client: TilePageProps["client"], moduleId: string): Promise<Coach[]> {
+  return client
+    .readModule<{ coaches: Coach[] }>(moduleId, "/games/coaches")
+    .then(({ coaches }) => coaches);
+}
+
 /**
  * What a page opens with: the calendar's timezone, the lists there are to pick
  * from, and what was saved without what is no longer in them.
@@ -131,9 +140,11 @@ export async function openCalendar(
   moduleId: string,
   prefix: string,
   saved: Pick<ReturnType<typeof savedCalendar>, "read">,
+  /** Set where coaches are picked. */
+  withCoaches = false,
 ) {
   // Without one of them the rest of the page is still of use
-  const [shown, named, seasons, timezone] = await Promise.all([
+  const [shown, named, seasons, timezone, coaches] = await Promise.all([
     saved.read().catch(() => null),
     readTeams(client, moduleId, prefix).catch(() => null),
     readSeasons(client, moduleId, prefix).catch(() => null),
@@ -142,15 +153,17 @@ export async function openCalendar(
       // The page then goes by the reader's day
       () => undefined,
     ),
+    withCoaches ? readCoaches(client, moduleId).catch(() => null) : null,
   ]);
   const teams = named?.teams ?? null;
   return {
     colours: named?.colours ?? {},
-    shown: shown && { ...shown, filter: stillThere(shown.filter, teams, seasons) },
+    shown: shown && { ...shown, filter: stillThere(shown.filter, teams, seasons, coaches) },
     teams,
+    coaches: coaches ?? [],
     seasons,
     timezone,
-    failed: teams === null || seasons === null,
+    failed: teams === null || seasons === null || (withCoaches && coaches === null),
   };
 }
 
@@ -163,6 +176,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
   const [teams, setTeams] = useState<string[] | null>(null);
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [colours, setColours] = useState<TeamColours>({});
+  const [coaches, setCoaches] = useState<Coach[]>([]);
   // Counts the lists asked for, so that an answer for an earlier one is dropped
   const list = useRef(0);
   const loading = useRef(false);
@@ -243,7 +257,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
 
   useEffect(() => {
     let wanted = true;
-    openCalendar(client, moduleId, preset.prefix, saved).then((opened) => {
+    openCalendar(client, moduleId, preset.prefix, saved, preset.clashes).then((opened) => {
       if (!wanted) return;
       if (opened.shown) {
         setFilter(opened.shown.filter);
@@ -251,6 +265,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
       }
       setTeams(opened.teams);
       setColours(opened.colours);
+      setCoaches(opened.coaches);
       setSeasons(opened.seasons ?? []);
       setUnlisted(opened.failed);
       setTimezone(opened.timezone);
@@ -259,13 +274,13 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     return () => {
       wanted = false;
     };
-  }, [client, moduleId, preset.prefix, saved]);
+  }, [client, moduleId, preset.prefix, preset.clashes, saved]);
 
   useEffect(() => {
-    if (!preset.clashes) return;
+    if (!preset.clashes || !restored) return;
     let wanted = true;
     setUnchecked(false);
-    readClashes(client, moduleId).then(
+    readClashes(client, moduleId, filter).then(
       (read) => {
         if (wanted) setClashes(read);
       },
@@ -279,7 +294,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     return () => {
       wanted = false;
     };
-  }, [client, moduleId, preset.clashes, changed]);
+  }, [client, moduleId, preset.clashes, restored, filter, changed]);
 
   // A change made here can bring a team or a season, or take one away
   useEffect(() => {
@@ -290,7 +305,8 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
       setColours(read.colours);
     }, unread);
     readSeasons(client, moduleId, preset.prefix).then(setSeasons, unread);
-  }, [client, moduleId, preset.prefix, changed]);
+    if (preset.clashes) readCoaches(client, moduleId).then(setCoaches, unread);
+  }, [client, moduleId, preset.prefix, preset.clashes, changed]);
 
   // As a text, so that the list is not read again when the seasons arrive
   const now = today(timezone);
@@ -357,6 +373,13 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
   function changeView(changed: View) {
     setView(changed);
     save({ filter, view: changed });
+  }
+
+  function showClashes() {
+    const shown = clashesList(filter);
+    setFilter(shown.filter);
+    setView(shown.view);
+    save(shown);
   }
 
   /** Back to how the page opens the first time, with nothing saved. */
@@ -526,6 +549,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     <PageLayout
       title={title}
       lead={lead}
+      foot={clashes && <ClashCounters count={clashes.count} onShow={showClashes} />}
       actions={
         editor && (
           <Button variant="accent" onClick={() => changes.onAdd(dayToAdd(view, start, date))}>
@@ -545,7 +569,13 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
         onShow={showGame}
         focusFacts={focusFacts}
         aside={
-          clashes && <NextClashes clashes={clashes} teams={filter.teams} onShow={openDetails} />
+          clashes && (
+            <NextClashes
+              clashes={clashes}
+              teams={pickedTeams(filter, coaches)}
+              onShow={openDetails}
+            />
+          )
         }
         editing={
           inPane && {
@@ -617,6 +647,11 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
                   picked={filter.teams}
                   onPick={(teams) => change({ ...filter, teams })}
                 />
+              </div>
+            )}
+            {preset.clashes && (
+              <div className="mb-4">
+                <SchedulePicks filter={filter} coaches={coaches} onChange={change} />
               </div>
             )}
             <details>

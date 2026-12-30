@@ -170,3 +170,21 @@ fn a_deleted_users_saved_filters_are_removed_and_no_one_elses() {
         );
     });
 }
+
+#[test]
+fn the_coach_picks_and_ticked_boxes_are_kept_in_the_saved_filter() {
+    run(async {
+        let (app, admin) = app().await;
+        let mut picked = filter("P12");
+        picked["coaches"] = json!(["Kim Berg"]);
+        picked["clashes"] = json!(true);
+        picked["other_halls"] = json!(true);
+        let put = app
+            .send(&admin, "PUT", "/games/filter", picked.clone())
+            .await;
+        assert_eq!(
+            (put.status, saved(&app, &admin, "/games/filter").await),
+            (204, picked)
+        );
+    });
+}

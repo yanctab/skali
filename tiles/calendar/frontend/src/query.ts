@@ -20,30 +20,69 @@ export type Origin = CalendarEvent["origin"];
 /** What is listed. Nothing picked means all there is of it. */
 export interface Filter {
   teams: string[];
+  /** The coaches picked on the game schedule, listed with the picked teams. */
+  coaches: string[];
   /** A season, such as `HT-26`; empty for all. */
   season: string;
   kinds: Kind[];
   origins: Origin[];
   /** Whether club events, those without a team, are listed. */
   club: boolean;
+  /** The boxes of the game schedule: any ticked one lists what matches it. */
+  clashes: boolean;
+  otherHalls: boolean;
 }
 
-export const noFilter: Filter = { teams: [], season: "", kinds: [], origins: [], club: true };
+export const noFilter: Filter = {
+  teams: [],
+  coaches: [],
+  season: "",
+  kinds: [],
+  origins: [],
+  club: true,
+  clashes: false,
+  otherHalls: false,
+};
+
+/** The list with Clashes ticked, which the Clashes button opens. */
+export const clashesList = (filter: Filter) => ({
+  view: "list" as const,
+  filter: { ...filter, clashes: true },
+});
+
+/** A coach as `GET /games/coaches` answers one. */
+export interface Coach {
+  name: string;
+  teams: string[];
+}
 
 /**
- * The filter without what is no longer there to pick: a team or a season that
- * was saved and is gone. A list that could not be read drops nothing.
+ * The teams of what is picked: those picked, and those of the picked coaches.
+ * None is every team.
+ */
+export function pickedTeams(filter: Filter, coaches: Coach[]): string[] {
+  const coached = coaches.filter(({ name }) => filter.coaches.includes(name));
+  return [...new Set([...filter.teams, ...coached.flatMap(({ teams }) => teams)])];
+}
+
+/**
+ * The filter without what is no longer there to pick: a team, a season or a
+ * coach that was saved and is gone. A list that could not be read drops nothing.
  */
 export function stillThere(
   filter: Filter,
   teams: string[] | null,
   seasons: Season[] | null,
+  coaches: Coach[] | null = null,
 ): Filter {
   const gone = seasons !== null && !seasons.some(({ name }) => name === filter.season);
   return {
     ...filter,
     teams: teams ? filter.teams.filter((team) => teams.includes(team)) : filter.teams,
     season: gone ? "" : filter.season,
+    coaches: coaches
+      ? filter.coaches.filter((picked) => coaches.some(({ name }) => name === picked))
+      : filter.coaches,
   };
 }
 
@@ -66,7 +105,7 @@ export function filtersLabel(filter: Filter, page: TeamsOfPage): string {
 export function emptyText(noun: Noun, filter: Filter, page: TeamsOfPage): string {
   const games = noun === "games";
   // Picking teams is not what leaves it empty: they have nothing planned
-  if (filterCount(filter, { ...page, teamPicker: true }) > 0) {
+  if (pickedAbove(filter) || filterCount(filter, { ...page, teamPicker: true }) > 0) {
     return games ? calendarTexts.noMatchingGames : calendarTexts.noMatchingEvents;
   }
   if (filter.teams.length > 0) return nothingPlanned(filter.teams.length);
@@ -75,8 +114,8 @@ export function emptyText(noun: Noun, filter: Filter, page: TeamsOfPage): string
 
 /** What a week that is a list says when there is nothing in it. */
 export function emptyWeekText(noun: Noun, filter: Filter, page: TeamsOfPage): string {
-  const others = filterCount(filter, { ...page, teamPicker: true });
-  if (filter.teams.length > 0 && others === 0) return nothingPlanned(filter.teams.length);
+  const others = pickedAbove(filter) || filterCount(filter, { ...page, teamPicker: true }) > 0;
+  if (filter.teams.length > 0 && !others) return nothingPlanned(filter.teams.length);
   return noun === "games" ? calendarTexts.noGamesThisWeek : calendarTexts.noEventsThisWeek;
 }
 
@@ -108,6 +147,10 @@ export function onlyClubEvents(filter: Filter, { events, ahead, more }: ShownEve
     ahead.every(({ team }) => team === "")
   );
 }
+
+/** Whether what the game schedule keeps in view narrows the list. */
+const pickedAbove = ({ coaches, clashes, otherHalls }: Filter) =>
+  coaches.length > 0 || clashes || otherHalls;
 
 /** Each filter counts once when something is chosen; club events when left out. */
 function filterCount(
@@ -164,17 +207,31 @@ export function periodPath(
   return filtered(list, new URLSearchParams({ from, to }), filter);
 }
 
+/** The path that reads which games clash and how many there are: the boxes narrow the list only. */
+export function clashesPath(filter: Filter): string {
+  const asked = asQuery(new URLSearchParams(), filter).toString();
+  return asked ? `/games/clashes?${asked}` : "/games/clashes";
+}
+
 /** A list's path with what the filter says added to the query. */
-function filtered(
-  list: string,
+function filtered(list: string, query: URLSearchParams, filter: Filter): string {
+  asQuery(query, filter);
+  if (filter.clashes) query.append("clashes", "true");
+  if (filter.otherHalls) query.append("other_halls", "true");
+  return `${list}?${query}`;
+}
+
+/** Adds what the filter says, but for the boxes. */
+function asQuery(
   query: URLSearchParams,
-  { teams, season, kinds, origins, club }: Filter,
-): string {
+  { teams, coaches, season, kinds, origins, club }: Filter,
+): URLSearchParams {
   for (const team of teams) query.append("team", team);
+  for (const coach of coaches) query.append("coach", coach);
   if (season) query.append("season", season);
   for (const kind of kinds) query.append("kind", kind);
   // There are two origins: both picked is as neither
   if (origins.length === 1) query.append("origin", origins[0]!);
   if (!club) query.append("club", "false");
-  return `${list}?${query}`;
+  return query;
 }

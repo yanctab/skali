@@ -1,4 +1,14 @@
-import { Badge, Button, LeadNote, Panel, Row, RowList, SectionTitle, inWords } from "@skali/kit";
+import {
+  Badge,
+  Button,
+  Figures,
+  LeadNote,
+  Panel,
+  Row,
+  RowList,
+  SectionTitle,
+  inWords,
+} from "@skali/kit";
 import { clock, day, gameTitle, type CalendarEvent, type Clashes } from "./schedule";
 import { calendarTexts } from "./texts";
 
@@ -9,6 +19,34 @@ function Lead({ game }: { game: CalendarEvent }) {
       {inWords(day(game.starts_at), { day: "numeric", month: "short" })}
       <LeadNote>{game.all_day ? calendarTexts.allDay : clock(game.starts_at)}</LeadNote>
     </>
+  );
+}
+
+interface ClashCountersProps {
+  count: Clashes["count"];
+  onShow: () => void;
+}
+
+/**
+ * How many games are picked and how many of them clash, on the dark band, with
+ * the way to the list of those.
+ */
+export function ClashCounters({ count, onShow }: ClashCountersProps) {
+  return (
+    <div className="flex flex-wrap items-center gap-4">
+      <div className="w-full max-w-md">
+        <Figures
+          on="dark"
+          figures={[
+            { label: calendarTexts.gamesCounted, value: count.games },
+            { label: calendarTexts.gamesClashing, value: count.clashing },
+          ]}
+        />
+      </div>
+      <Button variant="ghost" onClick={onShow}>
+        {calendarTexts.clashes}
+      </Button>
+    </div>
   );
 }
 

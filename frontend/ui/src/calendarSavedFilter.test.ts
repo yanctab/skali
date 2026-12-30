@@ -9,10 +9,13 @@ import { savedCalendar } from "../../../tiles/calendar/frontend/src/savedFilter"
 const picked = {
   filter: {
     teams: ["P12"],
+    coaches: ["Kim Berg"],
     season: "HT-98",
     kinds: ["match" as const],
     origins: ["manual" as const],
     club: false,
+    clashes: true,
+    otherHalls: true,
   },
   view: "month" as const,
 };
@@ -23,6 +26,9 @@ const kept = {
   kinds: ["match"],
   origins: ["manual"],
   club_events: false,
+  coaches: ["Kim Berg"],
+  clashes: true,
+  other_halls: true,
   view: "month",
 };
 
@@ -58,6 +64,19 @@ it("restores the filter and view from the browser for a visitor", async () => {
   server.set("/games/filter", { ...kept, view: "day" });
   browser.set("games", JSON.stringify(kept));
   expect(await calendar().read()).toEqual(picked);
+});
+
+it("reads a filter saved before coaches could be picked", async () => {
+  const { browser, calendar } = page(false);
+  const added = ["coaches", "clashes", "other_halls"];
+  const old = Object.fromEntries(Object.entries(kept).filter(([key]) => !added.includes(key)));
+  browser.set("games", JSON.stringify(old));
+  expect((await calendar().read())?.filter).toEqual({
+    ...picked.filter,
+    coaches: [],
+    clashes: false,
+    otherHalls: false,
+  });
 });
 
 it("passes over what the browser holds that is no filter", async () => {

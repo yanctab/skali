@@ -61,6 +61,8 @@ pub struct Filter {
     pub limit: Option<i64>,
     /// How many to pass over before the first one given.
     pub offset: i64,
+    /// Only these events; every one when none.
+    pub ids: Option<Vec<i64>>,
 }
 
 /// One page of events.
@@ -94,6 +96,7 @@ pub async fn list(ctx: &Ctx, filter: &Filter) -> Result<Page, sqlx::Error> {
            AND ($8::date IS NULL OR (greatest(starts_at, ends_at - interval '1 microsecond')
                    AT TIME ZONE $7)::date < $8)
            AND ($11::text IS NULL OR status = $11)
+           AND ($12::bigint[] IS NULL OR id = ANY($12))
          ORDER BY starts_at {order}, team {order}, id {order}
          LIMIT $9 OFFSET $10"
     );
@@ -110,6 +113,7 @@ pub async fn list(ctx: &Ctx, filter: &Filter) -> Result<Page, sqlx::Error> {
         .bind(filter.limit.map(|limit| limit + 1))
         .bind(filter.offset)
         .bind(filter.status.map(Status::as_str))
+        .bind(filter.ids.as_deref())
         .fetch_all(ctx.db())
         .await?;
     let timezone = zone::of(ctx);

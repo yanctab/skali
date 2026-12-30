@@ -7,6 +7,7 @@ import {
   type TilePageProps,
 } from "@skali/kit";
 import { calendarTexts } from "./texts";
+import { clashesPath, noFilter, type Filter } from "./query";
 
 /** An event as `GET /events` answers it. */
 export interface CalendarEvent {
@@ -50,10 +51,15 @@ export interface Clashes {
   games: ClashingGame[];
   /** Each team's coaches, by its name; none for a visitor. */
   coaches: Partial<Record<string, string[]>>;
+  /** The coming games of what is picked, and those of them that clash. */
+  count: { games: number; clashing: number };
 }
 
-export const readClashes = (client: TilePageProps["client"], moduleId: string) =>
-  client.readModule<Clashes>(moduleId, "/games/clashes");
+export const readClashes = (
+  client: TilePageProps["client"],
+  moduleId: string,
+  filter: Filter = noFilter,
+) => client.readModule<Clashes>(moduleId, clashesPath(filter));
 
 /** Each clashing game's mark, by its id. */
 export type ClashMarks = Partial<Record<number, ClashKind>>;

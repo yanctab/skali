@@ -44,6 +44,7 @@ const clashing = (event: CalendarEvent, other: number): ClashingGame => ({
 const clashes: Clashes = {
   games: [clashing(derby, 2), clashing(final, 1)],
   coaches: { P12: ["Kim Berg"], F11: ["Kim Berg", "Bo Berg"] },
+  count: { games: 2, clashing: 2 },
 };
 
 afterEach(() => setLanguage("en"));
@@ -84,7 +85,7 @@ it("lists the coaches of the game's team in its details", () => {
 });
 
 it("has no coaches row for a visitor, who is told none", () => {
-  const unnamed = { games: clashes.games, coaches: {} };
+  const unnamed = { games: clashes.games, coaches: {}, count: clashes.count };
   expect(facts(final, unnamed)).not.toContain(">Coaches<");
 });
 
@@ -127,7 +128,11 @@ it("lists in Next clashes only the clashes of the picked teams", () => {
 });
 
 it("says so when no clash is coming", () => {
-  const element = NextClashes({ clashes: { games: [], coaches: {} }, teams: [], onShow() {} });
+  const element = NextClashes({
+    clashes: { games: [], coaches: {}, count: clashes.count },
+    teams: [],
+    onShow() {},
+  });
   expect(renderToStaticMarkup(element as ReactElement)).toContain("No clashes are coming");
 });
 
