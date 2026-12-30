@@ -1759,7 +1759,7 @@ async fn admin_tiles(
         .map_err(|error| error.to_string())?;
     match command {
         TilesCommand::List => {
-            let tiles = auth::admin::list_tiles(&pool, modules, layout)
+            let tiles = auth::admin::list_tiles(&pool, modules, layout, None)
                 .await
                 .map_err(|error| error.to_string())?;
             return serde_json::to_string_pretty(&serde_json::json!({ "tiles": tiles }))
@@ -2870,6 +2870,31 @@ mod tests {
                 ["tile.granted", "tile.revoked"].map(String::from).to_vec()
             )
         );
+    }
+
+    #[tokio::test]
+    async fn admin_tiles_list_gives_the_plain_title_in_a_swedish_deployment() {
+        use skali_module_api::Tile;
+        let (db, _pool) = db_with_admin().await;
+        let modules = vec![Module::new("board").tile(
+            Tile::new("board")
+                .title("Board")
+                .title_in("sv", "Styrelsen")
+                .available_with("board.read"),
+        )];
+        let mut layout = PanelLayout::of_all(&modules);
+        layout.language = Some(Language::Sv);
+        let listed = admin_tiles(
+            Some(&db.url()),
+            "ann@club.example",
+            TilesCommand::List,
+            &modules,
+            &layout,
+        )
+        .await
+        .unwrap();
+        let json: serde_json::Value = serde_json::from_str(&listed).unwrap();
+        assert_eq!(json["tiles"][0]["title"], "Board");
     }
 
     #[tokio::test]

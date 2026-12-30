@@ -220,6 +220,11 @@ pub fn as_text(description: &Description) -> String {
         out.push_str(&format!("\n{} {}\n", module.id, module.version));
         for tile in module.tiles {
             out.push_str(&format!("  tile        {} ({})\n", tile.id, tile.title));
+            for (field, texts) in [("title", &tile.titles), ("description", &tile.descriptions)] {
+                for (code, text) in texts {
+                    out.push_str(&format!("    {:<16}{text}\n", format!("{field} {code}")));
+                }
+            }
         }
         for permission in &module.permissions {
             let tile = match permission.tile {
@@ -403,6 +408,53 @@ mod tests {
         assert_eq!(
             json["migrations"][0]["checksum"].as_str().map(str::len),
             Some(64)
+        );
+    }
+
+    /// One tile with a Swedish title and description, and one without.
+    fn modules_with_swedish() -> Vec<Module> {
+        vec![Module::new("hello")
+            .tile(
+                Tile::new("hello")
+                    .title("Hello")
+                    .description("Says hello")
+                    .title_in("sv", "Hej")
+                    .description_in("sv", "Säger hej"),
+            )
+            .tile(Tile::new("plain").title("Plain"))]
+    }
+
+    #[test]
+    fn the_json_gives_every_language_of_a_tiles_texts_and_nothing_more_for_one_without() {
+        let modules = modules_with_swedish();
+        let json = serde_json::to_value(describe(build("demo"), &modules, layout())).unwrap();
+        let tiles = &json["modules"][0]["tiles"];
+        let without = tiles[1].as_object().unwrap();
+        assert_eq!(
+            (
+                &tiles[0]["title"],
+                &tiles[0]["titles"],
+                &tiles[0]["descriptions"],
+                without.contains_key("titles") || without.contains_key("descriptions"),
+            ),
+            (
+                &serde_json::json!("Hello"),
+                &serde_json::json!({ "sv": "Hej" }),
+                &serde_json::json!({ "sv": "Säger hej" }),
+                false
+            )
+        );
+    }
+
+    #[test]
+    fn the_text_lists_the_other_languages_of_a_tile() {
+        let modules = modules_with_swedish();
+        let text = as_text(&describe(build("demo"), &modules, layout()));
+        assert!(
+            text.contains(
+                "  tile        hello (Hello)\n    title sv        Hej\n    description sv  Säger hej\n  tile        plain (Plain)\n"
+            ),
+            "{text}"
         );
     }
 

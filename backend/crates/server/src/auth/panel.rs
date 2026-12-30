@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use super::access::{decide_tile, Decision};
 use super::store::TileSetting;
 use super::Principal;
+use crate::language::Language;
 use crate::{PanelLayout, TileEntry};
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -65,8 +66,8 @@ pub struct Panel {
     pub sections: Vec<PanelSection>,
 }
 
-/// The panel of `layout` for `principal`: every tile it lists with its state,
-/// in the layout's sections and order. Only whether a tile is on and who was granted it comes
+/// The panel of `layout` for `principal`, with the tiles' texts in `language`:
+/// every tile it lists with its state, in the layout's sections and order. Only whether a tile is on and who was granted it comes
 /// from `settings`. A hidden tile is left out for whoever may not use it, a
 /// switched-off one and one without a page for whoever is not an admin, and an
 /// empty section for everyone.
@@ -75,6 +76,7 @@ pub fn panel_for(
     modules: &[Module],
     layout: &PanelLayout,
     settings: &HashMap<String, TileSetting>,
+    language: Language,
 ) -> Panel {
     let is_admin = matches!(principal, Principal::User(user) if user.is_admin);
     let built: HashMap<&str, (&Module, &Tile)> = modules
@@ -108,8 +110,8 @@ pub fn panel_for(
         Some(PanelTile {
             id: tile.id.clone(),
             module: module.id.clone(),
-            title: tile.title.clone(),
-            description: tile.description.clone(),
+            title: tile.title_for(language.code()).to_string(),
+            description: tile.description_for(language.code()).to_string(),
             icon: tile.icon.clone(),
             route: tile.route.clone(),
             state,
@@ -196,6 +198,17 @@ mod tests {
         })
     }
 
+    fn anonymous(layout: &PanelLayout) -> Panel {
+        let principal = Principal::Anonymous;
+        panel_for(
+            &principal,
+            &modules(),
+            layout,
+            &HashMap::new(),
+            Language::En,
+        )
+    }
+
     fn off(tile: &str) -> HashMap<String, TileSetting> {
         HashMap::from([(tile.to_string(), setting(false, Vec::new()))])
     }
@@ -205,7 +218,7 @@ mod tests {
     }
 
     fn panel(principal: &Principal, settings: &HashMap<String, TileSetting>) -> Panel {
-        panel_for(principal, &modules(), &layout(), settings)
+        panel_for(principal, &modules(), &layout(), settings, Language::En)
     }
 
     fn tiles(panel: &Panel) -> impl Iterator<Item = &PanelTile> {
@@ -270,7 +283,7 @@ mod tests {
                 {"id": "news"}
             ]}"#,
         );
-        let panel = panel_for(&Principal::Anonymous, &modules(), &layout, &HashMap::new());
+        let panel = anonymous(&layout);
         assert_eq!(
             states(&panel),
             [
@@ -324,7 +337,13 @@ mod tests {
         let layout = layout_of(&format!(
             r#"{{"name": "Example Club", "header": {header}}}"#
         ));
-        panel_for(principal, &modules(), &layout, &HashMap::new())
+        panel_for(
+            principal,
+            &modules(),
+            &layout,
+            &HashMap::new(),
+            Language::En,
+        )
     }
 
     const HEADER: &str = r#"{"label": "Members", "heading": "Welcome",
@@ -356,7 +375,7 @@ mod tests {
     fn a_blank_name_or_header_text_counts_as_none() {
         let layout =
             layout_of(r#"{"name": " ", "header": {"label": "", "heading": "  ", "shown": true}}"#);
-        let panel = panel_for(&Principal::Anonymous, &modules(), &layout, &HashMap::new());
+        let panel = anonymous(&layout);
         assert_eq!(texts(&panel), (None, [None; 3], true));
     }
 }

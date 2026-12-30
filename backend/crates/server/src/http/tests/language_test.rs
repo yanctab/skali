@@ -48,3 +48,75 @@ async fn a_module_reads_the_stored_language_else_the_panel_configs_else_english(
         ["en", "sv", "en"]
     );
 }
+
+/// The title, and on the panel the description, of each tile in a list.
+fn texts_of(tiles: &serde_json::Value) -> Vec<serde_json::Value> {
+    let tiles = tiles.as_array().expect("a list of tiles");
+    tiles
+        .iter()
+        .map(|tile| json!([tile["title"], tile["description"]]))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_swedish_panel_and_the_admins_lists_give_a_tiles_swedish_texts_else_its_plain_ones() {
+    let db = crate::testdb::TestDb::new().await;
+    let says = Module::new("says")
+        .tile(
+            Tile::new("says")
+                .title("Says")
+                .description("Says things")
+                .title_in("sv", "Säger")
+                .description_in("sv", "Säger saker")
+                .available_with("says.read")
+                .route("/says"),
+        )
+        .tile(
+            Tile::new("plain")
+                .title("Plain")
+                .description("Has one language")
+                .available_with("says.read")
+                .route("/plain"),
+        )
+        .permissions([Permission::new("read", Rule::Public).tile("says")]);
+    let mut state = AppState {
+        modules: Arc::new(vec![says]),
+        ..state_with_admin(&db, "correct horse").await
+    };
+    state.layout = Arc::new(
+        crate::panel_config::parse(
+            br#"{"name": "Example Club", "language": "sv",
+                 "tiles": [{"id": "says"}, {"id": "plain"}]}"#,
+            &["says", "plain"],
+        )
+        .expect("a valid config"),
+    );
+    store::record_tiles_seen(&state.pool, &state.modules)
+        .await
+        .unwrap();
+    for tile in ["says", "plain"] {
+        store::add_grant(&state.pool, tile, &crate::auth::access::Grant::Public)
+            .await
+            .unwrap();
+    }
+    let cookie = ann_cookie(&state).await;
+
+    let panel = json_get(&state, "/api/panel", &cookie).await;
+    let admins = json_get(&state, "/api/admin/tiles", &cookie).await;
+    let anns = json_get(&state, "/api/admin/users/1/tiles", &cookie).await;
+
+    let swedish = json!(["Säger", "Säger saker"]);
+    let plain = json!(["Plain", "Has one language"]);
+    assert_eq!(
+        [
+            texts_of(&panel["sections"][0]["tiles"]),
+            texts_of(&admins["tiles"]),
+            texts_of(&anns["tiles"]),
+        ],
+        [
+            vec![swedish, plain],
+            vec![json!(["Säger", null]), json!(["Plain", null])],
+            vec![json!(["Säger", null]), json!(["Plain", null])],
+        ]
+    );
+}

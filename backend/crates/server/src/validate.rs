@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use skali_module_api::{Module, Rule, ADMIN_ROLE, PLATFORM_ID};
 
 use crate::auth::audit::PLATFORM_ACTION_PARTS;
+use crate::language::Language;
 
 /// Returns every problem found; an empty list means the set is valid.
 pub fn validate(modules: &[Module]) -> Vec<String> {
@@ -102,6 +103,19 @@ pub fn validate(modules: &[Module]) -> Vec<String> {
                     "{}: migration {version} description must be one line of text",
                     module.id
                 ));
+            }
+        }
+
+        for tile in &module.tiles {
+            for (field, texts) in [("title", &tile.titles), ("description", &tile.descriptions)] {
+                for code in texts.keys() {
+                    if Language::from_code(code).is_none() {
+                        problems.push(format!(
+                            "{}: tile '{}' has a {field} in the unknown language '{code}'",
+                            module.id, tile.id
+                        ));
+                    }
+                }
             }
         }
 
@@ -462,6 +476,25 @@ mod tests {
                 "id {id:?}: {problems}"
             );
         }
+    }
+
+    #[test]
+    fn a_language_skali_does_not_know_on_a_tile_is_refused() {
+        let module = Module::new("hello")
+            .tile(
+                Tile::new("hello")
+                    .title_in("se", "Hej")
+                    .description_in("SV", "Säger hej")
+                    .available_with("hello.read"),
+            )
+            .permissions([Permission::new("read", Rule::Public)]);
+        assert_eq!(
+            validate(&[module]),
+            [
+                "hello: tile 'hello' has a title in the unknown language 'se'",
+                "hello: tile 'hello' has a description in the unknown language 'SV'"
+            ]
+        );
     }
 
     #[test]

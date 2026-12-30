@@ -12,6 +12,8 @@ pub fn module() -> Module {
             Tile::new("hello")
                 .title("Hello")
                 .description("A demo tile that shows skali is running")
+                .title_in("sv", "Hej")
+                .description_in("sv", "En demotile som visar att skali körs")
                 .icon("hand")
                 .available_with("hello.read")
                 .route("/hello"),
@@ -20,6 +22,8 @@ pub fn module() -> Module {
             Tile::new("hello-admin")
                 .title("Hello settings")
                 .description("Set the greeting the Hello tile shows")
+                .title_in("sv", "Inställningar för Hej")
+                .description_in("sv", "Välj vilken hälsning tilen Hej visar")
                 .icon("settings")
                 .available_with("hello.write")
                 .route("/hello/admin")

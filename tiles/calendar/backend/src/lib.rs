@@ -37,6 +37,8 @@ pub fn module() -> Module {
             Tile::new("calendar")
                 .title("Club calendar")
                 .description("Every event of the club")
+                .title_in("sv", "Klubbkalender")
+                .description_in("sv", "Klubbens alla aktiviteter")
                 .icon("calendar-days")
                 .available_with("calendar.read")
                 .route("/calendar"),
@@ -45,6 +47,8 @@ pub fn module() -> Module {
             Tile::new("team-calendar")
                 .title("Team calendar")
                 .description("Your teams' events and the club's")
+                .title_in("sv", "Lagkalender")
+                .description_in("sv", "Dina lags och klubbens aktiviteter")
                 .icon("calendar-days")
                 .available_with("calendar.team.read")
                 .route("/calendar/team"),
@@ -53,6 +57,8 @@ pub fn module() -> Module {
             Tile::new("games")
                 .title("Game schedule")
                 .description("The upcoming games of every team")
+                .title_in("sv", "Matchschema")
+                .description_in("sv", "Alla lags kommande matcher")
                 .icon("calendar-days")
                 .available_with("calendar.games.read")
                 .route("/calendar/games"),
@@ -61,6 +67,8 @@ pub fn module() -> Module {
             Tile::new("calendar-admin")
                 .title("Calendar settings")
                 .description("Set up where the calendar comes from")
+                .title_in("sv", "Kalenderinställningar")
+                .description_in("sv", "Ställ in varifrån kalendern kommer")
                 .icon("calendar-cog")
                 .available_with("calendar.configure")
                 .route("/calendar/admin")
@@ -70,6 +78,8 @@ pub fn module() -> Module {
             Tile::new("weekend-post-admin")
                 .title("Weekend post settings")
                 .description("Set how the weekend post looks, reads and is mailed")
+                .title_in("sv", "Inställningar för helginlägget")
+                .description_in("sv", "Ställ in hur helginlägget ser ut, skrivs och mejlas")
                 .icon("palette")
                 .available_with("calendar.post.configure")
                 .route("/calendar/weekend-post-admin")
@@ -79,6 +89,8 @@ pub fn module() -> Module {
             Tile::new("calendar-sync")
                 .title("Sync calendar")
                 .description("Fetch the latest events from the calendar")
+                .title_in("sv", "Synka kalendern")
+                .description_in("sv", "Hämta de senaste aktiviteterna till kalendern")
                 .icon("refresh-cw")
                 .available_with("calendar.sync")
                 .route("/calendar/sync"),
@@ -88,6 +100,8 @@ pub fn module() -> Module {
             Tile::new("calendar-edit")
                 .title("Edit calendar")
                 .description("Add, change and delete events in the calendar")
+                .title_in("sv", "Redigera kalendern")
+                .description_in("sv", "Lägg till, ändra och radera aktiviteter i kalendern")
                 .icon("calendar-plus")
                 .available_with("calendar.edit")
                 .visibility(Visibility::Hidden),
@@ -96,6 +110,8 @@ pub fn module() -> Module {
             Tile::new("weekend-post")
                 .title("Weekend post")
                 .description("The coming weekend, ready to post")
+                .title_in("sv", "Helginlägg")
+                .description_in("sv", "Den kommande helgen, klar att publicera")
                 .icon("image")
                 .available_with("calendar.post")
                 .route("/calendar/weekend-post"),
