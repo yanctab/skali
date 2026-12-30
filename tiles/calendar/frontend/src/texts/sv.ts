@@ -488,6 +488,7 @@ export const sv: typeof en = {
   pairByNameNone: "Efter namn: inget lag har det namnet",
   unpaired: "Okopplat",
   pairedCoaches: (names: string) => `Ledare: ${names}`,
+  sharedPair: (others: string) => `Samma lag är också kopplat till ${others}.`,
   noCalendarTeams: "Inga lag i kalendern än. De visas efter en synkning.",
   calendarTeamsUnread: "Lagen kunde inte hämtas. Ladda om sidan och försök igen.",
   pairSaved: (name: string) => `Laget för ${name} sparades.`,

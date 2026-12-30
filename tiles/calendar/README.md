@@ -26,6 +26,9 @@ tab of Calendar settings an admin can choose the team instead, or "No team", als
 its name would pair; the choice is stored, and holds until it is set back to "By name". While the
 chosen team is gone from `teams`, the calendar team is unpaired, not paired by its name again, and
 the dropdown shows "No team". An unpaired team has no coaches.
+Two calendar teams may be paired with the same team, as two calendar names can be one team; both
+rows then say so. A choice made with a pointer or in the opened list is saved at once; keys that
+move through the closed list save on Enter or on leaving the list, and Escape takes the move back.
 
 ## Team colours
 

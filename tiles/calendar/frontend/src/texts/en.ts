@@ -478,6 +478,7 @@ export const en = {
   pairByNameNone: "By name: no team has this name",
   unpaired: "Unpaired",
   pairedCoaches: (names: string) => `Coaches: ${names}`,
+  sharedPair: (others: string) => `The same team is also paired with ${others}.`,
   noCalendarTeams: "No teams in the calendar yet. They appear after a sync.",
   calendarTeamsUnread: "The teams could not be loaded. Reload the page to try again.",
   pairSaved: (name: string) => `Saved the team for ${name}.`,

@@ -191,8 +191,9 @@ name.
 |---|---|---|
 | `skali teams sync [--dry-run] [--json] --as <email>` | `teams.configure` | imports the teams on the team list, with their coaches and practices |
 
-A sync prints the numbers of teams added and updated (a team whose name or group changed; coaches
-and practices do not count), and then a line for each of these:
+A sync prints the numbers of teams added and updated (a team whose name or group changed, or whose
+page now gives other coach names; the coaches' order and roles and the practices do not count), and
+then a line for each of these:
 
 | Line | Means |
 |---|---|

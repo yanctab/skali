@@ -92,6 +92,20 @@ export function refusal(error: unknown, name: string): string {
   return teamsTexts.teamUnsure(name);
 }
 
+/**
+ * What the last action did, or why it did not. It stays at the foot of the
+ * screen: seen wherever the action was, without the page being moved.
+ */
+export function Said({ said, refused }: { said: string | null; refused: string | null }) {
+  return (
+    <div className={said || refused ? "sticky bottom-4 z-10" : "sr-only"}>
+      {refused && <Message>{refused}</Message>}
+      {/* There from the start, so that a screen reader hears it fill */}
+      <div role="status">{said && <Panel>{said}</Panel>}</div>
+    </div>
+  );
+}
+
 interface TeamsTabProps {
   client: Client;
   moduleId: string;
@@ -113,31 +127,33 @@ export function TeamsTab({ client, moduleId, teams, failed, reload }: TeamsTabPr
   const [said, setSaid] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
-  const notice = useRef<HTMLParagraphElement>(null);
-  const refused = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState<Editing>(null);
   const tab = useRef<HTMLDivElement>(null);
-  // The form that was cancelled, whose button gets the focus back
-  const cancelled = useRef<Editing>(null);
-
-  // What is said is brought into view: the row whose button was pressed may
-  // have moved, and the focus with it
-  useEffect(() => {
-    if (said) notice.current?.focus();
-    if (message) refused.current?.focus();
-  }, [said, message]);
+  // The form that was closed, whose button gets the focus back; `still` after a
+  // save, when the page is not to be moved
+  const closed = useRef<{ form: Editing; still: boolean } | null>(null);
 
   useEffect(() => {
-    if (editing !== null || cancelled.current === null) return;
-    const button = `[data-opens="${opener(cancelled.current)}"]`;
-    tab.current?.querySelector<HTMLElement>(button)?.focus();
-    cancelled.current = null;
+    if (editing !== null || closed.current === null) return;
+    const { form, still } = closed.current;
+    const button = `[data-opens="${opener(form)}"]`;
+    tab.current?.querySelector<HTMLElement>(button)?.focus({ preventScroll: still });
+    closed.current = null;
   }, [editing]);
 
   /** Opens a form, or with null cancels the open one. */
   function open(next: Editing) {
-    cancelled.current = next === null ? editing : null;
+    closed.current = next === null ? { form: editing, still: false } : null;
+    // What was said of the last action is over
+    setSaid(null);
+    setMessage(null);
     setEditing(next);
+  }
+
+  /** Closes the form whose save is done. */
+  function close() {
+    closed.current = { form: editing, still: true };
+    setEditing(null);
   }
 
   /**
@@ -210,7 +226,7 @@ export function TeamsTab({ client, moduleId, teams, failed, reload }: TeamsTabPr
           : client.writeModule(moduleId, "POST", "/admin/teams", values),
       ofTeam(name),
       team ? teamsTexts.teamSaved(name) : teamsTexts.teamAdded(name),
-      () => setEditing(null),
+      close,
     );
     return wrong?.words ?? null;
   };
@@ -227,7 +243,7 @@ export function TeamsTab({ client, moduleId, teams, failed, reload }: TeamsTabPr
       () => writeEntry(client, moduleId, team.id, kind, entry, values),
       (error) => entryRefusal(error, team.name),
       done(),
-      () => setEditing(null),
+      close,
     );
   };
   const deleteEntry = ({ team, kind, entry }: AskedEntry) =>
@@ -245,20 +261,7 @@ export function TeamsTab({ client, moduleId, teams, failed, reload }: TeamsTabPr
     );
 
   // Not above the first panel, where the band is
-  const notices = (
-    <>
-      {failed && <Message>{teamsTexts.loadFailed}</Message>}
-      {message && (
-        <div ref={refused} tabIndex={-1}>
-          <Message>{message}</Message>
-        </div>
-      )}
-      {/* There from the start, so that a screen reader hears it fill */}
-      <p ref={notice} role="status" tabIndex={-1} className={said ? "" : "sr-only"}>
-        {said}
-      </p>
-    </>
-  );
+  const notices = failed && <Message>{teamsTexts.loadFailed}</Message>;
 
   const userPath = (team: AdminTeam, coach: AdminCoach) =>
     `${entryPath(team.id, "coach", coach.id)}/user`;
@@ -267,13 +270,7 @@ export function TeamsTab({ client, moduleId, teams, failed, reload }: TeamsTabPr
     team: AdminTeam,
     write: () => Promise<void>,
     done: string,
-  ): Promise<unknown> =>
-    change(
-      write,
-      (error) => entryRefusal(error, team.name),
-      done,
-      () => setEditing(null),
-    );
+  ): Promise<unknown> => change(write, (error) => entryRefusal(error, team.name), done, close);
   const links: Links = {
     readUsers: (name) =>
       client.readModule<UserList>(moduleId, `/admin/users?like=${encodeURIComponent(name)}`),
@@ -347,6 +344,8 @@ export function TeamsTab({ client, moduleId, teams, failed, reload }: TeamsTabPr
           onCancel={() => setAskedEntry(null)}
         />
       )}
+      {/* Last, so that it can stay at the foot of the screen */}
+      <Said said={said} refused={message} />
     </div>
   );
 }
@@ -426,7 +425,7 @@ export interface Links {
 
 interface RosterProps {
   links: Links;
-  /** What the last change did, or why one did not: shown in the first panel. */
+  /** That the teams could not be read: shown in the first panel. */
   notices?: ReactNode;
   teams: AdminTeam[];
   editing: Editing;

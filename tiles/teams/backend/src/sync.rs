@@ -167,6 +167,7 @@ async fn read(
             }
         }
     }
+    changes.renamed(&listed, &pages, &coached);
     match run {
         Some(run) => {
             run::progress(db, run, listed.len(), 0, None)

@@ -708,7 +708,7 @@ fn the_result_names_teams_without_coaches_unread_lines_and_lost_coaches() {
                 "2 added, 0 updated\n\
                  without coaches: B /b\n\
                  unread: A /a: we meet outside",
-                "0 added, 0 updated\n\
+                "0 added, 1 updated\n\
                  had coaches, now none: A /a\n\
                  without coaches: A /a\n\
                  without coaches: B /b",
@@ -1141,6 +1141,88 @@ fn a_dry_run_names_the_coaches_without_a_user_as_the_sync_then_does() {
                     { "team": "Walkers", "coach": "David Example" }
                 ]),
                 named.to_vec()
+            )
+        );
+    });
+}
+
+/// The names of the first team's coaches, as an admin is given them.
+async fn coach_order(app: &TestApp) -> Vec<String> {
+    let admin = app.admin().await;
+    let teams = app.send(&admin, "GET", "/admin/teams", json!(null)).await;
+    let coaches = teams.body["teams"][0]["coaches"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let names = coaches.iter().map(|coach| coach["name"].as_str().unwrap());
+    names.map(str::to_string).collect()
+}
+
+#[test]
+fn a_sync_keeps_the_order_of_the_coaches_added_by_hand() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/youth-red", "Youth Red")])).await;
+        let first = ["Coaches", "Bo Example", "Maria Example"];
+        site.serve("/youth-red", 200, &team_page(&first));
+        sync(&app).await.unwrap();
+        let admin = app.admin().await;
+        let id = with_ids(&app).await[0].0;
+        for name in ["Cecilia Example", "Anna Example"] {
+            let coach = json!({ "name": name, "role": "" });
+            let path = format!("/admin/teams/{id}/coaches");
+            app.send(&admin, "POST", &path, coach).await;
+        }
+        let before = coach_order(&app).await;
+        let then = ["Coaches", "BO EXAMPLE", "David Example"];
+        site.serve("/youth-red", 200, &team_page(&then));
+        sync(&app).await.unwrap();
+        assert_eq!(
+            (before[2..].to_vec(), coach_order(&app).await),
+            (
+                vec!["Cecilia Example".to_string(), "Anna Example".to_string()],
+                [
+                    "BO EXAMPLE",
+                    "David Example",
+                    "Cecilia Example",
+                    "Anna Example"
+                ]
+                .map(str::to_string)
+                .to_vec()
+            )
+        );
+    });
+}
+
+#[test]
+fn a_changed_coach_name_counts_the_team_as_updated_in_a_run_and_a_dry_run() {
+    run(async {
+        let (site, app) = club(&list_of(&[("/youth-red", "Youth Red"), ("/b", "B")])).await;
+        sync(&app).await.unwrap();
+        // Only the order and a role differ: no name has changed
+        let page = |names: [&str; 2]| team_page(&["Coaches", names[0], names[1]]);
+        site.serve("/b", 200, &page(["Anna Example", "Bertil Example"]));
+        sync(&app).await.unwrap();
+        site.serve("/b", 200, &page(["Bertil Example", "Anna Example"]));
+        let same = sync(&app).await.unwrap();
+        site.serve("/youth-red", 200, &team_page(&["Coaches", "Anna Sample"]));
+        let planned = dry_run(&app).await;
+        let json = app.command(ADMIN, &["sync", "--dry-run", "--json"]).await;
+        let json: Value = serde_json::from_str(&json.unwrap()).unwrap();
+        let said = sync(&app).await.unwrap();
+        assert_eq!(
+            (
+                same.as_str(),
+                planned.lines().last(),
+                json["updated"].clone(),
+                json["teams"][0]["path"].clone(),
+                said.as_str()
+            ),
+            (
+                "0 added, 0 updated",
+                Some("0 would be added, 1 updated"),
+                json!(1),
+                json!("/youth-red"),
+                "0 added, 1 updated"
             )
         );
     });

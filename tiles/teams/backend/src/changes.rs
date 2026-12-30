@@ -112,12 +112,7 @@ pub fn between(listed: &[Listed], stored: &HashMap<String, Stored>) -> Changes {
                 }
                 Some(_) => return None,
             };
-            Some(Change {
-                change,
-                name: team.name.clone(),
-                group: team.group.clone(),
-                path: team.path.clone(),
-            })
+            Some(Change::of(change, team))
         })
         .collect();
     let count = |kind| teams.iter().filter(|team| team.change == kind).count();
@@ -157,6 +152,17 @@ fn delisted(listed: &[Listed], stored: &HashMap<String, Stored>) -> Vec<Named> {
         .collect()
 }
 
+impl Change {
+    fn of(change: Kind, team: &Listed) -> Self {
+        Change {
+            change,
+            name: team.name.clone(),
+            group: team.group.clone(),
+            path: team.path.clone(),
+        }
+    }
+}
+
 impl From<&Listed> for Named {
     fn from(team: &Listed) -> Self {
         Named {
@@ -190,13 +196,43 @@ impl Changes {
         )
     }
 
-    /// Adds what the page of a team says; `coached` and `practised` are the
+    /// Counts as updated a team whose page now gives other coach names than
+    /// are stored in `coached`; the order and the roles of the names are none.
+    pub fn renamed(
+        &mut self,
+        listed: &[Listed],
+        pages: &[Option<Reading>],
+        coached: &HashMap<String, Vec<String>>,
+    ) {
+        let sorted = |mut names: Vec<String>| {
+            names.sort();
+            names
+        };
+        for (team, page) in listed.iter().zip(pages) {
+            // A page that was not read says nothing
+            let Some(read) = page else { continue };
+            if self.teams.iter().any(|change| change.path == team.path) {
+                continue;
+            }
+            let before = coached.get(&team.path).cloned().unwrap_or_default();
+            let now = read.coaches.iter().map(|coach| coach.name.clone());
+            if sorted(before) != sorted(now.collect()) {
+                self.teams.push(Change::of(Kind::Updated, team));
+                self.updated += 1;
+            }
+        }
+        // In the order of the list, as the others are
+        self.teams
+            .sort_by_key(|change| listed.iter().position(|team| team.path == change.path));
+    }
+
+    /// Adds what the page of a team says; `coached` and `practised` have the
     /// paths of the teams that had coaches and practices from their page.
     pub fn read(
         &mut self,
         team: &Listed,
         read: &Reading,
-        coached: &HashSet<String>,
+        coached: &HashMap<String, Vec<String>>,
         practised: &HashSet<String>,
     ) {
         let named = Named::from(team);
@@ -204,7 +240,7 @@ impl Changes {
             self.lost_practices.push(named.clone());
         }
         if read.coaches.is_empty() {
-            if coached.contains(&team.path) {
+            if coached.contains_key(&team.path) {
                 self.lost_coaches.push(named.clone());
             }
             self.without_coaches.push(named);
