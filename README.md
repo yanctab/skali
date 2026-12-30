@@ -48,7 +48,8 @@ An early skeleton. What works today:
   Users page or with `skali admin users register --name <name> --as <admin>`. Such a user cannot
   log in and gets no mail until an admin adds an address, which invites them. The
   `skali admin users` commands that take `--email` also take `--id`. A module lists and registers
-  users with `ctx.users()` and is told of a deletion with `on_user_deleted`;
+  users with `ctx.users()`, which also gives who holds one of the module's own tiles,
+  and is told of a deletion with `on_user_deleted`;
 - groups and grants, through the Groups page, the admin API and `skali admin`: who is in
   which group and which groups get which tile;
 - the `hello` demo tile, and `just new-tile <id>`, which creates a tile with a backend and one
