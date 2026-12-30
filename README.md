@@ -828,6 +828,10 @@ new database is removed, and you can try an earlier time. The range that `just d
 when the log was last written, and Postgres also writes it when nothing changed, so the last change
 can be earlier than the end of the range.
 
+While there is one backup and no log has been written since it, only the moment of that backup can
+be restored: `just db-restore` names it, and takes that time and no other. Later times can be
+restored to once the log has been written, within five minutes of a change.
+
 Nothing uses the restored database until you switch to it, and Argo CD leaves it alone. The
 database's name is the value `database.name` of the chart, `database` by default. The rehearsal
 switches with `just deploy <version> --database <name>` and a merge; the version may be the one that
