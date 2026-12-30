@@ -511,4 +511,15 @@ export const en = {
   noTeam: "No team",
   teamsFirstAskAdmin:
     "Set up and sync the teams first: ask an administrator to do it in Teams settings.",
+
+  // Clashes on the Game schedule
+  coaches: "Coaches",
+  clashes: "Clashes",
+  nextClashes: "Next clashes",
+  noClashes: "No clashes are coming.",
+  showGame: "Show that game",
+  withGame: (title: string) => `With ${title}`,
+  sharedCoaches: (names: string, count: number) =>
+    `${count === 1 ? "Shared coach" : "Shared coaches"}: ${names}`,
+  clashesUnread: "The clashes could not be checked. Reload the page to try again.",
 };

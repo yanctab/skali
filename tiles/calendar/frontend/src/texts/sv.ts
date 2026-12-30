@@ -521,4 +521,15 @@ export const sv: typeof en = {
   noTeam: "Inget lag",
   teamsFirstAskAdmin:
     "Ställ in och synka lagen först: be en administratör göra det i Laginställningar.",
+
+  // Clashes on the Game schedule
+  coaches: "Ledare",
+  clashes: "Krockar",
+  nextClashes: "Kommande krockar",
+  noClashes: "Inga krockar framöver.",
+  showGame: "Visa den matchen",
+  withGame: (title: string) => `Med ${title}`,
+  sharedCoaches: (names: string, count: number) =>
+    `${count === 1 ? "Gemensam ledare" : "Gemensamma ledare"}: ${names}`,
+  clashesUnread: "Krockarna kunde inte kontrolleras. Ladda om sidan och försök igen.",
 };

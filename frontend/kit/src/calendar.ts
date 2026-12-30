@@ -62,7 +62,7 @@ export function lastDay(startsAt: string, endsAt: string): string {
 }
 
 /** The kinds of clash, the worst first. */
-const worstFirst: ClashKind[] = ["no-coach", "clash", "tight", "same-cup"];
+const worstFirst: ClashKind[] = ["no-coach", "clash", "tight", "same-cup", "not-final"];
 
 /** The marks of some events, each once: clashes the worst first, then requests. */
 export function marksOf(events: GridEvent[]) {

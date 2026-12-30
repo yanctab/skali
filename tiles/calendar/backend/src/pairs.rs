@@ -38,6 +38,36 @@ fn named<'a>(roster: &'a [Team], name: &str) -> Option<&'a Team> {
     named.next().filter(|_| named.next().is_none())
 }
 
+/// The team of `teams` that `name` of the calendar is. A pair chosen by hand
+/// holds over the name; while its team is gone, it is unpaired (ADR 0036 §5).
+fn paired<'a>(
+    roster: &'a [Team],
+    by_hand: &HashMap<String, Option<i64>>,
+    name: &str,
+) -> Option<&'a Team> {
+    match by_hand.get(name) {
+        None => named(roster, name),
+        // "No team"; and a chosen team that is gone is not paired by its name
+        // again
+        Some(chosen) => chosen.and_then(|id| roster.iter().find(|team| team.id == id)),
+    }
+}
+
+/// The team of `teams` of each paired team of the calendar, by the calendar's
+/// name of it.
+pub async fn paired_teams(ctx: &Ctx) -> Result<HashMap<String, Team>, sqlx::Error> {
+    let roster = ctx.ask(Roster).await?;
+    let by_hand = repo::team_pairs(ctx.db()).await?.into_iter().collect();
+    let names = events::teams(ctx.db(), None).await?;
+    Ok(names
+        .into_iter()
+        .filter_map(|name| {
+            let team = paired(&roster, &by_hand, &name)?.clone();
+            Some((name, team))
+        })
+        .collect())
+}
+
 /// A team of the calendar, with what it is paired with.
 #[derive(Debug, Serialize)]
 #[serde(crate = "skali_module_api::serde")]
@@ -55,8 +85,7 @@ pub struct CalendarTeam {
     pub colour: Option<i16>,
 }
 
-/// Every team that has an event in the calendar, by name. A pair chosen by
-/// hand holds over the name; while its team is gone, it is unpaired.
+/// Every team that has an event in the calendar, by name.
 pub async fn calendar_teams(ctx: &Ctx, roster: &[Team]) -> Result<Vec<CalendarTeam>, sqlx::Error> {
     let by_hand: HashMap<String, Option<i64>> =
         repo::team_pairs(ctx.db()).await?.into_iter().collect();
@@ -65,20 +94,11 @@ pub async fn calendar_teams(ctx: &Ctx, roster: &[Team]) -> Result<Vec<CalendarTe
     Ok(names
         .into_iter()
         .map(|name| {
-            let name_match = named(roster, &name);
-            let (team, by_hand) = match by_hand.get(&name) {
-                None => (name_match, false),
-                // "No team"; and a chosen team that is gone counts as
-                // unpaired, not paired by its name again (ADR 0036 §5)
-                Some(chosen) => (
-                    chosen.and_then(|id| roster.iter().find(|team| team.id == id)),
-                    true,
-                ),
-            };
+            let team = paired(roster, &by_hand, &name);
             CalendarTeam {
                 team_id: team.map(|team| team.id),
-                by_hand,
-                name_match: name_match.map(|team| team.id),
+                by_hand: by_hand.contains_key(&name),
+                name_match: named(roster, &name).map(|team| team.id),
                 coaches: team
                     .into_iter()
                     .flat_map(|team| &team.coaches)

@@ -12,6 +12,7 @@ export const en = {
   clash: "Clash",
   tight: "Tight",
   sameCup: "Same cup",
+  notFinal: "Not final",
   noCoach: "No coach",
   draft: "Draft",
   requested: "Requested",

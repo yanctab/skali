@@ -398,11 +398,39 @@ The game schedule's routes are its own, so that its grant opens nothing else.
 | Route | Permission | Answers |
 |---|---|---|
 | `GET /games` | `calendar.games.read` | `200 {"games": [...], "more"}`: the events of kind `match` and `cup`, as [`GET /events`](#reading-events) gives them. It takes the same parameters and refuses the same; `kind` only narrows the two, so that another kind lists nothing |
+| `GET /games/clashes` | `calendar.games.read` | `200 {"games", "coaches"}`: the coming games that [clash](#clashes), the earliest first, each as `GET /games` gives it with `clash`, its mark (`clash`, `tight` or `not-final`), and `clashes`, a list of `{"with", "mark", "coaches"}`: the other game's `id` and the shared coaches' names. `coaches` holds each team's coaches under the calendar's name of it. To a visitor both `coaches` are empty |
 | `GET /games/events/{id}/description` | `calendar.games.read` | as `GET /events/{id}/description`, of a match or a cup only; another event is `404` |
 | `GET /games/seasons` | `calendar.games.read` | as `GET /seasons`, counting matches and cups only |
 | `GET /games/teams` | `calendar.games.read` | as `GET /teams`, the teams with a match or a cup |
 | `GET /games/may-edit` | `calendar.games.read` | as `GET /may-edit` |
 | `GET /games/timezone` | `calendar.games.read` | as `GET /timezone` |
+
+### Clashes
+
+The clashes are of the coming matches that are not cancelled; cups have none yet. They are part of
+`calendar.games.read`, so a visitor who is given the game schedule sees them. A game's coaches are
+those of the team of `teams` that its team is [paired](#teams) with; an unpaired team has none.
+Coaches linked to one user are one person, whatever their names; a coach linked to no user has no
+clashes, also where another coach has the same name.
+
+A coach is busy from the gathering to the end of a game, and of an all-day one from its start to its
+end. Between two games that share a coach:
+
+- **Clash**: the busy times overlap.
+- **Tight**: they do not overlap, the halls differ, and less than 30 minutes are between one's end
+  and the other's gathering.
+
+Two games of one team are never a clash by their times. Two rules go by the day:
+
+- **One team in two halls** on a day is a Clash.
+- **Three halls in a day**: where one coach's games of a day are in three halls or more, each change
+  of hall between two teams' games is a Clash, also where the two are Tight.
+
+Halls are compared ignoring case and spaces. A match without a venue likely has no final time
+either, so where a rule marks it, the mark is **Not final**: an overlap, Tight where the halls cannot
+be told, one team on a day, and three halls in a day where a match without a venue may be the third
+hall (then every change of hall of that day is Not final). A game takes its worst mark: Clash, then
+Tight, then Not final. A played game has no mark and takes no part.
 
 ### Saved filters
 
@@ -887,6 +915,13 @@ said then.
 
 The game schedule is the same page. It says "games" where the club calendar says "events", its
 "Kinds" are Match and Cup, and it has no switch for club events.
+
+It also marks the games that [clash](#clashes), in all four views, with the mark's word, whatever
+the filters show. A game's details list its coaches and each clash, with the other game and, for a
+logged-in user, the shared coaches; "Show that game" opens that game's details in their place.
+"Next clashes" lists every coming clash with a game of the picked teams, the earliest first: in the
+column of the details while no game is open, and under the calendar where the window is narrower
+than 70rem.
 
 ## MCP
 

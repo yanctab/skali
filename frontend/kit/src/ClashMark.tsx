@@ -1,12 +1,14 @@
 import { kitTexts } from "./texts";
 
-export type ClashKind = "clash" | "tight" | "same-cup" | "no-coach";
+export type ClashKind = "clash" | "tight" | "same-cup" | "not-final" | "no-coach";
 
 const fills: Record<ClashKind, string> = {
   clash: "bg-danger text-surface",
   tight: "bg-accent text-on-accent",
   // The mildest, and so the quietest
   "same-cup": "bg-field text-text",
+  // A quieter Tight: it may clash, once the time is final
+  "not-final": "bg-accent-tint text-accent-ink",
   "no-coach": "bg-text text-surface",
 };
 
@@ -16,6 +18,7 @@ export const clashWord = (kind: ClashKind): string =>
     clash: kitTexts.clash,
     tight: kitTexts.tight,
     "same-cup": kitTexts.sameCup,
+    "not-final": kitTexts.notFinal,
     "no-coach": kitTexts.noCoach,
   })[kind];
 
