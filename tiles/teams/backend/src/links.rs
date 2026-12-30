@@ -26,14 +26,39 @@ pub struct Like {
     like: Option<String>,
 }
 
+/// Whether two names are one name: the same words, whatever the capitals and
+/// the spaces.
+fn same_name(one: &str, other: &str) -> bool {
+    let words = |name: &str| {
+        name.to_lowercase()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    words(one) == words(other)
+}
+
 /// `GET /admin/users`: the users a coach can be linked to, those whose name
-/// matches `like` first, and whether the one asking may register one.
+/// matches `like` first, each with whether it has that very name, and whether
+/// the one asking may register one.
 pub async fn list(ctx: Ctx, query: Result<Query<Like>, QueryRejection>) -> Response {
     let like = query.ok().and_then(|Query(query)| query.like);
     // For the page alone: skali checks it when a user is registered
     let can_register = ctx.actor().user().is_some_and(|user| user.is_admin);
     match ctx.users().list(like.as_deref()).await {
-        Ok(users) => Json(json!({ "users": users, "can_register": can_register })).into_response(),
+        Ok(users) => {
+            let users: Vec<_> = users
+                .into_iter()
+                .map(|user| {
+                    let same = like
+                        .as_deref()
+                        .is_some_and(|like| same_name(&user.name, like));
+                    json!({ "id": user.id, "name": user.name, "status": user.status,
+                            "same_name": same })
+                })
+                .collect();
+            Json(json!({ "users": users, "can_register": can_register })).into_response()
+        }
         Err(error) => error.into_response(),
     }
 }
@@ -66,9 +91,24 @@ pub async fn link(
     }
 }
 
+/// How a user is registered for a coach.
+#[derive(Default, Deserialize)]
+#[serde(crate = "skali_module_api::serde", default)]
+pub struct RegisterBody {
+    /// The coach is another person than the users who have their name.
+    new_person: bool,
+}
+
 /// `POST /admin/teams/{id}/coaches/{coach}/user`: registers a user with the
-/// coach's name and links it. Only an admin may, which skali checks.
-pub async fn register(ctx: Ctx, Path((team, coach)): Path<(i64, i64)>) -> Response {
+/// coach's name and links it. Only an admin may, which skali checks. While a
+/// user has the name, only as a `new_person`.
+pub async fn register(
+    ctx: Ctx,
+    Path((team, coach)): Path<(i64, i64)>,
+    body: Result<Json<RegisterBody>, JsonRejection>,
+) -> Response {
+    // A body that says nothing is not a yes
+    let new_person = body.map(|Json(body)| body).unwrap_or_default().new_person;
     let found: Result<Option<(String, Option<UserId>)>, _> =
         sqlx::query_as("SELECT name, user_id FROM teams.coach WHERE id = $1 AND team_id = $2")
             .bind(coach)
@@ -82,6 +122,17 @@ pub async fn register(ctx: Ctx, Path((team, coach)): Path<(i64, i64)>) -> Respon
         Ok(None) => return refused(StatusCode::NOT_FOUND, "coach_unknown"),
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
+    // Who is no admin is refused by `register`, and told nothing of the users
+    let admin = ctx.actor().user().is_some_and(|user| user.is_admin);
+    if admin && !new_person {
+        match ctx.users().list(None).await {
+            Ok(users) if users.iter().any(|user| same_name(&user.name, &name)) => {
+                return refused(StatusCode::CONFLICT, "name_exists");
+            }
+            Ok(_) => {}
+            Err(error) => return error.into_response(),
+        }
+    }
     let user = match ctx.users().register(&name).await {
         Ok(user) => user,
         Err(error) => return error.into_response(),

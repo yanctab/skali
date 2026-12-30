@@ -75,7 +75,10 @@ A coach may be linked to a user of skali (ADR 0037), and one user to several coa
 stores the user's id only, no name and no email address. On the Teams tab an admin picks a user, in
 a list with those whose name has the coach's name in it first, or presses **Register as new
 user**, which makes a registered user with the coach's name and links it. Only an administrator of
-skali can register; the button is not there for others. A team with a coach without a user is
+skali can register; the button is not there for others. When a user, with an account or without,
+already has the coach's name (capitals and extra spaces do not matter), **Register as new user**
+first warns and names them, and the admin picks one of them or presses **Register a new user
+anyway** for a different person with the same name. A team with a coach without a user is
 marked, unless it is removed.
 
 A link stays while the coach's name is on the team's page, whatever heading it is under; capitals do
@@ -107,9 +110,9 @@ Under `/api/modules/teams`. Refusals are `{"reason": "..."}`.
 | `POST /admin/teams/{id}/practices` | `teams.configure` | takes `weekday` such as `monday`, `starts_at` and `ends_at` such as `17:00`, and the optional `venue` and `note`; the same answers |
 | `PUT /admin/teams/{id}/coaches/{coach}`, `.../practices/{practice}` | `teams.configure` | the same bodies; `204`; `400`, `404` or `409` with a reason |
 | `DELETE /admin/teams/{id}/coaches/{coach}`, `.../practices/{practice}` | `teams.configure` | `204`, and the manual entry is gone; `404` or `409` with a reason |
-| `GET /admin/users?like=<name>` | `teams.configure` | `200 {"users": ..., "can_register": ...}`, every account that is not deleted with `id`, `name` and `status`, those whose name has `like` in it first; `can_register` is whether the caller is an admin |
+| `GET /admin/users?like=<name>` | `teams.configure` | `200 {"users": ..., "can_register": ...}`, every account that is not deleted with `id`, `name`, `status` and `same_name` (whether its name is `like`, whatever the capitals and extra spaces), those whose name has `like` in it first; `can_register` is whether the caller is an admin |
 | `PUT /admin/teams/{id}/coaches/{coach}/user` | `teams.configure` | takes `user`, an id; `204`; `400` with a reason; `404` with `coach_unknown` |
-| `POST /admin/teams/{id}/coaches/{coach}/user` | `teams.configure`, and an admin | registers a user with the coach's name and links it; `201 {"id": ...}`, the user's; `403` with `forbidden`; `404` with `coach_unknown`; `409` with `coach_linked` |
+| `POST /admin/teams/{id}/coaches/{coach}/user` | `teams.configure`, and an admin | registers a user with the coach's name and links it; takes the optional `new_person`; `201 {"id": ...}`, the user's; `403` with `forbidden`; `404` with `coach_unknown`; `409` with `coach_linked`, or with `name_exists` when a user has the name and `new_person` is not true |
 | `DELETE /admin/teams/{id}/coaches/{coach}/user` | `teams.configure` | `204`, and the coach has no user; `404` with `coach_unknown` |
 | `GET /admin/source` | `teams.configure` | `200 {"source": ..., "defaults": ..., "crawled_teams": <n>}`; `source` is null until one is saved, `defaults` is what the form starts from, `crawled_teams` counts the active crawled teams |
 | `PUT /admin/source` | `teams.configure` | takes the source and the optional `confirmed`; `200` with the source as saved; `400` with a reason; `409` with `address_elsewhere` and `crawled_teams` for an address on [another website](#a-changed-address) that is not confirmed |
@@ -148,6 +151,7 @@ with a weekday) and, while it is running, `progress` (`read` and
 | `coach_invalid`, `practice_invalid` | the body is not a coach or a practice |
 | `user_unknown` | there is no account with that id, or it is deleted |
 | `coach_linked` | the coach has a user already, so none is registered |
+| `name_exists` | a user has the coach's name, so none is registered unless as a `new_person` |
 | `link_invalid` | the body has no user id |
 
 ## Manual teams

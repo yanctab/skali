@@ -140,3 +140,59 @@ fn only_an_admin_is_offered_register_and_may_do_it() {
         );
     });
 }
+
+/// How many users there are, as the Teams tab lists them.
+async fn user_count(app: &TestApp, admin: &Caller) -> usize {
+    let answer = app.get(admin, "/admin/users").await;
+    answer.body["users"].as_array().expect("users").len()
+}
+
+#[test]
+fn register_makes_no_user_when_one_has_the_coach_s_name() {
+    run(async {
+        let (app, admin) = stored().await;
+        app.register_user("bo  BERG").await;
+        let before = user_count(&app, &admin).await;
+        let link = link_of(&app, "Youth Red").await;
+        let refused = app.send(&admin, "POST", &link, json!({})).await;
+        assert_eq!(
+            (
+                refused.status,
+                &refused.body["reason"],
+                user_count(&app, &admin).await
+            ),
+            (409, &json!("name_exists"), before)
+        );
+    });
+}
+
+#[test]
+fn the_list_says_which_users_have_the_coach_s_name() {
+    run(async {
+        let (app, admin) = stored().await;
+        app.register_user("bo  BERG").await;
+        app.register_user("Bo Bergman").await;
+        let listed = app.get(&admin, "/admin/users?like=Bo%20Berg").await;
+        let same: Vec<&Value> = listed.body["users"]
+            .as_array()
+            .expect("users")
+            .iter()
+            .filter(|user| user["same_name"] == true)
+            .map(|user| &user["name"])
+            .collect();
+        assert_eq!(same, [&json!("bo  BERG")], "{}", listed.body);
+    });
+}
+
+#[test]
+fn a_new_person_is_registered_though_a_user_has_the_name() {
+    run(async {
+        let (app, admin) = stored().await;
+        let first = app.register_user("Bo Berg").await;
+        let link = link_of(&app, "Youth Red").await;
+        let new_person = json!({ "new_person": true });
+        let registered = app.send(&admin, "POST", &link, new_person).await;
+        assert_eq!(registered.status, 201, "{}", registered.body);
+        assert_ne!(registered.body["id"], json!(first));
+    });
+}

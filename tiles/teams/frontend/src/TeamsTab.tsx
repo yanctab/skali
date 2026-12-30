@@ -280,10 +280,11 @@ export function TeamsTab({ client, moduleId, teams, failed, reload }: TeamsTabPr
         () => client.writeModule(moduleId, "PUT", userPath(team, coach), { user }),
         teamsTexts.userLinked(coach.name),
       ),
-    onRegister: (team, coach) =>
+    onRegister: (team, coach, newPerson) =>
       changeLink(
         team,
-        () => client.writeModule(moduleId, "POST", userPath(team, coach), {}),
+        () =>
+          client.writeModule(moduleId, "POST", userPath(team, coach), { new_person: newPerson }),
         teamsTexts.userRegisteredAndLinked(coach.name),
       ),
     onUnlink: (team, coach) =>
@@ -419,7 +420,7 @@ export function Question({ team, onConfirm, onCancel }: QuestionProps) {
 export interface Links {
   readUsers: (name: string) => Promise<UserList>;
   onLink: (team: AdminTeam, coach: AdminCoach, user: number) => Promise<unknown>;
-  onRegister: (team: AdminTeam, coach: AdminCoach) => Promise<unknown>;
+  onRegister: (team: AdminTeam, coach: AdminCoach, newPerson: boolean) => Promise<unknown>;
   onUnlink: (team: AdminTeam, coach: AdminCoach) => Promise<unknown>;
 }
 
@@ -500,7 +501,7 @@ export function Roster({
           coach={coach}
           readUsers={links.readUsers}
           onLink={(user) => links.onLink(team, coach, user)}
-          onRegister={() => links.onRegister(team, coach)}
+          onRegister={(newPerson) => links.onRegister(team, coach, newPerson)}
           onUnlink={() => links.onUnlink(team, coach)}
           onCancel={() => onEdit(null)}
         />
