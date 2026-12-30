@@ -10,8 +10,10 @@ import {
   compareNames,
 } from "@skali/kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AskForNewTime } from "./AskForNewTime";
 import { CalendarViews } from "./CalendarViews";
 import { ClashCounters, NextClashes } from "./Clashes";
+import { DraftList } from "./DraftList";
 import { EventDetails, readDescription } from "./EventDetails";
 import { EventForm } from "./EventForm";
 import {
@@ -49,6 +51,7 @@ import {
   type OwnLink,
   type Season,
 } from "./query";
+import { mayAsk, useRequests } from "./requests";
 import { afterReset, savedCalendar, type Shown } from "./savedFilter";
 import {
   clashMarks,
@@ -239,6 +242,8 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
   const opened = useRef(0);
   // What opened the form, which has the focus again when it closes
   const [back] = useState(focusBack);
+  // What the reader may ask a new time for: of the game schedule only
+  const requests = useRequests(client, moduleId, preset.clashes === true, changed);
 
   useEffect(() => {
     readMayEdit(client, moduleId, preset.prefix).then(
@@ -607,6 +612,18 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
         clashes={clashes}
         onShow={showGame}
         focusFacts={focusFacts}
+        asking={(event) =>
+          mayAsk(requests.mine, event, new Date()) && (
+            <AskForNewTime
+              client={client}
+              moduleId={moduleId}
+              game={event}
+              draft={requests.mine?.drafts.find(({ game }) => game.id === event.id)}
+              timezone={timezone}
+              onDraft={requests.reload}
+            />
+          )
+        }
         aside={
           clashes &&
           (clashes.group ? (
@@ -726,6 +743,10 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
           {(failed || unlisted) && <Message>{words.unread}</Message>}
           {refused && <Message>{refused}</Message>}
           {unchecked && <Message>{calendarTexts.clashesUnread}</Message>}
+          {requests.unread && <Message>{calendarTexts.requestsUnread}</Message>}
+          {requests.mine && requests.mine.drafts.length > 0 && (
+            <DraftList drafts={requests.mine.drafts} onOpen={openDetails} />
+          )}
           {deleting && (
             <ConfirmDialog
               destructive
