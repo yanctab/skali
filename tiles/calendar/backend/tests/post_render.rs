@@ -551,3 +551,29 @@ fn a_malformed_name_or_one_for_no_row_is_refused() {
         }
     });
 }
+
+#[test]
+fn a_teams_calendar_colour_does_not_colour_the_post() {
+    run(async {
+        let dir = Dir::new();
+        let app = with_games(&dir).await;
+        let admin = app.admin().await;
+        let drawn = |name: &str| {
+            let out = dir.file(name);
+            let app = &app;
+            async move {
+                app.command(ADMIN, &render(PNG, &out)).await.unwrap();
+                std::fs::read(out).unwrap()
+            }
+        };
+        let before = drawn("before.png").await;
+
+        let recoloured = json!({ "team": "P12", "colour": 7 });
+        let answer = app
+            .send(&admin, "PUT", "/admin/teams/colour", recoloured)
+            .await;
+
+        assert_eq!(answer.status, 204, "{}", answer.body);
+        assert!(drawn("after.png").await == before, "the post changed");
+    });
+}

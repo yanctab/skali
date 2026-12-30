@@ -1,13 +1,14 @@
 import { Checkbox, FormField, Hint, MultiSelect, Select, Switch } from "@skali/kit";
 import type { ReactNode } from "react";
 import type { Filter, Kind, Season } from "./query";
-import { kindName, kinds as everyKind } from "./schedule";
+import { kindName, kinds as everyKind, type TeamColours } from "./schedule";
 import { calendarTexts } from "./texts";
 
 interface FilterControlsProps {
   filter: Filter;
   /** The names there are to pick from. */
   teams: string[];
+  colours?: TeamColours;
   seasons: Season[];
   /** The kinds there are to pick from; every kind without it. */
   kinds?: Kind[];
@@ -20,6 +21,7 @@ interface FilterControlsProps {
 export function FilterControls({
   filter,
   teams,
+  colours,
   seasons,
   kinds = [...everyKind],
   clubSwitch = true,
@@ -35,6 +37,7 @@ export function FilterControls({
           label={calendarTexts.teams}
           empty={calendarTexts.allTeams}
           options={teams}
+          colours={colours}
           picked={filter.teams}
           onPick={(teams) => change({ teams })}
         />
@@ -83,18 +86,22 @@ export function FilterControls({
 interface TeamPickerProps {
   /** The names there are to pick from; null until they are read. */
   teams: string[] | null;
+  colours?: TeamColours;
   picked: string[];
   onPick: (picked: string[]) => void;
+  /** Where nothing picked lists all teams, rather than asks for one. */
+  all?: boolean;
 }
 
-/** The teams of a calendar that is about teams: always in view. */
-export function TeamPicker({ teams, picked, onPick }: TeamPickerProps) {
+/** The team dropdown at the top of a calendar, always in view. */
+export function TeamPicker({ teams, colours, picked, onPick, all }: TeamPickerProps) {
   if (teams?.length === 0) return <p>{calendarTexts.noTeams}</p>;
   return (
     <MultiSelect
       label={calendarTexts.teams}
-      empty={calendarTexts.pickTeams}
+      empty={all ? calendarTexts.allTeams : calendarTexts.pickTeams}
       options={teams ?? []}
+      colours={colours}
       picked={picked}
       onPick={onPick}
     />

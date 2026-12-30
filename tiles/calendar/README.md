@@ -27,6 +27,21 @@ its name would pair; the choice is stored, and holds until it is set back to "By
 chosen team is gone from `teams`, the calendar team is unpaired, not paired by its name again, and
 the dropdown shows "No team". An unpaired team has no coaches.
 
+## Team colours
+
+Each team of the calendar has one of the kit's sixteen team colours, numbered 1 to 16. A team is
+given its colour when it is first seen, in a sync or in an event added by hand: the lowest that no
+team has, and once all sixteen are taken the one the fewest teams have. It keeps the colour across
+syncs, also while it has no event. An admin changes it on the Teams tab of Calendar settings, where
+two teams may be given the same one. The colours are fixed and do not follow the theme.
+
+The colour is a dot beside the team's name: in the team dropdown, on the events in every view, on
+the Team row of an event's details and on the Teams tab. Events themselves are grey, whatever their
+kind, which a day and a week write on them in small text; club events have no dot. The colours say whose an
+event is and nothing else.
+
+The weekend post does not use them: its chips have the two colours of [its look](#the-look).
+
 ## Tiles
 
 | Id | Title | Icon | Who gets it | On the panel when locked |
@@ -121,6 +136,7 @@ Schema `calendar`:
 | `post_mail_held` | those told when the weekly mail is held: `id`, `address` (unique ignoring case), `created_at`; at most 50, with the rules of `post_mail_recipient` |
 | `post_sending` | one sending of a weekend's post: `id`, `saturday`, `scheduled` (true for the weekly mail, of which there is one per weekend; no new row is false: such rows are of sends to one address by an earlier version), `result` (see [the weekly mail](#the-weekly-mail); empty while under way or when interrupted), `reason`, `reached` and `unreached` (ids of `post_mail_recipient`: who got the post, and who the last attempt could not send to), `sent_by` (the id of the user who sent it to everyone by hand; empty for the weekly mail), `held_game` and `held_side` (of a held weekend whose name is too wide; `reason` then holds the picture's [`picture_refused`](#post-picture)), `held_told` (whether the telling mail went out), `at` |
 | `team_pair` | the pairs chosen by hand: `team` (a team of the calendar) and `team_id` (its id in `teams`, with no key to it) |
+| `team_colour` | each team's colour: `team` (a team of the calendar) and `colour` (1 to 16) |
 | `run` | `id`, `source_id` (deleted with the source), `trigger` (`manual` for the button, `cli` for the command, or `schedule` for the tick), `actor_user_id` (the user's id only, ADR 0016; empty for the tick), `started_at`, `finished_at`, `result` (`ok`, `failed` or `stopped`), `added`, `updated`, `cancelled`, `deleted`, `error`, `skipped` (`jsonb`: the events of the feed that could not be read, each with `title`, `date` and `reason`) |
 
 `manual` events are written only as in [Manual events](#manual-events), and no sync touches them.
@@ -292,8 +308,9 @@ A source is written as `{"name", "sync_daily", "kind": "svenskalag", "url", "tea
 
 | Route | Permission | Answers |
 |---|---|---|
-| `GET /admin/teams` | `calendar.configure` | `200 {"teams": [...], "roster": [...]}`: the calendar's teams by name, each with `name`, `team_id` (the paired team, or null), `by_hand`, `name_match` (the team its name alone pairs it with, or null) and `coaches` (names); and the teams of `teams`, each with `id`, `name` and `group` |
+| `GET /admin/teams` | `calendar.configure` | `200 {"teams": [...], "roster": [...]}`: the calendar's teams by name, each with `name`, `team_id` (the paired team, or null), `by_hand`, `name_match` (the team its name alone pairs it with, or null) and `coaches` (names) and `colour` (1 to 16); and the teams of `teams`, each with `id`, `name` and `group` |
 | `PUT /admin/teams/pair` with `{"team", "team_id", "unpaired"}` | `calendar.configure` | pairs the calendar's team by hand, or by its name again when `team_id` is null; with `"unpaired": true` and a null `team_id` it is "No team", unpaired whatever its name (`by_hand` true, `team_id` null): `204`; `404 {"reason": "calendar_team_unknown"}`; `400 {"reason": "team_unknown"}` or `"pair_invalid"` |
+| `PUT /admin/teams/colour` with `{"team", "colour"}` | `calendar.configure` | gives the calendar's team that colour, 1 to 16: `204`, and `calendar.team.coloured` in the audit log; `404 {"reason": "calendar_team_unknown"}`; `400 {"reason": "colour_invalid"}` |
 | `GET /admin/sources` | `calendar.configure` | `200 {"sources": [...]}`, by name: each as above with `id` and `events`, the number of its stored events |
 | `POST /admin/sources` | `calendar.configure` | `201` with the source; `400 {"reason": "name_empty"}`, `"url_not_https"` or `"source_invalid"` (not of this shape); `409 {"reason": "name_taken"}` |
 | `PUT /admin/sources/{id}` | `calendar.configure` | replaces the source: `200` with it; refused as above, and `404 {"reason": "source_unknown"}` |
@@ -314,7 +331,7 @@ A run is `{"id", "trigger", "started_at", "finished_at", "result", "added", "upd
 |---|---|---|
 | `GET /events` | `calendar.read` | `200 {"events": [...], "more"}`, the earliest first |
 | `GET /seasons` | `calendar.read` | `200 {"seasons": [{"name", "starts_on", "ends_on", "teams"}]}`: every half year that has an event, the newest first, with the team names in it, sorted. An event that lasts into a second half year counts in both |
-| `GET /teams` | `calendar.read` | `200 {"teams": [...]}`: the distinct team names on stored events, sorted |
+| `GET /teams` | `calendar.read` | `200 {"teams": [...], "colours": {...}}`: the distinct team names on stored events, sorted, and each one's [colour](#team-colours) by its name |
 | `GET /may-edit` | `calendar.read` | `200 {"may_edit"}`: whether the caller has `calendar.edit`, which the page asks before it shows the controls |
 | `GET /timezone` | `calendar.read` | `200 {"timezone"}`: the zone the calendar tells times in (skali's), by which a page knows what day it is |
 
@@ -779,30 +796,37 @@ The sample that the `weekend-post` page shows is the saved look drawn with 5 mad
 Four views of the same events, picked in a row above them: **List**, **Day**, **Week** and
 **Month**. The club calendar and the team calendar open in the week, the game schedule in the list.
 
-The **list** is grouped by day, each row led by its time and marked with its team, its kind and,
+The **list** is grouped by day, each row led by its time and marked with its team, with its colour
+before the title, its kind and,
 for a `manual` event, "Added in skali". A cancelled event is struck through and marked. The list
 starts today and reads 50 events at a time: "Show later events" reads on, and "Earlier" reads back.
 
 **Day**, **week** and **month** show one period, from Monday in a week and a month, with
-"Previous", "Today" and "Next". Each reads everything of its period. A colour tells the kind, and a
-cancelled event is struck through.
+"Previous", "Today" and "Next". Each reads everything of its period. Events are grey, each with its
+team's [colour](#team-colours) as a dot, and a cancelled event is struck through. A day and a week
+write the kind of each event small.
 - A day and a week are a grid of hours, at least 08 to 20. Events that overlap sit side by side;
   all-day events and those that end on a later day sit in a row at the top. Where there is no room
   for seven columns, a week is the list grouped by day.
+- A month writes no kind, so that its days stay low.
 - A month shows each day's first three events and "+N more", or on a narrow screen a dot for each
-  kind, with a key that names the colours. A tap on a day opens it in the day view.
+  team's colour, and a grey one for club events. A tap on a day opens it in the day view.
 
 Teams are picked in a dropdown, several at a time. Closed, it is one line: the names of one or two,
 else the first and how many more. Open, it is a list with a box for each team, a field that narrows
-it as you type, and "Clear all". The team calendar has it at the top of the page and lists nothing
-until a team is picked; on the club calendar and the game schedule it is under "Filters".
+it as you type, and "Clear all". Each team has its colour's dot, in the list and in the closed line.
+The club calendar and the team calendar have it at the top of the page, and the game schedule under
+"Filters". The team calendar lists nothing until a team is picked; on the club calendar nothing
+picked shows every team, and where no team is in the calendar it has no dropdown. What is picked
+narrows every view.
 
 Under "Filters" are also the season, the kinds, where an event was added and whether club
 events show. Nothing picked or ticked shows everything. A season that is over is listed from its first day, which is
 also where the other views then go.
-While "Filters" is closed it says how many filters narrow the list, as in "Filters (2)": teams,
+While "Filters" is closed it says how many filters narrow the list, as in "Filters (2)": teams
+picked under it,
 season, kinds and where an event was added count once each when something is chosen, and club events
-when they are left out. The team calendar's teams do not count.
+when they are left out. The teams of a dropdown at the top of the page do not count.
 
 "Today" is the day in skali's timezone, which `GET /timezone` tells, not in the reader's: the day
 that is marked, the "Today" button and the day the list starts on.
@@ -819,7 +843,7 @@ be read, nothing is dropped. A visitor's saved filter is not moved to the server
 A click, a tap or Enter on an event opens its **details**, in all four views of the three pages:
 beside the calendar where the window is 70rem or more, and else as a sheet from the foot, as at
 1024 px, so that a week keeps its grid. They are for reading, for everyone with the tile: the full
-title and the kind; the team; of a game the home team and the away team; whether it is scheduled or
+title and the kind; the team, with its colour; of a game the home team and the away team; whether it is scheduled or
 cancelled; the day, the start and the end (of an event over more days, the day and time of each), or
 the day or days and that it lasts all day; when to gather, when that is not the start; the venue; the
 series; and whether it was imported or added in skali. What the event lacks has no row. Under the
@@ -833,8 +857,11 @@ are opened from the day. In a month a tap elsewhere on a day still shows the day
 A holder of `calendar-edit` has "Add event" (in the game schedule "Add game") at the top of each
 of the three pages, and "Edit" and "Delete" on every event added in skali: in its details, on its
 row in the list and in a week too narrow for columns, and under the grid of a day, a week or a
-month, in a list headed "Added in skali". "Edit" opens the event's form; the form of an event that
-is there has "Delete" beside "Save" and "Cancel". An imported event has neither. A tap on an empty
+month, in a list headed "Added in skali". "Edit" opens the event's form: from the details in the same pane or sheet, in place of them,
+and from a row on the page. The form of an event that is there has "Delete" beside "Save" and
+"Cancel", and Escape in the form does as "Cancel" does. From the pane, "Cancel", Escape and "Save"
+show the details again, with the focus on "Edit".
+An imported event has neither. A tap on an empty
 hour of a day or a week adds an event then. The form
 starts with the day of the view (in the list, the day it starts on); the tapped hour, else 18:00, for one hour; the team picked in the
 team calendar (the first of several), else the one team the filter has; and the kind `match` in the
@@ -845,7 +872,9 @@ first of those fields, which is read out with its error. A deletion is asked abo
 
 The team calendar is the same page. Its teams are picked above "Filters" rather than under it,
 it lists nothing until one is picked, and it has no switch for club events: they are always in it.
-An empty list, with no other filter on, says "Nothing planned for this team", or "these teams".
+
+On every page, an empty list with teams picked and no other filter on says "Nothing planned for this
+team", or "these teams", also a week that is a list because it is narrow.
 
 On every page with a team picked and no other filter on (on the club calendar the teams are the
 filter), a view that shows only club events says the same above them: in the list when nothing more

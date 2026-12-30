@@ -504,3 +504,59 @@ pub async fn save_team_pair(
     };
     query.execute(db).await.map(|_| ())
 }
+
+/// Gives each team that has an event and no colour the next one: the lowest of
+/// the sixteen that no team has, and after them the least used. In a
+/// transaction of the caller's: two cannot give colours at once.
+pub async fn colour_new_teams(db: &mut PgConnection) -> Result<(), sqlx::Error> {
+    // Most writes bring no new team, and take no lock
+    if uncoloured_teams(db).await?.is_empty() {
+        return Ok(());
+    }
+    // Readers go on; the next writer waits, and then sees what was given here
+    sqlx::query("LOCK TABLE calendar.team_colour IN SHARE ROW EXCLUSIVE MODE")
+        .execute(&mut *db)
+        .await?;
+    for team in uncoloured_teams(db).await? {
+        sqlx::query(
+            "INSERT INTO calendar.team_colour (team, colour)
+             SELECT $1, colour FROM generate_series(1, 16) AS colour
+             LEFT JOIN calendar.team_colour AS given USING (colour)
+             GROUP BY colour ORDER BY count(given.team), colour LIMIT 1",
+        )
+        .bind(team)
+        .execute(&mut *db)
+        .await?;
+    }
+    Ok(())
+}
+
+async fn uncoloured_teams(db: &mut PgConnection) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT DISTINCT team FROM calendar.event AS event
+         WHERE team <> '' AND NOT EXISTS
+             (SELECT FROM calendar.team_colour AS given WHERE given.team = event.team)
+         ORDER BY team",
+    )
+    .fetch_all(db)
+    .await
+}
+
+/// Each team's colour.
+pub async fn team_colours(db: &PgPool) -> Result<Vec<(String, i16)>, sqlx::Error> {
+    sqlx::query_as("SELECT team, colour FROM calendar.team_colour")
+        .fetch_all(db)
+        .await
+}
+
+pub async fn save_team_colour(db: &PgPool, team: &str, colour: i16) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO calendar.team_colour (team, colour) VALUES ($1, $2)
+         ON CONFLICT (team) DO UPDATE SET colour = EXCLUDED.colour",
+    )
+    .bind(team)
+    .bind(colour)
+    .execute(db)
+    .await?;
+    Ok(())
+}

@@ -1,12 +1,31 @@
-import { Badge, Button, LeadNote, Panel, Row, RowList, SectionTitle, lastDay } from "@skali/kit";
+import {
+  Badge,
+  Button,
+  LeadNote,
+  Panel,
+  Row,
+  RowList,
+  SectionTitle,
+  lastDay,
+  type TeamColour,
+} from "@skali/kit";
 import type { Changes } from "./eventFields";
 import type { Noun } from "./query";
-import { byDay, clock, day, dayName, kindName, kindTones, type CalendarEvent } from "./schedule";
+import {
+  byDay,
+  clock,
+  day,
+  dayName,
+  kindName,
+  type CalendarEvent,
+  type TeamColours,
+} from "./schedule";
 import { calendarTexts } from "./texts";
 
 interface EventListProps {
   /** The earliest first. */
   events: CalendarEvent[];
+  colours?: TeamColours;
   /** What they are called; events without it. */
   noun?: Noun;
   /** Whether there are events after these. */
@@ -26,6 +45,7 @@ interface EventListProps {
 /** The list view: the events day by day, each row led by its time. */
 export function EventList({
   events,
+  colours,
   noun = "events",
   more,
   earlier,
@@ -50,7 +70,13 @@ export function EventList({
           <Panel>
             <RowList>
               {onThatDay.map((event) => (
-                <EventRow key={event.id} event={event} changes={changes} onOpen={onOpen} />
+                <EventRow
+                  key={event.id}
+                  event={event}
+                  colour={colours?.[event.team]}
+                  changes={changes}
+                  onOpen={onOpen}
+                />
               ))}
             </RowList>
           </Panel>
@@ -67,15 +93,19 @@ export function EventList({
   );
 }
 
-type EventRowProps = Pick<EventListProps, "changes" | "onOpen"> & { event: CalendarEvent };
+type EventRowProps = Pick<EventListProps, "changes" | "onOpen"> & {
+  event: CalendarEvent;
+  colour?: TeamColour;
+};
 
-function EventRow({ event, changes, onOpen }: EventRowProps) {
+function EventRow({ event, colour, changes, onOpen }: EventRowProps) {
   const cancelled = event.status === "cancelled";
   const last = lastDay(event.starts_at, event.ends_at);
   const gathers = !cancelled && event.gathers_at !== event.starts_at;
   return (
     <Row
       struck={cancelled}
+      colour={colour}
       onOpen={onOpen && (() => onOpen(event))}
       lead={
         event.all_day ? (
@@ -98,7 +128,7 @@ function EventRow({ event, changes, onOpen }: EventRowProps) {
         <>
           {cancelled && <Badge tone="danger">{calendarTexts.cancelled}</Badge>}
           {event.team && <Badge>{event.team}</Badge>}
-          <Badge tone={kindTones[event.kind]}>{kindName(event.kind)}</Badge>
+          <Badge>{kindName(event.kind)}</Badge>
           {event.origin === "manual" && <Badge>{calendarTexts.addedInSkali}</Badge>}
         </>
       }

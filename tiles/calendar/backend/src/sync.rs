@@ -365,6 +365,7 @@ async fn apply(
     for event in &changes.added {
         repo::insert_event(transaction, source.id, origin, event, now).await?;
     }
+    repo::colour_new_teams(transaction).await?;
     let ended = (
         Outcome::Ok,
         changes.counts(),

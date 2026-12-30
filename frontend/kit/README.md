@@ -133,6 +133,11 @@ and in the event's name. A team's colour dot stays on the line of the name or
 title it belongs to. The team colours are fixed and stay the same in every
 theme.
 
+A `GridEvent`'s `tone` colours it by its kind, with a key under a month. Where
+the colour tells something else, such as whose it is, give every event the tone
+`neutral` and `writeKind`: a day and a week then write the kind on the event.
+A month writes none, so that its days stay low, and has no key for it.
+
 | Component     | Surface | Use when                                                                                                                                                                                                                                                                            |
 | ------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ClashMark`   | light   | Something is wrong with when an event is. `kind` is `clash`, `tight`, `same-cup` (the mildest, and the quietest) or `no-coach`: a filled block with that word.                                                                                                                      |
@@ -189,17 +194,17 @@ A box to write or choose in has the edge colour `field`, the radius
 A `Checkbox` or `Switch` is a row a finger high, its box beside the middle of
 its words.
 
-| Component     | Use when                                                                                                                                              |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `FormField`   | A `TextInput`, `TextArea` or `Select` needs its `label`, which is always. `hint` says what helps to fill it in, `error` what is wrong with the value. |
-| `TextInput`   | Something is typed.                                                                                                                                   |
-| `TextArea`    | Several lines are typed, such as a list with one value a line.                                                                                        |
-| `Select`      | One is chosen from a list; its children are `<option>`s.                                                                                              |
-| `MultiSelect` | Several are chosen from a long list, in a dropdown that narrows as one types. It has its own `label`.                                                 |
-| `CoachChips`  | A few people are picked from many by typing a name: each pick stands as a chip that a tap removes. It has its own `label`.                            |
-| `Checkbox`    | A yes or no is one of several, or is sent with its form. It has its own `label`: don't put it in a `FormField`.                                       |
-| `Switch`      | A yes or no takes effect as soon as it is changed. It has its own `label`: don't put it in a `FormField`.                                             |
-| `CopyField`   | A value is to be passed on, such as a link: read only, with a button that copies it. For light surfaces.                                              |
+| Component     | Use when                                                                                                                                                         |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FormField`   | A `TextInput`, `TextArea` or `Select` needs its `label`, which is always. `hint` says what helps to fill it in, `error` what is wrong with the value.            |
+| `TextInput`   | Something is typed.                                                                                                                                              |
+| `TextArea`    | Several lines are typed, such as a list with one value a line.                                                                                                   |
+| `Select`      | One is chosen from a list; its children are `<option>`s.                                                                                                         |
+| `MultiSelect` | Several are chosen from a long list, in a dropdown that narrows as one types. It has its own `label`. `colours` puts a team's dot beside each name that has one. |
+| `CoachChips`  | A few people are picked from many by typing a name: each pick stands as a chip that a tap removes. It has its own `label`.                                       |
+| `Checkbox`    | A yes or no is one of several, or is sent with its form. It has its own `label`: don't put it in a `FormField`.                                                  |
+| `Switch`      | A yes or no takes effect as soon as it is changed. It has its own `label`: don't put it in a `FormField`.                                                        |
+| `CopyField`   | A value is to be passed on, such as a link: read only, with a button that copies it. For light surfaces.                                                         |
 
 While a `Switch`'s change is saved, give it `aria-disabled` and ignore changes:
 `disabled` would take the keyboard focus off it. `disabled` is for a switch that

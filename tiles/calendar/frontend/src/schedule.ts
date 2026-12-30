@@ -1,4 +1,4 @@
-import { capitalised, inWords, isoDay, type GridEvent } from "@skali/kit";
+import { capitalised, inWords, isoDay, type TeamColour } from "@skali/kit";
 import { calendarTexts } from "./texts";
 
 /** An event as `GET /events` answers it. */
@@ -35,13 +35,8 @@ export const kindName = (kind: CalendarEvent["kind"]) =>
     event: calendarTexts.kindEvent,
   })[kind];
 
-/** One colour to each kind, wherever events are shown. */
-export const kindTones: Record<CalendarEvent["kind"], GridEvent["tone"]> = {
-  match: "primary",
-  cup: "secondary",
-  practice: "neutral",
-  event: "accent",
-};
+/** Each team's colour, by its name; club events have no team, and none. */
+export type TeamColours = Partial<Record<string, TeamColour>>;
 
 /**
  * Today in the calendar's timezone, as `2027-08-16`. Where the reader is, when

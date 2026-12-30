@@ -51,6 +51,8 @@ pub struct CalendarTeam {
     pub name_match: Option<i64>,
     /// The coaches of its team, none when it is unpaired.
     pub coaches: Vec<String>,
+    /// Its colour, 1 to 16.
+    pub colour: Option<i16>,
 }
 
 /// Every team that has an event in the calendar, by name. A pair chosen by
@@ -59,6 +61,7 @@ pub async fn calendar_teams(ctx: &Ctx, roster: &[Team]) -> Result<Vec<CalendarTe
     let by_hand: HashMap<String, Option<i64>> =
         repo::team_pairs(ctx.db()).await?.into_iter().collect();
     let names = events::teams(ctx.db(), None).await?;
+    let colours: HashMap<String, i16> = repo::team_colours(ctx.db()).await?.into_iter().collect();
     Ok(names
         .into_iter()
         .map(|name| {
@@ -81,6 +84,7 @@ pub async fn calendar_teams(ctx: &Ctx, roster: &[Team]) -> Result<Vec<CalendarTe
                     .flat_map(|team| &team.coaches)
                     .map(|coach| coach.name.clone())
                     .collect(),
+                colour: colours.get(&name).copied(),
                 name,
             }
         })
@@ -160,6 +164,45 @@ pub async fn pair(ctx: Ctx, chosen: Result<Json<Chosen>, JsonRejection>) -> Resp
         )
         .await;
     match audited {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(_) => failed,
+    }
+}
+
+/// The colour an admin gives a calendar team.
+#[derive(Debug, Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Recoloured {
+    team: String,
+    /// One of the sixteen team colours, 1 to 16.
+    colour: i16,
+}
+
+/// `PUT /admin/teams/colour`.
+pub async fn colour(ctx: Ctx, chosen: Result<Json<Recoloured>, JsonRejection>) -> Response {
+    let refused =
+        |status, reason: &str| (status, Json(json!({ "reason": reason }))).into_response();
+    let failed = StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    let Ok(Json(Recoloured { team, colour })) = chosen else {
+        return refused(StatusCode::BAD_REQUEST, "colour_invalid");
+    };
+    if !(1..=16).contains(&colour) {
+        return refused(StatusCode::BAD_REQUEST, "colour_invalid");
+    }
+    let Ok(names) = events::teams(ctx.db(), None).await else {
+        return failed;
+    };
+    if !names.contains(&team) {
+        return refused(StatusCode::NOT_FOUND, "calendar_team_unknown");
+    }
+    if repo::save_team_colour(ctx.db(), &team, colour)
+        .await
+        .is_err()
+    {
+        return failed;
+    }
+    let details = json!({ "calendar_team": team, "colour": colour });
+    match ctx.audit("calendar.team.coloured", None, details).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(_) => failed,
     }

@@ -12,7 +12,7 @@ import { useRef, type Ref, type RefObject } from "react";
 import type { Changes } from "./eventFields";
 import { EventList } from "./EventList";
 import type { Noun } from "./query";
-import { kindName, kindTones, today, type CalendarEvent } from "./schedule";
+import { kindName, today, type CalendarEvent, type TeamColours } from "./schedule";
 import { calendarTexts } from "./texts";
 import { period, step, viewName, views, type PeriodView, type View } from "./view";
 
@@ -34,6 +34,9 @@ interface CalendarViewsProps {
   timezone?: string;
   /** What the view shows, the earliest first; null until it is read. */
   events: CalendarEvent[] | null;
+  colours?: TeamColours;
+  /** What a week that is a list says when it has nothing. */
+  emptyWeek?: string;
   /** What they are called; events without it. */
   noun?: Noun;
   paging?: Paging;
@@ -47,6 +50,7 @@ function gridEvent(
   event: CalendarEvent,
   withVenue: boolean,
   onOpen?: (event: CalendarEvent) => void,
+  colours?: TeamColours,
 ): GridEvent {
   return {
     onOpen: onOpen && (() => onOpen(event)),
@@ -57,7 +61,10 @@ function gridEvent(
     endsAt: event.ends_at,
     allDay: event.all_day,
     kind: kindName(event.kind),
-    tone: kindTones[event.kind],
+    // Grey: the colour there is says whose it is, and the kind is written
+    tone: "neutral",
+    writeKind: true,
+    colour: colours?.[event.team],
     struck: event.status === "cancelled",
   };
 }
@@ -96,12 +103,13 @@ export function focusPicked(picked: RefObject<boolean>) {
 
 function Body(props: CalendarViewsProps & { picked: RefObject<boolean> }) {
   const { view, onView, date, onDate, events, noun = "events", paging, changes, picked } = props;
-  const { onOpen } = props;
+  const { onOpen, colours } = props;
   const now = today(props.timezone);
   // Without paging there is nothing to read more of, such as in a week
   const list = (listed: CalendarEvent[], pages?: Paging) => (
     <EventList
       events={listed}
+      colours={colours}
       noun={noun}
       changes={changes}
       onOpen={onOpen}
@@ -126,14 +134,14 @@ function Body(props: CalendarViewsProps & { picked: RefObject<boolean> }) {
       {view === "month" ? (
         <MonthGrid
           month={date.slice(0, 7)}
-          events={(events ?? []).map((event) => gridEvent(event, false, onOpen))}
+          events={(events ?? []).map((event) => gridEvent(event, false, onOpen, colours))}
           today={now}
           onPickDay={showDay}
         />
       ) : (
         <TimeGrid
           days={daysOf(view, date)}
-          events={(events ?? []).map((event) => gridEvent(event, view === "day", onOpen))}
+          events={(events ?? []).map((event) => gridEvent(event, view === "day", onOpen, colours))}
           today={now}
           onPickTime={changes?.onAdd}
           onPickDay={showDay}
@@ -143,13 +151,24 @@ function Body(props: CalendarViewsProps & { picked: RefObject<boolean> }) {
               list(events)
             ) : (
               <p>
-                {noun === "games" ? calendarTexts.noGamesThisWeek : calendarTexts.noEventsThisWeek}
+                {props.emptyWeek ??
+                  (noun === "games"
+                    ? calendarTexts.noGamesThisWeek
+                    : calendarTexts.noEventsThisWeek)}
               </p>
             )
           }
         />
       )}
-      {changes && <OwnEvents view={view} events={events ?? []} changes={changes} onOpen={onOpen} />}
+      {changes && (
+        <OwnEvents
+          view={view}
+          events={events ?? []}
+          colours={colours}
+          changes={changes}
+          onOpen={onOpen}
+        />
+      )}
     </div>
   );
 }
@@ -158,6 +177,7 @@ interface OwnEventsProps {
   view: PeriodView;
   /** All of the period's. */
   events: CalendarEvent[];
+  colours?: TeamColours;
   changes: Changes;
   onOpen?: (event: CalendarEvent) => void;
 }
@@ -166,7 +186,7 @@ interface OwnEventsProps {
  * Under a grid, what can be changed of its period: the events added in skali,
  * each with its buttons. A narrow week is a list, whose rows have them.
  */
-function OwnEvents({ view, events, changes, onOpen }: OwnEventsProps) {
+function OwnEvents({ view, events, colours, changes, onOpen }: OwnEventsProps) {
   const own = events.filter((event) => event.origin === "manual");
   const content = (
     <div className="flex flex-col gap-3">
@@ -176,6 +196,7 @@ function OwnEvents({ view, events, changes, onOpen }: OwnEventsProps) {
           <SectionTitle as="h2">{calendarTexts.addedInSkali}</SectionTitle>
           <EventList
             events={own}
+            colours={colours}
             headings="h3"
             changes={changes}
             onOpen={onOpen}

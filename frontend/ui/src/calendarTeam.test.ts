@@ -42,7 +42,7 @@ it("fills the team picker from the team calendar's own team names", async () => 
       return { teams: ["P12", "P9"] };
     },
   } as unknown as TilePageProps["client"];
-  const teams = await readTeams(client, "calendar", teamCalendar.prefix);
+  const { teams } = await readTeams(client, "calendar", teamCalendar.prefix);
   const html = renderToStaticMarkup(h(TeamPicker, { teams, picked: ["P12", "P9"], onPick() {} }));
   // In the order of the list, whatever order they were picked in
   expect([read, html.match(/P\d+/g)]).toEqual([["/team/teams"], ["P9", "P12"]]);
@@ -55,14 +55,14 @@ it("says that nothing is planned for the chosen team or teams", () => {
     emptyText("events", one, teamCalendar),
     emptyText("events", two, teamCalendar),
     emptyText("events", { ...one, season: "HT-98" }, teamCalendar),
-    // A team that was picked on another page is a filter
+    // The same where the team is picked among the filters
     emptyText("events", one, {}),
     emptyText("games", noFilter, {}),
   ]).toEqual([
     "Nothing planned for this team.",
     "Nothing planned for these teams.",
     "No events match the filters.",
-    "No events match the filters.",
+    "Nothing planned for this team.",
     "There are no upcoming games.",
   ]);
 });

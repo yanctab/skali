@@ -1,6 +1,7 @@
 //! The routes of the `calendar` module, served under `/api/modules/calendar`.
 //! The work is in functions that take a [`Ctx`] and return a result.
 
+use std::collections::HashMap;
 use std::future::Future;
 
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
@@ -291,7 +292,7 @@ pub async fn read_game_seasons(ctx: Ctx) -> Response {
 
 /// `GET /teams`.
 pub async fn read_teams(ctx: Ctx) -> Response {
-    listed("teams", events::teams(ctx.db(), None).await)
+    named_teams(&ctx, None).await
 }
 
 /// `GET /may-edit` and its likes of the other views: whether the caller may
@@ -310,7 +311,23 @@ pub async fn timezone(ctx: Ctx) -> Response {
 
 /// `GET /games/teams`.
 pub async fn read_game_teams(ctx: Ctx) -> Response {
-    listed("teams", events::teams(ctx.db(), Some(&GAMES)).await)
+    named_teams(&ctx, Some(&GAMES)).await
+}
+
+/// The teams that have events of these kinds, and each one's colour.
+async fn named_teams(ctx: &Ctx, kinds: Option<&[Kind]>) -> Response {
+    let read = async {
+        let teams = events::teams(ctx.db(), kinds).await?;
+        let mut colours: HashMap<String, i16> =
+            repo::team_colours(ctx.db()).await?.into_iter().collect();
+        // Of the teams that are listed only
+        colours.retain(|team, _| teams.contains(team));
+        Ok::<_, sqlx::Error>((teams, colours))
+    };
+    match read.await {
+        Ok((teams, colours)) => Json(json!({ "teams": teams, "colours": colours })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 /// `GET /events/{id}/description` and its like of the team calendar.

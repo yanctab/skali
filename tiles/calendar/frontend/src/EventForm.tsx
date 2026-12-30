@@ -27,6 +27,19 @@ interface EventFormProps {
   remove?: () => void;
 }
 
+/**
+ * Escape in the form closes it, as Cancel does. The key is then used up, so
+ * that a detail pane open beside the form stays.
+ */
+export function closeOnEscape(
+  event: Pick<KeyboardEvent, "key" | "defaultPrevented" | "preventDefault">,
+  cancel: () => void,
+) {
+  if (event.key !== "Escape" || event.defaultPrevented) return;
+  event.preventDefault();
+  cancel();
+}
+
 /** An event or a game, written by hand. */
 export function EventForm({
   initial,
@@ -93,7 +106,12 @@ export function EventForm({
   }
 
   return (
-    <form ref={form} onSubmit={send} className="flex max-w-2xl flex-col gap-4">
+    <form
+      ref={form}
+      onSubmit={send}
+      onKeyDown={(event) => closeOnEscape(event, cancel)}
+      className="@container flex max-w-2xl flex-col gap-4"
+    >
       {message && <Message>{message}</Message>}
       <FormField
         label={calendarTexts.titleLabel}
@@ -104,7 +122,7 @@ export function EventForm({
             `required`: the form says what is missing in its own words */}
         <TextInput autoFocus aria-required={!calledByTeams(fields)} {...input("title")} />
       </FormField>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 @md:grid-cols-2">
         <FormField label={calendarTexts.kind}>
           <Select {...input("kind")}>
             {offered.map((kind) => (
@@ -134,7 +152,7 @@ export function EventForm({
         <TextInput {...input("venue")} />
       </FormField>
       {isGame(fields.kind) && (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 @md:grid-cols-2">
           <FormField label={calendarTexts.homeTeam} error={lacking.home}>
             <TextInput {...input("home")} />
           </FormField>

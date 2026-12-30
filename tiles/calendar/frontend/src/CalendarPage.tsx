@@ -27,6 +27,7 @@ import {
 import { FilterControls, TeamPicker } from "./FilterControls";
 import {
   emptyText,
+  emptyWeekText,
   eventsPath,
   filtersLabel,
   noFilter,
@@ -41,7 +42,7 @@ import {
   type Season,
 } from "./query";
 import { savedCalendar, type Shown } from "./savedFilter";
-import { day, dayName, today, type CalendarEvent } from "./schedule";
+import { day, dayName, today, type CalendarEvent, type TeamColours } from "./schedule";
 import { calendarTexts } from "./texts";
 import { period, type View } from "./view";
 
@@ -61,7 +62,9 @@ export interface Preset {
   kinds?: Kind[];
   /** Set to false where there is no switch for the club events. */
   clubSwitch?: boolean;
-  /** Where nothing is read before a team is picked, in a picker of its own. */
+  /** Set where the teams are picked at the top of the page, not in the filters. */
+  teamPicker?: boolean;
+  /** Where nothing is read before a team is picked. */
   needsTeam?: boolean;
   /** The view the page opens in. */
   view: View;
@@ -82,14 +85,20 @@ interface Listed {
   more: boolean;
 }
 
-/** The names a tile's teams can be picked from, in the order a reader counts. */
+/**
+ * The names a tile's teams can be picked from, in the order a reader counts,
+ * and each one's colour.
+ */
 export async function readTeams(
   client: TilePageProps["client"],
   moduleId: string,
   prefix: string,
-): Promise<string[]> {
-  const { teams } = await client.readModule<{ teams: string[] }>(moduleId, `${prefix}/teams`);
-  return [...teams].sort(compareNames);
+): Promise<{ teams: string[]; colours: TeamColours }> {
+  const read = await client.readModule<{ teams: string[]; colours?: TeamColours }>(
+    moduleId,
+    `${prefix}/teams`,
+  );
+  return { teams: [...read.teams].sort(compareNames), colours: read.colours ?? {} };
 }
 
 function readSeasons(
@@ -112,7 +121,7 @@ export async function openCalendar(
   saved: Pick<ReturnType<typeof savedCalendar>, "read">,
 ) {
   // Without one of them the rest of the page is still of use
-  const [shown, teams, seasons, timezone] = await Promise.all([
+  const [shown, named, seasons, timezone] = await Promise.all([
     saved.read().catch(() => null),
     readTeams(client, moduleId, prefix).catch(() => null),
     readSeasons(client, moduleId, prefix).catch(() => null),
@@ -122,7 +131,9 @@ export async function openCalendar(
       () => undefined,
     ),
   ]);
+  const teams = named?.teams ?? null;
   return {
+    colours: named?.colours ?? {},
     shown: shown && { ...shown, filter: stillThere(shown.filter, teams, seasons) },
     teams,
     seasons,
@@ -139,6 +150,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
   // Null until they are read
   const [teams, setTeams] = useState<string[] | null>(null);
   const [seasons, setSeasons] = useState<Season[]>([]);
+  const [colours, setColours] = useState<TeamColours>({});
   // Counts the lists asked for, so that an answer for an earlier one is dropped
   const list = useRef(0);
   const loading = useRef(false);
@@ -160,11 +172,13 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
 
   // Whether the reader may add, edit and delete events
   const [editor, setEditor] = useState(false);
-  // The event being written; null for a new one
+  // The event being written; null for a new one. It is written on the page, or
+  // in the pane of the details it was opened from
   const [form, setForm] = useState<{
     event: CalendarEvent | null;
     fields: EventFields;
     asked: number;
+    inPane: boolean;
   } | null>(null);
   const [deleting, setDeleting] = useState<CalendarEvent | null>(null);
   // The event whose details are shown
@@ -173,6 +187,8 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
   // and whether the focus then goes to their Delete
   const [askedFrom, setAskedFrom] = useState<CalendarEvent | null>(null);
   const [backToDelete, setBackToDelete] = useState(false);
+  // Set when the form in the pane has closed: the focus goes back to Edit
+  const [backToEdit, setBackToEdit] = useState(false);
   // Set when a delete is cancelled: the details open again once the question is gone
   const [reopen, setReopen] = useState<CalendarEvent | null>(null);
   // What opened the details, which has the focus back when they close
@@ -217,6 +233,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
         setView(opened.shown.view);
       }
       setTeams(opened.teams);
+      setColours(opened.colours);
       setSeasons(opened.seasons ?? []);
       setUnlisted(opened.failed);
       setTimezone(opened.timezone);
@@ -231,7 +248,10 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
   useEffect(() => {
     if (changed === 0) return;
     const unread = () => setUnlisted(true);
-    readTeams(client, moduleId, preset.prefix).then(setTeams, unread);
+    readTeams(client, moduleId, preset.prefix).then((read) => {
+      setTeams(read.teams);
+      setColours(read.colours);
+    }, unread);
     readSeasons(client, moduleId, preset.prefix).then(setSeasons, unread);
   }, [client, moduleId, preset.prefix, changed]);
 
@@ -338,10 +358,10 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
       });
   }
 
-  function open(event: CalendarEvent | null, fields: EventFields) {
+  function open(event: CalendarEvent | null, fields: EventFields, inPane = false) {
     setRefused(null);
-    back.keep(document.activeElement as HTMLElement | null);
-    setForm({ event, fields, asked: ++opened.current });
+    if (!inPane) back.keep(document.activeElement as HTMLElement | null);
+    setForm({ event, fields, asked: ++opened.current, inPane });
   }
 
   const changes: Changes = {
@@ -361,25 +381,44 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     },
   };
 
-  // The details close first, and the focus is back on the event they were of
+  // The form opens in the pane. A delete closes the details first, and the
+  // focus is back on the event they were of
   const fromDetails: Changes = {
     ...changes,
-    onEdit(event) {
-      setDetails(null);
-      changes.onEdit(event);
+    onEdit({ id }) {
+      setBackToEdit(false);
+      client.readModule<WrittenEvent>(moduleId, `/events/${id}`).then(
+        (event) => open(event, fieldsOf(event), true),
+        (error) => {
+          closeDetails();
+          setRefused(refusal(error));
+        },
+      );
     },
     onDelete(event) {
-      setDetails(null);
+      closeDetails();
       setAskedFrom(event);
       changes.onDelete(event);
     },
   };
 
+  /** A form that was open in the pane goes with it. */
+  function dropPaneForm() {
+    setForm((now) => (now?.inPane ? null : now));
+  }
+
   /** Opens the details of an event, with the focus where a dialog puts it. */
   function openDetails(event: CalendarEvent) {
     opener.current = document.activeElement as HTMLElement | null;
+    dropPaneForm();
     setBackToDelete(false);
+    setBackToEdit(false);
     setDetails(event);
+  }
+
+  function closeDetails() {
+    dropPaneForm();
+    setDetails(null);
   }
 
   /** A delete that is not done: the details it was asked from come back. */
@@ -395,6 +434,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     // first, so that the details give it back there when they close
     if (opener.current?.isConnected) opener.current.focus();
     setBackToDelete(true);
+    setBackToEdit(false);
     setDetails(reopen);
     setReopen(null);
   }, [reopen]);
@@ -414,6 +454,8 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
   }
 
   const words = wordsOf(preset.noun);
+  // Of the event whose details are open only: its read can come back late
+  const inPane = form?.inPane && details && form.event?.id === details.id ? form : null;
   const { title, lead } = preset.heading();
   const events = listed ? [...listed.before, ...listed.ahead] : [];
   // What the view shows, and the filter it was read with
@@ -450,11 +492,41 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
         read={description}
         changes={editor ? fromDetails : undefined}
         focusDelete={backToDelete}
-        onClose={() => setDetails(null)}
+        focusEdit={backToEdit}
+        colours={colours}
+        editing={
+          inPane && {
+            title: words.edit,
+            form: (
+              <EventForm
+                key={inPane.asked}
+                initial={inPane.fields}
+                kinds={preset.kinds}
+                teams={teams ?? []}
+                submit={words.save}
+                save={async (written) => {
+                  const path = `/events/${details!.id}`;
+                  const saved = await client.putModule<CalendarEvent>(moduleId, path, written);
+                  done();
+                  setBackToEdit(true);
+                  // Not opened again if it was closed while it was saved
+                  setDetails((now) => (now?.id === saved.id ? saved : now));
+                }}
+                cancel={() => {
+                  setForm(null);
+                  setBackToDelete(false);
+                  setBackToEdit(true);
+                }}
+                remove={() => fromDetails.onDelete(details!)}
+              />
+            ),
+          }
+        }
+        onClose={closeDetails}
       >
         {/* No change is taken before the saved filter is in place: it would be lost */}
         <div className="flex flex-col gap-6" inert={!restored}>
-          {form && (
+          {form && !form.inPane && (
             <Panel>
               <div className="flex flex-col gap-4">
                 <SectionTitle as="h2">{form.event ? words.edit : words.new}</SectionTitle>
@@ -482,9 +554,12 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
             </Panel>
           )}
           <Panel>
-            {preset.needsTeam && (
+            {/* A club without teams has none to pick from, and lists its events */}
+            {preset.teamPicker && (preset.needsTeam || teams?.length !== 0) && (
               <div className="mb-4">
                 <TeamPicker
+                  all={!preset.needsTeam}
+                  colours={colours}
                   teams={teams}
                   picked={filter.teams}
                   onPick={(teams) => change({ ...filter, teams })}
@@ -497,7 +572,8 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
                 <FilterControls
                   filter={filter}
                   // A picker of its own stands above
-                  teams={preset.needsTeam ? [] : (teams ?? [])}
+                  teams={preset.teamPicker ? [] : (teams ?? [])}
+                  colours={colours}
                   seasons={seasons}
                   kinds={preset.kinds}
                   clubSwitch={preset.clubSwitch}
@@ -538,6 +614,8 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
             noun={preset.noun}
             timezone={timezone}
             events={shown}
+            colours={colours}
+            emptyWeek={emptyWeekText(preset.noun, filter, preset)}
             paging={
               listed
                 ? {
@@ -577,17 +655,18 @@ function wordsOf(noun: Noun) {
       };
 }
 
-const club: Preset = {
+export const clubCalendar: Preset = {
   heading: () => ({ title: calendarTexts.clubTitle, lead: calendarTexts.clubLead }),
   prefix: "",
   list: "/events",
   noun: "events",
+  teamPicker: true,
   view: "week",
 };
 
 /** `/calendar`: every event of the club. */
 export function CalendarPage(props: TilePageProps) {
-  return <Calendar {...props} preset={club} />;
+  return <Calendar {...props} preset={clubCalendar} />;
 }
 
 export const teamCalendar: Preset = {
@@ -595,6 +674,7 @@ export const teamCalendar: Preset = {
   prefix: "/team",
   list: "/team/events",
   noun: "events",
+  teamPicker: true,
   needsTeam: true,
   // The club events are always in it
   clubSwitch: false,

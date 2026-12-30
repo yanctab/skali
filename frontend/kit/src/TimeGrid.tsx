@@ -352,7 +352,7 @@ function Crowd({ day, events, style, onPick }: CrowdProps) {
 }
 
 /**
- * One event: its kind's fill with an edge, and as much of it written as fits.
+ * One event: its tone's fill with an edge, and as much of it written as fits.
  * One that can be opened is a button.
  */
 function Block({ event, time, style, className = "" }: BlockProps) {
@@ -371,7 +371,13 @@ function Block({ event, time, style, className = "" }: BlockProps) {
           </span>
         </span>
       )}
-      {time && <span className="block font-semibold tabular-nums">{time}</span>}
+      {(time || event.writeKind) && (
+        <span className="block">
+          {time && <span className="font-semibold tabular-nums">{time}</span>}
+          {time && event.writeKind && " "}
+          {event.writeKind && <span className="text-badge text-muted">{event.kind}</span>}
+        </span>
+      )}
       {/* The dot has a box beside the title's, so that no line parts them */}
       {event.colour ? (
         <span className="flex gap-1">
@@ -385,7 +391,7 @@ function Block({ event, time, style, className = "" }: BlockProps) {
       )}
       {event.detail && <span className="block text-muted">{event.detail}</span>}
       <span className="sr-only">
-        , {event.kind}
+        {!event.writeKind && `, ${event.kind}`}
         {event.struck && `, ${kitTexts.cancelled}`}
       </span>
       {event.request && <RequestOutline state={event.request.state} />}
