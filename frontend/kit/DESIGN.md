@@ -103,6 +103,11 @@ none is read as another:
 14. Games at the same time in a narrow day stand one under the other.
     (2026-12-29)
 15. Under 42rem a week is a list by day, not a day at a time. (2026-12-29)
+16. A month's chips write no kind, so that months stay compact; a week and a day
+    write it on the event. (2026-12-30)
+17. What is read in the pane or sheet is edited there: the form takes the place
+    of the facts. Escape closes the form, not the pane, and the focus goes back
+    to Edit. (2026-12-30)
 
 ## A week and a day
 

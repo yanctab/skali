@@ -169,6 +169,7 @@ pub fn module() -> Module {
             Route::post("/sync/sources/{id}", "sync", api::sync_now),
             Route::get("/admin/teams", "configure", pairs::list),
             Route::put("/admin/teams/pair", "configure", pairs::pair),
+            Route::put("/admin/teams/colour", "configure", pairs::colour),
             Route::get("/admin/sources", "configure", api::list),
             Route::post("/admin/sources", "configure", api::create),
             Route::put("/admin/sources/{id}", "configure", api::update),

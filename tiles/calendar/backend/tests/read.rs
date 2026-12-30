@@ -191,8 +191,8 @@ fn teams_are_the_distinct_names_sorted() {
     run(async {
         let (app, admin) = with_events().await;
         assert_eq!(
-            app.get(&admin, "/teams").await.body,
-            json!({ "teams": ["F11", "P12", "P9"] })
+            app.get(&admin, "/teams").await.body["teams"].clone(),
+            json!(["F11", "P12", "P9"])
         );
     });
 }
@@ -273,14 +273,14 @@ fn the_game_schedule_has_the_seasons_and_teams_of_its_games() {
         assert_eq!(
             (
                 app.get(&member, "/games/seasons").await.body,
-                app.get(&member, "/games/teams").await.body,
+                app.get(&member, "/games/teams").await.body["teams"].clone(),
             ),
             (
                 json!({ "seasons": [
                     season("VT-99", "2099-01-01", "2099-06-30", &["P12"]),
                     season("HT-98", "2098-07-01", "2098-12-31", &["F11", "P12"]),
                 ] }),
-                json!({ "teams": ["F11", "P12"] })
+                json!(["F11", "P12"])
             )
         );
     });

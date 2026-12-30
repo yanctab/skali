@@ -10,7 +10,7 @@ use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
 use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::serde_json::json;
-use skali_module_api::Ctx;
+use skali_module_api::{sqlx, Ctx};
 
 use crate::events::{self, Listed};
 use crate::source::{Event, Kind, Status};
@@ -150,6 +150,16 @@ fn event(input: Input, timezone: Tz) -> Result<Event, Error> {
     })
 }
 
+/// Gives the team of an event that was written its colour, should it be new.
+async fn coloured(ctx: &Ctx) -> Result<(), Error> {
+    let given = async {
+        let mut transaction = ctx.db().begin().await?;
+        repo::colour_new_teams(&mut transaction).await?;
+        transaction.commit().await
+    };
+    given.await.map_err(|_: sqlx::Error| Error::Database)
+}
+
 /// The id only: a title or a description can name anyone.
 async fn audit(ctx: &Ctx, action: &str, id: i64) -> Result<(), Error> {
     ctx.audit(action, Some(("event", &id.to_string())), json!({}))
@@ -175,6 +185,7 @@ pub async fn add_event(ctx: &Ctx, input: Input) -> Result<Written, Error> {
     let id = repo::insert_manual_event(ctx.db(), &event(input, zone::of(ctx))?, by)
         .await
         .map_err(|_| Error::Database)?;
+    coloured(ctx).await?;
     audit(ctx, "calendar.event.created", id).await?;
     get_event(ctx, id).await
 }
@@ -196,6 +207,7 @@ pub async fn edit_event(ctx: &Ctx, id: i64, input: Input) -> Result<Written, Err
     {
         return Err(Error::EventUnknown);
     }
+    coloured(ctx).await?;
     audit(ctx, "calendar.event.updated", id).await?;
     get_event(ctx, id).await
 }

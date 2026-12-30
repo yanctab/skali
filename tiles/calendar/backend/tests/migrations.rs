@@ -103,3 +103,38 @@ fn whoever_holds_calendar_admin_is_given_weekend_post_admin_once() {
         );
     });
 }
+
+#[test]
+fn the_teams_already_in_the_calendar_are_given_colours() {
+    run(async {
+        let app = TestApp::new(tile_calendar::module()).await;
+        sqlx::raw_sql(
+            "DROP TABLE calendar.team_colour;
+             INSERT INTO calendar.event (origin, kind, status, team, title, starts_at, ends_at,
+                 all_day, gathers_at, venue, description)
+             SELECT 'manual', 'match', 'scheduled', team, 'A game', now(), now(), false, now(),
+                 '', ''
+             FROM unnest(ARRAY['P12', 'F11', 'P12', '']) AS team;",
+        )
+        .execute(app.db())
+        .await
+        .unwrap();
+
+        let module = tile_calendar::module();
+        let colour = module
+            .migrations
+            .iter()
+            .find(|migration| migration.description == "team colour")
+            .expect("the calendar has a migration that adds the teams' colours");
+        // As the server runs it, with the module's schema first
+        let sql = format!("SET LOCAL search_path TO calendar; {}", colour.sql);
+        sqlx::raw_sql(&sql).execute(app.db()).await.unwrap();
+
+        let given: Vec<(String, i16)> =
+            sqlx::query_as("SELECT team, colour FROM calendar.team_colour ORDER BY colour")
+                .fetch_all(app.db())
+                .await
+                .unwrap();
+        assert_eq!(given, [("F11".to_string(), 1), ("P12".to_string(), 2)]);
+    });
+}

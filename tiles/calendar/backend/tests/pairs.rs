@@ -34,7 +34,10 @@ async fn listed(app: &TestApp, admin: &Caller, name: &str) -> Value {
     let answer = app.get(admin, "/admin/teams").await;
     let teams = answer.body["teams"].as_array().expect("teams");
     let team = teams.iter().find(|team| team["name"] == name);
-    team.expect("the team").clone()
+    let mut team = team.expect("the team").clone();
+    // Of the pair only: the colour has its tests in `colours.rs`
+    team.as_object_mut().expect("a team").remove("colour");
+    team
 }
 
 async fn runs(app: &TestApp, admin: &Caller) -> usize {

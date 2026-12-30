@@ -47,25 +47,37 @@ export function stillThere(
   };
 }
 
+/** What of a page says where its teams are picked. */
+interface TeamsOfPage {
+  teamPicker?: boolean;
+  needsTeam?: boolean;
+}
+
 /**
  * What the closed filters are headed with: how many of them narrow the list.
- * The team of a page that asks for one is not counted.
+ * Teams picked at the top of the page are not counted.
  */
-export function filtersLabel(filter: Filter, page: { needsTeam?: boolean }): string {
+export function filtersLabel(filter: Filter, page: TeamsOfPage): string {
   const count = filterCount(filter, page);
   return calendarTexts.filters(count);
 }
 
 /** What a list without events says, of the filter it was read with. */
-export function emptyText(noun: Noun, filter: Filter, page: { needsTeam?: boolean }): string {
+export function emptyText(noun: Noun, filter: Filter, page: TeamsOfPage): string {
   const games = noun === "games";
-  if (filterCount(filter, page) > 0) {
+  // Picking teams is not what leaves it empty: they have nothing planned
+  if (filterCount(filter, { ...page, teamPicker: true }) > 0) {
     return games ? calendarTexts.noMatchingGames : calendarTexts.noMatchingEvents;
   }
-  if (!page.needsTeam) {
-    return games ? calendarTexts.noUpcomingGames : calendarTexts.noUpcomingEvents;
-  }
-  return nothingPlanned(filter.teams.length);
+  if (filter.teams.length > 0) return nothingPlanned(filter.teams.length);
+  return games ? calendarTexts.noUpcomingGames : calendarTexts.noUpcomingEvents;
+}
+
+/** What a week that is a list says when there is nothing in it. */
+export function emptyWeekText(noun: Noun, filter: Filter, page: TeamsOfPage): string {
+  const others = filterCount(filter, { ...page, teamPicker: true });
+  if (filter.teams.length > 0 && others === 0) return nothingPlanned(filter.teams.length);
+  return noun === "games" ? calendarTexts.noGamesThisWeek : calendarTexts.noEventsThisWeek;
 }
 
 /** What is said when the picked teams, one or more, have nothing. */
@@ -100,10 +112,10 @@ export function onlyClubEvents(filter: Filter, { events, ahead, more }: ShownEve
 /** Each filter counts once when something is chosen; club events when left out. */
 function filterCount(
   { teams, season, kinds, origins, club }: Filter,
-  { needsTeam }: { needsTeam?: boolean },
+  { teamPicker, needsTeam }: TeamsOfPage,
 ): number {
   const chosen = [
-    !needsTeam && teams.length > 0,
+    !teamPicker && !needsTeam && teams.length > 0,
     season,
     kinds.length > 0,
     origins.length > 0,

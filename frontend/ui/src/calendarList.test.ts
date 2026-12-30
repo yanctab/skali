@@ -43,12 +43,11 @@ it("marks the kind and the team of an event", () => {
   expect([html.includes(">Practice<"), html.includes(">P12<")]).toEqual([true, true]);
 });
 
-it("marks each kind in the colour it has in the grids", () => {
-  const colours = { match: "primary", cup: "secondary", practice: "neutral", event: "accent" };
+it("marks each kind with its word, in the same quiet tone", () => {
   const names = { match: "Match", cup: "Cup", practice: "Practice", event: "Event" };
   const kinds = ["match", "cup", "practice", "event"] as const;
   const wrong = kinds.filter((kind) => {
-    const badge = h(Badge, { tone: colours[kind] as "primary", children: names[kind] });
+    const badge = h(Badge, { children: names[kind] });
     return !list({ ...practice, kind }).includes(renderToStaticMarkup(badge));
   });
   expect(wrong).toEqual([]);
@@ -61,17 +60,6 @@ it("marks an event added in skali, and no other", () => {
     false,
     true,
   ]);
-});
-
-it("marks the team and the origin in another tone than the kind", () => {
-  const badge = (tone: "neutral" | "primary", children: string) =>
-    renderToStaticMarkup(h(Badge, { tone, children }));
-  const html = list({ ...practice, kind: "match", origin: "manual" });
-  expect(
-    [badge("primary", "Match"), badge("neutral", "P12"), badge("neutral", "Added in skali")].filter(
-      (mark) => !html.includes(mark),
-    ),
-  ).toEqual([]);
 });
 
 it("strikes through and marks a cancelled event", () => {

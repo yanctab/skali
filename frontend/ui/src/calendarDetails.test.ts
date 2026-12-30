@@ -233,3 +233,34 @@ it("opens in the kit's detail pane, which keeps the calendar in place", () => {
     [true, false],
   ]);
 });
+
+/** The details with the event's form open in them. */
+const editing = renderToStaticMarkup(
+  h(EventDetails, {
+    event: match,
+    read,
+    changes,
+    editing: { title: "Edit event", form: h("form", { name: "event" }) },
+    onClose() {},
+  } as never),
+);
+
+it("opens the form in the pane, in place of the facts", () => {
+  const pane = editing.slice(editing.indexOf("<dialog"), editing.indexOf("</dialog>"));
+  expect([
+    pane.includes('<form name="event">'),
+    pane.includes(">Edit event</h2>"),
+    pane.includes("<dl"),
+  ]).toEqual([true, true, false]);
+});
+
+it("has the focus on Edit when the form has closed, and not before", () => {
+  const edit = (focusEdit: boolean) =>
+    renderToStaticMarkup(
+      h(EventFacts, { event: match, description: "", changes, focusEdit }),
+    ).match(/<button[^>]*><span>Edit<\/span><\/button>/)![0];
+  expect([edit(true).includes("autofocus"), edit(false).includes("autofocus")]).toEqual([
+    true,
+    false,
+  ]);
+});

@@ -77,14 +77,14 @@ fn the_team_calendar_has_seasons_and_team_names_under_its_own_permission() {
         assert_eq!(
             (
                 app.get(&member, "/team/seasons").await.body,
-                app.get(&member, "/team/teams").await.body,
+                app.get(&member, "/team/teams").await.body["teams"].clone(),
             ),
             (
                 json!({ "seasons": [
                     season("HT-98", "2098-07-01", "2098-12-31", &["F11", "P9"]),
                     season("VT-98", "2098-01-01", "2098-06-30", &["P12"]),
                 ] }),
-                json!({ "teams": ["F11", "P12", "P9"] })
+                json!(["F11", "P12", "P9"])
             )
         );
     });

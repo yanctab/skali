@@ -25,7 +25,14 @@ const pairs: Pairs = {
 };
 
 const list = (given: Pairs, teamsOpen = true) =>
-  renderToStaticMarkup(h(CalendarTeamList, { pairs: given, pair: async () => {}, teamsOpen }));
+  renderToStaticMarkup(
+    h(CalendarTeamList, {
+      pairs: given,
+      pair: async () => {},
+      recolour: async () => {},
+      teamsOpen,
+    }),
+  );
 
 /** The part of the list for the calendar team `name`. */
 const rowOf = (name: string) =>
@@ -60,12 +67,13 @@ it("names the coaches of a paired team", () => {
 });
 
 it("offers every team to pair by hand", () => {
-  expect([...rowOf("F11").matchAll(/<option[^>]*>([^<]*)</g)].map((option) => option[1])).toEqual([
-    "By name: no team has this name",
-    "No team",
-    "P12-vit (Youth)",
-    "U19",
-  ]);
+  expect(
+    [
+      ...rowOf("F11")
+        .split("<select")[1]!
+        .matchAll(/<option[^>]*>([^<]*)</g),
+    ].map((option) => option[1]),
+  ).toEqual(["By name: no team has this name", "No team", "P12-vit (Youth)", "U19"]);
 });
 
 it("sends a team, no team or the name rule as the admin chose", () => {
@@ -148,4 +156,14 @@ it("lets only those open the teams settings to whom the panel gives them", () =>
     opensTeamsSettings(panel(null, true)),
     opensTeamsSettings(panel(null)),
   ]).toEqual([true, false, false, false, true, false]);
+});
+
+it("shows each team's colour and offers the sixteen, by name", () => {
+  const row = list({ ...pairs, teams: [{ ...pairs.teams[0]!, colour: 2 }] });
+  const colour = row.split("<select").find((select) => select.includes(">Dark blue<"))!;
+  expect([
+    row.includes('bg-team-2"'),
+    [...colour.matchAll(/<option value="(\d+)"/g)].length,
+    colour.match(/<option value="[^"]*" selected="">([^<]*)</)![1],
+  ]).toEqual([true, 16, "Red"]);
 });

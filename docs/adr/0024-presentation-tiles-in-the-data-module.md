@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-24
 - Revised: 2026-12-27 (§2: when the settings get an admin tile of their own; PRD #752)
+- Revised: 2026-12-29 (§4: the colours of a presentation and of its data module)
 - Changes: ADR 0012 (§4: where a tile's admin-only configuration is; §7: when a module is split).
   See "Edits made in other documents" at the end.
 
@@ -42,6 +43,14 @@ The reason is that nobody looks for mail and look under the module's own setting
 
 A second feature with data of its own is still its own module. A real dependency between two
 modules still waits for the decision record that ADR 0012 §7 asks for.
+
+### 4. A presentation may keep colours of its own
+
+Each team of the calendar has a colour, one of the kit's sixteen, which the calendar stores and
+shows on its pages: it is data of the module (`tiles/calendar/README.md`, "Team colours"). A
+presentation tile does not have to use it. The weekend post keeps its own colours, two for its
+chips, chosen in its look: it is a picture made to be shared, in the club's look, on a background
+of the club's choosing, where sixteen colours chosen to be read on a page are not made to be.
 
 ## Example
 

@@ -1,11 +1,13 @@
 import {
   Badge,
   Button,
+  ColourDot,
   DetailPane,
   Message,
   PlainText,
   dayAndTime,
   lastDay,
+  type TeamColour,
   type TilePageProps,
 } from "@skali/kit";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
@@ -16,8 +18,8 @@ import {
   dayInText,
   dayName,
   kindName,
-  kindTones,
   type CalendarEvent,
+  type TeamColours,
 } from "./schedule";
 import { calendarTexts } from "./texts";
 
@@ -46,6 +48,9 @@ interface FactsProps {
   changes?: Changes;
   /** The focus goes to Delete, as when a delete asked from here was cancelled. */
   focusDelete?: boolean;
+  /** The focus goes to Edit, as when the form it opened has closed. */
+  focusEdit?: boolean;
+  colours?: TeamColours;
 }
 
 interface EventDetailsProps extends Omit<FactsProps, "event" | "description" | "failed"> {
@@ -54,6 +59,8 @@ interface EventDetailsProps extends Omit<FactsProps, "event" | "description" | "
   /** Reads the description of the event with an id. */
   read: (id: number) => Promise<string>;
   onClose: () => void;
+  /** The event's form, shown in place of its facts while it is edited. */
+  editing?: { title: string; form: ReactNode } | null;
   /** The calendar it is read beside. */
   children: ReactNode;
 }
@@ -84,16 +91,25 @@ function when(event: CalendarEvent): [string, ReactNode][] {
 
 /**
  * The calendar, with one event of it read closer: beside it on a wide screen,
- * and as a sheet on a narrow one. Its description is read as it opens.
+ * and as a sheet on a narrow one. Its description is read as it opens. It is
+ * edited there too.
  */
-export function EventDetails({ event, read, onClose, children, ...facts }: EventDetailsProps) {
+export function EventDetails(props: EventDetailsProps) {
+  const { event, read, editing, onClose, children, ...facts } = props;
   return (
     <DetailPane
       open={event !== null}
-      title={event?.title ?? ""}
+      title={editing?.title ?? event?.title ?? ""}
       onClose={onClose}
       // One of its own for each event, so that the next one takes over nothing
-      detail={event && <OpenedFacts key={event.id} event={event} read={read} {...facts} />}
+      detail={
+        event &&
+        (editing ? (
+          editing.form
+        ) : (
+          <OpenedFacts key={event.id} event={event} read={read} {...facts} />
+        ))
+      }
     >
       {children}
     </DetailPane>
@@ -114,8 +130,23 @@ function OpenedFacts({ read, ...props }: OpenedFactsProps) {
   return <EventFacts {...props} description={description} failed={failed} />;
 }
 
+/** A team's name with its colour, which stays on its line. */
+function Team({ name, colour }: { name: string; colour?: TeamColour }) {
+  return (
+    <span className="flex gap-1.5">
+      {colour && (
+        <span className="flex h-lh shrink-0 items-center">
+          <ColourDot colour={colour} />
+        </span>
+      )}
+      <span className="min-w-0">{name}</span>
+    </span>
+  );
+}
+
 /** All that is shown of an event, with its description under the rows. */
-export function EventFacts({ event, description, failed, changes, focusDelete }: FactsProps) {
+export function EventFacts(props: FactsProps) {
+  const { event, description, failed, changes, focusDelete, focusEdit, colours } = props;
   const cancelled = event.status === "cancelled";
   const gathers = !cancelled && !event.all_day && event.gathers_at !== event.starts_at;
   // Only what was added in skali can be changed
@@ -126,7 +157,7 @@ export function EventFacts({ event, description, failed, changes, focusDelete }:
     if (focusDelete) deleteButton.current?.focus();
   }, [focusDelete]);
   const rows: [string, ReactNode][] = [
-    [calendarTexts.team, event.team],
+    [calendarTexts.team, event.team && <Team name={event.team} colour={colours?.[event.team]} />],
     [calendarTexts.homeTeam, event.home],
     [calendarTexts.awayTeam, event.away],
     [
@@ -145,7 +176,7 @@ export function EventFacts({ event, description, failed, changes, focusDelete }:
   return (
     <>
       <div className="flex flex-wrap gap-2">
-        <Badge tone={kindTones[event.kind]}>{kindName(event.kind)}</Badge>
+        <Badge>{kindName(event.kind)}</Badge>
       </div>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">
         {rows.map(
@@ -162,7 +193,7 @@ export function EventFacts({ event, description, failed, changes, focusDelete }:
       {failed && <Message>{calendarTexts.descriptionFailed}</Message>}
       {own && (
         <div className="flex gap-2">
-          <Button variant="secondary" onClick={() => own.onEdit(event)}>
+          <Button variant="secondary" autoFocus={focusEdit} onClick={() => own.onEdit(event)}>
             {calendarTexts.edit}
           </Button>
           {/* Away from the one that is used most */}

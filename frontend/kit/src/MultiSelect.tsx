@@ -2,6 +2,7 @@ import { ChevronDown } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "./Button";
 import { Checkbox } from "./Checkbox";
+import { ColourDot, type TeamColour } from "./ColourDot";
 import { fieldClass } from "./control";
 import { onOutsidePress } from "./outsidePress";
 import { kitTexts } from "./texts";
@@ -16,6 +17,8 @@ interface MultiSelectProps {
   options: string[];
   picked: string[];
   onPick: (picked: string[]) => void;
+  /** Each option's team colour, where it has one: a dot beside its name. */
+  colours?: Partial<Record<string, TeamColour>>;
 }
 
 /** What has `typed` in it, ignoring case. */
@@ -24,23 +27,36 @@ export function matching(options: string[], typed: string): string[] {
   return options.filter((option) => option.toLocaleLowerCase().includes(sought));
 }
 
+type PickedProps = Pick<MultiSelectProps, "empty" | "colours"> & { names: string[] };
+
 /** The picked ones on the control's one line; a long name is cut off. */
-function Picked({ empty, names }: { empty: string; names: string[] }) {
+function Picked({ empty, names, colours }: PickedProps) {
   const [first, second] = names;
   if (first === undefined) return <span className="truncate">{empty}</span>;
-  if (names.length === 1) return <span className="truncate">{first}</span>;
+  /** A name with its dot before it; `after` is what parts it from the next. */
+  const shown = (name: string, after = "") => {
+    const colour = colours?.[name];
+    if (!colour) return <span className="min-w-0 truncate">{name + after}</span>;
+    return (
+      <span className="flex min-w-0 items-center gap-1.5">
+        <ColourDot colour={colour} />
+        <span className="min-w-0 truncate">{name + after}</span>
+      </span>
+    );
+  };
+  if (names.length === 1) return shown(first);
   if (names.length === 2) {
     return (
       <>
-        <span className="min-w-0 truncate">{first},</span>
-        <span className="min-w-0 truncate">{second}</span>
+        {shown(first, ",")}
+        {shown(second!)}
       </>
     );
   }
   // How many more is never cut off
   return (
     <>
-      <span className="min-w-0 truncate">{first}</span>
+      {shown(first)}
       <span className="shrink-0">{kitTexts.andMore(names.length - 1)}</span>
     </>
   );
@@ -53,7 +69,8 @@ function Picked({ empty, names }: { empty: string; names: string[] }) {
  * elsewhere on the page or the focus leaving it. It has its own `label`: don't
  * put it in a `FormField`.
  */
-export function MultiSelect({ label, empty, options, picked, onPick }: MultiSelectProps) {
+export function MultiSelect(props: MultiSelectProps) {
+  const { label, empty, options, picked, onPick, colours } = props;
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -108,7 +125,7 @@ export function MultiSelect({ label, empty, options, picked, onPick }: MultiSele
       >
         {/* A container has no width of its own: the names never widen what they stand in */}
         <span id={`${id}picked`} className="@container flex min-w-0 flex-1 gap-1.5">
-          <Picked empty={empty} names={names} />
+          <Picked empty={empty} names={names} colours={colours} />
         </span>
         <ChevronDown aria-hidden size={18} className={`shrink-0 ${open ? "rotate-180" : ""}`} />
       </button>
@@ -118,19 +135,39 @@ export function MultiSelect({ label, empty, options, picked, onPick }: MultiSele
         </span>
       )}
       {open && (
-        <Box id={`${id}box`} labelId={`${id}label`} options={all} picked={picked} onPick={onPick} />
+        <Box
+          id={`${id}box`}
+          labelId={`${id}label`}
+          options={all}
+          picked={picked}
+          onPick={onPick}
+          colours={colours}
+        />
       )}
     </div>
   );
 }
 
-type BoxProps = Pick<MultiSelectProps, "options" | "picked" | "onPick"> & {
+type BoxProps = Pick<MultiSelectProps, "options" | "picked" | "onPick" | "colours"> & {
   id: string;
   labelId: string;
 };
 
+/** A name in the open list, with its dot on its first line. */
+function Option({ name, colour }: { name: string; colour?: TeamColour }) {
+  if (!colour) return name;
+  return (
+    <span className="flex gap-1.5">
+      <span className="flex h-lh shrink-0 items-center">
+        <ColourDot colour={colour} />
+      </span>
+      <span className="min-w-0">{name}</span>
+    </span>
+  );
+}
+
 /** The open list. It is made anew each time, so what was typed is gone. */
-function Box({ id, labelId, options, picked, onPick }: BoxProps) {
+function Box({ id, labelId, options, picked, onPick, colours }: BoxProps) {
   const box = useRef<HTMLDivElement>(null);
   const [typed, setTyped] = useState("");
   const found = matching(options, typed);
@@ -175,7 +212,7 @@ function Box({ id, labelId, options, picked, onPick }: BoxProps) {
         {found.map((name) => (
           <li key={name} className="rounded-field px-2 py-0.5 hover:bg-primary-tint">
             <Checkbox
-              label={name}
+              label={<Option name={name} colour={colours?.[name]} />}
               checked={picked.includes(name)}
               onChange={(event) =>
                 onPick(

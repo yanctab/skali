@@ -20,6 +20,11 @@ export interface GridEvent {
   /** The name of the kind of thing it is: events of one kind share a colour. */
   kind: string;
   tone: "primary" | "secondary" | "accent" | "neutral";
+  /**
+   * The colours don't tell the kinds apart: a day and a week write the kind on
+   * the event, and a month has no key of kinds.
+   */
+  writeKind?: boolean;
   /** What is wrong with when it is. */
   clash?: ClashKind;
   /** Where a request about it stands. */

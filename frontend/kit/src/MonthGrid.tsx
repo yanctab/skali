@@ -37,8 +37,10 @@ interface MonthGridProps {
  * A month in whole weeks. A day shows its first events in the colours of their
  * kinds and how many more there are; where it is narrow, a dot for each kind.
  * The whole day is a button, and on it an event that can be opened is one of
- * its own. A key under the grid names the colours. It is a panel of its own.
- * For light surfaces.
+ * its own. A key under the grid names the colours of the kinds, but not of the
+ * events that have `writeKind`, whose colour is not their kind's. A month
+ * writes no kind, so that its days stay low. It is a panel of its own. For
+ * light surfaces.
  */
 export function MonthGrid({ month, events, today, limit = 3, onPickDay }: MonthGridProps) {
   const days = monthDays(month);
@@ -46,8 +48,14 @@ export function MonthGrid({ month, events, today, limit = 3, onPickDay }: MonthG
     events.filter(
       (event) => dayOf(event.startsAt) <= day && lastDay(event.startsAt, event.endsAt) >= day,
     );
-  // The kinds there are in the grid, each with its colour
-  const kinds = new Map(days.flatMap(on).map(({ kind, tone }) => [kind, tone]));
+  // The kinds there are in the grid, each with its colour; not those whose
+  // events have their kind written on them
+  const kinds = new Map(
+    days
+      .flatMap(on)
+      .filter(({ writeKind }) => !writeKind)
+      .map(({ kind, tone }) => [kind, tone]),
+  );
 
   return (
     <div className="@container">
