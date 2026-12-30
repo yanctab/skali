@@ -141,6 +141,7 @@ try *args:
     @"{{ skali_dir }}/scripts/try.sh" "$@"
 
 # show what a deployment in the local cluster runs and whether it is healthy
+[no-exit-message]
 status variant:
     @"{{ skali_dir }}/scripts/cluster-status.sh" {{ variant }}
 

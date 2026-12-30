@@ -53,8 +53,11 @@ keep() {
     if [[ -n "$(docker ps -aq -f "name=^$name\$")" ]]; then
         # one from before this had no restart policy
         docker update --restart unless-stopped "$name" > /dev/null
-        # it cannot start when the network it was on is gone: it is then made again
-        ! docker start "$name" > /dev/null || return 0
+        local error
+        ! error="$(docker start "$name" 2>&1 > /dev/null)" || return 0
+        # it cannot start when the network it was on is gone: it is then made
+        # again, which is no fault, so Docker's lines about that are left out
+        [[ "$error" == *"network "*" not found"* ]] || echo "$error" >&2
     fi
     # without a volume there never was a storage here, or it was deleted
     [[ -n "$1" && -n "$(docker volume ls -q -f "name=^$name\$")" ]] || return 0

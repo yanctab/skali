@@ -162,6 +162,18 @@ status_shows_what_is_not_healthy() {
 }
 check "just status shows each part that is not healthy, and why" status_shows_what_is_not_healthy
 
+# the report says what is wrong; a line of just's own under it would read as if
+# the recipe had broken
+a_fault_ends_with_the_report() {
+    healthy
+    items "$(deployment api 1 0)" "$(deployment site 0 1)" > "$state/deployments.json"
+    local code=0
+    cluster_just status demo > "$tmp/said" 2>&1 || code=$?
+    [[ $code -eq 1 && "$(tail -n 1 "$tmp/said")" == "not healthy: site" ]] ||
+        { echo "it exits $code after:" && cat "$tmp/said" && return 1; }
+}
+check "just status ends a fault with 'not healthy', and just adds no line" a_fault_ends_with_the_report
+
 no_backups_are_said_to_be_none() {
     healthy
     status_demo || return 1
@@ -596,5 +608,14 @@ no_such_deployment() {
 }
 check "just status says that there is no such deployment" no_such_deployment status
 check "just logs says that there is no such deployment" no_such_deployment logs
+
+an_unknown_deployment_gets_only_the_error() {
+    healthy
+    local code=0
+    cluster_just status demo-production > "$tmp/said" 2>&1 || code=$?
+    [[ $code -eq 1 && "$(wc -l < "$tmp/said")" -eq 1 ]] && says '^error: there is no deployment demo-production ' ||
+        { echo "it exits $code after:" && cat "$tmp/said" && return 1; }
+}
+check "just status of an unknown deployment gives only the script's error" an_unknown_deployment_gets_only_the_error
 
 [[ $failed -eq 0 ]] || exit 1
