@@ -16,14 +16,15 @@ const words = (html: string) =>
 
 describe("the clash mark", () => {
   it("writes its word on a filled background, in each kind", () => {
-    const marks = (["clash", "tight", "same-cup", "no-coach"] as const).map((kind) => {
+    const marks = (["clash", "tight", "same-cup", "not-final", "no-coach"] as const).map((kind) => {
       const html = renderToStaticMarkup(h(kit.ClashMark, { kind }));
-      return [words(html), /[ "]bg-[a-z]+[ "]/.test(html)];
+      return [words(html), /[ "]bg-[a-z-]+[ "]/.test(html)];
     });
     expect(marks).toEqual([
       ["Clash", true],
       ["Tight", true],
       ["Same cup", true],
+      ["Not final", true],
       ["No coach", true],
     ]);
   });

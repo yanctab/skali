@@ -1,7 +1,7 @@
 //! The routes of the `calendar` module, served under `/api/modules/calendar`.
 //! The work is in functions that take a [`Ctx`] and return a result.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
@@ -15,7 +15,8 @@ use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::serde_json::json;
 use skali_module_api::{sqlx, Ctx};
 
-use crate::events::{Filter, Page};
+use crate::clashes::{self, Marked};
+use crate::events::{Filter, Listed, Page};
 use crate::source::{Invalid, Kind, Skipped, Source, SourceRecord, Status};
 use crate::sync::{self, By, Counts, Outcome, Preview, Run, SyncError, Trigger};
 use crate::{events, fetch, pairs, repo, season, zone};
@@ -250,6 +251,80 @@ pub async fn read_events(ctx: Ctx, Query(parameters): Query<Vec<(String, String)
 /// `GET /games`.
 pub async fn read_games(ctx: Ctx, Query(parameters): Query<Vec<(String, String)>>) -> Response {
     answered("games", games(&ctx, parameters.into()).await)
+}
+
+/// A game that clashes, as `GET /games/clashes` answers it.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Clashing {
+    #[serde(flatten)]
+    pub game: Listed,
+    #[serde(flatten)]
+    pub marked: Marked,
+}
+
+/// The coming games that clash, and the coaches of each team.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Clashes {
+    /// The earliest first.
+    pub games: Vec<Clashing>,
+    /// By the calendar's name of the team.
+    pub coaches: BTreeMap<String, Vec<String>>,
+}
+
+/// Which coming games clash. Coach names never reach a visitor (ADR 0036 §5).
+pub async fn clashes(ctx: &Ctx) -> Result<Clashes, sqlx::Error> {
+    let filter = Filter {
+        teams: Vec::new(),
+        club: false,
+        kinds: Some(GAMES.to_vec()),
+        origin: None,
+        status: Some(Status::Scheduled),
+        from: Some(zone::today(ctx)),
+        to: None,
+        before: None,
+        limit: None,
+        offset: 0,
+    };
+    let events = events::list(ctx, &filter).await?.events;
+    let teams = pairs::paired_teams(ctx).await?;
+    let mut marked = clashes::marks(&events, &teams, Utc::now());
+    let games = events
+        .into_iter()
+        .filter_map(|game| {
+            let marked = marked.remove(&game.id)?;
+            Some(Clashing { game, marked })
+        })
+        .collect::<Vec<_>>();
+    let mut answer = Clashes {
+        games,
+        coaches: BTreeMap::new(),
+    };
+    if ctx.actor().user().is_none() {
+        for game in &mut answer.games {
+            for clash in &mut game.marked.clashes {
+                clash.coaches.clear();
+            }
+        }
+        return Ok(answer);
+    }
+    answer.coaches = teams
+        .into_iter()
+        .map(|(name, team)| {
+            let coaches = team.coaches.into_iter().map(|coach| coach.name);
+            (name, coaches.collect())
+        })
+        .collect();
+    Ok(answer)
+}
+
+/// `GET /games/clashes`.
+pub async fn read_clashes(ctx: Ctx) -> Response {
+    match clashes(&ctx).await {
+        Ok(clashes) => Json(clashes).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 /// A page of events under `name`, or why there is none.

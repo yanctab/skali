@@ -6,6 +6,7 @@ use skali_module_api::{Command, Ctx, Module, Permission, Route, Rule, Tile, Visi
 use tile_teams_api::Roster;
 
 mod api;
+mod clashes;
 mod cli;
 mod events;
 mod fetch;
@@ -154,6 +155,7 @@ pub fn module() -> Module {
                 "games.read",
                 api::read_game_description,
             ),
+            Route::get("/games/clashes", "games.read", api::read_clashes),
             Route::get("/games/seasons", "games.read", api::read_game_seasons),
             Route::get("/games/teams", "games.read", api::read_game_teams),
             Route::get("/games/may-edit", "games.read", api::may_edit),

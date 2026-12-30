@@ -1,4 +1,11 @@
-import { capitalised, inWords, isoDay, type TeamColour } from "@skali/kit";
+import {
+  capitalised,
+  inWords,
+  isoDay,
+  type ClashKind,
+  type TeamColour,
+  type TilePageProps,
+} from "@skali/kit";
 import { calendarTexts } from "./texts";
 
 /** An event as `GET /events` answers it. */
@@ -21,6 +28,42 @@ export interface CalendarEvent {
   gathers_at: string;
   venue: string;
 }
+
+/** One clash of a game. */
+export interface Clash {
+  /** The other game's id. */
+  with: number;
+  mark: ClashKind;
+  /** The coaches the two games share; none for a visitor. */
+  coaches: string[];
+}
+
+/** A coming game that clashes, with the worst of its clashes as its mark. */
+export interface ClashingGame extends CalendarEvent {
+  clash: ClashKind;
+  clashes: Clash[];
+}
+
+/** What `GET /games/clashes` answers. */
+export interface Clashes {
+  /** The earliest first. */
+  games: ClashingGame[];
+  /** Each team's coaches, by its name; none for a visitor. */
+  coaches: Partial<Record<string, string[]>>;
+}
+
+export const readClashes = (client: TilePageProps["client"], moduleId: string) =>
+  client.readModule<Clashes>(moduleId, "/games/clashes");
+
+/** Each clashing game's mark, by its id. */
+export type ClashMarks = Partial<Record<number, ClashKind>>;
+
+export const clashMarks = (clashes: Clashes): ClashMarks =>
+  Object.fromEntries(clashes.games.map(({ id, clash }) => [id, clash]));
+
+/** What a game is called by: its two sides, where both are told. */
+export const gameTitle = ({ home, away, title }: CalendarEvent) =>
+  home && away ? `${home} – ${away}` : title;
 
 export const day = (time: string) => time.slice(0, 10);
 export const clock = (time: string) => time.slice(11, 16);

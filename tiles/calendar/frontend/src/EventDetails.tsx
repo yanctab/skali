@@ -11,6 +11,7 @@ import {
   type TilePageProps,
 } from "@skali/kit";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { GameClashes } from "./Clashes";
 import type { Changes } from "./eventFields";
 import {
   clock,
@@ -19,6 +20,7 @@ import {
   dayName,
   kindName,
   type CalendarEvent,
+  type Clashes,
   type TeamColours,
 } from "./schedule";
 import { calendarTexts } from "./texts";
@@ -51,6 +53,12 @@ interface FactsProps {
   /** The focus goes to Edit, as when the form it opened has closed. */
   focusEdit?: boolean;
   colours?: TeamColours;
+  /** Given where clashes are checked, once they are read. */
+  clashes?: Clashes | null;
+  /** Opens the other game of a clash. */
+  onShow?: (game: CalendarEvent) => void;
+  /** The focus goes to the facts, as when another game was asked for from them. */
+  focusFacts?: boolean;
 }
 
 interface EventDetailsProps extends Omit<FactsProps, "event" | "description" | "failed"> {
@@ -61,6 +69,8 @@ interface EventDetailsProps extends Omit<FactsProps, "event" | "description" | "
   onClose: () => void;
   /** The event's form, shown in place of its facts while it is edited. */
   editing?: { title: string; form: ReactNode } | null;
+  /** What stands beside the calendar while no event is opened. */
+  aside?: ReactNode;
   /** The calendar it is read beside. */
   children: ReactNode;
 }
@@ -95,12 +105,13 @@ function when(event: CalendarEvent): [string, ReactNode][] {
  * edited there too.
  */
 export function EventDetails(props: EventDetailsProps) {
-  const { event, read, editing, onClose, children, ...facts } = props;
+  const { event, read, editing, onClose, aside, children, ...facts } = props;
   return (
     <DetailPane
       open={event !== null}
       title={editing?.title ?? event?.title ?? ""}
       onClose={onClose}
+      aside={aside}
       // One of its own for each event, so that the next one takes over nothing
       detail={
         event &&
@@ -147,6 +158,7 @@ function Team({ name, colour }: { name: string; colour?: TeamColour }) {
 /** All that is shown of an event, with its description under the rows. */
 export function EventFacts(props: FactsProps) {
   const { event, description, failed, changes, focusDelete, focusEdit, colours } = props;
+  const { clashes, onShow, focusFacts } = props;
   const cancelled = event.status === "cancelled";
   const gathers = !cancelled && !event.all_day && event.gathers_at !== event.starts_at;
   // Only what was added in skali can be changed
@@ -156,10 +168,16 @@ export function EventFacts(props: FactsProps) {
   useEffect(() => {
     if (focusDelete) deleteButton.current?.focus();
   }, [focusDelete]);
+  const top = useRef<HTMLDivElement>(null);
+  // The button that asked for this game is gone with the one it was in
+  useEffect(() => {
+    if (focusFacts) top.current?.focus();
+  }, [focusFacts]);
   const rows: [string, ReactNode][] = [
     [calendarTexts.team, event.team && <Team name={event.team} colour={colours?.[event.team]} />],
     [calendarTexts.homeTeam, event.home],
     [calendarTexts.awayTeam, event.away],
+    [calendarTexts.coaches, clashes?.coaches[event.team]?.join(", ")],
     [
       calendarTexts.status,
       cancelled ? <Badge tone="danger">{calendarTexts.cancelled}</Badge> : calendarTexts.scheduled,
@@ -175,7 +193,7 @@ export function EventFacts(props: FactsProps) {
   ];
   return (
     <>
-      <div className="flex flex-wrap gap-2">
+      <div ref={top} tabIndex={-1} className="flex flex-wrap gap-2">
         <Badge>{kindName(event.kind)}</Badge>
       </div>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">
@@ -189,6 +207,7 @@ export function EventFacts(props: FactsProps) {
             ),
         )}
       </dl>
+      {clashes && onShow && <GameClashes event={event} clashes={clashes} onShow={onShow} />}
       {description && <PlainText>{description}</PlainText>}
       {failed && <Message>{calendarTexts.descriptionFailed}</Message>}
       {own && (

@@ -12,7 +12,14 @@ import { useRef, type Ref, type RefObject } from "react";
 import type { Changes } from "./eventFields";
 import { EventList } from "./EventList";
 import type { Noun } from "./query";
-import { kindName, today, type CalendarEvent, type TeamColours } from "./schedule";
+import {
+  gameTitle,
+  kindName,
+  today,
+  type CalendarEvent,
+  type ClashMarks,
+  type TeamColours,
+} from "./schedule";
 import { calendarTexts } from "./texts";
 import { period, step, viewName, views, type PeriodView, type View } from "./view";
 
@@ -35,6 +42,8 @@ interface CalendarViewsProps {
   /** What the view shows, the earliest first; null until it is read. */
   events: CalendarEvent[] | null;
   colours?: TeamColours;
+  /** The mark of each game that clashes. */
+  marks?: ClashMarks;
   /** What a week that is a list says when it has nothing. */
   emptyWeek?: string;
   /** What they are called; events without it. */
@@ -51,11 +60,12 @@ function gridEvent(
   withVenue: boolean,
   onOpen?: (event: CalendarEvent) => void,
   colours?: TeamColours,
+  marks?: ClashMarks,
 ): GridEvent {
   return {
     onOpen: onOpen && (() => onOpen(event)),
     id: event.id,
-    title: event.home && event.away ? `${event.home} – ${event.away}` : event.title,
+    title: gameTitle(event),
     detail: [event.team, withVenue && event.venue].filter(Boolean).join(", "),
     startsAt: event.starts_at,
     endsAt: event.ends_at,
@@ -65,6 +75,7 @@ function gridEvent(
     tone: "neutral",
     writeKind: true,
     colour: colours?.[event.team],
+    clash: marks?.[event.id],
     struck: event.status === "cancelled",
   };
 }
@@ -103,13 +114,14 @@ export function focusPicked(picked: RefObject<boolean>) {
 
 function Body(props: CalendarViewsProps & { picked: RefObject<boolean> }) {
   const { view, onView, date, onDate, events, noun = "events", paging, changes, picked } = props;
-  const { onOpen, colours } = props;
+  const { onOpen, colours, marks } = props;
   const now = today(props.timezone);
   // Without paging there is nothing to read more of, such as in a week
   const list = (listed: CalendarEvent[], pages?: Paging) => (
     <EventList
       events={listed}
       colours={colours}
+      marks={marks}
       noun={noun}
       changes={changes}
       onOpen={onOpen}
@@ -134,14 +146,16 @@ function Body(props: CalendarViewsProps & { picked: RefObject<boolean> }) {
       {view === "month" ? (
         <MonthGrid
           month={date.slice(0, 7)}
-          events={(events ?? []).map((event) => gridEvent(event, false, onOpen, colours))}
+          events={(events ?? []).map((event) => gridEvent(event, false, onOpen, colours, marks))}
           today={now}
           onPickDay={showDay}
         />
       ) : (
         <TimeGrid
           days={daysOf(view, date)}
-          events={(events ?? []).map((event) => gridEvent(event, view === "day", onOpen, colours))}
+          events={(events ?? []).map((event) =>
+            gridEvent(event, view === "day", onOpen, colours, marks),
+          )}
           today={now}
           onPickTime={changes?.onAdd}
           onPickDay={showDay}
@@ -165,6 +179,7 @@ function Body(props: CalendarViewsProps & { picked: RefObject<boolean> }) {
           view={view}
           events={events ?? []}
           colours={colours}
+          marks={marks}
           changes={changes}
           onOpen={onOpen}
         />
@@ -178,6 +193,7 @@ interface OwnEventsProps {
   /** All of the period's. */
   events: CalendarEvent[];
   colours?: TeamColours;
+  marks?: ClashMarks;
   changes: Changes;
   onOpen?: (event: CalendarEvent) => void;
 }
@@ -186,7 +202,7 @@ interface OwnEventsProps {
  * Under a grid, what can be changed of its period: the events added in skali,
  * each with its buttons. A narrow week is a list, whose rows have them.
  */
-function OwnEvents({ view, events, colours, changes, onOpen }: OwnEventsProps) {
+function OwnEvents({ view, events, colours, marks, changes, onOpen }: OwnEventsProps) {
   const own = events.filter((event) => event.origin === "manual");
   const content = (
     <div className="flex flex-col gap-3">
@@ -197,6 +213,7 @@ function OwnEvents({ view, events, colours, changes, onOpen }: OwnEventsProps) {
           <EventList
             events={own}
             colours={colours}
+            marks={marks}
             headings="h3"
             changes={changes}
             onOpen={onOpen}

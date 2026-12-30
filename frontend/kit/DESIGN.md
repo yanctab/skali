@@ -122,6 +122,9 @@ none is read as another:
 17. What is read in the pane or sheet is edited there: the form takes the place
     of the facts. Escape closes the form, not the pane, and the focus goes back
     to Edit. (2026-12-30)
+18. Not final, a clash with a match that has no venue and so likely no final
+    time, is a pale Tight: the accent's tint with its ink, as quiet as Same cup
+    but not grey. (2026-12-30)
 
 ## A week and a day
 

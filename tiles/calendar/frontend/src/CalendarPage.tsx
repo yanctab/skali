@@ -11,6 +11,7 @@ import {
 } from "@skali/kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarViews } from "./CalendarViews";
+import { NextClashes } from "./Clashes";
 import { EventDetails, readDescription } from "./EventDetails";
 import { EventForm } from "./EventForm";
 import {
@@ -42,7 +43,16 @@ import {
   type Season,
 } from "./query";
 import { savedCalendar, type Shown } from "./savedFilter";
-import { day, dayName, today, type CalendarEvent, type TeamColours } from "./schedule";
+import {
+  clashMarks,
+  day,
+  dayName,
+  readClashes,
+  today,
+  type CalendarEvent,
+  type Clashes,
+  type TeamColours,
+} from "./schedule";
 import { calendarTexts } from "./texts";
 import { period, type View } from "./view";
 
@@ -66,6 +76,8 @@ export interface Preset {
   teamPicker?: boolean;
   /** Where nothing is read before a team is picked. */
   needsTeam?: boolean;
+  /** Set where the games that clash are marked. */
+  clashes?: boolean;
   /** The view the page opens in. */
   view: View;
 }
@@ -183,6 +195,11 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
   const [deleting, setDeleting] = useState<CalendarEvent | null>(null);
   // The event whose details are shown
   const [details, setDetails] = useState<CalendarEvent | null>(null);
+  // Set when it was asked for from the details of another
+  const [focusFacts, setFocusFacts] = useState(false);
+  // Null until they are read, and on a page that marks none
+  const [clashes, setClashes] = useState<Clashes | null>(null);
+  const [unchecked, setUnchecked] = useState(false);
   // The details a delete was asked from, which come back if it is cancelled,
   // and whether the focus then goes to their Delete
   const [askedFrom, setAskedFrom] = useState<CalendarEvent | null>(null);
@@ -243,6 +260,26 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
       wanted = false;
     };
   }, [client, moduleId, preset.prefix, saved]);
+
+  useEffect(() => {
+    if (!preset.clashes) return;
+    let wanted = true;
+    setUnchecked(false);
+    readClashes(client, moduleId).then(
+      (read) => {
+        if (wanted) setClashes(read);
+      },
+      () => {
+        if (!wanted) return;
+        // Marks that are out of date would say what may no longer be so
+        setClashes(null);
+        setUnchecked(true);
+      },
+    );
+    return () => {
+      wanted = false;
+    };
+  }, [client, moduleId, preset.clashes, changed]);
 
   // A change made here can bring a team or a season, or take one away
   useEffect(() => {
@@ -413,7 +450,17 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     dropPaneForm();
     setBackToDelete(false);
     setBackToEdit(false);
+    setFocusFacts(false);
     setDetails(event);
+  }
+
+  /** The other game of a clash takes the place of the one that is open. */
+  function showGame(game: CalendarEvent) {
+    dropPaneForm();
+    setBackToDelete(false);
+    setBackToEdit(false);
+    setFocusFacts(true);
+    setDetails(game);
   }
 
   function closeDetails() {
@@ -494,6 +541,12 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
         focusDelete={backToDelete}
         focusEdit={backToEdit}
         colours={colours}
+        clashes={clashes}
+        onShow={showGame}
+        focusFacts={focusFacts}
+        aside={
+          clashes && <NextClashes clashes={clashes} teams={filter.teams} onShow={openDetails} />
+        }
         editing={
           inPane && {
             title: words.edit,
@@ -588,6 +641,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
           {/* Nothing stands above the first panel, where the band is */}
           {(failed || unlisted) && <Message>{words.unread}</Message>}
           {refused && <Message>{refused}</Message>}
+          {unchecked && <Message>{calendarTexts.clashesUnread}</Message>}
           {deleting && (
             <ConfirmDialog
               destructive
@@ -615,6 +669,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
             timezone={timezone}
             events={shown}
             colours={colours}
+            marks={clashes ? clashMarks(clashes) : undefined}
             emptyWeek={emptyWeekText(preset.noun, filter, preset)}
             paging={
               listed
@@ -693,6 +748,7 @@ const schedule: Preset = {
   noun: "games",
   kinds: ["match", "cup"],
   clubSwitch: false,
+  clashes: true,
   view: "list",
 };
 

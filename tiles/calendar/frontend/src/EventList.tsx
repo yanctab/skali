@@ -7,6 +7,7 @@ import {
   RowList,
   SectionTitle,
   lastDay,
+  type ClashKind,
   type TeamColour,
 } from "@skali/kit";
 import type { Changes } from "./eventFields";
@@ -16,8 +17,10 @@ import {
   clock,
   day,
   dayName,
+  gameTitle,
   kindName,
   type CalendarEvent,
+  type ClashMarks,
   type TeamColours,
 } from "./schedule";
 import { calendarTexts } from "./texts";
@@ -26,6 +29,8 @@ interface EventListProps {
   /** The earliest first. */
   events: CalendarEvent[];
   colours?: TeamColours;
+  /** The mark of each game that clashes. */
+  marks?: ClashMarks;
   /** What they are called; events without it. */
   noun?: Noun;
   /** Whether there are events after these. */
@@ -46,6 +51,7 @@ interface EventListProps {
 export function EventList({
   events,
   colours,
+  marks,
   noun = "events",
   more,
   earlier,
@@ -74,6 +80,7 @@ export function EventList({
                   key={event.id}
                   event={event}
                   colour={colours?.[event.team]}
+                  clash={marks?.[event.id]}
                   changes={changes}
                   onOpen={onOpen}
                 />
@@ -96,9 +103,10 @@ export function EventList({
 type EventRowProps = Pick<EventListProps, "changes" | "onOpen"> & {
   event: CalendarEvent;
   colour?: TeamColour;
+  clash?: ClashKind;
 };
 
-function EventRow({ event, colour, changes, onOpen }: EventRowProps) {
+function EventRow({ event, colour, clash, changes, onOpen }: EventRowProps) {
   const cancelled = event.status === "cancelled";
   const last = lastDay(event.starts_at, event.ends_at);
   const gathers = !cancelled && event.gathers_at !== event.starts_at;
@@ -106,6 +114,7 @@ function EventRow({ event, colour, changes, onOpen }: EventRowProps) {
     <Row
       struck={cancelled}
       colour={colour}
+      clash={clash}
       onOpen={onOpen && (() => onOpen(event))}
       lead={
         event.all_day ? (
@@ -123,7 +132,7 @@ function EventRow({ event, colour, changes, onOpen }: EventRowProps) {
           </>
         )
       }
-      title={event.home && event.away ? `${event.home} – ${event.away}` : event.title}
+      title={gameTitle(event)}
       marks={
         <>
           {cancelled && <Badge tone="danger">{calendarTexts.cancelled}</Badge>}

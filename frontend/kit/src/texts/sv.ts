@@ -14,6 +14,7 @@ export const sv: typeof en = {
   clash: "Krock",
   tight: "Snävt",
   sameCup: "Samma cup",
+  notFinal: "Preliminär",
   noCoach: "Ingen ledare",
   draft: "Utkast",
   requested: "Begärd",
