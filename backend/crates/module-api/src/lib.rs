@@ -116,6 +116,7 @@
 //! (`hello.greeting`). sqlx is re-exported as [`sqlx`].
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 pub use axum;
 pub use clap;
@@ -227,6 +228,12 @@ pub struct Tile {
     pub id: String,
     pub title: String,
     pub description: String,
+    /// The title in other languages, by their codes; see [`Tile::title_in`].
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub titles: BTreeMap<String, String>,
+    /// The description in other languages, by their codes.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub descriptions: BTreeMap<String, String>,
     /// A Lucide icon name, for example `calendar-days`; none by default.
     pub icon: Option<String>,
     /// Full name of the permission that makes the tile usable.
@@ -242,6 +249,8 @@ impl Tile {
             id: id.into(),
             title: String::new(),
             description: String::new(),
+            titles: BTreeMap::new(),
+            descriptions: BTreeMap::new(),
             icon: None,
             available_with: None,
             route: None,
@@ -257,6 +266,34 @@ impl Tile {
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = description.into();
         self
+    }
+
+    /// The title in another language, by its code, for example `sv`.
+    /// [`Tile::title`] stays the one for every language not given.
+    pub fn title_in(mut self, language: impl Into<String>, title: impl Into<String>) -> Self {
+        self.titles.insert(language.into(), title.into());
+        self
+    }
+
+    /// The description in another language, see [`Tile::title_in`].
+    pub fn description_in(
+        mut self,
+        language: impl Into<String>,
+        description: impl Into<String>,
+    ) -> Self {
+        self.descriptions
+            .insert(language.into(), description.into());
+        self
+    }
+
+    /// The title in the language with this code, else the plain one.
+    pub fn title_for(&self, language: &str) -> &str {
+        self.titles.get(language).unwrap_or(&self.title)
+    }
+
+    /// The description in the language with this code, else the plain one.
+    pub fn description_for(&self, language: &str) -> &str {
+        self.descriptions.get(language).unwrap_or(&self.description)
     }
 
     pub fn icon(mut self, icon: impl Into<String>) -> Self {

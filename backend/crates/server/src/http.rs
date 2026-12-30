@@ -391,7 +391,11 @@ async fn change_tile(
 }
 
 async fn list_tiles(State(state): State<AppState>) -> Response {
-    match admin::list_tiles(&state.pool, &state.modules, &state.layout).await {
+    let answer = async {
+        let language = language::in_force(&state.pool, &state.layout).await?;
+        admin::list_tiles(&state.pool, &state.modules, &state.layout, Some(language)).await
+    };
+    match answer.await {
         Ok(tiles) => Json(serde_json::json!({ "tiles": tiles })).into_response(),
         Err(error) => {
             tracing::error!(%error, "could not list the tiles");
@@ -984,7 +988,11 @@ async fn list_users(State(state): State<AppState>) -> Response {
 }
 
 async fn user_tiles(State(state): State<AppState>, Path(user): Path<store::UserId>) -> Response {
-    match admin::user_tiles(&state.pool, &state.modules, &state.layout, user).await {
+    let answer = async {
+        let language = language::in_force(&state.pool, &state.layout).await?;
+        admin::user_tiles(&state.pool, &state.modules, &state.layout, user, language).await
+    };
+    match answer.await {
         Ok(Some(tiles)) => Json(tiles).into_response(),
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(error) => {
@@ -1660,9 +1668,20 @@ async fn healthz() -> Json<serde_json::Value> {
 }
 
 async fn panel(State(state): State<AppState>, principal: Principal) -> Response {
-    match store::load_tile_settings(&state.pool).await {
-        Ok(settings) => {
-            let mut panel = panel_for(&principal, &state.modules, &state.layout, &settings);
+    let read = async {
+        let settings = store::load_tile_settings(&state.pool).await?;
+        let language = language::in_force(&state.pool, &state.layout).await?;
+        Ok::<_, sqlx::Error>((settings, language))
+    };
+    match read.await {
+        Ok((settings, language)) => {
+            let mut panel = panel_for(
+                &principal,
+                &state.modules,
+                &state.layout,
+                &settings,
+                language,
+            );
             add_notes(&state, &principal, &mut panel).await;
             Json(panel).into_response()
         }

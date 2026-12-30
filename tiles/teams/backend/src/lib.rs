@@ -32,6 +32,8 @@ pub fn module() -> Module {
             Tile::new("teams")
                 .title("Teams")
                 .description("Every team, who coaches it and when it practises")
+                .title_in("sv", "Lag")
+                .description_in("sv", "Alla lag, vilka ledare de har och när de tränar")
                 .icon("users")
                 .available_with("teams.read")
                 .route("/teams"),
@@ -40,6 +42,8 @@ pub fn module() -> Module {
             Tile::new("teams-admin")
                 .title("Teams settings")
                 .description("Set up where the teams come from")
+                .title_in("sv", "Laginställningar")
+                .description_in("sv", "Ställ in varifrån lagen kommer")
                 .icon("users-round")
                 .available_with("teams.configure")
                 .route("/teams/admin")

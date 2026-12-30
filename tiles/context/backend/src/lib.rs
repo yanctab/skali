@@ -61,6 +61,8 @@ pub fn module_with(converting: Converting) -> Module {
             Tile::new("context-admin")
                 .title("Context settings")
                 .description("Set up where the library comes from")
+                .title_in("sv", "Biblioteksinställningar")
+                .description_in("sv", "Ställ in varifrån biblioteket kommer")
                 .icon("library")
                 .available_with("context.configure")
                 .route("/context/admin")
@@ -70,6 +72,8 @@ pub fn module_with(converting: Converting) -> Module {
             Tile::new("context-search")
                 .title("Context search")
                 .description("Search the library and read its pages")
+                .title_in("sv", "Bibliotekssök")
+                .description_in("sv", "Sök i biblioteket och läs dess sidor")
                 .icon("search")
                 .available_with("context.search")
                 .route("/context/search"),
@@ -79,6 +83,8 @@ pub fn module_with(converting: Converting) -> Module {
             Tile::new("context")
                 .title("Context library")
                 .description("Who may read the library with their own LLM")
+                .title_in("sv", "Bibliotek")
+                .description_in("sv", "Vem som får läsa biblioteket med sin egen LLM")
                 .icon("book-open")
                 .available_with("context.read"),
         )

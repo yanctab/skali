@@ -1,5 +1,6 @@
 //! `skali admin create`: the way the first admin comes to exist.
 
+use crate::language::Language;
 use crate::PanelLayout;
 use std::net::IpAddr;
 
@@ -811,11 +812,13 @@ pub struct TileEntry {
     pub on_panel: bool,
 }
 
-/// Every tile of the build with its declared rule, settings and grants.
+/// Every tile of the build with its declared rule, settings and grants, with
+/// its title in `language`, or the plain one when none is asked for.
 pub async fn list_tiles(
     pool: &PgPool,
     modules: &[skali_module_api::Module],
     layout: &PanelLayout,
+    language: Option<Language>,
 ) -> Result<Vec<TileEntry>, sqlx::Error> {
     let settings = store::load_tile_settings(pool).await?;
     Ok(modules
@@ -826,7 +829,11 @@ pub async fn list_tiles(
             TileEntry {
                 id: tile.id.clone(),
                 module: module.id.clone(),
-                title: tile.title.clone(),
+                title: language
+                    .map_or(tile.title.as_str(), |language| {
+                        tile.title_for(language.code())
+                    })
+                    .to_string(),
                 rule: tile
                     .available_with
                     .as_deref()
@@ -868,12 +875,13 @@ pub async fn user_tiles(
     modules: &[skali_module_api::Module],
     layout: &PanelLayout,
     user: store::UserId,
+    language: Language,
 ) -> Result<Option<UserTiles>, sqlx::Error> {
     let Some(admin) = store::admin_flag(pool, user).await? else {
         return Ok(None);
     };
     let groups = store::groups_of(pool, user).await?;
-    let tiles = list_tiles(pool, modules, layout)
+    let tiles = list_tiles(pool, modules, layout, Some(language))
         .await?
         .into_iter()
         .filter_map(|tile| {
