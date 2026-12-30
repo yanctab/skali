@@ -1,40 +1,5 @@
 {
-  "frontend/ui/src/MenuBar.tsx": {
-    "skali/page-texts": {
-      "count": 2
-    }
-  },
   "frontend/ui/src/PanelPage.tsx": {
-    "skali/page-texts": {
-      "count": 10
-    }
-  },
-  "frontend/ui/src/TileEditBox.tsx": {
-    "skali/page-texts": {
-      "count": 31
-    }
-  },
-  "frontend/ui/src/adminSections.ts": {
-    "skali/page-texts": {
-      "count": 8
-    }
-  },
-  "frontend/ui/src/backLink.ts": {
-    "skali/page-texts": {
-      "count": 1
-    }
-  },
-  "frontend/ui/src/cards.ts": {
-    "skali/page-texts": {
-      "count": 5
-    }
-  },
-  "frontend/ui/src/tileRefusals.ts": {
-    "skali/page-texts": {
-      "count": 1
-    }
-  },
-  "frontend/ui/src/userMenu.tsx": {
     "skali/page-texts": {
       "count": 3
     }

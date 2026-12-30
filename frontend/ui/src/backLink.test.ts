@@ -11,7 +11,7 @@ describe("the link back to the panel", () => {
   });
 
   it("is still on the other pages, and for someone who is logged in", () => {
-    const link = { label: "Panel", target: "/" };
+    const link = { label: "Panel", name: "Back to Panel", target: "/" };
     expect([
       backLink(member, "/login"),
       backLink(member, "/account"),

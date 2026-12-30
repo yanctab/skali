@@ -5,13 +5,14 @@
 import { brandClass, buttonClass, Menu, TopBar, type MenuGroup } from "@skali/kit";
 import { ArrowLeft } from "lucide-react";
 import { Link, NavLink, useLocation } from "react-router";
+import { panelTexts } from "./texts/panel";
 import { useLogo } from "./theme";
 
 interface MenuBarProps {
   /** The name beside the logo; null while it is not known. */
   name: string | null;
-  /** A link back, shown beside the name. */
-  back?: { label: string; target: string };
+  /** A link back, shown beside the name; `name` is what it is called when read out. */
+  back?: { label: string; name: string; target: string };
   /** The logged-in user's menu. */
   menu?: { label: string; groups: MenuGroup[] };
   /** Where a visitor logs in. */
@@ -35,19 +36,19 @@ export function MenuBar({ name, back, menu, login }: MenuBarProps) {
       {back && (
         <Link
           to={back.target}
+          aria-label={back.name}
           className={`shrink-0 text-on-hero no-underline ${buttonClass("ghost", "sm")} max-xs:p-2.5`}
         >
           <ArrowLeft size={16} aria-hidden />
-          <span className="sr-only">Back to </span>
           {/* On a narrow phone the arrow has to do */}
-          <span className="max-xs:sr-only">{back.label}</span>
+          <span className="max-xs:hidden">{back.label}</span>
         </Link>
       )}
       <div className="ml-auto flex shrink-0">
         {menu && <Menu {...menu} address={key} link={NavLink} />}
         {login && (
           <Link to={login} className={`${buttonClass("accent")} no-underline`}>
-            Log in
+            {panelTexts.logIn}
           </Link>
         )}
       </div>
