@@ -30,6 +30,10 @@
   --text-tile-title--line-height: 1.3;
   --text-detail: 0.9375rem;
   --text-detail--line-height: 1.45;
+  --text-hand: 1.5rem;
+  --text-hand--line-height: 1;
+  --text-wordmark: 1.375rem;
+  --text-wordmark--line-height: 1;
   --text-badge: 0.8125rem;
   --text-badge--line-height: 1.55;
 }

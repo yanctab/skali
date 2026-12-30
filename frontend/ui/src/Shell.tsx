@@ -1,3 +1,4 @@
+import { PageFooter } from "@skali/kit";
 import { Outlet, useLocation, useMatch, useNavigate } from "react-router";
 import { backLink } from "./backLink";
 import { editRequestState } from "./editRequest";
@@ -6,12 +7,14 @@ import { MenuBar } from "./MenuBar";
 import { loginAddress } from "./returnAddress";
 import { useSession } from "./session";
 import { useSiteName } from "./siteName";
+import { useLogo } from "./theme";
 import { userMenu } from "./userMenu";
 
 export function Shell() {
   const { user, visitor, logout } = useSession();
   const navigate = useNavigate();
   const { name } = useSiteName();
+  const logo = useLogo();
   const { editing, setEditing } = useEditView();
 
   const { pathname, search, hash } = useLocation();
@@ -49,11 +52,13 @@ export function Shell() {
   const login = visitor && !onLogin ? toLogin : undefined;
 
   return (
-    <>
+    // As high as the window at least, so that the footer is at its foot on a short page
+    <div className="flex min-h-dvh flex-col">
       <MenuBar name={name} back={back} menu={menu} login={login} />
-      <main>
+      <main className="grow">
         <Outlet />
       </main>
-    </>
+      <PageFooter logo={logo} name={name} />
+    </div>
   );
 }

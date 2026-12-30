@@ -47,6 +47,8 @@ describe("a tile's own look is refused", () => {
       "font-mono",
       "font-display",
       "font-body",
+      "font-hand",
+      "font-wordmark",
       "font-[Inter]",
       "font-(family-name:--own)",
     ];

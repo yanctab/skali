@@ -80,7 +80,13 @@ importers:
       '@fontsource-variable/figtree':
         specifier: ^5.2.0
         version: 5.3.1
+      '@fontsource/dancing-script':
+        specifier: ^5.2.0
+        version: 5.3.1
       '@fontsource/schibsted-grotesk':
+        specifier: ^5.2.0
+        version: 5.3.1
+      '@fontsource/unbounded':
         specifier: ^5.2.0
         version: 5.3.1
       '@skali/client':
@@ -244,8 +250,14 @@ packages:
   '@fontsource-variable/figtree@5.3.1':
     resolution: {integrity: sha512-TIXA8zIYPrUg5Vk3dNvKxRcQdUxx8rXs4UWPg6/YCb1C5WhxQjsVc9KUMRAtyjiD1+Q7MZi13/34AbGTJWkiLw==}
 
+  '@fontsource/dancing-script@5.3.1':
+    resolution: {integrity: sha512-BwWzi5Q+zNZkjrGdO0Ttwjnp5VgM6O3tSyeiyZzZFhTmXI2l2CLC3cpqYwBnstcCYezylbgK6dJPbwur6NkW2Q==}
+
   '@fontsource/schibsted-grotesk@5.3.1':
     resolution: {integrity: sha512-YrQIiSMt6wiMdAnYQo/rQaYHH/M7iVbM/or4V52pIVX4Ee+0gEUCEQH0ypVcr6mbzeBa9cDVuXFu4N2vJwpfJw==}
+
+  '@fontsource/unbounded@5.3.1':
+    resolution: {integrity: sha512-X1xvgcIEPHZ3CdsDlp/s7F8LNNg6IzuIuGKqd8QU6MHcrD9J2+AL3kcb/KO8M+4mS4aS9fEnKrEGWDt4sSK0Ew==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -1259,7 +1271,11 @@ snapshots:
 
   '@fontsource-variable/figtree@5.3.1': {}
 
+  '@fontsource/dancing-script@5.3.1': {}
+
   '@fontsource/schibsted-grotesk@5.3.1': {}
+
+  '@fontsource/unbounded@5.3.1': {}
 
   '@humanfs/core@0.19.2':
     dependencies:

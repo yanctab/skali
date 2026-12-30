@@ -41,6 +41,8 @@
   --color-accent-glow: var(--theme-accent-glow);
   --font-display: var(--theme-font-display);
   --font-body: var(--theme-font-body);
+  --font-hand: var(--theme-font-hand);
+  --font-wordmark: var(--theme-font-wordmark);
 }
 
 /* Under this a phone is narrow */
@@ -206,6 +208,17 @@
      and keeps the second glow at its own foot */
   .panel-glow.under-bar {
     background-image: none;
+  }
+
+  /* Here and not as a class of its own, which would win over the panel's below */
+  .page-footer {
+    @apply text-muted;
+  }
+
+  /* The footer stands on the panel's foot, which has room for it, and so has the
+     same glow and image behind it */
+  :root:has(.panel-glow.under-bar) .page-footer {
+    @apply relative -mt-15 text-on-hero;
   }
 
   .panel-glow.under-bar::after {

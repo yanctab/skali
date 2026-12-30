@@ -31,6 +31,20 @@ a plan of colour and type, or for aesthetic risk, this is the answer.
 - **Copy**, by the skill's writing section: plain verbs, sentence case, errors
   that say what to do.
 
+## The foot of a page
+
+Every page ends with the logo and "by skáli", centred, which the panel
+app adds. Decided by the developer (2026-12-30):
+
+1. The footer has no bar, line or fill of its own. The top bar stays one surface
+   with what is below it, and the look of neither is a choice on the Theme page.
+2. "by" is written as if by hand, and "skáli" is larger, in wide heavy letters
+   that contrast with it. Both fonts are used for nothing else. The name is spelt
+   with its accent there, and the words are the same in every language.
+3. It is not a link.
+4. The logo is the organization's own. Without one it is skáli's: the gable of a
+   hall, which is what the word means, with crossed beams.
+
 ## Kept out
 
 Of the skill's generic tells, lint catches only some. Keep these out too:

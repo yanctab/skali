@@ -136,8 +136,58 @@ test("the edit box fits its content", async ({ page }) => {
   await box.getByLabel("Add a user").fill("example.org");
   await expect(box.getByRole("list", { name: "Matching users" })).toContainText("member@");
   const last = (await box.boundingBox())!;
-  const content = (await page.getByRole("main").boundingBox())!;
-  expect(last.y + last.height).toBeLessThanOrEqual(content.y + content.height);
+  const foot = (await page.getByRole("contentinfo").boundingBox())!;
+  expect(last.y + last.height).toBeLessThanOrEqual(foot.y);
+});
+
+// Only a browser lays the page out
+test("the footer is at the foot of the window, or after a page that is longer", async ({
+  page,
+}) => {
+  const footer = page.getByRole("contentinfo");
+  // The document's height is in whole pixels, so the gap may be a part of one
+  const foot = () =>
+    footer.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const inner = window.innerHeight;
+      const page = document.documentElement.scrollHeight;
+      return { gap: page - (box.bottom + window.scrollY), below: page - inner };
+    });
+
+  // Short pages: at the foot of the window, with nothing to scroll to
+  await page.setViewportSize({ width: 1440, height: 1400 });
+  for (const address of ["/login", "/no-such-page", "/"]) {
+    await page.goto(address);
+    await expect(footer).toHaveText("by skáli");
+    if (address === "/") await expect(page.getByRole("link", { name: /^Hello/ })).toBeVisible();
+    await expect(footer).toBeInViewport({ ratio: 1 });
+    const { gap, below } = await foot();
+    expect(gap, address).toBeCloseTo(0, 0);
+    expect(below, address).toBe(0);
+  }
+  // On the panel it stands on the dark surface, and so has the bar's text colour
+  const text = await page
+    .getByRole("banner")
+    .evaluate((element) => getComputedStyle(element).color);
+  await expect(footer.getByText("by", { exact: true })).toHaveCSS("color", text);
+
+  // Long ones, on a phone: after the last of the content
+  await page.setViewportSize({ width: 375, height: 500 });
+  await logIn(page);
+  await expect(page.getByRole("banner").locator("button[aria-expanded]")).toBeVisible();
+  const last = {
+    "/": page.getByRole("main").getByRole("link").last(),
+    "/admin/theme": page.getByLabel("Upload a background image"),
+  };
+  for (const [address, end] of Object.entries(last)) {
+    await page.goto(address);
+    await expect(end).toBeVisible();
+    const { gap, below } = await foot();
+    expect(gap, address).toBeCloseTo(0, 0);
+    expect(below, address).toBeGreaterThan(0);
+    const [content, words] = [(await end.boundingBox())!, (await footer.boundingBox())!];
+    expect(content.y + content.height, address).toBeLessThanOrEqual(words.y);
+  }
 });
 
 /** Logs in and opens the Theme page, with its two buttons and the hero's field. */

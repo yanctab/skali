@@ -33,6 +33,7 @@ export { Message } from "./Message";
 export { MonthGrid } from "./MonthGrid";
 export { MultiSelect } from "./MultiSelect";
 export { Box, Note } from "./Note";
+export { PageFooter } from "./PageFooter";
 export { PageLayout } from "./PageLayout";
 export { Panel, panelTargetClass } from "./Panel";
 export { PanelSurface } from "./PanelSurface";

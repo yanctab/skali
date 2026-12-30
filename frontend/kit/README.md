@@ -57,6 +57,10 @@ The menu bar and what is under it, the band or the panel of tiles, are one
 dark surface: the glow runs on behind the bar, and no line shows between them.
 The kit and the panel app see to it; a page does nothing.
 
+The footer is the same way one with what it stands on: the light page, or the
+foot of the panel of tiles. It is at the foot of the window on a short page and
+after the content on a long one.
+
 The first `Panel` of a page overlaps the band. To get that, on every view of
 the page:
 
@@ -96,6 +100,7 @@ Content that begins with something else stays below the band.
 | `Tabs`                 | `on="light"` (default) or `on="dark"` | A part of a page has a few views of the same subject, and one is read at a time; a page's main views are `PageLayout`'s `tabs`. A hidden view keeps what was typed in it. `selected` and `onSelect` let the page open a view itself. `on="dark"` is for a dark surface. A tab with `marked` has a dot: use it while something in that view needs doing, and say what in `marked`, which screen readers hear. |
 | `Menu`                 | dark                                  | Whose menu the bar holds: a button with the name and initials that opens links and actions, in groups. There is one, in the menu bar; a page does not add its own.                                                                                                                                                                                                                                           |
 | `TopBar`, `brandClass` | dark                                  | The one bar at the top, with the link home. It is the panel app's; a page does not add its own.                                                                                                                                                                                                                                                                                                              |
+| `PageFooter`           | either                                | The foot of every page: the logo and "by skáli", centred. It is the panel app's; a page does not add its own. It has no surface: it stands on the page, or on the foot of `PanelSurface`, which leaves room for it.                                                                                                                                                                                          |
 
 A `Card`'s `badge` is a few words at its foot, drawn as a dark `Badge`, such
 as who has access. `badgeTone="accent"` when it says that something needs
@@ -291,14 +296,14 @@ A page lays kit parts out; its look is theirs. `just lint` refuses these in
 `frontend/ui` and `tiles/*/frontend`, in a class or in a style
 ([ADR 0019](../../docs/adr/0019-colour-roles-and-form-language.md)):
 
-| Refused                 | Such as                                                                                     |
-| ----------------------- | ------------------------------------------------------------------------------------------- |
-| A radius                | `rounded`, `rounded-*`, `borderRadius`                                                      |
-| A shadow                | `shadow-*`, `inset-shadow-*`, `drop-shadow-*`, `boxShadow`                                  |
-| A font family           | `font-sans`, `font-mono`, `font-display`, `font-[…]`, `fontFamily`                          |
-| A type size             | `text-xs` to `text-9xl`, `text-[13px]`, `leading-*`, `tracking-*`                           |
-| An arbitrary space/size | `p-[…]`, `gap-[…]`, `w-[…]`, `min-h-[…]`, `inset-[…]` and the like                          |
-| Effects and motion      | `backdrop-*`, `blur-*`, `bg-linear-*`, `transition`, `duration-*`, `animate-*`, hover moves |
+| Refused                 | Such as                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------ |
+| A radius                | `rounded`, `rounded-*`, `borderRadius`                                                           |
+| A shadow                | `shadow-*`, `inset-shadow-*`, `drop-shadow-*`, `boxShadow`                                       |
+| A font family           | `font-sans`, `font-mono`, `font-display`, `font-hand`, `font-wordmark`, `font-[…]`, `fontFamily` |
+| A type size             | `text-xs` to `text-9xl`, `text-[13px]`, `leading-*`, `tracking-*`                                |
+| An arbitrary space/size | `p-[…]`, `gap-[…]`, `w-[…]`, `min-h-[…]`, `inset-[…]` and the like                               |
+| Effects and motion      | `backdrop-*`, `blur-*`, `bg-linear-*`, `transition`, `duration-*`, `animate-*`, hover moves      |
 
 Layout stays yours: `flex`, `grid` (arbitrary tracks too), `gap-*`, `p-*` and
 `m-*` on the spacing scale, `w-full`, `max-w-md`, breakpoints, `sr-only`, text
@@ -353,7 +358,8 @@ the roles like the rest:
 `transparent` and `current` are fine too.
 
 The fonts are the theme's too, and the kit's parts bring them: a page sets
-none.
+none. `font-hand` is for "by" in the footer and `font-wordmark` for "skáli" there, and
+nothing else.
 
 ## Type, radius and elevation
 
@@ -375,6 +381,8 @@ to it.
 | `text-tile-title`    | The name on a tile, a section label, or the line under a title. |
 | `text-detail`        | A few lines that describe something named above them.           |
 | `text-badge`         | A mark of a word or two.                                        |
+| `text-hand`          | The handwritten word in the footer.                             |
+| `text-wordmark`      | skáli's own name in the footer.                                 |
 
 Ordinary text is `text-base`, a hint or a tile's status `text-sm`, and the line
 under the welcome heading `text-lg`.
