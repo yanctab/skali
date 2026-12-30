@@ -2,10 +2,14 @@
 
 use skali_module_api::axum::extract::{DefaultBodyLimit, Path};
 use skali_module_api::axum::handler::Handler;
-use skali_module_api::{Command, Ctx, Module, Permission, Route, Rule, Tile, Visibility};
+use skali_module_api::sqlx::PgConnection;
+use skali_module_api::{
+    Command, Ctx, DeletionResult, Module, Permission, Route, Rule, Tile, UserId, Visibility,
+};
 use tile_teams_api::Roster;
 
 mod api;
+mod check;
 mod clashes;
 mod cli;
 mod events;
@@ -17,6 +21,7 @@ mod manual;
 mod pairs;
 mod post;
 mod repo;
+mod requests;
 mod saved;
 mod season;
 mod source;
@@ -127,6 +132,7 @@ pub fn module() -> Module {
             Permission::new("read", Rule::Public).tile("calendar"),
             Permission::new("team.read", Rule::Public).tile("team-calendar"),
             Permission::new("games.read", Rule::Public).tile("games"),
+            Permission::new("games.reschedule", Rule::LoggedIn).tile("games"),
             Permission::new("edit", Rule::LoggedIn).tile("calendar-edit"),
             Permission::new("sync", Rule::LoggedIn).tile("calendar-sync"),
             Permission::new("runs.read", Rule::LoggedIn).tile("calendar-sync"),
@@ -178,6 +184,22 @@ pub fn module() -> Module {
             Route::post("/games", "games.read", links::read_games),
             Route::post("/games/clashes", "games.read", links::read_clashes),
             Route::get("/games/coaches", "games.read", api::read_coaches),
+            Route::get("/games/requests", "games.reschedule", requests::read_mine),
+            Route::post(
+                "/games/requests/check",
+                "games.reschedule",
+                requests::check_suggestions,
+            ),
+            Route::put(
+                "/games/requests/drafts/{id}",
+                "games.reschedule",
+                requests::put_draft,
+            ),
+            Route::delete(
+                "/games/requests/{id}",
+                "games.reschedule",
+                requests::delete_draft,
+            ),
             Route::get("/games/seasons", "games.read", api::read_game_seasons),
             Route::get("/games/teams", "games.read", api::read_game_teams),
             Route::get("/games/may-edit", "games.read", api::may_edit),
@@ -319,6 +341,12 @@ pub fn module() -> Module {
         ])
         .tick(tick::run)
         .needs(Roster)
-        .on_user_deleted(saved::forget)
+        .on_user_deleted(forget)
         .migrations(skali_module_api::embed_migrations!("migrations"))
+}
+
+/// What the module removes of a user whose account is being deleted.
+async fn forget(db: &mut PgConnection, user: UserId) -> DeletionResult {
+    saved::forget(db, user).await?;
+    requests::forget(db, user).await
 }

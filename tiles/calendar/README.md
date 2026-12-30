@@ -73,6 +73,7 @@ user and group that held a grant of `calendar-admin` then, so that they keep the
 | `calendar.read` | read the events, seasons and team names | public | `calendar` |
 | `calendar.team.read` | read the events of given teams with the club events, and the seasons and team names | public | `team-calendar` |
 | `calendar.games.read` | read the matches and cups, and their seasons and team names | public | `games` |
+| `calendar.games.reschedule` | ask for a new time of a game: keep drafts and check suggestions. The caller must also be linked to a coach of one of the game's teams, or be an admin ([asking for a new time](#asking-for-a-new-time)) | logged in | `games` |
 | `calendar.edit` | add, edit and delete manual events | logged in | `calendar-edit` |
 | `calendar.sync` | list the sources and sync them | logged in | `calendar-sync` |
 | `calendar.runs.read` | read a source's settings without the calendar address, and its run log | logged in | `calendar-sync` |
@@ -463,6 +464,42 @@ never counts as without one. It goes by the teams of each picked coach.
   without a coach: nobody can tell whether it has one. A visitor picks no coach, so has no group.
 
 Halls are compared as for the clashes, and a game without a venue is in no known hall.
+
+### Asking for a new time
+
+A coach of a game's teams, or an admin, opens a match of the Game schedule and picks **Ask for a new
+time**: one to three suggestions, the best first, each a date with an optional window, and one
+optional comment of at most 1000 characters. It can be asked of a coming match of a team that is not
+cancelled; cups cannot be moved. Only the coaches that `teams` has count: an own link makes no one a
+coach. Saving keeps a **draft**, listed under **To ask for a new time**, one to each game and
+requester; saved again it takes the place of the one before. Nothing is sent. **Remove draft**, in
+the form of a game with a draft, removes it after a question; Cancel keeps it. Deleting an account deletes its requests.
+
+| Route | Permission | Answers |
+|---|---|---|
+| `GET /games/requests` | `calendar.games.reschedule` | `200 {"teams", "any", "drafts"}`: the calendar's names of the teams the caller coaches, whether they are an admin, and their drafts, each `{"id", "game", "suggestions", "comment"}` |
+| `POST /games/requests/check` with `{"game", "suggestions"}` | `calendar.games.reschedule` | `200 {"verdicts"}`, one for each suggestion in their order: `{"colour", "games", "too_short"}` |
+| `PUT /games/requests/drafts/{game}` with `{"suggestions", "comment"}` | `calendar.games.reschedule` | `204`: the draft is kept |
+| `DELETE /games/requests/{id}` | `calendar.games.reschedule` | `204`: the caller's own draft with that id is removed; `404 {"reason": "draft_unknown"}` for another user's, a sent request or an unknown id |
+
+A suggestion is `{"date", "from", "to"}`, the times as `18:30` and both optional. The two writing
+routes refuse with `403` who is no coach of the game's teams, `404 {"reason": "game_unknown"}`, and
+`400` with `game_not_askable`, `suggestions_invalid` (none, more than three, or unreadable),
+`window_invalid` (`to` without `from`, or not after it), `date_past` or `comment_too_long`.
+
+**The check** places the game at the suggested time, with its venue, length and gathering, and reads
+the [clash rules](#clashes) for the coaches of its teams, with the requester's own links:
+
+- With `from` and `to`, the game may lie anywhere between them, gathering included. With `from`
+  alone, the gathering is then. Without a time, the whole day.
+- **green**: there is room without a mark. **orange**: the only room is Tight or Not final.
+  **red**: every place in the window is a Clash, and `games` names those that fill it; `too_short`
+  where the window does not hold the game at all.
+- Sent requests (requested, in progress, accepted) count. A suggestion with a window is busy for the
+  whole window, one without a time counts for the day rules only, and of an accepted request only
+  the agreed time counts. Drafts do not count.
+
+The two entries of an internal game (the same two sides at the same time and place) move together.
 
 ### Saved filters
 

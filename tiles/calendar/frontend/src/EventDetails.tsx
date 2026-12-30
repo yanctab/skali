@@ -60,6 +60,8 @@ interface FactsProps {
   onShow?: (game: CalendarEvent) => void;
   /** The focus goes to the facts, as when another game was asked for from them. */
   focusFacts?: boolean;
+  /** What may be asked about the event, shown with its facts. */
+  asking?: (event: CalendarEvent) => ReactNode;
 }
 
 interface EventDetailsProps extends Omit<FactsProps, "event" | "description" | "failed"> {
@@ -159,7 +161,7 @@ function Team({ name, colour }: { name: string; colour?: TeamColour }) {
 /** All that is shown of an event, with its description under the rows. */
 export function EventFacts(props: FactsProps) {
   const { event, description, failed, changes, focusDelete, focusEdit, colours } = props;
-  const { clashes, onShow, focusFacts } = props;
+  const { clashes, onShow, focusFacts, asking } = props;
   const cancelled = event.status === "cancelled";
   const gathers = !cancelled && !event.all_day && event.gathers_at !== event.starts_at;
   // Only what was added in skali can be changed
@@ -212,6 +214,7 @@ export function EventFacts(props: FactsProps) {
         <GameGroup event={event} group={clashes.group} onShow={onShow} />
       )}
       {clashes && onShow && <GameClashes event={event} clashes={clashes} onShow={onShow} />}
+      {asking?.(event)}
       {description && <PlainText>{description}</PlainText>}
       {failed && <Message>{calendarTexts.descriptionFailed}</Message>}
       {own && (

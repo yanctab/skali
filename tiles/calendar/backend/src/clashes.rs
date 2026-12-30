@@ -43,7 +43,7 @@ pub struct Marked {
 }
 
 /// Less than this between one game's end and the next's gathering is tight.
-const MARGIN: TimeDelta = TimeDelta::minutes(30);
+pub const MARGIN: TimeDelta = TimeDelta::minutes(30);
 
 /// A coach as one picks them.
 #[derive(Debug, Serialize)]

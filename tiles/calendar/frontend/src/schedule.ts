@@ -101,7 +101,7 @@ export const suggestions = (clashes: Clashes): GameNotes =>
   );
 
 /** What a game is called by: its two sides, where both are told. */
-export const gameTitle = ({ home, away, title }: CalendarEvent) =>
+export const gameTitle = ({ home, away, title }: Pick<CalendarEvent, "home" | "away" | "title">) =>
   home && away ? `${home} – ${away}` : title;
 
 export const day = (time: string) => time.slice(0, 10);
