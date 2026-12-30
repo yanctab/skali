@@ -37,8 +37,19 @@ const tileClasses: Plugin = {
       : undefined,
 };
 
+// The start page states the panel config's language, which the page is drawn in
+// when the server cannot be asked. The recipes write it into the page registry.
+const startLanguage: Plugin = {
+  name: "skali-start-language",
+  transformIndexHtml: (html) => {
+    const pages = process.env.SKALI_PAGES;
+    const stated = pages && /^export const language = "(\w+)";$/m.exec(readFileSync(pages, "utf8"));
+    return stated ? html.replace('<html lang="en">', `<html lang="${stated[1]}">`) : html;
+  },
+};
+
 export default defineConfig({
-  plugins: [react(), tileClasses, tailwindcss(), iconNames],
+  plugins: [react(), tileClasses, tailwindcss(), iconNames, startLanguage],
   resolve: {
     // The variant's page registry, build output that the recipes point at
     alias: process.env.SKALI_PAGES ? { "virtual:skali-pages": process.env.SKALI_PAGES } : {},

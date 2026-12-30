@@ -5,6 +5,7 @@ use serde::Serialize;
 use skali_module_api::{Method, Migration, Module, Rule, ScopeType, Tile, Visibility};
 
 use crate::http::{platform_route_list, RouteRule};
+use crate::language::Language;
 use crate::migrate::{checksum, platform_migrations};
 use crate::{Build, PanelLayout, TileEntry};
 
@@ -16,6 +17,8 @@ pub struct Description<'a> {
     /// The panel's layout as built in, and the config file it came from.
     pub panel: PanelLayout,
     pub panel_file: &'static str,
+    /// The languages the server knows, as codes.
+    pub languages: Vec<&'static str>,
     /// The platform's own migrations; a module's are listed with the module.
     pub migrations: Vec<MigrationView>,
     pub modules: Vec<ModuleView<'a>>,
@@ -107,6 +110,7 @@ pub fn describe(build: Build, modules: &[Module], panel: PanelLayout) -> Descrip
         variant: build.variant,
         panel,
         panel_file: build.panel_file,
+        languages: Language::ALL.map(Language::code).to_vec(),
         migrations: migration_views(&platform_migrations()),
         modules: modules.iter().map(view).collect(),
         routes: platform_route_list()
@@ -654,5 +658,11 @@ mod tests {
             text.contains("panel Example Club (from /repo/panel-demo.json)\n  language sv\n"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn the_languages_the_server_knows_are_listed() {
+        let json = serde_json::to_value(describe(build("demo"), &[], layout())).unwrap();
+        assert_eq!(json["languages"], serde_json::json!(["en", "sv"]));
     }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pageProblems } from "./pageContract";
+import { languageProblems, pageProblems } from "./pageContract";
 
 const page = () => null;
 
@@ -62,5 +62,18 @@ describe("page contract", () => {
     expect(
       pageProblems([{ id: "news", tiles: [{ id: "news", route: "/administration" }] }], []),
     ).toEqual([]);
+  });
+});
+
+describe("the languages of the server and the kit", () => {
+  it("are fine when both know the same ones", () => {
+    expect(languageProblems(["en", "sv"], ["sv", "en"])).toEqual([]);
+  });
+
+  it("are named where only one of the two knows them", () => {
+    expect(languageProblems(["en", "sv", "nb"], ["en", "sv", "da"])).toEqual([
+      "the server knows the language 'nb', which the kit does not",
+      "the kit knows the language 'da', which the server does not",
+    ]);
   });
 });

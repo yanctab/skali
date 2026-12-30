@@ -63,3 +63,12 @@ export function pageProblems(described: DescribedModule[], registry: RegisteredP
   });
   return [...clashes(described), ...mismatches];
 }
+
+/** The languages that only one of the server and the kit knows, one line each. */
+export function languageProblems(server: readonly string[], kit: readonly string[]): string[] {
+  const only = (knows: string, its: readonly string[], lacks: string, theirs: readonly string[]) =>
+    its
+      .filter((code) => !theirs.includes(code))
+      .map((code) => `the ${knows} knows the language '${code}', which the ${lacks} does not`);
+  return [...only("server", server, "kit", kit), ...only("kit", kit, "server", server)];
+}

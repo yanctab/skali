@@ -15,9 +15,13 @@ pub enum Language {
 }
 
 impl Language {
+    /// Every language skali knows; the kit knows the same, which `just test`
+    /// checks against what `describe` lists.
+    pub const ALL: [Language; 2] = [Language::En, Language::Sv];
+
     /// The language with this code, if skali has it.
     pub fn from_code(code: &str) -> Option<Language> {
-        [Language::En, Language::Sv]
+        Language::ALL
             .into_iter()
             .find(|language| language.code() == code)
     }

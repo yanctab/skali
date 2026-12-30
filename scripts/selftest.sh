@@ -703,6 +703,51 @@ changed_config_is_rebuilt() {
 }
 check "a changed panel config is built in" changed_config_is_rebuilt
 
+# The language the start page states, which the page is drawn in when the
+# server cannot be asked: that of the panel config, as built and as `just dev`
+# serves it
+built_start_page() { # built_start_page: the built start page's language
+    just build club --quiet > /dev/null || return 1
+    sed -n 's/.*<html lang="\([^"]*\)".*/\1/p' target/variant/club/frontend/index.html
+}
+served_start_page() { # served_start_page: the same from Vite's dev server
+    (cd skali/frontend/ui && SKALI_PAGES="$repo/.skali/pages/club.ts" node --input-type=module -e '
+        import { readFileSync } from "node:fs";
+        import { createServer } from "vite";
+        const server = await createServer({ logLevel: "silent", server: { middlewareMode: true, ws: false } });
+        const page = await server.transformIndexHtml("/", readFileSync("index.html", "utf8"));
+        console.log(/<html lang="([^"]*)"/.exec(page)?.[1]);
+        await server.close();')
+}
+start_page_states() { # start_page_states <built_start_page|served_start_page>
+    local of="$1" none swedish rc=0
+    cp panel-club.json panel-club.away
+    none="$(built_start_page)" && { [[ "$of" == built_start_page ]] || none="$("$of")"; } || rc=1
+    jq '.language = "sv"' panel-club.away > panel-club.json
+    swedish="$(built_start_page)" && { [[ "$of" == built_start_page ]] || swedish="$("$of")"; } || rc=1
+    mv panel-club.away panel-club.json
+    [[ $rc == 0 && "$none $swedish" == "en sv" ]] || { echo "expected en sv, got $none $swedish"; return 1; }
+}
+check "the built start page states the panel config's language, or en" start_page_states built_start_page
+check "the dev server serves a start page with the same language" start_page_states served_start_page
+
+# The server and the kit each know the languages; the check of a built
+# variant's pages, which `just test` runs, compares the two
+differing_languages_are_named() {
+    just build club --quiet > /dev/null || return 1
+    local kit=skali/frontend/kit/src/language.ts out rc=0
+    cp "$kit" .kit-languages
+    sed -i 's/\["en", "sv"\]/["en", "da"]/' "$kit"
+    out="$(skali/scripts/contract-pages.sh club 2>&1)" && rc=1
+    mv .kit-languages "$kit"
+    [[ $rc == 0 ]] &&
+        grep -qF "the server knows the language 'sv', which the kit does not" <<< "$out" &&
+        grep -qF "the kit knows the language 'da', which the server does not" <<< "$out" ||
+        { echo "$out"; return 1; }
+}
+check "the page check fails and names the languages that the server and the kit do not share" \
+    differing_languages_are_named
+
 # just dev's ports: begin
 # The selftest has ports of its own, since `just dev` refuses a taken one and a
 # copy may be running on this machine.
