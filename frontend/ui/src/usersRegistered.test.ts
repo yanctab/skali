@@ -24,6 +24,8 @@ const bo: UserSummary = {
   is_admin: false,
   groups: [],
   scoped_roles: [],
+  created_at: "2026-03-12T12:00:00Z",
+  has_password: false,
   last_login_at: null,
 };
 
@@ -155,6 +157,25 @@ describe("two users with the same name", () => {
   });
 });
 
+describe("two registered users with the same name", () => {
+  const added = (created_at: string) =>
+    item({ ...bo, created_at }).match(/>(Added[^<]*|Tillagd[^<]*)</)?.[1];
+  const both = () => [added("2026-03-12T12:00:00Z"), added("2026-05-02T12:00:00Z")];
+
+  it("are told apart by the date each was added", () => {
+    expect(both()).toEqual(["Added 12 Mar 2026", "Added 2 May 2026"]);
+  });
+
+  it("are told apart in Swedish too", () => {
+    setLanguage("sv");
+    try {
+      expect(both()).toEqual(["Tillagd 12 mars 2026", "Tillagd 2 maj 2026"]);
+    } finally {
+      setLanguage("en");
+    }
+  });
+});
+
 describe("the question before deleting a user", () => {
   const asked = (user: UserSummary) => {
     const english = deleteQuestion(user);
@@ -180,12 +201,22 @@ describe("the question before deleting a user", () => {
     ]);
   });
 
-  it("is unchanged for a user with an address and logins", () => {
-    expect(asked({ ...invited, status: "active" })).toEqual([
-      "Delete bo@club.example? Their name, email and logins are erased. This cannot be undone.",
-      "Radera bo@club.example? Användarens namn, e-postadress och inloggningar tas bort. Det går inte att ångra.",
+  it("names no logins for a user who was disabled before setting a password", () => {
+    expect(asked({ ...invited, status: "disabled" })).toEqual([
+      "Delete bo@club.example? Their name and email are erased. This cannot be undone.",
+      "Radera bo@club.example? Användarens namn och e-postadress tas bort. Det går inte att ångra.",
     ]);
   });
+
+  it.each(["active", "disabled"] as const)(
+    "names the logins of a %s user with a password",
+    (status) => {
+      expect(asked({ ...invited, status, has_password: true })).toEqual([
+        "Delete bo@club.example? Their name, email and logins are erased. This cannot be undone.",
+        "Radera bo@club.example? Användarens namn, e-postadress och inloggningar tas bort. Det går inte att ångra.",
+      ]);
+    },
+  );
 });
 
 describe("the link for an address just added", () => {

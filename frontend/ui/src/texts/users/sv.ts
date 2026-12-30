@@ -42,6 +42,7 @@ export const sv: typeof en = {
   noGroup: "Inte med i någon grupp",
   groups: "Grupper",
   lastLogin: (when) => `Senaste inloggning: ${when}`,
+  added: (date) => `Tillagd ${date}`,
   never: "Aldrig",
   actionsFor: (email) => `Åtgärder för ${email}`,
   passwordLink: "Lösenordslänk",
