@@ -41,6 +41,7 @@ export const en = {
   groups: "Groups",
   lastLogin: (when: string) => `Last login: ${when}`,
   never: "Never",
+  added: (date: string) => `Added ${date}`,
   actionsFor: (email: string) => `Actions for ${email}`,
   passwordLink: "Password link",
   passwordLinkFailed: "Could not make a password link. Try again.",

@@ -20,6 +20,8 @@ const ann: UserSummary & { email: string } = {
   is_admin: true,
   groups: ["board"],
   scoped_roles: [],
+  created_at: "2026-03-12T12:00:00Z",
+  has_password: false,
   last_login_at: null,
 };
 

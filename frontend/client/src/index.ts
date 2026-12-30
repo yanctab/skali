@@ -250,6 +250,10 @@ export interface UserSummary extends Omit<User, "email"> {
   /** Null for a registered user. */
   email: string | null;
   status: UserStatus;
+  /** An ISO 8601 time. */
+  created_at: string;
+  /** Whether a password was ever set: without one there is nothing to log in with. */
+  has_password: boolean;
   /** An ISO 8601 time; null for someone who never logged in. */
   last_login_at: string | null;
 }

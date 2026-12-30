@@ -490,6 +490,12 @@ pub struct UserSummary {
     pub status: String,
     pub groups: Vec<String>,
     pub scoped_roles: Vec<super::ScopedRole>,
+    /// When the account was added: what tells two registered users of the same
+    /// name apart.
+    pub created_at: DateTime<Utc>,
+    /// Whether a password was ever set. Not the same as having logged in: a
+    /// redeemed link sets one and records no login.
+    pub has_password: bool,
     pub last_login_at: Option<DateTime<Utc>>,
 }
 
@@ -543,7 +549,7 @@ pub async fn invite_user(
         "INSERT INTO skali.users (email, display_name, status, created_by)
          VALUES ($1, $2, 'invited', $3)
          ON CONFLICT (email) DO NOTHING
-         RETURNING id, email, display_name, is_admin, status, last_login_at",
+         RETURNING id, email, display_name, is_admin, status, created_at, last_login_at",
     )
     .bind(normalise_email(email))
     .bind(display_name)
@@ -566,7 +572,7 @@ pub async fn register_user(
     let row = sqlx::query(
         "INSERT INTO skali.users (display_name, status, created_by)
          VALUES ($1, 'registered', $2)
-         RETURNING id, email, display_name, is_admin, status, last_login_at",
+         RETURNING id, email, display_name, is_admin, status, created_at, last_login_at",
     )
     .bind(name)
     .bind(actor)
@@ -663,7 +669,7 @@ pub async fn set_address(
 /// The account as the admin sees it; `None` when there is none.
 pub async fn summary(pool: &PgPool, user: UserId) -> Result<Option<UserSummary>, sqlx::Error> {
     let row = sqlx::query(
-        "SELECT id, email, display_name, is_admin, status, last_login_at
+        "SELECT id, email, display_name, is_admin, status, created_at, last_login_at
          FROM skali.users WHERE id = $1 AND status <> 'deleted'",
     )
     .bind(user)
@@ -700,6 +706,13 @@ async fn summary_of(
         status: row.get("status"),
         groups: groups_of(pool, id).await?,
         scoped_roles: scoped_roles_of(pool, id).await?,
+        created_at: row.get("created_at"),
+        has_password: sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM skali.password_credentials WHERE user_id = $1)",
+        )
+        .bind(id)
+        .fetch_one(pool)
+        .await?,
         last_login_at: row.get("last_login_at"),
     })
 }
@@ -732,7 +745,7 @@ pub async fn user_exists(pool: &PgPool, user: UserId) -> Result<bool, sqlx::Erro
 /// Every account, by email.
 pub async fn list_users(pool: &PgPool) -> Result<Vec<UserSummary>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT id, email, display_name, is_admin, status, last_login_at
+        "SELECT id, email, display_name, is_admin, status, created_at, last_login_at
          FROM skali.users WHERE status <> 'deleted' ORDER BY email",
     )
     .fetch_all(pool)

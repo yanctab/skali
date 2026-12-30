@@ -15,6 +15,8 @@ const user = (id: number, email: string) => ({
   groups: [],
   scoped_roles: [],
   status: "active" as const,
+  created_at: "2026-03-12T12:00:00Z",
+  has_password: false,
   last_login_at: null,
 });
 

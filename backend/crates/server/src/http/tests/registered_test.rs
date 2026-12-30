@@ -54,6 +54,57 @@ async fn an_admin_registers_a_user_with_a_name_and_no_address() {
 }
 
 #[tokio::test]
+async fn the_users_are_listed_with_the_date_each_was_added() {
+    let db = crate::testdb::TestDb::new().await;
+    let (state, cookie) = admins_skali(&db).await;
+    let before = chrono::Utc::now() - chrono::Duration::minutes(1);
+    register(&state, &cookie, "Bo Berg").await;
+    let after = chrono::Utc::now() + chrono::Duration::minutes(1);
+    let (_, body) = get_with_cookie(&state, "/api/admin/users", Some(&cookie)).await;
+    let added: Vec<bool> = body["users"]
+        .as_array()
+        .expect("a list of users")
+        .iter()
+        .filter(|user| user["display_name"] == "Bo Berg")
+        .map(|user| {
+            user["created_at"]
+                .as_str()
+                .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+                .is_some_and(|at| before < at && at < after)
+        })
+        .collect();
+    assert_eq!(added, [true]);
+}
+
+#[tokio::test]
+async fn a_disabled_user_is_listed_with_whether_a_password_was_ever_set() {
+    let db = crate::testdb::TestDb::new().await;
+    let (state, cookie) = admins_skali(&db).await;
+    let (_, never) = invite(&state, &cookie, "bo@club.example").await;
+    let (_, once) = invite(&state, &cookie, "dee@club.example").await;
+    redeem(&state, &secret_of(&once), "dees own passphrase").await;
+    for invited in [&never, &once] {
+        let path = format!("/api/admin/users/{}/disable", invited["user"]["id"]);
+        send_json(&state, "POST", &path, &cookie, json!(null)).await;
+    }
+    let (_, body) = get_with_cookie(&state, "/api/admin/users", Some(&cookie)).await;
+    let listed: Vec<serde_json::Value> = body["users"]
+        .as_array()
+        .expect("a list of users")
+        .iter()
+        .filter(|user| user["status"] == "disabled")
+        .map(|user| json!([user["email"], user["has_password"]]))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            json!(["bo@club.example", false]),
+            json!(["dee@club.example", true]),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_user_cannot_be_registered_without_a_name() {
     let db = crate::testdb::TestDb::new().await;
     let (state, cookie) = admins_skali(&db).await;

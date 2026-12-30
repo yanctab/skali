@@ -16,6 +16,8 @@ function user(
     is_admin: false,
     groups: [],
     scoped_roles: [],
+    created_at: "2026-03-12T12:00:00Z",
+    has_password: false,
     last_login_at: null,
   };
 }

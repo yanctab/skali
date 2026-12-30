@@ -278,6 +278,16 @@ export function UserItem({ groups, ...props }: UserProps & { groups: Group[] }) 
               )}
             </p>
           </Hint>
+          {/* Two of the same name have no address to tell them apart by */}
+          {user.status === "registered" && (
+            <Hint>
+              {usersTexts.added(
+                dateFormat({ day: "numeric", month: "short", year: "numeric" }).format(
+                  new Date(user.created_at),
+                ),
+              )}
+            </Hint>
+          )}
           <Hint>{usersTexts.lastLogin(lastLogin)}</Hint>
         </div>
         <UserActions {...props} />
