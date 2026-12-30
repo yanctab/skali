@@ -397,8 +397,9 @@ The game schedule's routes are its own, so that its grant opens nothing else.
 
 | Route | Permission | Answers |
 |---|---|---|
-| `GET /games` | `calendar.games.read` | `200 {"games": [...], "more"}`: the events of kind `match` and `cup`, as [`GET /events`](#reading-events) gives them. It takes the same parameters and refuses the same; `kind` only narrows the two, so that another kind lists nothing |
-| `GET /games/clashes` | `calendar.games.read` | `200 {"games", "coaches"}`: the coming games that [clash](#clashes), the earliest first, each as `GET /games` gives it with `clash`, its mark (`clash`, `tight` or `not-final`), and `clashes`, a list of `{"with", "mark", "coaches"}`: the other game's `id` and the shared coaches' names. `coaches` holds each team's coaches under the calendar's name of it. To a visitor both `coaches` are empty |
+| `GET /games` | `calendar.games.read` | `200 {"games": [...], "more"}`: the events of kind `match` and `cup`, as [`GET /events`](#reading-events) gives them. It takes the same parameters and refuses the same; `kind` only narrows the two, so that another kind lists nothing. It also takes `coach`, any number of times, a name of `GET /games/coaches`: those coaches' games are listed with those of `team`, without games of no team (a visitor's `coach` is passed over); and `clashes=true` and `other_halls=true`, the two boxes (`clashes_invalid` and `other_halls_invalid` for another value than `true` or `false`) |
+| `GET /games/clashes` | `calendar.games.read` | `200 {"games", "coaches", "count"}`: the coming games that [clash](#clashes), the earliest first, each as `GET /games` gives it with `clash`, its mark (`clash`, `tight` or `not-final`), and `clashes`, a list of `{"with", "mark", "coaches"}`: the other game's `id` and the shared coaches' names. `coaches` holds each team's coaches under the calendar's name of it. To a visitor both `coaches` are empty. It takes the parameters of `GET /games` but the boxes: with a `coach`, only the clashes of the checked coaches are told (see [the picks](#picks-on-the-game-schedule)), and `count` is `{"games", "clashing"}`: the coming games that the parameters list, not cancelled, and how many of them clash |
+| `GET /games/coaches` | `calendar.games.read` | `200 {"coaches": [{"name", "teams"}]}`: who can be picked, by name, each with the calendar's names of their teams that have a match or a cup. Empty to a visitor |
 | `GET /games/events/{id}/description` | `calendar.games.read` | as `GET /events/{id}/description`, of a match or a cup only; another event is `404` |
 | `GET /games/seasons` | `calendar.games.read` | as `GET /seasons`, counting matches and cups only |
 | `GET /games/teams` | `calendar.games.read` | as `GET /teams`, the teams with a match or a cup |
@@ -865,7 +866,9 @@ that is marked, the "Today" button and the day the list starts on.
 The filters and the view are saved, one of each to every user and tile, and are in place when the
 page is opened again: a logged-in user's on the server, a visitor's in the browser's local storage
 under the tile's id, both as `{"teams", "season", "kinds", "origins", "club_events", "view"}`. Each
-change is saved at once. "Reset", under "Filters", clears what is saved and goes back to how the
+change is saved at once. The game schedule also keeps [the picked coaches and its boxes](#picks-on-the-game-schedule),
+as `"coaches"`, `"clashes"` and `"other_halls"`, each left out by the server when nothing is picked or
+ticked. "Reset", under "Filters", clears what is saved and goes back to how the
 page first opens. The date is not saved: a page opens on today, or on the first day of a saved
 season that is over. A saved team or season that the page no longer has to pick from is dropped as
 the page opens, and is gone from what is saved at the next change; when the teams or seasons cannot
@@ -919,9 +922,31 @@ The game schedule is the same page. It says "games" where the club calendar says
 It also marks the games that [clash](#clashes), in all four views, with the mark's word, whatever
 the filters show. A game's details list its coaches and each clash, with the other game and, for a
 logged-in user, the shared coaches; "Show that game" opens that game's details in their place.
-"Next clashes" lists every coming clash with a game of the picked teams, the earliest first: in the
-column of the details while no game is open, and under the calendar where the window is narrower
-than 70rem.
+"Next clashes" lists every coming clash with a game of the picked teams and of the picked coaches'
+teams, the earliest first: in the column of the details while no game is open, and under the calendar
+where the window is narrower than 70rem.
+
+#### Picks on the game schedule
+
+Above "Filters" stand, always in view:
+
+- **Coaches**, chips with a search: a logged-in user picks whose games are listed. A visitor is told
+  no coach names, so has no chips. A coach is listed by name; one person is one linked user, and a
+  coach linked to no user is one person for each team. Where two people have the same name, each has
+  their teams after it, as in "Kim Berg (P12)".
+- **Clashes** and **Same day in different halls**: a ticked box narrows the list to the coming matches
+  that match it, and with both ticked to those that match either. "Same day in different halls" is a
+  match on a day on which its team, or one of its coaches, has matches in two halls or more; a match
+  without a venue is in no known hall.
+
+With coaches picked, the teams of those coaches and the teams picked under "Filters" are listed
+together, without games of no team, and the marks and the boxes go by the picked coaches and the
+coaches of the picked teams: a clash of another coach of a listed game is not marked. With no coach
+picked every coach is checked, also when teams are picked.
+
+On the band, above the views, two counters say how many coming games there are of what is picked and
+filtered, and how many of them have a mark; the boxes do not change them, and a cancelled or played
+game is not counted. The **Clashes** button beside them opens the list with "Clashes" ticked.
 
 ## MCP
 

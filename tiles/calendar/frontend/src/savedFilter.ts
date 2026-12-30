@@ -11,6 +11,10 @@ export interface Shown {
 /** How it is written, on the server and in the browser alike. */
 interface Saved {
   teams: string[];
+  /** This and the two boxes are missing where nothing was picked or ticked. */
+  coaches?: string[];
+  clashes?: boolean;
+  other_halls?: boolean;
   season: string;
   kinds: Kind[];
   origins: Origin[];
@@ -18,8 +22,9 @@ interface Saved {
   view: View;
 }
 
-function toSaved({ filter: { club, ...filter }, view }: Shown): Saved {
-  return { ...filter, club_events: club, view };
+function toSaved({ filter, view }: Shown): Saved {
+  const { club, otherHalls, ...kept } = filter;
+  return { ...kept, other_halls: otherHalls, club_events: club, view };
 }
 
 /** As far as the browser's local storage is used here. */
@@ -50,8 +55,10 @@ export function savedCalendar(
         ? (await client.readModule<{ filter: Saved | null }>(moduleId, path)).filter
         : fromBrowser();
       if (!saved) return null;
-      const { teams, season, kinds, origins, club_events: club, view } = saved;
-      return { filter: { teams, season, kinds, origins, club }, view };
+      const { teams, coaches = [], season, kinds, origins, club_events: club, view } = saved;
+      const { clashes = false, other_halls: otherHalls = false } = saved;
+      const filter = { teams, coaches, season, kinds, origins, club, clashes, otherHalls };
+      return { filter, view };
     },
 
     /** Takes the place of what was saved; null clears it. */
@@ -73,7 +80,7 @@ export function savedCalendar(
       const saved = JSON.parse(storage().getItem(tileId) ?? "null") as Saved | null;
       const whole =
         saved &&
-        [saved.teams, saved.kinds, saved.origins].every(Array.isArray) &&
+        [saved.teams, saved.kinds, saved.origins, saved.coaches ?? []].every(Array.isArray) &&
         typeof saved.season === "string" &&
         typeof saved.club_events === "boolean" &&
         views.includes(saved.view);

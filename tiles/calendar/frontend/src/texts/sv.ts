@@ -525,6 +525,9 @@ export const sv: typeof en = {
   // Clashes on the Game schedule
   coaches: "Ledare",
   clashes: "Krockar",
+  otherHalls: "Samma dag i olika hallar",
+  gamesCounted: "Matcher",
+  gamesClashing: "Med krock",
   nextClashes: "Kommande krockar",
   noClashes: "Inga krockar framöver.",
   showGame: "Visa den matchen",

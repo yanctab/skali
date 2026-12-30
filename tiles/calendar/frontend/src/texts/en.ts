@@ -515,6 +515,9 @@ export const en = {
   // Clashes on the Game schedule
   coaches: "Coaches",
   clashes: "Clashes",
+  otherHalls: "Same day in different halls",
+  gamesCounted: "Games",
+  gamesClashing: "With a clash",
   nextClashes: "Next clashes",
   noClashes: "No clashes are coming.",
   showGame: "Show that game",

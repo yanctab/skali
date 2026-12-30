@@ -1,7 +1,7 @@
 //! The routes of the `calendar` module, served under `/api/modules/calendar`.
 //! The work is in functions that take a [`Ctx`] and return a result.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::future::Future;
 
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
@@ -13,13 +13,14 @@ use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
 use skali_module_api::serde::{Deserialize, Serialize};
 use skali_module_api::serde_json::json;
-use skali_module_api::{sqlx, Ctx};
+use skali_module_api::{sqlx, Ctx, UserId};
 
-use crate::clashes::{self, Marked};
+use crate::clashes::{self, Marked, Person};
 use crate::events::{Filter, Listed, Page};
 use crate::source::{Invalid, Kind, Skipped, Source, SourceRecord, Status};
 use crate::sync::{self, By, Counts, Outcome, Preview, Run, SyncError, Trigger};
 use crate::{events, fetch, pairs, repo, season, zone};
+use tile_teams_api::Team;
 
 /// A source as it is written: its name, whether it syncs daily, and its kind
 /// with the settings.
@@ -70,6 +71,14 @@ pub enum RemoveError {
 #[derive(Debug, Default)]
 pub struct Asked {
     pub teams: Vec<String>,
+    /// The coaches picked on the game schedule, whose games are listed with
+    /// those of `teams`. Only its routes hear this.
+    pub coaches: Vec<String>,
+    /// `true` lists the games that clash, of the game schedule only.
+    pub clashes: Option<String>,
+    /// `true` lists the games on a day with games in other halls, of the game
+    /// schedule only. With `clashes` it lists the games of either.
+    pub other_halls: Option<String>,
     pub kinds: Vec<String>,
     /// A season, such as `HT-26`.
     pub season: Option<String>,
@@ -93,8 +102,8 @@ pub struct Asked {
 pub const MOST: i64 = 200;
 
 impl From<Vec<(String, String)>> for Asked {
-    /// The parameters of a query; `team` and `kind` can be given again and
-    /// again. Others than these are passed over.
+    /// The parameters of a query; `team`, `coach` and `kind` can be given
+    /// again and again. Others than these are passed over.
     fn from(parameters: Vec<(String, String)>) -> Self {
         let mut asked = Asked::default();
         for (name, value) in parameters {
@@ -103,6 +112,9 @@ impl From<Vec<(String, String)>> for Asked {
             }
             match name.as_str() {
                 "team" => asked.teams.push(value),
+                "coach" => asked.coaches.push(value),
+                "clashes" => asked.clashes = Some(value),
+                "other_halls" => asked.other_halls = Some(value),
                 "kind" => asked.kinds.push(value),
                 "season" => asked.season = Some(value),
                 "from" => asked.from = Some(value),
@@ -127,11 +139,23 @@ pub enum ReadError {
     KindInvalid,
     OriginInvalid,
     ClubInvalid,
+    ClashesInvalid,
+    OtherHallsInvalid,
     LimitInvalid,
     OffsetInvalid,
     /// The team calendar was asked for no team.
     TeamMissing,
     Database,
+}
+
+/// A yes or no of a query: `default` when it is not there.
+fn flag(value: Option<&str>, default: bool, refusal: ReadError) -> Result<bool, ReadError> {
+    match value {
+        None => Ok(default),
+        Some("true") => Ok(true),
+        Some("false") => Ok(false),
+        Some(_) => Err(refusal),
+    }
 }
 
 fn filter(asked: Asked) -> Result<Filter, ReadError> {
@@ -166,11 +190,7 @@ fn filter(asked: Asked) -> Result<Filter, ReadError> {
         Some("manual") => Some("manual"),
         Some(_) => return Err(ReadError::OriginInvalid),
     };
-    let club = match asked.club.as_deref() {
-        None | Some("true") => true,
-        Some("false") => false,
-        Some(_) => return Err(ReadError::ClubInvalid),
-    };
+    let club = flag(asked.club.as_deref(), true, ReadError::ClubInvalid)?;
     let limit = asked
         .limit
         .map(|limit| {
@@ -200,6 +220,7 @@ fn filter(asked: Asked) -> Result<Filter, ReadError> {
         status: asked.status,
         from,
         to,
+        ids: None,
     })
 }
 
@@ -213,16 +234,128 @@ pub async fn events(ctx: &Ctx, asked: Asked) -> Result<Page, ReadError> {
 /// The kinds that are games: those of the game schedule.
 const GAMES: [Kind; 2] = [Kind::Match, Kind::Cup];
 
+/// Whose games a reader picked, where they picked a coach.
+struct Picked {
+    /// The teams picked and those of the picked coaches.
+    teams: Vec<String>,
+    /// Their coaches, who are the ones checked.
+    users: HashSet<UserId>,
+}
+
+/// What the coaches and teams that are asked for come to; none where no coach
+/// is. A visitor picks no coach, as coach names never reach one.
+async fn picked(
+    ctx: &Ctx,
+    teams: &[String],
+    coaches: &[String],
+) -> Result<Option<Picked>, sqlx::Error> {
+    if coaches.is_empty() || ctx.actor().user().is_none() {
+        return Ok(None);
+    }
+    let paired = pairs::paired_teams(ctx).await?;
+    let asked: HashSet<String> = teams.iter().map(|team| team.to_lowercase()).collect();
+    let mut users: HashSet<UserId> = paired
+        .iter()
+        .filter(|(name, _)| asked.contains(&name.to_lowercase()))
+        .flat_map(|(_, team)| &team.coaches)
+        .filter_map(|coach| coach.user)
+        .collect();
+    let mut teams: BTreeSet<String> = teams.iter().cloned().collect();
+    for person in pickable(ctx, paired).await? {
+        if coaches.contains(&person.name) {
+            users.extend(person.users);
+            teams.extend(person.teams);
+        }
+    }
+    Ok(Some(Picked {
+        teams: teams.into_iter().collect(),
+        users,
+    }))
+}
+
+/// What the game schedule is asked for, but for the boxes: the games of the
+/// filter, and whose they are where a coach is picked.
+async fn games_asked(ctx: &Ctx, mut asked: Asked) -> Result<(Filter, Option<Picked>), ReadError> {
+    let coaches = std::mem::take(&mut asked.coaches);
+    let mut filter = filter(asked)?;
+    let picked = picked(ctx, &filter.teams, &coaches)
+        .await
+        .map_err(|_| ReadError::Database)?;
+    if let Some(picked) = &picked {
+        filter.teams = picked.teams.clone();
+        filter.club = false;
+    }
+    let mut kinds = filter.kinds.unwrap_or_else(|| GAMES.to_vec());
+    kinds.retain(|kind| GAMES.contains(kind));
+    // A coach who is gone has no games: no team at all would be every team
+    if picked
+        .as_ref()
+        .is_some_and(|picked| picked.teams.is_empty())
+    {
+        kinds.clear();
+    }
+    filter.kinds = Some(kinds);
+    Ok((filter, picked))
+}
+
 /// The matches and cups a reader asked for, the earliest first. The kinds
 /// that are asked for narrow these two, and never add to them.
 pub async fn games(ctx: &Ctx, asked: Asked) -> Result<Page, ReadError> {
-    let mut filter = filter(asked)?;
-    let mut kinds = filter.kinds.unwrap_or_else(|| GAMES.to_vec());
-    kinds.retain(|kind| GAMES.contains(kind));
-    filter.kinds = Some(kinds);
+    let clashing = flag(asked.clashes.as_deref(), false, ReadError::ClashesInvalid)?;
+    let apart = flag(
+        asked.other_halls.as_deref(),
+        false,
+        ReadError::OtherHallsInvalid,
+    )?;
+    let (mut filter, picked) = games_asked(ctx, asked).await?;
+    if clashing || apart {
+        let checked = picked.as_ref().map(|picked| &picked.users);
+        let ids = ticked(ctx, checked, clashing, apart)
+            .await
+            .map_err(|_| ReadError::Database)?;
+        filter.ids = Some(ids);
+    }
     events::list(ctx, &filter)
         .await
         .map_err(|_| ReadError::Database)
+}
+
+/// The games that the ticked boxes list, any of them.
+async fn ticked(
+    ctx: &Ctx,
+    checked: Option<&HashSet<UserId>>,
+    clashing: bool,
+    apart: bool,
+) -> Result<Vec<i64>, sqlx::Error> {
+    let events = coming(ctx).await?;
+    let teams = pairs::paired_teams(ctx).await?;
+    let now = Utc::now();
+    let mut ids = HashSet::new();
+    if clashing {
+        ids.extend(clashes::marks(&events, &teams, checked, now).into_keys());
+    }
+    if apart {
+        ids.extend(clashes::other_halls(&events, &teams, checked, now));
+    }
+    Ok(ids.into_iter().collect())
+}
+
+/// The games from today on that are not cancelled: what the clash rules read.
+async fn coming(ctx: &Ctx) -> Result<Vec<Listed>, sqlx::Error> {
+    let filter = Filter {
+        teams: Vec::new(),
+        club: false,
+        kinds: Some(GAMES.to_vec()),
+        origin: None,
+        status: Some(Status::Scheduled),
+        from: Some(zone::today(ctx)),
+        to: None,
+        before: None,
+        limit: None,
+        offset: 0,
+        ids: None,
+    };
+    Ok(events::list(ctx, &filter).await?.events)
 }
 
 /// The events of the teams asked for, one or several, and always the club
@@ -263,6 +396,15 @@ pub struct Clashing {
     pub marked: Marked,
 }
 
+/// How many coming games there are of what is asked for, and how many of them
+/// clash.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Count {
+    pub games: usize,
+    pub clashing: usize,
+}
+
 /// The coming games that clash, and the coaches of each team.
 #[derive(Debug, Serialize)]
 #[serde(crate = "skali_module_api::serde")]
@@ -271,25 +413,35 @@ pub struct Clashes {
     pub games: Vec<Clashing>,
     /// By the calendar's name of the team.
     pub coaches: BTreeMap<String, Vec<String>>,
+    pub count: Count,
 }
 
-/// Which coming games clash. Coach names never reach a visitor (ADR 0036 §5).
-pub async fn clashes(ctx: &Ctx) -> Result<Clashes, sqlx::Error> {
-    let filter = Filter {
-        teams: Vec::new(),
-        club: false,
-        kinds: Some(GAMES.to_vec()),
-        origin: None,
-        status: Some(Status::Scheduled),
-        from: Some(zone::today(ctx)),
-        to: None,
-        before: None,
-        limit: None,
-        offset: 0,
+/// Which coming games clash, by the picked coaches and those of the picked
+/// teams where a coach is picked, and the count of what is asked for, which the
+/// boxes do not narrow. Coach names never reach a visitor (ADR 0036 §5).
+pub async fn clashes(ctx: &Ctx, asked: Asked) -> Result<Clashes, ReadError> {
+    let (mut filter, picked) = games_asked(ctx, asked).await?;
+    filter.status = Some(Status::Scheduled);
+    filter.from = filter.from.max(Some(zone::today(ctx)));
+    (filter.before, filter.limit, filter.offset) = (None, None, 0);
+    let failed = |_| ReadError::Database;
+    let events = coming(ctx).await.map_err(failed)?;
+    let teams = pairs::paired_teams(ctx).await.map_err(failed)?;
+    let checked = picked.as_ref().map(|picked| &picked.users);
+    let now = Utc::now();
+    let mut marked = clashes::marks(&events, &teams, checked, now);
+    let counted = events::list(ctx, &filter).await.map_err(failed)?.events;
+    let counted: Vec<_> = counted
+        .into_iter()
+        .filter(|game| game.ends_at > now)
+        .collect();
+    let count = Count {
+        games: counted.len(),
+        clashing: counted
+            .iter()
+            .filter(|game| marked.contains_key(&game.id))
+            .count(),
     };
-    let events = events::list(ctx, &filter).await?.events;
-    let teams = pairs::paired_teams(ctx).await?;
-    let mut marked = clashes::marks(&events, &teams, Utc::now());
     let games = events
         .into_iter()
         .filter_map(|game| {
@@ -300,6 +452,7 @@ pub async fn clashes(ctx: &Ctx) -> Result<Clashes, sqlx::Error> {
     let mut answer = Clashes {
         games,
         coaches: BTreeMap::new(),
+        count,
     };
     if ctx.actor().user().is_none() {
         for game in &mut answer.games {
@@ -320,28 +473,62 @@ pub async fn clashes(ctx: &Ctx) -> Result<Clashes, sqlx::Error> {
 }
 
 /// `GET /games/clashes`.
-pub async fn read_clashes(ctx: Ctx) -> Response {
-    match clashes(&ctx).await {
+pub async fn read_clashes(ctx: Ctx, Query(parameters): Query<Vec<(String, String)>>) -> Response {
+    match clashes(&ctx, parameters.into()).await {
         Ok(clashes) => Json(clashes).into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        Err(error) => unread(error),
     }
+}
+
+/// The coaches who can be picked, those of the teams that have games. None to
+/// a visitor.
+pub async fn coaches(ctx: &Ctx) -> Result<Vec<Person>, sqlx::Error> {
+    if ctx.actor().user().is_none() {
+        return Ok(Vec::new());
+    }
+    pickable(ctx, pairs::paired_teams(ctx).await?).await
+}
+
+/// The coaches of those of the `paired` teams that have games. A pick is told
+/// and resolved among the same ones, so that a name means the same in both.
+async fn pickable(
+    ctx: &Ctx,
+    mut paired: HashMap<String, Team>,
+) -> Result<Vec<Person>, sqlx::Error> {
+    let with_games = events::teams(ctx.db(), Some(&GAMES)).await?;
+    paired.retain(|name, _| with_games.contains(name));
+    Ok(clashes::people(&paired))
+}
+
+/// `GET /games/coaches`.
+pub async fn read_coaches(ctx: Ctx) -> Response {
+    listed("coaches", coaches(&ctx).await)
 }
 
 /// A page of events under `name`, or why there is none.
 fn answered(name: &str, read: Result<Page, ReadError>) -> Response {
-    let refused = |reason| refused(StatusCode::BAD_REQUEST, reason);
     match read {
         Ok(page) => Json(json!({ name: page.events, "more": page.more })).into_response(),
-        Err(ReadError::DateInvalid) => refused("date_invalid"),
-        Err(ReadError::SeasonInvalid) => refused("season_invalid"),
-        Err(ReadError::KindInvalid) => refused("kind_invalid"),
-        Err(ReadError::OriginInvalid) => refused("origin_invalid"),
-        Err(ReadError::ClubInvalid) => refused("club_invalid"),
-        Err(ReadError::LimitInvalid) => refused("limit_invalid"),
-        Err(ReadError::OffsetInvalid) => refused("offset_invalid"),
-        Err(ReadError::TeamMissing) => refused("team_missing"),
-        Err(ReadError::Database) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        Err(error) => unread(error),
     }
+}
+
+/// Why nothing was read.
+fn unread(error: ReadError) -> Response {
+    let reason = match error {
+        ReadError::DateInvalid => "date_invalid",
+        ReadError::SeasonInvalid => "season_invalid",
+        ReadError::KindInvalid => "kind_invalid",
+        ReadError::OriginInvalid => "origin_invalid",
+        ReadError::ClubInvalid => "club_invalid",
+        ReadError::ClashesInvalid => "clashes_invalid",
+        ReadError::OtherHallsInvalid => "other_halls_invalid",
+        ReadError::LimitInvalid => "limit_invalid",
+        ReadError::OffsetInvalid => "offset_invalid",
+        ReadError::TeamMissing => "team_missing",
+        ReadError::Database => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    refused(StatusCode::BAD_REQUEST, reason)
 }
 
 /// The seasons that have events, the newest first.

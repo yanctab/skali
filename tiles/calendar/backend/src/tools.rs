@@ -130,6 +130,8 @@ fn refusal(error: ReadError) -> String {
         ReadError::LimitInvalid => format!("limit is from 1 to {MOST}"),
         // The tool writes these two itself, or does not take them
         ReadError::ClubInvalid
+        | ReadError::ClashesInvalid
+        | ReadError::OtherHallsInvalid
         | ReadError::OffsetInvalid
         | ReadError::TeamMissing
         | ReadError::Database => "the events could not be read".to_string(),

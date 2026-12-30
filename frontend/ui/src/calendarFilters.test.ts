@@ -39,10 +39,13 @@ it("says which teams a saved filter has picked, in the closed control", () => {
 it("asks for what the filters say", () => {
   const filter = {
     teams: ["P12", "F11"],
+    coaches: [],
     season: "HT-98",
     kinds: ["match" as const, "cup" as const],
     origins: ["manual" as const],
     club: false,
+    clashes: false,
+    otherHalls: false,
   };
   expect(eventsPath("/events", "2098-09-01", first, filter)).toBe(
     `/events?from=2098-09-01&${page}&team=P12&team=F11&season=HT-98&kind=match&kind=cup&origin=manual&club=false`,
@@ -64,10 +67,13 @@ it("starts a season that is over at its first day, and another one today", () =>
 it("says in the closed part how many filters narrow the list", () => {
   const all: Filter = {
     teams: ["P12", "P9"],
+    coaches: [],
     season: "HT-27",
     kinds: ["match", "cup"],
     origins: ["manual"],
     club: false,
+    clashes: false,
+    otherHalls: false,
   };
   expect([
     filtersLabel(noFilter, {}),

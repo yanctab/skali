@@ -1,6 +1,6 @@
-import { Checkbox, FormField, Hint, MultiSelect, Select, Switch } from "@skali/kit";
+import { Checkbox, CoachChips, FormField, Hint, MultiSelect, Select, Switch } from "@skali/kit";
 import type { ReactNode } from "react";
-import type { Filter, Kind, Season } from "./query";
+import type { Coach, Filter, Kind, Season } from "./query";
 import { kindName, kinds as everyKind, type TeamColours } from "./schedule";
 import { calendarTexts } from "./texts";
 
@@ -79,6 +79,42 @@ export function FilterControls({
           onChange={(event) => change({ club: event.target.checked })}
         />
       )}
+    </div>
+  );
+}
+
+interface SchedulePicksProps {
+  filter: Filter;
+  /** The coaches there are to pick from; none for a visitor. */
+  coaches: Coach[];
+  onChange: (filter: Filter) => void;
+}
+
+/** Whose games the game schedule checks and which it lists, always in view. */
+export function SchedulePicks({ filter, coaches, onChange }: SchedulePicksProps) {
+  const change = (part: Partial<Filter>) => onChange({ ...filter, ...part });
+  return (
+    <div className="flex flex-col gap-3">
+      {coaches.length > 0 && (
+        <CoachChips
+          label={calendarTexts.coaches}
+          options={coaches.map(({ name }) => name)}
+          picked={filter.coaches}
+          onPick={(picked) => change({ coaches: picked })}
+        />
+      )}
+      <div className="flex flex-wrap gap-x-5">
+        <Checkbox
+          label={calendarTexts.clashes}
+          checked={filter.clashes}
+          onChange={(event) => change({ clashes: event.target.checked })}
+        />
+        <Checkbox
+          label={calendarTexts.otherHalls}
+          checked={filter.otherHalls}
+          onChange={(event) => change({ otherHalls: event.target.checked })}
+        />
+      </div>
     </div>
   );
 }

@@ -65,6 +65,7 @@ pub(crate) async fn games(
         before: None,
         limit: None,
         offset: 0,
+        ids: None,
     };
     Ok(events::list(ctx, &filter).await?.events)
 }

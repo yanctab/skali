@@ -119,6 +119,7 @@ The words of the kit's marks on a game (`frontend/kit/src/texts`), accepted by t
 | tight | snävt | Too little time between two games |
 | same cup | samma cup | Two games in one cup, the mildest |
 | no coach | ingen ledare | "Ledare", as for coach above |
+| same day in different halls | samma dag i olika hallar | A box that narrows the game schedule |
 | draft (a request) | utkast | |
 | requested | begärd | |
 | in progress | pågår | |

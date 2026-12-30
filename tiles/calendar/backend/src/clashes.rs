@@ -1,6 +1,6 @@
 //! The clash rules: which coming matches a coach cannot be at.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use chrono_tz::Tz;
@@ -45,8 +45,67 @@ pub struct Marked {
 /// Less than this between one game's end and the next's gathering is tight.
 const MARGIN: TimeDelta = TimeDelta::minutes(30);
 
+/// A coach as one picks them.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct Person {
+    /// Theirs alone: where others have it too, with their teams after it.
+    pub name: String,
+    /// The calendar's names of the teams they coach.
+    pub teams: BTreeSet<String>,
+    /// The users the clash rules know them by; none while unlinked.
+    #[serde(skip)]
+    pub users: HashSet<UserId>,
+}
+
+/// What tells two coaches apart: the linked user, else the team and the name.
+type Identity<'a> = (Option<UserId>, i64, &'a str);
+
+/// The names one person is written with, and the teams they coach.
+type Coached<'a> = (BTreeSet<&'a str>, BTreeSet<String>);
+
+/// Every coach of the calendar's paired `teams`, by name. One person is one
+/// linked user; a coach linked to none is one person for each team.
+pub fn people(teams: &HashMap<String, Team>) -> Vec<Person> {
+    let mut known: BTreeMap<Identity, Coached> = BTreeMap::new();
+    for (calendar, team) in teams {
+        for coach in &team.coaches {
+            let key = match coach.user {
+                Some(user) => (Some(user), 0, ""),
+                None => (None, team.id, coach.name.as_str()),
+            };
+            let (names, coached) = known.entry(key).or_default();
+            names.insert(&coach.name);
+            coached.insert(calendar.clone());
+        }
+    }
+    // A person of more than one name is called by the first of them
+    let known: Vec<_> = known
+        .into_iter()
+        .filter_map(|((user, ..), (names, coached))| Some((names.first().copied()?, user, coached)))
+        .collect();
+    let mut people: BTreeMap<String, Person> = BTreeMap::new();
+    for (name, user, coached) in &known {
+        let shared = known.iter().filter(|(other, ..)| other == name).count() > 1;
+        let label = if shared {
+            let teams: Vec<_> = coached.iter().map(String::as_str).collect();
+            format!("{name} ({})", teams.join(", "))
+        } else {
+            name.to_string()
+        };
+        let person = people.entry(label.clone()).or_insert_with(|| Person {
+            name: label,
+            teams: BTreeSet::new(),
+            users: HashSet::new(),
+        });
+        person.teams.extend(coached.iter().cloned());
+        person.users.extend(user);
+    }
+    people.into_values().collect()
+}
+
 /// Which team a game is of: that of `teams`, else the calendar's own name.
-#[derive(PartialEq, Eq)]
+#[derive(PartialEq, Eq, Hash)]
 enum Side {
     Team(i64),
     Named(String),
@@ -139,6 +198,7 @@ fn between(one: &Game, other: &Game) -> Option<Mark> {
 fn coming<'a>(
     events: &[Listed],
     teams: &'a HashMap<String, Team>,
+    checked: Option<&HashSet<UserId>>,
     now: DateTime<Utc>,
 ) -> Vec<Game<'a>> {
     let mut games: Vec<_> = events
@@ -159,6 +219,7 @@ fn coming<'a>(
                     .into_iter()
                     .flat_map(|team| &team.coaches)
                     .filter_map(|coach| Some((coach.user?, coach.name.as_str())))
+                    .filter(|(user, _)| checked.is_none_or(|checked| checked.contains(user)))
                     .collect(),
                 busy_from: if event.all_day {
                     event.starts_at
@@ -220,14 +281,49 @@ fn changes_of_hall(games: &[Game]) -> Vec<((usize, usize), Mark)> {
     changes
 }
 
+/// The coming matches among `events` on a day on which their team, or one of
+/// their `checked` coaches (every coach when none), has games in other halls.
+/// A match without a venue is in no known hall.
+pub fn other_halls(
+    events: &[Listed],
+    teams: &HashMap<String, Team>,
+    checked: Option<&HashSet<UserId>>,
+    now: DateTime<Utc>,
+) -> HashSet<i64> {
+    /// Whose day it is.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+    enum Whose<'a> {
+        Team(&'a Side),
+        Coach(UserId),
+    }
+    let games = coming(events, teams, checked, now);
+    let mut days: HashMap<(Whose, NaiveDate), Vec<&Game>> = HashMap::new();
+    for game in games.iter().filter(|game| !game.hall.is_empty()) {
+        let coaches = game.coaches.iter().map(|&(user, _)| Whose::Coach(user));
+        for whose in coaches.chain([Whose::Team(&game.side)]) {
+            let day_of = game.first_day.iter_days().take_while(|&day| game.on(day));
+            for day in day_of {
+                days.entry((whose, day)).or_default().push(game);
+            }
+        }
+    }
+    days.into_values()
+        .filter(|of_day| of_day.iter().any(|game| game.hall != of_day[0].hall))
+        .flatten()
+        .map(|game| game.id)
+        .collect()
+}
+
 /// The games among `events` that clash, by their id. `teams` is the team of
 /// `teams` that each paired team of the calendar is, by the calendar's name.
+/// The rules of a coach go by the `checked` ones only, or by every one.
 pub fn marks(
     events: &[Listed],
     teams: &HashMap<String, Team>,
+    checked: Option<&HashSet<UserId>>,
     now: DateTime<Utc>,
 ) -> BTreeMap<i64, Marked> {
-    let games = coming(events, teams, now);
+    let games = coming(events, teams, checked, now);
     // By the two games' indexes, so that each pair is marked once
     let mut pairs = BTreeMap::new();
     for (index, one) in games.iter().enumerate() {
@@ -346,7 +442,7 @@ mod tests {
 
     fn found(events: &[Listed], teams: &HashMap<String, Team>) -> Vec<(i64, Mark)> {
         let now = Stockholm.with_ymd_and_hms(2098, 8, 1, 0, 0, 0).unwrap();
-        marks(events, teams, now.to_utc())
+        marks(events, teams, None, now.to_utc())
             .into_iter()
             .map(|(id, marked)| (id, marked.mark))
             .collect()
@@ -537,7 +633,7 @@ mod tests {
             game(2, "F11", 10, (10, 0), (11, 0), "South Hall"),
         ];
         let after = Stockholm.with_ymd_and_hms(2098, 8, 10, 11, 0, 0).unwrap();
-        assert!(marks(&events, &teams(), after.to_utc()).is_empty());
+        assert!(marks(&events, &teams(), None, after.to_utc()).is_empty());
     }
 
     #[test]
@@ -547,7 +643,7 @@ mod tests {
             game(2, "F11", 10, (10, 0), (11, 0), "South Hall"),
         ];
         let now = Stockholm.with_ymd_and_hms(2098, 8, 1, 0, 0, 0).unwrap();
-        let marked = marks(&events, &teams(), now.to_utc());
+        let marked = marks(&events, &teams(), None, now.to_utc());
         let clashes: Vec<_> = marked[&1]
             .clashes
             .iter()
