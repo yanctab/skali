@@ -28,15 +28,16 @@ import { preview } from "./preview";
 import { Reveal } from "./Reveal";
 import { useSession } from "./session";
 import { useSiteName } from "./siteName";
+import { panelTexts } from "./texts/panel";
 import { TileEditBox } from "./TileEditBox";
 import { tileGone } from "./tileRefusals";
 
 /** The words for a card's state; a tile that can be used has none. */
-const statuses: Record<CardState, string | undefined> = {
-  available: undefined,
-  login_required: "Log in to open",
-  not_permitted: "Not permitted",
-  switched_off: "Switched off",
+const statuses: Record<CardState, () => string | undefined> = {
+  available: () => undefined,
+  login_required: () => panelTexts.loginToOpen,
+  not_permitted: () => panelTexts.notPermitted,
+  switched_off: () => panelTexts.switchedOff,
 };
 
 const signs: Record<CardSign, typeof Lock> = {
@@ -55,7 +56,7 @@ interface GridCardProps {
   buttonRef?: Ref<HTMLButtonElement>;
 }
 
-function GridCard({ card, selected, onSelect, buttonRef }: GridCardProps) {
+export function GridCard({ card, selected, onSelect, buttonRef }: GridCardProps) {
   const Sign = card.sign && signs[card.sign];
   const drawn = (
     <Card
@@ -66,7 +67,7 @@ function GridCard({ card, selected, onSelect, buttonRef }: GridCardProps) {
       // The access badge in the edit view, else the tile's own note
       badge={card.badge ?? card.note?.text}
       badgeTone={card.note?.tone === "attention" ? "accent" : "neutral"}
-      status={statuses[card.state]}
+      status={statuses[card.state]()}
       disabled={card.greyedOut}
       switchedOff={card.state === "switched_off"}
       selected={selected}
@@ -137,24 +138,19 @@ interface AdminTopProps {
  */
 export function AdminTop({ editing, unread, onDone }: AdminTopProps) {
   if (!editing) {
-    return (
-      <Note>
-        This is your view as an admin, not what every member sees. Switched-off tiles and tiles
-        without a page are left out.
-      </Note>
-    );
+    return <Note>{panelTexts.adminView}</Note>;
   }
   return (
     <div className="flex flex-col gap-3">
       <Note>
         <span className="flex flex-wrap items-center justify-between gap-3">
-          <span className="font-semibold">Editing: click a tile to change who may use it</span>
+          <span className="font-semibold">{panelTexts.editing}</span>
           <Button variant="accent" size="sm" onClick={onDone}>
-            Done
+            {panelTexts.done}
           </Button>
         </span>
       </Note>
-      {unread && <Message>Who may use each tile could not be read. Open a tile to see it.</Message>}
+      {unread && <Message>{panelTexts.accessUnread}</Message>}
     </div>
   );
 }
@@ -283,7 +279,7 @@ export function PanelPage() {
       {gone && editing && (
         <div className="mb-5">
           <Reveal>
-            <Message>{tileGone}</Message>
+            <Message>{tileGone()}</Message>
           </Reveal>
         </div>
       )}

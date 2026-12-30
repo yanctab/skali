@@ -2,6 +2,7 @@
 
 import type { User } from "@skali/client";
 import { matchPath } from "react-router";
+import { panelTexts } from "./texts/panel";
 
 interface Session {
   user: User | null;
@@ -14,5 +15,7 @@ export function backLink({ user, visitor }: Session, pathname: string) {
   // logging in
   const known = user !== null || visitor;
   const loggingIn = visitor && matchPath("/login", pathname) !== null;
-  return known && pathname !== "/" && !loggingIn ? { label: "Panel", target: "/" } : undefined;
+  if (!known || pathname === "/" || loggingIn) return undefined;
+  // The name is what a screen reader hears, one phrase with its own word order
+  return { label: panelTexts.panel, name: panelTexts.backToPanel, target: "/" };
 }

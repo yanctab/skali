@@ -8,6 +8,12 @@ import { GeneralPage } from "./GeneralPage";
 import { GroupsPage } from "./GroupsPage";
 import { McpPage } from "./McpPage";
 import { PanelPage } from "./PanelPage";
+import { generalTexts } from "./texts/general";
+import { groupsTexts } from "./texts/groups";
+import { mcpTexts } from "./texts/mcp";
+import { panelTexts } from "./texts/panel";
+import { themeTexts } from "./texts/theme";
+import { usersTexts } from "./texts/users";
 import { ThemePage } from "./ThemePage";
 import { UsersPage } from "./UsersPage";
 
@@ -22,13 +28,63 @@ export interface AdminSection {
   page: ComponentType;
 }
 
+// A label is asked for when it is shown, so in the language in force. Each
+// admin page's label is the title of the page
 export const adminSections: AdminSection[] = [
-  { id: "panel", label: "Panel", icon: "layout-grid", path: "/", page: PanelPage },
-  { id: "general", label: "General", icon: "settings", path: "/admin/general", page: GeneralPage },
-  { id: "users", label: "Users", icon: "user", path: "/admin/users", page: UsersPage },
-  { id: "groups", label: "Groups", icon: "users", path: "/admin/groups", page: GroupsPage },
-  { id: "theme", label: "Theme", icon: "palette", path: "/admin/theme", page: ThemePage },
-  { id: "mcp", label: "MCP", icon: "plug", path: "/admin/mcp", page: McpPage },
+  {
+    id: "panel",
+    get label() {
+      return panelTexts.panel;
+    },
+    icon: "layout-grid",
+    path: "/",
+    page: PanelPage,
+  },
+  {
+    id: "general",
+    get label() {
+      return generalTexts.title;
+    },
+    icon: "settings",
+    path: "/admin/general",
+    page: GeneralPage,
+  },
+  {
+    id: "users",
+    get label() {
+      return usersTexts.title;
+    },
+    icon: "user",
+    path: "/admin/users",
+    page: UsersPage,
+  },
+  {
+    id: "groups",
+    get label() {
+      return groupsTexts.title;
+    },
+    icon: "users",
+    path: "/admin/groups",
+    page: GroupsPage,
+  },
+  {
+    id: "theme",
+    get label() {
+      return themeTexts.title;
+    },
+    icon: "palette",
+    path: "/admin/theme",
+    page: ThemePage,
+  },
+  {
+    id: "mcp",
+    get label() {
+      return mcpTexts.title;
+    },
+    icon: "plug",
+    path: "/admin/mcp",
+    page: McpPage,
+  },
 ];
 
 /** Admin pages reached from a section's page, without a menu entry of their own. */
@@ -42,8 +98,8 @@ export type AdminMenuItem = { label: string; icon: IconName } & (
 /** The entry that starts the panel's edit view, and stops it. */
 export function editPanelItem(editing: boolean, onSelect: () => void): AdminMenuItem {
   return editing
-    ? { kind: "action", label: "Stop editing", icon: "pencil-off", onSelect }
-    : { kind: "action", label: "Edit panel", icon: "pencil", onSelect };
+    ? { kind: "action", label: panelTexts.stopEditing, icon: "pencil-off", onSelect }
+    : { kind: "action", label: panelTexts.editPanel, icon: "pencil", onSelect };
 }
 
 /**

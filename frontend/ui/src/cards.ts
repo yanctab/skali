@@ -4,6 +4,7 @@ import type { AdminTile, Panel, PanelTile, TileNote, TileState } from "@skali/cl
 import type { IconName } from "lucide-react/dynamic";
 import { iconNames } from "virtual:skali-icon-names";
 import { loginAddress } from "./returnAddress";
+import { panelTexts } from "./texts/panel";
 
 /** Who looks at the panel; null for a visitor. */
 export type Session = { email: string } | null;
@@ -65,8 +66,8 @@ export function accessBadge(
   groupTitles: Map<string, string>,
 ): string | null {
   if (!enabled) return null;
-  if (grants.includes("public")) return "Public";
-  if (grants.includes("logged_in")) return "Everyone";
+  if (grants.includes("public")) return panelTexts.public;
+  if (grants.includes("logged_in")) return panelTexts.everyone;
   const titles: string[] = [];
   let users = 0;
   for (const grant of grants) {
@@ -79,8 +80,8 @@ export function accessBadge(
     const more = titles.length > 2 ? ` +${titles.length - 2}` : "";
     parts.push(titles.slice(0, 2).join(", ") + more);
   }
-  if (users > 0) parts.push(users === 1 ? "1 user" : `${users} users`);
-  return parts.join(" · ") || "Admins only";
+  if (users > 0) parts.push(panelTexts.userCount(users));
+  return parts.join(" · ") || panelTexts.adminsOnly;
 }
 
 function target({ state, route }: PanelTile): string | null {

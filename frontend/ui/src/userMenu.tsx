@@ -4,6 +4,7 @@ import type { MenuGroup, MenuItem } from "@skali/kit";
 import type { IconName } from "lucide-react/dynamic";
 import { adminMenu, editPanelItem, type AdminMenuItem, type Viewer } from "./adminSections";
 import { Icon } from "./Icon";
+import { panelTexts } from "./texts/panel";
 
 const icon = (name: IconName) => <Icon name={name} size={18} />;
 
@@ -33,11 +34,11 @@ export function userMenu(viewer: Viewer, { editing, editPanel, logOut }: Actions
     viewer === "admin" ? [editPanelItem(editing, editPanel), ...entries] : entries
   ).map(adminItem);
   return [
-    ...(admin.length > 0 ? [{ heading: "Admin", items: admin }] : []),
+    ...(admin.length > 0 ? [{ heading: panelTexts.adminHeading, items: admin }] : []),
     {
       items: [
-        { label: "Account", icon: icon("circle-user"), to: "/account" },
-        { label: "Log out", icon: icon("log-out"), onSelect: logOut },
+        { label: panelTexts.account, icon: icon("circle-user"), to: "/account" },
+        { label: panelTexts.logOut, icon: icon("log-out"), onSelect: logOut },
       ],
     },
   ];

@@ -3,8 +3,8 @@
 import { ApiError } from "@skali/client";
 import { groupsTexts } from "./texts/groups";
 
-// Only for the panel, whose texts are not moved yet; elsewhere groupsTexts.tileGone
-export const tileGone = "That tile no longer exists.";
+/** Said of a tile that the build no longer has. Asked when shown, as the refusals are. */
+export const tileGone = (): string => groupsTexts.tileGone;
 
 /** By the server's reason. Asked when shown, so in the language in force. */
 const refusals: Record<string, () => string> = {
@@ -17,7 +17,7 @@ export function tileRefusal(error: unknown): string {
   const refused = error instanceof ApiError ? error : null;
   // A tile that is gone is refused without a reason
   if (refused?.status === 404) {
-    return groupsTexts.tileGone;
+    return tileGone();
   }
   return refusals[refused?.reason ?? ""]?.() ?? groupsTexts.tileFailed;
 }
