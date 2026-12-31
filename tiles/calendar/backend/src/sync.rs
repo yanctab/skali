@@ -157,18 +157,17 @@ pub fn changes(stored: Vec<Stored>, feed: &Feed) -> Changes {
             }
             continue;
         };
+        let mut new = new.clone();
+        new.keep_mark(&old);
         let cancels = new.status == Status::Cancelled && old.status != Status::Cancelled;
         let list = if cancels {
             &mut changes.cancelled
-        } else if *new != old {
+        } else if new != old {
             &mut changes.updated
         } else {
             &mut changes.unchanged
         };
-        list.push(Stored {
-            id,
-            event: new.clone(),
-        });
+        list.push(Stored { id, event: new });
     }
     // In the order of the feed
     changes.added = feed
@@ -351,6 +350,8 @@ async fn apply(
     let events = read(source, feed, now, timezone)
         .await
         .map_err(Undone::Failed)?;
+    // A mark made while this runs waits, and is not written over
+    repo::lock_events(transaction, source.id).await?;
     let changes = compare(&mut *transaction, source, &events, timezone).await?;
     if let Some(why) = changes.stop(&events).filter(|_| !by.confirmed) {
         return Err(Undone::Stopped(changes.counts(), events.skipped, why));

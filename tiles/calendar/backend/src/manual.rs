@@ -141,6 +141,7 @@ fn event(input: Input, timezone: Tz) -> Result<Event, Error> {
         home,
         away,
         series: of_game(input.series),
+        game_mark: None,
         starts_at,
         ends_at,
         all_day: false,

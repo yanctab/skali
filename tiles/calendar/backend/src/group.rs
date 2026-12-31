@@ -441,6 +441,7 @@ mod tests {
             home: None,
             away: None,
             series: None,
+            maybe_game: false,
             title: "A game".into(),
             starts_at: at,
             ends_at: at + chrono::Duration::hours(1),

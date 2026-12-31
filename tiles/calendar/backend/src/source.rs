@@ -105,6 +105,9 @@ pub struct Event {
     pub home: Option<String>,
     pub away: Option<String>,
     pub series: Option<String>,
+    /// Empty when the title is clear.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub game_mark: Option<GameMark>,
     pub title: String,
     pub starts_at: DateTime<Tz>,
     pub ends_at: DateTime<Tz>,
@@ -114,6 +117,21 @@ pub struct Event {
     /// Free text of many people: it is stored and printed nowhere.
     #[serde(skip_serializing)]
     pub description: String,
+}
+
+impl Event {
+    /// Takes over what a user has marked the stored event as, for as long as
+    /// its title is the same.
+    pub fn keep_mark(&mut self, stored: &Event) {
+        let marked = matches!(stored.game_mark, Some(GameMark::Game | GameMark::NotGame));
+        if marked && self.title == stored.title {
+            self.kind = stored.kind;
+            self.home.clone_from(&stored.home);
+            self.away.clone_from(&stored.away);
+            self.series.clone_from(&stored.series);
+            self.game_mark = stored.game_mark;
+        }
+    }
 }
 
 // The description is left out of debug output, which can end up in a log
@@ -148,6 +166,26 @@ pub enum Kind {
 pub enum Status {
     Scheduled,
     Cancelled,
+}
+
+/// What is known of an event whose title may name a game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(crate = "skali_module_api::serde", rename_all = "snake_case")]
+pub enum GameMark {
+    /// Nobody has said: the event is tagged.
+    Maybe,
+    Game,
+    NotGame,
+}
+
+impl GameMark {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            GameMark::Maybe => "maybe",
+            GameMark::Game => "game",
+            GameMark::NotGame => "not_game",
+        }
+    }
 }
 
 /// An event that was left out.

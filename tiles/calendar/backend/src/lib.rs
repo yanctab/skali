@@ -19,6 +19,7 @@ mod group;
 mod ical;
 mod links;
 mod manual;
+mod mark;
 mod pairs;
 mod post;
 mod repo;
@@ -163,6 +164,7 @@ pub fn module() -> Module {
             Route::get("/events/{id}", "edit", manual::read),
             Route::put("/events/{id}", "edit", manual::update),
             Route::delete("/events/{id}", "edit", manual::delete),
+            Route::put("/events/{id}/game", "edit", mark::put),
             Route::get("/events/{id}/description", "read", api::read_description),
             Route::get("/filter", "read", |ctx: Ctx| saved::read(ctx, "calendar")),
             Route::put("/filter", "read", |ctx: Ctx, body| {

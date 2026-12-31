@@ -25,6 +25,10 @@ pub struct Listed {
     pub home: Option<String>,
     pub away: Option<String>,
     pub series: Option<String>,
+    /// Tagged "may be a game": its title has two sides, and nobody has said
+    /// whether it is one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub maybe_game: bool,
     /// A match or a cup that was written without one is called by its teams.
     pub title: String,
     /// Times are told in the club's timezone.
@@ -237,6 +241,7 @@ fn listed(row: PgRow, timezone: Tz) -> Result<Listed, sqlx::Error> {
         home,
         away,
         series: row.try_get("series")?,
+        maybe_game: row.try_get::<Option<&str>, _>("game_mark")? == Some("maybe"),
         title,
         starts_at: time("starts_at")?,
         ends_at: time("ends_at")?,

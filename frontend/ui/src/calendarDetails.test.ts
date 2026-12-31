@@ -41,7 +41,7 @@ const match: CalendarEvent = {
   gathers_at: "2098-09-01T17:15:00+02:00",
   venue: "North Hall",
 };
-const changes = { onAdd() {}, onEdit() {}, onDelete() {} };
+const changes = { onAdd() {}, onEdit() {}, onDelete() {}, async onMark() {} };
 
 afterEach(() => setLanguage("en"));
 

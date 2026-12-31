@@ -3,6 +3,7 @@ import {
   Button,
   ColourDot,
   DetailPane,
+  Hint,
   Message,
   PlainText,
   dayAndTime,
@@ -158,12 +159,39 @@ function Team({ name, colour }: { name: string; colour?: TeamColour }) {
   );
 }
 
+/** The answer to the tag: what the event is, which cannot be taken back. */
+function MarkGame({ event, onMark }: { event: CalendarEvent; onMark: Changes["onMark"] }) {
+  // One answer only: a second press would be refused
+  const [marking, setMarking] = useState(false);
+  function mark(game: boolean) {
+    setMarking(true);
+    void onMark(event, game).finally(() => setMarking(false));
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <Hint>{calendarTexts.markHint(event.home ?? "", event.away ?? "")}</Hint>
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={marking} onClick={() => mark(true)}>
+          {calendarTexts.markGame}
+        </Button>
+        <Button variant="secondary" disabled={marking} onClick={() => mark(false)}>
+          {calendarTexts.markNotGame}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 /** All that is shown of an event, with its description under the rows. */
 export function EventFacts(props: FactsProps) {
   const { event, description, failed, changes, focusDelete, focusEdit, colours } = props;
   const { clashes, onShow, focusFacts, asking } = props;
   const cancelled = event.status === "cancelled";
   const gathers = !cancelled && !event.all_day && event.gathers_at !== event.starts_at;
+  // A tag is a question to those who can answer it
+  const toMark = event.maybe_game ? changes : undefined;
+  // Who plays is not said before it is known to be a game
+  const game = !event.maybe_game;
   // Only what was added in skali can be changed
   const own = event.origin === "manual" ? changes : undefined;
   const deleteButton = useRef<HTMLButtonElement>(null);
@@ -178,8 +206,8 @@ export function EventFacts(props: FactsProps) {
   }, [focusFacts]);
   const rows: [string, ReactNode][] = [
     [calendarTexts.team, event.team && <Team name={event.team} colour={colours?.[event.team]} />],
-    [calendarTexts.homeTeam, event.home],
-    [calendarTexts.awayTeam, event.away],
+    [calendarTexts.homeTeam, game && event.home],
+    [calendarTexts.awayTeam, game && event.away],
     [calendarTexts.coaches, clashes?.coaches[event.team]?.join(", ")],
     [
       calendarTexts.status,
@@ -198,6 +226,7 @@ export function EventFacts(props: FactsProps) {
     <>
       <div ref={top} tabIndex={-1} className="flex flex-wrap gap-2">
         <Badge>{kindName(event.kind)}</Badge>
+        {toMark && <Badge tone="accent">{calendarTexts.maybeGame}</Badge>}
       </div>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">
         {rows.map(
@@ -214,6 +243,7 @@ export function EventFacts(props: FactsProps) {
         <GameGroup event={event} group={clashes.group} onShow={onShow} />
       )}
       {clashes && onShow && <GameClashes event={event} clashes={clashes} onShow={onShow} />}
+      {toMark && <MarkGame event={event} onMark={toMark.onMark} />}
       {asking?.(event)}
       {description && <PlainText>{description}</PlainText>}
       {failed && <Message>{calendarTexts.descriptionFailed}</Message>}
