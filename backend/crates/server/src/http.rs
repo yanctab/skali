@@ -7258,6 +7258,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_deleted_accounts_label_is_swedish_when_swedish_is_in_force() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = desk_state(&db).await;
+        let ann = ann_cookie(&state).await;
+        put_language(&state, &ann, "sv").await;
+        let path = "/api/modules/desk/names?ids=999";
+        let answer = get_with_cookie(&state, path, None).await.1;
+        assert_eq!(answer, serde_json::json!({ "999": "ett raderat konto" }));
+    }
+
+    #[tokio::test]
+    async fn a_user_with_an_account_keeps_their_name_in_swedish() {
+        let db = crate::testdb::TestDb::new().await;
+        let state = desk_state(&db).await;
+        let ann = ann_cookie(&state).await;
+        put_language(&state, &ann, "sv").await;
+        let bob = store::create_or_get_user(&state.pool, "bob@club.example", Some("Bob Berg"))
+            .await
+            .unwrap();
+        let path = format!("/api/modules/desk/names?ids={bob}");
+        let answer = get_with_cookie(&state, &path, None).await.1;
+        assert_eq!(answer, serde_json::json!({ bob.to_string(): "Bob Berg" }));
+    }
+
+    #[tokio::test]
     async fn a_module_handler_reads_its_own_table_through_its_context() {
         let db = crate::testdb::TestDb::new().await;
         let state = desk_state(&db).await;

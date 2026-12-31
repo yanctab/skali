@@ -6,7 +6,7 @@ use std::panic::AssertUnwindSafe;
 use chrono::{DateTime, Utc};
 use futures_util::FutureExt;
 use serde::Serialize;
-use skali_module_api::{ListedUser, UserStatus};
+use skali_module_api::{Language, ListedUser, UserStatus};
 use sqlx::{PgPool, Row};
 
 pub type UserId = i64;
@@ -43,21 +43,20 @@ pub async fn create_or_get_user(
     Ok(row.get("id"))
 }
 
-/// What an id with no account is called: a deleted account keeps none of
-/// its names (ADR 0016).
-const DELETED_ACCOUNT: &str = "a deleted account";
-
-/// A display name for each of these ids.
+/// A display name for each of these ids. An id with no account gets a label
+/// in `language` (ADR 0032): a deleted account keeps none of its names
+/// (ADR 0016).
 pub async fn display_names(
     pool: &PgPool,
     ids: &[UserId],
+    language: Language,
 ) -> Result<HashMap<UserId, String>, sqlx::Error> {
     let rows = sqlx::query(
         "SELECT asked.id, coalesce(u.display_name, $2) AS display_name
          FROM unnest($1) AS asked(id) LEFT JOIN skali.users u ON u.id = asked.id",
     )
     .bind(ids)
-    .bind(DELETED_ACCOUNT)
+    .bind(language.pick("a deleted account", "ett raderat konto"))
     .fetch_all(pool)
     .await?;
     Ok(rows

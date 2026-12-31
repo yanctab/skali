@@ -240,22 +240,31 @@ fn a_run_says_what_it_changed_and_what_it_could_not_read() {
     });
 }
 
+/// Lets another user than `admin` run a sync.
+async fn synced_by_another(app: &TestApp) {
+    let other = app.user("other@club.example").await;
+    app.grant_to_user("teams-admin", "other@club.example").await;
+    synced(app, &other).await;
+}
+
+/// Leaves of that user what deleting an account leaves (ADR 0016).
+async fn delete_the_other(app: &TestApp) {
+    sqlx::query(
+        "UPDATE skali.users SET status = 'deleted', deleted_at = now(), email = NULL,
+             display_name = NULL WHERE email = 'other@club.example'",
+    )
+    .execute(app.db())
+    .await
+    .unwrap();
+}
+
 #[test]
 fn a_run_names_who_started_it_also_when_that_account_is_deleted() {
     run(async {
         let site = club().await;
         let (app, admin) = app_reading(&site).await;
-        let other = app.user("other@club.example").await;
-        app.grant_to_user("teams-admin", "other@club.example").await;
-        synced(&app, &other).await;
-        // What deleting an account leaves of it (ADR 0016)
-        sqlx::query(
-            "UPDATE skali.users SET status = 'deleted', deleted_at = now(), email = NULL,
-                 display_name = NULL WHERE email = 'other@club.example'",
-        )
-        .execute(app.db())
-        .await
-        .unwrap();
+        synced_by_another(&app).await;
+        delete_the_other(&app).await;
         synced(&app, &admin).await;
         let name: String =
             sqlx::query_scalar("SELECT display_name FROM skali.users WHERE is_admin")
@@ -267,6 +276,19 @@ fn a_run_names_who_started_it_also_when_that_account_is_deleted() {
             json!([runs[0]["started_by_name"], runs[1]["started_by_name"]]),
             json!([name, "a deleted account"])
         );
+    });
+}
+
+#[test]
+fn a_run_of_a_deleted_account_says_so_in_swedish_when_swedish_is_in_force() {
+    run(async {
+        let site = club().await;
+        let (app, admin) = app_reading(&site).await;
+        synced_by_another(&app).await;
+        delete_the_other(&app).await;
+        app.set_language("sv").await;
+        let run = latest(&app, &admin).await;
+        assert_eq!(run["started_by_name"], "ett raderat konto");
     });
 }
 

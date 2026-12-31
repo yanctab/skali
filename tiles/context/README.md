@@ -344,7 +344,8 @@ failed with the reason (and "Nothing changed" when no page was stored or removed
 interrupted. A list of page errors is folded under its count, and shows the first 20 and how many
 more there are. The status marks use the theme's roles: secondary, accent, danger and neutral. "Run
 history" lists the runs that are kept, each as "Started by" the display name of the user who
-started it, "a deleted account" when that account is deleted, or "Started by skali".
+started it, "a deleted account" ("ett raderat konto" in Swedish) when that account is deleted, or
+"Started by skali".
 
 ## Scheduled crawl
 
@@ -418,7 +419,7 @@ Under `/api/modules/context`. Refusals are 400, 401, 403, 413, 415 or 429 with `
 | `DELETE /admin/source` | `context.configure` | `204`; `400` with `no_source`; `409` with `crawl_running` |
 | `GET /admin/source/defaults` | `context.configure` | `200` with the source a setup starts from, its address and User-Agent blank |
 | `POST /admin/crawl` with `{"all": bool}` | `context.configure` | `202 {"run": id}` at once; `400` with `no_source`; `409` with `crawl_running` |
-| `GET /admin/runs` | `context.configure` | `200 {"now": ..., "runs": [...]}`, the latest first; each run as `last_run` of the status, one that a user started also with `started_by_name` (the display name, or `a deleted account`), a going one with `progress`: `fetched`, `queue_left`, `current_page` |
+| `GET /admin/runs` | `context.configure` | `200 {"now": ..., "runs": [...]}`, the latest first; each run as `last_run` of the status, one that a user started also with `started_by_name` (the display name, or `a deleted account` in the language in force), a going one with `progress`: `fetched`, `queue_left`, `current_page` |
 | `GET /admin/pages` | `context.configure` | `200 {"pages": [...]}`, by section and title, only pages of the site with status `ok`: `id`, `title`, `url`, `section`, `fetched`, `changed`, `uploaded`, and `status`: `current`, or `stale` by the rule of a [search](#search) hit |
 | `GET /admin/pages/{id}` | `context.configure` | `200` with the page as in the list and its `markdown`; `404` with `no_page` |
 | `POST /admin/documents/convert?name=` with the file as the body | `context.configure` | `200 {"title": ..., "markdown": ...}`, nothing stored; `400` or `413` with a reason of [documents](#documents), `415` with `converter_missing`, `429` with `converter_busy`. At most 20 MB |
