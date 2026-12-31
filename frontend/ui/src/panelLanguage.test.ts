@@ -16,7 +16,8 @@ import type {
 import { backLink } from "./backLink";
 import { MenuBar } from "./MenuBar";
 import { accessBadge, panelCards } from "./cards";
-import { AdminTop, GridCard } from "./PanelPage";
+import { AdminTop, GridCard, PanelUnread, PanelUnreadAgain } from "./PanelPage";
+import { themeFirst } from "./themeFirst";
 import { TileEditBox, TileSettings } from "./TileEditBox";
 import { userMenu } from "./userMenu";
 
@@ -171,6 +172,31 @@ describe("the access badge in the chosen language", () => {
       ),
     );
     expect(shown).toMatch(/^Coaches · 2 (?!users)/);
+  });
+});
+
+describe("a panel that cannot be loaded, in the chosen language", () => {
+  const page = () => h(PanelUnread);
+
+  it("leaves no English text on the page shown instead", () => {
+    expect(english(page)).toEqual([]);
+  });
+
+  it("leaves no English text in what the edit view says", () => {
+    expect(english(() => h(PanelUnreadAgain))).toEqual([]);
+  });
+
+  it("is in the start page's language when the server cannot be asked", async () => {
+    let drawn = "";
+    const app = { draw: () => void (drawn = markup(page)) };
+    await themeFirst(
+      { lang: "sv" },
+      () => Promise.reject(new Error("no server")),
+      nothing,
+      async () => app,
+    );
+    setLanguage("en");
+    expect(words(drawn)).not.toEqual(words(markup(page)));
   });
 });
 
