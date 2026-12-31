@@ -105,9 +105,17 @@ pub enum MailState {
 /// What a read of the [`MailState`] ends with.
 pub type StateRead<'a> = Pin<Box<dyn Future<Output = Result<MailState, MailError>> + Send + 'a>>;
 
-/// What a read of the sender's address ends with.
+/// Whom mails are sent from, as every recipient sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sender {
+    /// The name beside the address, when one is set.
+    pub name: Option<String>,
+    pub address: String,
+}
+
+/// What a read of the [`Sender`] ends with.
 pub type SenderRead<'a> =
-    Pin<Box<dyn Future<Output = Result<Option<String>, MailError>> + Send + 'a>>;
+    Pin<Box<dyn Future<Output = Result<Option<Sender>, MailError>> + Send + 'a>>;
 
 /// The mail sender, provided by skali. A tile uses it through
 /// [`Ctx::mail`](crate::Ctx::mail) and never implements it.
@@ -116,7 +124,7 @@ pub trait Mailer: Send + Sync {
 
     fn state(&self) -> StateRead<'_>;
 
-    fn sender_address(&self) -> SenderRead<'_>;
+    fn sender(&self) -> SenderRead<'_>;
 }
 
 /// The mail call of one context.
@@ -178,12 +186,17 @@ impl Outgoing<'_> {
         self.mailer.state().await
     }
 
-    /// The address mails are sent from now, for a tile to show its user a
-    /// mail before it is sent; `None` when mail is not set up. Every
-    /// recipient sees it. A tile cannot set it. An error is as for
+    /// Whom mails are sent from now, for a tile to show its user a mail
+    /// before it is sent; `None` when mail is not set up. Every recipient
+    /// sees it. A tile cannot set it. An error is as for
     /// [`state`](Outgoing::state).
+    pub async fn sender(&self) -> Result<Option<Sender>, MailError> {
+        self.mailer.sender().await
+    }
+
+    /// The address of the [`sender`](Outgoing::sender) alone.
     pub async fn sender_address(&self) -> Result<Option<String>, MailError> {
-        self.mailer.sender_address().await
+        Ok(self.sender().await?.map(|sender| sender.address))
     }
 }
 

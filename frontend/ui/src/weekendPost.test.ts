@@ -8,11 +8,17 @@ const row = {
   id: "7+8",
   starts_at: "2098-02-08T10:00:00+01:00",
   venue: "Sport Hall",
+  host: null,
   opponent: null,
   chips: ["F11", "P12"],
 };
 const post: Post = {
-  days: [{ date: "2098-02-08", rows: [row, { ...row, id: "9", chips: ["P14"], opponent: "BK" }] }],
+  days: [
+    {
+      date: "2098-02-08",
+      rows: [row, { ...row, id: "9", chips: ["P14"], host: null, opponent: "BK" }],
+    },
+  ],
   left_out: { cancelled: 0, all_day: 1 },
   venues_set: true,
 };
@@ -63,7 +69,7 @@ it("shows no empty team on a game without one", () => {
   const list = shown({ ...post, days: [{ date: "2098-02-08", rows: [{ ...row, chips: [] }] }] });
   const opponent = shown({
     ...post,
-    days: [{ date: "2098-02-08", rows: [{ ...row, chips: [], opponent: "BK" }] }],
+    days: [{ date: "2098-02-08", rows: [{ ...row, chips: [], host: null, opponent: "BK" }] }],
   });
 
   expect([list, opponent].map((page) => page.includes(">–<"))).toEqual([false, false]);

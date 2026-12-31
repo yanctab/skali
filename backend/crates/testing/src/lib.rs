@@ -66,6 +66,9 @@
 //! app.set_mail_state(MailState::TestInbox);
 //! ```
 //!
+//! `ctx.mail().sender()` reads `noreply@example.org` without a name, and
+//! [`TestApp::set_mail_sender_name`] gives it one.
+//!
 //! The database is the Postgres at `SKALI_DATABASE_URL`; `just test` sets
 //! it. Each [`TestApp`] has a database of its own, dropped with it.
 

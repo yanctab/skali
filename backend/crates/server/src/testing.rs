@@ -141,6 +141,12 @@ impl TestApp {
         self.outbox.mails()
     }
 
+    /// Sets the name `ctx.mail().sender()` reads beside its address; none
+    /// until then.
+    pub fn set_mail_sender_name(&self, name: &str) {
+        self.outbox.set_sender_name(name);
+    }
+
     /// Sets what `ctx.mail().state()` reads; `Configured` until then. It
     /// changes nothing else: what is sent still gets to the outbox.
     pub fn set_mail_state(&self, state: MailState) {

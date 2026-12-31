@@ -44,7 +44,16 @@ const step = (venues_set: boolean, rows: string[], unticked: string[] = []) =>
           left_out: { cancelled: 0, all_day: 0 },
           days: rows.map((id) => ({
             date: "2098-08-16",
-            rows: [{ id, starts_at: "2098-08-16T10:00", venue: "", opponent: null, chips: [] }],
+            rows: [
+              {
+                id,
+                starts_at: "2098-08-16T10:00",
+                venue: "",
+                host: null,
+                opponent: null,
+                chips: [],
+              },
+            ],
           })),
         },
         unticked: new Set(unticked),

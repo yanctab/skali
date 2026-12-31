@@ -308,7 +308,8 @@ pub async fn preview(ctx: Ctx, body: Result<Json<Previewed>, JsonRejection>) -> 
     let Ok(templates) = settings.templates(names::in_force(&ctx)) else {
         return failed();
     };
-    match draw(&ctx, sample::days(games), look, templates).await {
+    let days = sample::days(games, names::in_force(&ctx));
+    match draw(&ctx, days, look, templates).await {
         Ok(drawn) => Json(Drawn::from(drawn)).into_response(),
         Err(_) => failed(),
     }
@@ -320,7 +321,7 @@ pub async fn preview(ctx: Ctx, body: Result<Json<Previewed>, JsonRejection>) -> 
 async fn redraw_sample(ctx: &Ctx, look: Look) -> Option<Option<Refusal>> {
     let settings = settings::load(ctx.db(), names::in_force(ctx)).await.ok()?;
     let templates = settings.templates(names::in_force(ctx)).ok()?;
-    let days = sample::days(sample::USUAL);
+    let days = sample::days(sample::USUAL, names::in_force(ctx));
     let png = match draw(ctx, days, look, templates).await.ok()? {
         Ok(png) => png,
         // The sample there was stays

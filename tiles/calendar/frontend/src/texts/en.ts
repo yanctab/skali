@@ -9,7 +9,7 @@ export const en = {
   postTextHint:
     "Change it as you like, then copy it. Your changes are not saved, and ticking a game or changing a name writes the text anew.",
   pictureTooWideHome: (game: string) =>
-    `The text of ${game} is too wide for the area. Write a shorter one for our team under Name in this post at the game, or untick the game.`,
+    `The text of ${game} is too wide for the area. Write a shorter one for the home team under Name in this post at the game, or untick the game.`,
   pictureTooWideAway: (game: string) =>
     `The text of ${game} is too wide for the area. Write a shorter one for the opponent under Name in this post at the game, or untick the game.`,
   calendarSettings: "Calendar settings",
@@ -249,7 +249,7 @@ export const en = {
   sendingsUnread: "What was sent lately could not be loaded. Reload the page.",
   heldNote: (day: string) => `The weekly mail for the weekend of ${day} is held.`,
   heldThenSent: "The mail is then sent, until the weekend starts.",
-  heldTooWideHome: (game: string) => `Our team's name is too wide in ${game}.`,
+  heldTooWideHome: (game: string) => `The home team's name is too wide in ${game}.`,
   heldTooWideAway: (game: string) => `The opponent's name is too wide in ${game}.`,
   heldTooMany: "The games do not fit in the picture's text area.",
   heldNotDrawn: "The picture could not be drawn.",
@@ -276,6 +276,7 @@ export const en = {
   subjectEmpty: "Write a subject for the mail.",
   subjectPlaceholderUnknown:
     "The subject has a placeholder that does not exist. It can use {date}.",
+  subjectTooLong: "The subject is over 150 characters. Write a shorter one.",
   subjectBraceStray:
     "The subject has a brace that does not belong to a placeholder. Write {date} with both braces.",
   addressInvalid: "Write one email address, such as someone@club.example.",

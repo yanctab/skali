@@ -9,6 +9,9 @@ use super::{template, texts};
 /// Sunday, as the weekdays are numbered: 1 is Monday.
 const SUNDAY: i16 = 7;
 
+/// The most characters a subject has, as it is written.
+const SUBJECT_MOST: usize = 150;
+
 #[derive(Debug, Serialize)]
 #[serde(crate = "skali_module_api::serde")]
 pub struct MailSettings {
@@ -35,6 +38,8 @@ impl MailChange {
         let subject = self.subject_template.as_deref()?;
         if subject.trim().is_empty() {
             Some("subject_empty")
+        } else if subject.chars().count() > SUBJECT_MOST {
+            Some("subject_too_long")
         } else if !template::braces_paired(subject) {
             Some("subject_brace_stray")
         } else if !template::knows_subject(subject) {

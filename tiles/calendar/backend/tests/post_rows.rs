@@ -122,6 +122,7 @@ fn next_weekends_home_games_are_answered_as_rows() {
                         "id": null,
                         "starts_at": null,
                         "venue": "Sport Hall",
+                        "host": null,
                         "opponent": null,
                         "chips": ["F11", "P12"],
                         "series": null,

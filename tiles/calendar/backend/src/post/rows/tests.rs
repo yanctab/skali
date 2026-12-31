@@ -24,6 +24,7 @@ fn row(id: &str, time: &str, venue: &str, chips: &[&str], opponent: Option<&str>
         id: id.to_string(),
         starts_at: at(time),
         venue: venue.to_string(),
+        host: None,
         opponent: opponent.map(str::to_string),
         chips: chips.iter().map(|chip| chip.to_string()).collect(),
         series: None,
@@ -302,8 +303,51 @@ fn a_game_without_our_team_counts_clubs_as_before() {
         ),
     ];
 
+    // The post shows both sides of such a game; the home games as a whole
+    // still name an opponent
+    let named: Vec<Option<String>> = by_day(games)[0]
+        .games
+        .iter()
+        .map(|game| game.opponent.clone())
+        .collect();
     assert_eq!(
-        opponents(games),
+        named,
         vec![Some("South BK".to_string()), Some("North IF".to_string())]
+    );
+}
+
+#[test]
+fn a_game_without_one_of_our_teams_has_both_sides_as_they_stand() {
+    let sides = ("South BK", "West IBK");
+    let games = vec![game(1, "", sides, "2027-02-06T12:00", "Sport Hall")];
+    let days = rows(games, &["Sport Hall".to_string()]).days;
+
+    let row = &days[0].rows[0];
+    assert_eq!(
+        (
+            row.host.as_deref(),
+            row.opponent.as_deref(),
+            row.chips.len()
+        ),
+        (Some("South BK"), Some("West IBK"), 0)
+    );
+}
+
+#[test]
+fn a_shorter_name_is_used_for_each_side_of_a_game_without_one_of_our_teams() {
+    let sides = ("South BK", "West IBK");
+    let games = vec![game(1, "", sides, "2027-02-06T12:00", "Sport Hall")];
+    let mut days = rows(games, &["Sport Hall".to_string()]).days;
+    let names = Names {
+        home: Some("South".to_string()),
+        away: Some("West".to_string()),
+    };
+
+    let changed = rename(&mut days, &HashMap::from([("1".to_string(), names)]));
+
+    let row = &days[0].rows[0];
+    assert_eq!(
+        (changed, row.host.as_deref(), row.opponent.as_deref()),
+        (Ok(2), Some("South"), Some("West"))
     );
 }

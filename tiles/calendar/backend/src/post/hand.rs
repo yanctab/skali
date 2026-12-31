@@ -8,7 +8,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use skali_module_api::axum::http::StatusCode;
 use skali_module_api::serde::Deserialize;
 use skali_module_api::serde_json::json;
-use skali_module_api::{sqlx, Attachment, Ctx, Mail, Sent, UserId};
+use skali_module_api::{sqlx, Attachment, Ctx, Mail, Sender, Sent, UserId};
 
 use super::checks::{self, Check, Facts, SentAlready};
 use super::mail::{self, Saw, SentNow, ToAll};
@@ -140,7 +140,7 @@ pub async fn draft(ctx: &Ctx, asked: Asked) -> Result<Draft, Stop> {
     let mut draft = Draft {
         saturday,
         sunday,
-        from: ctx.mail().sender_address().await.map_err(failed)?,
+        from: ctx.mail().sender().await.map_err(failed)?.map(written_from),
         recipients,
         mail: Mail {
             to: Vec::new(),
@@ -167,6 +167,15 @@ pub async fn draft(ctx: &Ctx, asked: Asked) -> Result<Draft, Stop> {
         Some(line) => format!("{}\n\n{line}\n\n{text}", texts.lead),
     };
     Ok(draft)
+}
+
+/// The sender as a mail program shows it: the name, when there is one, with
+/// the address.
+fn written_from(sender: Sender) -> String {
+    match sender.name {
+        Some(name) => format!("{name} <{}>", sender.address),
+        None => sender.address,
+    }
 }
 
 /// The display name of the user with this id.
