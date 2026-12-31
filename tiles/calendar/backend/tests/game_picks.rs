@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{team, with_teams};
+use common::{accounts, team, with_teams};
 use skali_module_api::serde_json::{json, Value};
 use skali_testing::{run, Caller, TestApp};
 
@@ -21,6 +21,7 @@ async fn schedule() -> (TestApp, Caller, Caller) {
     }
     let app = with_teams(teams).await;
     let admin = app.admin().await;
+    accounts(&app, &[(5, "Kim Berg"), (6, "Bo Ek")]).await;
     for (team, hall, day) in [
         ("P12", "North Hall", 10),
         ("F11", "South Hall", 10),
@@ -112,6 +113,52 @@ fn people_who_share_a_name_without_one_user_are_told_apart_by_their_teams() {
 }
 
 #[test]
+fn a_linked_user_is_offered_under_their_user_name_whatever_the_coach_rows_are_called() {
+    run(async {
+        let mut teams = vec![team(1, "F12", &["E. Coach"]), team(2, "P14", &["Coach E"])];
+        for team in &mut teams {
+            team.coaches[0].user = Some(5);
+        }
+        let app = with_teams(teams).await;
+        let admin = app.admin().await;
+        accounts(&app, &[(5, "Example Coach")]).await;
+        for team in ["F12", "P14"] {
+            add(&app, &admin, team, "North Hall", 10, 10).await;
+        }
+        let told = app.get(&admin, "/games/coaches").await.body;
+        assert_eq!(
+            told,
+            json!({ "coaches": [{ "name": "Example Coach", "teams": ["F12", "P14"] }] })
+        );
+    });
+}
+
+#[test]
+fn names_that_differ_only_in_case_or_spaces_have_their_teams_after_them() {
+    run(async {
+        let teams = vec![
+            team(1, "P12", &["Kim Berg"]),
+            team(2, "F11", &["kim berg"]),
+            team(3, "P9", &["KimBerg"]),
+        ];
+        let app = with_teams(teams).await;
+        let admin = app.admin().await;
+        for team in ["P12", "F11", "P9"] {
+            add(&app, &admin, team, "North Hall", 10, 10).await;
+        }
+        let told = app.get(&admin, "/games/coaches").await.body;
+        assert_eq!(
+            told,
+            json!({ "coaches": [
+                { "name": "Kim Berg (P12)", "teams": ["P12"] },
+                { "name": "KimBerg (P9)", "teams": ["P9"] },
+                { "name": "kim berg (F11)", "teams": ["F11"] },
+            ] })
+        );
+    });
+}
+
+#[test]
 fn a_picked_coach_lists_the_games_of_their_teams_with_the_marks_of_that_coach() {
     run(async {
         let (app, admin, _) = schedule().await;
@@ -182,6 +229,7 @@ async fn weekend() -> (TestApp, Caller, Caller) {
     }
     let app = with_teams(teams).await;
     let admin = app.admin().await;
+    accounts(&app, &[(5, "Kim Berg"), (6, "Bo Ek")]).await;
     for (team, hall, day, hour) in [
         ("P12", "North Hall", 10, 10),
         ("F11", "South Hall", 10, 16),

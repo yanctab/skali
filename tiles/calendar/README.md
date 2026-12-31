@@ -1074,7 +1074,9 @@ Above "Filters" stand, always in view:
 - **Coaches**, chips with a search: a logged-in user picks whose games are listed. A visitor is told
   no coach names, so has no chips. A coach is listed by name; one person is one linked user, and a
   coach linked to no user is one person for each team. Where two people have the same name, each has
-  their teams after it, as in "Kim Berg (P12)".
+  their teams after it, as in "Kim Berg (P12)"; names that differ only in case or spaces are the
+  same, as halls are. A person who is one linked user is listed under the user's name, whatever
+  their coach rows are called.
 - **Clashes** and **Same day in different halls**: a ticked box narrows the list to the coming matches
   that match it, and with both ticked to those that match either. "Same day in different halls" is a
   match on a day on which its team, or one of its coaches, has matches in two halls or more; a match

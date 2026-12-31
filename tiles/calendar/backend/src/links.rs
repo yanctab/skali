@@ -202,7 +202,7 @@ mod tests {
             coaches: vec![coach],
         };
         let paired: HashMap<_, _> = [("P12".to_string(), team)].into();
-        let people = crate::clashes::people(&paired);
+        let people = crate::clashes::people(&paired, &Default::default());
         let links = ["P12", "F11"].map(|team| Link {
             coach: "Kim".into(),
             team: team.into(),
