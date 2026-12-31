@@ -32,16 +32,19 @@ up() {
     docker network inspect "$network" > /dev/null 2>&1 ||
         die "there is no network of the local cluster to put the storage on: run 'just cluster-up' first"
     remove_container
+    local alias=()
+    # the chart names the storage alike in every cluster
+    [[ "$name" == "$SKALI_BACKUP_STORAGE_HOST" ]] || alias=(--network-alias "$SKALI_BACKUP_STORAGE_HOST")
     # the access goes in the environment: arguments show in the process list
     RUSTFS_ACCESS_KEY="$(storage_access | jq -r .ACCESS_KEY_ID)" \
         RUSTFS_SECRET_KEY="$(storage_access | jq -r .ACCESS_SECRET_KEY)" \
-        docker run -d --name "$name" --restart unless-stopped --network "$network" -v "$name:/data" \
+        docker run -d --name "$name" --restart unless-stopped --network "$network" "${alias[@]+"${alias[@]}"}" -v "$name:/data" \
         -e RUSTFS_ACCESS_KEY -e RUSTFS_SECRET_KEY -e RUSTFS_CONSOLE_ENABLE=false \
         "$SKALI_RUSTFS_IMAGE" > /dev/null
     local _
     for _ in $(seq 1 30); do
         if docker exec "$name" curl -fsS -o /dev/null http://localhost:9000/health > /dev/null 2>&1; then
-            echo "the backup storage is up; in the cluster it is http://$name:9000"
+            echo "the backup storage is up; in the cluster it is http://$SKALI_BACKUP_STORAGE_HOST:9000"
             return
         fi
         sleep 1

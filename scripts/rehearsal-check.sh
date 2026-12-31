@@ -5,25 +5,50 @@
 # deployment and its backups at the end. skali only; the README lists what it does
 # differently from production.
 #
-#   rehearsal-check.sh [--keep]    --keep leaves the deployment there, to look at;
-#                                  the next run removes it first
+#   rehearsal-check.sh [--own-cluster] [--keep]
+#       --own-cluster  in a cluster of its own, skali-rehearsal, which it loses
+#                      whole and brings back; the shared one is not touched
+#       --keep         leaves what it made, to look at; the next run removes it
 #
 # GitHub is stood in for by a bare repo, which a git server in the cluster's
 # network hands to Argo CD, and by a `gh` of this script's own, which
 # `just deploy` finds before the real one.
+usage="usage: just rehearsal-check [--own-cluster] [--keep]"
+keep="" own=""
+for argument in "$@"; do
+    case "$argument" in
+        --keep) keep=1 ;;
+        --own-cluster) own=1 ;;
+        *) echo "error: $usage" >&2 && exit 1 ;;
+    esac
+done
+# set before lib.sh, which takes the cluster's folder, storage and port from it
+export SKALI_CLUSTER=skali
+[[ -z "$own" ]] || SKALI_CLUSTER=skali-rehearsal
 source "$(dirname "$0")/lib.sh"
 source "$(dirname "$0")/cluster-lib.sh"
 
-deployment=e2e-101
+# the shared local cluster's folder, also when the check has one of its own
+shared_dir="${XDG_DATA_HOME:-$HOME/.local/share}/skali"
+if [[ -z "$own" ]]; then
+    deployment=e2e-101
+    git_server=skali-rehearsal-git
+    log="$shared_dir/rehearsal-check.log"
+else
+    # in a cluster of its own the rehearsal itself is free, so `just argocd-up`
+    # sets it up, as after a real loss
+    deployment=demo-production
+    git_server=skali-rehearsal-cluster-git
+    # not in the cluster's folder, which is removed at the end
+    log="$shared_dir/rehearsal-cluster.log"
+fi
 namespace="skali-$deployment"
-git_server=skali-rehearsal-git
 repo_url="git://$git_server/skali.git"
 admin=ann@club.example
 # always this one, so that the images' build cache is used again
 work="$SKALI_CLUSTER_DIR/rehearsal-check"
 repo="$work/repo"
 remote="$work/remote.git"
-log="$SKALI_CLUSTER_DIR/rehearsal-check.log"
 migration=tiles/hello/backend/migrations/9999_rehearsal_check.sql
 # the releases: one from before backups, one with, and one that adds a migration
 without=v0.0.1
@@ -42,7 +67,8 @@ steps=(
     "a lost deployment comes back from the repo, the key and the storage"
     "demo and demo-production are untouched"
 )
-passed=0 running="" keep="" cleaning="" storage_started="" images=() password_token=""
+[[ -z "$own" ]] || steps[8]="a lost cluster comes back from the repo, the key and the storage"
+passed=0 running="" cleaning="" storage_started="" images=() release_images=() password_token=""
 
 # --- reporting ---
 
@@ -71,10 +97,12 @@ on_exit() {
         tail -n 30 "$log"
     fi
     if [[ -n "$cleaning" && -z "$keep" ]]; then
+        local what="the scratch deployment $deployment and its backups"
+        [[ -z "$own" ]] || what="the cluster $SKALI_CLUSTER, its stand-ins and its backups"
         if clean_up >> "$log" 2>&1; then
-            echo "removed the scratch deployment $deployment and its backups"
+            echo "removed $what"
         else
-            echo "not everything of $deployment could be removed: see $log" >&2
+            echo "not all of $what could be removed: see $log" >&2
             status=1
         fi
     fi
@@ -146,6 +174,8 @@ j() {
     echo "\$ just $*" >> "$log"
     (cd "$repo" && env -u SKALI_DIR -u REPO_DIR -u INVOCATION_DIR -u GH_TOKEN -u GITHUB_TOKEN \
         GH_CONFIG_DIR="$work/github/config" PATH="$work/bin:$PATH" \
+        GIT_AUTHOR_NAME=rehearsal GIT_AUTHOR_EMAIL="$admin" \
+        GIT_COMMITTER_NAME=rehearsal GIT_COMMITTER_EMAIL="$admin" \
         SKALI_PRODUCTION_DEPLOYMENT="$deployment" just "$@")
 }
 
@@ -305,13 +335,22 @@ restores() {
     says "entries in the audit log: "
 }
 
-# What the other deployments are made of; their status changes by itself
+# What the other deployments are made of; their status changes by itself. With a
+# cluster of its own, the shared one's backup storage too, and nothing when there
+# is no shared cluster that runs
 others() {
-    local each
+    # its cache too: kubectl would else make the own folder again, when removed
+    local each shared=(env KUBECACHEDIR="$shared_dir/cache" kubectl --kubeconfig "$shared_dir/kubeconfig"
+        --request-timeout=30s)
+    if [[ -n "$own" ]]; then
+        [[ "$(SKALI_CLUSTER=skali && cluster_state)" == running ]] || return 0
+        docker ps -a --no-trunc -f 'name=^skali-backup-storage$' --format '{{.ID}} {{.CreatedAt}}'
+    fi
     for each in skali-demo skali-demo-production; do
-        kube -n "$each" get deployments,clusters.postgresql.cnpg.io -o json |
+        "${shared[@]}" -n "$each" get deployments,clusters.postgresql.cnpg.io -o json |
             jq -c '[.items[] | {name: .metadata.name, uid: .metadata.uid, spec}]'
-        kube -n argocd get application.argoproj.io "$each" --ignore-not-found -o json | jq -c '.spec // empty'
+        "${shared[@]}" -n argocd get application.argoproj.io "$each" --ignore-not-found -o json |
+            jq -c '.spec // empty'
     done
 }
 
@@ -324,7 +363,7 @@ prepare_repo() {
     mkdir -p "$repo"
     (cd "$SKALI_DIR" && git ls-files -co --exclude-standard -z |
         xargs -0 -I{} sh -c '[ ! -e "$1" ] || cp -P --parents --preserve=timestamps "$1" "$2"' sh {} "$repo")
-    rm "$repo/.skali.json" "$repo/deploy/production/version.yaml" "$repo/deploy/chart/templates/backup.yaml"
+    rm -f "$repo/.skali.json" "$repo/deploy/production/version.yaml" "$repo/deploy/chart/templates/backup.yaml"
     sed -i "s/^address: .*/address: $namespace.localhost/" "$repo/deploy/production/values.yaml"
     git init -q --bare -b main "$remote"
     git init -q -b main "$repo"
@@ -341,12 +380,34 @@ publish() {
     mkdir -p "$work/github/releases/$1"
 }
 
-# build <release>: its images, built here and loaded into the cluster
+# build <release>: its images, built here
 build() {
-    local program site
-    build_and_load "$repo" "$repo" demo >> "$log" 2>&1
+    local built program site
+    built="$(REPO_DIR="$repo" SKALI_DIR="$repo" "$repo/scripts/package.sh" demo 2>> "$log")" ||
+        fail "the images of $1 could not be built"
+    program="$(sed -n 's/^program=//p' <<< "$built")"
+    site="$(sed -n 's/^site=//p' <<< "$built")"
     printf 'images:\n  program: "%s"\n  site: "%s"\n' "$program" "$site" > "$work/github/releases/$1/images.yaml"
     images+=("$program" "$site")
+    release_images+=("$program" "$site")
+}
+
+# The releases' images, which there is no registry to pull from, into the cluster
+load_images() {
+    k3d image import "${release_images[@]}" --cluster "$SKALI_CLUSTER" >> "$log" 2>&1 ||
+        fail "the images could not be loaded into the cluster"
+}
+
+# The images that `just argocd-up` built for the test environment, noted to be
+# removed at the end
+note_test_images() {
+    local file="$SKALI_CLUSTER_DIR/test/examples/demo/test-images.yaml"
+    [[ ! -f "$file" ]] || mapfile -t -O "${#images[@]}" images < <(sed -nE 's/^ *(program|site): "(.*)"$/\2/p' "$file")
+}
+
+argocd_up() {
+    said j argocd-up
+    note_test_images
 }
 
 releases() {
@@ -370,6 +431,21 @@ DOCKERFILE
         -v "$remote:/srv/skali.git:ro" "$git_server" git daemon --export-all --reuseaddr --base-path=/srv /srv >> "$log"
 }
 
+# `just argocd-up` reads the repo itself, from here, under the address that Argo
+# CD gets: so the git server's number in the cluster's network, not its name. The
+# network is made before the cluster, which then takes it, and outlives it
+serve_repo_by_number() {
+    local network="k3d-$SKALI_CLUSTER" number
+    docker network create "$network" >> "$log"
+    serve_repo
+    number="$(docker inspect "$git_server" |
+        jq -r --arg network "$network" '.[0].NetworkSettings.Networks[$network].IPAddress')"
+    [[ -n "$number" ]] || fail "the git server has no address in the network $network"
+    repo_url="git://$number/skali.git"
+    git -C "$repo" remote set-url origin "$repo_url"
+    git -C "$repo" remote set-url --push origin "$remote"
+}
+
 # Removes what is in Argo CD and in the cluster: what a lost cluster loses of
 # this deployment
 remove_from_cluster() {
@@ -379,19 +455,45 @@ remove_from_cluster() {
     kube delete namespace "$namespace" --ignore-not-found --timeout=10m
 }
 
-clean_up() {
-    local status=0 image used
-    remove_from_cluster || status=1
+# The cluster of its own and all that goes with it: its stand-ins, its backup
+# storage with the backups, its network and its folder
+remove_own_cluster() {
+    local status=0
+    # never the shared one's
+    [[ "$SKALI_CLUSTER" != skali ]] || return 1
+    k3d cluster delete "$SKALI_CLUSTER" || status=1
     docker rm -f "$git_server" > /dev/null 2>&1
-    j db-backups-remove "$deployment" --yes --production || status=1
-    if [[ -n "$storage_started" ]]; then
-        j backup-storage-down || status=1
+    "$SKALI_DIR/scripts/backup-storage.sh" delete || status=1
+    if docker network inspect "k3d-$SKALI_CLUSTER" > /dev/null 2>&1; then
+        docker network rm "k3d-$SKALI_CLUSTER" || status=1
+    fi
+    rm -rf "$SKALI_CLUSTER_DIR" || status=1
+    return "$status"
+}
+
+clean_up() {
+    local status=0 image used=""
+    if [[ -z "$own" ]]; then
+        remove_from_cluster || status=1
+        docker rm -f "$git_server" > /dev/null 2>&1
+        j db-backups-remove "$deployment" --yes --production || status=1
+        if [[ -n "$storage_started" ]]; then
+            j backup-storage-down || status=1
+        fi
+        used="$(kube get pods -A -o 'jsonpath={.items[*].spec.containers[*].image}')"
+        for image in "${images[@]}"; do
+            [[ " $used " != *"$image"* ]] || continue
+            docker exec "k3d-$SKALI_CLUSTER-server-0" crictl rmi "docker.io/library/$image" > /dev/null 2>&1
+        done
+    else
+        note_test_images
+        remove_own_cluster || status=1
+        used="$(KUBECACHEDIR="$shared_dir/cache" kubectl --kubeconfig "$shared_dir/kubeconfig" --request-timeout=30s get pods -A \
+            -o 'jsonpath={.items[*].spec.containers[*].image}' 2> /dev/null)"
     fi
     docker rmi "$git_server" > /dev/null 2>&1
-    used="$(kube get pods -A -o 'jsonpath={.items[*].spec.containers[*].image}')"
     for image in "${images[@]}"; do
         [[ " $used " != *"$image"* ]] || continue
-        docker exec "k3d-$SKALI_CLUSTER-server-0" crictl rmi "docker.io/library/$image" > /dev/null 2>&1
         docker rmi "$image" > /dev/null 2>&1
     done
     rm -rf "$work"
@@ -402,7 +504,7 @@ clean_up() {
 
 argocd_api() { # argocd_api <path>
     printf 'header = "Authorization: Bearer %s"\n' "$password_token" |
-        curl -fsS --max-time 30 --cacert "$SKALI_AUTHORITY_DIR/ca.crt" -K - "https://argocd.localhost/api/v1/$1"
+        cluster_curl -fsS --max-time 30 --cacert "$SKALI_AUTHORITY_DIR/ca.crt" -K - "https://argocd.localhost/api/v1/$1"
 }
 
 # argocd_resource <group> <version> <kind> <name>: that object of the deployment
@@ -419,7 +521,7 @@ no_secret_to_read() {
     local file="$SKALI_CLUSTER_DIR/argocd-password" names name shown given=0
     [[ -f "$file" ]] || fail "$file is missing: 'just argocd-up' writes it"
     password_token="$(jq -Rs '{username: "admin", password: rtrimstr("\n")}' "$file" |
-        curl -fsS --max-time 30 --cacert "$SKALI_AUTHORITY_DIR/ca.crt" -H 'Content-Type: application/json' \
+        cluster_curl -fsS --max-time 30 --cacert "$SKALI_AUTHORITY_DIR/ca.crt" -H 'Content-Type: application/json' \
             --data @- https://argocd.localhost/api/v1/session | jq -r .token)"
     # so that a refusal below is one, and not a question asked wrongly
     argocd_resource postgresql.cnpg.io v1 Cluster database > /dev/null ||
@@ -446,9 +548,12 @@ no_secret_to_read() {
 check() {
     [[ "$REPO_DIR" == "$SKALI_DIR" ]] || die "only skali itself has releases to rehearse with"
     require docker k3d kubectl helm jq git curl just sops age-keygen
-    [[ "$(cluster_state)" == running ]] || die "there is no local cluster that runs: run 'just argocd-up' first"
-    kube -n argocd get deployment argocd-repo-server > /dev/null || die "Argo CD is not there: run 'just argocd-up' first"
-    mkdir -p "$SKALI_CLUSTER_DIR"
+    if [[ -z "$own" ]]; then
+        [[ "$(cluster_state)" == running ]] || die "there is no local cluster that runs: run 'just argocd-up' first"
+        kube -n argocd get deployment argocd-repo-server > /dev/null ||
+            die "Argo CD is not there: run 'just argocd-up' first"
+    fi
+    mkdir -p "$shared_dir"
     : > "$log"
     exec 3>&1 4>&2
     trap on_exit EXIT
@@ -458,23 +563,36 @@ check() {
     local before noted closed restored database
     before="$(others)"
     step "${steps[0]}"
-    # an earlier run that was stopped or kept leaves a deployment behind
-    prepare_repo
     cleaning=1
-    remove_from_cluster >> "$log" 2>&1
-    docker rm -f "$git_server" > /dev/null 2>&1 || true
-    releases
-    serve_repo
+    # an earlier run that was stopped or kept leaves things behind
+    if [[ -z "$own" ]]; then
+        prepare_repo
+        remove_from_cluster >> "$log" 2>&1
+        docker rm -f "$git_server" > /dev/null 2>&1 || true
+        releases
+        load_images
+        serve_repo
+    else
+        remove_own_cluster >> "$log" 2>&1
+        prepare_repo
+        releases
+        serve_repo_by_number
+    fi
 
     step "${steps[1]}"
+    if [[ -n "$own" ]]; then
+        argocd_up
+        load_images
+    fi
     if [[ -z "$(docker ps -q -f "name=^$SKALI_BACKUP_STORAGE\$" -f status=running)" ]]; then
         said j secrets-apply "$deployment"
         said j backup-storage-up "$deployment"
         storage_started=1
     fi
-    said j db-backups-remove "$deployment" --yes --production
+    # an earlier run's; a cluster of its own has a storage that is new, with nothing in it
+    [[ -n "$own" ]] || said j db-backups-remove "$deployment" --yes --production
     said j secrets-apply "$deployment"
-    follow_version_file >> "$log"
+    [[ -n "$own" ]] || follow_version_file >> "$log"
     deploys "$older" database >> "$log" 2>&1
     fresh_backup
 
@@ -521,28 +639,39 @@ check() {
     note_time
     group create after-the-noted-time
     archive_log
-    remove_from_cluster >> "$log" 2>&1
-    # what `just argocd-up` finds first, and why it leaves production out then
-    said lost_database "$deployment" "$database" || fail "the lost database $database was not noticed"
+    if [[ -z "$own" ]]; then
+        remove_from_cluster >> "$log" 2>&1
+        # what `just argocd-up` finds first, and why it leaves production out then
+        said lost_database "$deployment" "$database" || fail "the lost database $database was not noticed"
+    else
+        said j cluster-down
+        [[ -z "$(cluster_state)" ]] || fail "the cluster $SKALI_CLUSTER is still there"
+        # the README's steps for a cluster that is gone, from here on
+        argocd_up
+    fi
     says "just db-restore $deployment --from $database"
     said j secrets-apply "$deployment"
+    [[ -z "$own" ]] || said j backup-storage-up "$deployment"
     restores --from "$database"
     said j deploy "$newer" --database "$restored"
     merge_version
-    follow_version_file >> "$log"
+    if [[ -z "$own" ]]; then
+        follow_version_file >> "$log"
+    else
+        load_images
+        argocd_up
+    fi
     runs "$newer" "$restored" >> "$log" 2>&1
     fresh_backup
     has_groups before-upgrade deleted-by-mistake before-the-loss
     lacks_groups after-the-noted-time
+    # the log of the database that came back reaches the storage too
+    group create after-the-return
+    archive_log
 
     step "${steps[9]}"
     [[ "$(others)" == "$before" ]] || fail "demo or demo-production is not as it was before"
     step
 }
 
-case "${1:-}" in
-    "") ;;
-    --keep) keep=1 ;;
-    *) die "usage: just rehearsal-check [--keep]" ;;
-esac
 check
