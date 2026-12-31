@@ -8,6 +8,7 @@
   state; PRD #752)
 - Revised: 2026-12-27 (§4: the contract also reads the sender's address, for the weekend post's
   mail preview; PRD #752, #762)
+- Revised by: ADR 0039 (§4: the contract reads the sender's name with the address)
 - Changes: ADR 0031 (§1: the settings can also be stored by an admin, and the sender reads them
   at each send), ADR 0002 ("Two kinds of configuration" and "Decided": the SMTP password is no
   longer only a deployment secret), ADR 0003 ("Configuration": the SMTP settings move from the

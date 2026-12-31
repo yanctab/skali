@@ -527,13 +527,13 @@ Deleting an account removes the user's saved filters
 | `GET /admin/weekend-post/settings` | `calendar.post.configure` | `200 {"home_venues": [...], "post_template", "line_template", "day_template"}`; until saved, the venues are empty and the templates the defaults |
 | `PUT /admin/weekend-post/settings` with any of those fields | `calendar.post.configure` | `200` with the settings as stored; a field that is left out stays as it was. Spaces around a venue's name are removed, and blank names and repeats (ignoring case and extra spaces) are dropped. `400 {"reason": "post_placeholder_unknown"}`, `"line_placeholder_unknown"` or `"day_placeholder_unknown"` for a template with a placeholder it does not have, and nothing is saved; `400 {"reason": "settings_invalid"}` when not of this shape |
 | `GET /admin/weekend-post/mail` | `calendar.post.configure` | `200 {"enabled", "weekday", "subject_template", "recipients": [{"id", "address"}], "held_recipients": [{"id", "address"}]}`, each list in the order its addresses were added |
-| `PUT /admin/weekend-post/mail` with any of `enabled`, `weekday` and `subject_template` | `calendar.post.configure` | `200` with the settings as stored, without the recipients; a field that is left out stays as it was. `400 {"reason": "weekday_invalid"}` outside 1 (Monday) to 7 (Sunday), `"subject_empty"`, `"subject_brace_stray"` (a `{` or `}` that is not part of a placeholder, such as an unclosed `{date`), `"subject_placeholder_unknown"` (the subject has only `{date}`, and its older name `{datum}`) or `"settings_invalid"` (not of this shape) |
+| `PUT /admin/weekend-post/mail` with any of `enabled`, `weekday` and `subject_template` | `calendar.post.configure` | `200` with the settings as stored, without the recipients; a field that is left out stays as it was. `400 {"reason": "weekday_invalid"}` outside 1 (Monday) to 7 (Sunday), `"subject_empty"`, `"subject_too_long"` (over 150 characters, with `{date}` counted as written), `"subject_brace_stray"` (a `{` or `}` that is not part of a placeholder, such as an unclosed `{date`), `"subject_placeholder_unknown"` (the subject has only `{date}`, and its older name `{datum}`) or `"settings_invalid"` (not of this shape) |
 | `POST /admin/weekend-post/mail/recipients` with `{"address"}` | `calendar.post.configure` | `201 {"id", "address"}`, the address without spaces around it. `400 {"reason": "address_invalid"}` for what is not one bare `name@domain`; `409 {"reason": "recipient_taken"}` for one on the list, ignoring case, or `"recipients_full"` when there are 50 |
 | `DELETE /admin/weekend-post/mail/recipients/{id}` | `calendar.post.configure` | `204`; `404 {"reason": "not_found"}` |
 | `POST /admin/weekend-post/mail/held-recipients` and `DELETE .../held-recipients/{id}` | `calendar.post.configure` | those told when the mail is held, as the two routes above |
 | `GET /admin/weekend-post/look` | `calendar.post.configure` | `200` with the fields of [the look](#the-look); until saved, the defaults |
 | `PUT /admin/weekend-post/look` with those fields | `calendar.post.configure` | `200` with the look as stored and `sample_refused`. The sample is then drawn with it, see [the sample](#the-sample): `sample_refused` is `null` when it was stored, else why not, and the look stays saved and the old sample stays. The whole look is replaced: a field that is left out gets its default. `400 {"reason"}` for a value that is refused, see [the look](#the-look), and nothing is saved; `400 {"reason": "look_invalid"}` when not of this shape |
-| `POST /admin/weekend-post/preview` with those fields and `games` | `calendar.post.configure` | `200 {"png_base64", "picture_refused", "picture_refused_game", "picture_refused_side", "picture_refused_row"}`: a PNG in base64 of that look, saved or not, with `games` made-up games (a whole number from 1 to 12, `5` when left out; `400 {"reason": "games_out_of_range"}` for another number) on the stored background, and `picture_refused` as for [the post picture](#post-picture). It stores nothing. Refuses a look as `PUT` does |
+| `POST /admin/weekend-post/preview` with those fields and `games` | `calendar.post.configure` | `200 {"png_base64", "picture_refused", "picture_refused_game", "picture_refused_side", "picture_refused_row"}`: a PNG in base64 of that look, saved or not, with `games` made-up games, their opponents named in [the language](#the-language-of-the-weekend-post) (a whole number from 1 to 12, `5` when left out; `400 {"reason": "games_out_of_range"}` for another number) on the stored background, and `picture_refused` as for [the post picture](#post-picture). It stores nothing. Refuses a look as `PUT` does |
 | `GET /weekend-post/sample` | `calendar.post` | the sample, a PNG, with `Cache-Control: no-cache` and `X-Content-Type-Options: nosniff`; `204` with no body before any sample is stored |
 | `GET /admin/weekend-post/venues` | `calendar.post.configure` | `200 {"venues": [{"venue", "count"}]}`: the venues of the stored matches and cups from today (the club's date) to 56 days ahead, of every status, the most used first. A game without a venue is not counted |
 | `POST /admin/weekend-post/background` with the picture as the body | `calendar.post.configure` | `204`; the picture takes the place of the background there was, and [the sample](#the-sample) is drawn anew on it when a look is saved; a sample that cannot be drawn does not fail the upload. PNG, JPEG or WebP, told by its first bytes: `415 {"reason": "unsupported_image"}` for anything else, SVG too; `413 {"reason": "image_too_large"}` over 5 MB |
@@ -544,9 +544,10 @@ Deleting an account removes the user's saved filters
 `GET /weekend-post` answers the home games of next weekend: the stored events of kind `match` or `cup`, of every
 origin, on its Saturday and Sunday (the club's dates) whose venue contains one of the home venues, made into rows as by
 [post render](#post-render). `days` is `[{"date", "rows"}]`, only days with a row, and a row is
-`{"id", "starts_at", "venue", "opponent", "chips", "series"}`: `id` is the game's number, or
-`<id>+<id>` for an internal game, `chips` are our team or teams (none for a match of the feed without a team), and `opponent` and `series` can
-be `null`. `left_out` is `{"cancelled", "all_day"}`, the home games that are not among the rows.
+`{"id", "starts_at", "venue", "host", "opponent", "chips", "series"}`: `id` is the game's number, or
+`<id>+<id>` for an internal game, `chips` are our team or teams (none for a match of the feed without a team), and `host`, `opponent` and
+`series` can be `null`. A row without chips has the two sides of its game, `host` at home and
+`opponent` away; `host` is `null` on every other row. `left_out` is `{"cancelled", "all_day"}`, the home games that are not among the rows.
 `venues_set` is `false` while no home venue is saved; no game is then a home game.
 
 ### Post text
@@ -557,7 +558,7 @@ by:
 | Template | Placeholders | Default |
 |---|---|---|
 | post | `{days}`: each day's heading and game lines, a blank line between days | `🏀 This weekend's home games! 🏀`, `{days}`, `Come and cheer! 📣`, a blank line between; in Swedish `🏀 Helgens hemmamatcher! 🏀` and `Kom och heja! 📣` |
-| game line | `{time}`, `{home}`, `{away}`, `{team}`, `{opponent}`, `{venue}`, `{series}`; `{home}` is our team and `{away}` whom it meets, as drawn | `{time} {home} – {away}` |
+| game line | `{time}`, `{home}`, `{away}`, `{team}`, `{opponent}`, `{venue}`, `{series}`; `{home}` is our team and `{away}` whom it meets, as drawn. For a game without one of our teams, `{home}` and `{away}` are its two sides as the game has them; a side it does not name goes together with the dash beside it | `{time} {home} – {away}` |
 | day heading, also used in the picture | `{weekday}`, `{Weekday}`, `{day}`, `{month}`, `{monthnum}` | `{Weekday} {day} {month}` |
 
 The names of weekdays and months, and the post template while none is saved, are those of
@@ -572,21 +573,21 @@ The text of the post comes back even when the picture cannot be drawn: `png_base
 `null` and `picture_refused` says why, and with a picture `picture_refused` is `null`. The cause of
 `render_failed` is logged. With `row_too_wide_for_area`, `picture_refused_game` names the first game
 whose row is wider than the area, as `Saturday 10:00 P12 – North IF`, `picture_refused_row` is the
-id of that row, and `picture_refused_side` says which of its names to shorten: `home` (our team) or
-`away` (whom it meets). It is `home` when our team's name alone is past the area's edge, or is the
+id of that row, and `picture_refused_side` says which of its names to shorten: `home` (the home team) or
+`away` (whom it meets). It is `home` when the home team's name alone is past the area's edge, or is the
 wider of the two. Else all three are `null`.
 
 | `picture_refused` | why | the page says |
 | --- | --- | --- |
 | `no_background` | no background is stored | No background uploaded yet |
 | `too_many_games_for_area` | the list does not fit even at the smallest font size, and no game's row is wider than the area | Too many games for the area: untick some or make the area bigger |
-| `row_too_wide_for_area` | a game's row is wider than the area even at the smallest font size, however few games there are | The text of *game* is too wide for the area. Write a shorter one for our team (or the opponent) under Name in this post at the game, or untick the game. |
+| `row_too_wide_for_area` | a game's row is wider than the area even at the smallest font size, however few games there are | The text of *game* is too wide for the area. Write a shorter one for the home team (or the opponent) under Name in this post at the game, or untick the game. |
 | `render_failed` | the stored background cannot be decoded, or drawing failed otherwise | The picture could not be drawn |
 
 ### Shorter names for one post
 
 A team's name that is too wide for the picture can be shortened for one post. `names` is by row id,
-each with `home` (the side drawn as our team) and/or `away` (the side drawn as whom it meets, which
+each with `home` (the side drawn as our team, or the home side of a game without one) and/or `away` (the side drawn as whom it meets, which
 in an internal game is our second team):
 
 ```json
@@ -747,6 +748,8 @@ just run demo calendar post render --as ann@club.example \
   are in as many, since we are the home side at our own venue. A side's club is its first word, or
   its first two when the first has at most three letters (`IK North`), once the entry's team is
   taken off its end, so that our teams count as one club under different names.
+- A game without one of our teams has no chip and no opponent of ours: it is drawn and written with
+  both sides as the game has them, `South BK – West IBK`.
 - The text is as large as fits the area. A list that does not fit at the smallest size is refused:
   "too many games for the area: untick some or make the area bigger", or, when a game's row is
   wider than the area, "the text of *game* is too wide for the area: give a shorter name with --name
@@ -785,7 +788,7 @@ The weekly mail never goes without its picture. When the picture cannot be made,
 picture can be made the mail is sent as usual, unless someone has sent to everyone by hand first.
 Those on the list **Tell when the weekly mail is held**, or every admin when the list is empty, are
 mailed once a weekend: the weekend, why (no background picture, the games do not fit, or in which
-game our team's or the opponent's name is too wide) and the address of the Weekend post page, from
+game the home team's or the opponent's name is too wide) and the address of the Weekend post page, from
 `SKALI_PUBLIC_URL`. The mail and the page also say what to do: a missing background is
 uploaded, after which the weekly mail goes; anything else is mailed by hand, as a shorter name is
 for one send only. A telling mail that reaches nobody is tried again by the next tick. A weekend
@@ -866,7 +869,7 @@ Three numbered steps, and **Sent lately** at the foot: the last five weekends wi
 
 1. The weekend's Saturday and Sunday, and **Generate**, which lists its home games by day, each with a checkbox, all ticked, and says how many were left out. When a row is too wide for the picture it is marked **Too wide**, with **Name in this post** for the name to shorten, filled in with the full name; after **Use this name** the row, the text and the picture use the shorter one until **Generate**. When a listed game is no longer among the weekend's, the list is read again and the page says so. It says so when there is no home game at our venues, and when no home venue is set yet.
 2. Before **Generate**, [the sample](#the-sample), or "No sample yet". Then the [picture](#post-picture) of the ticked games with **Download picture**, and their post text in a box to edit, with **Copy text**. Both are made anew when a tick or a name changes, and edits are not saved. When there is no picture the page says why in its place; the text is there in every case.
-3. The mail as it will arrive: from, to with every address, subject, text and picture, or the mail's line that says why there is none. It is made anew shortly after a change. [The checks](#the-checks) stand above it, those that block a send as errors. **To me first** mails it to the sender. The red **To everyone** asks first, in a dialog that names the weekend, the number of games and of recipients and repeats the warnings, and asks a second time when the weekend's post has been sent already. Nothing can be sent while the mail shown is not the one that would go.
+3. The mail as it will arrive: from (the sender's name, when one is set, with the address), to with every address, subject, text and picture, or the mail's line that says why there is none. It is made anew shortly after a change. [The checks](#the-checks) stand above it, those that block a send as errors. **To me first** mails it to the sender. The red **To everyone** asks first, in a dialog that names the weekend, the number of games and of recipients and repeats the warnings, and asks a second time when the weekend's post has been sent already. Nothing can be sent while the mail shown is not the one that would go.
 
 Step 3 and **Sent lately** are only for one who may send (`calendar.post.send`): a visitor, where the tile is granted to the public, gets steps 1 and 2.
 
@@ -889,7 +892,7 @@ here: that is done on [the Weekend post page](#the-weekend-post-page). See
 
 ### The sample
 
-The sample that the `weekend-post` page shows is the saved look drawn with 5 made-up games on the stored background. It is drawn when the look is saved, and anew when a background is uploaded and a look is saved. It takes the place of the one there was. When it cannot be drawn the one there was stays, for one of these reasons: `no_background`, `too_many_games_for_area`, `row_too_wide_for_area` or `render_failed`.
+The sample that the `weekend-post` page shows is the saved look drawn with 5 made-up games, their opponents named in [the language](#the-language-of-the-weekend-post), on the stored background. It is drawn when the look is saved, and anew when a background is uploaded and a look is saved. It takes the place of the one there was. When it cannot be drawn the one there was stays, for one of these reasons: `no_background`, `too_many_games_for_area`, `row_too_wide_for_area` or `render_failed`.
 
 ## The calendar page
 

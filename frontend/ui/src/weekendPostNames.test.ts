@@ -10,11 +10,12 @@ const row = {
   id: "7",
   starts_at: "2098-02-08T10:00:00+01:00",
   venue: "Sport Hall",
+  host: null,
   opponent: "Northern Harbour Yellow",
   chips: ["P12"],
 };
 const post: Post = {
-  days: [{ date: "2098-02-08", rows: [row, { ...row, id: "9", opponent: "BK" }] }],
+  days: [{ date: "2098-02-08", rows: [row, { ...row, id: "9", host: null, opponent: "BK" }] }],
   left_out: { cancelled: 0, all_day: 0 },
   venues_set: true,
 };
@@ -77,7 +78,7 @@ it("says whose name is too wide in place of the picture", () => {
     );
 
   expect([
-    said("home").includes("a shorter one for our team under Name in this post"),
+    said("home").includes("a shorter one for the home team under Name in this post"),
     said("away").includes("a shorter one for the opponent under Name in this post"),
   ]).toEqual([true, true]);
 });

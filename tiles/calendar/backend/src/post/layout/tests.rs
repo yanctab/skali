@@ -34,6 +34,7 @@ fn rows(count: usize) -> Vec<Row> {
         id: "1".to_string(),
         starts_at: DateTime::parse_from_rfc3339("2027-02-06T10:00:00+01:00").unwrap(),
         venue: "Sport Hall".to_string(),
+        host: None,
         opponent: Some("North IF".to_string()),
         chips: vec!["P12".to_string()],
         series: None,
@@ -423,5 +424,67 @@ fn the_wider_name_is_refused_also_when_the_home_name_alone_fits() {
     assert_eq!(
         (too_wide_side(long, short), too_wide_side(short, long)),
         (refused(Side::Home), refused(Side::Away))
+    );
+}
+
+#[test]
+fn a_game_without_one_of_our_teams_is_drawn_without_a_dash() {
+    let mut rows = rows(1);
+    rows[0].chips = Vec::new();
+    let block = Block {
+        heading: saturday(),
+        rows: &rows,
+    };
+    let layout = layout(
+        &[block],
+        AREA,
+        false,
+        Weight::Regular,
+        (10.0, 40.0),
+        &measure,
+    )
+    .unwrap();
+    let texts: Vec<&str> = layout
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Text { text, .. } => Some(text.as_str()),
+            Item::Chip { .. } => None,
+        })
+        .collect();
+
+    assert_eq!(texts, ["Saturday 6 Feb", "10:00", "North IF"]);
+}
+
+#[test]
+fn a_game_without_one_of_our_teams_is_drawn_with_both_clubs_and_a_dash() {
+    let mut rows = rows(1);
+    rows[0].chips = Vec::new();
+    rows[0].host = Some("South BK".to_string());
+    let block = Block {
+        heading: saturday(),
+        rows: &rows,
+    };
+    let layout = layout(
+        &[block],
+        AREA,
+        false,
+        Weight::Regular,
+        (10.0, 40.0),
+        &measure,
+    )
+    .unwrap();
+    let texts: Vec<&str> = layout
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Text { text, .. } => Some(text.as_str()),
+            Item::Chip { .. } => None,
+        })
+        .collect();
+
+    assert_eq!(
+        texts,
+        ["Saturday 6 Feb", "10:00", "South BK", "–", "North IF"]
     );
 }

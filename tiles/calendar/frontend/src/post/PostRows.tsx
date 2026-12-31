@@ -12,12 +12,16 @@ import { type FormEvent, useState } from "react";
 import { clock, dayName } from "../schedule";
 import { calendarTexts } from "../texts";
 
-/** A home game as the post lists it; an internal game has two teams and no opponent. */
+/**
+ * A home game as the post lists it; an internal game has two teams and no
+ * opponent. A game without one of our teams has no chips, but `host` at home.
+ */
 export interface PostRow {
   id: string;
   /** A local time of the club's timezone, shown as written. */
   starts_at: string;
   venue: string;
+  host: string | null;
   opponent: string | null;
   chips: string[];
 }
@@ -29,7 +33,7 @@ export interface Post {
   venues_set: boolean;
 }
 
-/** The side drawn as our team, and the one drawn as whom it meets. */
+/** The side drawn first, which is our team when we play, and whom it meets. */
 export type Side = "home" | "away";
 
 /** Shorter names for this post only, by the id of the row. */
@@ -39,7 +43,7 @@ const NAME_MOST = 60;
 
 /** The name a side of the row has in the calendar; an internal game has two teams. */
 function fullName(row: PostRow, side: Side): string {
-  return (side === "home" ? row.chips[0] : (row.chips[1] ?? row.opponent)) ?? "";
+  return (side === "home" ? (row.chips[0] ?? row.host) : (row.chips[1] ?? row.opponent)) ?? "";
 }
 
 /** The row as it is drawn and written, with its shorter names. */
@@ -48,6 +52,7 @@ function renamed(row: PostRow, short: Partial<Record<Side, string>>): PostRow {
   const team = home && (short.home ?? home);
   return {
     ...row,
+    host: row.host && (short.home ?? row.host),
     chips: second ? [team, short.away ?? second] : team ? [team] : [],
     opponent: row.opponent && (short.away ?? row.opponent),
   };
@@ -147,9 +152,12 @@ export function PostRows({ post, unticked, onTick, names = {}, refused, onName }
                       <span className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1">
                         <span className="font-semibold tabular-nums">{clock(drawn.starts_at)}</span>
                         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          {/* A home match of the feed can be of no team */}
+                          {/* A home match of the feed can be of no team of ours */}
                           {drawn.chips[0] && <Badge tone="primary">{drawn.chips[0]}</Badge>}
-                          {drawn.chips[0] && (drawn.chips[1] || drawn.opponent) && <span>–</span>}
+                          {drawn.host && <span>{drawn.host}</span>}
+                          {(drawn.chips[0] || drawn.host) && (drawn.chips[1] || drawn.opponent) && (
+                            <span>–</span>
+                          )}
                           {drawn.chips[1] ? (
                             <Badge tone="primary">{drawn.chips[1]}</Badge>
                           ) : (

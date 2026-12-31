@@ -260,6 +260,31 @@ fn the_mail_has_the_subject_the_post_text_and_the_picture() {
 }
 
 #[test]
+fn the_weekly_mail_names_both_clubs_of_a_game_without_one_of_our_teams() {
+    run(async {
+        let app = mailing().await;
+        let admin = app.admin().await;
+        app.post_file(&admin, "/admin/weekend-post/background", PNG.to_vec())
+            .await;
+        let theirs = json!({
+            "kind": "match", "home": "South BK", "away": "West IBK", "venue": "Sport Hall",
+            "starts_at": "2098-08-16T18:00", "ends_at": "2098-08-16T19:00",
+        });
+        let added = app.send(&admin, "POST", "/events", theirs).await;
+        assert_eq!(added.status, 201);
+        let sent = tick_at(&app, "2098-08-10T03:00:00Z").await;
+        let [mail] = sent.as_slice() else {
+            panic!("not one mail: {}", sent.len());
+        };
+        assert!(
+            mail.text.contains("\n18:00 South BK – West IBK\n"),
+            "{}",
+            mail.text
+        );
+    });
+}
+
+#[test]
 fn with_english_the_mail_the_post_and_the_picture_are_english() {
     run(async {
         let app = mailing().await;

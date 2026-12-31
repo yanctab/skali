@@ -71,7 +71,7 @@ const ENGLISH: Texts = Texts {
                    only if the calendar or the picture settings change so that the picture can \
                    be made, before the weekend starts.",
     held_no_background: "There is no background picture.",
-    held_home_too_wide: |game| format!("Our team's name is too wide in {game}."),
+    held_home_too_wide: |game| format!("The home team's name is too wide in {game}."),
     held_away_too_wide: |game| format!("The opponent's name is too wide in {game}."),
     held_do_not_fit: "The games do not fit in the picture's text area.",
     held_not_drawn: "The picture could not be drawn.",
@@ -113,7 +113,7 @@ const SWEDISH: Texts = Texts {
                    Veckoutskicket går iväg av sig självt bara om kalendern eller \
                    bildinställningarna ändras så att bilden kan göras, innan helgen börjar.",
     held_no_background: "Det finns ingen bakgrundsbild.",
-    held_home_too_wide: |game| format!("Vårt lags namn är för brett i {game}."),
+    held_home_too_wide: |game| format!("Hemmalagets namn är för brett i {game}."),
     held_away_too_wide: |game| format!("Motståndarens namn är för brett i {game}."),
     held_do_not_fit: "Matcherna får inte plats i bildens textyta.",
     held_not_drawn: "Bilden gick inte att rita.",

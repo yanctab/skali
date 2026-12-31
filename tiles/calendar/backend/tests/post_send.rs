@@ -136,6 +136,20 @@ fn the_preview_gives_the_mail_as_it_will_arrive_and_the_checks() {
 }
 
 #[test]
+fn the_preview_shows_the_sender_s_name_with_the_address() {
+    run(async {
+        let (app, admin, _, rows) = ready().await;
+        app.set_mail_sender_name("Example Club");
+
+        let mail = app
+            .send(&admin, "POST", PREVIEW, json!({ "rows": rows }))
+            .await;
+
+        assert_eq!(mail.body["from"], "Example Club <noreply@example.org>");
+    });
+}
+
+#[test]
 fn the_preview_without_a_background_says_why_there_is_no_picture() {
     run(async {
         let (app, admin) = app().await;

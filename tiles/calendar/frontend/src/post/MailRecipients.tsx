@@ -90,21 +90,24 @@ export function MailRecipients({ list = "recipients", recipients, add, remove }:
           {recipients.map((recipient) => (
             <li key={recipient.id} className="flex items-center justify-between gap-3 py-2">
               <span className="min-w-0 break-all">{recipient.address}</span>
-              <Button
-                variant="quiet"
-                size="sm"
-                disabled={busy}
-                onClick={() =>
-                  void change(
-                    () => remove(recipient.id),
-                    texts.removed,
-                    calendarTexts.addressNotRemoved,
-                  )
-                }
-              >
-                {calendarTexts.removeAddress}
-                <span className="sr-only"> {recipient.address}</span>
-              </Button>
+              {/* The address gives way, so the button's words stay on one line */}
+              <span className="shrink-0">
+                <Button
+                  variant="quiet"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() =>
+                    void change(
+                      () => remove(recipient.id),
+                      texts.removed,
+                      calendarTexts.addressNotRemoved,
+                    )
+                  }
+                >
+                  {calendarTexts.removeAddress}
+                  <span className="sr-only"> {recipient.address}</span>
+                </Button>
+              </span>
             </li>
           ))}
         </ul>

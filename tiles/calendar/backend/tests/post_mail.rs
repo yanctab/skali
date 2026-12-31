@@ -94,6 +94,25 @@ fn a_weekday_or_subject_that_cannot_be_used_is_refused_and_nothing_is_saved() {
     });
 }
 
+#[test]
+fn a_subject_of_more_than_150_characters_is_refused() {
+    run(async {
+        let (app, admin) = app().await;
+        let mut answered = Vec::new();
+        // Characters, not bytes: each of these is two bytes
+        for length in [150, 151] {
+            let change = json!({ "subject_template": "å".repeat(length) });
+            let answer = app.send(&admin, "PUT", MAIL, change).await;
+            answered.push((answer.status, answer.body["reason"].clone()));
+        }
+
+        assert_eq!(
+            answered,
+            [(200, Value::Null), (400, json!("subject_too_long"))]
+        );
+    });
+}
+
 const RECIPIENTS: &str = "/admin/weekend-post/mail/recipients";
 
 async fn add(app: &TestApp, admin: &Caller, address: &str) -> (u16, Value) {

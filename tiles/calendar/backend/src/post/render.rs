@@ -100,6 +100,7 @@ fn name(day: &Day, row: &Row, language: Language) -> String {
     let teams: Vec<&str> = row
         .chips
         .iter()
+        .chain(&row.host)
         .chain(&row.opponent)
         .map(|team| team.trim())
         .collect();

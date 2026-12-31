@@ -265,6 +265,7 @@ const post: Post = {
           id: "7",
           starts_at: "2098-09-06T10:00:00+02:00",
           venue: "North Hall",
+          host: null,
           opponent: "Guests",
           chips: ["F12"],
         },

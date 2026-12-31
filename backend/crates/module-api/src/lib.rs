@@ -142,7 +142,7 @@ pub use ctx::{
 pub use deletion::{DeletionResult, ForgetUser, UserDeletedHook};
 pub use mail::{
     well_formed_address, Attachment, Mail, MailError, MailState, MailToAdmins, Mailer, Outgoing,
-    SenderRead, Sent, StateRead,
+    Sender, SenderRead, Sent, StateRead,
 };
 pub use note::{NoteHook, NoteTone, TileNote};
 pub use offer::{AskError, Offer, Offered};

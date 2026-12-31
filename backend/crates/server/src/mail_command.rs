@@ -158,7 +158,7 @@ mod tests {
             unreachable!("the test mail does not read the state")
         }
 
-        fn sender_address(&self) -> SenderRead<'_> {
+        fn sender(&self) -> SenderRead<'_> {
             unreachable!("the test mail does not read the sender")
         }
 
@@ -179,7 +179,7 @@ mod tests {
             unreachable!("the test mail does not read the state")
         }
 
-        fn sender_address(&self) -> SenderRead<'_> {
+        fn sender(&self) -> SenderRead<'_> {
             unreachable!("the test mail does not read the sender")
         }
 

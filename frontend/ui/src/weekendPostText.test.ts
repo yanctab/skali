@@ -10,6 +10,7 @@ const row = {
   id: "7+8",
   starts_at: "2098-02-08T10:00:00+01:00",
   venue: "Sport Hall",
+  host: null,
   opponent: null,
   chips: ["F11", "P12"],
 };

@@ -11,7 +11,7 @@ export const sv: typeof en = {
   postTextHint:
     "Ändra den som du vill och kopiera sedan. Ändringarna sparas inte, och texten skrivs om när du kryssar i eller ur en match eller ändrar ett namn.",
   pictureTooWideHome: (game: string) =>
-    `Texten för ${game} är för bred för ytan. Skriv ett kortare namn på vårt lag under Namn i det här inlägget vid matchen, eller avmarkera matchen.`,
+    `Texten för ${game} är för bred för ytan. Skriv ett kortare namn på hemmalaget under Namn i det här inlägget vid matchen, eller avmarkera matchen.`,
   pictureTooWideAway: (game: string) =>
     `Texten för ${game} är för bred för ytan. Skriv ett kortare namn på motståndaren under Namn i det här inlägget vid matchen, eller avmarkera matchen.`,
   calendarSettings: "Kalenderinställningar",
@@ -254,7 +254,7 @@ export const sv: typeof en = {
   sendingsUnread: "Det som skickats nyligen kunde inte läsas. Ladda om sidan.",
   heldNote: (day: string) => `Veckoutskicket för helgen ${day} hålls.`,
   heldThenSent: "Mejlet skickas sedan, fram till att helgen börjar.",
-  heldTooWideHome: (game: string) => `Vårt lags namn är för brett i ${game}.`,
+  heldTooWideHome: (game: string) => `Hemmalagets namn är för brett i ${game}.`,
   heldTooWideAway: (game: string) => `Motståndarens namn är för brett i ${game}.`,
   heldTooMany: "Matcherna får inte plats i bildens textyta.",
   heldNotDrawn: "Bilden gick inte att rita.",
@@ -281,6 +281,7 @@ export const sv: typeof en = {
   subjectEmpty: "Skriv en ämnesrad för mejlet.",
   subjectPlaceholderUnknown:
     "Ämnesraden har en platshållare som inte finns. Den kan använda {date}.",
+  subjectTooLong: "Ämnesraden är över 150 tecken. Skriv en kortare.",
   subjectBraceStray:
     "Ämnesraden har en klammer som inte hör till någon platshållare. Skriv {date} med båda klamrarna.",
   addressInvalid: "Skriv en e-postadress, till exempel namn@club.example.",

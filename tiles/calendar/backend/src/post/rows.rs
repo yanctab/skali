@@ -53,6 +53,9 @@ pub struct Row {
     pub id: String,
     pub starts_at: DateTime<FixedOffset>,
     pub venue: String,
+    /// The home side of a game without one of our teams, which has no chip to
+    /// stand for it; `opponent` is then the away side.
+    pub host: Option<String>,
     pub opponent: Option<String>,
     pub chips: Vec<String>,
     pub series: Option<String>,
@@ -111,7 +114,9 @@ pub fn rename(days: &mut [Day], names: &HashMap<String, Names>) -> Result<usize,
         let Some(Names { home, away }) = names.get(&row.id) else {
             continue;
         };
-        if let (Some(short), Some(team)) = (home, row.chips.first_mut()) {
+        // A game without one of our teams has its home side in place of a team
+        let first = row.chips.first_mut().or(row.host.as_mut());
+        if let (Some(short), Some(team)) = (home, first) {
             *team = short.trim().to_string();
             changed += 1;
         }
@@ -212,6 +217,13 @@ fn row(game: HomeGame) -> Row {
         other,
         opponent,
     } = game;
+    // Without a team of ours neither side is our opponent: both clubs are
+    // told as the game has them
+    let (host, opponent) = if chips.is_empty() {
+        (entry.home, entry.away)
+    } else {
+        (None, opponent)
+    };
     Row {
         id: match other {
             Some(other) => format!("{}+{}", entry.id, other.id),
@@ -219,6 +231,7 @@ fn row(game: HomeGame) -> Row {
         },
         starts_at: entry.starts_at,
         venue: entry.venue,
+        host,
         opponent,
         chips,
         series: entry.series,

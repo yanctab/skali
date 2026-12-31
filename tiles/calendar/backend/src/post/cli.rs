@@ -37,7 +37,7 @@ pub fn post_command() -> Command {
              calendar's events, instead of the stored ones",
         ))
         .arg(option("name").action(ArgAction::Append).help(
-            "A shorter name in this post only: <row>:home=<name> for our team or \
+            "A shorter name in this post only: <row>:home=<name> for the home team or \
              <row>:away=<name> for the opponent. May be given several times",
         ))
         .arg(option("venues").help("The home venues, comma-separated. Default: the saved ones"))
@@ -104,7 +104,7 @@ pub fn post_command() -> Command {
                      for a game between our teams. Default: all of them",
                 ))
                 .arg(option("name").action(ArgAction::Append).help(
-                    "A shorter name in this mail only: <row>:home=<name> for our team or \
+                    "A shorter name in this mail only: <row>:home=<name> for the home team or \
                      <row>:away=<name> for the opponent. May be given several times",
                 ))
                 .arg(path("text-file").help("The post text to mail instead of the written one"))

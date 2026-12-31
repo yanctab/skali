@@ -23,8 +23,12 @@ export interface Schedule {
 /** A day of each weekday, Monday first, to name the weekday by. */
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7].map((day) => `2024-01-0${day}`);
 
+/** The server's limit, in characters of the subject as it is written. */
+const SUBJECT_MOST = 150;
+
 /** Why a subject is refused, by the server's reason. */
-function refusal(reason: string | null): string | undefined {
+export function refusal(reason: string | null): string | undefined {
+  if (reason === "subject_too_long") return calendarTexts.subjectTooLong;
   if (reason === "subject_empty") return calendarTexts.subjectEmpty;
   if (reason === "subject_placeholder_unknown") return calendarTexts.subjectPlaceholderUnknown;
   if (reason === "subject_brace_stray") return calendarTexts.subjectBraceStray;
@@ -37,9 +41,17 @@ interface Props {
   save: Save;
 }
 
-/** Saves only what differs from `stored`, so that a default is not stored. */
-export function saveSchedule(save: Save, stored: Schedule, schedule: Schedule) {
-  return save(changes(stored, schedule));
+/**
+ * Saves only what differs from `stored`, so that a default is not stored. A new
+ * subject that the server would find too long is refused here.
+ */
+export async function saveSchedule(save: Save, stored: Schedule, schedule: Schedule) {
+  const change = changes(stored, schedule);
+  // The server counts characters, not the UTF-16 units of `length`
+  if ([...(change.subject_template ?? "")].length > SUBJECT_MOST) {
+    throw new ApiError(400, "subject_too_long");
+  }
+  return save(change);
 }
 
 /** Whether the post is mailed every week, on which day and under what subject. */

@@ -284,8 +284,17 @@ fn place(
                 items.push(item);
                 x = end;
             }
+            // Another club's name is plain text, not a chip
+            if let Some(host) = &row.host {
+                items.push(text(x, baseline, size, style.opponent, host));
+                home = measure(host, style.opponent, size);
+                x += home;
+                home_past = x > right;
+            }
             let second = chips.next();
-            if second.is_some() || row.opponent.is_some() {
+            // A side that the game has not leaves no dash
+            let first = !row.chips.is_empty() || row.host.is_some();
+            if first && (second.is_some() || row.opponent.is_some()) {
                 x += size * SPACE;
                 items.push(text(x, baseline, size, Weight::Regular, "–"));
                 x += measure("–", Weight::Regular, size) + size * SPACE;

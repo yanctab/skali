@@ -14,7 +14,7 @@ use lettre::transport::smtp::client::Certificate;
 use lettre::transport::smtp::client::{AsyncSmtpConnection, TlsParameters};
 use lettre::transport::smtp::extension::ClientId;
 use lettre::Message;
-use skali_module_api::{Mail, MailError, MailState, Mailer, SenderRead, Sent, StateRead};
+use skali_module_api::{Mail, MailError, MailState, Mailer, Sender, SenderRead, Sent, StateRead};
 use sqlx::PgPool;
 use tokio::time::{timeout_at, Instant};
 
@@ -39,7 +39,7 @@ impl Mailer for Refusing {
         })
     }
 
-    fn sender_address(&self) -> SenderRead<'_> {
+    fn sender(&self) -> SenderRead<'_> {
         Box::pin(async {
             match &self.0 {
                 MailError::NotConfigured => Ok(None),
@@ -69,7 +69,7 @@ impl Mailer for PasswordUnreadable {
         Box::pin(async { Ok(MailState::PasswordUnreadable) })
     }
 
-    fn sender_address(&self) -> SenderRead<'_> {
+    fn sender(&self) -> SenderRead<'_> {
         Box::pin(async { Ok(None) })
     }
 }
@@ -89,7 +89,7 @@ impl Mailer for NoPassword {
         Box::pin(async { Ok(MailState::NotConfigured) })
     }
 
-    fn sender_address(&self) -> SenderRead<'_> {
+    fn sender(&self) -> SenderRead<'_> {
         Box::pin(async { Ok(None) })
     }
 }
@@ -118,8 +118,8 @@ impl Mailer for Logging {
         self.mailer.state()
     }
 
-    fn sender_address(&self) -> SenderRead<'_> {
-        self.mailer.sender_address()
+    fn sender(&self) -> SenderRead<'_> {
+        self.mailer.sender()
     }
 
     fn send<'a>(&'a self, mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
@@ -265,8 +265,8 @@ impl Mailer for InForce {
         Box::pin(async move { self.now().await?.state().await })
     }
 
-    fn sender_address(&self) -> SenderRead<'_> {
-        Box::pin(async move { self.now().await?.sender_address().await })
+    fn sender(&self) -> SenderRead<'_> {
+        Box::pin(async move { self.now().await?.sender().await })
     }
 }
 
@@ -451,8 +451,13 @@ impl Mailer for SmtpMailer {
         })
     }
 
-    fn sender_address(&self) -> SenderRead<'_> {
-        Box::pin(async { Ok(Some(self.settings.from.clone())) })
+    fn sender(&self) -> SenderRead<'_> {
+        Box::pin(async {
+            Ok(Some(Sender {
+                name: self.settings.from_name.clone(),
+                address: self.settings.from.clone(),
+            }))
+        })
     }
 
     fn send<'a>(&'a self, mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
@@ -498,6 +503,8 @@ pub(crate) struct Outbox {
     mails: std::sync::Mutex<Vec<Mail>>,
     /// What a test says the state is; configured when it says nothing.
     state: std::sync::Mutex<Option<MailState>>,
+    /// The sender's name a test gives; none when it gives none.
+    sender_name: std::sync::Mutex<Option<String>>,
 }
 
 #[cfg(feature = "testing")]
@@ -507,6 +514,10 @@ impl Outbox {
             .lock()
             .expect("the outbox is not poisoned")
             .clone()
+    }
+
+    pub(crate) fn set_sender_name(&self, name: &str) {
+        *self.sender_name.lock().expect("the outbox is not poisoned") = Some(name.to_string());
     }
 
     pub(crate) fn set_state(&self, state: MailState) {
@@ -530,13 +541,23 @@ impl Mailer for Outbox {
         Box::pin(async move { Ok(state.unwrap_or(MailState::Configured)) })
     }
 
-    fn sender_address(&self) -> SenderRead<'_> {
+    fn sender(&self) -> SenderRead<'_> {
         let state = *self.state.lock().expect("the outbox is not poisoned");
         let set_up = !matches!(
             state,
             Some(MailState::NotConfigured | MailState::PasswordUnreadable)
         );
-        Box::pin(async move { Ok(set_up.then(|| "noreply@example.org".to_string())) })
+        let name = self
+            .sender_name
+            .lock()
+            .expect("the outbox is not poisoned")
+            .clone();
+        Box::pin(async move {
+            Ok(set_up.then(|| Sender {
+                name,
+                address: "noreply@example.org".to_string(),
+            }))
+        })
     }
 }
 
@@ -735,6 +756,19 @@ mod tests {
                 "From: \"Example Club\" <panel@club.example>",
                 "Reply-To: \"Example Club\" <panel@club.example>",
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_sender_read_has_the_configured_name_with_the_address() {
+        let read = sender(Some(plain(25))).sender().await;
+
+        assert_eq!(
+            read,
+            Ok(Some(Sender {
+                name: Some("Example Club".to_string()),
+                address: "panel@club.example".to_string(),
+            }))
         );
     }
 

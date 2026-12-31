@@ -17,8 +17,8 @@ const DAY_PLACEHOLDERS: &[&str] = &["weekday", "Weekday", "day", "month", "month
 /// `datum` is what `date` was called, which a saved subject may still have.
 const SUBJECT_PLACEHOLDERS: &[&str] = &["date", "datum"];
 
-/// Around the weekday while a heading is filled in: a character that no
-/// template holds.
+/// Around the weekday while a heading is filled in, and in the place of a
+/// side that a game has not: a character that no template holds.
 const MARK: char = '\0';
 
 /// Whether every `{` is closed by a `}` before the next `{`, and every `}`
@@ -165,20 +165,48 @@ impl Templates {
     }
 
     /// The line of a row: `home` is our team and `away` whom it meets, as
-    /// the picture draws them.
+    /// the picture draws them; without a team of ours, the two clubs.
     fn game_line(&self, row: &Row) -> String {
-        let team = row.chips.first().cloned().unwrap_or_default();
+        let team = row.chips.first().or(row.host.as_ref());
         let opponent = row.opponent.as_ref().or(row.chips.get(1));
-        let opponent = opponent.cloned().unwrap_or_default();
-        fill(&self.line, |name| match name {
+        // A side that a game without one of our teams lacks is marked, to
+        // take its dash away
+        let lacking = if row.chips.is_empty() {
+            MARK.to_string()
+        } else {
+            String::new()
+        };
+        let team = team.cloned().unwrap_or_else(|| lacking.clone());
+        let opponent = opponent.cloned().unwrap_or(lacking);
+        let line = fill(&self.line, |name| match name {
             "time" => Some(row.starts_at.format("%H:%M").to_string()),
             "home" | "team" => Some(team.clone()),
             "away" | "opponent" => Some(opponent.clone()),
             "venue" => Some(row.venue.clone()),
             "series" => Some(row.series.clone().unwrap_or_default()),
             _ => None,
-        })
+        });
+        without_marks(line)
     }
+}
+
+/// The line without the marks of a missing side, each with the dash that
+/// joined it to the rest: the one after it, else the one before it.
+fn without_marks(mut line: String) -> String {
+    let dash = ['-', '–', '—'];
+    while let Some((before, after)) = line.split_once(MARK) {
+        let dashed_after = after.trim_start().strip_prefix(dash);
+        let (before, after) = match (dashed_after, before.trim_end().strip_suffix(dash)) {
+            (Some(after), _) => (before, after.trim_start()),
+            (None, Some(before)) => (before.trim_end(), after),
+            (None, None) => (before, after.trim_start()),
+        };
+        line = match after {
+            "" => before.trim_end().to_string(),
+            _ => format!("{before}{after}"),
+        };
+    }
+    line
 }
 
 /// The template with each `{name}` that `value` knows replaced, once: what
