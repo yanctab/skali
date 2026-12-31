@@ -253,13 +253,20 @@ How each page went is told on stderr; stdout ends with how many pages were new, 
 unchanged and removed, and which could not be fetched.
 
 **Which pages.** A run starts at `/` and every page of the site the library knows, and follows the links to
-pages of the same site: an address under one of the other addresses counts as the start address,
+pages of the same site: an address under one of the other addresses is a page of the same site,
 a slash at the end makes no difference, and addresses with a query and links to files (pictures,
 documents, Office files, archives, sound, film) are skipped. A page is fetched when a section has
 a pattern for it (the first such section), no exclude does, `robots.txt` allows it, and the
 section's interval has run out since it was last fetched, or runs out within ten minutes, so that
 a daily run that starts a little early misses nothing (`once`: only the first time). In a
 pattern `*` stands for any text, `/` too.
+
+**At which address.** The start page is asked for at the start address. A page that a link or a
+redirect of the run leads to is asked for at the address of the page that has the link, or at the
+one the redirect names; a link that spells out another of the addresses counts as one to that
+page's own. A page that the run has found no link to yet is asked for where the start page was
+found: the start address, or the other address it redirects to. `robots.txt` is read from the
+start address, or where its own redirect leads, and its rules hold for every address.
 
 **Removing and moving.** A page that answers 404 or 410 leaves the library, and so does every page
 that an exclude or `robots.txt` now leaves out. Of a redirect the page leaves the library, where it leads is

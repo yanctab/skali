@@ -547,6 +547,119 @@ fn a_start_page_that_redirects_to_one_of_the_other_addresses_is_followed() {
 }
 
 #[test]
+fn links_on_the_page_a_redirected_start_page_lands_on_are_fetched_at_its_address() {
+    run(async {
+        let site = site_of(&[]).await;
+        let other = site_of(&[
+            ("/", &["/sida/om", "/kontakt"]),
+            ("/sida/om", &[]),
+            ("/kontakt", &[]),
+        ])
+        .await;
+        site.serve("/", 301, &format!("{}/", other.address));
+        let app = app_crawling(&site).await;
+        set(&app, "other_urls", json!([other.address])).await;
+        assert_eq!(
+            fetched_by(&app, &other, &["crawl"]).await,
+            ["/", "/sida/om", "/kontakt"]
+        );
+    });
+}
+
+#[test]
+fn the_library_of_a_redirected_start_page_has_its_pages_and_the_run_is_done() {
+    run(async {
+        let site = site_of(&[]).await;
+        let other = site_of(&[
+            ("/", &["/sida/om", "/kontakt"]),
+            ("/sida/om", &[]),
+            ("/kontakt", &[]),
+        ])
+        .await;
+        // Another host, not only another port
+        let address = other.address.replace("127.0.0.1", "localhost");
+        site.serve("/", 301, &format!("{address}/"));
+        let app = app_crawling(&site).await;
+        set(&app, "other_urls", json!([address])).await;
+        app.command(ADMIN, &["crawl"]).await.unwrap();
+        let admin = app.admin().await;
+        let last = app.get(&admin, "/admin/runs").await.body["runs"][0].clone();
+        assert_eq!(
+            (library(&app).await, last["status"].clone()),
+            (
+                vec![
+                    "/".to_string(),
+                    "/kontakt".to_string(),
+                    "/sida/om".to_string()
+                ],
+                json!("done")
+            )
+        );
+    });
+}
+
+#[test]
+fn a_page_that_is_named_is_asked_for_where_the_start_page_was_found() {
+    run(async {
+        let site = site_of(&[]).await;
+        let other = site_of(&[("/", &["/sida/om"]), ("/sida/om", &[])]).await;
+        site.serve("/", 301, &format!("{}/", other.address));
+        let app = app_crawling(&site).await;
+        set(&app, "other_urls", json!([other.address])).await;
+        fetched_by(&app, &other, &["crawl"]).await;
+        let asked = fetched_by(&app, &other, &["crawl", "--page", "/sida/om"]).await;
+        assert_eq!(asked, ["/sida/om"]);
+    });
+}
+
+#[test]
+fn a_redirect_to_another_path_is_followed_at_the_address_it_names() {
+    run(async {
+        let site = site_of(&[]).await;
+        let other = site_of(&[("/lag", &["/sida/om"]), ("/sida/om", &[])]).await;
+        site.serve("/", 301, &format!("{}/lag", other.address));
+        let app = app_crawling(&site).await;
+        set(&app, "other_urls", json!([other.address])).await;
+        assert_eq!(
+            fetched_by(&app, &other, &["crawl"]).await,
+            ["/lag", "/sida/om"]
+        );
+    });
+}
+
+#[test]
+fn known_pages_move_with_the_start_address_to_another_of_the_addresses() {
+    run(async {
+        let pages: &[(&str, &[&str])] = &[("/", &[]), ("/sida/om", &[])];
+        let (site, other) = (site_of(pages).await, site_of(pages).await);
+        let app = app_crawling(&site).await;
+        set(&app, "other_urls", json!([site.address, other.address])).await;
+        // No page links to it, so only the start page says where the site is
+        fetched_by(&app, &site, &["crawl", "--page", "/sida/om"]).await;
+        fetched_by(&app, &site, &["crawl"]).await;
+        set(&app, "start_url", json!(other.address)).await;
+        assert_eq!(
+            fetched_by(&app, &other, &["crawl", "--all"]).await,
+            ["/", "/sida/om"]
+        );
+    });
+}
+
+#[test]
+fn a_new_page_that_is_named_is_asked_for_where_the_start_page_redirects_to() {
+    run(async {
+        let site = site_of(&[]).await;
+        let other = site_of(&[("/lag", &[]), ("/sida/om", &[])]).await;
+        site.serve("/", 301, &format!("{}/lag", other.address));
+        let app = app_crawling(&site).await;
+        set(&app, "other_urls", json!([other.address])).await;
+        fetched_by(&app, &other, &["crawl"]).await;
+        let asked = fetched_by(&app, &other, &["crawl", "--page", "/sida/om"]).await;
+        assert_eq!(asked, ["/sida/om"]);
+    });
+}
+
+#[test]
 fn a_redirect_to_another_site_from_another_page_than_the_start_page_fails_nothing() {
     run(async {
         let site = site_of(&[("/", &["/sida/1"])]).await;
