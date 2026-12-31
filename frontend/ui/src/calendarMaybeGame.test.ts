@@ -81,3 +81,29 @@ it("is written in Swedish where that is chosen", () => {
     ["Kan vara match", ">Markera som match<", ">Inte en match<"].map((text) => html.includes(text)),
   ).toEqual([true, true, true]);
 });
+
+const marked = (kind: "cup" | "event", may: boolean) =>
+  renderToStaticMarkup(
+    h(EventFacts, {
+      event: { ...tagged, kind, maybe_game: undefined, marked: true },
+      description: "",
+      changes: may ? changes : undefined,
+    }),
+  );
+
+const takingBack = (html: string) => html.includes(">Take back the mark<");
+
+it("offers to take a mark back on a marked event only, to those who may change", () => {
+  const never = renderToStaticMarkup(
+    h(EventFacts, {
+      event: { ...tagged, maybe_game: undefined },
+      description: "",
+      changes,
+    }),
+  );
+  expect(
+    [marked("cup", true), marked("event", true), never, facts(true), marked("cup", false)].map(
+      takingBack,
+    ),
+  ).toEqual([true, true, false, false, false]);
+});

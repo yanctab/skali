@@ -308,3 +308,172 @@ fn a_sync_tags_the_events_already_stored_without_making_new_ones() {
         );
     });
 }
+
+#[test]
+fn a_listed_event_says_that_it_is_marked_only_once_it_is() {
+    run(async {
+        let games = [("a", "Example P13 - North IF"), ("b", "Example - Meeting")];
+        let (app, admin) = synced(&games).await;
+        let events = app.get(&admin, "/events").await.body["events"].clone();
+        let before = listed(&app, &admin, "/events", &["marked"]).await;
+
+        for event in events.as_array().unwrap() {
+            let game = event["title"] == "Example P13 - North IF";
+            mark(&app, &admin, event["id"].as_i64().unwrap(), game).await;
+        }
+
+        assert_eq!(
+            (before, listed(&app, &admin, "/events", &["marked"]).await),
+            (
+                vec![json!([null]), json!([null])],
+                vec![json!([true]), json!([true])]
+            )
+        );
+    });
+}
+
+/// Takes back the mark of the event.
+async fn take_back(app: &TestApp, caller: &Caller, id: i64) -> (u16, Value) {
+    let path = format!("/events/{id}/unmark");
+    let answer = app.send(caller, "POST", &path, json!({})).await;
+    (answer.status, answer.body)
+}
+
+#[test]
+fn a_game_mark_taken_back_leaves_a_tagged_event_out_of_the_games_and_the_post() {
+    run(async {
+        let (app, admin) = app().await;
+        let weekend = app.get(&admin, "/weekend-post/weekend").await.body;
+        let saturday = weekend["saturday"].as_str().unwrap().replace('-', "");
+        app.command(ADMIN, &["source", "add", "club", "--url", URL])
+            .await
+            .unwrap();
+        let events = Feed::of(&format!(
+            "BEGIN:VEVENT\nUID:a\nSUMMARY:Example P13 - North IF // P13\n\
+             DTSTART;TZID=Europe/Stockholm:{saturday}T100000\nLOCATION:Sport Hall\nEND:VEVENT\n"
+        ));
+        app.command(ADMIN, &["sync", "club", "--file", events.path()])
+            .await
+            .unwrap();
+        let venues = json!({ "home_venues": ["sport hall"] });
+        app.send(&admin, "PUT", "/admin/weekend-post/settings", venues)
+            .await;
+        let id = only_id(&app, &admin).await;
+        mark(&app, &admin, id, true).await;
+
+        let (status, answered) = take_back(&app, &admin, id).await;
+
+        let tagged = json!([
+            "Example P13 - North IF",
+            "event",
+            true,
+            "Example P13",
+            "North IF"
+        ]);
+        assert_eq!(
+            (
+                (status, answered["maybe_game"].clone()),
+                listed(&app, &admin, "/events", &TAGGED).await,
+                listed(&app, &admin, "/games", &TAGGED).await,
+                home_games(&app, &admin).await,
+            ),
+            ((200, json!(true)), vec![tagged], vec![], 0)
+        );
+    });
+}
+
+#[test]
+fn a_not_a_game_mark_taken_back_brings_the_tag_and_its_sides_back() {
+    run(async {
+        let (app, admin) = synced(&[("a", "Example - Annual meeting")]).await;
+        let id = only_id(&app, &admin).await;
+        mark(&app, &admin, id, false).await;
+
+        let (status, _) = take_back(&app, &admin, id).await;
+
+        assert_eq!(
+            (status, listed(&app, &admin, "/events", &TAGGED).await),
+            (
+                200,
+                vec![json!([
+                    "Example - Annual meeting",
+                    "event",
+                    true,
+                    "Example",
+                    "Annual meeting"
+                ])]
+            )
+        );
+    });
+}
+
+#[test]
+fn an_event_whose_mark_was_taken_back_can_be_marked_again() {
+    run(async {
+        let (app, admin) = synced(&[("a", "Example P13 - North IF")]).await;
+        let id = only_id(&app, &admin).await;
+        mark(&app, &admin, id, false).await;
+        take_back(&app, &admin, id).await;
+
+        let (status, answered) = mark(&app, &admin, id, true).await;
+
+        assert_eq!(
+            (status, answered["kind"].clone(), answered["home"].clone()),
+            (200, json!("cup"), json!("Example P13"))
+        );
+    });
+}
+
+#[test]
+fn the_next_sync_keeps_an_event_whose_mark_was_taken_back_tagged_and_unmarked() {
+    run(async {
+        let events = [("a", "Example P13 - North IF")];
+        let (app, admin) = synced(&events).await;
+        let id = only_id(&app, &admin).await;
+        mark(&app, &admin, id, true).await;
+        take_back(&app, &admin, id).await;
+
+        sync(&app, &events).await;
+
+        let fields = ["id", "kind", "maybe_game", "marked"];
+        assert_eq!(
+            listed(&app, &admin, "/events", &fields).await,
+            [json!([id, "event", true, null])]
+        );
+    });
+}
+
+#[test]
+fn only_a_holder_of_calendar_edit_takes_a_mark_back_and_only_of_a_marked_event() {
+    run(async {
+        let (app, admin) = synced(&[("a", "Example P13 - North IF")]).await;
+        let member = app.user("member@club.example").await;
+        app.grant_to_user("calendar", "member@club.example").await;
+        let id = only_id(&app, &admin).await;
+        mark(&app, &admin, id, true).await;
+
+        let refused = take_back(&app, &member, id).await.0;
+        app.grant_to_user("calendar-edit", "member@club.example")
+            .await;
+        let allowed = take_back(&app, &member, id).await.0;
+        let again = take_back(&app, &member, id).await;
+        let unknown = take_back(&app, &member, id + 1).await;
+        let audited: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM skali.audit_log WHERE action = 'calendar.event.unmarked'",
+        )
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+
+        assert_eq!(
+            (refused, allowed, again, unknown, audited),
+            (
+                403,
+                200,
+                (409, json!({ "reason": "not_marked" })),
+                (404, json!({ "reason": "event_unknown" })),
+                1
+            )
+        );
+    });
+}

@@ -406,6 +406,7 @@ mod tests {
             away: None,
             series: None,
             maybe_game: false,
+            marked: false,
             title: "A game".into(),
             starts_at: at(from),
             ends_at: at(to),

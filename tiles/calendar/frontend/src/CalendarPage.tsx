@@ -491,9 +491,12 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     async onMark({ id }, game) {
       setRefused(null);
       try {
-        const path = `/events/${id}/game`;
-        const marked = await client.putModule<CalendarEvent>(moduleId, path, { game });
-        // The buttons are gone with the tag, and had the focus
+        const path = `/events/${id}`;
+        // No answer takes the mark back
+        const marked = await (game === null
+          ? client.postModule<CalendarEvent>(moduleId, `${path}/unmark`, {})
+          : client.putModule<CalendarEvent>(moduleId, `${path}/game`, { game }));
+        // The pressed button is gone, and had the focus
         setFocusFacts(true);
         setDetails((now) => (now?.id === id ? marked : now));
       } catch (error) {

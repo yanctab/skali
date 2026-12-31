@@ -12,6 +12,7 @@ use skali_module_api::UserId;
 
 use crate::saved::SavedFilter;
 use crate::source::{Event, GameMark, Kind, Skipped, Source, SourceRecord, Status};
+use crate::svenskalag::two_sides;
 use crate::sync::{By, Counts, Outcome, Run};
 
 const SOURCE_COLUMNS: &str = "id, name, kind, settings, sync_daily,
@@ -304,6 +305,34 @@ pub async fn mark_game(db: &PgPool, id: i64, game: bool) -> Result<bool, sqlx::E
     )
     .bind(id)
     .bind(game)
+    .execute(db)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// Takes back the mark of the event with that id, which is then tagged again
+/// with the two sides of its title; false when it has no mark.
+pub async fn unmark_game(db: &PgPool, id: i64) -> Result<bool, sqlx::Error> {
+    let title: Option<String> = sqlx::query_scalar(
+        "SELECT title FROM calendar.event WHERE id = $1 AND game_mark IN ('game', 'not_game')",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await?;
+    let Some((home, away)) = title.as_deref().and_then(two_sides) else {
+        return Ok(false);
+    };
+    // Not of a title that a sync has changed since it was read
+    let done = sqlx::query(
+        "UPDATE calendar.event SET
+             kind = 'event', home = $3, away = $4, series = NULL, game_mark = 'maybe',
+             updated_at = now()
+         WHERE id = $1 AND title = $2 AND game_mark IN ('game', 'not_game')",
+    )
+    .bind(id)
+    .bind(&title)
+    .bind(home)
+    .bind(away)
     .execute(db)
     .await?;
     Ok(done.rows_affected() > 0)

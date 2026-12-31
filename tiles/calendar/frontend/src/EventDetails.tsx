@@ -159,7 +159,7 @@ function Team({ name, colour }: { name: string; colour?: TeamColour }) {
   );
 }
 
-/** The answer to the tag: what the event is, which cannot be taken back. */
+/** The answer to the tag: what the event is. */
 function MarkGame({ event, onMark }: { event: CalendarEvent; onMark: Changes["onMark"] }) {
   // One answer only: a second press would be refused
   const [marking, setMarking] = useState(false);
@@ -182,6 +182,27 @@ function MarkGame({ event, onMark }: { event: CalendarEvent; onMark: Changes["on
   );
 }
 
+/** What a marked event was marked as, which can be taken back. */
+function TakeBackMark({ event, onMark }: { event: CalendarEvent; onMark: Changes["onMark"] }) {
+  const [taking, setTaking] = useState(false);
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <Hint>{calendarTexts.markedAs(event.kind === "cup")}</Hint>
+      <Button
+        variant="secondary"
+        // Once only: a waiting button takes no press
+        aria-disabled={taking}
+        onClick={() => {
+          setTaking(true);
+          void onMark(event, null).finally(() => setTaking(false));
+        }}
+      >
+        {calendarTexts.takeBackMark}
+      </Button>
+    </div>
+  );
+}
+
 /** All that is shown of an event, with its description under the rows. */
 export function EventFacts(props: FactsProps) {
   const { event, description, failed, changes, focusDelete, focusEdit, colours } = props;
@@ -190,6 +211,7 @@ export function EventFacts(props: FactsProps) {
   const gathers = !cancelled && !event.all_day && event.gathers_at !== event.starts_at;
   // A tag is a question to those who can answer it
   const toMark = event.maybe_game ? changes : undefined;
+  const toTakeBack = event.marked ? changes : undefined;
   // Who plays is not said before it is known to be a game
   const game = !event.maybe_game;
   // Only what was added in skali can be changed
@@ -200,10 +222,11 @@ export function EventFacts(props: FactsProps) {
     if (focusDelete) deleteButton.current?.focus();
   }, [focusDelete]);
   const top = useRef<HTMLDivElement>(null);
-  // The button that asked for this game is gone with the one it was in
+  // The button that asked for this game is gone with the one it was in, and so
+  // is the button that marked it or took the mark back
   useEffect(() => {
     if (focusFacts) top.current?.focus();
-  }, [focusFacts]);
+  }, [focusFacts, event.maybe_game]);
   const rows: [string, ReactNode][] = [
     [calendarTexts.team, event.team && <Team name={event.team} colour={colours?.[event.team]} />],
     [calendarTexts.homeTeam, game && event.home],
@@ -244,6 +267,7 @@ export function EventFacts(props: FactsProps) {
       )}
       {clashes && onShow && <GameClashes event={event} clashes={clashes} onShow={onShow} />}
       {toMark && <MarkGame event={event} onMark={toMark.onMark} />}
+      {toTakeBack && <TakeBackMark event={event} onMark={toTakeBack.onMark} />}
       {asking?.(event)}
       {description && <PlainText>{description}</PlainText>}
       {failed && <Message>{calendarTexts.descriptionFailed}</Message>}
