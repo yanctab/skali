@@ -37,6 +37,8 @@ export { PageFooter } from "./PageFooter";
 export { PageLayout } from "./PageLayout";
 export { Panel, panelTargetClass } from "./Panel";
 export { PanelSurface } from "./PanelSurface";
+export { PersonSelect } from "./PersonSelect";
+export type { Person } from "./PersonSelect";
 export { PictureFrame } from "./PictureFrame";
 export { PlainText } from "./PlainText";
 export { Popover } from "./Popover";

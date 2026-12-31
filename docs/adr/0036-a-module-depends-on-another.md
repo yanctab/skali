@@ -130,7 +130,7 @@ pub struct Team {
 }
 
 pub struct Coach {
-    pub name: String,
+    pub name: String,            // empty when the linked user's name is the coach's (ADR 0016)
     pub user: Option<UserId>,    // the linked skali user, none until linked
 }
 ```

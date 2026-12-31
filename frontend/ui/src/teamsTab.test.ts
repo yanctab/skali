@@ -10,9 +10,10 @@ import {
   Question,
   refusal,
   Roster,
+  valuesOf,
   type AdminTeam,
 } from "../../../tiles/teams/frontend/src/TeamsTab";
-import { SameNameWarning, UserChoice } from "../../../tiles/teams/frontend/src/UserForm";
+import { people, SameNameWarning, UserChoice } from "../../../tiles/teams/frontend/src/UserForm";
 
 const team = (id: number, name: string, over: Partial<AdminTeam> = {}): AdminTeam => ({
   id,
@@ -46,6 +47,19 @@ const teams = [
 
 const manual = team(4, "Walking group", { group: "", manual: true });
 
+const bo = {
+  id: 7,
+  name: "Bo Berg",
+  status: "registered" as const,
+  added: "2026-03-04T12:00:00Z",
+};
+const anna = {
+  id: 3,
+  name: "Anna Example",
+  status: "active" as const,
+  added: "2026-05-09T12:00:00Z",
+};
+
 /** What a reader sees, without the tags. */
 const text = (markup: string) => markup.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
 
@@ -59,7 +73,7 @@ describe("the Teams tab", () => {
     const props = { client, moduleId: "teams", tileId: "teams-admin", params: {} };
     const page = renderToStaticMarkup(h(AdminPage, props));
     const tabs = [...page.matchAll(/role="tab"[^>]*>([^<]*)</g)].map((tab) => tab[1]);
-    expect(tabs).toEqual(["Teams", "Svenskalag"]);
+    expect(tabs).toEqual(["Teams", "Lead teams", "Svenskalag"]);
   });
 
   it("lists the teams under their groups, with the removed ones apart", () => {
@@ -139,7 +153,6 @@ describe("a change of a team that is refused", () => {
 });
 
 describe("the link of a coach to a user", () => {
-  const bo = { id: 7, name: "Bo Berg", status: "registered" as const };
   const coach = { id: 10, manual: false, name: "Bo Berg", role: "Ledare", user: null };
   const linked = { ...coach, user: bo };
 
@@ -160,7 +173,7 @@ describe("the link of a coach to a user", () => {
     renderToStaticMarkup(
       h(UserChoice, {
         coach,
-        users: [bo, { id: 3, name: "Anna Example", status: "active" }],
+        users: [bo, anna],
         canRegister: true,
         onLink: async () => null,
         onRegister: async () => null,
@@ -170,9 +183,11 @@ describe("the link of a coach to a user", () => {
       }),
     );
 
-  it("offers the users in the order given, those that match first", () => {
-    const options = [...choice().matchAll(/<option[^>]*>([^<]*)</g)].map((found) => found[1]);
-    expect(options).toEqual(["Choose a user", "Bo Berg (Registered)", "Anna Example (Active)"]);
+  it("offers the users in the order given, each with its status and date added", () => {
+    expect(people([bo, anna])).toEqual([
+      { id: bo.id, name: "Bo Berg", detail: "Registered, added 4 Mar 2026" },
+      { id: 3, name: "Anna Example", detail: "Active, added 9 May 2026" },
+    ]);
   });
 
   it("offers Register to an admin alone, for a coach without a user", () => {
@@ -185,12 +200,12 @@ describe("the link of a coach to a user", () => {
 
 describe.each(["en", "sv"])("Change user, in %s", (language) => {
   it("opens with the user the coach is linked to chosen", () => {
-    const user = { id: 3, name: "Anna Example", status: "active" as const };
+    const user = { ...anna };
     setLanguage(language);
     const markup = renderToStaticMarkup(
       h(UserChoice, {
         coach: { name: "Bo Berg", user },
-        users: [{ id: 7, name: "Bo Berg", status: "registered" }, user],
+        users: [{ ...bo, id: 7 }, user],
         canRegister: true,
         onLink: async () => null,
         onRegister: async () => null,
@@ -199,8 +214,7 @@ describe.each(["en", "sv"])("Change user, in %s", (language) => {
       }),
     );
     setLanguage("en");
-    const chosen = [...markup.matchAll(/<option value="([^"]*)" selected="">/g)];
-    expect(chosen.map((option) => option[1])).toEqual(["3"]);
+    expect(markup).toMatch(/<input[^>]* value="Anna Example"/);
   });
 });
 
@@ -214,11 +228,7 @@ describe.each([
 ])("Register for a name that a user has, in %s", (language, names, points) => {
   it("warns, names the user and points to picking them", () => {
     setLanguage(language);
-    const shown = text(
-      renderToStaticMarkup(
-        h(SameNameWarning, { users: [{ id: 7, name: "Bo Berg", status: "registered" }] }),
-      ),
-    );
+    const shown = text(renderToStaticMarkup(h(SameNameWarning, { users: [{ ...bo, id: 7 }] })));
     setLanguage("en");
     expect(shown).toContain(names);
     expect(shown).toContain(points);
@@ -234,5 +244,39 @@ describe.each([
     const wrong = entryRefusal(new ApiError(409, "name_exists"), "Youth Red");
     setLanguage("en");
     expect(wrong.words).toContain(words);
+  });
+});
+
+describe("a coach who is made of their user", () => {
+  const made = {
+    id: 12,
+    manual: true,
+    name: "Anna Example",
+    role: "",
+    from_user: true,
+    user: { id: 3, name: "Anna Example", status: "active" as const, added: "2026-05-09T12:00:00Z" },
+  };
+  const choice = (coach: typeof made) =>
+    renderToStaticMarkup(
+      h(UserChoice, {
+        coach,
+        users: [coach.user],
+        canRegister: true,
+        onLink: async () => null,
+        onRegister: async () => null,
+        onUnlink: async () => null,
+        onCancel() {},
+      }),
+    );
+
+  it("has no link to remove, as nothing would be left", () => {
+    expect([
+      choice(made).includes("Remove link"),
+      choice({ ...made, from_user: false }).includes("Remove link"),
+    ]).toEqual([false, true]);
+  });
+
+  it("opens to be changed with the user picked, so that no name is written", () => {
+    expect(valuesOf(made)).toEqual({ name: "Anna Example", role: "", user: 3 });
   });
 });

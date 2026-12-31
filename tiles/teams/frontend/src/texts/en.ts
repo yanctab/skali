@@ -63,13 +63,14 @@ export const en = {
   forCoach: (name: string, team: string) => `for coach ${name} of ${team}`,
   userOfCoach: (name: string) => `User of ${name}`,
   user: "User",
-  chooseUser: "Choose a user",
   chooseUserFirst: "Choose a user in the list.",
   userOption: (name: string, status: string) => `${name} (${status})`,
   userRegistered: "Registered",
   userInvited: "Invited",
   userActive: "Active",
   userDisabled: "Disabled",
+  userDetail: (status: string, added: string) => `${status}, added ${added}`,
+  pickCoachHint: "Pick a user from the list to link them. Another name is kept as a name only.",
   registerUser: "Register as new user",
   registerHint: (name: string) =>
     `Is ${name} not in the list? Register them as a new user, with no email address and no login.`,
@@ -87,6 +88,17 @@ export const en = {
   userGone: "That user is no longer there. Choose another.",
   coachHasUser: (team: string) => `That coach of ${team} already has a user.`,
   registerForbidden: "Only an admin can register a user.",
+  // The Lead teams tab
+  leadTeams: "Lead teams",
+  leadHint: "Pick a user and tick the teams they lead.",
+  untickHint:
+    "Unticking a team removes the user's link to it. A coach who is there only as this user is removed from the team; one with a name of their own stays.",
+  teamsOf: (name: string) => `Teams ${name} leads`,
+  saveTeams: "Save teams",
+  noTeamsToLead: "There are no teams to lead yet. Add one on the Teams tab.",
+  teamsOfSaved: (name: string) => `The teams of ${name} are saved.`,
+  teamsOfUnsure: (name: string) =>
+    `That may not have worked for ${name}. Reload the page and check the ticks.`,
   // The questions before something is taken away or kept
   deleteCoach: "Delete coach",
   deletePractice: "Delete practice",
@@ -219,6 +231,14 @@ export const en = {
     "Their coaches are removed. Check the team's page: the club may write it in a new way.",
   practicesLostHint:
     "Their practices are removed. Check the team's page: the club may write it in a new way.",
+  // The coaches that were not linked
+  notLinked: "Coaches not linked to a user",
+  severalUsersHint:
+    "Several users have the name of a coach listed here, so none was linked. Link each on the Teams tab.",
+  noUserHint:
+    "A sync links a coach when one user has their name. Add the user, and the next sync links them.",
+  coachesNoUser: (count: number) =>
+    `${count} ${count === 1 ? "coach" : "coaches"} whose name no user has`,
   // The lines that were not read
   linesNotRead: "Lines not read",
   linesNotReadHint:

@@ -509,3 +509,192 @@ fn a_sync_that_adds_changes_or_removes_entries_leaves_the_manual_ones() {
         );
     });
 }
+
+/// Each coach of this team with their user's id, as the Teams tab gets them.
+async fn linked(app: &TestApp, admin: &Caller, team: &str) -> Vec<(Value, Value)> {
+    let coaches = admin_team(app, admin, team).await["coaches"].clone();
+    let coaches = coaches.as_array().expect("coaches");
+    coaches
+        .iter()
+        .map(|coach| (coach["name"].clone(), coach["user"]["id"].clone()))
+        .collect()
+}
+
+/// A club whose team A has Anna Example, Bo Example and Cia Example as
+/// coaches, and team B nobody.
+async fn three_coaches() -> (Site, TestApp, Caller) {
+    let site = club().await;
+    let page = team_page(&["Coaches", "Anna Example", "Bo Example", "Cia Example"]);
+    site.serve("/a", 200, &page);
+    site.serve("/b", 200, &team_page(&[]));
+    let (app, admin) = app_reading(&site).await;
+    (site, app, admin)
+}
+
+/// An active user with this name.
+async fn active_user(app: &TestApp, email: &str, name: &str) -> i64 {
+    app.user(email).await;
+    let id = app.user_id(email).await;
+    sqlx::query("UPDATE skali.users SET display_name = $2 WHERE id = $1")
+        .bind(id)
+        .bind(name)
+        .execute(app.db())
+        .await
+        .unwrap();
+    id
+}
+
+#[test]
+fn a_sync_links_a_coach_only_when_exactly_one_active_user_has_the_name() {
+    run(async {
+        let (_site, app, admin) = three_coaches().await;
+        let anna = app.register_user("anna  EXAMPLE").await;
+        // A disabled user is not active, so this Anna does not stand in the way
+        let gone = active_user(&app, "gone@club.example", "Anna Example").await;
+        sqlx::query("UPDATE skali.users SET status = 'disabled' WHERE id = $1")
+            .bind(gone)
+            .execute(app.db())
+            .await
+            .unwrap();
+        app.register_user("Bo Example").await;
+        active_user(&app, "bo@club.example", "Bo Example").await;
+        let ran = synced(&app, &admin).await;
+        assert_eq!(
+            (linked(&app, &admin, "A").await, ran["not_linked"].clone()),
+            (
+                vec![
+                    (json!("Anna Example"), json!(anna)),
+                    (json!("Bo Example"), Value::Null),
+                    (json!("Cia Example"), Value::Null),
+                ],
+                json!([
+                    { "team": "A", "coach": "Bo Example", "why": "several_users" },
+                    { "team": "A", "coach": "Cia Example", "why": "no_user" },
+                ])
+            )
+        );
+    });
+}
+
+#[test]
+fn a_dry_run_says_what_it_would_link_and_links_nothing() {
+    run(async {
+        let (_site, app, admin) = three_coaches().await;
+        synced(&app, &admin).await;
+        app.register_user("Anna Example").await;
+        app.register_user("Bo Example").await;
+        app.register_user("Bo Example").await;
+        let said = app
+            .command("admin@club.example", &["sync", "--dry-run"])
+            .await
+            .unwrap();
+        let lines: Vec<&str> = said
+            .lines()
+            .filter(|line| line.starts_with("would link: ") || line.starts_with("not linked: "))
+            .collect();
+        assert_eq!(
+            (lines, linked(&app, &admin, "A").await[0].1.clone()),
+            (
+                vec![
+                    "would link: A Anna Example",
+                    "not linked: A Bo Example: several users have the name",
+                    "not linked: A Cia Example: no user has the name",
+                ],
+                Value::Null
+            )
+        );
+    });
+}
+
+#[test]
+fn a_link_or_unlink_by_hand_stays_and_a_later_account_is_linked_at_the_next_sync() {
+    run(async {
+        let (_site, app, admin) = three_coaches().await;
+        app.register_user("Anna Example").await;
+        synced(&app, &admin).await;
+        let other = app.register_user("Robin Example").await;
+        let team = admin_team(&app, &admin, "A").await;
+        let link_of = |at: usize| {
+            format!(
+                "/admin/teams/{}/coaches/{}/user",
+                team["id"], team["coaches"][at]["id"]
+            )
+        };
+        // Anna is unlinked by hand, and Bo linked to a user of another name
+        let unlinked = app.send(&admin, "DELETE", &link_of(0), json!({})).await;
+        let by_hand = app
+            .send(&admin, "PUT", &link_of(1), json!({ "user": other }))
+            .await;
+        assert_eq!((unlinked.status, by_hand.status), (204, 204));
+        app.register_user("Bo Example").await;
+        let cia = app.register_user("Cia Example").await;
+        // Twice: what one sync keeps, the next must keep too
+        synced(&app, &admin).await;
+        synced(&app, &admin).await;
+        assert_eq!(
+            linked(&app, &admin, "A").await,
+            [
+                (json!("Anna Example"), Value::Null),
+                (json!("Bo Example"), json!(other)),
+                (json!("Cia Example"), json!(cia)),
+            ]
+        );
+    });
+}
+
+#[test]
+fn a_team_unticked_for_a_user_is_not_linked_again_by_a_sync() {
+    run(async {
+        let (_site, app, admin) = three_coaches().await;
+        let anna = app.register_user("Anna Example").await;
+        synced(&app, &admin).await;
+        let path = format!("/admin/users/{anna}/teams");
+        app.send(&admin, "PUT", &path, json!({ "teams": [] })).await;
+        synced(&app, &admin).await;
+        assert_eq!(linked(&app, &admin, "A").await[0].1, Value::Null);
+    });
+}
+
+#[test]
+fn a_link_a_sync_makes_is_audited_and_shows_nobody_more_than_the_name() {
+    run(async {
+        let (_site, app, admin) = three_coaches().await;
+        let anna = active_user(&app, "anna@club.example", "Anna Example").await;
+        synced(&app, &admin).await;
+        assert_eq!(linked(&app, &admin, "A").await[0].1, json!(anna));
+        let audited: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM skali.audit_log WHERE action = 'teams.coach.linked'",
+        )
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+        assert_eq!(audited, 1);
+        // The page and MCP: the name and the role, no address and no user
+        app.grant_to_public("teams").await;
+        app.mcp_settings(true, true).await;
+        let page = app.get(&admin, "/teams").await.body;
+        let params = json!({ "name": "list_teams", "arguments": {} });
+        let said = app.mcp("tools/call", params).await.body;
+        let coach = &page["teams"][0]["coaches"][0];
+        assert_eq!(*coach, json!({ "name": "Anna Example", "role": "Coaches" }));
+        let said = said.to_string();
+        assert!(said.contains("Anna Example"), "{said}");
+        for hidden in ["anna@club.example", "user"] {
+            assert!(!said.contains(hidden), "{said}");
+        }
+    });
+}
+
+#[test]
+fn a_coach_keeps_their_name_on_the_team_when_the_linked_user_is_deleted() {
+    run(async {
+        let (_site, app, admin) = three_coaches().await;
+        let anna = app.register_user("Anna Example").await;
+        synced(&app, &admin).await;
+        assert_eq!(app.delete_user(anna).await, Ok(()));
+        assert_eq!(
+            linked(&app, &admin, "A").await[0],
+            (json!("Anna Example"), Value::Null)
+        );
+    });
+}

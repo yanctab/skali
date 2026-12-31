@@ -510,10 +510,11 @@ pub async fn listed_users(
         let words: Vec<&str> = name.split_whitespace().collect();
         words.join(" ").to_lowercase()
     };
-    let rows =
-        sqlx::query("SELECT id, display_name, status FROM skali.users WHERE status <> 'deleted'")
-            .fetch_all(pool)
-            .await?;
+    let rows = sqlx::query(
+        "SELECT id, display_name, status, created_at FROM skali.users WHERE status <> 'deleted'",
+    )
+    .fetch_all(pool)
+    .await?;
     let mut users: Vec<ListedUser> = rows
         .iter()
         .map(|row| ListedUser {
@@ -526,6 +527,7 @@ pub async fn listed_users(
                 // Whatever else there is may not log in
                 _ => UserStatus::Disabled,
             },
+            added: row.get("created_at"),
         })
         .collect();
     let wanted = like.map(plain).filter(|like| !like.is_empty());

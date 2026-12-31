@@ -26,6 +26,9 @@ pub struct Team {
 /// A coach of a team.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Coach {
+    /// Empty for a coach who is made of their user alone, and so has no name of
+    /// their own: the one who asks names them with `Ctx::display_names`, and
+    /// never stores it (ADR 0016).
     pub name: String,
     /// The linked skali user, none until an admin links one. Never for the
     /// public.

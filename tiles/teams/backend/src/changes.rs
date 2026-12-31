@@ -6,6 +6,7 @@ use skali_module_api::serde::Serialize;
 use skali_module_api::UserId;
 
 use crate::coaches::{Coach, Reading};
+use crate::links::{name_key, Names, Why};
 use crate::list::Listed;
 use crate::practices::Practice;
 use crate::repo::{AdminEntry, AdminTeam, LinkedCoach, Stored};
@@ -35,26 +36,47 @@ pub struct Changes {
     pub lost_practices: Vec<Named>,
     /// The coaches of the active teams that are linked to no user, as they
     /// stand after the sync, or would after a dry run.
-    pub without_user: Vec<WithoutUser>,
+    pub without_user: Vec<CoachOf>,
     /// For a dry run: the coaches of the active teams as the sync would leave
     /// them, which [`without_user`] makes `without_user` of.
     #[serde(skip)]
     pub coaches_after: Vec<Linked>,
+    /// The coaches the sync links to a user, or would.
+    pub linked: Vec<CoachOf>,
+    /// The coaches it could not link, for want of one user with the name.
+    pub not_linked: Vec<NotLinked>,
 }
 
-/// A coach of an active team, and the user they are linked to.
+/// A coach of an active team, and the user they are linked to. One that a dry
+/// run would add has no `id` or `team_id`.
 #[derive(Debug)]
 pub struct Linked {
+    pub id: i64,
+    pub team_id: i64,
     pub team: String,
     pub coach: String,
     pub user: Option<UserId>,
+    pub manual: bool,
+    /// The link was taken away by hand.
+    pub unlinked: bool,
+}
+
+/// A coach by their team's name and their own.
+#[derive(Debug, Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+pub struct CoachOf {
+    pub team: String,
+    pub coach: String,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(crate = "skali_module_api::serde")]
-pub struct WithoutUser {
+pub struct NotLinked {
+    #[serde(skip)]
+    pub team_id: i64,
     pub team: String,
     pub coach: String,
+    pub why: Why,
 }
 
 #[derive(Debug, Serialize)]
@@ -133,6 +155,8 @@ pub fn between(listed: &[Listed], stored: &HashMap<String, Stored>) -> Changes {
         lost_practices: Vec::new(),
         without_user: Vec::new(),
         coaches_after: Vec::new(),
+        linked: Vec::new(),
+        not_linked: Vec::new(),
     }
 }
 
@@ -194,6 +218,32 @@ impl Changes {
                 .into_iter()
                 .flat_map(|(kind, teams)| teams.iter().map(move |team| (kind, team.path.as_str()))),
         )
+    }
+
+    /// Gives each of the coaches from a page that has no user, and was not
+    /// unlinked by hand, the one user of `names` with their name, and notes
+    /// who was given one and who was not.
+    pub fn link(&mut self, coaches: &mut [Linked], names: &Names) {
+        for one in coaches {
+            if one.manual || one.unlinked || one.user.is_some() {
+                continue;
+            }
+            match names.only(&one.coach) {
+                Ok(user) => {
+                    one.user = Some(user);
+                    self.linked.push(CoachOf {
+                        team: one.team.clone(),
+                        coach: one.coach.clone(),
+                    });
+                }
+                Err(why) => self.not_linked.push(NotLinked {
+                    team_id: one.team_id,
+                    team: one.team.clone(),
+                    coach: one.coach.clone(),
+                    why,
+                }),
+            }
+        }
     }
 
     /// Counts as updated a team whose page now gives other coach names than
@@ -260,11 +310,15 @@ pub fn linked(teams: Vec<AdminTeam>) -> Vec<Linked> {
     let active = teams.into_iter().filter(|team| team.status == "active");
     active
         .flat_map(|team| {
-            let name = team.name;
+            let (team_id, name) = (team.id, team.name);
             team.coaches.into_iter().map(move |coach| Linked {
+                id: coach.id,
+                team_id,
                 team: name.clone(),
                 coach: coach.entry.coach.name,
                 user: coach.entry.user_id,
+                manual: coach.manual,
+                unlinked: coach.entry.unlinked,
             })
         })
         .collect()
@@ -272,11 +326,11 @@ pub fn linked(teams: Vec<AdminTeam>) -> Vec<Linked> {
 
 /// Those of the coaches whose user is not one of `users`: an id that no
 /// account has is no user (ADR 0037).
-pub fn without_user(coaches: Vec<Linked>, users: impl Fn(UserId) -> bool) -> Vec<WithoutUser> {
+pub fn without_user(coaches: Vec<Linked>, users: impl Fn(UserId) -> bool) -> Vec<CoachOf> {
     coaches
         .into_iter()
         .filter(|coach| !coach.user.is_some_and(&users))
-        .map(|coach| WithoutUser {
+        .map(|coach| CoachOf {
             team: coach.team,
             coach: coach.coach,
         })
@@ -301,24 +355,33 @@ pub fn after(listed: &[Listed], pages: &[Option<Reading>], stored: Vec<AdminTeam
         }
         let mut coaches = before.map(|team| team.coaches).unwrap_or_default();
         if let Some(read) = page {
-            // As storing does: one whose name is still there keeps their link
+            // As storing does: one whose name is still there keeps their link,
+            // or that it was taken away
             let (gone, kept): (Vec<_>, Vec<_>) =
                 coaches.into_iter().partition(|coach| !coach.manual);
-            let links: HashMap<String, UserId> = gone
+            let links: HashMap<String, (Option<UserId>, bool)> = gone
                 .into_iter()
-                .filter_map(|coach| {
-                    let user = coach.entry.user_id?;
-                    Some((coach.entry.coach.name.to_lowercase(), user))
+                .map(|coach| {
+                    let link = (coach.entry.user_id, coach.entry.unlinked);
+                    (name_key(&coach.entry.coach.name), link)
                 })
                 .collect();
-            let read = read.coaches.iter().map(|coach| AdminEntry {
-                id: 0,
-                manual: false,
-                entry: LinkedCoach {
-                    coach: coach.clone(),
-                    user_id: links.get(&coach.name.to_lowercase()).copied(),
-                    user: None,
-                },
+            let read = read.coaches.iter().map(|coach| {
+                let (user_id, unlinked) = links
+                    .get(&name_key(&coach.name))
+                    .copied()
+                    .unwrap_or_default();
+                AdminEntry {
+                    id: 0,
+                    manual: false,
+                    entry: LinkedCoach {
+                        coach: coach.clone(),
+                        from_user: false,
+                        user_id,
+                        unlinked,
+                        user: None,
+                    },
+                }
             });
             coaches = read.chain(kept).collect();
         }
