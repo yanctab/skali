@@ -125,26 +125,38 @@ workflow:
 
   designer:
     description: "A session that makes prototypes for a story that needs design work"
+    args:
+      - name: name
+        accepts:
+          - string
+        required: true
+        help: "The session's name, such as skali-designer; also the name of its worktree. It must hold the word \"designer\", as the other sessions find it by that"
     cli:
       args:
         - --model
         - ${planning_model}
         - --name
-        - designer
+        - ${name}
         - --worktree
-        - designer
+        - ${name}
         - --permission-mode
         - auto
       prompt: "/${plugin}:designer"
 
   questions:
     description: "A session where the developer answers the open questions"
+    args:
+      - name: name
+        accepts:
+          - string
+        required: true
+        help: "The session's name, such as skali-questions. It must hold the word \"questions\", as the other sessions find it by that"
     cli:
       args:
         - --model
         - ${planning_model}
         - --name
-        - questions
+        - ${name}
         - --permission-mode
         - auto
       prompt: "/${plugin}:questions"
