@@ -108,7 +108,9 @@ The club calendar, the team calendar and the game schedule are in the language i
 views, filters and event form, and so are Sync calendar and the calendar's sources; their texts are
 in `frontend/src/texts/`, `en.ts` and `sv.ts`
 ([ADR 0032](../../docs/adr/0032-interface-language.md)). Titles, team names, venues and the names of
-sources are shown as written, and so is the error of a failed sync, which is stored in English.
+sources are shown as written. Why a sync changed nothing is shown in the language in force too:
+the run keeps a code for it (`why`), and its English sentence (`error`), which the command and the
+log print. A run from before the code was kept shows the English sentence.
 
 ## The language of the weekend post
 
@@ -141,11 +143,11 @@ Schema `calendar`:
 | `post_mail_settings` | the weekly mail of the weekend post, at most one row (`id` is 1): `enabled`, `weekday` (1 is Monday, 7 is Sunday), `subject_template`, `updated_at`. Until saved: off and Sunday; `subject_template` is empty until a subject is saved, which means the default of [the language](#the-language-of-the-weekend-post) |
 | `post_mail_recipient` | `id`, `address` (unique ignoring case), `created_at`; at most 50. Plain addresses, not skali users: deleting an account does not touch the list |
 | `post_mail_held` | those told when the weekly mail is held: `id`, `address` (unique ignoring case), `created_at`; at most 50, with the rules of `post_mail_recipient` |
-| `post_sending` | one sending of a weekend's post: `id`, `saturday`, `scheduled` (true for the weekly mail, of which there is one per weekend; no new row is false: such rows are of sends to one address by an earlier version), `result` (see [the weekly mail](#the-weekly-mail); empty while under way or when interrupted), `reason`, `reached` and `unreached` (ids of `post_mail_recipient`: who got the post, and who the last attempt could not send to), `sent_by` (the id of the user who sent it to everyone by hand; empty for the weekly mail), `held_game` and `held_side` (of a held weekend whose name is too wide; `reason` then holds the picture's [`picture_refused`](#post-picture)), `held_told` (whether the telling mail went out), `at` |
+| `post_sending` | one sending of a weekend's post: `id`, `saturday`, `scheduled` (true for the weekly mail, of which there is one per weekend; no new row is false: such rows are of sends to one address by an earlier version), `result` (see [the weekly mail](#the-weekly-mail); empty while under way or when interrupted), `reason`, `reached` and `unreached` (ids of `post_mail_recipient`: who got the post, and who the last attempt could not send to), `sent_by` (the id of the user who sent it to everyone by hand; empty for the weekly mail), `held_game`, `held_game_at` and `held_side` (of a held weekend whose name is too wide: the game's teams, when it starts in local time, which the page names it by in the language in force, and the side; `reason` then holds the picture's [`picture_refused`](#post-picture)), `held_told` (whether the telling mail went out), `at` |
 | `game_changes` | at most one row (`id` is 1): `responsible` (the id of the user the requests are mailed to, or empty) and `margin` (minutes, 0 to 240, of [tight](#clashes); 30 until set) |
 | `team_pair` | the pairs chosen by hand: `team` (a team of the calendar) and `team_id` (its id in `teams`, with no key to it) |
 | `team_colour` | each team's colour: `team` (a team of the calendar) and `colour` (1 to 16) |
-| `run` | `id`, `source_id` (deleted with the source), `trigger` (`manual` for the button, `cli` for the command, or `schedule` for the tick), `actor_user_id` (the user's id only, ADR 0016; empty for the tick), `started_at`, `finished_at`, `result` (`ok`, `failed` or `stopped`), `added`, `updated`, `cancelled`, `deleted`, `error`, `skipped` (`jsonb`: the events of the feed that could not be read, each with `title`, `date` and `reason`) |
+| `run` | `id`, `source_id` (deleted with the source), `trigger` (`manual` for the button, `cli` for the command, or `schedule` for the tick), `actor_user_id` (the user's id only, ADR 0016; empty for the tick), `started_at`, `finished_at`, `result` (`ok`, `failed` or `stopped`), `added`, `updated`, `cancelled`, `deleted`, `error`, `why` (`jsonb`: the same reason as a code with what the sentence names), `skipped` (`jsonb`: the events of the feed that could not be read, each with `title`, `date` and `reason`) |
 
 `manual` events are written only as in [Manual events](#manual-events), and no sync touches them.
 
@@ -358,7 +360,12 @@ A source is written as `{"name", "sync_daily", "kind": "svenskalag", "url", "tea
 | `POST /sync/sources/{id}` with `{"confirm": false}` | `calendar.sync` | fetches and syncs the source: `200` with the run, whether its `result` is `ok`, `failed` or `stopped`; `409 {"reason": "sync_running"}`, or `"teams_first"` while `teams` has no team; `404 {"reason": "source_unknown"}`. `confirm` lets it delete more than half. The counts of a `stopped` run are of what it did not do |
 
 A run is `{"id", "trigger", "started_at", "finished_at", "result", "added", "updated",
-"cancelled", "deleted", "error", "skipped", "skipped_count"}`, its times in the club's timezone.
+"cancelled", "deleted", "error", "why", "skipped", "skipped_count"}`, its times in the club's timezone.
+`error` says in English why the run changed nothing, and `why` the same as `{"code", ...}`:
+`connect_timed_out`, `timed_out`, `redirected`, `address_not_https`, `unreachable`, `not_fetched`,
+`file_not_read` (the file the command was given), `server_answered` (with `status`), `too_large` (`megabytes`), `not_a_calendar`, `not_utf8`,
+`not_written` or `would_delete` (`deleted`, `stored`, `from`). Both are `null` for a run that was
+synced.
 `skipped` is the first twenty of the events that could not be read, each `{"title", "date",
 "reason"}`, `date` being `null` when the event has no readable start and `reason` `no_start`,
 `no_uid`, `same_uid` or `recurrence_not_understood`; `skipped_count` is how many there are.

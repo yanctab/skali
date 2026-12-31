@@ -12,6 +12,7 @@ use skali_module_api::sqlx::{self, Connection, PgConnection, PgExecutor, PgPool}
 
 use crate::repo::{self, Stored};
 use crate::source::{Event, Feed, Skipped, SourceRecord, Status};
+use crate::why::Why;
 
 /// Who or what started a sync.
 #[derive(Debug, Clone, Copy)]
@@ -84,7 +85,10 @@ pub struct Run {
     pub result: Outcome,
     #[serde(flatten)]
     pub counts: Counts,
+    /// Why it changed nothing, in English.
     pub error: Option<String>,
+    /// The same as a code; none for a run from before it was kept.
+    pub why: Option<Why>,
     /// The events of the feed that could not be read.
     pub skipped: Vec<Skipped>,
 }
@@ -118,14 +122,11 @@ impl Changes {
 
     /// Why a sync may not make these changes unconfirmed, when it may not:
     /// it would delete more than half of the events stored in the window.
-    pub fn stop(&self, feed: &Feed) -> Option<String> {
-        (self.deleted.len() * 2 > self.in_window).then(|| {
-            format!(
-                "it would delete {} of the {} stored events from {} on, which is more than half",
-                self.deleted.len(),
-                self.in_window,
-                feed.from,
-            )
+    pub fn stop(&self, feed: &Feed) -> Option<Why> {
+        (self.deleted.len() * 2 > self.in_window).then_some(Why::WouldDelete {
+            deleted: self.deleted.len(),
+            stored: self.in_window,
+            from: feed.from,
         })
     }
 }
@@ -206,7 +207,7 @@ pub enum SyncError {
 pub async fn sync(
     db: &PgPool,
     source: &SourceRecord,
-    feed: impl Future<Output = Result<Vec<u8>, String>>,
+    feed: impl Future<Output = Result<Vec<u8>, Why>>,
     by: By,
     now: DateTime<Utc>,
     timezone: Tz,
@@ -247,7 +248,7 @@ pub async fn sync(
                 Undone::Stopped(counts, skipped, why) => (Outcome::Stopped, counts, skipped, why),
                 Undone::Failed(why) => (Outcome::Failed, Counts::default(), Vec::new(), why),
             };
-            let ended = (outcome, counts, skipped.as_slice(), Some(error.as_str()));
+            let ended = (outcome, counts, skipped.as_slice(), Some(error));
             let times = (now, finished(now, clock));
             repo::insert_run(&mut *transaction, source.id, by, times, ended)
                 .await
@@ -279,18 +280,19 @@ pub struct Preview {
 pub async fn preview(
     db: &PgPool,
     source: &SourceRecord,
-    feed: impl Future<Output = Result<Vec<u8>, String>>,
+    feed: impl Future<Output = Result<Vec<u8>, Why>>,
     confirmed: bool,
     now: DateTime<Utc>,
     timezone: Tz,
 ) -> Result<Preview, SyncError> {
     let events = read(source, feed, now, timezone)
         .await
-        .map_err(SyncError::Feed)?;
+        .map_err(|why| SyncError::Feed(why.to_string()))?;
     let changes = compare(db, source, &events, timezone)
         .await
         .map_err(|_| SyncError::Database)?;
     let would_stop = changes.stop(&events).filter(|_| !confirmed);
+    let would_stop = would_stop.map(|why| why.to_string());
     Ok(Preview {
         feed: events,
         changes,
@@ -301,15 +303,12 @@ pub async fn preview(
 /// The events of the source's feed in the window at `now`.
 async fn read(
     source: &SourceRecord,
-    feed: impl Future<Output = Result<Vec<u8>, String>>,
+    feed: impl Future<Output = Result<Vec<u8>, Why>>,
     now: DateTime<Utc>,
     timezone: Tz,
-) -> Result<Feed, String> {
+) -> Result<Feed, Why> {
     let feed = feed.await?;
-    source
-        .source
-        .events(&feed, now, timezone)
-        .map_err(|error| error.to_string())
+    Ok(source.source.events(&feed, now, timezone)?)
 }
 
 /// What the feed's events change of those stored for the source.
@@ -326,14 +325,14 @@ async fn compare(
 
 /// Why a sync left the events as they were.
 enum Undone {
-    Stopped(Counts, Vec<Skipped>, String),
-    Failed(String),
+    Stopped(Counts, Vec<Skipped>, Why),
+    Failed(Why),
 }
 
 impl From<sqlx::Error> for Undone {
     // The database's message is dropped: it can quote a feed's values
     fn from(_: sqlx::Error) -> Self {
-        Undone::Failed("the events could not be written".to_string())
+        Undone::Failed(Why::NotWritten)
     }
 }
 
@@ -342,7 +341,7 @@ impl From<sqlx::Error> for Undone {
 async fn apply(
     transaction: &mut PgConnection,
     source: &SourceRecord,
-    feed: impl Future<Output = Result<Vec<u8>, String>>,
+    feed: impl Future<Output = Result<Vec<u8>, Why>>,
     by: By,
     (now, clock): (DateTime<Utc>, Instant),
     timezone: Tz,

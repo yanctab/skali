@@ -19,6 +19,7 @@ use crate::source::{
     Svenskalag,
 };
 use crate::sync::{Outcome, Preview, Run, SyncError, Trigger};
+use crate::why::Why;
 
 fn flag(name: &'static str, help: &'static str) -> Arg {
     Arg::new(name)
@@ -77,8 +78,9 @@ pub async fn sync(ctx: Ctx, matches: ArgMatches) -> CommandResult {
     // repeated: it may be the feed's address
     let feed = async {
         match file {
-            Some(file) => std::fs::read(file)
-                .map_err(|error| format!("could not read the file: {}", error.kind())),
+            Some(file) => std::fs::read(file).map_err(|error| Why::FileNotRead {
+                kind: Some(error.kind()),
+            }),
             None => fetched.await,
         }
     };

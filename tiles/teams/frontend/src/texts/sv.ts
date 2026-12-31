@@ -42,6 +42,7 @@ export const sv: typeof en = {
   addPractice: "Lägg till träning",
   toTeam: (team: string) => `i ${team}`,
   coachOfTeam: (name: string, team: string) => `ledaren ${name} i ${team}`,
+  dayAndTime: (day: string, time: string) => `${day} kl. ${time}`,
   practiceOfTeam: (when: string, team: string) => `träningen ${when} i ${team}`,
   teamDeleted: (team: string) => `${team} är raderat.`,
   teamRemoved: (team: string) => `${team} är borttaget. Det finns under Borttagna lag längre ner.`,

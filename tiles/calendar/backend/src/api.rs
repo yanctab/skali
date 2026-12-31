@@ -20,6 +20,7 @@ use crate::events::{Filter, Listed, Page};
 use crate::game_changes;
 use crate::source::{Invalid, Kind, Skipped, Source, SourceRecord, Status};
 use crate::sync::{self, By, Counts, Outcome, Preview, Run, SyncError, Trigger};
+use crate::why::Why;
 use crate::{events, fetch, group, links, pairs, repo, season, zone};
 use tile_teams_api::Team;
 
@@ -860,7 +861,7 @@ pub async fn remove_source(ctx: &Ctx, id: i64) -> Result<SourceRecord, RemoveErr
 pub async fn preview_sync(
     ctx: &Ctx,
     source: &SourceRecord,
-    feed: impl Future<Output = Result<Vec<u8>, String>>,
+    feed: impl Future<Output = Result<Vec<u8>, Why>>,
     confirmed: bool,
 ) -> Result<Preview, SyncError> {
     sync::preview(ctx.db(), source, feed, confirmed, Utc::now(), zone::of(ctx)).await
@@ -880,7 +881,7 @@ pub async fn sync_source(
     ctx: &Ctx,
     source: &SourceRecord,
     trigger: Trigger,
-    feed: impl Future<Output = Result<Vec<u8>, String>>,
+    feed: impl Future<Output = Result<Vec<u8>, Why>>,
     confirmed: bool,
 ) -> Result<Run, SyncSourceError> {
     let by = By {
@@ -898,7 +899,7 @@ pub async fn sync_source(
 }
 
 /// The calendar of a source, fetched when the sync reads it.
-pub fn fetched(source: &SourceRecord) -> impl Future<Output = Result<Vec<u8>, String>> {
+pub fn fetched(source: &SourceRecord) -> impl Future<Output = Result<Vec<u8>, Why>> {
     let url = source.source.url().to_string();
     async move { fetch::calendar(&url).await }
 }
@@ -926,7 +927,9 @@ pub struct ListedRun {
     pub result: Outcome,
     #[serde(flatten)]
     pub counts: Counts,
+    /// In English; `why` is the same as a code.
     pub error: Option<String>,
+    pub why: Option<Why>,
     /// The first of the events that could not be read.
     pub skipped: Vec<Skipped>,
     /// How many could not be read.
@@ -947,6 +950,7 @@ fn listed_run(mut run: Run, timezone: Tz) -> ListedRun {
         result: run.result,
         counts: run.counts,
         error: run.error,
+        why: run.why,
         skipped: run.skipped,
         skipped_count,
     }

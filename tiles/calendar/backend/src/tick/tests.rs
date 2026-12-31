@@ -581,6 +581,84 @@ fn the_telling_mail_says_whose_name_is_too_wide_and_in_which_game() {
     });
 }
 
+/// The page is read in the language in force, not in that of the tick that
+/// held the weekend.
+#[test]
+fn a_held_games_name_is_in_the_language_the_page_is_read_in() {
+    run(async {
+        let app = mailing().await;
+        let ctx = app.system_context().await;
+        let opponent = "Far ".repeat(60).trim().to_string();
+        let feed = format!(
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:far\n\
+             SUMMARY:Match: Example Club - {opponent} // P12 Example Club\n\
+             DTSTART;TZID=Europe/Stockholm:20980816T100000\nLOCATION:Sport Hall\n\
+             END:VEVENT\nEND:VCALENDAR\n"
+        );
+        let now = "2098-08-10T03:00:00Z".parse().unwrap();
+        run_due(&ctx, now, |_| async { Ok(feed.clone().into_bytes()) })
+            .await
+            .unwrap();
+        app.set_language("en").await;
+        let english = held(&app).await["game"].clone();
+        app.set_language("sv").await;
+        let swedish = held(&app).await["game"].clone();
+        assert_eq!(
+            (english, swedish),
+            (
+                json!(format!("Saturday 10:00 P12 – {opponent}")),
+                json!(format!("lördag kl. 10:00 P12 – {opponent}"))
+            )
+        );
+    });
+}
+
+/// The mail's line says which name is too wide, not that the games do not fit.
+#[test]
+fn the_mail_step_says_whose_name_is_too_wide_in_the_mails_line() {
+    run(async {
+        let app = mailing().await;
+        let ctx = app.system_context().await;
+        // The step is about the coming weekend as of now
+        let now = Utc::now();
+        let (saturday, _) = crate::post::weekend_of(&ctx, None);
+        let starts = saturday.format("%Y%m%dT100000");
+        let opponent = "Far ".repeat(60).trim().to_string();
+        let feed = format!(
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:far\n\
+             SUMMARY:Match: Example Club - {opponent} // P12 Example Club\n\
+             DTSTART;TZID=Europe/Stockholm:{starts}\nLOCATION:Sport Hall\n\
+             END:VEVENT\nEND:VCALENDAR\n"
+        );
+        run_due(&ctx, now, |_| async { Ok(feed.clone().into_bytes()) })
+            .await
+            .unwrap();
+        let admin = app.admin().await;
+        let post = app.get(&admin, "/weekend-post").await.body;
+        let rows = json!({ "rows": [post["days"][0]["rows"][0]["id"].clone()] });
+        let mut lines = Vec::new();
+        for language in ["sv", "en"] {
+            app.set_language(language).await;
+            let path = "/weekend-post/mail/preview";
+            let answer = app.send(&admin, "POST", path, rows.clone()).await;
+            lines.push(answer.body["no_picture_line"].clone());
+        }
+        assert_eq!(
+            lines,
+            [
+                json!(format!(
+                    "Bilden kunde inte göras: motståndarens namn är för brett i \
+                     lördag kl. 10:00 P12 – {opponent}."
+                )),
+                json!(format!(
+                    "The picture could not be made: the opponent's name is too wide in \
+                     Saturday 10:00 P12 – {opponent}."
+                )),
+            ]
+        );
+    });
+}
+
 /// What to do about a background that cannot be drawn.
 const NEW_BACKGROUND: &str = "Ladda upp en ny bakgrund på fliken Bild i Inställningar för \
      helginlägget. Mejlet skickas sedan, fram till att helgen börjar.";

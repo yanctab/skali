@@ -338,6 +338,21 @@ export const sv: typeof en = {
       `${cancelled} ${cancelled === 1 ? "inställd" : "inställda"}`,
       `${deleted} ${deleted === 1 ? "raderad" : "raderade"}`,
     ].join(", "),
+  whyConnectTimedOut: "det gick inte att ansluta till kalenderservern inom 30 sekunder",
+  whyTimedOut: "kalenderservern svarade inte inom 60 sekunder",
+  whyRedirected:
+    "kalenderns adress skickar vidare till en adress som inte är https, eller mer än 5 gånger",
+  whyAddressNotHttps: "kalenderns adress är inte en https-adress",
+  whyUnreachable: "det gick inte att ansluta till kalenderservern",
+  whyNotFetched: "det gick inte att hämta kalendern",
+  whyFileNotRead: "det gick inte att läsa filen",
+  whyServerAnswered: (status) => `kalenderservern svarade ${status}`,
+  whyTooLarge: (megabytes) => `kalendern är större än ${megabytes} MB`,
+  whyNotACalendar: "det som hämtades är inte en kalender, eller så är den avklippt",
+  whyNotUtf8: "det som hämtades är inte UTF-8-text",
+  whyNotWritten: "aktiviteterna kunde inte sparas",
+  whyWouldDelete: (deleted, stored, from) =>
+    `den skulle radera ${deleted} av ${stored} sparade aktiviteter från ${from} och framåt, mer än hälften`,
   runWhy: (error) => `Orsak: ${error}.`,
   runWhyStopped: (error, counts) => `Orsak: ${error}. Det skulle ha blivit ${counts}.`,
   eventsSkipped: (count) =>

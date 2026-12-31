@@ -10,6 +10,7 @@ use crate::api;
 use crate::post::mail;
 use crate::source::SourceRecord;
 use crate::sync::{self, By, SyncError, Trigger};
+use crate::why::Why;
 use crate::{pairs, zone};
 
 /// The module's tick: every source that syncs daily, its calendar fetched,
@@ -29,7 +30,7 @@ pub async fn run_due<F>(
     feed_of: impl Fn(&SourceRecord) -> F,
 ) -> TickResult
 where
-    F: Future<Output = Result<Vec<u8>, String>>,
+    F: Future<Output = Result<Vec<u8>, Why>>,
 {
     let by = By {
         trigger: Trigger::Schedule,

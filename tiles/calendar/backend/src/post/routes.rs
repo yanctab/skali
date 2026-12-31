@@ -16,7 +16,7 @@ use skali_module_api::{sqlx, Ctx, MailState};
 use super::look::{Look, LookInput};
 use super::mail_recipients::List;
 use super::names;
-use super::render::{render_png, NotDrawn};
+use super::render::{self, render_png, NotDrawn};
 use super::rows::{rename, rows, Day, Input, Misnamed, Names, Rows};
 use super::saved::{self, Fields};
 use super::settings::{self, Change, Settings};
@@ -171,7 +171,7 @@ pub(super) struct Made {
 pub(super) struct Refusal {
     pub reason: &'static str,
     /// The game whose row is too wide for the area.
-    pub game: Option<String>,
+    pub game: Option<render::Game>,
     /// The id of that row.
     pub row: Option<String>,
     /// Which of its names is to be shortened: `home` or `away`.
@@ -223,7 +223,9 @@ impl From<Result<Vec<u8>, Refusal>> for Drawn {
             picture_refused: refusal.as_ref().map(|refusal| refusal.reason),
             picture_refused_side: refusal.as_ref().and_then(|refusal| refusal.side),
             picture_refused_row: refusal.as_ref().and_then(|refusal| refusal.row.clone()),
-            picture_refused_game: refusal.and_then(|refusal| refusal.game),
+            picture_refused_game: refusal
+                .and_then(|refusal| refusal.game)
+                .map(|game| game.name),
         }
     }
 }

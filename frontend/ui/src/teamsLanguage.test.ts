@@ -407,3 +407,40 @@ describe("the Svenskalag tab in the chosen language", () => {
     },
   );
 });
+
+describe("a practice named in a sentence", () => {
+  const question = () =>
+    h(EntryQuestion, {
+      team: admin(1),
+      kind: "practice",
+      entry: admin(1).practices[0],
+      onConfirm: () => {},
+      onCancel: () => {},
+    });
+  const said = (language: string, page: () => Parameters<typeof renderToStaticMarkup>[0]) => {
+    setLanguage(language);
+    try {
+      return renderToStaticMarkup(page()).replace(/<[^>]+>/g, "");
+    } finally {
+      setLanguage("en");
+    }
+  };
+
+  it.each([
+    ["sv", "träningen måndag kl. 17:00–18:00 för Youth Red"],
+    ["en", "the practice Monday 17:00–18:00 of Youth Red"],
+  ])("is asked about with its time as %s writes it", (language, words) => {
+    expect(said(language, question)).toContain(words);
+  });
+
+  it.each([
+    ["sv", "träningen måndag kl. 17:00 i Youth Red"],
+    ["en", "practice Monday 17:00 of Youth Red"],
+  ])("names its buttons with its time as %s writes it", (language, words) => {
+    expect(said(language, () => roster([admin(1)]))).toContain(words);
+  });
+
+  it("keeps the time without kl. in its row", () => {
+    expect(said("sv", () => roster([admin(1)]))).toContain("Måndag 17:00–18:00");
+  });
+});

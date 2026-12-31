@@ -11,6 +11,9 @@ pub(super) struct Texts {
     pub no_picture: fn(&str) -> String,
     pub no_background: &'static str,
     pub games_do_not_fit: &'static str,
+    /// Why there is no picture when a name is too wide in a game.
+    pub home_too_wide: fn(&str) -> String,
+    pub away_too_wide: fn(&str) -> String,
     pub not_drawn: &'static str,
     /// The mail that says that the weekly mail is held, from the days of the
     /// weekend: its subject, and its text from the days, why and the what to do and the
@@ -53,6 +56,8 @@ const ENGLISH: Texts = Texts {
     no_picture: |why| format!("The picture could not be made: {why}."),
     no_background: "there is no background picture",
     games_do_not_fit: "the games do not fit in the picture's text area",
+    home_too_wide: |game| format!("the home team's name is too wide in {game}"),
+    away_too_wide: |game| format!("the opponent's name is too wide in {game}"),
     not_drawn: "the picture could not be drawn",
     held_subject: |days| format!("Weekly mail held: {days}"),
     held_text: |days, why, todo, page| {
@@ -95,6 +100,8 @@ const SWEDISH: Texts = Texts {
     no_picture: |why| format!("Bilden kunde inte göras: {why}."),
     no_background: "det finns ingen bakgrundsbild",
     games_do_not_fit: "matcherna får inte plats i bildens textyta",
+    home_too_wide: |game| format!("hemmalagets namn är för brett i {game}"),
+    away_too_wide: |game| format!("motståndarens namn är för brett i {game}"),
     not_drawn: "bilden gick inte att rita",
     held_subject: |days| format!("Veckoutskicket hålls: {days}"),
     held_text: |days, why, todo, page| {

@@ -14,6 +14,7 @@ use crate::saved::SavedFilter;
 use crate::source::{Event, GameMark, Kind, Skipped, Source, SourceRecord, Status};
 use crate::svenskalag::two_sides;
 use crate::sync::{By, Counts, Outcome, Run};
+use crate::why::Why;
 
 const SOURCE_COLUMNS: &str = "id, name, kind, settings, sync_daily,
     (SELECT count(*) FROM calendar.event e WHERE e.source_id = source.id) AS events";
@@ -407,12 +408,12 @@ pub async fn insert_run(
     source_id: i64,
     by: By,
     (started_at, finished_at): (DateTime<Utc>, DateTime<Utc>),
-    (result, counts, skipped, error): (Outcome, Counts, &[Skipped], Option<&str>),
+    (result, counts, skipped, why): (Outcome, Counts, &[Skipped], Option<Why>),
 ) -> Result<Run, sqlx::Error> {
     let row = sqlx::query(
         "INSERT INTO calendar.run (source_id, trigger, actor_user_id, started_at, finished_at,
-             result, added, updated, cancelled, deleted, error, skipped)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+             result, added, updated, cancelled, deleted, error, skipped, why)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          RETURNING *",
     )
     .bind(source_id)
@@ -425,8 +426,9 @@ pub async fn insert_run(
     .bind(counts.updated)
     .bind(counts.cancelled)
     .bind(counts.deleted)
-    .bind(error)
+    .bind(why.map(|why| why.to_string()))
     .bind(Json(skipped))
+    .bind(why.map(Json))
     .fetch_one(db)
     .await?;
     run(row)
@@ -451,6 +453,9 @@ fn run(row: PgRow) -> Result<Run, sqlx::Error> {
             deleted: row.try_get("deleted")?,
         },
         error: row.try_get("error")?,
+        why: row
+            .try_get::<Option<Json<Why>>, _>("why")?
+            .map(|Json(why)| why),
         skipped: row.try_get::<Json<Vec<Skipped>>, _>("skipped")?.0,
     })
 }

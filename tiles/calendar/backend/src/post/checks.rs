@@ -93,7 +93,7 @@ pub fn list(facts: Facts) -> Vec<Check> {
         // A missing background is told above, also when nothing is drawn
         if refusal.reason != "no_background" {
             checks.push(Check {
-                game: refusal.game.clone(),
+                game: refusal.game.as_ref().map(|game| game.name.clone()),
                 side: refusal.side,
                 ..blocking_check(refusal.reason)
             });

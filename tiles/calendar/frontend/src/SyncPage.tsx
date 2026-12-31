@@ -11,7 +11,7 @@ import {
   type TilePageProps,
 } from "@skali/kit";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Runs, type Run } from "./Runs";
+import { reason, Runs, type Run } from "./Runs";
 import { TeamsFirst, useTeamsSettingsOpen } from "./TeamsFirst";
 import { calendarTexts } from "./texts";
 
@@ -171,7 +171,7 @@ export function SourceSync({ source, sync, read, teamsOpen = false }: SourceSync
           )}
         </div>
       </div>
-      {run?.result === "failed" && <Message>{calendarTexts.syncFailed(run.error)}</Message>}
+      {run?.result === "failed" && <Message>{calendarTexts.syncFailed(reason(run))}</Message>}
       {message && <Message>{message}</Message>}
       {unread && <Message>{calendarTexts.syncsUnread(source.name)}</Message>}
       {status && <Runs runs={status.runs} />}

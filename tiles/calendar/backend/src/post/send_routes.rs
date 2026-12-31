@@ -12,6 +12,7 @@ use skali_module_api::Ctx;
 
 use super::hand::{self, Asked, Stop, ToEveryone};
 use super::mail_sendings::{self, Outcome};
+use super::names;
 use super::routes::{failed, refused};
 use crate::zone;
 
@@ -47,7 +48,7 @@ pub async fn preview(ctx: Ctx, body: Result<Json<Asked>, JsonRejection>) -> Resp
         "text": draft.mail.text,
         "png_base64": picture.map(|picture| STANDARD.encode(&picture.bytes)),
         "picture_refused": refusal.map(|refusal| refusal.reason),
-        "picture_refused_game": refusal.and_then(|refusal| refusal.game.as_deref()),
+        "picture_refused_game": refusal.and_then(|refusal| Some(refusal.game.as_ref()?.name.as_str())),
         "picture_refused_side": refusal.and_then(|refusal| refusal.side),
         "picture_refused_row": refusal.and_then(|refusal| refusal.row.as_deref()),
         "no_picture_line": draft.no_picture_line(),
@@ -99,7 +100,7 @@ pub async fn sendings(ctx: Ctx) -> Response {
         return failed();
     };
     let today = Utc::now().with_timezone(&zone::of(&ctx)).date_naive();
-    let Ok(held) = mail_sendings::held(ctx.db(), today).await else {
+    let Ok(held) = mail_sendings::held(ctx.db(), today, names::in_force(&ctx)).await else {
         return failed();
     };
     let ids: Vec<_> = sendings.iter().filter_map(|one| one.sent_by).collect();

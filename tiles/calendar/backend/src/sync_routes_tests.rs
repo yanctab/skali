@@ -1,5 +1,6 @@
 //! `POST /sync/sources/{id}`, fetched from a calendar server of the tests.
 
+use skali_module_api::serde_json::Value;
 use skali_testing::{json, run};
 
 use crate::fetch::tests::{calendar_answer, Server};
@@ -78,6 +79,48 @@ fn sync_now_fetches_and_syncs_one_source_and_confirm_runs_a_stopped_sync_through
                 3,
                 0,
                 404
+            )
+        );
+    });
+}
+
+/// The page says why in the reader's language, so it is given the reason as
+/// a code, with what the sentence names.
+#[test]
+fn a_run_that_changed_nothing_says_why_as_a_code() {
+    run(async {
+        // Three events, then no calendar at all, then none of the events
+        let fetches = std::sync::atomic::AtomicUsize::new(0);
+        let server = Server::start(move |_| {
+            match fetches.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+                0 => calendar_answer(&calendar(&["a", "b", "c"])),
+                1 => calendar_answer(b"no calendar"),
+                _ => calendar_answer(&calendar(&[])),
+            }
+        })
+        .await;
+        let app = crate::test_support::app().await;
+        let admin = app.admin().await;
+        let source = json!({ "name": "club", "kind": "svenskalag", "url": server.address });
+        app.send(&admin, "POST", "/admin/sources", source).await;
+        let mut said = Vec::new();
+        for _ in 0..3 {
+            let body = json!({ "confirm": false });
+            let answer = app.send(&admin, "POST", "/sync/sources/1", body).await;
+            said.push(answer.body["why"].clone());
+        }
+        let status = app.get(&admin, "/sync/sources/1").await.body;
+        let from = said[2]["from"].clone();
+        assert_eq!(
+            (said, status["runs"][1]["why"].clone(), from.is_string()),
+            (
+                vec![
+                    Value::Null,
+                    json!({ "code": "not_a_calendar" }),
+                    json!({ "code": "would_delete", "deleted": 3, "stored": 3, "from": from }),
+                ],
+                json!({ "code": "not_a_calendar" }),
+                true
             )
         );
     });

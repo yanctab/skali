@@ -328,6 +328,20 @@ export const en = {
   nothingChanged: "Nothing changed",
   runCounts: (added: number, updated: number, cancelled: number, deleted: number) =>
     `${added} added, ${updated} updated, ${cancelled} cancelled, ${deleted} deleted`,
+  whyConnectTimedOut: "could not connect to the calendar server within 30 seconds",
+  whyTimedOut: "the calendar server did not answer within 60 seconds",
+  whyRedirected: "the calendar address redirects to one that is not https, or more than 5 times",
+  whyAddressNotHttps: "the calendar address is not an https address",
+  whyUnreachable: "could not connect to the calendar server",
+  whyNotFetched: "could not fetch the calendar",
+  whyFileNotRead: "could not read the file",
+  whyServerAnswered: (status: number) => `the calendar server answered ${status}`,
+  whyTooLarge: (megabytes: number) => `the calendar is larger than ${megabytes} MB`,
+  whyNotACalendar: "the feed is not a calendar, or it is cut off",
+  whyNotUtf8: "the feed is not UTF-8 text",
+  whyNotWritten: "the events could not be written",
+  whyWouldDelete: (deleted: number, stored: number, from: string) =>
+    `it would delete ${deleted} of the ${stored} stored events from ${from} on, which is more than half`,
   runWhy: (error: string | null) => `Why: ${error}.`,
   runWhyStopped: (error: string | null, counts: string) =>
     `Why: ${error}. It would have been ${counts}.`,

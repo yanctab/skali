@@ -40,6 +40,7 @@ export const en = {
   addPractice: "Add practice",
   toTeam: (team: string) => `to ${team}`,
   coachOfTeam: (name: string, team: string) => `coach ${name} of ${team}`,
+  dayAndTime: (day: string, time: string) => `${day} ${time}`,
   practiceOfTeam: (when: string, team: string) => `practice ${when} of ${team}`,
   teamDeleted: (team: string) => `${team} is deleted.`,
   teamRemoved: (team: string) => `${team} is removed. It is under Removed teams, further down.`,
