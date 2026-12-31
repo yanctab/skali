@@ -1081,8 +1081,10 @@ Above "Filters" stand, always in view:
   no coach names, so has no chips. A coach is listed by name; one person is one linked user, and a
   coach linked to no user is one person for each team. Where two people have the same name, each has
   their teams after it, as in "Kim Berg (P12)"; names that differ only in case or spaces are the
-  same, as halls are. A person who is one linked user is listed under the user's name, whatever
-  their coach rows are called.
+  same, as halls are. A linked coach is shown under their user name everywhere on the game
+  schedule, whatever their coach rows are called: in the chips, in a game's details, in the shared
+  coaches of a clash and in [group mode](#group-mode); one whom a team has in two rows is named
+  once. A coach who is not linked keeps the name on their coach row.
 - **Clashes** and **Same day in different halls**: a ticked box narrows the list to the coming matches
   that match it, and with both ticked to those that match either. "Same day in different halls" is a
   match on a day on which its team, or one of its coaches, has matches in two halls or more; a match
