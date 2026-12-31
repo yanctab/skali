@@ -13,7 +13,7 @@ export interface Changes {
   onEdit: (event: CalendarEvent) => void;
   onDelete: (event: CalendarEvent) => void;
   /** Says whether an event tagged "may be a game" is one. Settles when done. */
-  onMark: (event: CalendarEvent, game: boolean) => Promise<void>;
+  onMark: (event: CalendarEvent, game: boolean | null) => Promise<void>;
   /** The events being deleted, by id: their Delete waits. */
   removing?: ReadonlySet<number>;
 }
@@ -173,6 +173,7 @@ const refusals: Record<string, () => string> = {
   event_unknown: () => calendarTexts.eventGone,
   event_imported: () => calendarTexts.eventFromFeed,
   not_tagged: () => calendarTexts.alreadyMarked,
+  not_marked: () => calendarTexts.notMarked,
 };
 
 export function refusal(error: unknown): string {

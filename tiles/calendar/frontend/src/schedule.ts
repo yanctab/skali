@@ -22,6 +22,8 @@ export interface CalendarEvent {
   series: string | null;
   /** Tagged "may be a game": the title has two sides and nobody has said. */
   maybe_game?: boolean;
+  /** A user has said whether it is a game, which can be taken back. */
+  marked?: boolean;
   title: string;
   // Local times of the club's timezone, as `2027-08-16T10:00:00+02:00`: they
   // are shown as written, not in the reader's timezone

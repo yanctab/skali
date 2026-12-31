@@ -165,6 +165,7 @@ pub fn module() -> Module {
             Route::put("/events/{id}", "edit", manual::update),
             Route::delete("/events/{id}", "edit", manual::delete),
             Route::put("/events/{id}/game", "edit", mark::put),
+            Route::post("/events/{id}/unmark", "edit", mark::unmark),
             Route::get("/events/{id}/description", "read", api::read_description),
             Route::get("/filter", "read", |ctx: Ctx| saved::read(ctx, "calendar")),
             Route::put("/filter", "read", |ctx: Ctx, body| {

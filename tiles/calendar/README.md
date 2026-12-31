@@ -77,7 +77,7 @@ user and group that held a grant of `calendar-admin` then, so that they keep the
 | `calendar.games.read` | read the matches and cups, and their seasons and team names | public | `games` |
 | `calendar.games.reschedule` | ask for a new time of a game: keep drafts and check suggestions. The caller must also be linked to a coach of one of the game's teams, or be an admin ([asking for a new time](#asking-for-a-new-time)) | logged in | `games` |
 | `calendar.games.handle` | be picked to receive the requests for new game times | logged in | `games-handle` |
-| `calendar.edit` | add, edit and delete manual events, and mark an event that [may be a game](#may-be-a-game) | logged in | `calendar-edit` |
+| `calendar.edit` | add, edit and delete manual events, and mark an event that [may be a game](#may-be-a-game) or take the mark back | logged in | `calendar-edit` |
 | `calendar.sync` | list the sources and sync them | logged in | `calendar-sync` |
 | `calendar.runs.read` | read a source's settings without the calendar address, and its run log | logged in | `calendar-sync` |
 | `calendar.configure` | list, add, change and delete sources | logged in | `calendar-admin` |
@@ -270,10 +270,16 @@ the event's details:
   game schedule, and at a home venue in the weekend post.
 - **Not a game**: the tag and the two sides go, and it stays an `event`.
 
-The mark cannot be undone. A sync keeps it, kind and sides, for as long as the title is the same;
-an event with a changed title is read anew. Events stored before there was a tag are tagged by the
-next sync that reads them from the feed, and keep their ids; events from before the sync window
-are not read again, and stay as they are.
+A sync keeps the mark, kind and sides, for as long as the title is the same; an event with a
+changed title is read anew.
+
+A marked event's details have **Take back the mark**, for who has `calendar.edit`; an event that was
+never marked has no such button. It clears the mark as if the event had never been marked: it is an
+`event` again, tagged may be a game, with the two sides of its title, and so out of the game schedule
+and the weekend post. It can be marked again, and the next sync keeps it tagged and unmarked.
+
+Events stored before there was a tag are tagged by the next sync that reads them from the feed, and
+keep their ids; events from before the sync window are not read again, and stay as they are.
 
 ## Fetching
 
@@ -369,7 +375,8 @@ A run is `{"id", "trigger", "started_at", "finished_at", "result", "added", "upd
 
 An event is `{"id", "origin", "kind", "status", "team", "home", "away", "series", "title",
 "starts_at", "ends_at", "all_day", "gathers_at", "venue"}`, its times in the club's timezone, and
-`"maybe_game": true` while it is tagged [may be a game](#may-be-a-game). The
+`"maybe_game": true` while it is tagged [may be a game](#may-be-a-game), and
+`"marked": true` while it is marked as a game or not a game. The
 description is not given: it is free text of many people, and is read one event at a time.
 
 | Route | Permission | Answers |
@@ -401,6 +408,7 @@ A parameter that cannot be read is `400` with `date_invalid`, `season_invalid`, 
 | `PUT /events/{id}` with all the fields | `calendar.edit` | replaces the event: `200` with it |
 | `DELETE /events/{id}` | `calendar.edit` | `204` |
 | `PUT /events/{id}/game` with `{"game": true}` | `calendar.edit` | marks an event that [may be a game](#may-be-a-game): `200` with it as [`GET /events`](#reading-events) gives it, and `calendar.event.marked` in the audit log, with `game` as detail. `404 {"reason": "event_unknown"}`; `409 {"reason": "not_tagged"}` for one that is not tagged, such as one marked already; `400 {"reason": "mark_invalid"}` |
+| `POST /events/{id}/unmark` with `{}` | `calendar.edit` | takes the mark back: `200` with the event, tagged again, and `calendar.event.unmarked` in the audit log, without details. `404 {"reason": "event_unknown"}`; `409 {"reason": "not_marked"}` for one that is not marked |
 
 They refuse with `400 {"reason": "title_empty"}`, `"time_invalid"`, `"end_before_start"` or
 `"event_invalid"` (not of this shape), `404 {"reason": "event_unknown"}` and, for an

@@ -184,7 +184,7 @@ fn sides(title: &str) -> Sides {
 }
 
 /// The two sides of a title of the form `A - B`, which may name a game.
-fn two_sides(title: &str) -> Option<(String, String)> {
+pub(crate) fn two_sides(title: &str) -> Option<(String, String)> {
     let (left, right) = title.split_once(" - ")?;
     let (left, right) = (left.trim(), right.trim());
     let both = !left.is_empty() && !right.is_empty();
