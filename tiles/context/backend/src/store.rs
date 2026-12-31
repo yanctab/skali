@@ -46,9 +46,15 @@ impl Known {
     /// When the page was fetched from the source's site. What is remembered
     /// of another site, which the start address has moved from, is none.
     pub fn fetched_from(&self, source: &Source) -> Option<DateTime<Utc>> {
+        self.address(source).map(|_| self.fetched)
+    }
+
+    /// The address the page was asked for or found at, if it is of the
+    /// source's site.
+    pub fn address(&self, source: &Source) -> Option<Url> {
         Url::parse(&self.url)
-            .is_ok_and(|url| links::ours(&url, source))
-            .then_some(self.fetched)
+            .ok()
+            .filter(|url| links::ours(url, source))
     }
 }
 

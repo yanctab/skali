@@ -1,6 +1,6 @@
 //! Fetching pages of the source into the library.
 
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -110,9 +110,9 @@ enum Reply {
         url: Url,
     },
     Gone,
-    /// A redirect to another page: its path, if it is one to crawl, and its
-    /// address, if it is of another site.
-    Moved(Option<String>, Option<Url>),
+    /// A redirect to another page: its path and address, if it is one to
+    /// crawl, and its address, if it is of another site.
+    Moved(Option<(String, Url)>, Option<Url>),
 }
 
 /// The address of another website that a redirect from `url` leads to, if it
@@ -149,7 +149,7 @@ async fn ask(client: &Client, url: &Url, path: &str, source: &Source) -> Result<
         let target = links::normalise(&location, &url, source);
         if target.as_deref() != Some(path) {
             let away = elsewhere(&url, &location, source);
-            return Ok(Reply::Moved(target, away));
+            return Ok(Reply::Moved(target.zip(url.join(&location).ok()), away));
         }
         url = url
             .join(&location)
@@ -215,6 +215,17 @@ impl Queue {
             self.paths.push_front(path);
         }
     }
+}
+
+/// Where the start page was last found: the address it was fetched at, or
+/// that of the page it redirects to.
+fn home_of(known: &BTreeMap<String, Known>, source: &Source) -> Option<Url> {
+    let start_page = known.get("/")?;
+    let found = match &start_page.redirect_to {
+        Some(target) => known.get(target)?,
+        None => start_page,
+    };
+    found.address(source)
 }
 
 /// What a run sets out from.
@@ -482,6 +493,10 @@ async fn walk(
     if !named {
         set_out(&mut queue, &known);
     }
+    // Where each page that a link was found to is fetched, and where the
+    // others are: where the start page is
+    let mut found_at: HashMap<String, Url> = HashMap::new();
+    let mut home = home_of(&known, &source).unwrap_or_else(|| start.clone());
     let mut told = 0;
     let mut asked_for = 0;
     let max = options.max.unwrap_or(source.max_pages);
@@ -520,7 +535,12 @@ async fn walk(
             }
             continue;
         }
-        let url = start
+        // The start page is always asked for at the start address
+        let at = match path.as_str() {
+            "/" => &start,
+            _ => found_at.get(&path).unwrap_or(&home),
+        };
+        let url = at
             .join(&path)
             .map_err(|_| format!("{path} is no address"))?;
         // Readable while the run goes on, and kept if it is cut off
@@ -560,22 +580,30 @@ async fn walk(
             // Stops before any other page is asked for, and nothing is noted:
             // what the library holds stays, and the start page is still due
             Reply::Moved(_, Some(away)) if path == "/" => return Err(leads_away(&away)),
-            Reply::Moved(target, _) => {
-                store::away(db, &path, url.as_str(), Away::Moved(target.as_deref()), now)
+            Reply::Moved(moved, _) => {
+                let target = moved.as_ref().map(|(path, _)| path.as_str());
+                store::away(db, &path, url.as_str(), Away::Moved(target), now)
                     .await
                     .map_err(|_| format!("could not remember where {path} moved"))?;
                 counts.removed += u32::from(held);
-                let went = match &target {
+                let went = match target {
                     Some(target) => format!("moved to {target}"),
                     None => "moved to a page that is not crawled".to_string(),
                 };
-                if let Some(target) = target {
+                if let Some((target, address)) = moved {
+                    if path == "/" {
+                        home = address.clone();
+                    }
+                    found_at.insert(target.clone(), address);
                     queue.add_next(target);
                 }
                 tell(queue.paths.len(), &went);
                 continue;
             }
         };
+        if path == "/" {
+            home = url.clone();
+        }
         // Each once, in the order of the page
         let mut linked = HashSet::new();
         let links: Vec<String> = extract::links(&html)
@@ -584,7 +612,10 @@ async fn walk(
             .filter(|path| linked.insert(path.clone()))
             .collect();
         if !named {
-            links.iter().for_each(|found| queue.add(found.clone()));
+            for found in &links {
+                found_at.entry(found.clone()).or_insert_with(|| url.clone());
+                queue.add(found.clone());
+            }
         }
         let extracted = extract::extract(&html, &url, &source);
         let page = Page {

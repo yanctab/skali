@@ -28,7 +28,7 @@ pub fn ours(url: &Url, source: &Source) -> bool {
 /// The path on the source's site that `href`, found on the page at `page`,
 /// leads to, if it is a page to crawl: without query and fragment, and
 /// without a slash at the end. An address of the same site under another
-/// name counts as the start address.
+/// name leads to the same path.
 pub fn normalise(href: &str, page: &Url, source: &Source) -> Option<String> {
     let url = page.join(href.trim()).ok()?;
     // A link within the page leads to no other one
