@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{team, with_teams};
+use common::{accounts, team, with_teams};
 use skali_module_api::serde_json::Value;
 use skali_module_api::sqlx;
 use skali_testing::{json, run, Caller, TestApp};
@@ -36,6 +36,7 @@ async fn schedule() -> (TestApp, Caller, Caller) {
     p12.coaches[0].user = Some(5);
     let app = with_teams(vec![p12, team(2, "F11", &[])]).await;
     let admin = app.admin().await;
+    accounts(&app, &[(5, "Kim Berg")]).await;
     for (team, hall) in [("P12", "North Hall"), ("F11", "South Hall")] {
         let event = json!({
             "kind": "match", "team": team, "title": "A game", "venue": hall,

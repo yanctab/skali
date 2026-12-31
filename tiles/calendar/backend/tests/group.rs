@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{team, with_teams};
+use common::{accounts, team, with_teams};
 use skali_module_api::serde_json::Value;
 use skali_testing::{json, run, Caller, TestApp};
 
@@ -21,6 +21,7 @@ async fn schedule() -> (TestApp, Caller) {
     }
     let app = with_teams(teams).await;
     let admin = app.admin().await;
+    accounts(&app, &[(5, "Kim Berg"), (6, "Bo Ek")]).await;
     let games = [
         ("F11", 10, "North Hall"),
         ("P12", 10, "South Hall"),

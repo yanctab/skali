@@ -26,6 +26,23 @@ pub fn team(id: i64, name: &str, coaches: &[&str]) -> Team {
     }
 }
 
+/// The accounts of the users that coaches are linked to, each an id and a name.
+/// A linked coach is offered under the name of their user.
+#[allow(dead_code)] // Not every test binary uses it
+pub async fn accounts(app: &TestApp, users: &[(i64, &str)]) {
+    for (id, name) in users {
+        skali_module_api::sqlx::query(
+            "INSERT INTO skali.users (id, email, display_name) OVERRIDING SYSTEM VALUE
+             VALUES ($1, 'user' || $1 || '@club.example', $2)",
+        )
+        .bind(id)
+        .bind(name)
+        .execute(app.db())
+        .await
+        .unwrap();
+    }
+}
+
 /// The calendar in a build where `teams` has these teams.
 #[allow(dead_code)] // Not every test binary uses it
 pub async fn with_teams(teams: Vec<Team>) -> TestApp {

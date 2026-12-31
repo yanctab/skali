@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use chrono_tz::Tz;
 use skali_module_api::serde::Serialize;
-use skali_module_api::UserId;
+use skali_module_api::{DisplayNames, UserId};
 use tile_teams_api::Team;
 
 use crate::events::Listed;
@@ -62,12 +62,13 @@ pub struct Person {
 /// What tells two coaches apart: the linked user, else the team and the name.
 type Identity<'a> = (Option<UserId>, i64, &'a str);
 
-/// The names one person is written with, and the teams they coach.
-type Coached<'a> = (BTreeSet<&'a str>, BTreeSet<String>);
+/// What one person is called, and the teams they coach.
+type Coached<'a> = (&'a str, BTreeSet<String>);
 
 /// Every coach of the calendar's paired `teams`, by name. One person is one
-/// linked user; a coach linked to none is one person for each team.
-pub fn people(teams: &HashMap<String, Team>) -> Vec<Person> {
+/// linked user, called by their name in `users`; a coach linked to none is one
+/// person for each team.
+pub fn people(teams: &HashMap<String, Team>, users: &DisplayNames) -> Vec<Person> {
     let mut known: BTreeMap<Identity, Coached> = BTreeMap::new();
     for (calendar, team) in teams {
         for coach in &team.coaches {
@@ -75,19 +76,21 @@ pub fn people(teams: &HashMap<String, Team>) -> Vec<Person> {
                 Some(user) => (Some(user), 0, ""),
                 None => (None, team.id, coach.name.as_str()),
             };
-            let (names, coached) = known.entry(key).or_default();
-            names.insert(&coach.name);
+            let name = coach.user.and_then(|user| users.get(&user));
+            let (_, coached) = known
+                .entry(key)
+                .or_insert_with(|| (name.unwrap_or(&coach.name), BTreeSet::new()));
             coached.insert(calendar.clone());
         }
     }
-    // A person of more than one name is called by the first of them
     let known: Vec<_> = known
         .into_iter()
-        .filter_map(|((user, ..), (names, coached))| Some((names.first().copied()?, user, coached)))
+        .map(|((user, ..), (name, coached))| (name, user, coached))
         .collect();
     let mut people: BTreeMap<String, Person> = BTreeMap::new();
     for (name, user, coached) in &known {
-        let shared = known.iter().filter(|(other, ..)| other == name).count() > 1;
+        let others = known.iter().map(|(other, ..)| compared(other));
+        let shared = others.filter(|other| *other == compared(name)).count() > 1;
         let label = if shared {
             let teams: Vec<_> = coached.iter().map(String::as_str).collect();
             format!("{name} ({})", teams.join(", "))
@@ -167,7 +170,8 @@ fn by_halls(halls: Halls, mark: Mark) -> Option<Mark> {
     }
 }
 
-/// What two venues are compared by: without case and spaces.
+/// What two venues, teams or coach names are compared by: without case and
+/// spaces.
 fn compared(text: &str) -> String {
     text.split_whitespace()
         .flat_map(str::chars)

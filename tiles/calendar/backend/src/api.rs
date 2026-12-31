@@ -635,7 +635,10 @@ pub async fn pickable(
 ) -> Result<Vec<Person>, sqlx::Error> {
     let with_games = events::teams(ctx.db(), Some(&GAMES)).await?;
     paired.retain(|name, _| with_games.contains(name));
-    Ok(clashes::people(&paired))
+    let coaches = paired.values().flat_map(|team| &team.coaches);
+    let linked: Vec<UserId> = coaches.filter_map(|coach| coach.user).collect();
+    let users = ctx.display_names(&linked).await?;
+    Ok(clashes::people(&paired, &users))
 }
 
 /// `GET /games/coaches`.
