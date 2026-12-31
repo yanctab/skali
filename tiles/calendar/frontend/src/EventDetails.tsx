@@ -2,6 +2,7 @@ import {
   Badge,
   Button,
   ColourDot,
+  ConfirmDialog,
   DetailPane,
   Hint,
   Message,
@@ -71,6 +72,8 @@ interface EventDetailsProps extends Omit<FactsProps, "event" | "description" | "
   /** Reads the description of the event with an id. */
   read: (id: number) => Promise<string>;
   onClose: () => void;
+  /** Asked before the pane closes: true keeps it open. */
+  holds?: () => boolean;
   /** The event's form, shown in place of its facts while it is edited. */
   editing?: { title: string; form: ReactNode } | null;
   /** What stands beside the calendar while no event is opened. */
@@ -109,12 +112,13 @@ function when(event: CalendarEvent): [string, ReactNode][] {
  * edited there too.
  */
 export function EventDetails(props: EventDetailsProps) {
-  const { event, read, editing, onClose, aside, children, ...facts } = props;
+  const { event, read, editing, onClose, holds, aside, children, ...facts } = props;
   return (
     <DetailPane
       open={event !== null}
       title={editing?.title ?? event?.title ?? ""}
       onClose={onClose}
+      holds={holds}
       aside={aside}
       // One of its own for each event, so that the next one takes over nothing
       detail={
@@ -128,6 +132,28 @@ export function EventDetails(props: EventDetailsProps) {
     >
       {children}
     </DetailPane>
+  );
+}
+
+/** Asked before the pane closes on a form with something typed in it. */
+export function UnsavedQuestion({
+  title,
+  onDiscard,
+  onKeep,
+}: {
+  title: string;
+  onDiscard: () => void;
+  onKeep: () => void;
+}) {
+  return (
+    <ConfirmDialog
+      destructive
+      confirmLabel={calendarTexts.discard}
+      onConfirm={onDiscard}
+      onCancel={onKeep}
+    >
+      {calendarTexts.askDiscard(title)}
+    </ConfirmDialog>
   );
 }
 

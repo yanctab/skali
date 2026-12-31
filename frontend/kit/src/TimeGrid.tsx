@@ -1,5 +1,6 @@
 import { Fragment, type CSSProperties, type ReactNode } from "react";
 import {
+  allGames,
   clockOf,
   dayOf,
   dotsOf,
@@ -9,6 +10,7 @@ import {
   longDay,
   marksOf,
   openName,
+  partsByName,
   tones,
   type GridEvent,
 } from "./calendar";
@@ -320,20 +322,20 @@ interface CrowdProps {
 function Crowd({ day, events, style, onPick }: CrowdProps) {
   const time = clockOf(events[0]!.startsAt);
   const marks = marksOf(events);
+  const games = allGames(events);
+  const showDay = games ? kitTexts.showGameDay : kitTexts.showDay;
   return (
     <div className="relative flex min-w-0 flex-col px-px" style={style}>
       <button
         type="button"
-        aria-label={[kitTexts.showDay(events.length, time, longDay(day)), ...marks.words].join(
-          ", ",
-        )}
+        aria-label={[showDay(events.length, time, longDay(day)), ...marks.words].join(", ")}
         title={events.map((event) => inOneLine(clockOf(event.startsAt), event)).join("\n")}
         onClick={onPick}
         className="flex w-full flex-auto cursor-pointer flex-col rounded-field border border-muted bg-surface px-1.5 text-left text-badge leading-tight text-text hover:bg-primary-tint"
       >
         <span>
           <span className="mr-1 font-semibold tabular-nums">{time}</span>
-          {kitTexts.eventCount(events.length)}
+          {(games ? kitTexts.gameCount : kitTexts.eventCount)(events.length)}
         </span>
         <span aria-hidden className="flex flex-wrap items-center gap-1">
           {dotsOf(events).map(([key, look]) => (
@@ -357,9 +359,20 @@ function Crowd({ day, events, style, onPick }: CrowdProps) {
  */
 function Block({ event, time, style, className = "" }: BlockProps) {
   const { fill, edge } = tones[event.tone];
-  // A long word breaks at a syllable, with a hyphen, in the language of the page;
-  // one with none known breaks only where it would overflow
-  const box = `relative w-full flex-auto rounded-field border-l-3 px-1.5 py-0.5 text-sm hyphens-auto wrap-break-word ${fill} ${edge} ${event.struck ? "text-muted line-through" : "text-text"}`;
+  // In a grid under 56rem a long word breaks at a syllable, with a hyphen, in
+  // its language; in a wider one, and one with none known, only where it would
+  // overflow
+  const box = `relative w-full flex-auto rounded-field border-l-3 px-1.5 py-0.5 text-sm wrap-break-word hyphens-auto @4xl:hyphens-manual ${fill} ${edge} ${event.struck ? "text-muted line-through" : "text-text"}`;
+  const named = (text: string) =>
+    partsByName(text, event.names?.words ?? []).map((part, index) =>
+      part.name ? (
+        <span key={index} lang={event.names!.lang}>
+          {part.text}
+        </span>
+      ) : (
+        part.text
+      ),
+    );
   const words = (
     <>
       {/* The marks first: they are what is looked for */}
@@ -384,12 +397,12 @@ function Block({ event, time, style, className = "" }: BlockProps) {
           <span className="flex h-lh shrink-0 items-center">
             <ColourDot colour={event.colour} />
           </span>
-          <span className="min-w-0">{event.title}</span>
+          <span className="min-w-0">{named(event.title)}</span>
         </span>
       ) : (
-        event.title
+        named(event.title)
       )}
-      {event.detail && <span className="block text-muted">{event.detail}</span>}
+      {event.detail && <span className="block text-muted">{named(event.detail)}</span>}
       <span className="sr-only">
         {!event.writeKind && `, ${event.kind}`}
         {event.struck && `, ${kitTexts.cancelled}`}

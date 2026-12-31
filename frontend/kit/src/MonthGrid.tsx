@@ -1,5 +1,6 @@
 import { MessageSquare, TriangleAlert } from "lucide-react";
 import {
+  allGames,
   clockOf,
   dayOf,
   dotsOf,
@@ -82,7 +83,10 @@ export function MonthGrid({ month, events, today, limit = 3, onPickDay }: MonthG
                   aria-label={[
                     longDay(day),
                     day === today && kitTexts.today,
-                    onThatDay.length > 0 && kitTexts.eventCount(onThatDay.length),
+                    onThatDay.length > 0 &&
+                      (allGames(onThatDay) ? kitTexts.gameCount : kitTexts.eventCount)(
+                        onThatDay.length,
+                      ),
                     ...marks.words,
                   ]
                     .filter(Boolean)

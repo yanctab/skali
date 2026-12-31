@@ -47,8 +47,8 @@ function contrast(one: Paint, other: Paint): number {
 }
 
 /** The fill of an event's card in a day or a week, as the kit's class for it. */
-const cardFill = (tone: "primary" | "secondary" | "accent" | "neutral") =>
-  /rounded-field border-l-3[^"]* (bg-[a-z-]+(?:\/\d+)?) /.exec(
+const cardFill = (tone: "primary" | "secondary" | "accent" | "neutral") => {
+  const box = /rounded-field border-l-3[^"]*/.exec(
     renderToStaticMarkup(
       h(TimeGrid, {
         days: ["2027-08-16"],
@@ -65,7 +65,11 @@ const cardFill = (tone: "primary" | "secondary" | "accent" | "neutral") =>
         ],
       }),
     ),
-  )![1]!;
+  )![0];
+  // A half seen colour is laid over the surface's own as a gradient of one colour
+  const [, fill] = / from-([a-z-]+\/\d+) /.exec(box) ?? / bg-([a-z-]+(?:\/\d+)?) /.exec(box)!;
+  return `bg-${fill}`;
+};
 
 describe("the Not final mark", () => {
   const mark = renderToStaticMarkup(h(ClashMark, { kind: "not-final" }));

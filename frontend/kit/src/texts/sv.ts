@@ -1,6 +1,7 @@
 import type { en } from "./en";
 
 const events = (count: number) => `${count} ${count === 1 ? "aktivitet" : "aktiviteter"}`;
+const games = (count: number) => `${count} ${count === 1 ? "match" : "matcher"}`;
 
 export const sv: typeof en = {
   cancel: "Avbryt",
@@ -24,6 +25,7 @@ export const sv: typeof en = {
   toReview: "Att granska",
   movesTo: "flyttas till",
   eventCount: events,
+  gameCount: games,
   noEventsThisWeek: "Inga aktiviteter den här veckan",
   until: (end: string) => `Till ${end}`,
   search: "Sök",
@@ -35,4 +37,5 @@ export const sv: typeof en = {
   addAt: (time, day) => `Lägg till kl. ${time}, ${day}`,
   openEvent: (event, day) => `Öppna ${event}, ${day}`,
   showDay: (count, time, day) => `${events(count)} kl. ${time}, ${day}: visa dagen`,
+  showGameDay: (count, time, day) => `${games(count)} kl. ${time}, ${day}: visa dagen`,
 };

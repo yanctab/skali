@@ -62,7 +62,7 @@ function chosenValue({ by_hand, team_id }: CalendarTeam): string | number {
   return team_id ?? noTeam;
 }
 
-/** What is done in a team list: a key, a pointer, another choice, or leaving it. */
+/** What is done in a list of the tab: a key, a pointer, another choice, or leaving it. */
 export type Choice =
   | { type: "key"; key: string; altKey: boolean }
   | { type: "pointer" }
@@ -90,9 +90,9 @@ function movesList(key: string): boolean {
 }
 
 /**
- * What a team list holding `stored` shows and saves after `choice`. Keys that
- * move through it save nothing until Enter or leaving it: each team passed is
- * no choice. What is picked with a pointer, or in the opened list, is one.
+ * What a list holding `stored` shows and saves after `choice`. Keys that move
+ * through it save nothing until Enter or leaving it: each entry passed is no
+ * choice. What is picked with a pointer, or in the opened list, is one.
  */
 export function choose(
   moved: Moved,
@@ -116,15 +116,15 @@ export function choose(
   return { moved: movesList(key) ? { value, moving: true } : moved };
 }
 
-interface PairSelectProps {
+interface ChoiceSelectProps {
   stored: string;
-  disabled: boolean;
+  disabled?: boolean;
   onSave: (value: string) => void;
   children: ReactNode;
 }
 
-/** A list of teams that saves only on a real choice. */
-function PairSelect({ stored, disabled, onSave, children }: PairSelectProps) {
+/** A list that saves only on a real choice. */
+function ChoiceSelect({ stored, disabled, onSave, children }: ChoiceSelectProps) {
   // A ref too: a key and its change come before the list is drawn again
   const moved = useRef<Moved>(null);
   const [shown, setShown] = useState<string | null>(null);
@@ -267,7 +267,7 @@ export function CalendarTeamList({ pairs, pair, recolour, teamsOpen }: CalendarT
                 {/* One width, whatever the longest name in the list */}
                 <div className="w-full sm:w-88">
                   <FormField label={calendarTexts.teamFor(team.name)}>
-                    <PairSelect
+                    <ChoiceSelect
                       stored={String(chosenValue(team))}
                       disabled={roster.length === 0}
                       onSave={(value) =>
@@ -285,27 +285,30 @@ export function CalendarTeamList({ pairs, pair, recolour, teamsOpen }: CalendarT
                           {labelled(other)}
                         </option>
                       ))}
-                    </PairSelect>
+                    </ChoiceSelect>
                   </FormField>
                 </div>
-                <FormField label={calendarTexts.colourFor(team.name)}>
-                  <Select
-                    value={team.colour ?? ""}
-                    onChange={(event) =>
-                      write(
-                        recolour(team.name, Number(event.target.value)),
-                        calendarTexts.colourSaved(team.name),
-                        calendarTexts.colourNotSaved,
-                      )
-                    }
-                  >
-                    {teamColours.map((colour) => (
-                      <option key={colour} value={colour}>
-                        {calendarTexts.colourName(colour)}
-                      </option>
-                    ))}
-                  </Select>
-                </FormField>
+                {/* One width, whatever the name of the colour */}
+                <div className="w-full sm:w-40">
+                  <FormField label={calendarTexts.colourFor(team.name)}>
+                    <ChoiceSelect
+                      stored={String(team.colour ?? "")}
+                      onSave={(value) =>
+                        write(
+                          recolour(team.name, Number(value)),
+                          calendarTexts.colourSaved(team.name),
+                          calendarTexts.colourNotSaved,
+                        )
+                      }
+                    >
+                      {teamColours.map((colour) => (
+                        <option key={colour} value={colour}>
+                          {calendarTexts.colourName(colour)}
+                        </option>
+                      ))}
+                    </ChoiceSelect>
+                  </FormField>
+                </div>
               </div>
             </li>
           ))}

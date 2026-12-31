@@ -147,6 +147,8 @@ export const en = {
   kind: "Kind",
   teamHint: "Pick one or type a new one. Empty for a club event.",
   cancelForm: "Cancel",
+  askDiscard: (title: string) => `The changes to ${title} are not saved. Discard them?`,
+  discard: "Discard changes",
   gatheringHint: "Empty when it is at the start.",
   titleNeeded:
     "The event needs a title. A match or a cup with both a home and an away team can do without one.",

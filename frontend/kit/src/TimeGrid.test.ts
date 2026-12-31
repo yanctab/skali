@@ -145,7 +145,7 @@ describe("the time grid", () => {
     const html = grid(event("Idrottshallen Skogsby", "16T10:00", "16T11:00"));
     const box = /<div class="(relative w-full [^"]*)">/.exec(html)?.[1] ?? "";
     // The last resort, for a word with no syllables known, only breaks what overflows
-    expect([/\bhyphens-auto\b/.test(box), /wrap-anywhere|break-all/.test(box)]).toEqual([
+    expect([/(^| )hyphens-auto( |$)/.test(box), /wrap-anywhere|break-all/.test(box)]).toEqual([
       true,
       false,
     ]);

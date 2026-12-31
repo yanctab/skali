@@ -14,7 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AskForNewTime } from "./AskForNewTime";
 import { CalendarViews } from "./CalendarViews";
 import { ClashCounters, NextClashes } from "./Clashes";
-import { EventDetails, readDescription } from "./EventDetails";
+import { EventDetails, readDescription, UnsavedQuestion } from "./EventDetails";
 import { EventForm } from "./EventForm";
 import {
   dayToAdd,
@@ -215,6 +215,13 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     asked: number;
     inPane: boolean;
   } | null>(null);
+  // Whether the form in the pane has something that closing it would lose, and
+  // whether it is being asked about
+  const typed = useRef(false);
+  const takeUnsaved = useCallback((unsaved: boolean) => {
+    typed.current = unsaved;
+  }, []);
+  const [discarding, setDiscarding] = useState(false);
   const [deleting, setDeleting] = useState<CalendarEvent | null>(null);
   // The events whose delete is under way, or done: their Delete takes no press
   const [removing, setRemoving] = useState<ReadonlySet<number>>(new Set());
@@ -559,6 +566,13 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     setDetails(null);
   }
 
+  /** The pane asks before it closes on something typed. */
+  function holds() {
+    if (!typed.current) return false;
+    setDiscarding(true);
+    return true;
+  }
+
   /** A delete that is not done: the details it was asked from come back. */
   function keep() {
     setDeleting(null);
@@ -709,11 +723,13 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
                   setBackToEdit(true);
                 }}
                 remove={() => fromDetails.onDelete(details!)}
+                onUnsaved={takeUnsaved}
               />
             ),
           }
         }
         onClose={closeDetails}
+        holds={holds}
       >
         {/* No change is taken before the saved filter is in place: it would be lost */}
         <div className="flex flex-col gap-6" inert={!restored}>
@@ -846,6 +862,17 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
           />
         </div>
       </EventDetails>
+      {/* Outside the calendar, so that its buttons are not what opened the pane */}
+      {discarding && inPane && (
+        <UnsavedQuestion
+          title={details!.title}
+          onDiscard={() => {
+            setDiscarding(false);
+            closeDetails();
+          }}
+          onKeep={() => setDiscarding(false)}
+        />
+      )}
     </PageLayout>
   );
 }

@@ -150,6 +150,8 @@ export const sv: typeof en = {
   kind: "Typ",
   teamHint: "Välj ett eller skriv ett nytt. Tomt för en aktivitet för hela klubben.",
   cancelForm: "Avbryt",
+  askDiscard: (title) => `Ändringarna i ${title} är inte sparade. Vill du kasta dem?`,
+  discard: "Kasta ändringarna",
   gatheringHint: "Tomt när den är vid starten.",
   titleNeeded:
     "Aktiviteten behöver en titel. En match eller cup med både hemmalag och bortalag klarar sig utan.",

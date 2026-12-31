@@ -35,6 +35,9 @@ const written = [
   "North Hall",
   "Spring series",
   "Red – Blue",
+  // Marked as Swedish in a day and a week, so each is a text of its own
+  "Red",
+  "Blue",
   "HT-98",
   "no answer",
 ];
