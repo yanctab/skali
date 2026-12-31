@@ -55,7 +55,7 @@ fn until_it_is_set_there_is_no_responsible_user_and_the_margin_is_30_minutes() {
         // The admin is not granted the handler's tile
         assert_eq!(
             answer,
-            json!({ "responsible": null, "margin": 30, "users": [] })
+            json!({ "responsible": null, "margin": 30, "users": [], "unavailable": null })
         );
     });
 }
@@ -182,5 +182,87 @@ fn deleting_the_responsible_users_account_leaves_none() {
         app.send(&admin, "PUT", PATH, body).await;
         assert_eq!(app.delete_user(handler).await, Ok(()));
         assert_eq!(app.get(&admin, PATH).await.body["responsible"], json!(null));
+    });
+}
+
+/// Makes a holder of the handlers' tile the responsible user.
+async fn responsible(app: &TestApp, admin: &Caller) -> i64 {
+    let handler = holder(app, HANDLER).await;
+    let body = json!({ "responsible": handler, "margin": 30 });
+    assert_eq!(app.send(admin, "PUT", PATH, body).await.status, 204);
+    handler
+}
+
+async fn change(app: &TestApp, statement: &str, user: i64) {
+    sqlx::query(statement)
+        .bind(user)
+        .execute(app.db())
+        .await
+        .unwrap();
+}
+
+#[test]
+fn a_responsible_user_who_can_no_longer_get_requests_is_told_with_why() {
+    run(async {
+        let (app, admin) = club().await;
+        let handler = responsible(&app, &admin).await;
+        let mut told = vec![app.get(&admin, PATH).await.body["unavailable"].clone()];
+        for statement in [
+            "DELETE FROM skali.tile_grants WHERE user_id = $1",
+            "UPDATE skali.users SET status = 'disabled' WHERE id = $1",
+            "UPDATE skali.users SET status = 'registered', email = NULL WHERE id = $1",
+        ] {
+            change(&app, statement, handler).await;
+            let body = app.get(&admin, PATH).await.body;
+            assert_eq!(body["responsible"], json!(handler));
+            told.push(body["unavailable"]["why"].clone());
+        }
+        assert_eq!(
+            told,
+            [
+                json!(null),
+                json!("no_tile"),
+                json!("disabled"),
+                json!("no_address")
+            ]
+        );
+    });
+}
+
+#[test]
+fn saving_with_the_stored_responsible_user_keeps_them_though_they_get_no_requests() {
+    run(async {
+        let (app, admin) = club().await;
+        let handler = responsible(&app, &admin).await;
+        status(&app, handler, "disabled").await;
+        let body = json!({ "responsible": handler, "margin": 60 });
+        let saved = app.send(&admin, "PUT", PATH, body).await.status;
+        let read = app.get(&admin, PATH).await.body;
+        assert_eq!(
+            (saved, &read["responsible"], &read["margin"]),
+            (204, &json!(handler), &json!(60))
+        );
+    });
+}
+
+#[test]
+fn nobody_or_another_holder_can_replace_one_who_gets_no_requests() {
+    run(async {
+        let (app, admin) = club().await;
+        let old = responsible(&app, &admin).await;
+        status(&app, old, "disabled").await;
+        let other = holder(&app, "new@club.example").await;
+        let mut answers = Vec::new();
+        for picked in [json!(other), json!(null), json!(old)] {
+            let body = json!({ "responsible": picked, "margin": 30 });
+            let status = app.send(&admin, "PUT", PATH, body).await.status;
+            let read = app.get(&admin, PATH).await.body;
+            answers.push((status, read["responsible"].clone()));
+        }
+        // Once replaced, they cannot be picked again
+        assert_eq!(
+            answers,
+            [(204, json!(other)), (204, json!(null)), (400, json!(null))]
+        );
     });
 }

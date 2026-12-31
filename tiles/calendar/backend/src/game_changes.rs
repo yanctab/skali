@@ -7,7 +7,7 @@ use skali_module_api::axum::http::StatusCode;
 use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
 use skali_module_api::serde::{Deserialize, Serialize};
-use skali_module_api::serde_json::json;
+use skali_module_api::serde_json::{json, Value};
 use skali_module_api::sqlx::{self, PgConnection, PgPool};
 use skali_module_api::{Ctx, DeletionResult, ListedUser, UserId, UserStatus};
 
@@ -55,10 +55,36 @@ fn failed(error: sqlx::Error) -> Response {
     StatusCode::INTERNAL_SERVER_ERROR.into_response()
 }
 
+/// The stored responsible user who is not among those who can be picked,
+/// with why they get no requests.
+async fn unavailable(
+    ctx: &Ctx,
+    responsible: Option<UserId>,
+    eligible: &[ListedUser],
+) -> Result<Option<Value>, Response> {
+    let Some(id) = responsible.filter(|id| eligible.iter().all(|user| user.id != *id)) else {
+        return Ok(None);
+    };
+    let users = ctx
+        .users()
+        .list(None)
+        .await
+        .map_err(IntoResponse::into_response)?;
+    Ok(users.into_iter().find(|user| user.id == id).map(|user| {
+        let why = match user.status {
+            UserStatus::Disabled => "disabled",
+            UserStatus::Registered => "no_address",
+            UserStatus::Invited | UserStatus::Active => "no_tile",
+        };
+        json!({ "name": user.name, "why": why })
+    }))
+}
+
 async fn shown(ctx: &Ctx) -> Result<Response, Response> {
     let settings = settings(ctx.db()).await.map_err(failed)?;
-    let users: Vec<_> = eligible(ctx)
-        .await?
+    let eligible = eligible(ctx).await?;
+    let unavailable = unavailable(ctx, settings.responsible, &eligible).await?;
+    let users: Vec<_> = eligible
         .into_iter()
         .map(|user| json!({ "id": user.id, "name": user.name }))
         .collect();
@@ -66,6 +92,7 @@ async fn shown(ctx: &Ctx) -> Result<Response, Response> {
         "responsible": settings.responsible,
         "margin": settings.margin.num_minutes(),
         "users": users,
+        "unavailable": unavailable,
     });
     Ok(Json(answer).into_response())
 }
@@ -91,7 +118,10 @@ async fn save(ctx: &Ctx, written: Written) -> Result<(), Response> {
     if !(0..=WIDEST).contains(&written.margin) {
         return Err(refused("margin_invalid"));
     }
-    if let Some(responsible) = written.responsible {
+    // The stored one is kept even when they can no longer get requests
+    let stored = settings(ctx.db()).await.map_err(failed)?.responsible;
+    let picked = written.responsible.filter(|id| Some(*id) != stored);
+    if let Some(responsible) = picked {
         if !eligible(ctx)
             .await?
             .iter()
