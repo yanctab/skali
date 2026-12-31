@@ -281,6 +281,8 @@ export function themeVars(stored: Theme | null, defaults: ThemeDefaults): Record
     defaults.onSecondary,
   );
   const page = stored?.page ?? defaults.page;
+  // Cards and forms: almost white, with a little of the page in it
+  const surface = mix(page, 20, light);
   return {
     "--theme-hero": hero,
     "--theme-on-hero": onHero,
@@ -291,8 +293,7 @@ export function themeVars(stored: Theme | null, defaults: ThemeDefaults): Record
     "--theme-secondary": secondary,
     "--theme-on-secondary": onSecondary,
     "--theme-page": page,
-    // Cards and forms: almost white, with a little of the page in it
-    "--theme-surface": mix(page, 20, light),
+    "--theme-surface": surface,
     "--theme-border": mix(defaults.text, 18, page),
     "--theme-muted": mix(defaults.text, 75, page),
     // The edge of a box to write in: it has to be seen better than a border
@@ -303,6 +304,8 @@ export function themeVars(stored: Theme | null, defaults: ThemeDefaults): Record
     ...shades("primary", primary, onPrimary, page),
     ...shades("secondary", secondary, onSecondary, page),
     ...shades("accent", accent, onAccent, page),
+    // The accent's tint as it shows on the surface, but hiding what is under it
+    "--theme-accent-pale": mix(accent, tintShare, surface),
     ...onDarkShades({ primary, secondary, accent, danger: defaults.danger }, hero, onHero),
     ...backdrop(stored, hero),
     ...glass(hero, onHero, secondary, defaults.text, Boolean(backgroundImage(stored))),
