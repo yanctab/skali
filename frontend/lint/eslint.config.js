@@ -33,4 +33,25 @@ export default defineConfig(
       "skali/theme-styles": "error",
     },
   },
+  // A smoke test's `test` sends the browser's requests through Node; Playwright's
+  // own does not, and fails now and then on a shared machine
+  {
+    files: ["**/frontend/smoke/**"],
+    ignores: ["**/frontend/smoke/fixtures.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@playwright/test",
+              // The default export is `test` too
+              importNames: ["test", "default"],
+              message: "Import `test` and `expect` from the fixtures, frontend/smoke/fixtures.ts.",
+            },
+          ],
+        },
+      ],
+    },
+  },
 );

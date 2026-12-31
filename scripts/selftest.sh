@@ -50,7 +50,8 @@ refuses() {
 mkdir -p "$repo"
 rm -rf "$repo/skali" "$repo/tiles" "$repo/variants" "$repo/Cargo.toml" "$repo/.skali" "$repo/pnpm-lock.yaml" \
     "$repo"/panel-*.json "$repo/rust-toolchain.toml" "$repo/work \"here\"" "$repo/elsewhere" \
-    "$repo/deploy" "$repo/.github" "$repo/.git" "$repo/.gitignore" "$repo/eslint-suppressions.json"
+    "$repo/deploy" "$repo/.github" "$repo/.git" "$repo/.gitignore" "$repo/eslint-suppressions.json" \
+    "$repo/frontend"
 mkdir -p "$repo/skali" "$repo/variants"
 (cd "$skali" && git ls-files -co --exclude-standard -z | xargs -0 cp --parents --preserve=timestamps -t "$repo/skali")
 printf "import 'skali/skali.just'\n" > "$repo/justfile"
@@ -285,6 +286,17 @@ check "fmt shortens the list of old pages" fmt_shortens_the_list
 rm "$old_page"
 fmt_removes_an_empty_list() { just fmt && [[ ! -e eslint-suppressions.json ]] && just lint; }
 check "fmt removes a list of old pages that is empty" fmt_removes_an_empty_list
+# A smoke test takes `test` from the fixtures, which send the browser's requests
+# through Node; lint refuses Playwright's own. The fixtures are skali's real ones.
+mkdir -p frontend/smoke
+printf '{\n  "name": "club-smoke",\n  "private": true\n}\n' > frontend/smoke/package.json
+cp skali/frontend/smoke/fixtures.ts frontend/smoke/fixtures.ts
+printf 'import { expect, test } from "@playwright/test";\n\ntest("one", () => expect(1).toBe(1));\n' \
+    > frontend/smoke/panel.spec.ts
+refuses "a smoke test with Playwright's own test fails lint, which names the fixtures" \
+    "from the fixtures" just lint
+check "the smoke test's fixtures may import Playwright's test" just lint-file "$PWD/frontend/smoke/fixtures.ts"
+rm -r frontend
 # Only the test variant, generated from the tiles of the variants, is built in
 # full (ADR 0029)
 rm -rf target/variant/club/frontend target/variant/skali-test/frontend
