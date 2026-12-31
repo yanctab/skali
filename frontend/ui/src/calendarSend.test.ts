@@ -4,7 +4,11 @@ import { setLanguage } from "@skali/kit/language";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it } from "vitest";
-import { GameChangesForm, marginOf } from "../../../tiles/calendar/frontend/src/GameChangesTab";
+import {
+  GameChangesForm,
+  marginOf,
+  type GameChanges,
+} from "../../../tiles/calendar/frontend/src/GameChangesTab";
 import type { Draft } from "../../../tiles/calendar/frontend/src/requests";
 import type { CalendarEvent } from "../../../tiles/calendar/frontend/src/schedule";
 import {
@@ -105,10 +109,14 @@ it("lists each draft that stops the sending, with why and the red suggestions", 
 });
 
 const users = [{ id: 3, name: "Hanna Handler" }];
-const form = (responsible: number | null, offered = users) =>
+const form = (
+  responsible: number | null,
+  offered = users,
+  unavailable: GameChanges["unavailable"] = null,
+) =>
   renderToStaticMarkup(
     h(GameChangesForm, {
-      settings: { responsible, margin: 45, users: offered },
+      settings: { responsible, margin: 45, users: offered, unavailable },
       save: async () => {},
     }),
   );
@@ -119,15 +127,28 @@ it("has the responsible user and the margin, as they are set", () => {
   expect([
     html.includes('<option value="3" selected="">Hanna Handler</option>'),
     html.includes('value="45"'),
-    text(html).includes("can no longer get requests"),
+    text(html).includes("gets no requests"),
   ]).toEqual([true, true, false]);
 });
 
-it("says when the responsible user can no longer get requests, or nobody can", () => {
-  expect([
-    text(form(9)).includes("can no longer get requests"),
-    text(form(null, [])).includes("nobody to pick"),
-  ]).toEqual([true, true]);
+it.each([
+  ["disabled", "disabled", "their account is disabled"],
+  ["no_address", "no email address", "their account has no email address"],
+  ["no_tile", "not a handler", "they no longer have the tile Handle game changes"],
+] as const)(
+  "keeps a responsible user who is %s selected, marked, with why they get no requests",
+  (why, mark, said) => {
+    const html = form(9, users, { name: "Bo Board", why });
+
+    expect([
+      html.includes(`<option value="9" selected="">Bo Board — ${mark}, gets no requests</option>`),
+      text(html).includes(said),
+    ]).toEqual([true, true]);
+  },
+);
+
+it("says when nobody can be picked", () => {
+  expect(text(form(null, []))).toContain("nobody to pick");
 });
 
 it("takes a margin of whole minutes from 0 to 240", () => {

@@ -623,7 +623,15 @@ export const en = {
   responsibleUser: "Responsible user",
   responsibleHint:
     "Gets a mail for each request. The list has those who are given Handle game changes and have an email address.",
-  responsibleLost: "The responsible user can no longer get requests. Pick another and save.",
+  responsibleLostDisabled:
+    "The responsible user gets no requests: their account is disabled. Pick another and save.",
+  responsibleLostNoAddress:
+    "The responsible user gets no requests: their account has no email address. Pick another and save.",
+  responsibleLostNoTile:
+    "The responsible user gets no requests: they no longer have the tile Handle game changes. Pick another and save.",
+  responsibleNameDisabled: (name: string) => `${name} — disabled, gets no requests`,
+  responsibleNameNoAddress: (name: string) => `${name} — no email address, gets no requests`,
+  responsibleNameNoTile: (name: string) => `${name} — not a handler, gets no requests`,
   nobodyToPick:
     "There is nobody to pick yet. Give the tile Handle game changes to a user with an email address.",
   tightMargin: "Tight margin in minutes",

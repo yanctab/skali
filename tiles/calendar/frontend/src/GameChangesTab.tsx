@@ -19,7 +19,25 @@ export interface GameChanges {
   margin: number;
   /** Who can be picked. */
   users: { id: number; name: string }[];
+  /** The responsible user, when they are not among those. */
+  unavailable: { name: string; why: "disabled" | "no_address" | "no_tile" } | null;
 }
+
+/** What is said of a responsible user who gets no requests, by why. */
+const lostTexts = {
+  disabled: () => ({
+    note: calendarTexts.responsibleLostDisabled,
+    name: calendarTexts.responsibleNameDisabled,
+  }),
+  no_address: () => ({
+    note: calendarTexts.responsibleLostNoAddress,
+    name: calendarTexts.responsibleNameNoAddress,
+  }),
+  no_tile: () => ({
+    note: calendarTexts.responsibleLostNoTile,
+    name: calendarTexts.responsibleNameNoTile,
+  }),
+};
 
 type Written = Pick<GameChanges, "responsible" | "margin">;
 
@@ -38,16 +56,15 @@ interface GameChangesFormProps {
 
 /** The responsible user and the tight margin. */
 export function GameChangesForm({ settings, save }: GameChangesFormProps) {
-  const { users } = settings;
-  const lost =
-    settings.responsible !== null && !users.some((user) => user.id === settings.responsible);
-  const [picked, setPicked] = useState(lost ? "" : String(settings.responsible ?? ""));
+  const { users, unavailable } = settings;
+  const [picked, setPicked] = useState(String(settings.responsible ?? ""));
   const [margin, setMargin] = useState(String(settings.margin));
   const [tried, setTried] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [saved, setSaved] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const minutes = marginOf(margin);
+  const lost = unavailable && lostTexts[unavailable.why]();
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -70,11 +87,14 @@ export function GameChangesForm({ settings, save }: GameChangesFormProps) {
     <Panel>
       <form noValidate onSubmit={submit} className="flex flex-col items-start gap-4">
         <SectionTitle as="h2">{calendarTexts.gameChangesTitle}</SectionTitle>
-        {lost && !saved && <Note tone="error">{calendarTexts.responsibleLost}</Note>}
+        {lost && picked === String(settings.responsible) && <Note tone="error">{lost.note}</Note>}
         {users.length === 0 && <p>{calendarTexts.nobodyToPick}</p>}
         <FormField label={calendarTexts.responsibleUser} hint={calendarTexts.responsibleHint}>
           <Select value={picked} onChange={(event) => setPicked(event.target.value)}>
             <option value="">{calendarTexts.nobody}</option>
+            {unavailable && lost && (
+              <option value={String(settings.responsible)}>{lost.name(unavailable.name)}</option>
+            )}
             {users.map((user) => (
               <option key={user.id} value={user.id}>
                 {user.name}

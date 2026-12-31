@@ -635,7 +635,15 @@ export const sv: typeof en = {
   responsibleUser: "Ansvarig",
   responsibleHint:
     "Får ett mejl för varje begäran. I listan finns de som har fått Hantera matchändringar och har en e-postadress.",
-  responsibleLost: "Den ansvariga kan inte längre få begäran. Välj en annan och spara.",
+  responsibleLostDisabled:
+    "Den ansvariga får ingen begäran: kontot är inaktiverat. Välj en annan och spara.",
+  responsibleLostNoAddress:
+    "Den ansvariga får ingen begäran: kontot har ingen e-postadress. Välj en annan och spara.",
+  responsibleLostNoTile:
+    "Den ansvariga får ingen begäran: användaren har inte längre Hantera matchändringar. Välj en annan och spara.",
+  responsibleNameDisabled: (name: string) => `${name} — inaktiverad, får ingen begäran`,
+  responsibleNameNoAddress: (name: string) => `${name} — ingen e-postadress, får ingen begäran`,
+  responsibleNameNoTile: (name: string) => `${name} — saknar behörigheten, får ingen begäran`,
   nobodyToPick:
     "Det finns ingen att välja än. Ge Hantera matchändringar till en användare med e-postadress.",
   tightMargin: "Snäv marginal i minuter",
