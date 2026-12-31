@@ -212,7 +212,8 @@ just fmt              format the code, the frontend with Prettier, and shorten t
                       pages with written-in texts or their own locale calls
 just lint             format check and static analysis; for the frontend Prettier,
                       ESLint (which keeps tile frontends to their imports and texts in their
-                      text files) and the type check; for GitHub workflows zizmor
+                      text files, and smoke tests to the fixtures' test) and the type check;
+                      for GitHub workflows zizmor
                       (--list-old-pages once: list the written-in texts and locale
                       calls that are there)
 just lint-file <path> fast check of one file
