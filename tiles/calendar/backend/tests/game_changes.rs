@@ -55,7 +55,13 @@ fn until_it_is_set_there_is_no_responsible_user_and_the_margin_is_30_minutes() {
         // The admin is not granted the handler's tile
         assert_eq!(
             answer,
-            json!({ "responsible": null, "margin": 30, "users": [], "unavailable": null })
+            json!({
+                "responsible": null,
+                "margin": 30,
+                "margin_range": { "lowest": 0, "highest": 120 },
+                "users": [],
+                "unavailable": null
+            })
         );
     });
 }
@@ -112,15 +118,33 @@ fn only_an_invited_or_active_holder_of_the_handlers_tile_can_be_picked() {
 }
 
 #[test]
-fn a_margin_is_0_to_240_minutes() {
+fn a_margin_is_0_to_120_minutes() {
     run(async {
         let (app, admin) = club().await;
         let mut answers = Vec::new();
-        for margin in [-1, 241, 0, 240] {
+        for margin in [-1, 121, 0, 120] {
             let body = json!({ "responsible": null, "margin": margin });
-            answers.push(app.send(&admin, "PUT", PATH, body).await.status);
+            let answer = app.send(&admin, "PUT", PATH, body).await;
+            answers.push((answer.status, answer.body["reason"].clone()));
         }
-        assert_eq!(answers, [400, 400, 204, 204]);
+        let refused = (400, json!("margin_invalid"));
+        let taken = (204, Value::Null);
+        assert_eq!(answers, [refused.clone(), refused, taken.clone(), taken]);
+    });
+}
+
+#[test]
+fn a_margin_stored_above_the_widest_is_read_and_used_as_the_widest() {
+    run(async {
+        let (app, admin) = club().await;
+        let body = json!({ "responsible": null, "margin": 30 });
+        app.send(&admin, "PUT", PATH, body).await;
+        // Set before the range was narrowed to 120
+        sqlx::query("UPDATE calendar.game_changes SET margin = 200")
+            .execute(app.db())
+            .await
+            .unwrap();
+        assert_eq!(app.get(&admin, PATH).await.body["margin"], json!(120));
     });
 }
 

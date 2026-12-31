@@ -647,8 +647,10 @@ export const sv: typeof en = {
   nobodyToPick:
     "Det finns ingen att välja än. Ge Hantera matchändringar till en användare med e-postadress.",
   tightMargin: "Snäv marginal i minuter",
-  tightMarginHint: "Matcher i olika hallar med kortare tid än så mellan sig är snäva.",
-  marginInvalid: "Skriv ett helt antal minuter från 0 till 240.",
+  tightMarginHint: (lowest: number, highest: number) =>
+    `Matcher i olika hallar med kortare tid än så mellan sig är snäva. Från ${lowest} till ${highest} minuter.`,
+  marginInvalid: (lowest: number, highest: number) =>
+    `Skriv ett helt antal minuter från ${lowest} till ${highest}.`,
   saveGameChanges: "Spara",
   gameChangesSaved: "Sparat.",
   gameChangesUnsaved: "Inställningarna kunde inte sparas. Försök igen.",

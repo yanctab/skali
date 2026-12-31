@@ -15,8 +15,11 @@ use crate::clashes::MARGIN;
 
 /// The tile whose holders handle the requests.
 const HANDLERS: &str = "games-handle";
-/// The widest margin there is, in minutes.
-const WIDEST: i32 = 240;
+/// The narrowest and the widest margin there is, in minutes (decided by the
+/// developer in skali#89-Q1). The column's check holds it to 0 to 240, the
+/// range before; a margin stored above the widest is read as the widest.
+const NARROWEST: i32 = 0;
+const WIDEST: i32 = 120;
 
 /// What is set.
 pub struct Settings {
@@ -30,7 +33,7 @@ pub async fn settings(db: &PgPool) -> Result<Settings, sqlx::Error> {
             .fetch_optional(db)
             .await?;
     let (responsible, margin) = stored.map_or((None, MARGIN), |(responsible, minutes)| {
-        (responsible, TimeDelta::minutes(minutes.into()))
+        (responsible, TimeDelta::minutes(minutes.min(WIDEST).into()))
     });
     Ok(Settings {
         responsible,
@@ -91,6 +94,7 @@ async fn shown(ctx: &Ctx) -> Result<Response, Response> {
     let answer = json!({
         "responsible": settings.responsible,
         "margin": settings.margin.num_minutes(),
+        "margin_range": { "lowest": NARROWEST, "highest": WIDEST },
         "users": users,
         "unavailable": unavailable,
     });
@@ -115,7 +119,7 @@ fn refused(reason: &str) -> Response {
 }
 
 async fn save(ctx: &Ctx, written: Written) -> Result<(), Response> {
-    if !(0..=WIDEST).contains(&written.margin) {
+    if !(NARROWEST..=WIDEST).contains(&written.margin) {
         return Err(refused("margin_invalid"));
     }
     // The stored one is kept even when they can no longer get requests
