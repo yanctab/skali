@@ -9,7 +9,7 @@ use skali_module_api::axum::extract::Query;
 use skali_module_api::axum::response::{IntoResponse, Response};
 use skali_module_api::axum::Json;
 use skali_module_api::serde::{Deserialize, Serialize};
-use skali_module_api::{Ctx, UserId};
+use skali_module_api::{Ctx, DisplayNames, UserId};
 use tile_teams_api::{Coach, Team};
 
 use crate::api::{self, Asked, ReadError};
@@ -115,7 +115,35 @@ pub async fn seen(ctx: &Ctx, asked: &[Link], kept: bool) -> Result<Seen, ReadErr
         // and coach names are not for a visitor (ADR 0036 §5)
         None => (asked.to_vec(), Vec::new()),
     };
-    Ok(with_links(links, paired, people))
+    let mut seen = with_links(links, paired, people);
+    // A visitor is told no coach name, so none is looked up for one
+    let users = match ctx.actor().user() {
+        Some(_) => {
+            let coaches = seen.paired.values().flat_map(|team| &team.coaches);
+            let linked: Vec<UserId> = coaches.filter_map(|coach| coach.user).collect();
+            ctx.display_names(&linked).await.map_err(failed)?
+        }
+        None => DisplayNames::new(),
+    };
+    one_name_each(&mut seen.paired, &users);
+    one_name_each(&mut seen.teams, &users);
+    Ok(seen)
+}
+
+/// Names each linked coach as their user is named, whatever their coach row is
+/// called: the name the chips have. A user with two rows in a team is one coach
+/// of it, and one clash's shared coach once.
+fn one_name_each(teams: &mut HashMap<String, Team>, users: &DisplayNames) {
+    for team in teams.values_mut() {
+        let mut linked = HashSet::new();
+        team.coaches
+            .retain(|coach| coach.user.is_none_or(|user| linked.insert(user)));
+        for coach in &mut team.coaches {
+            if let Some(name) = coach.user.and_then(|user| users.get(&user)) {
+                coach.name = name.to_string();
+            }
+        }
+    }
 }
 
 /// Adds each link's coach to its team. A name is that of a person in `people`,
