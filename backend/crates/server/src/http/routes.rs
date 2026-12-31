@@ -17,8 +17,8 @@ use std::time::Duration;
 
 use axum::extract::ConnectInfo;
 use skali_module_api::{
-    Actor, Audit, AuditError, Authorize, Ctx, Directory, DisplayNames, Language, ListedUser,
-    Refused, Scope, Timezone, UserId, UsersError,
+    Actor, AddressRead, Audit, AuditError, Authorize, Ctx, Directory, DisplayNames, Language,
+    ListedUser, Refused, Scope, Timezone, UserId, UsersError,
 };
 
 use super::{ApiError, AppState};
@@ -568,6 +568,10 @@ impl Directory for Checks {
                 }
             }
         })
+    }
+
+    fn user_addresses<'a>(&'a self, ids: &'a [UserId]) -> AddressRead<'a> {
+        Box::pin(store::user_addresses(&self.state.pool, ids))
     }
 
     fn admin_addresses(

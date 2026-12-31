@@ -1,0 +1,233 @@
+//! The mail with the requests for new times, in the language in force
+//! (ADR 0032 §7).
+
+use std::collections::HashMap;
+
+use chrono::{DateTime, Datelike, NaiveDate, NaiveTime, TimeDelta, Utc};
+use chrono_tz::Tz;
+use skali_module_api::Ctx;
+use tile_teams_api::Team;
+
+use crate::check::{Colour, Filling, Verdict};
+use crate::clashes::{self, Mark};
+use crate::events::Listed;
+use crate::post::names;
+use crate::requests::Suggestion;
+
+/// The Game schedule with "Requests" on, where the requests are.
+const PAGE: &str = "/calendar/games?requests=true";
+
+/// What the mail says of one game.
+pub struct Game<'a> {
+    pub game: &'a Listed,
+    /// The coming matches, which its clashes today are among.
+    pub coming: &'a [Listed],
+    pub teams: &'a HashMap<String, Team>,
+    pub margin: TimeDelta,
+    pub suggestions: &'a [Suggestion],
+    /// Of each suggestion, in their order.
+    pub verdicts: &'a [Verdict],
+    pub comment: &'a str,
+}
+
+struct Texts {
+    subject: fn(usize) -> String,
+    asks: fn(&str) -> String,
+    now: &'static str,
+    all_day: &'static str,
+    clashes_today: &'static str,
+    suggested: &'static str,
+    between: fn(&str, &str) -> String,
+    gathering: fn(&str) -> String,
+    any_time: &'static str,
+    little_room: &'static str,
+    clash: &'static str,
+    tight: &'static str,
+    not_final: &'static str,
+    asked: &'static str,
+    drafted: &'static str,
+    comment: &'static str,
+    link: &'static str,
+}
+
+const ENGLISH: Texts = Texts {
+    subject: |games| match games {
+        1 => "Request for new game times (1 game)".to_string(),
+        _ => format!("Request for new game times ({games} games)"),
+    },
+    asks: |name| format!("{name} asks for new game times."),
+    now: "Now",
+    all_day: "all day",
+    clashes_today: "Clashes today:",
+    suggested: "Suggested times, the best first:",
+    between: |from, to| format!("between {from} and {to}"),
+    gathering: |time| format!("gathering {time}"),
+    any_time: "any time",
+    little_room: "Warning, little room:",
+    clash: "Clash",
+    tight: "Tight",
+    not_final: "Not final",
+    asked: "asked for in a request",
+    drafted: "another game in this request",
+    comment: "Comment",
+    link: "The request is in the Game schedule:",
+};
+
+const SWEDISH: Texts = Texts {
+    subject: |games| match games {
+        1 => "Begäran om nya matchtider (1 match)".to_string(),
+        _ => format!("Begäran om nya matchtider ({games} matcher)"),
+    },
+    asks: |name| format!("{name} ber om nya matchtider."),
+    now: "Nu",
+    all_day: "hela dagen",
+    clashes_today: "Krockar i dag:",
+    suggested: "Föreslagna tider, den bästa först:",
+    between: |from, to| format!("mellan {from} och {to}"),
+    gathering: |time| format!("samling {time}"),
+    any_time: "valfri tid",
+    little_room: "Varning, knappt om plats:",
+    clash: "Krock",
+    tight: "Snävt",
+    not_final: "Preliminär",
+    asked: "önskad i en begäran",
+    drafted: "en annan match i samma begäran",
+    comment: "Kommentar",
+    link: "Begäran finns i matchschemat:",
+};
+
+/// What a mail is written with.
+struct Writer {
+    texts: &'static Texts,
+    language: names::Language,
+}
+
+impl Writer {
+    fn day(&self, date: NaiveDate) -> String {
+        format!(
+            "{} {} {} {}",
+            names::weekday(date, self.language),
+            date.day(),
+            names::month(date, self.language),
+            date.year()
+        )
+    }
+
+    fn start(&self, starts_at: DateTime<Tz>, all_day: bool) -> String {
+        let time = match all_day {
+            true => self.texts.all_day.to_string(),
+            false => starts_at.format("%H:%M").to_string(),
+        };
+        format!("{} {time}", self.day(starts_at.date_naive()))
+    }
+
+    fn mark(&self, mark: Mark) -> &'static str {
+        match mark {
+            Mark::Clash => self.texts.clash,
+            Mark::Tight => self.texts.tight,
+            Mark::NotFinal => self.texts.not_final,
+        }
+    }
+
+    fn suggestion(&self, &Suggestion { date, from, to }: &Suggestion) -> String {
+        let clock = |time: NaiveTime| time.format("%H:%M").to_string();
+        let time = match (from, to) {
+            (Some(from), Some(to)) => (self.texts.between)(&clock(from), &clock(to)),
+            (Some(from), None) => (self.texts.gathering)(&clock(from)),
+            (None, _) => self.texts.any_time.to_string(),
+        };
+        format!("{}, {time}", self.day(date))
+    }
+
+    fn filling(&self, filling: &Filling) -> String {
+        let title = title(&filling.home, &filling.away, &filling.title);
+        let from = match (filling.asked, filling.drafted) {
+            (true, _) => format!(" ({})", self.texts.asked),
+            (_, true) => format!(" ({})", self.texts.drafted),
+            _ => String::new(),
+        };
+        format!(
+            "{}: {}, {title}, {}{from}",
+            self.mark(filling.mark),
+            filling.team,
+            self.start(filling.starts_at, filling.all_day)
+        )
+    }
+
+    /// The lines of one game.
+    fn game(&self, of: &Game) -> Vec<String> {
+        let game = of.game;
+        let venue = match game.venue.is_empty() {
+            true => String::new(),
+            false => format!(", {}", game.venue),
+        };
+        let mut lines = vec![
+            format!(
+                "{}: {}",
+                game.team,
+                title(&game.home, &game.away, &game.title)
+            ),
+            format!(
+                "{}: {}{venue}",
+                self.texts.now,
+                self.start(game.starts_at, game.all_day)
+            ),
+        ];
+
+        let marked = clashes::marks(of.coming, of.teams, None, Utc::now(), of.margin);
+        if let Some(marked) = marked.get(&game.id) {
+            lines.push(self.texts.clashes_today.to_string());
+            for clash in &marked.clashes {
+                if let Some(other) = of.coming.iter().find(|other| other.id == clash.with) {
+                    let other_title = title(&other.home, &other.away, &other.title);
+                    lines.push(format!(
+                        "- {}: {}, {other_title}, {}",
+                        self.mark(clash.mark),
+                        other.team,
+                        self.start(other.starts_at, other.all_day)
+                    ));
+                }
+            }
+        }
+
+        lines.push(self.texts.suggested.to_string());
+        for (number, (suggestion, verdict)) in (1..).zip(of.suggestions.iter().zip(of.verdicts)) {
+            lines.push(format!("{number}. {}", self.suggestion(suggestion)));
+            if verdict.colour == Colour::Orange {
+                lines.push(format!("   {}", self.texts.little_room));
+                lines.extend(
+                    verdict
+                        .games
+                        .iter()
+                        .map(|filling| format!("   - {}", self.filling(filling))),
+                );
+            }
+        }
+        if !of.comment.is_empty() {
+            lines.push(format!("{}: {}", self.texts.comment, of.comment));
+        }
+        lines
+    }
+}
+
+/// A game is called by its sides, else by its title.
+fn title(home: &Option<String>, away: &Option<String>, title: &str) -> String {
+    match (home, away) {
+        (Some(home), Some(away)) => format!("{home} – {away}"),
+        _ => title.to_string(),
+    }
+}
+
+/// The subject and text of the mail in which `requester` asks for new times of
+/// these games.
+pub fn write(ctx: &Ctx, requester: &str, games: &[Game]) -> (String, String) {
+    let writer = Writer {
+        texts: ctx.language().pick(&ENGLISH, &SWEDISH),
+        language: names::in_force(ctx),
+    };
+    let texts = writer.texts;
+    let mut parts = vec![(texts.asks)(requester)];
+    parts.extend(games.iter().map(|game| writer.game(game).join("\n")));
+    parts.push(format!("{}\n{}", texts.link, ctx.page_url(PAGE)));
+    ((texts.subject)(games.len()), parts.join("\n\n"))
+}

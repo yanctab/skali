@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Badge, Hint, LeadNote, Panel, Row, RowList, SectionTitle, inWords } from "@skali/kit";
 import type { Draft, Suggestion } from "./requests";
 import { clock, day, dayName, gameTitle, type CalendarEvent } from "./schedule";
@@ -16,10 +17,12 @@ function line({ date, from, to }: Suggestion): string {
 interface DraftListProps {
   drafts: Draft[];
   onOpen: (game: CalendarEvent) => void;
+  /** What stands under the drafts: sending them. */
+  children?: ReactNode;
 }
 
 /** The games the reader has collected to ask a new time for, each with its suggestions. */
-export function DraftList({ drafts, onOpen }: DraftListProps) {
+export function DraftList({ drafts, onOpen, children }: DraftListProps) {
   return (
     <Panel>
       <div className="flex flex-col gap-4">
@@ -51,6 +54,7 @@ export function DraftList({ drafts, onOpen }: DraftListProps) {
             </Row>
           ))}
         </RowList>
+        {children}
       </div>
     </Panel>
   );

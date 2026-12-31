@@ -4,7 +4,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use skali_module_api::serde::Serialize;
 use tile_teams_api::Team;
 
@@ -68,8 +68,9 @@ pub fn group(
     coaches: &[Coach],
     picked: &[String],
     now: DateTime<Utc>,
+    margin: TimeDelta,
 ) -> Vec<GroupGame> {
-    group_within(BUDGET, events, paired, coaches, picked, now).0
+    group_within(BUDGET, events, paired, coaches, picked, now, margin).0
 }
 
 /// [`group`] with a budget of search nodes, and the nodes that were searched.
@@ -80,9 +81,10 @@ fn group_within(
     coaches: &[Coach],
     picked: &[String],
     now: DateTime<Utc>,
+    margin: TimeDelta,
 ) -> (Vec<GroupGame>, usize) {
     let by_id: HashMap<i64, &Listed> = events.iter().map(|event| (event.id, event)).collect();
-    let games = clashes::coming(events, paired, None, now);
+    let games = clashes::coming(events, paired, None, now, margin);
     let shared_teams = shared_teams(coaches, picked);
     let team = |game: &Game| by_id[&game.id].team.as_str();
     let (shared, others): (Vec<&Game>, Vec<&Game>) = games
@@ -476,6 +478,7 @@ mod tests {
             coaches,
             &picked,
             now.to_utc(),
+            clashes::MARGIN,
         )
     }
 

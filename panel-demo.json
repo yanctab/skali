@@ -14,6 +14,7 @@
         { "id": "hello-admin", "visibility": "hidden" },
         { "id": "calendar-admin", "visibility": "hidden" },
         { "id": "weekend-post-admin", "visibility": "hidden" },
+        { "id": "games-handle", "visibility": "hidden" },
         { "id": "teams-admin", "visibility": "hidden" },
         { "id": "context-admin", "visibility": "hidden" },
         { "id": "context-search", "visibility": "hidden" },

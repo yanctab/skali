@@ -42,7 +42,8 @@ pub struct Marked {
     pub clashes: Vec<Clash>,
 }
 
-/// Less than this between one game's end and the next's gathering is tight.
+/// Less than this between one game's end and the next's gathering is tight,
+/// until an admin sets another margin.
 pub const MARGIN: TimeDelta = TimeDelta::minutes(30);
 
 /// A coach as one picks them.
@@ -123,6 +124,8 @@ pub(crate) struct Game<'a> {
     pub(crate) last_day: NaiveDate,
     /// Empty when none is written.
     pub(crate) hall: String,
+    /// Under this between the two, they are tight.
+    margin: TimeDelta,
 }
 
 impl Game<'_> {
@@ -195,7 +198,7 @@ pub(crate) fn by_times(one: &Game, other: &Game) -> Option<Mark> {
         return Some(if known { Mark::Clash } else { Mark::NotFinal });
     }
     let gap = (other.busy_from - one.busy_to).max(one.busy_from - other.busy_to);
-    by_halls(one.halls(other), Mark::Tight).filter(|_| gap < MARGIN)
+    by_halls(one.halls(other), Mark::Tight).filter(|_| gap < one.margin)
 }
 
 /// The coming matches that are not cancelled, the earliest first. A coach is
@@ -205,6 +208,7 @@ pub(crate) fn coming<'a>(
     teams: &'a HashMap<String, Team>,
     checked: Option<&HashSet<UserId>>,
     now: DateTime<Utc>,
+    margin: TimeDelta,
 ) -> Vec<Game<'a>> {
     let mut games: Vec<_> = events
         .iter()
@@ -235,6 +239,7 @@ pub(crate) fn coming<'a>(
                 first_day: event.starts_at.date_naive(),
                 last_day: last.max(event.starts_at).date_naive(),
                 hall: compared(&event.venue),
+                margin,
             }
         })
         .collect();
@@ -301,7 +306,8 @@ pub fn other_halls(
         Team(&'a Side),
         Coach(UserId),
     }
-    let games = coming(events, teams, checked, now);
+    // Halls alone: no margin counts
+    let games = coming(events, teams, checked, now, TimeDelta::zero());
     let mut days: HashMap<(Whose, NaiveDate), Vec<&Game>> = HashMap::new();
     for game in games.iter().filter(|game| !game.hall.is_empty()) {
         let coaches = game.coaches.iter().map(|&(user, _)| Whose::Coach(user));
@@ -327,8 +333,9 @@ pub fn marks(
     teams: &HashMap<String, Team>,
     checked: Option<&HashSet<UserId>>,
     now: DateTime<Utc>,
+    margin: TimeDelta,
 ) -> BTreeMap<i64, Marked> {
-    let games = coming(events, teams, checked, now);
+    let games = coming(events, teams, checked, now, margin);
     // By the two games' indexes, so that each pair is marked once
     let mut pairs = BTreeMap::new();
     for (index, one) in games.iter().enumerate() {
@@ -447,7 +454,7 @@ mod tests {
 
     fn found(events: &[Listed], teams: &HashMap<String, Team>) -> Vec<(i64, Mark)> {
         let now = Stockholm.with_ymd_and_hms(2098, 8, 1, 0, 0, 0).unwrap();
-        marks(events, teams, None, now.to_utc())
+        marks(events, teams, None, now.to_utc(), MARGIN)
             .into_iter()
             .map(|(id, marked)| (id, marked.mark))
             .collect()
@@ -638,7 +645,7 @@ mod tests {
             game(2, "F11", 10, (10, 0), (11, 0), "South Hall"),
         ];
         let after = Stockholm.with_ymd_and_hms(2098, 8, 10, 11, 0, 0).unwrap();
-        assert!(marks(&events, &teams(), None, after.to_utc()).is_empty());
+        assert!(marks(&events, &teams(), None, after.to_utc(), MARGIN).is_empty());
     }
 
     #[test]
@@ -648,7 +655,7 @@ mod tests {
             game(2, "F11", 10, (10, 0), (11, 0), "South Hall"),
         ];
         let now = Stockholm.with_ymd_and_hms(2098, 8, 1, 0, 0, 0).unwrap();
-        let marked = marks(&events, &teams(), None, now.to_utc());
+        let marked = marks(&events, &teams(), None, now.to_utc(), MARGIN);
         let clashes: Vec<_> = marked[&1]
             .clashes
             .iter()

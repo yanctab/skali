@@ -18,7 +18,7 @@ use tile_teams_api::Team;
 use crate::check::{self, Calendar, Sent, Time, Verdict};
 use crate::events::{self, Filter, Listed};
 use crate::source::{Kind, Status};
-use crate::{links, zone};
+use crate::{game_changes, links, zone};
 
 /// The most suggestions one request has.
 const SUGGESTIONS: usize = 3;
@@ -149,7 +149,7 @@ fn answered(read: Result<impl Serialize, Error>) -> Response {
     }
 }
 
-fn caller(ctx: &Ctx) -> Result<&User, Error> {
+pub(crate) fn caller(ctx: &Ctx) -> Result<&User, Error> {
     ctx.actor()
         .user()
         .ok_or(Error::Refused(Refused::LoginRequired))
@@ -203,15 +203,15 @@ async fn coming(ctx: &Ctx) -> Result<Vec<Listed>, sqlx::Error> {
 }
 
 /// What a check of one game reads.
-struct Asked {
-    game: Listed,
-    coming: Vec<Listed>,
+pub(crate) struct Asked {
+    pub(crate) game: Listed,
+    pub(crate) coming: Vec<Listed>,
     /// With the requester's own links.
-    teams: HashMap<String, Team>,
+    pub(crate) teams: HashMap<String, Team>,
 }
 
 /// Reads the game, and refuses the caller who may not ask for it.
-async fn asked(ctx: &Ctx, id: i64) -> Result<Asked, Error> {
+pub(crate) async fn asked(ctx: &Ctx, id: i64) -> Result<Asked, Error> {
     let user = caller(ctx)?;
     let seen = links::seen(ctx, &[]).await.map_err(|_| Error::Database)?;
     let coming = coming(ctx).await?;
@@ -259,6 +259,7 @@ async fn verdicts(ctx: &Ctx, checked: Checked) -> Result<Vec<Verdict>, Error> {
         sent: &sent,
         teams: &asked.teams,
         timezone: zone::of(ctx),
+        margin: game_changes::settings(ctx.db()).await?.margin,
     };
     Ok(checked
         .suggestions
@@ -363,12 +364,12 @@ pub async fn delete_draft(ctx: Ctx, Path(id): Path<i64>) -> Response {
 }
 
 /// A request as it is stored, with its copy of the game.
-struct Stored {
-    id: i64,
-    game: Listed,
+pub(crate) struct Stored {
+    pub(crate) id: i64,
+    pub(crate) game: Listed,
     agreed_at: Option<DateTime<Utc>>,
-    comment: String,
-    suggestions: Vec<Suggestion>,
+    pub(crate) comment: String,
+    pub(crate) suggestions: Vec<Suggestion>,
 }
 
 fn stored(ctx: &Ctx, row: PgRow) -> Result<Stored, sqlx::Error> {
@@ -403,7 +404,7 @@ fn stored(ctx: &Ctx, row: PgRow) -> Result<Stored, sqlx::Error> {
 
 /// The requests in one of these states, of one requester or of all, the
 /// earliest game first.
-async fn requests(
+pub(crate) async fn requests(
     ctx: &Ctx,
     states: &[&str],
     requester: Option<UserId>,
@@ -443,7 +444,7 @@ async fn requests(
 }
 
 /// The requests that are sent, which count in others' checks.
-async fn sent(ctx: &Ctx) -> Result<Vec<Sent>, sqlx::Error> {
+pub(crate) async fn sent(ctx: &Ctx) -> Result<Vec<Sent>, sqlx::Error> {
     let timezone = zone::of(ctx);
     let requests = requests(ctx, &["requested", "in_progress", "accepted"], None).await?;
     Ok(requests

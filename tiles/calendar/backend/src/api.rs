@@ -17,6 +17,7 @@ use skali_module_api::{sqlx, Ctx, UserId};
 
 use crate::clashes::{self, Marked, Person};
 use crate::events::{Filter, Listed, Page};
+use crate::game_changes;
 use crate::source::{Invalid, Kind, Skipped, Source, SourceRecord, Status};
 use crate::sync::{self, By, Counts, Outcome, Preview, Run, SyncError, Trigger};
 use crate::{events, fetch, group, links, pairs, repo, season, zone};
@@ -392,16 +393,17 @@ async fn ticked(
 ) -> Result<Vec<i64>, sqlx::Error> {
     let checked = picked.map(|picked| &picked.users);
     let events = coming(ctx).await?;
+    let margin = game_changes::settings(ctx.db()).await?.margin;
     let now = Utc::now();
     let mut ids = HashSet::new();
     if clashing {
-        ids.extend(clashes::marks(&events, teams, checked, now).into_keys());
+        ids.extend(clashes::marks(&events, teams, checked, now, margin).into_keys());
     }
     if apart {
         ids.extend(clashes::other_halls(&events, teams, checked, now));
     }
     if let Some(picked) = picked.filter(|_| without) {
-        let games = group::group(&events, teams, &picked.coaches, &picked.named, now);
+        let games = group::group(&events, teams, &picked.coaches, &picked.named, now, margin);
         let without = games.into_iter().filter(|game| game.no_coach);
         ids.extend(without.map(|game| game.game.id));
     }
@@ -504,8 +506,12 @@ pub async fn clashes(ctx: &Ctx, asked: Asked) -> Result<Clashes, ReadError> {
     let failed = |_| ReadError::Database;
     let events = coming(ctx).await.map_err(failed)?;
     let checked = picked.as_ref().map(|picked| &picked.users);
+    let margin = game_changes::settings(ctx.db())
+        .await
+        .map_err(failed)?
+        .margin;
     let now = Utc::now();
-    let mut marked = clashes::marks(&events, &seen.teams, checked, now);
+    let mut marked = clashes::marks(&events, &seen.teams, checked, now, margin);
     let counted = events::list(ctx, &filter).await.map_err(failed)?.events;
     let counted: Vec<_> = counted
         .into_iter()
@@ -522,7 +528,14 @@ pub async fn clashes(ctx: &Ctx, asked: Asked) -> Result<Clashes, ReadError> {
         .as_ref()
         .filter(|picked| picked.is_group())
         .map(|picked| {
-            let games = group::group(&events, &seen.teams, &picked.coaches, &picked.named, now);
+            let games = group::group(
+                &events,
+                &seen.teams,
+                &picked.coaches,
+                &picked.named,
+                now,
+                margin,
+            );
             group::among(games, &counted)
         });
     let games = events

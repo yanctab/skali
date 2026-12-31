@@ -593,4 +593,41 @@ export const en = {
   draftNotRemoved: "The draft could not be removed. Try again.",
   askRemoveDraft: (title: string, day: string) =>
     `Remove the draft for ${title} on ${day}? This cannot be undone.`,
+
+  // Game changes: the settings tab
+  gameChangesTab: "Game changes",
+  gameChangesTitle: "Requests for new times",
+  responsibleUser: "Responsible user",
+  responsibleHint:
+    "Gets a mail for each request. The list has those who are given Handle game changes and have an email address.",
+  responsibleLost: "The responsible user can no longer get requests. Pick another and save.",
+  nobodyToPick:
+    "There is nobody to pick yet. Give the tile Handle game changes to a user with an email address.",
+  tightMargin: "Tight margin in minutes",
+  tightMarginHint: "Games in different halls with less time than this between them are tight.",
+  marginInvalid: "Write a whole number of minutes from 0 to 240.",
+  saveGameChanges: "Save",
+  gameChangesSaved: "Saved.",
+  gameChangesUnsaved: "The settings could not be saved. Try again.",
+  gameChangesUnread: "The settings could not be read. Reload the page to try again.",
+  responsibleRefused: "That user can no longer be picked. Reload the page and pick another.",
+
+  // Send request
+  sendRequest: "Send request",
+  sendHint: "The drafts go in one mail to the responsible user, who can answer you by mail.",
+  requestSent: (name: string) => `Sent to ${name}. The games are now requested.`,
+  noResponsible:
+    "Nothing was sent: no responsible user is set yet. Ask an admin to set one in Calendar settings.",
+  responsibleUnavailable:
+    "Nothing was sent: the responsible user can no longer get requests. Ask an admin to pick another in Calendar settings.",
+  mailFailed: "The request could not be sent. Your drafts are kept, so try again later.",
+  requestFailed: "The request could not be sent. Reload the page to see what was saved.",
+  nothingToSend: "There are no drafts to send. Reload the page.",
+  draftsBlocked: "Nothing was sent. Change or remove these drafts first.",
+  blockedClash: "A suggested time has no room.",
+  blockedGone: "The game is played, cancelled or no longer in the calendar.",
+  blockedPast: "A suggested day has passed.",
+  blockedNotYours: "You are no longer a coach of this game.",
+  removeThisDraft: "Remove this draft",
+  inAnotherDraft: "in another of your drafts",
 };

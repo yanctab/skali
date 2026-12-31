@@ -7,7 +7,7 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{header, Request};
 use chrono::Utc;
-use skali_module_api::{Ctx, Mail, MailState, Module, Offer};
+use skali_module_api::{Ctx, Mail, MailError, MailState, Module, Offer};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
@@ -145,6 +145,18 @@ impl TestApp {
     /// until then.
     pub fn set_mail_sender_name(&self, name: &str) {
         self.outbox.set_sender_name(name);
+    }
+
+    /// The Reply-To each mail of [`TestApp::outbox`] asked for, in its order:
+    /// none where the sender's address is answered.
+    pub fn reply_tos(&self) -> Vec<Option<String>> {
+        self.outbox.reply_tos()
+    }
+
+    /// Makes every mail fail with this from now on: each address gets the
+    /// error, and nothing reaches the outbox.
+    pub fn fail_mail(&self, error: MailError) {
+        self.outbox.fail(error);
     }
 
     /// Sets what `ctx.mail().state()` reads; `Configured` until then. It
