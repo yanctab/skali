@@ -642,6 +642,7 @@ creation_rules:
 | `just secrets-edit <deployment>` | opens the decrypted file in your editor (`SOPS_EDITOR` or `EDITOR`) and saves it encrypted; also makes a new file |
 | `just secrets-apply <deployment>` | decrypts it and puts it into `skali-<deployment>` in the local cluster; safe to run again |
 | `just secrets-check <deployment>` | checks your age key without showing it: that it is there, that the deployment's secrets are encrypted to it, and that only you can read it |
+| `just secrets-rekey <deployment>` | encrypts its secrets anew for the keys `.sops.yaml` names, and checks that the file decrypts with your key; see [a changed key](#a-changed-key) |
 
 Secrets reach the cluster only when `just secrets-apply` is run, also after a change that is merged.
 The file holds the access to [the backup storage](#the-backup-storage), which becomes the Secret
@@ -708,11 +709,11 @@ The secrets are encrypted anew to the new key. The old key is needed to do it.
 4. For every `secrets.enc.env`, from the root of its repo:
 
    ```
-   SOPS_AGE_KEY_FILE=~/.config/sops/age/old.txt sops rotate --in-place \
-       --add-age "$(age-keygen -y ~/.config/sops/age/keys.txt)" \
-       --rm-age "$(age-keygen -y ~/.config/sops/age/old.txt)" \
-       deploy/<variant>/secrets.enc.env
+   just secrets-rekey <deployment> --old-key ~/.config/sops/age/old.txt
    ```
+
+   The rehearsal, `demo-production`, takes `--production` as well. The recipe refuses a key file
+   that others can read, and leaves the file as it was when the new key could not read it.
 
 5. `just secrets-check <deployment>` for each deployment, and commit.
 6. Delete `~/.config/sops/age/old.txt` and the old note.
@@ -724,7 +725,7 @@ stolen. **A new key is not enough.** Git keeps the old files, and the leaked key
 so **the secrets themselves are changed too**.
 
 1. Do all of [a changed key](#a-changed-key). Without the computer, take the old key from your
-   password manager and put it in `old.txt`.
+   password manager and put it in `old.txt`, readable by you only.
 2. Give every deployment new secrets: `just secrets-edit <deployment>`, and write a new value for
    each name, such as `openssl rand -hex 24` prints. Commit.
 3. Put them in use: `just secrets-apply <deployment>`, and `just backup-storage-up <deployment>`,

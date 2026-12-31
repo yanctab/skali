@@ -65,7 +65,7 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$skali/target}"
 recipes="$(just --summary)"
 has_fixed_recipes() {
     local r
-    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin mail seed run tick tiles panel-init clean clean-worktrees secrets-key secrets-edit secrets-apply secrets-check backup-storage-up backup-storage-down backup-storage-delete cluster-up cluster-down cluster-trust cluster-run status logs argocd-up try deploy db-restore db-remove db-backups-remove; do
+    for r in setup dev build lint test selftest ci package docs release new-tile db-up db-down fmt admin-create admin mail seed run tick tiles panel-init clean clean-worktrees secrets-key secrets-edit secrets-apply secrets-check secrets-rekey backup-storage-up backup-storage-down backup-storage-delete cluster-up cluster-down cluster-trust cluster-run status logs argocd-up try deploy db-restore db-remove db-backups-remove; do
         tr ' ' '\n' <<< "$recipes" | grep -qx "$r" || { echo "missing recipe: $r"; return 1; }
     done
 }
