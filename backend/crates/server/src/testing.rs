@@ -316,6 +316,20 @@ impl TestApp {
         crate::commands::run(self.state.clone(), &self.module, email, &matches).await
     }
 
+    /// Runs `skali mcp call <tool> --as <email>`, the one way to call a tool
+    /// as a logged-in user while every caller of `/mcp` is anonymous: the
+    /// result, or the words it is refused with.
+    pub async fn tool_as(
+        &self,
+        email: &str,
+        tool: &str,
+        arguments: serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        let arguments = arguments.to_string();
+        let printed = crate::mcp::call(&self.state, Some(email), tool, &arguments).await?;
+        serde_json::from_str(&printed).map_err(|error| error.to_string())
+    }
+
     /// Runs the tile's tick as `skali tick` does, and gives why it failed
     /// when it did.
     pub async fn tick(&self) -> Result<(), String> {

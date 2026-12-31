@@ -1,16 +1,19 @@
 //! The module's MCP tools: how an LLM reads the calendar (ADR 0020).
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Datelike, FixedOffset, NaiveDate};
 use skali_module_api::serde::{de::DeserializeOwned, Deserialize, Serialize};
 use skali_module_api::serde_json::{self, json, Value};
 use skali_module_api::{Ctx, Tool, ToolResult};
 
-use crate::api::{self, Asked, ReadError, MOST};
+use crate::api::{self, Asked, Found, ReadError, MOST};
+use crate::clashes::Mark;
 use crate::events::Listed;
 use crate::post::rows::{self, by_day, is_home, Input};
 use crate::post::{self, settings};
 use crate::source::Status;
-use crate::{events, season, zone};
+use crate::{events, group, season, zone};
 
 /// The permission of the tools of the club calendar.
 const PERMISSION: &str = "read";
@@ -248,6 +251,144 @@ async fn games(ctx: Ctx, arguments: Value) -> ToolResult {
         })
         .collect();
     given_back(&games)
+}
+
+pub fn list_game_clashes() -> Tool {
+    Tool::new(
+        "list_game_clashes",
+        "List the coming games that a coach cannot be at, the earliest first, each with its \
+         clashes: the mark, the other game and the coaches the two games share. Coach names are \
+         only for a logged-in caller. The team names are those list_seasons gives.",
+        json!({
+            "type": "object",
+            "properties": {
+                "teams": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "Teams, named as list_seasons gives them; case is ignored"
+                },
+                "coaches": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "Coaches, named as the clashes name them: the games of their \
+                                    teams are listed, and only their clashes are marked. Only \
+                                    for a logged-in caller"
+                },
+                "group": {
+                    "type": "boolean",
+                    "description": "With two or more coaches: also group, the matches that need \
+                                    one of them, each with the suggested coach, who is free, \
+                                    who is busy and no_coach where none can take it. Only for \
+                                    a logged-in caller"
+                },
+                "from": { "type": "string", "description": "The first day, as 2027-08-31" },
+                "to": { "type": "string", "description": "The last day, as 2027-08-31" }
+            }
+        }),
+        GAMES_PERMISSION,
+        game_clashes,
+    )
+    .read_only()
+}
+
+/// The marked games as `list_game_clashes` gives them.
+#[derive(Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+struct GameClashes {
+    games: Vec<ClashingGame>,
+    /// Only where `group` is asked for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    group: Option<group::Group>,
+}
+
+#[derive(Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+struct ClashingGame {
+    #[serde(flatten)]
+    game: Listed,
+    /// The worst of its clashes.
+    clash: Mark,
+    clashes: Vec<GameClash>,
+}
+
+/// One clash of a game, with the other game itself: it need not be among the
+/// listed ones.
+#[derive(Serialize)]
+#[serde(crate = "skali_module_api::serde")]
+struct GameClash {
+    with: Listed,
+    mark: Mark,
+    coaches: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(crate = "skali_module_api::serde")]
+struct ListGameClashes {
+    #[serde(default)]
+    teams: Vec<String>,
+    #[serde(default)]
+    coaches: Vec<String>,
+    #[serde(default)]
+    group: bool,
+    from: Option<String>,
+    to: Option<String>,
+}
+
+async fn game_clashes(ctx: Ctx, arguments: Value) -> ToolResult {
+    let arguments: ListGameClashes = parsed(arguments)?;
+    // As the query of the page: an empty text is as if it were not there
+    let given = |values: Vec<String>| values.into_iter().filter(|value| !value.is_empty());
+    let coaches: Vec<String> = given(arguments.coaches).collect();
+    // Coach names never reach a caller who isn't logged in, so neither can
+    // they pick one (ADR 0036 §5)
+    let named = ctx.actor().user().is_some();
+    if !named && (arguments.group || !coaches.is_empty()) {
+        return Err(
+            "coaches and group are only for a logged-in caller, as coach names are given to \
+             no one else"
+                .to_string(),
+        );
+    }
+    let asked = Asked {
+        teams: given(arguments.teams).collect(),
+        coaches,
+        without_kept_links: true,
+        from: arguments.from.filter(|from| !from.is_empty()),
+        to: arguments.to.filter(|to| !to.is_empty()),
+        ..Asked::default()
+    };
+    let Found {
+        events,
+        mut marked,
+        listed,
+        group,
+        ..
+    } = api::found(&ctx, asked).await.map_err(refusal)?;
+    let group = match (arguments.group, group) {
+        (false, _) => None,
+        (true, None) => return Err("group needs two or more coaches, named in coaches".to_string()),
+        (true, group) => group,
+    };
+    let by_id: HashMap<i64, Listed> = events.into_iter().map(|game| (game.id, game)).collect();
+    let games = listed
+        .into_iter()
+        .filter_map(|game| {
+            let marked = marked.remove(&game.id)?;
+            let clashes = marked.clashes.into_iter().filter_map(|clash| {
+                Some(GameClash {
+                    with: by_id.get(&clash.with)?.clone(),
+                    mark: clash.mark,
+                    coaches: if named { clash.coaches } else { Vec::new() },
+                })
+            });
+            Some(ClashingGame {
+                clash: marked.mark,
+                clashes: clashes.collect(),
+                game,
+            })
+        })
+        .collect();
+    given_back(&GameClashes { games, group })
 }
 
 pub fn list_seasons() -> Tool {

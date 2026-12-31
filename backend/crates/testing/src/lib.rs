@@ -52,6 +52,9 @@
 //! let teams = TestApp::new(crate::module()).await.offered(Roster).await;
 //! ```
 //!
+//! [`TestApp::mcp`] calls `/mcp`, whose callers are all anonymous;
+//! [`TestApp::tool_as`] calls a tool as a logged-in user.
+//!
 //! No test sends mail: [`TestApp::outbox`] holds what the tile sent.
 //!
 //! ```ignore

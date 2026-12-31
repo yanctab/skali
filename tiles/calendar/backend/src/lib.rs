@@ -352,6 +352,7 @@ pub fn module() -> Module {
             tools::list_events(),
             tools::list_calendar_teams(),
             tools::list_games(),
+            tools::list_game_clashes(),
             tools::list_seasons(),
             tools::list_weekend_home_games(),
         ])

@@ -211,6 +211,7 @@ fn an_anonymous_caller_lists_the_game_tools_only_while_the_games_are_public() {
                 vec![],
                 vec![
                     "list_games".to_string(),
+                    "list_game_clashes".to_string(),
                     "list_seasons".to_string(),
                     "list_weekend_home_games".to_string()
                 ]

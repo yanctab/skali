@@ -1081,8 +1081,8 @@ the links say, so a visitor who coaches adds the coached team too, under the sam
 
 ## MCP
 
-Five read-only tools. `list_games`, `list_seasons` and `list_weekend_home_games` take
-`calendar.games.read`, the others `calendar.read`, so opening the club calendar to the public does
+Six read-only tools. `list_games`, `list_game_clashes`, `list_seasons` and
+`list_weekend_home_games` take `calendar.games.read`, the others `calendar.read`, so opening the club calendar to the public does
 not open the weekend's home games. An anonymous caller has them only when `games`, or `calendar`, is granted to the
 public.
 
@@ -1091,11 +1091,22 @@ public.
 | `list_events` | all optional: `team` and `kind` (arrays), `from`, `to`, `season`, `origin`, `club` (a boolean) and `limit` (50 without it, from 1 to 200) | the events, the earliest first, as [the API](#reading-events) gives them, with `id` and `origin` |
 | `list_calendar_teams` | none | the team names, sorted |
 | `list_games` | all optional: `team` (an array), `from`, `to`, `season`, `status` (`scheduled` or `cancelled`) and `limit` (50 without it, from 1 to 200) | the matches and cups, the earliest first, as [the API](#reading-events) gives them, with `id`, `origin` and `season`, the name of the season the game starts in |
+| `list_game_clashes` | all optional: `teams` and `coaches` (arrays), `group` (a boolean), `from`, `to` | `games`, the coming matches that [clash](#clashes), the earliest first, each with `clash`, its worst mark, and `clashes`, each with `mark` (`clash`, `tight` or `not-final`), `coaches` and `with`, the other game in full; with `group`, also `group`, see below |
 | `list_seasons` | none | the seasons that have games, the newest first, each with `name`, `starts_on`, `ends_on` and `teams`, those with games in it |
 | `list_weekend_home_games` | optional: `weekend` (a date as `2027-02-06`: the weekend of that date, a weekday giving the coming one; without it next weekend, the one of the [weekend post](#rows-of-the-post); anything else is refused) | the home games of the weekend: `saturday`, `sunday` and `days`, only those with a game, Saturday first, each with `date` and `games`, the earliest first, each with `starts_at`, `ends_at`, `venue`, `teams`, `opponent`, `series`, `status` and `all_day`; `ends_at`, `opponent` and `series` may be `null`, and times are ISO 8601 in the club's timezone. When no home venues are saved it is an error that points to the Text and venues tab, not an empty list |
 
 The filters of `list_events` and `list_games` work as those of `GET /events`. Without `season` and `from` the list starts today, so
 that an LLM asking for what is on is not given last year's.
+
+`list_game_clashes` marks and narrows as the page does, by the same rules: `teams` and `coaches`
+narrow as the picks there, and `from` and `to` narrow which games are listed, not which games can
+clash with them. With `group`, which takes two or more coaches, `group.games` has the matches that
+need one of them, as in [group mode](#group-mode), each with `suggested`, `free`, `busy` and
+`no_coach`. Coach names are only for a logged-in caller
+([ADR 0036](../../docs/adr/0036-a-module-depends-on-another.md) §5): to one who is not, as every
+caller of `/mcp` is today, each `coaches` of a clash is empty, and the arguments `coaches` and
+`group` are refused with a reason. Nobody's own links are counted, and no request for a new time or
+its comment is given.
 
 `list_weekend_home_games` finds home games as the weekend post does: the venue contains a saved
 home venue, ignoring case and extra spaces, and the two entries of an internal game are one game
