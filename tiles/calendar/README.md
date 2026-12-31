@@ -1143,7 +1143,7 @@ public.
 | `list_games` | all optional: `team` (an array), `from`, `to`, `season`, `status` (`scheduled` or `cancelled`) and `limit` (50 without it, from 1 to 200) | the matches and cups, the earliest first, as [the API](#reading-events) gives them, with `id`, `origin` and `season`, the name of the season the game starts in |
 | `list_game_clashes` | all optional: `teams` and `coaches` (arrays), `group` (a boolean), `from`, `to` | `games`, the coming matches that [clash](#clashes), the earliest first, each with `clash`, its worst mark, and `clashes`, each with `mark` (`clash`, `tight` or `not-final`), `coaches` and `with`, the other game in full; with `group`, also `group`, see below |
 | `list_seasons` | none | the seasons that have games, the newest first, each with `name`, `starts_on`, `ends_on` and `teams`, those with games in it |
-| `list_weekend_home_games` | optional: `weekend` (a date as `2027-02-06`: the weekend of that date, a weekday giving the coming one; without it next weekend, the one of the [weekend post](#rows-of-the-post); anything else is refused) | the home games of the weekend: `saturday`, `sunday` and `days`, only those with a game, Saturday first, each with `date` and `games`, the earliest first, each with `starts_at`, `ends_at`, `venue`, `teams`, `opponent`, `series`, `status` and `all_day`; `ends_at`, `opponent` and `series` may be `null`, and times are ISO 8601 in the club's timezone. When no home venues are saved it is an error that points to the Text and venues tab, not an empty list |
+| `list_weekend_home_games` | optional: `weekend` (a date as `2027-02-06`: the weekend of that date, a weekday giving the coming one; without it next weekend, the one of the [weekend post](#rows-of-the-post); anything else is refused) | the home games of the weekend: `saturday`, `sunday` and `days`, only those with a game, Saturday first, each with `date` and `games`, the earliest first, each with `starts_at`, `ends_at`, `venue`, `teams`, `opponent`, `series`, `status` and `all_day`, and `host` on a game with empty `teams`; `ends_at`, `host`, `opponent` and `series` may be `null`, and times are ISO 8601 in the club's timezone. When no home venues are saved it is an error that points to the Text and venues tab, not an empty list |
 
 The filters of `list_events` and `list_games` work as those of `GET /events`. Without `season` and `from` the list starts today, so
 that an LLM asking for what is on is not given last year's.
@@ -1163,3 +1163,7 @@ home venue, ignoring case and extra spaces, and the two entries of an internal g
 with two `teams` and no `opponent`, unless one entry alone is cancelled. Unlike the post, it has the
 cancelled and all-day events too; an all-day entry, such as a cup two of our teams play in, is one
 entry per team.
+
+A game without one of the club's teams, such as another clubs' match at a home venue, has empty
+`teams`, and its two clubs as the game has them, `host` at home and `opponent` away: neither is the
+club's team. A game with one of the club's teams has no `host`.

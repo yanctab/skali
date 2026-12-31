@@ -175,6 +175,52 @@ fn list_weekend_home_games_refuses_a_weekend_that_is_not_a_date() {
 }
 
 #[test]
+fn list_weekend_home_games_gives_both_clubs_of_a_game_without_one_of_the_clubs_teams() {
+    run(async {
+        let app = common::calendar().await;
+        let admin = app.admin().await;
+        let (saturday, _) = august();
+        // A match without a team in its title is none of the club's
+        let others = event("a", saturday, "10", "P12", "North IF").replace(
+            "Match: Example Club - North IF // P12 Example Club",
+            "Match: South BK - West IBK",
+        );
+        let events = [others, event("b", saturday, "12", "P12", "North IF")];
+        with_home_games(&app, &admin, &events).await;
+
+        let answer = home_games(&app, json!({ "weekend": saturday })).await;
+
+        // Who plays, without the time, the venue and the like
+        let sides: Vec<Value> = answer["days"][0]["games"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|game| {
+                let mut game = game.as_object().unwrap().clone();
+                for other in [
+                    "starts_at",
+                    "ends_at",
+                    "venue",
+                    "series",
+                    "status",
+                    "all_day",
+                ] {
+                    game.remove(other);
+                }
+                Value::Object(game)
+            })
+            .collect();
+        assert_eq!(
+            sides,
+            [
+                json!({ "teams": [], "host": "South BK", "opponent": "West IBK" }),
+                json!({ "teams": ["P12"], "opponent": "North IF" }),
+            ]
+        );
+    });
+}
+
+#[test]
 fn list_weekend_home_games_gives_an_internal_game_once_with_both_teams() {
     run(async {
         let app = common::calendar().await;
@@ -313,6 +359,9 @@ fn list_weekend_home_games_tells_the_llm_what_it_gives() {
             "status cancelled",
             "all_day",
             "teams are the club's own",
+            "A game with empty teams is between two other clubs",
+            "host, at home, and opponent, away",
+            "neither is the club's team",
             "list_games",
         ]
         .into_iter()

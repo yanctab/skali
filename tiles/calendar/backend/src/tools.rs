@@ -417,8 +417,9 @@ pub fn list_weekend_home_games() -> Tool {
         "List the home games of one weekend, grouped by day; next weekend without weekend. A \
          home game is one played at the club's home venues. Cancelled games are included, with \
          status cancelled, and all-day entries, such as cups, are marked all_day. teams are the \
-         club's own teams, two for a game between them. For away games and other days, use \
-         list_games.",
+         club's own teams, two for a game between them. A game with empty teams is between two \
+         other clubs: it is given with host, at home, and opponent, away, null when not known, \
+         and neither is the club's team. For away games and other days, use list_games.",
         json!({
             "type": "object",
             "properties": {
@@ -458,6 +459,10 @@ struct HomeGame {
     ends_at: Option<DateTime<FixedOffset>>,
     venue: String,
     teams: Vec<String>,
+    /// Told only of a game without one of the club's teams, also when it is
+    /// not known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    host: Option<Option<String>>,
     opponent: Option<String>,
     series: Option<String>,
     status: Status,
@@ -517,13 +522,15 @@ async fn home_games(ctx: Ctx, arguments: Value) -> ToolResult {
 
 fn home_game(game: rows::HomeGame) -> HomeGame {
     let teams = game.teams();
+    let (host, opponent) = game.sides();
     let entry = game.entry;
     HomeGame {
         starts_at: entry.starts_at,
         ends_at: entry.ends_at,
         venue: entry.venue,
+        host: teams.is_empty().then_some(host),
         teams,
-        opponent: game.opponent,
+        opponent,
         series: entry.series,
         status: entry.status,
         all_day: entry.all_day,

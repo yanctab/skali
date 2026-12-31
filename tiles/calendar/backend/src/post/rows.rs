@@ -177,6 +177,16 @@ impl HomeGame {
             .filter(|team| !team.is_empty())
             .collect()
     }
+
+    /// The host and the opponent. A game without one of our teams has no
+    /// opponent of ours: both clubs are told as the game has them.
+    pub fn sides(&self) -> (Option<String>, Option<String>) {
+        if self.teams().is_empty() {
+            (self.entry.home.clone(), self.entry.away.clone())
+        } else {
+            (None, self.opponent.clone())
+        }
+    }
 }
 
 pub struct HomeDay {
@@ -212,18 +222,8 @@ pub fn rows(games: Vec<Input>, venues: &[String]) -> Rows {
 
 fn row(game: HomeGame) -> Row {
     let chips = game.teams();
-    let HomeGame {
-        entry,
-        other,
-        opponent,
-    } = game;
-    // Without a team of ours neither side is our opponent: both clubs are
-    // told as the game has them
-    let (host, opponent) = if chips.is_empty() {
-        (entry.home, entry.away)
-    } else {
-        (None, opponent)
-    };
+    let (host, opponent) = game.sides();
+    let HomeGame { entry, other, .. } = game;
     Row {
         id: match other {
             Some(other) => format!("{}+{}", entry.id, other.id),
