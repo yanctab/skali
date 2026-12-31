@@ -213,7 +213,9 @@ pub(crate) struct Asked {
 /// Reads the game, and refuses the caller who may not ask for it.
 pub(crate) async fn asked(ctx: &Ctx, id: i64) -> Result<Asked, Error> {
     let user = caller(ctx)?;
-    let seen = links::seen(ctx, &[]).await.map_err(|_| Error::Database)?;
+    let seen = links::seen(ctx, &[], true)
+        .await
+        .map_err(|_| Error::Database)?;
     let coming = coming(ctx).await?;
     let game = events::by_id(ctx, id)
         .await?
@@ -461,7 +463,9 @@ pub(crate) async fn sent(ctx: &Ctx) -> Result<Vec<Sent>, sqlx::Error> {
 
 async fn mine(ctx: &Ctx) -> Result<Mine, Error> {
     let user = caller(ctx)?;
-    let seen = links::seen(ctx, &[]).await.map_err(|_| Error::Database)?;
+    let seen = links::seen(ctx, &[], true)
+        .await
+        .map_err(|_| Error::Database)?;
     let mut drafts = Vec::new();
     for request in requests(ctx, &["draft"], Some(user.id)).await? {
         let current = events::by_id(ctx, request.game.id).await?;

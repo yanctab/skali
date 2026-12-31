@@ -95,15 +95,18 @@ impl Seen {
 
 /// What the caller sees with their links. A visitor's links are those `asked`
 /// for; a logged-in user's are those kept on the server, and `asked` is passed
-/// over.
-pub async fn seen(ctx: &Ctx, asked: &[Link]) -> Result<Seen, ReadError> {
+/// over. Without `kept` those are not read: the user sees the club as it is.
+pub async fn seen(ctx: &Ctx, asked: &[Link], kept: bool) -> Result<Seen, ReadError> {
     let failed = |_| ReadError::Database;
     let paired = pairs::paired_teams(ctx).await.map_err(failed)?;
     let (links, people) = match ctx.actor().user() {
         Some(user) => {
-            let saved = repo::saved_filter(ctx.db(), user.id, "games")
-                .await
-                .map_err(failed)?;
+            let saved = match kept {
+                true => repo::saved_filter(ctx.db(), user.id, "games")
+                    .await
+                    .map_err(failed)?,
+                false => None,
+            };
             let links = saved.map(|filter| filter.links).unwrap_or_default();
             let people = api::pickable(ctx, paired.clone()).await.map_err(failed)?;
             (links, people)

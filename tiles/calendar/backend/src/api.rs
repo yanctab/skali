@@ -77,6 +77,9 @@ pub struct Asked {
     pub coaches: Vec<String>,
     /// A visitor's own links, from the body of a `POST`, see [`links`].
     pub links: Vec<links::Link>,
+    /// Passes over the links kept for a logged-in user. Only the tool
+    /// `list_game_clashes` asks this: it gives no one's own links.
+    pub without_kept_links: bool,
     /// `true` lists the games that clash, of the game schedule only.
     pub clashes: Option<String>,
     /// `true` lists the games on a day with games in other halls, of the game
@@ -323,10 +326,11 @@ struct Schedule {
 async fn games_asked(ctx: &Ctx, mut asked: Asked, clashes: bool) -> Result<Schedule, ReadError> {
     let coaches = std::mem::take(&mut asked.coaches);
     let own = std::mem::take(&mut asked.links);
+    let kept = !asked.without_kept_links;
     let mut filter = filter(asked)?;
     let pick = !coaches.is_empty() && ctx.actor().user().is_some();
     let seen = match pick || clashes {
-        true => Some(links::seen(ctx, &own).await?),
+        true => Some(links::seen(ctx, &own, kept).await?),
         false => None,
     };
     let picked = seen
@@ -489,10 +493,24 @@ pub struct Clashes {
     pub group: Option<group::Group>,
 }
 
+/// What the clash rules find of what is asked for, with the coach names that
+/// no visitor may be given: what the page and the MCP tool answer from.
+pub struct Found {
+    /// The coming games that the rules read, the earliest first.
+    pub events: Vec<Listed>,
+    /// Which of them clash, by their id.
+    pub marked: BTreeMap<i64, Marked>,
+    /// The coming games that what is asked for lists, the boxes aside.
+    pub listed: Vec<Listed>,
+    /// Where two or more coaches are picked.
+    pub group: Option<group::Group>,
+    /// The teams and coaches as the caller sees them.
+    pub seen: links::Seen,
+}
+
 /// Which coming games clash, by the picked coaches and those of the picked
-/// teams where a coach is picked, and the count of what is asked for, which the
-/// boxes do not narrow. Coach names never reach a visitor (ADR 0036 §5).
-pub async fn clashes(ctx: &Ctx, asked: Asked) -> Result<Clashes, ReadError> {
+/// teams where a coach is picked.
+pub async fn found(ctx: &Ctx, asked: Asked) -> Result<Found, ReadError> {
     let Schedule {
         mut filter,
         picked,
@@ -511,19 +529,12 @@ pub async fn clashes(ctx: &Ctx, asked: Asked) -> Result<Clashes, ReadError> {
         .map_err(failed)?
         .margin;
     let now = Utc::now();
-    let mut marked = clashes::marks(&events, &seen.teams, checked, now, margin);
-    let counted = events::list(ctx, &filter).await.map_err(failed)?.events;
-    let counted: Vec<_> = counted
+    let marked = clashes::marks(&events, &seen.teams, checked, now, margin);
+    let listed = events::list(ctx, &filter).await.map_err(failed)?.events;
+    let listed: Vec<_> = listed
         .into_iter()
         .filter(|game| game.ends_at > now)
         .collect();
-    let count = Count {
-        games: counted.len(),
-        clashing: counted
-            .iter()
-            .filter(|game| marked.contains_key(&game.id))
-            .count(),
-    };
     let group = picked
         .as_ref()
         .filter(|picked| picked.is_group())
@@ -536,8 +547,35 @@ pub async fn clashes(ctx: &Ctx, asked: Asked) -> Result<Clashes, ReadError> {
                 now,
                 margin,
             );
-            group::among(games, &counted)
+            group::among(games, &listed)
         });
+    Ok(Found {
+        events,
+        marked,
+        listed,
+        group,
+        seen,
+    })
+}
+
+/// [`found`] as the page is answered, with the count of what is asked for,
+/// which the boxes do not narrow. Coach names never reach a visitor (ADR 0036
+/// §5).
+pub async fn clashes(ctx: &Ctx, asked: Asked) -> Result<Clashes, ReadError> {
+    let Found {
+        events,
+        mut marked,
+        listed,
+        group,
+        seen,
+    } = found(ctx, asked).await?;
+    let count = Count {
+        games: listed.len(),
+        clashing: listed
+            .iter()
+            .filter(|game| marked.contains_key(&game.id))
+            .count(),
+    };
     let games = events
         .into_iter()
         .filter_map(|game| {
@@ -585,7 +623,7 @@ pub async fn coaches(ctx: &Ctx) -> Result<Vec<Person>, ReadError> {
         return Ok(Vec::new());
     }
     // A logged-in user's links are those on the server: none are asked for
-    Ok(links::seen(ctx, &[]).await?.people)
+    Ok(links::seen(ctx, &[], true).await?.people)
 }
 
 /// The coaches of those of the `paired` teams that have games. A pick is told
