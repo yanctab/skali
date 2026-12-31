@@ -7,8 +7,9 @@ const fills: Record<ClashKind, string> = {
   tight: "bg-accent text-on-accent",
   // The mildest, and so the quietest
   "same-cup": "bg-field text-text",
-  // A quieter Tight: it may clash, once the time is final
-  "not-final": "bg-accent-tint text-accent-ink",
+  // A quieter Tight: it may clash, once the time is final. Pale, not the see-through
+  // tint: on a grey card that would be too dark for its ink
+  "not-final": "bg-accent-pale text-accent-ink",
   "no-coach": "bg-text text-surface",
 };
 

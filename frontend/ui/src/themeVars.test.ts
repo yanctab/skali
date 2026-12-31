@@ -96,6 +96,8 @@ describe("theme variables", () => {
       "--theme-primary-tint": "color-mix(in srgb, #1f5f8b 10%, transparent)",
       "--theme-secondary-tint": "color-mix(in srgb, #1d7a74 10%, transparent)",
       "--theme-accent-tint": "color-mix(in srgb, #ff9f6e 10%, transparent)",
+      "--theme-accent-pale":
+        "color-mix(in srgb, #ff9f6e 10%, color-mix(in srgb, #f6f7f9 20%, #ffffff))",
       // Away from the text on the fill, which so only gets easier to read
       "--theme-primary-hover": "color-mix(in srgb, #1f5f8b 88%, #1d130d)",
       "--theme-secondary-hover": "color-mix(in srgb, #1d7a74 88%, #1d130d)",

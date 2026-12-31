@@ -35,6 +35,7 @@
   --color-secondary-on-dark: var(--theme-secondary-on-dark);
   --color-accent-ink: var(--theme-accent-ink);
   --color-accent-tint: var(--theme-accent-tint);
+  --color-accent-pale: var(--theme-accent-pale);
   --color-accent-hover: var(--theme-accent-hover);
   --color-accent-on-dark: var(--theme-accent-on-dark);
   --color-hero-glow: var(--theme-hero-glow);
