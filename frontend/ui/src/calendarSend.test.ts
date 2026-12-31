@@ -109,6 +109,8 @@ it("lists each draft that stops the sending, with why and the red suggestions", 
 });
 
 const users = [{ id: 3, name: "Hanna Handler" }];
+// Not the server's limits of today, so that the form cannot have its own
+const range = { lowest: 5, highest: 120 };
 const form = (
   responsible: number | null,
   offered = users,
@@ -116,7 +118,7 @@ const form = (
 ) =>
   renderToStaticMarkup(
     h(GameChangesForm, {
-      settings: { responsible, margin: 45, users: offered, unavailable },
+      settings: { responsible, margin: 45, margin_range: range, users: offered, unavailable },
       save: async () => {},
     }),
   );
@@ -151,10 +153,22 @@ it("says when nobody can be picked", () => {
   expect(text(form(null, []))).toContain("nobody to pick");
 });
 
-it("takes a margin of whole minutes from 0 to 240", () => {
-  expect(["0", "240", "45", "", "241", "-1", "2.5"].map(marginOf)).toEqual([
-    0,
-    240,
+it("tells the range next to the margin's field, as the server gives it", () => {
+  const html = form(3);
+
+  expect([
+    text(html).includes("From 5 to 120 minutes."),
+    html.includes('min="5"'),
+    html.includes('max="120"'),
+  ]).toEqual([true, true, true]);
+});
+
+it("takes a margin of whole minutes within the range", () => {
+  const written = ["5", "120", "45", "", "121", "4", "7.5"];
+
+  expect(written.map((value) => marginOf(value, range))).toEqual([
+    5,
+    120,
     45,
     null,
     null,

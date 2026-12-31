@@ -144,7 +144,7 @@ Schema `calendar`:
 | `post_mail_recipient` | `id`, `address` (unique ignoring case), `created_at`; at most 50. Plain addresses, not skali users: deleting an account does not touch the list |
 | `post_mail_held` | those told when the weekly mail is held: `id`, `address` (unique ignoring case), `created_at`; at most 50, with the rules of `post_mail_recipient` |
 | `post_sending` | one sending of a weekend's post: `id`, `saturday`, `scheduled` (true for the weekly mail, of which there is one per weekend; no new row is false: such rows are of sends to one address by an earlier version), `result` (see [the weekly mail](#the-weekly-mail); empty while under way or when interrupted), `reason`, `reached` and `unreached` (ids of `post_mail_recipient`: who got the post, and who the last attempt could not send to), `sent_by` (the id of the user who sent it to everyone by hand; empty for the weekly mail), `held_game`, `held_game_at` and `held_side` (of a held weekend whose name is too wide: the game's teams, when it starts in local time, which the page names it by in the language in force, and the side; `reason` then holds the picture's [`picture_refused`](#post-picture)), `held_told` (whether the telling mail went out), `at` |
-| `game_changes` | at most one row (`id` is 1): `responsible` (the id of the user the requests are mailed to, or empty) and `margin` (minutes, 0 to 240, of [tight](#clashes); 30 until set) |
+| `game_changes` | at most one row (`id` is 1): `responsible` (the id of the user the requests are mailed to, or empty) and `margin` (the minutes of [tight](#clashes): a whole number from 0 to 120, both included, where 0 means that no game is Tight by its times; 30 until set. One stored above 120, from when the range was 0 to 240, is read and used as 120) |
 | `team_pair` | the pairs chosen by hand: `team` (a team of the calendar) and `team_id` (its id in `teams`, with no key to it) |
 | `team_colour` | each team's colour: `team` (a team of the calendar) and `colour` (1 to 16) |
 | `run` | `id`, `source_id` (deleted with the source), `trigger` (`manual` for the button, `cli` for the command, or `schedule` for the tick), `actor_user_id` (the user's id only, ADR 0016; empty for the tick), `started_at`, `finished_at`, `result` (`ok`, `failed` or `stopped`), `added`, `updated`, `cancelled`, `deleted`, `error`, `why` (`jsonb`: the same reason as a code with what the sentence names), `skipped` (`jsonb`: the events of the feed that could not be read, each with `title`, `date` and `reason`) |
@@ -346,8 +346,8 @@ A source is written as `{"name", "sync_daily", "kind": "svenskalag", "url", "tea
 
 | Route | Permission | Answers |
 |---|---|---|
-| `GET /admin/game-changes` | `calendar.configure` | `200 {"responsible", "margin", "users", "unavailable"}`: the responsible user's id or null, the tight margin in minutes, and who can be picked, each `{"id", "name"}`: the holders of `games-handle` who are invited or active. `unavailable` is null, or, when the stored responsible user is not among them, `{"name", "why"}`, with `why` `disabled`, `no_address` or `no_tile` |
-| `PUT /admin/game-changes` with `{"responsible", "margin"}` | `calendar.configure` | `204`, and `calendar.game_changes.settings_updated` in the audit log, with both as details; `400 {"reason": "responsible_invalid"}` (not one who can be picked; the stored responsible user is kept though they cannot), `"margin_invalid"` (not 0 to 240) or `"settings_invalid"` |
+| `GET /admin/game-changes` | `calendar.configure` | `200 {"responsible", "margin", "margin_range", "users", "unavailable"}`: the responsible user's id or null, the tight margin in minutes, the margins that are taken, `{"lowest", "highest"}`, and who can be picked, each `{"id", "name"}`: the holders of `games-handle` who are invited or active. `unavailable` is null, or, when the stored responsible user is not among them, `{"name", "why"}`, with `why` `disabled`, `no_address` or `no_tile` |
+| `PUT /admin/game-changes` with `{"responsible", "margin"}` | `calendar.configure` | `204`, and `calendar.game_changes.settings_updated` in the audit log, with both as details; `400 {"reason": "responsible_invalid"}` (not one who can be picked; the stored responsible user is kept though they cannot), `"margin_invalid"` (not 0 to 120) or `"settings_invalid"` |
 | `GET /admin/teams` | `calendar.configure` | `200 {"teams": [...], "roster": [...]}`: the calendar's teams by name, each with `name`, `team_id` (the paired team, or null), `by_hand`, `name_match` (the team its name alone pairs it with, or null) and `coaches` (names) and `colour` (1 to 16); and the teams of `teams`, each with `id`, `name` and `group` |
 | `PUT /admin/teams/pair` with `{"team", "team_id", "unpaired"}` | `calendar.configure` | pairs the calendar's team by hand, or by its name again when `team_id` is null; with `"unpaired": true` and a null `team_id` it is "No team", unpaired whatever its name (`by_hand` true, `team_id` null): `204`; `404 {"reason": "calendar_team_unknown"}`; `400 {"reason": "team_unknown"}` or `"pair_invalid"` |
 | `PUT /admin/teams/colour` with `{"team", "colour"}` | `calendar.configure` | gives the calendar's team that colour, 1 to 16: `204`, and `calendar.team.coloured` in the audit log; `404 {"reason": "calendar_team_unknown"}`; `400 {"reason": "colour_invalid"}` |
@@ -468,7 +468,8 @@ end. Between two games that share a coach:
 - **Clash**: the busy times overlap.
 - **Tight**: they do not overlap, the halls differ, and less than the tight margin is between one's
   end and the other's gathering. The margin is 30 minutes until an admin sets another on the Game
-  changes tab.
+  changes tab: a whole number of minutes from 0 to 120, both included. With 0 no game is Tight by
+  its times.
 
 Two games of one team are never a clash by their times. Two rules go by the day:
 

@@ -17,6 +17,8 @@ export interface GameChanges {
   responsible: number | null;
   /** In minutes. */
   margin: number;
+  /** The margins the server takes, both included. */
+  margin_range: { lowest: number; highest: number };
   /** Who can be picked. */
   users: { id: number; name: string }[];
   /** The responsible user, when they are not among those. */
@@ -42,9 +44,12 @@ const lostTexts = {
 type Written = Pick<GameChanges, "responsible" | "margin">;
 
 /** The minutes written in the margin's field; null when it is no margin. */
-export function marginOf(written: string): number | null {
+export function marginOf(written: string, range: GameChanges["margin_range"]): number | null {
   const minutes = Number(written);
-  return written.trim() !== "" && Number.isInteger(minutes) && minutes >= 0 && minutes <= 240
+  return written.trim() !== "" &&
+    Number.isInteger(minutes) &&
+    minutes >= range.lowest &&
+    minutes <= range.highest
     ? minutes
     : null;
 }
@@ -57,13 +62,14 @@ interface GameChangesFormProps {
 /** The responsible user and the tight margin. */
 export function GameChangesForm({ settings, save }: GameChangesFormProps) {
   const { users, unavailable } = settings;
+  const { lowest, highest } = settings.margin_range;
   const [picked, setPicked] = useState(String(settings.responsible ?? ""));
   const [margin, setMargin] = useState(String(settings.margin));
   const [tried, setTried] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [saved, setSaved] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
-  const minutes = marginOf(margin);
+  const minutes = marginOf(margin, settings.margin_range);
   const lost = unavailable && lostTexts[unavailable.why]();
 
   async function submit(event: FormEvent) {
@@ -104,13 +110,15 @@ export function GameChangesForm({ settings, save }: GameChangesFormProps) {
         </FormField>
         <FormField
           label={calendarTexts.tightMargin}
-          hint={calendarTexts.tightMarginHint}
-          error={tried && minutes === null ? calendarTexts.marginInvalid : undefined}
+          hint={calendarTexts.tightMarginHint(lowest, highest)}
+          error={
+            tried && minutes === null ? calendarTexts.marginInvalid(lowest, highest) : undefined
+          }
         >
           <TextInput
             type="number"
-            min={0}
-            max={240}
+            min={lowest}
+            max={highest}
             value={margin}
             onChange={(event) => setMargin(event.target.value)}
           />

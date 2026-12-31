@@ -635,8 +635,10 @@ export const en = {
   nobodyToPick:
     "There is nobody to pick yet. Give the tile Handle game changes to a user with an email address.",
   tightMargin: "Tight margin in minutes",
-  tightMarginHint: "Games in different halls with less time than this between them are tight.",
-  marginInvalid: "Write a whole number of minutes from 0 to 240.",
+  tightMarginHint: (lowest: number, highest: number) =>
+    `Games in different halls with less time than this between them are tight. From ${lowest} to ${highest} minutes.`,
+  marginInvalid: (lowest: number, highest: number) =>
+    `Write a whole number of minutes from ${lowest} to ${highest}.`,
   saveGameChanges: "Save",
   gameChangesSaved: "Saved.",
   gameChangesUnsaved: "The settings could not be saved. Try again.",
