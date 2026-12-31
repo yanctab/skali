@@ -337,6 +337,18 @@ keeps_the_data() {
 check "starting again and stopping the storage keep its data" keeps_the_data
 deletes_the_data() { storage up club && storage delete && [[ ! -e "$STATE/volume" && ! -e "$STATE/container" ]]; }
 check "backup-storage-delete deletes it" deletes_the_data
+# the storage of a cluster of its own: the same name in that cluster, and
+# nothing of the shared one is named
+reset_cluster
+own_storage() {
+    SKALI_CLUSTER=skali-rehearsal storage up club > "$tmp/said" 2>&1 || { cat "$tmp/said"; return 1; }
+    [[ "$(starts_with)" == *"--name skali-rehearsal-backup-storage "* &&
+        "$(starts_with)" == *"--network k3d-skali-rehearsal --network-alias skali-backup-storage "* &&
+        "$(starts_with)" == *"-v skali-rehearsal-backup-storage:/data "* ]] &&
+        SKALI_CLUSTER=skali-rehearsal storage delete > "$tmp/said" 2>&1 &&
+        ! grep -qE '(--name|-f|rm) skali-backup-storage( |$)' "$STATE/calls" || { cat "$STATE/calls"; return 1; }
+}
+check "the storage of a cluster of its own has a name of its own, and its usual name in that cluster" own_storage
 # the only command in skali that removes that volume
 only_delete_removes_it() {
     # by file name: the folder skali is in may itself be named after the selftest

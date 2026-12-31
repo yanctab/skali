@@ -7,7 +7,7 @@ import 'skali.just'
 list:
     @{{ just_executable() }} --justfile "{{ justfile() }}" --list
 
-# check backups, restore and deploy end to end on the local cluster, on a scratch deployment (skali only)
+# check backups, restore and deploy end to end, on a scratch deployment on the local cluster or one of its own (skali only)
 [positional-arguments]
 rehearsal-check *args:
     @"{{ justfile_directory() }}/scripts/rehearsal-check.sh" "$@"

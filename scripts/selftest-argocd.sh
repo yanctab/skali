@@ -78,6 +78,11 @@ if [[ "$*" == "ps "*skali-backup-storage* ]]; then
     [[ ! -e "$STATE/storage" ]] || [[ "$2" != *a* && "$(cat "$STATE/storage")" != running ]] || echo 0123abc
     exit 0
 fi
+# the git server of a rehearsal, and its address in the cluster's network
+if [[ "$*" == "inspect skali-rehearsal-cluster-git" ]]; then
+    echo '[{"NetworkSettings":{"Networks":{"k3d-skali-rehearsal":{"IPAddress":"172.30.0.2"}}}}]'
+    exit 0
+fi
 # Gitea's container, and the networks it is in
 case "$1 ${2:-}" in
     "ps "*) [[ -e "$STATE/no-gitea" ]] || echo gitea-1; exit 0 ;;
@@ -107,6 +112,8 @@ if [[ "$1" == run ]]; then
 fi
 [[ "$1" == build ]] || exit 0
 [[ ! -e "$STATE/fail-build" ]] || exit 1
+# a Dockerfile on stdin, with no repo to build from
+[[ "${!#}" != - ]] || { cat > /dev/null; exit 0; }
 while [[ $# -gt 0 ]]; do
     [[ "$1" == --iidfile ]] && iid="$2"
     [[ "$1" == --target ]] && target="$2"
@@ -131,6 +138,7 @@ cat > "$tmp/bin/k3d" << 'STUB'
 echo "k3d $*" >> "$STATE/calls"
 case "$1 $2" in
     "cluster list") echo '[{"name":"skali","serversRunning":1}]' ;;
+    "cluster create") [[ ! -e "$STATE/fail-create" ]] || exit 1 ;;
     "image import")
         [[ ! -e "$STATE/fail-import" ]] || exit 1
         git -C "$ORIGIN" rev-parse -q --verify refs/heads/test > "$STATE/test-at-import" || true
@@ -152,6 +160,8 @@ STUB
 cat > "$tmp/bin/kubectl" << 'STUB'
 #!/usr/bin/env bash
 echo "kubectl $*" >> "$STATE/calls"
+# as the real one, which keeps what it learns about a cluster there
+[[ -z "${KUBECACHEDIR:-}" ]] || mkdir -p "$KUBECACHEDIR"
 all="$*" words=() file=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -225,6 +235,7 @@ esac
 STUB
 cat > "$tmp/bin/curl" << 'STUB'
 #!/usr/bin/env bash
+echo "curl $*" >> "$STATE/calls"
 case "$*" in
     */api/healthz*) echo '{"status":"ok"}' ;;
     *) echo '<div id="root"></div>' ;;
@@ -802,6 +813,45 @@ refuses_on_gitea() {
 CASES
 }
 check "just try on Gitea refuses what is merged, a fork's or unknown" refuses_on_gitea
+
+# --- another cluster name: a cluster of its own, beside the shared one ---
+
+# port 1: nothing listens there, whatever else runs on this machine
+own_cluster() { SKALI_CLUSTER=skali-rehearsal SKALI_HTTPS_PORT=1 "$@"; }
+
+makes_a_cluster_of_its_own() {
+    fresh
+    rm -rf "$data/skali" "$data/skali-rehearsal"
+    own_cluster cluster_just argocd-up || { said; return 1; }
+    grep -q '^k3d cluster create skali-rehearsal .*--port 127.0.0.1:1:443@loadbalancer' "$state/calls" &&
+        grep -q '^k3d image import .* --cluster skali-rehearsal$' "$state/calls" &&
+        [[ -f "$data/skali-rehearsal/argocd-password" && -d "$data/skali-rehearsal/authority" && ! -e "$data/skali" ]] &&
+        ! grep -qF -- "$data/skali/" "$state/calls" &&
+        ! grep '^curl ' "$state/calls" | grep -qvF -- '--connect-to ::127.0.0.1:1 ' ||
+        { said; cat "$state/calls"; return 1; }
+}
+check "SKALI_CLUSTER names a cluster of its own, with its own port and folder" makes_a_cluster_of_its_own
+
+# the rehearsal check with a cluster of its own, which cannot be made here
+cleans_up_its_own_cluster() {
+    local line
+    fresh
+    touch "$state/fail-create"
+    rm -rf "$data/skali" "$data/skali-rehearsal"
+    mkdir -p "$repo/tiles/hello/backend/migrations"
+    echo "SELECT 1;" > "$repo/tiles/hello/backend/migrations/0001_hello.sql"
+    ! SKALI_HTTPS_PORT=1 cluster_just rehearsal-check --own-cluster || { said; return 1; }
+    for line in 'k3d cluster create skali-rehearsal ' 'k3d cluster delete skali-rehearsal$' \
+        'docker rm -f skali-rehearsal-cluster-git' 'docker volume ls .*skali-rehearsal-backup-storage' \
+        'docker network rm k3d-skali-rehearsal$'; do
+        grep -q "^$line" "$state/calls" || { echo "no call: $line"; said; cat "$state/calls"; return 1; }
+    done
+    ! grep -qE '^k3d .* skali( |$)|^docker (rm|volume rm|network rm) .*(skali-backup-storage|skali-rehearsal-git|k3d-skali$)' \
+        "$state/calls" || { echo "the shared cluster's"; cat "$state/calls"; return 1; }
+    [[ ! -e "$data/skali-rehearsal" ]] || { echo "its folder is left"; return 1; }
+    grep -q '^FAILED  a scratch deployment' "$tmp/said" || { said; return 1; }
+}
+check "rehearsal-check --own-cluster removes its cluster and stand-ins, also when a step fails" cleans_up_its_own_cluster
 
 if ((failed)); then
     echo "$failed selftest check(s) failed."

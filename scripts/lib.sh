@@ -178,8 +178,8 @@ SKALI_AGE_SHA256_ARM64=2d6f8a8c3eb30f365103993601a71fce71e57eeccf6a4c43c42192f89
 # by the digest of its release's image
 SKALI_RUSTFS_IMAGE=rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
 
-# Its container, the volume with the backups and its host name in the cluster
-SKALI_BACKUP_STORAGE=skali-backup-storage
+# The host name of the storage in the cluster, which the chart names
+SKALI_BACKUP_STORAGE_HOST=skali-backup-storage
 
 # The image of the Barman Cloud plugin's sidecar, which has barman's programs:
 # `just db-restore` asks the storage with them what it holds. That of the plugin
@@ -189,9 +189,20 @@ SKALI_BARMAN_IMAGE=ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar:v0.16.0@sh
 # The local cluster: one per machine, shared by all variants and repos. What
 # belongs to it is in the user's own data folder, outside every repo: its
 # kubeconfig, and the certificate authority, which outlives the cluster.
-SKALI_CLUSTER=skali
-SKALI_CLUSTER_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/skali"
+# Another name, which only `just rehearsal-check --own-cluster` gives, is a
+# cluster beside it, with a folder, a backup storage and a port of its own: all
+# follow from the name, so that none of the shared one's is used with it.
+SKALI_CLUSTER="${SKALI_CLUSTER:-skali}"
+SKALI_CLUSTER_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/$SKALI_CLUSTER"
+# the port of this machine where the cluster answers over HTTPS
+if [[ "$SKALI_CLUSTER" == skali ]]; then
+    SKALI_HTTPS_PORT=443
+else
+    SKALI_HTTPS_PORT="${SKALI_HTTPS_PORT:-8443}"
+fi
 SKALI_AUTHORITY_DIR="$SKALI_CLUSTER_DIR/authority"
+# The storage's container and the volume with the backups, one per cluster
+SKALI_BACKUP_STORAGE="$SKALI_CLUSTER-backup-storage"
 
 # This machine's age key (ADR 0035 P9): where sops looks for it by default, or
 # the file that SOPS_AGE_KEY_FILE names

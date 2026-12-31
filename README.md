@@ -916,8 +916,9 @@ A variant's own deployment does the same with `just cluster-up <variant>` in ste
 ### Checking backups and restore from end to end
 
 ```
-just rehearsal-check          run it, and remove what it made
-just rehearsal-check --keep   leave the deployment there, to look at
+just rehearsal-check                 run it, and remove what it made
+just rehearsal-check --keep          leave the deployment there, to look at
+just rehearsal-check --own-cluster   run it in a cluster of its own, which it loses whole
 ```
 
 It runs the steps above on a scratch deployment of its own on the local cluster, `e2e-101`
@@ -955,15 +956,52 @@ releases from your working copy. What it does and says is in
   is not run, as it also acts on the test environment and the rehearsal.
 - **A lost deployment, not a lost cluster.** Only the namespace and its objects in Argo CD are
   removed; the cluster, its operators, Argo CD and the running backup storage stay.
+  [With a cluster of its own](#losing-a-whole-cluster) the whole cluster is lost.
 - **No waiting.** It asks Argo CD to look at git at once, and Postgres to close its log, so that it
   reaches the storage at once and not within five minutes.
+
+#### Losing a whole cluster
+
+```
+just rehearsal-check --own-cluster
+```
+
+It runs the same steps in a k3d cluster of its own, `skali-rehearsal`, beside the shared one. It
+needs your age key and Docker, but no cluster to start with. In step 6 it deletes that cluster with
+`just cluster-down` and makes a new one with the steps under
+[a cluster that is gone](#a-cluster-that-is-gone), `just argocd-up` included. In step 7 it only
+reads the shared cluster: `skali-demo`, `skali-demo-production` and the shared backup storage are
+as they were. At the end it removes the cluster, the git server, its backup storage with the
+backups, its network and its folder, also after a step has failed.
+
+It has its own of everything that the shared cluster has: the folder
+`~/.local/share/skali-rehearsal`, with a certificate authority of its own, the storage
+`skali-rehearsal-backup-storage`, and HTTPS on port 8443. With `--keep`, its Argo CD is at
+<https://argocd.localhost:8443>, and `just rehearsal-check --own-cluster` removes it all at the
+start of the next run. What it does and says is in
+`~/.local/share/skali/rehearsal-cluster.log`.
+
+**What it costs.** A run took 16 minutes on a machine with 32 cores and 61 GB of memory that had
+built the images before; a first run builds them from nothing and takes longer. Beside the shared
+cluster there is a second one for that time, so Docker needs the memory and disk for both. It makes
+two clusters one after the other, and each downloads its tools' images again.
+
+What differs from production, besides the above, and unlike the run on the shared cluster:
+
+- the deployment is that cluster's own `demo-production`, set up by `just argocd-up`;
+- the releases' images are loaded into the new cluster again, where a real one pulls them from the
+  registry;
+- the address Argo CD reads the repo at is the git server's number in the cluster's network;
+- port 8443, not 443;
+- the backup storage's container stays up while the cluster is gone, as after `just cluster-down`,
+  so it is not shown that a lost machine can be survived: the backups are on the same one.
 
 **What a person still checks by hand:**
 
 - a release made by CI and published on GitHub, and the version pull request there: its text, the
   approval and the merge;
-- `just cluster-down` and the steps under [a cluster that is gone](#a-cluster-that-is-gone) as
-  written, with `just argocd-up`, and then `just try`;
+- `just cluster-down` and the steps under [a cluster that is gone](#a-cluster-that-is-gone) on the
+  shared cluster, and then `just try`;
 - the age key from the password manager, on a machine that does not have it;
 - Argo CD's page as it looks in a browser.
 

@@ -13,23 +13,31 @@ helm_cluster() { helm --kubeconfig "$KUBECONFIG" "$@"; }
 # cluster is stopped
 installed_list="$SKALI_CLUSTER_DIR/deployments"
 
-# True when something on this machine answers on port 443
+# True when something on this machine answers on the cluster's port
 port_in_use() {
-    (exec 3<> /dev/tcp/127.0.0.1/443) 2> /dev/null
+    (exec 3<> "/dev/tcp/127.0.0.1/$SKALI_HTTPS_PORT") 2> /dev/null
+}
+
+# curl to an address of the cluster, whose port need not be 443: the addresses
+# stay as they are, and curl connects to the port
+cluster_curl() {
+    local to=()
+    ((SKALI_HTTPS_PORT == 443)) || to=(--connect-to "::127.0.0.1:$SKALI_HTTPS_PORT")
+    curl "${to[@]+"${to[@]}"}" "$@"
 }
 
 start_cluster() {
     local state
     state="$(cluster_state)"
     if [[ "$state" != running ]] && port_in_use; then
-        die "port 443 on this machine is already in use: stop what listens on it, then run 'just cluster-up' again"
+        die "port $SKALI_HTTPS_PORT on this machine is already in use: stop what listens on it, then run 'just cluster-up' again"
     fi
     case "$state" in
         "")
             rm -f "$installed_list"
             # only the HTTPS port, and it and the cluster's API only on this machine
             k3d cluster create "$SKALI_CLUSTER" --image "rancher/k3s:$SKALI_K3S_VERSION" \
-                --api-port 127.0.0.1:random --port 127.0.0.1:443:443@loadbalancer \
+                --api-port 127.0.0.1:random --port "127.0.0.1:$SKALI_HTTPS_PORT:443@loadbalancer" \
                 --kubeconfig-update-default=false --kubeconfig-switch-context=false \
                 --wait --timeout 5m
             ;;
@@ -137,7 +145,7 @@ install_mailpit() {
 
 # answers <url>: prints what it answers with, checked against the authority
 answers() {
-    local check=(curl --fail --max-time 10 --cacert "$SKALI_AUTHORITY_DIR/ca.crt" "$1")
+    local check=(cluster_curl --fail --max-time 10 --cacert "$SKALI_AUTHORITY_DIR/ca.crt" "$1")
     # quietly: until Traefik has the certificate, an attempt fails
     if ! "${check[@]}" -s --retry 30 --retry-delay 2 --retry-all-errors; then
         "${check[@]}" -sS > /dev/null || true # says why
@@ -181,7 +189,7 @@ check_address() {
 
 # trust_hint <url>: says so when this machine does not trust the certificate
 trust_hint() {
-    if ! curl -sS -o /dev/null --max-time 10 "$1/" 2> /dev/null; then
+    if ! cluster_curl -sS -o /dev/null --max-time 10 "$1/" 2> /dev/null; then
         echo "This machine does not trust the local certificate authority yet, so a browser warns about"
         echo "the address; 'just cluster-trust' fixes that."
     fi
