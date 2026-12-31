@@ -19,6 +19,7 @@ export { DetailPane } from "./DetailPane";
 export { Dialog } from "./Dialog";
 export { Eyebrow } from "./Eyebrow";
 export { Figures } from "./Figures";
+export { focusWhenGone, rowsBeside } from "./focus";
 export { FormField } from "./FormField";
 export { Hero } from "./Hero";
 export { Hint } from "./Hint";

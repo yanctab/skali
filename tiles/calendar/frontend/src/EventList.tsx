@@ -66,7 +66,7 @@ export function EventList({
   headings = "h2",
 }: EventListProps) {
   return (
-    <div className="flex flex-col gap-6">
+    <div data-events className="flex flex-col gap-6">
       {earlier && (
         <div>
           <Button variant="quiet" size="sm" onClick={onEarlier}>
@@ -121,6 +121,7 @@ function EventRow({ event, colour, clash, note, changes, onOpen }: EventRowProps
       struck={cancelled}
       colour={colour}
       clash={clash}
+      focusTarget={changes !== undefined}
       onOpen={onOpen && (() => onOpen(event))}
       lead={
         event.all_day ? (
@@ -168,7 +169,13 @@ function EventRow({ event, colour, clash, note, changes, onOpen }: EventRowProps
             {calendarTexts.edit}
             <span className="sr-only"> {event.title}</span>
           </Button>
-          <Button variant="quiet" size="sm" onClick={() => changes.onDelete(event)}>
+          <Button
+            variant="quiet"
+            size="sm"
+            data-delete={event.id}
+            aria-disabled={changes.removing?.has(event.id)}
+            onClick={() => changes.onDelete(event)}
+          >
             {calendarTexts.delete}
             <span className="sr-only"> {event.title}</span>
           </Button>

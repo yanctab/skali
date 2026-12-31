@@ -1,6 +1,7 @@
 import {
   Button,
   ConfirmDialog,
+  focusWhenGone,
   Message,
   PageLayout,
   Panel,
@@ -215,6 +216,13 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     inPane: boolean;
   } | null>(null);
   const [deleting, setDeleting] = useState<CalendarEvent | null>(null);
+  // The events whose delete is under way, or done: their Delete takes no press
+  const [removing, setRemoving] = useState<ReadonlySet<number>>(new Set());
+  // What had the focus when the delete was asked for
+  const deleteFrom = useRef<HTMLElement | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  // Where the focus is to wait for a delete that has been confirmed
+  const waitAt = useRef<HTMLElement | null>(null);
   // The event whose details are shown
   const [details, setDetails] = useState<CalendarEvent | null>(null);
   // Set when it was asked for from the details of another
@@ -477,6 +485,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
     },
     onDelete(event) {
       setRefused(null);
+      deleteFrom.current = document.activeElement as HTMLElement | null;
       setDeleting(event);
     },
     async onMark({ id }, game) {
@@ -494,6 +503,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
       }
       setChanged((count) => count + 1);
     },
+    removing,
   };
 
   // The form opens in the pane. A delete closes the details first, and the
@@ -571,12 +581,29 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
   }
 
   function remove({ id }: CalendarEvent) {
+    // The event's place is its Delete in the list. Without one on the page, it
+    // is what the delete was asked from, or what opened the details
+    waitAt.current =
+      document.querySelector<HTMLElement>(`[data-delete="${id}"]`) ??
+      (askedFrom ? opener.current : deleteFrom.current);
     setDeleting(null);
     setAskedFrom(null);
-    client
-      .writeModule(moduleId, "DELETE", `/events/${id}`)
-      .then(done, (error) => setRefused(refusal(error)));
+    setRemoving((ids) => new Set(ids).add(id));
+    client.writeModule(moduleId, "DELETE", `/events/${id}`).then(done, (error) => {
+      setRemoving((ids) => new Set([...ids].filter((other) => other !== id)));
+      setRefused(refusal(error));
+    });
   }
+
+  // Once the question is gone, which gives the focus back to what had it
+  useEffect(() => {
+    const from = waitAt.current;
+    if (deleting || !from) return;
+    waitAt.current = null;
+    // Lost where the details, and their Delete with them, closed at the question
+    if (document.activeElement === document.body) from.focus();
+    keepPlace(from, () => addButton.current);
+  }, [deleting]);
 
   const words = wordsOf(preset.noun);
   // Of the event whose details are open only: its read can come back late
@@ -611,7 +638,11 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
       }
       actions={
         editor && (
-          <Button variant="accent" onClick={() => changes.onAdd(dayToAdd(view, start, date))}>
+          <Button
+            ref={addButton}
+            variant="accent"
+            onClick={() => changes.onAdd(dayToAdd(view, start, date))}
+          >
             {words.add}
           </Button>
         )
@@ -706,6 +737,7 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
                     back.give();
                   }}
                   remove={form.event ? () => changes.onDelete(form.event!) : undefined}
+                  removing={form.event ? removing.has(form.event.id) : false}
                 />
               </div>
             </Panel>
@@ -813,6 +845,17 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
       </EventDetails>
     </PageLayout>
   );
+}
+
+/**
+ * A deleted event's row goes. The focus then goes to the row after it, on
+ * whichever day, else the one before, else to what `otherwise` gives.
+ */
+function keepPlace(from: HTMLElement, otherwise: () => HTMLElement | null) {
+  const rows = [...(from.closest("[data-events]")?.querySelectorAll("li") ?? [])];
+  const at = rows.indexOf(from.closest("li")!);
+  const beside = at < 0 ? [] : [rows[at + 1], rows[at - 1]];
+  focusWhenGone(from, () => [...beside, otherwise()]);
 }
 
 /** What a page says of its events, or of its games: Swedish inflects the two apart. */

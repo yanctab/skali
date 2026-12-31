@@ -6,7 +6,8 @@ interface AddressFormProps {
   /** The address to correct; empty to add one. */
   email: string;
   waiting: boolean;
-  onSubmit: (email: string) => void;
+  /** `form` goes away when the address is taken. */
+  onSubmit: (email: string, form: HTMLFormElement) => void;
   onCancel: () => void;
 }
 
@@ -16,7 +17,7 @@ export function AddressForm({ email, waiting, onSubmit, onCancel }: AddressFormP
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    onSubmit(value);
+    onSubmit(value, event.currentTarget);
   }
 
   return (
@@ -32,7 +33,7 @@ export function AddressForm({ email, waiting, onSubmit, onCancel }: AddressFormP
           />
         </FormField>
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={waiting}>
+          <Button type="submit" aria-disabled={waiting}>
             {usersTexts.invite}
           </Button>
           <Button variant="quiet" onClick={onCancel}>

@@ -13,6 +13,8 @@ import {
   Select,
   Summary,
   TextInput,
+  focusWhenGone,
+  rowsBeside,
 } from "@skali/kit";
 import { Users } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent } from "react";
@@ -60,7 +62,7 @@ function CreateGroup({ onChanged, onGone }: ChangeProps) {
           <FormField label={groupsTexts.titleOptional}>
             <TextInput name="title" />
           </FormField>
-          <Button type="submit" disabled={waiting}>
+          <Button type="submit" aria-disabled={waiting}>
             {groupsTexts.create}
           </Button>
         </form>
@@ -87,7 +89,11 @@ function Members({ group, users, onChanged, onGone }: GroupProps) {
 
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const user = Number(new FormData(event.currentTarget).get("user"));
+    const form = event.currentTarget;
+    const user = Number(new FormData(form).get("user"));
+    // The form goes with the last user to add
+    const section = form.closest("details");
+    focusWhenGone(form, () => [section?.querySelector("summary")]);
     await change(() => client.addMember(group.name, user), groupsTexts.addMemberFailed, {
       userId: user,
       groupName: group.name,
@@ -102,7 +108,11 @@ function Members({ group, users, onChanged, onGone }: GroupProps) {
         {members?.length === 0 && <p>{groupsTexts.noMembers}</p>}
         <ul aria-label={groupsTexts.membersOf(group.name)} className="flex flex-col gap-2">
           {members?.map((user) => (
-            <li key={user.id} className="flex flex-wrap items-center justify-between gap-2">
+            <li
+              key={user.id}
+              tabIndex={-1}
+              className="flex flex-wrap items-center justify-between gap-2"
+            >
               <div className="min-w-0">
                 <p>{user.display_name}</p>
                 {user.email && <Hint>{user.email}</Hint>}
@@ -111,14 +121,18 @@ function Members({ group, users, onChanged, onGone }: GroupProps) {
                 variant="quiet"
                 size="sm"
                 aria-label={groupsTexts.removeMember(who(user))}
-                disabled={waiting}
-                onClick={() =>
+                aria-disabled={waiting}
+                onClick={(event) => {
+                  const from = event.currentTarget;
+                  const beside = rowsBeside(from);
+                  const section = from.closest("details");
+                  focusWhenGone(from, () => [...beside, section?.querySelector("summary")]);
                   void change(
                     () => client.removeMember(group.name, user.id),
                     groupsTexts.removeMemberFailed,
                     { userId: user.id, groupName: group.name },
-                  )
-                }
+                  );
+                }}
               >
                 {groupsTexts.remove}
               </Button>
@@ -138,7 +152,7 @@ function Members({ group, users, onChanged, onGone }: GroupProps) {
                 ))}
               </Select>
             </FormField>
-            <Button type="submit" disabled={waiting}>
+            <Button type="submit" aria-disabled={waiting}>
               {groupsTexts.add}
             </Button>
           </form>
@@ -262,20 +276,30 @@ export function GroupItem({
   onGone,
 }: GroupProps & Pick<TilesProps, "tiles" | "onChanged">) {
   const [renaming, setRenaming] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  // The Delete button while the question is open
+  const [deleting, setDeleting] = useState<HTMLElement | null>(null);
   const { message, waiting, change } = useGroupChange(onChanged, onGone);
   const count = group.members.length;
 
   async function rename(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const name = String(new FormData(event.currentTarget).get("name"));
+    const form = event.currentTarget;
+    const name = String(new FormData(form).get("name"));
+    // The form closes, and a new name makes a new row
+    const row = form.closest("li");
+    focusWhenGone(form, () => [
+      [...document.querySelectorAll<HTMLElement>("li[data-group]")]
+        .find((other) => other.dataset.group === name)
+        ?.querySelector('[role="group"] button'),
+      row?.querySelector('[role="group"] button'),
+    ]);
     if (await change(() => client.renameGroup(group.name, name), groupsTexts.renameFailed)) {
       setRenaming(false);
     }
   }
 
   return (
-    <li className="break-words">
+    <li tabIndex={-1} data-group={group.name} className="break-words">
       <Panel>
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -289,10 +313,20 @@ export function GroupItem({
           aria-label={groupsTexts.actionsFor(group.name)}
           className="-mx-3 flex flex-wrap gap-2"
         >
-          <Button variant="quiet" size="sm" disabled={waiting} onClick={() => setRenaming(true)}>
+          <Button
+            variant="quiet"
+            size="sm"
+            aria-disabled={waiting}
+            onClick={() => setRenaming(true)}
+          >
             {groupsTexts.rename}
           </Button>
-          <Button variant="quiet" size="sm" disabled={waiting} onClick={() => setDeleting(true)}>
+          <Button
+            variant="quiet"
+            size="sm"
+            aria-disabled={waiting}
+            onClick={(event) => setDeleting(event.currentTarget)}
+          >
             {groupsTexts.delete}
           </Button>
         </div>
@@ -307,7 +341,7 @@ export function GroupItem({
                 autoFocus
               />
             </FormField>
-            <Button type="submit" disabled={waiting}>
+            <Button type="submit" aria-disabled={waiting}>
               {groupsTexts.save}
             </Button>
             <Button variant="quiet" onClick={() => setRenaming(false)}>
@@ -324,9 +358,14 @@ export function GroupItem({
           <ConfirmDialog
             confirmLabel={groupsTexts.deleteGroup}
             destructive
-            onCancel={() => setDeleting(false)}
+            onCancel={() => setDeleting(null)}
             onConfirm={() => {
-              setDeleting(false);
+              const beside = rowsBeside(deleting);
+              focusWhenGone(deleting, () => [
+                ...beside,
+                document.querySelector('input[name="name"]'),
+              ]);
+              setDeleting(null);
               void change(() => client.deleteGroup(group.name), groupsTexts.deleteFailed);
             }}
           >

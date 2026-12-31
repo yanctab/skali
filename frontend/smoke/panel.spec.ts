@@ -1,15 +1,7 @@
-import { expect, test, type Page } from "./fixtures";
+import { expect, logIn, test, type Page } from "./fixtures";
 
 // The browser tests, against the whole stack. The account is the admin of `skali seed`.
 test.use({ viewport: { width: 1440, height: 900 } });
-
-async function logIn(page: Page) {
-  await page.goto("/");
-  await page.getByRole("banner").getByRole("link", { name: "Log in" }).click();
-  await page.getByLabel("Email").fill("admin@example.org");
-  await page.getByLabel("Password").fill("admin-seed-password");
-  await page.getByRole("button", { name: "Log in" }).click();
-}
 
 /** Chooses Edit panel in the menu at the top right. */
 async function editPanel(page: Page) {

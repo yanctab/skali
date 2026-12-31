@@ -54,7 +54,7 @@ export function AccountPage() {
             <FormField label={loginTexts.newPassword}>
               <TextInput name="password" type="password" autoComplete="new-password" required />
             </FormField>
-            <Button type="submit" disabled={waiting}>
+            <Button type="submit" aria-disabled={waiting}>
               {loginTexts.changePassword}
             </Button>
           </form>

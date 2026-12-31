@@ -303,7 +303,7 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
               <FileField
                 label={contextTexts.replaceFile}
                 hint={contextTexts.replaceFileHint}
-                disabled={reading}
+                waiting={reading}
                 choose={(file) => replace(id, file)}
               />
               {notices}
@@ -361,7 +361,7 @@ export function DocumentsTab({ client, moduleId }: DocumentsTabProps) {
           label={contextTexts.addDocument}
           hint={contextTexts.addDocumentHint}
           autoFocus={left !== null && left.id === null}
-          disabled={reading}
+          waiting={reading}
           choose={add}
         />
         {notices}

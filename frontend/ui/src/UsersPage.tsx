@@ -11,6 +11,8 @@ import {
   Select,
   TextInput,
   dateFormat,
+  focusWhenGone,
+  rowsBeside,
 } from "@skali/kit";
 import { useEffect, useState } from "react";
 import { AddressForm } from "./AddressForm";
@@ -46,6 +48,24 @@ interface Change {
   confirm?: { question: string; label: string; destructive?: boolean };
 }
 
+/** A change that is asked about, with the button that asked for it. */
+type Asked = Change & { from: HTMLElement };
+
+/**
+ * A change can take its button away, or the whole row, so where the focus then
+ * goes is settled before it: the row's first action, else a row beside it, else
+ * the search field.
+ */
+function keepPlace(from: HTMLElement) {
+  const row = from.closest("li");
+  const beside = rowsBeside(from);
+  focusWhenGone(from, () => [
+    row?.querySelector('[role="group"] button'),
+    ...beside,
+    document.querySelector('input[type="search"]'),
+  ]);
+}
+
 interface UserProps {
   user: UserSummary;
   onChanged: () => Promise<Lists | undefined>;
@@ -59,7 +79,7 @@ interface UserProps {
 /** What can be done with one account; `onChanged` follows each change, refused or not. */
 function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) {
   const { user: me } = useSession();
-  const [asking, setAsking] = useState<Change>();
+  const [asking, setAsking] = useState<Asked>();
   const [message, setMessage] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
   const [addressing, setAddressing] = useState(false);
@@ -115,8 +135,16 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
     <Button
       variant="quiet"
       size="sm"
-      disabled={waiting}
-      onClick={() => (change.confirm ? setAsking(change) : void make(change))}
+      aria-disabled={waiting}
+      onClick={(event) => {
+        const from = event.currentTarget;
+        if (change.confirm) {
+          setAsking({ ...change, from });
+        } else {
+          keepPlace(from);
+          void make(change);
+        }
+      }}
     >
       {label}
     </Button>
@@ -130,7 +158,12 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
         className="-mx-3 flex flex-wrap gap-2"
       >
         {(registered || user.status === "invited") && (
-          <Button variant="quiet" size="sm" disabled={waiting} onClick={() => setAddressing(true)}>
+          <Button
+            variant="quiet"
+            size="sm"
+            aria-disabled={waiting}
+            onClick={() => setAddressing(true)}
+          >
             {registered ? usersTexts.addEmail : usersTexts.changeEmail}
           </Button>
         )}
@@ -151,7 +184,7 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
           })}
         {/* Without an address there is no login to guard, and no admin */}
         {!registered && (
-          <Button variant="quiet" size="sm" disabled={waiting} onClick={() => void makeLink()}>
+          <Button variant="quiet" size="sm" aria-disabled={waiting} onClick={() => void makeLink()}>
             {usersTexts.passwordLink}
           </Button>
         )}
@@ -219,7 +252,10 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
         <AddressForm
           email={user.email ?? ""}
           waiting={waiting}
-          onSubmit={(email) => void addAddress(email)}
+          onSubmit={(email, form) => {
+            keepPlace(form);
+            void addAddress(email);
+          }}
           onCancel={() => setAddressing(false)}
         />
       )}
@@ -231,6 +267,7 @@ function UserActions({ user, onChanged, onGone, onLink, onDeleted }: UserProps) 
           onCancel={() => setAsking(undefined)}
           onConfirm={() => {
             setAsking(undefined);
+            keepPlace(asking.from);
             void make(asking);
           }}
         >
@@ -255,7 +292,7 @@ export function UserItem({ groups, ...props }: UserProps & { groups: Group[] }) 
           minute: "2-digit",
         }).format(new Date(user.last_login_at));
   return (
-    <li className="break-words">
+    <li tabIndex={-1} className="break-words">
       <Panel>
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

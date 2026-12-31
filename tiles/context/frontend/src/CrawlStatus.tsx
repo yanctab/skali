@@ -283,14 +283,16 @@ export function CrawlStatus({ client, moduleId }: CrawlStatusProps) {
     <Panel>
       <SectionTitle icon={<RefreshCw size={20} />}>{contextTexts.crawlHeading}</SectionTitle>
       <div className="flex flex-wrap items-center gap-4">
-        <Button disabled={!read || starting || running} onClick={start}>
+        <Button aria-disabled={!read || starting || running} onClick={start}>
           {running ? contextTexts.crawlingNow : contextTexts.crawlNow}
         </Button>
         <Checkbox
           label={contextTexts.everything}
           checked={all}
-          disabled={running}
-          onChange={(event) => setAll(event.target.checked)}
+          aria-disabled={running}
+          onChange={(event) => {
+            if (!running) setAll(event.target.checked);
+          }}
         />
       </div>
       {message && <Message>{message}</Message>}

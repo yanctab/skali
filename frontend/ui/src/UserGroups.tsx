@@ -1,5 +1,14 @@
 import type { Group, UserSummary } from "@skali/client";
-import { Badge, Button, FormField, Message, Select, Summary } from "@skali/kit";
+import {
+  Badge,
+  Button,
+  FormField,
+  Message,
+  Select,
+  Summary,
+  focusWhenGone,
+  rowsBeside,
+} from "@skali/kit";
 import type { FormEvent } from "react";
 import { client } from "./client";
 import { byTitle } from "./groupMembers";
@@ -26,6 +35,9 @@ export function UserGroups({ user, groups, onChanged, onGone }: UserGroupsProps)
     event.preventDefault();
     const element = event.currentTarget;
     const name = String(new FormData(element).get("group"));
+    // The form goes with the last group to add
+    const section = element.closest("details");
+    focusWhenGone(element, () => [section?.querySelector("summary")]);
     const added = await change(() => client.addMember(name, user.id), usersTexts.addFailed, {
       userId: user.id,
       groupName: name,
@@ -42,7 +54,11 @@ export function UserGroups({ user, groups, onChanged, onGone }: UserGroupsProps)
         {own.length === 0 && <p className="text-muted">{usersTexts.inNoGroup}</p>}
         <ul aria-label={usersTexts.groupsOf(who(user))} className="flex flex-col gap-2">
           {own.map((group) => (
-            <li key={group.name} className="flex flex-wrap items-center justify-between gap-2">
+            <li
+              key={group.name}
+              tabIndex={-1}
+              className="flex flex-wrap items-center justify-between gap-2"
+            >
               <span className="min-w-0">
                 <Badge>{group.title}</Badge>
               </span>
@@ -50,14 +66,18 @@ export function UserGroups({ user, groups, onChanged, onGone }: UserGroupsProps)
                 variant="quiet"
                 size="sm"
                 aria-label={usersTexts.removeFromGroup(who(user), group.name)}
-                disabled={waiting}
-                onClick={() =>
+                aria-disabled={waiting}
+                onClick={(event) => {
+                  const from = event.currentTarget;
+                  const beside = rowsBeside(from);
+                  const section = from.closest("details");
+                  focusWhenGone(from, () => [...beside, section?.querySelector("summary")]);
                   void change(
                     () => client.removeMember(group.name, user.id),
                     usersTexts.removeFailed,
                     { userId: user.id, groupName: group.name },
-                  )
-                }
+                  );
+                }}
               >
                 {usersTexts.remove}
               </Button>
@@ -76,7 +96,7 @@ export function UserGroups({ user, groups, onChanged, onGone }: UserGroupsProps)
                 ))}
               </Select>
             </FormField>
-            <Button type="submit" disabled={waiting}>
+            <Button type="submit" aria-disabled={waiting}>
               {usersTexts.add}
             </Button>
           </form>

@@ -8,7 +8,17 @@ import {
   type UserSummary,
   type UserTileList,
 } from "@skali/client";
-import { Badge, Button, FormField, Hint, Message, Select, Summary } from "@skali/kit";
+import {
+  Badge,
+  Button,
+  FormField,
+  Hint,
+  Message,
+  Select,
+  Summary,
+  focusWhenGone,
+  rowsBeside,
+} from "@skali/kit";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { client } from "./client";
 import { groupsTexts } from "./texts/groups";
@@ -132,6 +142,9 @@ export function UserTiles({ user, groups, onChanged, onGone }: UserTilesProps) {
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const element = event.currentTarget;
+    // The form goes with the last tile to give
+    const section = element.closest("details");
+    focusWhenGone(element, () => [section?.querySelector("summary")]);
     if (await change(String(new FormData(element).get("tile")), "grant")) {
       element.reset();
     }
@@ -159,7 +172,11 @@ export function UserTiles({ user, groups, onChanged, onGone }: UserTilesProps) {
             {answer.held.tiles.length === 0 && <p>{usersTexts.noGrant}</p>}
             <ul aria-label={usersTexts.tilesOf(who(user))} className="flex flex-col gap-2">
               {answer.held.tiles.map((tile) => (
-                <li key={tile.id} className="flex flex-wrap items-center justify-between gap-2">
+                <li
+                  key={tile.id}
+                  tabIndex={-1}
+                  className="flex flex-wrap items-center justify-between gap-2"
+                >
                   <div className="min-w-0">
                     <p>{tile.title}</p>
                     <p className="flex flex-wrap gap-1">
@@ -181,8 +198,20 @@ export function UserTiles({ user, groups, onChanged, onGone }: UserTilesProps) {
                       variant="quiet"
                       size="sm"
                       aria-label={usersTexts.removeGrant(tile.title, who(user))}
-                      disabled={waiting}
-                      onClick={() => void change(tile.id, "revoke")}
+                      aria-disabled={waiting}
+                      onClick={(event) => {
+                        const from = event.currentTarget;
+                        // A tile also held another way keeps its row
+                        const row = from.closest("li");
+                        const beside = rowsBeside(from);
+                        const section = from.closest("details");
+                        focusWhenGone(from, () => [
+                          row,
+                          ...beside,
+                          section?.querySelector("summary"),
+                        ]);
+                        void change(tile.id, "revoke");
+                      }}
                     >
                       {usersTexts.remove}
                     </Button>
@@ -202,7 +231,7 @@ export function UserTiles({ user, groups, onChanged, onGone }: UserTilesProps) {
                     ))}
                   </Select>
                 </FormField>
-                <Button type="submit" disabled={waiting}>
+                <Button type="submit" aria-disabled={waiting}>
                   {usersTexts.add}
                 </Button>
               </form>

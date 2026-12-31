@@ -14,6 +14,8 @@ export interface Changes {
   onDelete: (event: CalendarEvent) => void;
   /** Says whether an event tagged "may be a game" is one. Settles when done. */
   onMark: (event: CalendarEvent, game: boolean) => Promise<void>;
+  /** The events being deleted, by id: their Delete waits. */
+  removing?: ReadonlySet<number>;
 }
 
 /** An event as `GET /events/{id}` answers it. */

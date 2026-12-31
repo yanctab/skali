@@ -87,7 +87,7 @@ export function Background({
         </PictureFrame>
       )}
       <FormField label={calendarTexts.uploadBackground} hint={calendarTexts.backgroundHint}>
-        <TextInput type="file" accept={types.join(",")} disabled={waiting} onChange={choose} />
+        <TextInput type="file" accept={types.join(",")} aria-disabled={waiting} onChange={choose} />
       </FormField>
       {refusal && <Message>{refusal}</Message>}
       <p role="status">{done}</p>

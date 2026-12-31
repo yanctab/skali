@@ -55,7 +55,7 @@ export function VenuesView(props: VenuesViewProps) {
               <TextArea rows={6} value={text} onChange={(event) => onText(event.target.value)} />
             </FormField>
           </div>
-          <Button type="submit" disabled={saving}>
+          <Button type="submit" aria-disabled={saving}>
             {calendarTexts.saveVenues}
           </Button>
           <p role="status" className={said ? "" : "sr-only"}>

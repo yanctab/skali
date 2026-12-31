@@ -21,6 +21,7 @@ import {
   Switch,
   TextInput,
   TileGrid,
+  focusWhenGone,
 } from "@skali/kit";
 import {
   ArrowRight,
@@ -208,6 +209,12 @@ const imageFailures: Record<ImageKind, () => string> = {
   background: () => themeTexts.backgroundFailed,
 };
 
+/** A Remove button goes with its image: the field above takes the focus. */
+function keepOnFileField(button: HTMLElement) {
+  const panel = button.parentElement?.parentElement;
+  focusWhenGone(button, () => [panel?.querySelector('input[type="file"]')]);
+}
+
 /** The changes of one of the images, and what to say about them. */
 function useImageChange(kind: ImageKind, onChange: () => Promise<void>) {
   const [message, setMessage] = useState<string | null>(null);
@@ -276,7 +283,7 @@ function LogoSettings({
         <TextInput
           type="file"
           accept={imageTypes.join(",")}
-          disabled={waiting}
+          aria-disabled={waiting}
           onChange={chosen((file) => client.uploadLogo(file), themeTexts.logoUploaded)}
         />
       </FormField>
@@ -284,8 +291,11 @@ function LogoSettings({
         <div>
           <Button
             variant="quiet"
-            disabled={waiting}
-            onClick={() => void send(() => client.removeLogo(), themeTexts.logoRemoved)}
+            aria-disabled={waiting}
+            onClick={(event) => {
+              keepOnFileField(event.currentTarget);
+              void send(() => client.removeLogo(), themeTexts.logoRemoved);
+            }}
           >
             {themeTexts.removeLogo}
           </Button>
@@ -326,7 +336,7 @@ function BackgroundSettings({
         <TextInput
           type="file"
           accept={imageTypes.join(",")}
-          disabled={waiting}
+          aria-disabled={waiting}
           onChange={chosen((file) => client.uploadBackgroundImage(file), themeTexts.imageUploaded)}
         />
       </FormField>
@@ -334,8 +344,11 @@ function BackgroundSettings({
         <div>
           <Button
             variant="quiet"
-            disabled={waiting}
-            onClick={() => void send(() => client.removeBackgroundImage(), themeTexts.imageRemoved)}
+            aria-disabled={waiting}
+            onClick={(event) => {
+              keepOnFileField(event.currentTarget);
+              void send(() => client.removeBackgroundImage(), themeTexts.imageRemoved);
+            }}
           >
             {themeTexts.removeImage}
           </Button>
@@ -441,14 +454,14 @@ export function ThemePage() {
                 </div>
                 {message && <Message>{message}</Message>}
                 <div className="flex flex-wrap items-center gap-3">
-                  <Button type="submit" disabled={waiting}>
+                  <Button type="submit" aria-disabled={waiting}>
                     {themeTexts.save}
                   </Button>
                   {/* Only fills in the form, as a preset does: Save stores it */}
                   {/* Not while a write is under way: its answer refills the form */}
                   <Button
                     variant="quiet"
-                    disabled={waiting}
+                    aria-disabled={waiting}
                     onClick={() => choose(defaultColours())}
                   >
                     {themeTexts.reset}
@@ -456,8 +469,15 @@ export function ThemePage() {
                   {undoable && (
                     <Button
                       variant="quiet"
-                      disabled={waiting}
-                      onClick={() => void send(() => client.undoTheme(), themeTexts.undone)}
+                      aria-disabled={waiting}
+                      onClick={(event) => {
+                        // Gone when there is nothing more to undo
+                        const form = event.currentTarget.form;
+                        focusWhenGone(event.currentTarget, () => [
+                          form?.querySelector('button[type="submit"]'),
+                        ]);
+                        void send(() => client.undoTheme(), themeTexts.undone);
+                      }}
                     >
                       {themeTexts.undo}
                     </Button>

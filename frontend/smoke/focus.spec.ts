@@ -1,0 +1,358 @@
+import { expect, logIn, test, type Page } from "./fixtures";
+
+// Where the keyboard focus is while a change is saved and after it: only a
+// browser takes the focus off a control that is disabled or removed.
+test.use({ viewport: { width: 1440, height: 900 } });
+
+/** Logged in, once the panel says so. */
+async function asAdmin(page: Page) {
+  await logIn(page);
+  await expect(page.getByRole("banner").locator("button[aria-expanded]")).toBeVisible();
+}
+
+/** Holds back each write with `method` to `url` until `answer` is called. */
+async function hold(page: Page, url: string, method: string) {
+  let writes = 0;
+  let answer = () => {};
+  await page.route(url, async (route) => {
+    if (route.request().method() !== method) {
+      return route.fallback();
+    }
+    writes++;
+    await new Promise<void>((resolve) => (answer = resolve));
+    await route.fallback();
+  });
+  return { writes: () => writes, answer: () => answer() };
+}
+
+/** A write of the panel's own, to set a test up. */
+async function send<T>(page: Page, path: string, body?: object, method = "POST"): Promise<T> {
+  return page.evaluate(
+    async ([path, body, method]) => {
+      const response = await fetch(path as string, {
+        method: method as string,
+        headers: body ? { "Content-Type": "application/json" } : {},
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      if (!response.ok) throw new Error(`${path}: ${response.status}`);
+      return response.headers.get("Content-Type")?.includes("json") ? response.json() : undefined;
+    },
+    [path, body, method] as const,
+  );
+}
+
+async function invite(page: Page, email: string, name: string) {
+  const answer = await send<{ user: { id: number } }>(page, "/api/admin/users", { email, name });
+  return answer.user.id;
+}
+
+/** Waits: the focus stays and the button says it cannot be used. */
+async function waitsWithFocus(page: Page, name: string) {
+  const button = page.locator(":focus");
+  await expect(button).toHaveAccessibleName(name);
+  await expect(button).toHaveAttribute("aria-disabled", "true");
+  await expect(button).not.toHaveAttribute("disabled");
+}
+
+test("a user's buttons keep the focus while they save, and Delete leaves it in the list", async ({
+  page,
+}) => {
+  await asAdmin(page);
+  await invite(page, "focus-one@example.org", "Focus One");
+  await invite(page, "focus-two@example.org", "Focus Two");
+  await page.goto("/admin/users");
+  await page.getByLabel("Search by email or name").fill("focus-");
+  const rows = page.getByRole("list", { name: "Users" }).locator(":scope > li");
+  const one = rows.filter({ hasText: "Focus One" });
+
+  const link = await hold(page, "**/password-link", "POST");
+  const passwordLink = one.getByRole("button", { name: "Password link" });
+  await passwordLink.press("Enter");
+  await expect.poll(link.writes).toBe(1);
+  await waitsWithFocus(page, "Password link");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Space");
+  link.answer();
+  await expect(passwordLink).toHaveAttribute("aria-disabled", "false");
+  await expect(passwordLink).toBeFocused();
+  expect(link.writes()).toBe(1);
+
+  // Asked first: the focus comes back from the question
+  const disable = await hold(page, "**/disable", "POST");
+  await one.getByRole("button", { name: "Disable" }).press("Enter");
+  await page.getByRole("dialog").getByRole("button", { name: "Disable" }).press("Enter");
+  await expect.poll(disable.writes).toBe(1);
+  await waitsWithFocus(page, "Disable");
+  disable.answer();
+  await expect(one.getByRole("button", { name: "Re-enable" })).toBeFocused();
+
+  // The row goes: the next one has the focus, not the top of the page
+  await one.getByRole("button", { name: "Delete" }).press("Enter");
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).press("Enter");
+  await expect(one).toHaveCount(0);
+  await expect(rows.filter({ hasText: "Focus Two" })).toBeFocused();
+});
+
+test("a group's buttons keep the focus, and it stays near what is removed", async ({ page }) => {
+  await asAdmin(page);
+  await send(page, "/api/admin/groups", { name: "focus-crew", title: "Focus crew" });
+  for (const [email, name] of [
+    ["crew-ann@example.org", "Crew Ann"],
+    ["crew-bo@example.org", "Crew Bo"],
+  ]) {
+    const id = await invite(page, email, name);
+    await send(page, `/api/admin/groups/focus-crew/members/${id}`, undefined, "PUT");
+  }
+  await page.goto("/admin/groups");
+  const groups = page.getByRole("list", { name: "Groups" }).locator(":scope > li");
+  const crew = groups.filter({ hasText: "Focus crew" });
+  const members = crew.locator("summary", { hasText: "Members" });
+  await members.click();
+
+  const remove = await hold(page, "**/members/*", "DELETE");
+  await crew.getByRole("button", { name: "Remove crew-ann@example.org" }).press("Enter");
+  await expect.poll(remove.writes).toBe(1);
+  await waitsWithFocus(page, "Remove crew-ann@example.org");
+  await page.keyboard.press("Enter");
+  remove.answer();
+  const left = crew.getByRole("list", { name: "Members of focus-crew" }).getByRole("listitem");
+  await expect(left).toHaveCount(1);
+  await expect(left).toBeFocused();
+  expect(remove.writes()).toBe(1);
+
+  await crew.getByRole("button", { name: "Remove crew-bo@example.org" }).press("Enter");
+  await expect.poll(remove.writes).toBe(2);
+  remove.answer();
+  await expect(members).toBeFocused();
+
+  // A new name is a new row: its Rename has the focus
+  await crew.getByRole("button", { name: "Rename" }).press("Enter");
+  await crew.getByLabel("New name").fill("focus-team");
+  await crew.getByRole("button", { name: "Save" }).press("Enter");
+  await expect(crew.getByText("focus-team")).toBeVisible();
+  await expect(crew.getByRole("button", { name: "Rename" })).toBeFocused();
+
+  await crew.getByRole("button", { name: "Delete" }).press("Enter");
+  await page.getByRole("dialog").getByRole("button", { name: "Delete group" }).press("Enter");
+  await expect(crew).toHaveCount(0);
+  await expect(page.locator("li:focus")).toHaveCount(1);
+});
+
+test("a file field keeps the focus and opens nothing while it uploads", async ({ page }) => {
+  await asAdmin(page);
+  await page.goto("/admin/theme");
+  const field = page.getByLabel("Upload a logo");
+  let choosers = 0;
+  page.on("filechooser", () => choosers++);
+  const upload = await hold(page, "**/api/admin/theme/logo", "PUT");
+
+  await field.focus();
+  await field.setInputFiles({
+    name: "pixel.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  });
+  await expect.poll(upload.writes).toBe(1);
+  await expect(field).toBeFocused();
+  await expect(field).toHaveAttribute("aria-disabled", "true");
+  await expect(field).not.toHaveAttribute("disabled");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Space");
+  await field.click({ force: true });
+  upload.answer();
+  await expect(field).toHaveAttribute("aria-disabled", "false");
+  await expect(field).toBeFocused();
+  expect(choosers).toBe(0);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => choosers).toBe(1);
+
+  // The button goes with the logo: its field has the focus
+  const removal = await hold(page, "**/api/admin/theme/logo", "DELETE");
+  const remove = page.getByRole("button", { name: "Remove logo" });
+  await remove.press("Enter");
+  await expect.poll(removal.writes).toBe(1);
+  await waitsWithFocus(page, "Remove logo");
+  removal.answer();
+  await expect(remove).toHaveCount(0);
+  await expect(field).toBeFocused();
+});
+
+// A tile's page: its form is sent neither by Enter in the field nor by its
+// button while it saves
+test("the Hello settings send once, and their button keeps the focus", async ({ page }) => {
+  await asAdmin(page);
+  await page.getByRole("link", { name: /^Hello settings/ }).click();
+  const field = page.getByLabel("Greeting");
+  const button = page.getByRole("button", { name: "Change greeting" });
+  const save = await hold(page, "**/api/modules/hello/greeting", "PUT");
+
+  await field.press("Enter");
+  await expect.poll(save.writes).toBe(1);
+  await expect(button).toHaveAttribute("aria-disabled", "true");
+  await field.press("Enter");
+  save.answer();
+  await expect(button).toHaveAttribute("aria-disabled", "false");
+  expect(save.writes()).toBe(1);
+
+  await button.press("Space");
+  await expect.poll(save.writes).toBe(2);
+  await waitsWithFocus(page, "Change greeting");
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Enter");
+  await button.click({ force: true });
+  save.answer();
+  await expect(button).toHaveAttribute("aria-disabled", "false");
+  await expect(button).toBeFocused();
+  expect(save.writes()).toBe(2);
+});
+
+test("a user's groups and tiles keep the focus near what is removed", async ({ page }) => {
+  await asAdmin(page);
+  const id = await invite(page, "near@example.org", "Near User");
+  await send(page, `/api/admin/groups/office/members/${id}`, undefined, "PUT");
+  await send(page, "/api/admin/tiles/hello/grants", { kind: "user", user: id });
+  await page.goto("/admin/users");
+  await page.getByLabel("Search by email or name").fill("near@");
+  const user = page.getByRole("list", { name: "Users" }).locator(":scope > li");
+
+  const groups = user.locator("summary", { hasText: "Manage groups" });
+  await groups.click();
+  await user.getByRole("button", { name: "Remove near@example.org from office" }).press("Enter");
+  await expect(groups).toBeFocused();
+
+  // The public has the tile too, so its row stays without the button
+  await user.locator("summary", { hasText: "Manage tiles" }).click();
+  const remove = user.getByRole("button", { name: /^Remove the direct grant of Hello/ });
+  await remove.press("Enter");
+  await expect(remove).toHaveCount(0);
+  await expect(user.locator("li:focus")).toContainText("Hello");
+});
+
+test("the focus goes to what takes the place of the Set password form", async ({ page }) => {
+  await asAdmin(page);
+  const { link } = await send<{ link: string }>(page, "/api/admin/users", {
+    email: "setter@example.org",
+    name: "Setter",
+  });
+  await page.goto(link);
+  await page.getByLabel("New password").fill("a-long-enough-password");
+  await page.getByRole("button", { name: "Set password" }).press("Enter");
+  await expect(page.locator("div:focus")).toContainText("Log in");
+});
+
+test("an event's Delete in the list waits with the focus, which then stays in the list", async ({
+  page,
+}) => {
+  await asAdmin(page);
+  for (const [title, day] of [
+    ["Focus first", "2097-03-01"],
+    ["Focus second", "2097-03-02"],
+  ]) {
+    await send(page, "/api/modules/calendar/events", {
+      ...{ kind: "event", title, team: "", venue: "", description: "" },
+      ...{ starts_at: `${day}T18:00`, ends_at: `${day}T19:00` },
+      ...{ home: null, away: null, series: null, gathers_at: null },
+    });
+  }
+  await page.goto("/calendar");
+  await page.getByRole("tab", { name: "List" }).click();
+  const button = page.getByRole("button", { name: "Delete Focus first" });
+
+  const remove = await hold(page, "**/api/modules/calendar/events/*", "DELETE");
+  await button.press("Enter");
+  await page.getByRole("dialog").getByRole("button", { name: "Delete event" }).press("Enter");
+  await expect.poll(remove.writes).toBe(1);
+  await waitsWithFocus(page, "Delete Focus first");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  remove.answer();
+  await expect(button).toHaveCount(0);
+  // The next event is on another day: its row has the focus all the same
+  await expect(page.locator("li:focus")).toContainText("Focus second");
+  expect(remove.writes()).toBe(1);
+});
+
+test("a calendar source's Delete waits with the focus, which then goes to the next source", async ({
+  page,
+}) => {
+  await asAdmin(page);
+  for (const name of ["Focus source A", "Focus source B"]) {
+    await send(page, "/api/modules/calendar/admin/sources", {
+      ...{ name, sync_daily: false, kind: "svenskalag", url: "https://example.org/feed" },
+      ...{ team_suffix: "", cup_words: [], practice_words: [] },
+    });
+  }
+  await page.goto("/calendar/admin");
+  const button = page.getByRole("button", { name: "Delete Focus source A" });
+
+  const remove = await hold(page, "**/api/modules/calendar/admin/sources/*", "DELETE");
+  await button.press("Enter");
+  await page.getByRole("dialog").getByRole("button", { name: "Delete source" }).press("Enter");
+  await expect.poll(remove.writes).toBe(1);
+  await waitsWithFocus(page, "Delete Focus source A");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  remove.answer();
+  await expect(button).toHaveCount(0);
+  await expect(page.locator("li:focus")).toContainText("Focus source B");
+  expect(remove.writes()).toBe(1);
+});
+
+/** The calendar's list with two events of this test's own, a day apart. */
+async function twoEvents(page: Page, name: string, year: number) {
+  for (const [title, day] of [
+    [`${name} first`, `${year}-03-01`],
+    [`${name} second`, `${year}-03-02`],
+  ]) {
+    await send(page, "/api/modules/calendar/events", {
+      ...{ kind: "event", title, team: "", venue: "", description: "" },
+      ...{ starts_at: `${day}T18:00`, ends_at: `${day}T19:00` },
+      ...{ home: null, away: null, series: null, gathers_at: null },
+    });
+  }
+  await page.goto("/calendar");
+  await page.getByRole("tab", { name: "List" }).click();
+}
+
+/**
+ * Answers the question about a delete asked for from the details or the form, and
+ * looks at the focus: on the Delete called `waiting` while it saves, then on the
+ * next row. Soft, so that a run tells both.
+ */
+async function deletesWithFocus(page: Page, name: string, waiting: string) {
+  const remove = await hold(page, "**/api/modules/calendar/events/*", "DELETE");
+  await page.keyboard.press("Enter");
+  await page.getByRole("dialog").getByRole("button", { name: "Delete event" }).press("Enter");
+  await expect.poll(remove.writes).toBe(1);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const focused = page.locator(":focus");
+  await expect.soft(focused).toHaveAccessibleName(waiting, { timeout: 1000 });
+  await expect.soft(focused).toHaveAttribute("aria-disabled", "true", { timeout: 1000 });
+  await page.keyboard.press("Enter");
+  await expect.soft(page.getByRole("dialog")).toHaveCount(0, { timeout: 1000 });
+  remove.answer();
+  await expect(page.getByRole("button", { name: `Delete ${name} first` })).toHaveCount(0);
+  await expect.soft(page.locator("li:focus")).toContainText(`${name} second`);
+}
+
+test("a delete from an event's details keeps the focus at its row", async ({ page }) => {
+  await asAdmin(page);
+  await twoEvents(page, "Pane", 2096);
+  await page.getByRole("button", { name: "Pane first", exact: true }).press("Enter");
+  const details = page.getByRole("region", { name: "Pane first" });
+  await details.getByRole("button", { name: "Delete" }).focus();
+  // The details close with the question: the focus waits at the event's row
+  await deletesWithFocus(page, "Pane", "Delete Pane first");
+});
+
+test("a delete from an event's edit form keeps the focus at its row", async ({ page }) => {
+  await asAdmin(page);
+  await twoEvents(page, "Form", 2095);
+  await page.getByRole("button", { name: "Edit Form first" }).press("Enter");
+  await page.locator("form").getByRole("button", { name: "Delete", exact: true }).focus();
+  // The form stays until the event is gone, so its Delete is the one that waits
+  await deletesWithFocus(page, "Form", "Delete");
+});

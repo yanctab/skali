@@ -109,7 +109,7 @@ export function TemplatesView(props: TemplatesViewProps) {
       })}
       {refused && <Message>{calendarTexts.templateRefused}</Message>}
       {failed && <Message>{failed}</Message>}
-      <Button type="submit" disabled={saving}>
+      <Button type="submit" aria-disabled={saving}>
         {calendarTexts.saveTemplates}
       </Button>
       <p role="status" className={said ? "" : "sr-only"}>

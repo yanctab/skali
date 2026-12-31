@@ -113,16 +113,6 @@ export function SourceSync({ source, sync, read, teamsOpen = false }: SourceSync
   const [message, setMessage] = useState<ReactNode>(null);
   // Whether the question after a stopped sync is open
   const [asking, setAsking] = useState(false);
-  const button = useRef<HTMLDivElement>(null);
-  // The button is off while a sync runs, and so loses the focus
-  const refocus = useRef(false);
-
-  useEffect(() => {
-    if (running || asking || !refocus.current) return;
-    refocus.current = false;
-    button.current?.querySelector("button")?.focus();
-  }, [running, asking]);
-
   function load() {
     const latest = ++reads.current;
     read().then(
@@ -143,7 +133,6 @@ export function SourceSync({ source, sync, read, teamsOpen = false }: SourceSync
     setRun(null);
     setMessage(null);
     setRunning(true);
-    refocus.current = true;
     try {
       const ended = await sync(confirm);
       setRun(ended);
@@ -165,12 +154,10 @@ export function SourceSync({ source, sync, read, teamsOpen = false }: SourceSync
             <SectionTitle as="h2">{source.name}</SectionTitle>
             <Badge>{source.sync_daily ? calendarTexts.syncsDaily : calendarTexts.byHandOnly}</Badge>
           </div>
-          <div ref={button}>
-            <Button disabled={running} onClick={() => start(false)}>
-              {running ? calendarTexts.syncing : calendarTexts.syncNow}
-              <span className="sr-only"> {source.name}</span>
-            </Button>
-          </div>
+          <Button aria-disabled={running} onClick={() => start(false)}>
+            {running ? calendarTexts.syncing : calendarTexts.syncNow}
+            <span className="sr-only"> {source.name}</span>
+          </Button>
         </div>
         {/* There from the start, so that a screen reader hears it fill */}
         <div role="status">

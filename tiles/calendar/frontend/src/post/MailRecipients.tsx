@@ -1,5 +1,5 @@
 import { ApiError } from "@skali/client";
-import { Button, FormField, Message, TextInput } from "@skali/kit";
+import { Button, FormField, Message, TextInput, focusWhenGone, rowsBeside } from "@skali/kit";
 import { useState, type FormEvent } from "react";
 import { calendarTexts } from "../texts";
 
@@ -88,21 +88,30 @@ export function MailRecipients({ list = "recipients", recipients, add, remove }:
       ) : (
         <ul className="flex flex-col divide-y divide-border">
           {recipients.map((recipient) => (
-            <li key={recipient.id} className="flex items-center justify-between gap-3 py-2">
+            <li
+              key={recipient.id}
+              tabIndex={-1}
+              className="flex items-center justify-between gap-3 py-2"
+            >
               <span className="min-w-0 break-all">{recipient.address}</span>
               {/* The address gives way, so the button's words stay on one line */}
               <span className="shrink-0">
                 <Button
                   variant="quiet"
                   size="sm"
-                  disabled={busy}
-                  onClick={() =>
+                  aria-disabled={busy}
+                  onClick={(event) => {
+                    const from = event.currentTarget;
+                    const beside = rowsBeside(from);
+                    // The list goes with its last address, the field below does not
+                    const whole = from.closest("ul")?.parentElement;
+                    focusWhenGone(from, () => [...beside, whole?.querySelector("input")]);
                     void change(
                       () => remove(recipient.id),
                       texts.removed,
                       calendarTexts.addressNotRemoved,
-                    )
-                  }
+                    );
+                  }}
                 >
                   {calendarTexts.removeAddress}
                   <span className="sr-only"> {recipient.address}</span>
@@ -127,7 +136,7 @@ export function MailRecipients({ list = "recipients", recipients, add, remove }:
             />
           </FormField>
         </div>
-        <Button type="submit" variant="secondary" disabled={busy}>
+        <Button type="submit" variant="secondary" aria-disabled={busy}>
           {texts.add}
         </Button>
       </form>

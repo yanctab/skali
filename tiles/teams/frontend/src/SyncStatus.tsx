@@ -517,7 +517,7 @@ interface StartProps {
 export function Start({ hasSource, running, waiting, refused, onStart }: StartProps) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <Button disabled={waiting || running || !hasSource} onClick={onStart}>
+      <Button disabled={!hasSource} aria-disabled={waiting || running} onClick={onStart}>
         {running ? teamsTexts.syncingButton : teamsTexts.syncNow}
       </Button>
       {running

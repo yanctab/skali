@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Button } from "./Button";
 import { kitTexts } from "./texts";
 
@@ -26,8 +26,9 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
 
-  // Only showModal keeps the rest of the page out of reach
-  useEffect(() => {
+  // Only showModal keeps the rest of the page out of reach. Closed while it is
+  // still on the page: only then does the browser give the focus back
+  useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
     return () => element.close();
