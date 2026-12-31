@@ -50,7 +50,8 @@ one needs a new decision record, not a quiet exception.
   only the maintainer does. The recipe is skali's own, in `justfile`.
 - `ywflow.yaml` — the workflows of the ywflow tool for this repo (session,
   tile, execute), and the sessions that work together (`ywflow orchestrator`,
-  `ywflow worker worker-1`, `ywflow tester tester-1`), run with the skali plugin.
+  `ywflow worker worker-1`, `ywflow tester tester-1`, `ywflow designer`,
+  `ywflow questions`), run with the skali plugin.
 - `docs/` — vision and decision records.
 
 ## Rules

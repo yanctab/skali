@@ -72,7 +72,7 @@ workflow:
   # The sessions that work together: start each one in a shell of its own.
   # The order does not matter, see the skali plugin's README.
   orchestrator:
-    description: "Keep track of the open PRDs and give work to the workers and the tester"
+    description: "Keep track of the open PRDs and give work to the workers, the testers and the designer"
     cli:
       args:
         - --model
@@ -122,3 +122,29 @@ workflow:
         - --permission-mode
         - auto
       prompt: "/${plugin}:tester wait for what the orchestrating session sends"
+
+  designer:
+    description: "A session that makes prototypes for a story that needs design work"
+    cli:
+      args:
+        - --model
+        - ${planning_model}
+        - --name
+        - designer
+        - --worktree
+        - designer
+        - --permission-mode
+        - auto
+      prompt: "/${plugin}:designer"
+
+  questions:
+    description: "A session where the developer answers the open questions"
+    cli:
+      args:
+        - --model
+        - ${planning_model}
+        - --name
+        - questions
+        - --permission-mode
+        - auto
+      prompt: "/${plugin}:questions"
