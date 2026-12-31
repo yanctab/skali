@@ -143,7 +143,7 @@ export function PostRows({ post, unticked, onTick, names = {}, refused, onName }
                 (side) => ticked && (side === wide || short[side] !== undefined),
               );
               return (
-                <li key={row.id} className="py-3 first:pt-0 last:pb-0">
+                <li key={row.id} className="@container py-3 first:pt-0 last:pb-0">
                   <Checkbox
                     checked={ticked}
                     onChange={(event) => onTick(row.id, event.target.checked)}
@@ -151,12 +151,15 @@ export function PostRows({ post, unticked, onTick, names = {}, refused, onName }
                       // The time in a column of its own, so that what wraps stays beside it
                       <span className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1">
                         <span className="font-semibold tabular-nums">{clock(drawn.starts_at)}</span>
-                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        {/* Narrow, every row breaks after the dash, however long its names */}
+                        <span className="flex flex-col items-start gap-1 @md:flex-row @md:flex-wrap @md:items-center @md:gap-x-2">
                           {/* A home match of the feed can be of no team of ours */}
-                          {drawn.chips[0] && <Badge tone="primary">{drawn.chips[0]}</Badge>}
-                          {drawn.host && <span>{drawn.host}</span>}
-                          {(drawn.chips[0] || drawn.host) && (drawn.chips[1] || drawn.opponent) && (
-                            <span>–</span>
+                          {(drawn.chips[0] || drawn.host) && (
+                            <span className="flex items-center gap-x-2">
+                              {drawn.chips[0] && <Badge tone="primary">{drawn.chips[0]}</Badge>}
+                              {drawn.host && <span>{drawn.host}</span>}
+                              {(drawn.chips[1] || drawn.opponent) && <span>–</span>}
+                            </span>
                           )}
                           {drawn.chips[1] ? (
                             <Badge tone="primary">{drawn.chips[1]}</Badge>

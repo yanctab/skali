@@ -17,9 +17,11 @@ export const controlMotion = "transition-colors duration-(--motion-duration) eas
 export const fieldClass = [
   "min-h-11 min-w-0 rounded-field border border-field bg-surface px-3 py-2 text-base text-text",
   "disabled:opacity-60 aria-disabled:opacity-60",
-  // Read only: sunk into the surface, its value still to be selected. By the
+  // Read only: grey, its value still to be selected. By the
   // attribute, as `:read-only` is every `<select>` too
-  "[&[readonly]]:border-border [&[readonly]]:bg-bg [&[readonly]]:text-muted",
+  "[&[readonly]]:border-border [&[readonly]]:bg-read-only [&[readonly]]:text-muted",
+  // A `<select>` knows no `readonly`: disabled, it is how a choice is only read
+  "[&:is(select):disabled]:bg-read-only",
   controlMotion,
   focusRing,
   hoverBorder,

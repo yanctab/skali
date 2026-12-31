@@ -53,10 +53,17 @@ describe("form controls", () => {
 
   it("draws a field that cannot be written in as one, with no answer to the pointer", () => {
     const classes = classesOf(h(TextInput, { readOnly: true }));
-    expect(classes).toContain("[&[readonly]]:bg-bg");
+    expect(classes).toContain("[&[readonly]]:bg-read-only");
     for (const name of classes.filter((name) => /hover:border-/.test(name))) {
       expect(name).toContain("not-[[readonly]]:");
     }
+  });
+
+  // A `<select>` knows no `readonly`: disabled is how a choice is only read
+  it("draws a choice that cannot be made as a field that is read only", () => {
+    expect(classesOf(h(Select, { disabled: true }))).toContain(
+      "[&:is(select):disabled]:bg-read-only",
+    );
   });
 
   it("puts a box or a switch on a row a finger high, its words beside its middle", () => {

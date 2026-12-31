@@ -17,6 +17,7 @@
   --color-border: var(--theme-border);
   --color-muted: var(--theme-muted);
   --color-field: var(--theme-field);
+  --color-read-only: var(--theme-read-only);
   --color-danger: var(--theme-danger);
   --color-danger-on-dark: var(--theme-danger-on-dark);
   --color-hero: var(--theme-hero);

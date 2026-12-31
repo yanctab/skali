@@ -214,7 +214,9 @@ one of your own replaces the look. Wrap them to place them.
 A box to write or choose in has the edge colour `field`, the radius
 `rounded-field` and is at least a finger high; `CopyField`'s box is the same.
 A `Checkbox` or `Switch` is a row a finger high, its box beside the middle of
-its words.
+its words. A box that is read only, `CopyField`'s among them, is grey, with a
+faint edge and quiet text. A disabled `Select` is grey too: it is how a choice is
+shown that is only to be read.
 
 | Component      | Use when                                                                                                                                                                                                                                                                                                       |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -351,6 +353,7 @@ thinned as in `bg-danger/10`.
 | `muted`                                                                    | Text that helps and is not the matter itself, on a light surface.                  |
 | `border`                                                                   | Lines and edges on a light surface.                                                |
 | `field`                                                                    | The edge of a box to write or choose in.                                           |
+| `read-only`                                                                | The fill of a box that is read only.                                               |
 | `danger`                                                                   | Something is wrong or cannot be undone.                                            |
 | `hero`                                                                     | The dark surface.                                                                  |
 | `on-hero`                                                                  | Text on `hero`.                                                                    |

@@ -298,6 +298,8 @@ export function themeVars(stored: Theme | null, defaults: ThemeDefaults): Record
     "--theme-muted": mix(defaults.text, 75, page),
     // The edge of a box to write in: it has to be seen better than a border
     "--theme-field": mix(defaults.text, 42, page),
+    // Under a value that cannot be written over: grey where a box to write in is white
+    "--theme-read-only": mix(defaults.text, 8, page),
     // Glows and tints carry no text, so their contrast is not checked
     "--theme-hero-glow": mix(accent, 18),
     "--theme-accent-glow": mix(accent, 45),
