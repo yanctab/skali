@@ -3,8 +3,8 @@
 use skali_module_api::axum::Json;
 use skali_module_api::sqlx;
 use skali_module_api::{
-    Attachment, Ctx, Mail, MailError, MailState, MailToAdmins, Module, Permission, Route, Rule,
-    Tile, Tool, ToolResult,
+    Attachment, Ctx, Mail, MailError, MailState, MailToAdmins, MailToUser, Module, Permission,
+    Route, Rule, Tile, Tool, ToolResult, UserId,
 };
 use skali_testing::{json, run, TestApp};
 
@@ -350,6 +350,124 @@ fn an_mcp_tool_may_not_mail_the_admins() {
                 app.outbox()
             ),
             (true, vec![])
+        );
+    });
+}
+
+/// A mail to each of these users.
+fn to_users(users: &[UserId]) -> Vec<MailToUser> {
+    users
+        .iter()
+        .map(|&to| MailToUser {
+            to,
+            subject: "News".to_string(),
+            text: format!("Hello {to}"),
+            attachments: Vec::new(),
+        })
+        .collect()
+}
+
+#[test]
+fn a_user_is_mailed_by_id_and_one_without_an_address_gets_no_mail() {
+    run(async {
+        let app = TestApp::new(notes()).await;
+        app.admin().await;
+        let bo = app.user_id("bo@club.example").await;
+        let registered = app.register_user("Cy Berg").await;
+        let ctx = app.system_context().await;
+        let sent = ctx
+            .mail()
+            .send_to_users(to_users(&[registered, bo, 999]))
+            .await;
+        let got: Vec<_> = app
+            .outbox()
+            .into_iter()
+            .map(|mail| (mail.to, mail.text))
+            .collect();
+        assert_eq!(
+            (sent, got),
+            (
+                Ok(vec![
+                    (registered, Err(MailError::NoAddress)),
+                    (bo, Ok(())),
+                    (999, Err(MailError::NoAddress)),
+                ]),
+                vec![(vec!["bo@club.example".to_string()], format!("Hello {bo}"))]
+            )
+        );
+    });
+}
+
+#[test]
+fn a_call_to_users_has_one_to_fifty_mails() {
+    run(async {
+        let app = TestApp::new(notes()).await;
+        let ctx = app.system_context().await;
+        let mut errors = Vec::new();
+        for mails in [to_users(&[]), to_users(&[1; 51])] {
+            errors.push(ctx.mail().send_to_users(mails).await.err());
+        }
+        assert_eq!(
+            errors,
+            [
+                Some(MailError::NoRecipients),
+                Some(MailError::TooManyRecipients)
+            ]
+        );
+    });
+}
+
+async fn reply_to_me(ctx: Ctx) -> Json<serde_json::Value> {
+    let user = ctx.actor().user().map(|user| user.id).unwrap_or_default();
+    let by_id = ctx
+        .mail()
+        .reply_to_actor()
+        .send_to_users(to_users(&[user]))
+        .await;
+    let by_address = ctx.mail().reply_to_actor().send(news()).await;
+    Json(json!({ "sent": by_id.is_ok() && by_address.is_ok() }))
+}
+
+#[test]
+fn a_mail_sent_by_hand_can_be_answered_to_the_person_who_sends_it() {
+    run(async {
+        let module = notes().routes([Route::get("/reply", "read", reply_to_me)]);
+        let app = TestApp::new(module).await;
+        let admin = app.admin().await;
+        app.get(&admin, "/reply").await;
+        app.get(&admin, "/news").await;
+        let me = Some("admin@club.example".to_string());
+        // One to the user, one to each of the two addresses, and two that
+        // ask for no Reply-To
+        assert_eq!(app.reply_tos(), [me.clone(), me.clone(), me, None]);
+    });
+}
+
+#[test]
+fn a_mail_the_system_sends_has_nobody_to_answer_to() {
+    run(async {
+        let app = TestApp::new(notes()).await;
+        let ctx = app.system_context().await;
+        let sent = ctx.mail().reply_to_actor().send(news()).await;
+        assert_eq!(
+            (sent.err(), app.outbox()),
+            (Some(MailError::NoPersonActing), Vec::new())
+        );
+    });
+}
+
+#[test]
+fn a_test_can_make_every_mail_fail() {
+    run(async {
+        let app = TestApp::new(notes()).await;
+        let bo = app.user_id("bo@club.example").await;
+        let failed = MailError::Failed("the server is away".to_string());
+        app.fail_mail(failed.clone());
+        let ctx = app.system_context().await;
+        let sent = ctx.mail().send_to_users(to_users(&[bo])).await;
+        assert_eq!(
+            (sent, app.outbox()),
+            (Ok(vec![(bo, Err(failed))]), Vec::new())
         );
     });
 }

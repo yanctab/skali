@@ -8,7 +8,7 @@ use chrono_tz::Tz;
 use skali_module_api::serde::Serialize;
 use tile_teams_api::Team;
 
-use crate::clashes::{self, Mark, MARGIN};
+use crate::clashes::{self, Mark};
 use crate::events::Listed;
 use crate::requests::Suggestion;
 use crate::source::{Kind, Status};
@@ -38,6 +38,8 @@ pub struct Filling {
     pub mark: Mark,
     /// Set where the time is not the game's own, but one a request has for it.
     pub asked: bool,
+    /// Set where it is one of a draft that is being sent with this one.
+    pub drafted: bool,
 }
 
 /// The answer to one suggestion.
@@ -55,11 +57,21 @@ pub struct Verdict {
 pub enum Time {
     /// The suggested times, each busy until one of them is agreed to.
     Asked(Vec<Suggestion>),
+    /// The suggested times of a draft that is sent with the one checked.
+    Drafted(Vec<Suggestion>),
     /// The start that was agreed to.
     Agreed(DateTime<Tz>),
 }
 
-/// A request that is sent.
+/// Where a time that a game takes comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    Calendar,
+    Request,
+    Draft,
+}
+
+/// A request that is sent, or a draft that is being sent.
 pub struct Sent {
     /// The game as it was asked for.
     pub game: Listed,
@@ -74,6 +86,8 @@ pub struct Calendar<'a> {
     /// As the requester's clash rules read them, with the own links.
     pub teams: &'a HashMap<String, Team>,
     pub timezone: Tz,
+    /// Of the clash rules.
+    pub margin: TimeDelta,
 }
 
 /// The other entries of an internal game: each of two of our teams has one, of
@@ -109,7 +123,7 @@ fn moved_to(game: &Listed, starts_at: DateTime<Tz>) -> Listed {
     }
 }
 
-fn copy(game: &Listed) -> Listed {
+pub(crate) fn copy(game: &Listed) -> Listed {
     Listed {
         id: game.id,
         origin: game.origin.clone(),
@@ -153,8 +167,8 @@ fn claim(game: &Listed, suggestion: &Suggestion, timezone: Tz) -> Listed {
 }
 
 /// The matches a suggestion for `moved` meets: the coming ones and those the
-/// sent requests claim. The second says which of them are claims.
-fn others(moved: &[i64], calendar: &Calendar) -> Vec<(Listed, bool)> {
+/// sent requests claim, each with where it comes from.
+fn others(moved: &[i64], calendar: &Calendar) -> Vec<(Listed, Source)> {
     let timezone = calendar.timezone;
     let mut others = Vec::new();
     // The games that have left their old time
@@ -171,14 +185,20 @@ fn others(moved: &[i64], calendar: &Calendar) -> Vec<(Listed, bool)> {
             .collect();
         for entry in entries {
             match &sent.time {
-                Time::Asked(suggestions) => others.extend(
-                    suggestions
-                        .iter()
-                        .map(|suggestion| (claim(entry, suggestion, timezone), true)),
-                ),
+                Time::Asked(suggestions) | Time::Drafted(suggestions) => {
+                    let source = match sent.time {
+                        Time::Drafted(_) => Source::Draft,
+                        _ => Source::Request,
+                    };
+                    others.extend(
+                        suggestions
+                            .iter()
+                            .map(|suggestion| (claim(entry, suggestion, timezone), source)),
+                    );
+                }
                 Time::Agreed(at) => {
                     agreed.insert(entry.id);
-                    others.push((moved_to(entry, *at), true));
+                    others.push((moved_to(entry, *at), Source::Request));
                 }
             }
         }
@@ -188,7 +208,7 @@ fn others(moved: &[i64], calendar: &Calendar) -> Vec<(Listed, bool)> {
             .coming
             .iter()
             .filter(|game| !moved.contains(&game.id) && !agreed.contains(&game.id))
-            .map(|game| (copy(game), false)),
+            .map(|game| (copy(game), Source::Calendar)),
     );
     others
 }
@@ -197,9 +217,10 @@ fn others(moved: &[i64], calendar: &Calendar) -> Vec<(Listed, bool)> {
 /// place in `near`, the worst mark.
 fn met(
     entries: &[Listed],
-    near: &[(Listed, bool)],
+    near: &[(Listed, Source)],
     teams: &HashMap<String, Team>,
     checked: &HashSet<i64>,
+    margin: TimeDelta,
 ) -> BTreeMap<usize, Mark> {
     // The rules know a game by its id: each gets one of its own, the moved
     // entries below zero
@@ -216,7 +237,13 @@ fn met(
         }))
         .collect();
     // The events are chosen already: none is over for the rules
-    let marked = clashes::marks(&events, teams, Some(checked), DateTime::<Utc>::MIN_UTC);
+    let marked = clashes::marks(
+        &events,
+        teams,
+        Some(checked),
+        DateTime::<Utc>::MIN_UTC,
+        margin,
+    );
     let mut met = BTreeMap::new();
     let ours = marked.iter().filter(|(&id, _)| id < 0);
     for clash in ours.flat_map(|(_, marked)| &marked.clashes) {
@@ -228,7 +255,7 @@ fn met(
     met
 }
 
-fn filling((game, asked): &(Listed, bool), mark: Mark) -> Filling {
+fn filling((game, source): &(Listed, Source), mark: Mark) -> Filling {
     Filling {
         team: game.team.clone(),
         title: game.title.clone(),
@@ -237,12 +264,13 @@ fn filling((game, asked): &(Listed, bool), mark: Mark) -> Filling {
         starts_at: game.starts_at,
         all_day: game.all_day,
         mark,
-        asked: *asked,
+        asked: *source == Source::Request,
+        drafted: *source == Source::Draft,
     }
 }
 
 /// Each game once: a request claims a time for each of its suggestions.
-fn filled(near: &[(Listed, bool)], met: &BTreeMap<usize, Mark>) -> Vec<Filling> {
+fn filled(near: &[(Listed, Source)], met: &BTreeMap<usize, Mark>) -> Vec<Filling> {
     let mut seen = HashSet::new();
     met.iter()
         .filter(|(&at, _)| seen.insert((near[at].0.id, near[at].0.team.clone())))
@@ -257,7 +285,8 @@ fn starts(
     open: DateTime<Tz>,
     last: DateTime<Tz>,
     length: TimeDelta,
-    near: &[(Listed, bool)],
+    near: &[(Listed, Source)],
+    margin: TimeDelta,
 ) -> Vec<DateTime<Tz>> {
     let mut starts = vec![open, last];
     for (other, _) in near {
@@ -266,7 +295,7 @@ fn starts(
         } else {
             other.gathers_at
         };
-        for margin in [TimeDelta::zero(), MARGIN] {
+        for margin in [TimeDelta::zero(), margin] {
             starts.push(other.ends_at + margin);
             starts.push(busy_from - length - margin);
         }
@@ -293,7 +322,7 @@ pub fn check(suggestion: &Suggestion, game: &Listed, calendar: &Calendar) -> Ver
     let date = suggestion.date;
     // The rules reach no further than the days beside it
     let (before, after) = (date - TimeDelta::days(1), date + TimeDelta::days(1));
-    let near: Vec<(Listed, bool)> = others(&ids, calendar)
+    let near: Vec<(Listed, Source)> = others(&ids, calendar)
         .into_iter()
         .filter(|(other, _)| {
             other.starts_at.date_naive() <= after && other.ends_at.date_naive() >= before
@@ -322,7 +351,7 @@ pub fn check(suggestion: &Suggestion, game: &Listed, calendar: &Calendar) -> Ver
                 too_short: true,
             };
         }
-        starts(open, close - length, length, &near)
+        starts(open, close - length, length, &near, calendar.margin)
     };
 
     let mut best: Option<BTreeMap<usize, Mark>> = None;
@@ -339,7 +368,7 @@ pub fn check(suggestion: &Suggestion, game: &Listed, calendar: &Calendar) -> Ver
                 moved_to(entry, start)
             })
             .collect();
-        let met = met(&entries, &near, calendar.teams, &checked);
+        let met = met(&entries, &near, calendar.teams, &checked, calendar.margin);
         if met.values().any(|&mark| mark == Mark::Clash) {
             filling.extend(met.into_iter().filter(|&(_, mark)| mark == Mark::Clash));
         } else if best.as_ref().is_none_or(|best| met.len() < best.len()) {
@@ -450,6 +479,7 @@ mod tests {
             sent,
             teams: &teams,
             timezone: Stockholm,
+            margin: clashes::MARGIN,
         };
         check(&suggestion, &moved(), &calendar)
     }
@@ -599,6 +629,7 @@ mod tests {
             sent: &[],
             teams: &teams,
             timezone: Stockholm,
+            margin: clashes::MARGIN,
         };
         let verdict = check(&window(10, 12), &coming[0], &calendar);
         let named: Vec<_> = verdict

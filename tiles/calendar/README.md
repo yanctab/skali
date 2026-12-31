@@ -55,6 +55,7 @@ The weekend post does not use them: its chips have the two colours of [its look]
 | `games` | Game schedule | `calendar-days` | granted by an admin, e.g. to all logged-in users; it may be granted to the public (its rule is public). It needs no grant of `calendar`, and opens none of its routes | locked |
 | `calendar-sync` | Sync calendar | `refresh-cw` | granted by an admin, e.g. to the office group | locked |
 | `calendar-edit` | Edit calendar | `calendar-plus` | granted by an admin, e.g. to the office group | not at all (hidden); it has no page: its holders add, edit and delete in the views of the calendar, which they need a grant of a reading tile for |
+| `games-handle` | Handle game changes | `calendar-cog` | those an admin grants it to; an admin too only when granted, to get requests | not at all (hidden); it has no page: the [responsible user](#send-request) is one of its holders |
 | `weekend-post` | Weekend post | `image` | granted by an admin, e.g. to those who make the post; it may be granted to the public (its rule is public). It needs no grant of `calendar` | locked |
 | `calendar-admin` | Calendar settings | `calendar-cog` | admins; it is meant to stay without grants | not at all (hidden) |
 | `weekend-post-admin` | Weekend post settings | `palette` | admins, and those an admin grants it to; it needs no grant of `calendar-admin` or `weekend-post` | not at all (hidden) |
@@ -75,6 +76,7 @@ user and group that held a grant of `calendar-admin` then, so that they keep the
 | `calendar.team.read` | read the events of given teams with the club events, and the seasons and team names | public | `team-calendar` |
 | `calendar.games.read` | read the matches and cups, and their seasons and team names | public | `games` |
 | `calendar.games.reschedule` | ask for a new time of a game: keep drafts and check suggestions. The caller must also be linked to a coach of one of the game's teams, or be an admin ([asking for a new time](#asking-for-a-new-time)) | logged in | `games` |
+| `calendar.games.handle` | be picked to receive the requests for new game times | logged in | `games-handle` |
 | `calendar.edit` | add, edit and delete manual events | logged in | `calendar-edit` |
 | `calendar.sync` | list the sources and sync them | logged in | `calendar-sync` |
 | `calendar.runs.read` | read a source's settings without the calendar address, and its run log | logged in | `calendar-sync` |
@@ -140,6 +142,7 @@ Schema `calendar`:
 | `post_mail_recipient` | `id`, `address` (unique ignoring case), `created_at`; at most 50. Plain addresses, not skali users: deleting an account does not touch the list |
 | `post_mail_held` | those told when the weekly mail is held: `id`, `address` (unique ignoring case), `created_at`; at most 50, with the rules of `post_mail_recipient` |
 | `post_sending` | one sending of a weekend's post: `id`, `saturday`, `scheduled` (true for the weekly mail, of which there is one per weekend; no new row is false: such rows are of sends to one address by an earlier version), `result` (see [the weekly mail](#the-weekly-mail); empty while under way or when interrupted), `reason`, `reached` and `unreached` (ids of `post_mail_recipient`: who got the post, and who the last attempt could not send to), `sent_by` (the id of the user who sent it to everyone by hand; empty for the weekly mail), `held_game` and `held_side` (of a held weekend whose name is too wide; `reason` then holds the picture's [`picture_refused`](#post-picture)), `held_told` (whether the telling mail went out), `at` |
+| `game_changes` | at most one row (`id` is 1): `responsible` (the id of the user the requests are mailed to, or empty) and `margin` (minutes, 0 to 240, of [tight](#clashes); 30 until set) |
 | `team_pair` | the pairs chosen by hand: `team` (a team of the calendar) and `team_id` (its id in `teams`, with no key to it) |
 | `team_colour` | each team's colour: `team` (a team of the calendar) and `colour` (1 to 16) |
 | `run` | `id`, `source_id` (deleted with the source), `trigger` (`manual` for the button, `cli` for the command, or `schedule` for the tick), `actor_user_id` (the user's id only, ADR 0016; empty for the tick), `started_at`, `finished_at`, `result` (`ok`, `failed` or `stopped`), `added`, `updated`, `cancelled`, `deleted`, `error`, `skipped` (`jsonb`: the events of the feed that could not be read, each with `title`, `date` and `reason`) |
@@ -313,6 +316,8 @@ A source is written as `{"name", "sync_daily", "kind": "svenskalag", "url", "tea
 
 | Route | Permission | Answers |
 |---|---|---|
+| `GET /admin/game-changes` | `calendar.configure` | `200 {"responsible", "margin", "users"}`: the responsible user's id or null, the tight margin in minutes, and who can be picked, each `{"id", "name"}`: the holders of `games-handle` who are invited or active |
+| `PUT /admin/game-changes` with `{"responsible", "margin"}` | `calendar.configure` | `204`, and `calendar.game_changes.settings_updated` in the audit log, with both as details; `400 {"reason": "responsible_invalid"}`, `"margin_invalid"` (not 0 to 240) or `"settings_invalid"` |
 | `GET /admin/teams` | `calendar.configure` | `200 {"teams": [...], "roster": [...]}`: the calendar's teams by name, each with `name`, `team_id` (the paired team, or null), `by_hand`, `name_match` (the team its name alone pairs it with, or null) and `coaches` (names) and `colour` (1 to 16); and the teams of `teams`, each with `id`, `name` and `group` |
 | `PUT /admin/teams/pair` with `{"team", "team_id", "unpaired"}` | `calendar.configure` | pairs the calendar's team by hand, or by its name again when `team_id` is null; with `"unpaired": true` and a null `team_id` it is "No team", unpaired whatever its name (`by_hand` true, `team_id` null): `204`; `404 {"reason": "calendar_team_unknown"}`; `400 {"reason": "team_unknown"}` or `"pair_invalid"` |
 | `PUT /admin/teams/colour` with `{"team", "colour"}` | `calendar.configure` | gives the calendar's team that colour, 1 to 16: `204`, and `calendar.team.coloured` in the audit log; `404 {"reason": "calendar_team_unknown"}`; `400 {"reason": "colour_invalid"}` |
@@ -422,8 +427,9 @@ A coach is busy from the gathering to the end of a game, and of an all-day one f
 end. Between two games that share a coach:
 
 - **Clash**: the busy times overlap.
-- **Tight**: they do not overlap, the halls differ, and less than 30 minutes are between one's end
-  and the other's gathering.
+- **Tight**: they do not overlap, the halls differ, and less than the tight margin is between one's
+  end and the other's gathering. The margin is 30 minutes until an admin sets another on the Game
+  changes tab.
 
 Two games of one team are never a clash by their times. Two rules go by the day:
 
@@ -474,7 +480,7 @@ optional comment of at most 1000 characters. It can be asked of a coming match o
 cancelled; cups cannot be moved. Only the coaches that `teams` has count: an own link makes no one a
 coach. Saving keeps a **draft**, listed under **To ask for a new time**, one to each game and
 requester; saved again it takes the place of the one before. Nothing is sent. **Remove draft**, in
-the form of a game with a draft, removes it after a question; Cancel keeps it. Deleting an account deletes its requests.
+the form of a game with a draft, removes it after a question; Cancel keeps it. Deleting an account deletes its requests, and leaves no responsible user where it was that one.
 
 | Route | Permission | Answers |
 |---|---|---|
@@ -501,6 +507,29 @@ the [clash rules](#clashes) for the coaches of its teams, with the requester's o
   the agreed time counts. Drafts do not count.
 
 The two entries of an internal game (the same two sides at the same time and place) move together.
+
+### Send request
+
+**Send request**, under the drafts, sends all of the requester's drafts at once
+(`POST /games/requests/send`, `calendar.games.reschedule`). Each is checked again, against every
+game, every sent request and the other drafts. A draft stops the sending when a suggestion of it is
+**red**, when its game is played, cancelled or gone, when a suggested day has passed, or when the
+requester no longer coaches the game. All such drafts are listed, each with **Remove this draft**,
+and nothing is sent. An **orange** suggestion is sent, with its warning in the mail.
+
+Otherwise one mail goes to the **responsible user**, picked on the Game changes tab among the invited
+and active holders of `games-handle`, with the requester's address as Reply-To (ADR 0037 §6). It says
+who asks and, per game, the team and the sides, the present time and venue, the game's clashes today,
+the suggestions with their windows and warnings, and the comment, and links to
+`/calendar/games?requests=true`. It is in the language in force. The drafts then are **requested**.
+The audit log has `calendar.request.sent` with the request ids and their number only.
+
+It answers `200 {"requests", "to"}`, the number sent and the responsible user's name, or
+`200 {"blocked": [{"id", "game", "why", "verdicts"}]}`, `why` being `clash`, `game_gone`,
+`date_past` or `not_yours`. Nothing changes, and the drafts stay drafts, with
+`400 {"reason": "nothing_to_send"}`, `409 {"reason": "no_responsible"}`,
+`409 {"reason": "responsible_unavailable"}` (no longer invited or active, or no longer a holder) and
+`502 {"reason": "mail_failed"}`.
 
 ### Saved filters
 
@@ -859,7 +888,7 @@ The preview gives `checks`, a list of `{"code", "blocks"}`; every send checks ag
 | `/calendar` | `calendar` | the club calendar, see [The calendar page](#the-calendar-page) |
 | `/calendar/team` | `team-calendar` | the team calendar: [the calendar page](#the-calendar-page) with a team picker above its filters, filled from `GET /team/teams`. Nothing is read until a team is picked. It has no switch for club events. Calls `/team...` only |
 | `/calendar/games` | `games` | the game schedule: [the calendar page](#the-calendar-page), opening in its list, with the matches and cups only. Calls `/games...` only |
-| `/calendar/admin` | `calendar-admin` | two tabs: Sources, with add, change and delete, and Teams, see [Teams](#teams) |
+| `/calendar/admin` | `calendar-admin` | three tabs: Sources, with add, change and delete, Teams, see [Teams](#teams), and Game changes, with the responsible user and the tight margin, see [Send request](#send-request) |
 | `/calendar/weekend-post-admin` | `weekend-post-admin` | three tabs: Picture, Text and venues, and Recipients and weekly mail, see [The settings tabs of the weekend post](#the-settings-tabs-of-the-weekend-post). Calls `/admin/weekend-post...` only |
 | `/calendar/weekend-post` | `weekend-post` | next weekend's post in three steps, see [The Weekend post page](#the-weekend-post-page). Calls `/weekend-post...` only |
 | `/calendar/sync` | `calendar-sync` | each source with "Sync now", whether it syncs daily and its last runs, with the events each skipped |

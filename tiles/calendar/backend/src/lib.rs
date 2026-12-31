@@ -14,6 +14,7 @@ mod clashes;
 mod cli;
 mod events;
 mod fetch;
+mod game_changes;
 mod group;
 mod ical;
 mod links;
@@ -21,6 +22,8 @@ mod manual;
 mod pairs;
 mod post;
 mod repo;
+mod request_mail;
+mod request_send;
 mod requests;
 mod saved;
 mod season;
@@ -123,6 +126,17 @@ pub fn module() -> Module {
                 .available_with("calendar.post")
                 .route("/calendar/weekend-post"),
         )
+        // No page: its holders handle the requests for new times
+        .tile(
+            Tile::new("games-handle")
+                .title("Handle game changes")
+                .description("Receive the requests for new game times")
+                .title_in("sv", "Hantera matchändringar")
+                .description_in("sv", "Ta emot önskemål om nya matchtider")
+                .icon("calendar-cog")
+                .available_with("calendar.games.handle")
+                .visibility(Visibility::Hidden),
+        )
         // Each reading tile has its own read action. The others than those and
         // `post` take a logged-in user by rule, so that they cannot be granted
         // to the public; the grant of `calendar-admin` is left to admins.
@@ -133,6 +147,7 @@ pub fn module() -> Module {
             Permission::new("team.read", Rule::Public).tile("team-calendar"),
             Permission::new("games.read", Rule::Public).tile("games"),
             Permission::new("games.reschedule", Rule::LoggedIn).tile("games"),
+            Permission::new("games.handle", Rule::LoggedIn).tile("games-handle"),
             Permission::new("edit", Rule::LoggedIn).tile("calendar-edit"),
             Permission::new("sync", Rule::LoggedIn).tile("calendar-sync"),
             Permission::new("runs.read", Rule::LoggedIn).tile("calendar-sync"),
@@ -195,6 +210,11 @@ pub fn module() -> Module {
                 "games.reschedule",
                 requests::put_draft,
             ),
+            Route::post(
+                "/games/requests/send",
+                "games.reschedule",
+                request_send::send,
+            ),
             Route::delete(
                 "/games/requests/{id}",
                 "games.reschedule",
@@ -216,6 +236,8 @@ pub fn module() -> Module {
             Route::get("/admin/teams", "configure", pairs::list),
             Route::put("/admin/teams/pair", "configure", pairs::pair),
             Route::put("/admin/teams/colour", "configure", pairs::colour),
+            Route::get("/admin/game-changes", "configure", game_changes::read),
+            Route::put("/admin/game-changes", "configure", game_changes::put),
             Route::get("/admin/sources", "configure", api::list),
             Route::post("/admin/sources", "configure", api::create),
             Route::put("/admin/sources/{id}", "configure", api::update),
@@ -348,5 +370,6 @@ pub fn module() -> Module {
 /// What the module removes of a user whose account is being deleted.
 async fn forget(db: &mut PgConnection, user: UserId) -> DeletionResult {
     saved::forget(db, user).await?;
-    requests::forget(db, user).await
+    requests::forget(db, user).await?;
+    game_changes::forget(db, user).await
 }

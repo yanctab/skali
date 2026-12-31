@@ -149,6 +149,10 @@ pub trait Audit: Send + Sync {
 /// A display name for each user id asked for.
 pub type DisplayNames = HashMap<UserId, String>;
 
+/// What a read of users' addresses ends with.
+pub type AddressRead<'a> =
+    Pin<Box<dyn Future<Output = Result<HashMap<UserId, String>, sqlx::Error>> + Send + 'a>>;
+
 /// The users as a tile may know them, provided by skali. A tile asks through
 /// [`Ctx::display_names`] and [`Ctx::users`] and never implements it.
 pub trait Directory: Send + Sync {
@@ -174,6 +178,10 @@ pub trait Directory: Send + Sync {
         &'a self,
         name: &'a str,
     ) -> Pin<Box<dyn Future<Output = Result<UserId, UsersError>> + Send + 'a>>;
+
+    /// The address of each of these users who has one and gets mail: invited
+    /// or active. It is for [`Outgoing::send_to_users`]; a tile cannot ask.
+    fn user_addresses<'a>(&'a self, ids: &'a [UserId]) -> AddressRead<'a>;
 
     /// The addresses of the active admins, by user id. It is for
     /// [`Outgoing::send_to_admins`]; a tile cannot ask.
@@ -388,6 +396,8 @@ impl Ctx {
         Outgoing {
             mailer: self.mailer.as_ref(),
             directory: self.directory.as_ref(),
+            actor: &self.actor,
+            reply: false,
         }
     }
 

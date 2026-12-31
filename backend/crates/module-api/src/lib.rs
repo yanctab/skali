@@ -108,7 +108,9 @@
 //! ([`Ctx::audit`]), the display names of users by their ids
 //! ([`Ctx::display_names`]), the list of users and the registering of one
 //! ([`Ctx::users`], ADR 0037), outgoing mail ([`Ctx::mail`], ADR 0031), also
-//! to every admin ([`Outgoing::send_to_admins`]), skali's one timezone
+//! to every admin ([`Outgoing::send_to_admins`]), to users by their ids
+//! ([`Outgoing::send_to_users`]) and with the sender to answer
+//! ([`Outgoing::reply_to_actor`], ADR 0037), skali's one timezone
 //! ([`Ctx::timezone`], ADR 0030), the language in force ([`Ctx::language`],
 //! ADR 0032), the address of a page ([`Ctx::page_url`], ADR 0034) and what
 //! other modules offer ([`Ctx::ask`], ADR 0036). The database is skali's
@@ -136,13 +138,13 @@ mod users;
 
 pub use command::{Command, CommandResult};
 pub use ctx::{
-    Actor, Audit, AuditError, Authorize, Ctx, Directory, DisplayNames, Language, Refused, Scope,
-    ScopedRole, Timezone, User, UserId,
+    Actor, AddressRead, Audit, AuditError, Authorize, Ctx, Directory, DisplayNames, Language,
+    Refused, Scope, ScopedRole, Timezone, User, UserId,
 };
 pub use deletion::{DeletionResult, ForgetUser, UserDeletedHook};
 pub use mail::{
-    well_formed_address, Attachment, Mail, MailError, MailState, MailToAdmins, Mailer, Outgoing,
-    Sender, SenderRead, Sent, StateRead,
+    well_formed_address, Attachment, Mail, MailError, MailState, MailToAdmins, MailToUser, Mailer,
+    Outgoing, Sender, SenderRead, Sent, SentEach, SentToUsers, StateRead,
 };
 pub use note::{NoteHook, NoteTone, TileNote};
 pub use offer::{AskError, Offer, Offered};

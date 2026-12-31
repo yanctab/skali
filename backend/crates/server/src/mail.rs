@@ -14,7 +14,9 @@ use lettre::transport::smtp::client::Certificate;
 use lettre::transport::smtp::client::{AsyncSmtpConnection, TlsParameters};
 use lettre::transport::smtp::extension::ClientId;
 use lettre::Message;
-use skali_module_api::{Mail, MailError, MailState, Mailer, Sender, SenderRead, Sent, StateRead};
+use skali_module_api::{
+    Mail, MailError, MailState, Mailer, Sender, SenderRead, Sent, SentEach, StateRead,
+};
 use sqlx::PgPool;
 use tokio::time::{timeout_at, Instant};
 
@@ -27,6 +29,10 @@ struct Refusing(MailError);
 
 impl Mailer for Refusing {
     fn send<'a>(&'a self, _mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
+        Box::pin(async { Err(self.0.clone()) })
+    }
+
+    fn send_each(&self, _mails: Vec<Mail>, _reply_to: Option<String>) -> SentEach<'_> {
         Box::pin(async { Err(self.0.clone()) })
     }
 
@@ -54,6 +60,17 @@ impl Mailer for Refusing {
 struct PasswordUnreadable(Unreadable);
 
 impl Mailer for PasswordUnreadable {
+    fn send_each(&self, _mails: Vec<Mail>, _reply_to: Option<String>) -> SentEach<'_> {
+        Box::pin(async {
+            let why = self.0;
+            tracing::error!(
+                ?why,
+                "no mail can be sent: the stored password cannot be read"
+            );
+            Err(MailError::NotConfigured)
+        })
+    }
+
     fn send<'a>(&'a self, _mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
         Box::pin(async {
             let why = self.0;
@@ -78,6 +95,13 @@ impl Mailer for PasswordUnreadable {
 struct NoPassword;
 
 impl Mailer for NoPassword {
+    fn send_each(&self, _mails: Vec<Mail>, _reply_to: Option<String>) -> SentEach<'_> {
+        Box::pin(async {
+            tracing::error!("no mail can be sent: the stored mail user has no password");
+            Err(MailError::NotConfigured)
+        })
+    }
+
     fn send<'a>(&'a self, _mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
         Box::pin(async {
             tracing::error!("no mail can be sent: the stored mail user has no password");
@@ -133,22 +157,45 @@ impl Mailer for Logging {
                     .collect(),
                 Err(error) => vec![error; recipients],
             };
-            let failed = errors.len();
-            if failed == 0 {
-                tracing::info!(module = %self.module, recipients, failed, "mail send done");
-            } else {
-                let mut reasons: Vec<String> = Vec::new();
-                for error in errors {
-                    let why = reason(error);
-                    if !reasons.contains(&why) {
-                        reasons.push(why);
-                    }
-                }
-                let reasons = reasons.join(", ");
-                tracing::warn!(module = %self.module, recipients, failed, %reasons, "mail send done");
-            }
+            self.log(recipients, &errors);
             sent
         })
+    }
+
+    fn send_each(&self, mails: Vec<Mail>, reply_to: Option<String>) -> SentEach<'_> {
+        Box::pin(async move {
+            let recipients = mails.len();
+            let sent = self.mailer.send_each(mails, reply_to).await;
+            let errors: Vec<&MailError> = match &sent {
+                Ok(results) => results
+                    .iter()
+                    .filter_map(|result| result.as_ref().err())
+                    .collect(),
+                Err(error) => vec![error; recipients],
+            };
+            self.log(recipients, &errors);
+            sent
+        })
+    }
+}
+
+impl Logging {
+    /// The line of one call: the counts, and why where a mail failed.
+    fn log(&self, recipients: usize, errors: &[&MailError]) {
+        let failed = errors.len();
+        if failed == 0 {
+            tracing::info!(module = %self.module, recipients, failed, "mail send done");
+            return;
+        }
+        let mut reasons: Vec<String> = Vec::new();
+        for error in errors {
+            let why = reason(error);
+            if !reasons.contains(&why) {
+                reasons.push(why);
+            }
+        }
+        let reasons = reasons.join(", ");
+        tracing::warn!(module = %self.module, recipients, failed, %reasons, "mail send done");
     }
 }
 
@@ -261,6 +308,10 @@ impl Mailer for InForce {
         Box::pin(async move { self.now().await?.send(mail).await })
     }
 
+    fn send_each(&self, mails: Vec<Mail>, reply_to: Option<String>) -> SentEach<'_> {
+        Box::pin(async move { self.now().await?.send_each(mails, reply_to).await })
+    }
+
     fn state(&self) -> StateRead<'_> {
         Box::pin(async move { self.now().await?.state().await })
     }
@@ -304,8 +355,9 @@ impl SmtpMailer {
         format!("<{random}@{domain}>")
     }
 
-    /// The mail as it is sent to one address.
-    fn message(&self, mail: &Mail, to: &str) -> Result<Message, MailError> {
+    /// The mail as it is sent to one address. The answers go to `reply_to`,
+    /// else to the sender.
+    fn message(&self, mail: &Mail, to: &str, reply_to: Option<&str>) -> Result<Message, MailError> {
         let address = |text: &str| text.parse().map_err(|_| MailError::InvalidAddress);
         let sender = Mailbox::new(
             self.settings.from_name.clone(),
@@ -314,7 +366,10 @@ impl SmtpMailer {
         let builder = Message::builder()
             .message_id(Some(self.message_id()))
             .from(sender.clone())
-            .reply_to(sender)
+            .reply_to(match reply_to {
+                Some(reply_to) => Mailbox::new(None, address(reply_to)?),
+                None => sender,
+            })
             .to(Mailbox::new(None, address(to)?))
             .subject(mail.subject.clone());
         let text = SinglePart::plain(mail.text.clone());
@@ -332,6 +387,28 @@ impl SmtpMailer {
             builder.multipart(parts)
         }
         .map_err(|error| MailError::Failed(format!("{NOT_MADE}: {error}")))
+    }
+
+    /// Sends the messages in their order, and gives a result for each. Once
+    /// the server has failed, the rest fails with the same, untried.
+    async fn deliver_all(&self, messages: &[Message]) -> Vec<Result<(), MailError>> {
+        let mut results = Vec::new();
+        let mut server_failed = None;
+        for message in messages {
+            let result = match &server_failed {
+                Some(error) => Err(MailError::clone(error)),
+                None => match self.deliver(message).await {
+                    Ok(()) => Ok(()),
+                    Err(Failure::Address(error)) => Err(error),
+                    Err(Failure::Server(error)) => {
+                        server_failed = Some(error.clone());
+                        Err(error)
+                    }
+                },
+            };
+            results.push(result);
+        }
+        results
     }
 
     /// Sends one mail, in at most [`MOST_PER_MAIL`].
@@ -467,25 +544,21 @@ impl Mailer for SmtpMailer {
             let messages = mail
                 .to
                 .iter()
-                .map(|to| self.message(&mail, to))
+                .map(|to| self.message(&mail, to, None))
                 .collect::<Result<Vec<_>, _>>()?;
-            let mut results = Vec::new();
-            let mut server_failed = None;
-            for (to, message) in mail.to.iter().zip(&messages) {
-                let result = match &server_failed {
-                    Some(error) => Err(MailError::clone(error)),
-                    None => match self.deliver(message).await {
-                        Ok(()) => Ok(()),
-                        Err(Failure::Address(error)) => Err(error),
-                        Err(Failure::Server(error)) => {
-                            server_failed = Some(error.clone());
-                            Err(error)
-                        }
-                    },
-                };
-                results.push((to.clone(), result));
-            }
-            Ok(results)
+            let results = self.deliver_all(&messages).await;
+            Ok(mail.to.iter().cloned().zip(results).collect())
+        })
+    }
+
+    fn send_each(&self, mails: Vec<Mail>, reply_to: Option<String>) -> SentEach<'_> {
+        Box::pin(async move {
+            let messages = mails
+                .iter()
+                .flat_map(|mail| mail.to.iter().map(move |to| (mail, to)))
+                .map(|(mail, to)| self.message(mail, to, reply_to.as_deref()))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(self.deliver_all(&messages).await)
         })
     }
 }
@@ -500,7 +573,10 @@ pub(crate) fn refused_to_tools() -> Arc<dyn Mailer> {
 #[cfg(feature = "testing")]
 #[derive(Default)]
 pub(crate) struct Outbox {
-    mails: std::sync::Mutex<Vec<Mail>>,
+    /// Each mail with the Reply-To it asked for.
+    mails: std::sync::Mutex<Vec<(Mail, Option<String>)>>,
+    /// What a test says each send ends with; a success when it says nothing.
+    failure: std::sync::Mutex<Option<MailError>>,
     /// What a test says the state is; configured when it says nothing.
     state: std::sync::Mutex<Option<MailState>>,
     /// The sender's name a test gives; none when it gives none.
@@ -510,10 +586,31 @@ pub(crate) struct Outbox {
 #[cfg(feature = "testing")]
 impl Outbox {
     pub(crate) fn mails(&self) -> Vec<Mail> {
-        self.mails
-            .lock()
-            .expect("the outbox is not poisoned")
-            .clone()
+        self.kept().iter().map(|(mail, _)| mail.clone()).collect()
+    }
+
+    pub(crate) fn reply_tos(&self) -> Vec<Option<String>> {
+        self.kept().iter().map(|(_, to)| to.clone()).collect()
+    }
+
+    pub(crate) fn fail(&self, error: MailError) {
+        *self.failure.lock().expect("the outbox is not poisoned") = Some(error);
+    }
+
+    fn kept(&self) -> std::sync::MutexGuard<'_, Vec<(Mail, Option<String>)>> {
+        self.mails.lock().expect("the outbox is not poisoned")
+    }
+
+    /// Keeps the mail, unless the test has made sends fail.
+    fn take(&self, mail: Mail, reply_to: Option<String>) -> Result<(), MailError> {
+        let failure = self.failure.lock().expect("the outbox is not poisoned");
+        match failure.clone() {
+            Some(error) => Err(error),
+            None => {
+                self.kept().push((mail, reply_to));
+                Ok(())
+            }
+        }
     }
 
     pub(crate) fn set_sender_name(&self, name: &str) {
@@ -528,11 +625,20 @@ impl Outbox {
 #[cfg(feature = "testing")]
 impl Mailer for Outbox {
     fn send<'a>(&'a self, mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
-        let results = mail.to.iter().map(|to| (to.clone(), Ok(()))).collect();
-        self.mails
-            .lock()
-            .expect("the outbox is not poisoned")
-            .push(mail);
+        let addresses = mail.to.clone();
+        let result = self.take(mail, None);
+        let results = addresses
+            .into_iter()
+            .map(|to| (to, result.clone()))
+            .collect();
+        Box::pin(async { Ok(results) })
+    }
+
+    fn send_each(&self, mails: Vec<Mail>, reply_to: Option<String>) -> SentEach<'_> {
+        let results = mails
+            .into_iter()
+            .map(|mail| self.take(mail, reply_to.clone()))
+            .collect();
         Box::pin(async { Ok(results) })
     }
 
@@ -769,6 +875,29 @@ mod tests {
                 name: Some("Example Club".to_string()),
                 address: "panel@club.example".to_string(),
             }))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_mail_with_a_reply_to_is_from_the_sender_and_answered_to_that_address() {
+        let server = FakeSmtp::accepting().await;
+        let _ = sender(Some(plain(server.port)))
+            .send_each(
+                vec![news(&["ann@club.example"])],
+                Some("kim@club.example".to_string()),
+            )
+            .await;
+        let data = server.mails()[0].data.clone();
+        let headers: Vec<&str> = data
+            .lines()
+            .filter(|line| line.starts_with("From:") || line.starts_with("Reply-To:"))
+            .collect();
+        assert_eq!(
+            headers,
+            [
+                "From: \"Example Club\" <panel@club.example>",
+                "Reply-To: kim@club.example",
+            ]
         );
     }
 

@@ -13,7 +13,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AskForNewTime } from "./AskForNewTime";
 import { CalendarViews } from "./CalendarViews";
 import { ClashCounters, NextClashes } from "./Clashes";
-import { DraftList } from "./DraftList";
 import { EventDetails, readDescription } from "./EventDetails";
 import { EventForm } from "./EventForm";
 import {
@@ -30,6 +29,7 @@ import {
 import { FilterControls, SchedulePicks, TeamPicker } from "./FilterControls";
 import { GamesWithoutCoach } from "./Group";
 import { OwnLinks } from "./OwnLinks";
+import { ToAsk } from "./SendRequest";
 import {
   clashesList,
   emptyText,
@@ -744,8 +744,14 @@ export function Calendar({ client, moduleId, tileId, preset }: TilePageProps & {
           {refused && <Message>{refused}</Message>}
           {unchecked && <Message>{calendarTexts.clashesUnread}</Message>}
           {requests.unread && <Message>{calendarTexts.requestsUnread}</Message>}
-          {requests.mine && requests.mine.drafts.length > 0 && (
-            <DraftList drafts={requests.mine.drafts} onOpen={openDetails} />
+          {requests.mine && (
+            <ToAsk
+              client={client}
+              moduleId={moduleId}
+              drafts={requests.mine.drafts}
+              onOpen={openDetails}
+              onChanged={requests.reload}
+            />
           )}
           {deleting && (
             <ConfirmDialog

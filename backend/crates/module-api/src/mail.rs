@@ -5,10 +5,11 @@ use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 
-use crate::ctx::Directory;
+use crate::ctx::{Actor, Directory, UserId};
 
 /// One mail to send. There is no From, Reply-To or HTML body to set: skali
-/// sends plain text, from the configured sender.
+/// sends plain text, from the configured sender, which is also who the answers
+/// go to unless the mail is sent with [`Outgoing::reply_to_actor`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mail {
     /// The addresses, 1 to 50 of them. Each gets a mail of its own.
@@ -24,6 +25,18 @@ pub struct Mail {
 /// never gets (ADR 0034 §2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MailToAdmins {
+    pub subject: String,
+    /// The body, as plain text.
+    pub text: String,
+    /// At most 10 MB in all.
+    pub attachments: Vec<Attachment>,
+}
+
+/// A mail to one user by id: a [`Mail`] without the address, which a tile
+/// never gets (ADR 0037 §6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MailToUser {
+    pub to: UserId,
     pub subject: String,
     /// The body, as plain text.
     pub text: String,
@@ -60,6 +73,12 @@ pub enum MailError {
     NotAvailableToTools,
     /// An attachment's content type is not a media type.
     InvalidAttachment,
+    /// The user has no address: registered, disabled or deleted, or there is
+    /// no account with that id.
+    NoAddress,
+    /// The mail asks for a Reply-To while the system acts, such as in the
+    /// tick, or nobody is logged in.
+    NoPersonActing,
     /// The mail to this address was not sent; the text says why. It holds
     /// no address, so that it can be logged.
     Failed(String),
@@ -69,6 +88,8 @@ impl fmt::Display for MailError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             MailError::InvalidAttachment => "an attachment's content type is not a media type",
+            MailError::NoAddress => "the user has no address",
+            MailError::NoPersonActing => "no person is acting, so nobody can be answered",
             MailError::Failed(why) => why,
             MailError::NotConfigured => "mail is not configured",
             MailError::NoRecipients => "the mail has no address",
@@ -85,6 +106,15 @@ impl std::error::Error for MailError {}
 /// What a send ends with: a result per address, in the order given, or why
 /// nothing was sent.
 pub type Sent = Result<Vec<(String, Result<(), MailError>)>, MailError>;
+
+/// What a send to users ends with: a result per mail, in the order given, or
+/// why nothing was sent.
+pub type SentToUsers = Result<Vec<(UserId, Result<(), MailError>)>, MailError>;
+
+/// What a send of several mails ends with: a result per mail, in the order
+/// given, or why nothing was sent.
+pub type SentEach<'a> =
+    Pin<Box<dyn Future<Output = Result<Vec<Result<(), MailError>>, MailError>> + Send + 'a>>;
 
 /// Whether mail is set up, as `ctx.mail().state()` reads it: for a tile to
 /// say to its user what becomes of a mail. It holds nothing of the settings.
@@ -122,6 +152,11 @@ pub type SenderRead<'a> =
 pub trait Mailer: Send + Sync {
     fn send<'a>(&'a self, mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>>;
 
+    /// Sends several mails, each with one address, with `reply_to` as the
+    /// Reply-To of all of them in place of the sender's address. A server
+    /// that cannot be reached is tried once for all of them.
+    fn send_each(&self, mails: Vec<Mail>, reply_to: Option<String>) -> SentEach<'_>;
+
     fn state(&self) -> StateRead<'_>;
 
     fn sender(&self) -> SenderRead<'_>;
@@ -130,8 +165,11 @@ pub trait Mailer: Send + Sync {
 /// The mail call of one context.
 pub struct Outgoing<'a> {
     pub(crate) mailer: &'a dyn Mailer,
-    /// Where the admins' addresses are read.
+    /// Where the addresses of users are read.
     pub(crate) directory: &'a dyn Directory,
+    pub(crate) actor: &'a Actor,
+    /// Set where the answers go to the actor.
+    pub(crate) reply: bool,
 }
 
 impl Outgoing<'_> {
@@ -140,8 +178,107 @@ impl Outgoing<'_> {
     /// permission: who may make a module send is decided by the route or
     /// command that does.
     pub async fn send(&self, mail: Mail) -> Sent {
+        let reply_to = self.reply_to()?;
         check(&mail)?;
-        self.mailer.send(mail).await
+        let Some(reply_to) = reply_to else {
+            return self.mailer.send(mail).await;
+        };
+        let to = mail.to.clone();
+        let one_each = to
+            .iter()
+            .map(|address| Mail {
+                to: vec![address.clone()],
+                ..mail.clone()
+            })
+            .collect();
+        let results = self.mailer.send_each(one_each, Some(reply_to)).await?;
+        Ok(to.into_iter().zip(results).collect())
+    }
+
+    /// The same calls, for a mail that a person sends by hand: its answers go
+    /// to the address of the person acting, which the tile never sees. A send
+    /// is refused when the system acts, such as in the tick (ADR 0037 §6).
+    pub fn reply_to_actor(self) -> Self {
+        Outgoing {
+            reply: true,
+            ..self
+        }
+    }
+
+    /// Sends one mail per entry to the address of its user, which the tile
+    /// never gets, and gives a result for each. A user without an address
+    /// gets no mail: the result is [`MailError::NoAddress`]. 1 to 50 mails;
+    /// otherwise the rules of [`send`](Outgoing::send).
+    pub async fn send_to_users(&self, mails: Vec<MailToUser>) -> SentToUsers {
+        let reply_to = self.reply_to()?;
+        if mails.is_empty() {
+            return Err(MailError::NoRecipients);
+        }
+        if mails.len() > MOST_RECIPIENTS {
+            return Err(MailError::TooManyRecipients);
+        }
+        for mail in &mails {
+            check_attachments(&mail.attachments)?;
+        }
+        // Refuses an MCP tool before any address is read
+        self.mailer.state().await?;
+        let ids: Vec<UserId> = mails.iter().map(|mail| mail.to).collect();
+        let addresses = self
+            .directory
+            .user_addresses(&ids)
+            .await
+            .map_err(|_| MailError::Failed("the users could not be read".to_string()))?;
+        let mut sendable = Vec::new();
+        // What is known of each before anything is sent; `None` for one to send
+        let mut results = Vec::new();
+        for mail in mails {
+            let MailToUser {
+                to,
+                subject,
+                text,
+                attachments,
+            } = mail;
+            let refused = match addresses.get(&to) {
+                None => Some(MailError::NoAddress),
+                Some(address) if !well_formed_address(address) => Some(MailError::InvalidAddress),
+                Some(address) => {
+                    sendable.push(Mail {
+                        to: vec![address.clone()],
+                        subject,
+                        text,
+                        attachments,
+                    });
+                    None
+                }
+            };
+            results.push((to, refused));
+        }
+        let sent = match sendable.is_empty() {
+            true => Vec::new(),
+            false => self.mailer.send_each(sendable, reply_to).await?,
+        };
+        let mut sent = sent.into_iter();
+        Ok(results
+            .into_iter()
+            .map(|(to, refused)| {
+                let result = match refused {
+                    Some(error) => Err(error),
+                    None => sent.next().unwrap_or_else(|| {
+                        Err(MailError::Failed("the mail was not sent".to_string()))
+                    }),
+                };
+                (to, result)
+            })
+            .collect())
+    }
+
+    /// The Reply-To of a send: none unless it was asked for.
+    fn reply_to(&self) -> Result<Option<String>, MailError> {
+        match (self.reply, self.actor.user()) {
+            (false, _) => Ok(None),
+            (true, Some(user)) => Ok(Some(user.email.clone())),
+            (true, None) => Err(MailError::NoPersonActing),
+        }
     }
 
     /// Sends one mail to each admin, by the rules of [`send`](Outgoing::send),
@@ -214,7 +351,11 @@ fn check(mail: &Mail) -> Result<(), MailError> {
     if !mail.to.iter().all(|address| well_formed_address(address)) {
         return Err(MailError::InvalidAddress);
     }
-    let attached: usize = mail.attachments.iter().map(|file| file.bytes.len()).sum();
+    check_attachments(&mail.attachments)
+}
+
+fn check_attachments(attachments: &[Attachment]) -> Result<(), MailError> {
+    let attached: usize = attachments.iter().map(|file| file.bytes.len()).sum();
     if attached > MOST_ATTACHMENT_BYTES {
         return Err(MailError::AttachmentsTooLarge);
     }

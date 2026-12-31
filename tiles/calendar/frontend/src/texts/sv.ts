@@ -604,4 +604,41 @@ export const sv: typeof en = {
   draftNotRemoved: "Utkastet kunde inte tas bort. Försök igen.",
   askRemoveDraft: (title: string, day: string) =>
     `Ta bort utkastet för ${title}, ${day.toLowerCase()}? Det går inte att ångra.`,
+
+  // Game changes: the settings tab
+  gameChangesTab: "Matchändringar",
+  gameChangesTitle: "Begäran om nya tider",
+  responsibleUser: "Ansvarig",
+  responsibleHint:
+    "Får ett mejl för varje begäran. I listan finns de som har fått Hantera matchändringar och har en e-postadress.",
+  responsibleLost: "Den ansvariga kan inte längre få begäran. Välj en annan och spara.",
+  nobodyToPick:
+    "Det finns ingen att välja än. Ge Hantera matchändringar till en användare med e-postadress.",
+  tightMargin: "Snäv marginal i minuter",
+  tightMarginHint: "Matcher i olika hallar med kortare tid än så mellan sig är snäva.",
+  marginInvalid: "Skriv ett helt antal minuter från 0 till 240.",
+  saveGameChanges: "Spara",
+  gameChangesSaved: "Sparat.",
+  gameChangesUnsaved: "Inställningarna kunde inte sparas. Försök igen.",
+  gameChangesUnread: "Inställningarna kunde inte läsas. Ladda om sidan och försök igen.",
+  responsibleRefused: "Den användaren går inte längre att välja. Ladda om sidan och välj en annan.",
+
+  // Send request
+  sendRequest: "Skicka begäran",
+  sendHint: "Utkasten skickas i ett mejl till den ansvariga, som kan svara dig med mejl.",
+  requestSent: (name: string) => `Skickat till ${name}. Matcherna är nu begärda.`,
+  noResponsible:
+    "Inget skickades: ingen ansvarig är vald än. Be en administratör att välja en i Kalenderinställningar.",
+  responsibleUnavailable:
+    "Inget skickades: den ansvariga kan inte längre få begäran. Be en administratör att välja en annan i Kalenderinställningar.",
+  mailFailed: "Begäran kunde inte skickas. Dina utkast finns kvar, så försök igen senare.",
+  requestFailed: "Begäran kunde inte skickas. Ladda om sidan för att se vad som sparades.",
+  nothingToSend: "Det finns inga utkast att skicka. Ladda om sidan.",
+  draftsBlocked: "Inget skickades. Ändra eller ta bort de här utkasten först.",
+  blockedClash: "En föreslagen tid har ingen plats.",
+  blockedGone: "Matchen är spelad, inställd eller finns inte längre i kalendern.",
+  blockedPast: "En föreslagen dag har varit.",
+  blockedNotYours: "Du är inte längre tränare för den här matchen.",
+  removeThisDraft: "Ta bort det här utkastet",
+  inAnotherDraft: "i ett annat av dina utkast",
 };

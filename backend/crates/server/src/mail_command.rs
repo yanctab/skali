@@ -140,7 +140,7 @@ mod tests {
     use std::process::ExitCode;
     use std::sync::{Arc, Mutex};
 
-    use skali_module_api::{Mailer, SenderRead, Sent, StateRead};
+    use skali_module_api::{Mailer, SenderRead, Sent, SentEach, StateRead};
 
     use super::*;
     use crate::auth::store;
@@ -162,6 +162,10 @@ mod tests {
             unreachable!("the test mail does not read the sender")
         }
 
+        fn send_each(&self, _mails: Vec<Mail>, _reply_to: Option<String>) -> SentEach<'_> {
+            unreachable!("the test mail is one mail")
+        }
+
         fn send<'a>(&'a self, mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {
             Box::pin(async move {
                 let results = mail.to.iter().map(|to| (to.clone(), Ok(()))).collect();
@@ -181,6 +185,10 @@ mod tests {
 
         fn sender(&self) -> SenderRead<'_> {
             unreachable!("the test mail does not read the sender")
+        }
+
+        fn send_each(&self, _mails: Vec<Mail>, _reply_to: Option<String>) -> SentEach<'_> {
+            unreachable!("the test mail is one mail")
         }
 
         fn send<'a>(&'a self, _mail: Mail) -> Pin<Box<dyn Future<Output = Sent> + Send + 'a>> {

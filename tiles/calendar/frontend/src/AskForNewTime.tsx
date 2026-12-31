@@ -57,6 +57,7 @@ export function SuggestionVerdict({ verdict }: { verdict: Verdict }) {
                 {game.all_day ? calendarTexts.allDay : clock(game.starts_at)}
               </span>
               {game.asked && <Hint as="span">{calendarTexts.askedFor}</Hint>}
+              {game.drafted && <Hint as="span">{calendarTexts.inAnotherDraft}</Hint>}
             </li>
           ))}
         </ul>

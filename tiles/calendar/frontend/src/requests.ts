@@ -39,6 +39,8 @@ export type Filling = Pick<
   mark: ClashKind;
   /** The time is one a request has asked for, not the game's own. */
   asked: boolean;
+  /** The time is one that another of the reader's drafts suggests. */
+  drafted?: boolean;
 };
 
 export interface Verdict {

@@ -104,6 +104,21 @@ async fn is_registered(
     Ok(status.as_deref() == Some("registered"))
 }
 
+/// The address of each of these users who gets mail: invited or active.
+pub async fn user_addresses(
+    pool: &PgPool,
+    users: &[UserId],
+) -> Result<std::collections::HashMap<UserId, String>, sqlx::Error> {
+    let rows: Vec<(UserId, String)> = sqlx::query_as(
+        "SELECT id, email FROM skali.users
+         WHERE id = ANY($1) AND status IN ('invited', 'active') AND email IS NOT NULL",
+    )
+    .bind(users)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
 /// The addresses of the active admins, by user id.
 pub async fn admin_addresses(pool: &PgPool) -> Result<Vec<String>, sqlx::Error> {
     sqlx::query_scalar(
