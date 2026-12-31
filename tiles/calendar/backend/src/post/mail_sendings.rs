@@ -1,10 +1,13 @@
 //! The record of the weekend post's sendings, the weekly ones and those sent
 //! at once.
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use skali_module_api::serde::Serialize;
 use skali_module_api::sqlx::{self, PgConnection, PgExecutor, PgPool};
 use skali_module_api::UserId;
+
+use super::names::Language;
+use super::render::{named, Game};
 
 /// As many as the tab lists.
 const LAST: i64 = 5;
@@ -92,18 +95,19 @@ pub async fn hold(
     db: &mut PgConnection,
     saturday: NaiveDate,
     reason: &str,
-    game: Option<&str>,
+    game: Option<&Game>,
     side: Option<&str>,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE calendar.post_sending
-         SET result = 'held', reason = $2, held_game = $3, held_side = $4, at = now()
+         SET result = 'held', reason = $2, held_game = $3, held_side = $4, held_game_at = $5,\n             at = now()
          WHERE scheduled AND saturday = $1",
     )
     .bind(saturday)
     .bind(reason)
-    .bind(game)
+    .bind(game.map(|game| &game.teams))
     .bind(side)
+    .bind(game.map(|game| game.at))
     .execute(db)
     .await?;
     Ok(())
@@ -121,21 +125,35 @@ pub struct Held {
 }
 
 /// The held weekend that has not started by `today`, if there is one: the
-/// nearest, as nothing is sent for one that has.
-pub async fn held(db: &PgPool, today: NaiveDate) -> Result<Option<Held>, sqlx::Error> {
-    type Row = (NaiveDate, String, Option<String>, Option<String>);
+/// nearest, as nothing is sent for one that has. Its game is named in `language`.
+pub async fn held(
+    db: &PgPool,
+    today: NaiveDate,
+    language: Language,
+) -> Result<Option<Held>, sqlx::Error> {
+    type Row = (
+        NaiveDate,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<NaiveDateTime>,
+    );
     let row: Option<Row> = sqlx::query_as(
-        "SELECT saturday, reason, held_game, held_side FROM calendar.post_sending
+        "SELECT saturday, reason, held_game, held_side, held_game_at FROM calendar.post_sending
          WHERE scheduled AND result = 'held' AND saturday > $1
          ORDER BY saturday LIMIT 1",
     )
     .bind(today)
     .fetch_optional(db)
     .await?;
-    Ok(row.map(|(saturday, reason, game, side)| Held {
+    Ok(row.map(|(saturday, reason, teams, side, at)| Held {
         saturday,
         reason,
-        game,
+        // One held before the time was stored keeps the name it has
+        game: match (teams, at) {
+            (Some(teams), Some(at)) => Some(named(at, &teams, language)),
+            (teams, _) => teams,
+        },
         side,
     }))
 }

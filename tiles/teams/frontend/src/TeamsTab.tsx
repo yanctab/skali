@@ -378,7 +378,7 @@ export function EntryQuestion({
       {"name" in entry
         ? teamsTexts.askDeleteCoach(entry.name, team.name)
         : teamsTexts.askDeletePractice(
-            `${dayName(entry.weekday)} ${entry.starts_at}–${entry.ends_at}`,
+            teamsTexts.dayAndTime(dayName(entry.weekday), `${entry.starts_at}–${entry.ends_at}`),
             team.name,
           )}
     </ConfirmDialog>
@@ -758,7 +758,7 @@ function TeamRows({
                   none={teamsTexts.noPractices}
                   items={team.practices}
                   entries={entries}
-                  named={(one) => `${dayName(one.weekday)} ${one.starts_at}`}
+                  named={(one) => teamsTexts.dayAndTime(dayName(one.weekday), one.starts_at)}
                 >
                   {({ weekday, starts_at, ends_at, venue, note }) => (
                     <>

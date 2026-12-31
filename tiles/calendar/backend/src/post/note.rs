@@ -15,7 +15,11 @@ pub async fn note(ctx: Ctx) -> Option<TileNote> {
     let language = names::in_force(&ctx);
     let texts = texts::of(language);
     let today = Utc::now().with_timezone(&zone::of(&ctx)).date_naive();
-    if mail_sendings::held(ctx.db(), today).await.ok()?.is_some() {
+    if mail_sendings::held(ctx.db(), today, language)
+        .await
+        .ok()?
+        .is_some()
+    {
         return Some(TileNote {
             text: texts.held_note.to_string(),
             tone: NoteTone::Attention,

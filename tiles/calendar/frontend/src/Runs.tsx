@@ -1,6 +1,25 @@
 import { Badge, LeadNote, Row, RowList, inWords } from "@skali/kit";
 import { calendarTexts } from "./texts";
 
+/** Why a sync changed nothing, as the server's code with what the sentence names. */
+export type Why =
+  | {
+      code:
+        | "connect_timed_out"
+        | "timed_out"
+        | "redirected"
+        | "address_not_https"
+        | "unreachable"
+        | "not_fetched"
+        | "file_not_read"
+        | "not_a_calendar"
+        | "not_utf8"
+        | "not_written";
+    }
+  | { code: "server_answered"; status: number }
+  | { code: "too_large"; megabytes: number }
+  | { code: "would_delete"; deleted: number; stored: number; from: string };
+
 /** One sync, as the log has it. The counts of a stopped one are of what it did not do. */
 export interface Run {
   id: number;
@@ -12,7 +31,10 @@ export interface Run {
   updated: number;
   cancelled: number;
   deleted: number;
+  /** Why it changed nothing, in English. */
   error: string | null;
+  /** The same as a code; absent for a run from before it was kept. */
+  why?: Why | null;
   /** The first of the events that could not be read. */
   skipped: SkippedEvent[];
   skipped_count: number;
@@ -46,11 +68,45 @@ function resulted(result: Run["result"]): string {
   return result === "failed" ? calendarTexts.resultFailed : calendarTexts.resultStopped;
 }
 
-function said({ result, added, updated, cancelled, deleted, error }: Run): string {
+/** Why a sync changed nothing, in the page's words. */
+export function reason({ why, error }: Run): string | null {
+  if (!why) return error;
+  switch (why.code) {
+    case "connect_timed_out":
+      return calendarTexts.whyConnectTimedOut;
+    case "timed_out":
+      return calendarTexts.whyTimedOut;
+    case "redirected":
+      return calendarTexts.whyRedirected;
+    case "address_not_https":
+      return calendarTexts.whyAddressNotHttps;
+    case "unreachable":
+      return calendarTexts.whyUnreachable;
+    case "not_fetched":
+      return calendarTexts.whyNotFetched;
+    case "file_not_read":
+      return calendarTexts.whyFileNotRead;
+    case "server_answered":
+      return calendarTexts.whyServerAnswered(why.status);
+    case "too_large":
+      return calendarTexts.whyTooLarge(why.megabytes);
+    case "not_a_calendar":
+      return calendarTexts.whyNotACalendar;
+    case "not_utf8":
+      return calendarTexts.whyNotUtf8;
+    case "not_written":
+      return calendarTexts.whyNotWritten;
+    case "would_delete":
+      return calendarTexts.whyWouldDelete(why.deleted, why.stored, shortDate(why.from, "numeric"));
+  }
+}
+
+function said(run: Run): string {
+  const { result, added, updated, cancelled, deleted } = run;
   const counts = calendarTexts.runCounts(added, updated, cancelled, deleted);
   if (result === "ok") return `${counts}.`;
-  if (result === "failed") return calendarTexts.runWhy(error);
-  return calendarTexts.runWhyStopped(error, counts);
+  if (result === "failed") return calendarTexts.runWhy(reason(run));
+  return calendarTexts.runWhyStopped(reason(run), counts);
 }
 
 function shortDate(time: string, year?: "numeric"): string {

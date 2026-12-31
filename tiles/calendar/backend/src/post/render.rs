@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use chrono::NaiveDateTime;
 use resvg::usvg::{self, fontdb, FontdbResolver};
 use resvg::{tiny_skia, usvg::Transform};
 
@@ -60,11 +61,7 @@ pub enum NotDrawn {
     /// There are too many rows for the area.
     TooMany,
     /// The row of this game is wider than the area.
-    TooWide {
-        game: String,
-        row: String,
-        side: Side,
-    },
+    TooWide { game: Game, row: String, side: Side },
     /// The drawing failed, for this cause.
     Failed(String),
 }
@@ -76,6 +73,7 @@ impl NotDrawn {
             NotDrawn::TooMany => TOO_MANY.to_string(),
             NotDrawn::TooWide { game, row, side } => {
                 let side = side.word();
+                let game = game.name;
                 format!(
                     "the text of {game} is too wide for the area: give a shorter name with \
                      --name {row}:{side}=<name>, untick the game, make the area wider, choose a \
@@ -94,21 +92,39 @@ impl From<&str> for NotDrawn {
     }
 }
 
+/// A game whose row a message is about.
+#[derive(Debug, Clone)]
+pub struct Game {
+    /// When it starts, local time.
+    pub at: NaiveDateTime,
+    pub teams: String,
+    /// As [`named`] has it in the language it was drawn in.
+    pub name: String,
+}
+
+impl Game {
+    fn of(day: &Day, row: &Row, language: Language) -> Game {
+        let teams: Vec<&str> = row
+            .chips
+            .iter()
+            .chain(&row.host)
+            .chain(&row.opponent)
+            .map(|team| team.trim())
+            .collect();
+        let at = day.date.and_time(row.starts_at.time());
+        let teams = teams.join(" – ");
+        let name = named(at, &teams, language);
+        Game { at, teams, name }
+    }
+}
+
 /// A game as a message names it, such as `Saturday 10:00 P12 – North IF`,
 /// with the day and time as `language` writes them within a sentence.
-fn name(day: &Day, row: &Row, language: Language) -> String {
-    let teams: Vec<&str> = row
-        .chips
-        .iter()
-        .chain(&row.host)
-        .chain(&row.opponent)
-        .map(|team| team.trim())
-        .collect();
-    let time = row.starts_at.format("%H:%M").to_string();
+pub fn named(at: NaiveDateTime, teams: &str, language: Language) -> String {
+    let time = at.format("%H:%M").to_string();
     format!(
-        "{} {}",
-        (texts::of(language).day_at)(weekday(day.date, language), &time),
-        teams.join(" – ")
+        "{} {teams}",
+        (texts::of(language).day_at)(weekday(at.date(), language), &time)
     )
 }
 
@@ -141,7 +157,7 @@ pub fn render_png(
             Refused::TooWide { block, row, side } => {
                 let day = &days[block];
                 NotDrawn::TooWide {
-                    game: name(day, &day.rows[row], language),
+                    game: Game::of(day, &day.rows[row], language),
                     row: day.rows[row].id.clone(),
                     side,
                 }

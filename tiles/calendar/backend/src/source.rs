@@ -7,6 +7,7 @@ use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use chrono_tz::Tz;
 use skali_module_api::serde::{Deserialize, Serialize, Serializer};
 
+use crate::why::Why;
 use crate::{ical, svenskalag};
 
 const DEFAULT_PRACTICE_WORD: &str = "träning";
@@ -218,14 +219,18 @@ pub enum FeedError {
     Unreadable(ical::Unreadable),
 }
 
+impl From<FeedError> for Why {
+    fn from(error: FeedError) -> Self {
+        match error {
+            FeedError::Unreadable(ical::Unreadable::NotACalendar) => Why::NotACalendar,
+            FeedError::Unreadable(ical::Unreadable::NotUtf8) => Why::NotUtf8,
+        }
+    }
+}
+
 impl fmt::Display for FeedError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            FeedError::Unreadable(ical::Unreadable::NotACalendar) => {
-                "the feed is not a calendar, or it is cut off"
-            }
-            FeedError::Unreadable(ical::Unreadable::NotUtf8) => "the feed is not UTF-8 text",
-        })
+        Why::from(*self).fmt(f)
     }
 }
 

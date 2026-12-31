@@ -75,7 +75,7 @@ impl Draft {
     pub fn no_picture_line(&self) -> Option<String> {
         self.refused
             .as_ref()
-            .map(|refused| mail::no_picture(self.texts, refused.reason))
+            .map(|refused| mail::no_picture(self.texts, refused))
     }
 }
 

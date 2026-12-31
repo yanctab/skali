@@ -67,7 +67,8 @@ pub async fn tell(
 
 /// Why the picture cannot be made, as a sentence.
 fn why(texts: &Texts, refused: &Refusal) -> String {
-    match (refused.reason, refused.game.as_deref(), refused.side) {
+    let game = refused.game.as_ref().map(|game| game.name.as_str());
+    match (refused.reason, game, refused.side) {
         ("no_background", _, _) => texts.held_no_background.to_string(),
         ("row_too_wide_for_area", Some(game), Some("home")) => (texts.held_home_too_wide)(game),
         ("row_too_wide_for_area", Some(game), _) => (texts.held_away_too_wide)(game),

@@ -1,6 +1,7 @@
 //! A calendar server on 127.0.0.1, with a certificate that only the tests
 //! trust: no test fetches from the internet.
 
+use crate::why::Why;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -162,10 +163,10 @@ fn only_https_is_fetched_after_a_redirect_too_and_at_most_five_redirects() {
                                or more than 5 times";
         assert_eq!(
             (
-                calendar("http://127.0.0.1:1/calendar").await,
-                calendar(&plain.address).await,
+                said(calendar("http://127.0.0.1:1/calendar").await),
+                said(calendar(&plain.address).await),
                 calendar(&five.address).await.is_ok(),
-                calendar(&six.address).await,
+                said(calendar(&six.address).await),
             ),
             (
                 Err("the calendar address is not an https address".to_string()),
@@ -182,7 +183,7 @@ fn an_answer_that_is_not_2xx_is_a_failed_fetch() {
     on_one_thread(async {
         let server = Server::start(|_| answer("404 Not Found", "", b"the calendar")).await;
         assert_eq!(
-            calendar(&server.address).await,
+            said(calendar(&server.address).await),
             Err("the calendar server answered 404".to_string())
         );
     });
@@ -202,7 +203,7 @@ fn an_answer_of_more_than_20_mb_is_refused() {
         assert_eq!(
             (
                 calendar(&server.address).await.map(|body| body.len()),
-                calendar(&format!("{}/more", server.address)).await,
+                said(calendar(&format!("{}/more", server.address)).await),
             ),
             (
                 Ok(CAP),
@@ -223,7 +224,7 @@ fn a_connection_that_is_not_made_is_given_up_on_after_30_seconds() {
         let start = tokio::time::Instant::now();
         let got = calendar(&address).await;
         assert_eq!(
-            (got, start.elapsed().as_secs()),
+            (said(got), start.elapsed().as_secs()),
             (
                 Err("could not connect to the calendar server within 30 seconds".to_string()),
                 30
@@ -249,11 +250,16 @@ fn a_server_that_does_not_answer_is_given_up_on_after_60_seconds() {
         let start = tokio::time::Instant::now();
         let got = calendar(&address).await;
         assert_eq!(
-            (got, start.elapsed().as_secs()),
+            (said(got), start.elapsed().as_secs()),
             (
                 Err("the calendar server did not answer within 60 seconds".to_string()),
                 60
             )
         );
     });
+}
+
+/// What was fetched, with why not as the sentence it is logged as.
+fn said<T>(fetched: Result<T, Why>) -> Result<T, String> {
+    fetched.map_err(|why| why.to_string())
 }

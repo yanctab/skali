@@ -90,7 +90,7 @@ where
         // Some have the post already, so what those left missed stays recorded
         Composed::Held(_) if !before.reached.is_empty() => return Ok(()),
         Composed::Held(refused) => {
-            let (game, side) = (refused.game.as_deref(), refused.side);
+            let (game, side) = (refused.game.as_ref(), refused.side);
             mail_sendings::hold(&mut claim, saturday, refused.reason, game, side)
                 .await
                 .map_err(failed)?;
@@ -331,11 +331,14 @@ async fn compose(
 
 /// The line that says why the mail has no picture, from the reason the
 /// drawing gave.
-pub(super) fn no_picture(texts: &Texts, refused: &str) -> String {
-    let why = match refused {
-        "no_background" => texts.no_background,
-        "too_many_games_for_area" | "row_too_wide_for_area" => texts.games_do_not_fit,
-        _ => texts.not_drawn,
+pub(super) fn no_picture(texts: &Texts, refused: &Refusal) -> String {
+    let game = refused.game.as_ref().map(|game| game.name.as_str());
+    let why = match (refused.reason, game, refused.side) {
+        ("no_background", _, _) => texts.no_background.to_string(),
+        ("row_too_wide_for_area", Some(game), Some("home")) => (texts.home_too_wide)(game),
+        ("row_too_wide_for_area", Some(game), _) => (texts.away_too_wide)(game),
+        ("too_many_games_for_area", _, _) => texts.games_do_not_fit.to_string(),
+        _ => texts.not_drawn.to_string(),
     };
-    (texts.no_picture)(why)
+    (texts.no_picture)(&why)
 }
