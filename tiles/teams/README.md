@@ -155,7 +155,7 @@ Under `/api/modules/teams`. Refusals are `{"reason": "..."}`.
 | `POST /admin/sync` | `teams.configure` | `202 {"run": <id>}` at once, and the sync goes on; `409` while a sync is running; `400` when no source is saved |
 | `GET /admin/runs` | `teams.configure` | `200 {"now": ..., "runs": ...}`, the last 20 syncs, the latest first, and the server's time |
 
-A run has `id`, `started`, `ended`, `started_by`, `started_by_name` (`a deleted account` for one),
+A run has `id`, `started`, `ended`, `started_by`, `started_by_name` (for a deleted account `a deleted account`, in Swedish `ett raderat konto`),
 `status`, `added`, `updated`, `delisted`, `returned`, `errors` (the pages that failed, each with its team, or why the run
 failed), `teams` (the names now of the teams under `added`, `updated`, `delisted`, `returned`,
 `without_coaches`,

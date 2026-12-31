@@ -499,8 +499,9 @@ impl Directory for Checks {
     fn display_names<'a>(
         &'a self,
         ids: &'a [UserId],
+        language: Language,
     ) -> Pin<Box<dyn Future<Output = Result<DisplayNames, sqlx::Error>> + Send + 'a>> {
-        Box::pin(store::display_names(&self.state.pool, ids))
+        Box::pin(store::display_names(&self.state.pool, ids, language))
     }
 
     fn list_users<'a>(

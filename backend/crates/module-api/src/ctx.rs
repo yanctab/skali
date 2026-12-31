@@ -159,6 +159,7 @@ pub trait Directory: Send + Sync {
     fn display_names<'a>(
         &'a self,
         ids: &'a [UserId],
+        language: Language,
     ) -> Pin<Box<dyn Future<Output = Result<DisplayNames, sqlx::Error>> + Send + 'a>>;
 
     /// See [`Users::list`].
@@ -371,14 +372,15 @@ impl Ctx {
     /// The display name of each of the users with these ids, for showing
     /// who did something. Ask for all of them at once: it is one query.
     /// Every id asked for is in the answer: one with no account, such as a
-    /// deleted one, is `a deleted account`, not an error.
+    /// deleted one, is not an error: its name is `a deleted account`, in the
+    /// language in force ([`Ctx::language`]).
     /// This is how a tile gets a name; it never reads the platform's user
     /// tables itself. A tile stores the id only and asks when it shows it,
     /// so that nothing of a deleted account is left (ADR 0016). It checks no
     /// permission: who may see the names is decided by the route or command
     /// that shows them.
     pub async fn display_names(&self, ids: &[UserId]) -> Result<DisplayNames, sqlx::Error> {
-        self.directory.display_names(ids).await
+        self.directory.display_names(ids, self.language).await
     }
 
     /// The users: `ctx.users().list(..)`, `ctx.users().holding(..)` and
