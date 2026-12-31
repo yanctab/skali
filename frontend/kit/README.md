@@ -39,7 +39,8 @@ export const myTexts = oneLanguageTexts(en);
 ```
 
 This is for a variant's own tiles, and `just new-tile` writes it there. skali's
-tiles have both languages, which `just test` checks. A tile that gets its second
+tiles have both languages, which `just test` checks, also for each tile's title and description
+on the panel. A tile that gets its second
 language adds `sv.ts` and joins the two with `texts`.
 
 ## Surfaces
