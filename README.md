@@ -46,8 +46,9 @@ An early skeleton. What works today:
 - users without an email address
   ([ADR 0037](docs/adr/0037-registered-users.md)): an admin registers one with a name, on the
   Users page or with `skali admin users register --name <name> --as <admin>`. Such a user cannot
-  log in and gets no mail until an admin adds an address, which invites them. The
-  `skali admin users` commands that take `--email` also take `--id`. A module lists and registers
+  log in and gets no mail until an admin adds an address, which invites them: on the Users page or
+  with `skali admin users set-address`. `skali admin users`, `groups`, `roles` and `tiles` name a
+  user by email or by `--id`. A module lists and registers
   users with `ctx.users()`, which also gives who holds one of the module's own tiles,
   and is told of a deletion with `on_user_deleted`;
 - groups and grants, through the Groups page, the admin API and `skali admin`: who is in
@@ -274,7 +275,8 @@ The program reads the database from `SKALI_DATABASE_URL`. `skali migrate`
 applies the pending migrations; `skali serve` refuses to start while any
 are pending; `skali describe` needs no database. `skali serve` and
 `skali admin create` also need `SKALI_PUBLIC_URL`, the address of the
-deployment, used to build links; `skali tick` reads it too, for the links
+deployment, used to build links, as do `skali admin users invite`,
+`password-link` and `set-address`; `skali tick` reads it too, for the links
 of its mails. `SKALI_ENVIRONMENT` is `development` or `production`
 (default). `just dev` sets `development` and, unless it is
 set, `http://localhost:5173`, the frontend dev server, which passes `/api`
@@ -575,6 +577,20 @@ password and log in. The link goes to your terminal only and is never written to
 just cluster-run demo tick                                       run what is due now, by hand
 just cluster-run demo calendar source list --as ann@club.example   any other command
 ```
+
+`skali admin` names a user by email, or by id, which is the only way to a user registered without
+an address. `users list` prints every user with its id:
+
+```
+just cluster-run demo admin users list --as ann@club.example
+just cluster-run demo admin groups add-member --name coaches --id 7 --as ann@club.example
+just cluster-run demo admin users set-address --id 7 --email bo@club.example --as ann@club.example
+```
+
+`--id` works where `--email` does in `admin users`, `admin groups` and `admin roles`, and where
+`--user` does in `admin tiles grant` and `revoke`. `set-address` does what the Users page does: the
+user is invited, the one-time link is printed and, when mail is set up, mailed, and the user is
+active once a password is set. It also corrects the address of a user who is still invited.
 
 **`cluster-run` cannot see files on your machine.** The command runs in the container, so
 `skali calendar sync <name> --file <path>` reads a file in the container, not one in your folder,

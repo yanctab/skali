@@ -386,7 +386,10 @@ enum TilesCommand {
         /// The tile's id
         tile: String,
         /// Who: logged_in, or public (only for a tile whose rule is Public)
-        #[arg(required_unless_present_any = ["group", "user"], conflicts_with_all = ["group", "user"])]
+        #[arg(
+            required_unless_present_any = ["group", "user", "id"],
+            conflicts_with_all = ["group", "user", "id"]
+        )]
         kind: Option<String>,
         /// Give the tile to the members of this group
         #[arg(long, conflicts_with = "user")]
@@ -394,6 +397,9 @@ enum TilesCommand {
         /// Give the tile to the user with this email
         #[arg(long)]
         user: Option<String>,
+        /// Give the tile to the user with this id, as `users list` prints it
+        #[arg(long, conflicts_with_all = ["group", "user"])]
+        id: Option<i64>,
     },
     /// Turn a tile on; its data and grants were kept
     Enable {
@@ -410,7 +416,10 @@ enum TilesCommand {
         /// The tile's id
         tile: String,
         /// Which grant: logged_in or public
-        #[arg(required_unless_present_any = ["group", "user"], conflicts_with_all = ["group", "user"])]
+        #[arg(
+            required_unless_present_any = ["group", "user", "id"],
+            conflicts_with_all = ["group", "user", "id"]
+        )]
         kind: Option<String>,
         /// Take the tile away from this group
         #[arg(long, conflicts_with = "user")]
@@ -418,6 +427,9 @@ enum TilesCommand {
         /// Take the tile away from the user with this email
         #[arg(long)]
         user: Option<String>,
+        /// Take the tile away from the user with this id
+        #[arg(long, conflicts_with_all = ["group", "user"])]
+        id: Option<i64>,
     },
 }
 
@@ -427,9 +439,8 @@ enum RolesCommand {
     List,
     /// Give a user a role on one thing, e.g. coach of team u12-white
     Assign {
-        /// The user's email
-        #[arg(long)]
-        email: String,
+        #[command(flatten)]
+        who: Who,
         #[arg(long)]
         role: String,
         #[arg(long)]
@@ -439,9 +450,8 @@ enum RolesCommand {
     },
     /// Take a scoped role from a user
     Remove {
-        /// The user's email
-        #[arg(long)]
-        email: String,
+        #[command(flatten)]
+        who: Who,
         #[arg(long)]
         role: String,
         #[arg(long)]
@@ -484,18 +494,16 @@ enum GroupsCommand {
         /// The group's name
         #[arg(long)]
         name: String,
-        /// The user's email
-        #[arg(long)]
-        email: String,
+        #[command(flatten)]
+        who: Who,
     },
     /// Take a user out of a group
     RemoveMember {
         /// The group's name
         #[arg(long)]
         name: String,
-        /// The user's email
-        #[arg(long)]
-        email: String,
+        #[command(flatten)]
+        who: Who,
     },
 }
 
@@ -518,6 +526,16 @@ enum UsersCommand {
     },
     /// Print the users with status, groups, scoped roles and last login
     List,
+    /// Give a registered user an email address, which invites them, or
+    /// correct that of an invited one
+    SetAddress {
+        /// The user's id, as `users list` prints it
+        #[arg(long)]
+        id: i64,
+        /// The address
+        #[arg(long)]
+        email: String,
+    },
     /// Make a one-time link for a user to set a new password
     PasswordLink {
         #[command(flatten)]
@@ -555,8 +573,8 @@ enum UsersCommand {
     },
 }
 
-/// The account a users command is about: by its email, or by its id, which
-/// is the way to one without an address.
+/// The account a command is about: by its email, or by its id, which is the
+/// way to one without an address.
 #[derive(Debug, Clone, clap::Args)]
 #[group(required = true, multiple = false)]
 struct Who {
@@ -744,8 +762,8 @@ async fn cli_state(
     database::ensure_migrated(database_url, &modules).await?;
     let pool = database::pool(database_url).await?;
     let mailer = mail::in_force(pool.clone(), deployment.clone());
-    // A command has no client, and only the tick builds links: it sets its
-    // own address
+    // A command has no client; one that builds links, such as the tick, sets
+    // its own address
     Ok(http::AppState {
         modules: std::sync::Arc::new(modules),
         layout: std::sync::Arc::new(panel),
@@ -979,6 +997,17 @@ fn execute(
                 UsersCommand::List => {
                     block_on(admin_users_list(database_url.as_deref(), &acting, &modules))
                 }
+                UsersCommand::SetAddress { id, email } => block_on(async {
+                    let public_url = public_url.ok_or(
+                        "SKALI_PUBLIC_URL is not set; it must be the address of the deployment",
+                    )?;
+                    // The mail is sent as the page sends it, which takes the
+                    // state of the program
+                    let mut state =
+                        cli_state(database_url.as_deref(), modules, panel, mailer).await?;
+                    state.config.public_url = public_url;
+                    admin_users_set_address(&state, &acting, id, &email).await
+                }),
                 UsersCommand::PasswordLink { who } => block_on(admin_users_password_link(
                     database_url.as_deref(),
                     public_url.as_deref(),
@@ -1561,6 +1590,50 @@ async fn admin_users_register(
         .map_err(|error| error.to_string())
 }
 
+/// `skali admin users set-address --id <id> --email <email> --as <email>`: the
+/// same action as the Users page, with the user, the link and what became of
+/// the mail as JSON.
+async fn admin_users_set_address(
+    state: &http::AppState,
+    acting: &str,
+    user: auth::store::UserId,
+    email: &str,
+) -> Result<String, String> {
+    use auth::admin::AddressError;
+    use auth::store::AddressError as Refused;
+    let admin = require_admin(&state.pool, acting).await?;
+    let invitation = auth::admin::set_address(
+        &state.pool,
+        admin.id,
+        user,
+        email,
+        &state.config.public_url,
+        None,
+        chrono::Utc::now(),
+    )
+    .await
+    .map_err(|error| match error {
+        AddressError::Invalid => "--email is not a well formed address".to_string(),
+        AddressError::Store(Refused::NotFound) => format!("user {user} is not an account"),
+        AddressError::Store(Refused::Fixed) => {
+            "refused: only a registered or invited user's address can be changed".to_string()
+        }
+        AddressError::Store(Refused::Taken) => format!("{email} is already an account"),
+        AddressError::Store(Refused::Database(error)) => error.to_string(),
+        // Both are about taking an address away, which this does not do
+        AddressError::Store(other @ (Refused::Registered | Refused::AdminNeedsAddress)) => {
+            format!("{other:?}")
+        }
+    })?;
+    let user = invitation.user;
+    let to = user.email.as_deref().unwrap_or_default();
+    let mail = invitation_mail::send(state, to, &user.display_name, &invitation.link).await;
+    serde_json::to_string_pretty(
+        &serde_json::json!({ "user": user, "link": invitation.link, "mail": mail }),
+    )
+    .map_err(|error| error.to_string())
+}
+
 /// `skali admin users list --as <email>`: the users as JSON.
 async fn admin_users_list(
     database_url: Option<&str>,
@@ -1599,15 +1672,6 @@ async fn admin_groups(
     database::ensure_migrated(database_url, modules).await?;
     let pool = database::pool(database_url).await?;
     let admin = require_admin(&pool, acting).await?;
-    let user_of = |email: String| {
-        let pool = pool.clone();
-        async move {
-            auth::store::find_user_id(&pool, &email)
-                .await
-                .map_err(|error| error.to_string())?
-                .ok_or_else(|| format!("{email} is not an account"))
-        }
-    };
     match command {
         GroupsCommand::List => {
             let groups = auth::store::list_groups(&pool, modules)
@@ -1625,12 +1689,12 @@ async fn admin_groups(
         GroupsCommand::Remove { name } => {
             auth::admin::remove_group(&pool, admin.id, &name, None).await
         }
-        GroupsCommand::AddMember { name, email } => {
-            let user = user_of(email).await?;
+        GroupsCommand::AddMember { name, who } => {
+            let user = who.find(&pool).await?;
             auth::admin::add_member(&pool, admin.id, &name, user, None).await
         }
-        GroupsCommand::RemoveMember { name, email } => {
-            let user = user_of(email).await?;
+        GroupsCommand::RemoveMember { name, who } => {
+            let user = who.find(&pool).await?;
             auth::admin::remove_member(&pool, admin.id, &name, user, None).await
         }
     }
@@ -1650,7 +1714,7 @@ async fn admin_roles(
     database::ensure_migrated(database_url, modules).await?;
     let pool = database::pool(database_url).await?;
     let admin = require_admin(&pool, acting).await?;
-    let (email, role, assign) = match command {
+    let (who, role, assign) = match command {
         RolesCommand::List => {
             return serde_json::to_string_pretty(
                 &serde_json::json!({ "modules": auth::admin::declared_roles(modules) }),
@@ -1658,12 +1722,12 @@ async fn admin_roles(
             .map_err(|error| error.to_string());
         }
         RolesCommand::Assign {
-            email,
+            who,
             role,
             scope_type,
             scope_id,
         } => (
-            email,
+            who,
             auth::ScopedRole {
                 role,
                 scope_type,
@@ -1672,12 +1736,12 @@ async fn admin_roles(
             true,
         ),
         RolesCommand::Remove {
-            email,
+            who,
             role,
             scope_type,
             scope_id,
         } => (
-            email,
+            who,
             auth::ScopedRole {
                 role,
                 scope_type,
@@ -1686,10 +1750,7 @@ async fn admin_roles(
             false,
         ),
     };
-    let user = auth::store::find_user_id(&pool, &email)
-        .await
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| format!("{email} is not an account"))?;
+    let user = who.find(&pool).await?;
     if assign {
         auth::admin::assign_scoped_role(&pool, modules, admin.id, user, &role, None).await
     } else {
@@ -1723,7 +1784,11 @@ async fn grant_of(
     kind: Option<String>,
     group: Option<String>,
     user: Option<String>,
+    id: Option<i64>,
 ) -> Result<auth::access::Grant, String> {
+    if let Some(id) = id {
+        return Ok(auth::access::Grant::User(id));
+    }
     if let Some(email) = user {
         let id = auth::store::find_user_id(pool, &email)
             .await
@@ -1770,8 +1835,9 @@ async fn admin_tiles(
             kind,
             group,
             user,
+            id,
         } => {
-            let grant = grant_of(&pool, kind, group, user).await?;
+            let grant = grant_of(&pool, kind, group, user, id).await?;
             auth::admin::grant_tile(&pool, modules, admin.id, &tile, &grant, None).await
         }
         TilesCommand::Enable { tile } => {
@@ -1785,8 +1851,9 @@ async fn admin_tiles(
             kind,
             group,
             user,
+            id,
         } => {
-            let grant = grant_of(&pool, kind, group, user).await?;
+            let grant = grant_of(&pool, kind, group, user, id).await?;
             auth::admin::revoke_tile(&pool, admin.id, &tile, &grant, None).await
         }
     }
@@ -2320,6 +2387,21 @@ mod tests {
         (db, pool)
     }
 
+    /// A database with the admin Ann and Bo Berg, registered without an
+    /// address.
+    async fn db_with_registered_user() -> (crate::testdb::TestDb, sqlx::PgPool, i64) {
+        let (db, pool) = db_with_admin().await;
+        let ann = auth::store::find_user_id(&pool, "ann@club.example")
+            .await
+            .unwrap()
+            .unwrap();
+        let bo = auth::store::register_user(&pool, "Bo Berg", ann)
+            .await
+            .unwrap()
+            .id;
+        (db, pool, bo)
+    }
+
     #[tokio::test]
     async fn admin_users_invite_prints_the_user_and_link_and_audits_it() {
         let (db, pool) = db_with_admin().await;
@@ -2369,6 +2451,22 @@ mod tests {
             (json["users"].as_array().map(Vec::len), refused.is_err()),
             (Some(2), true)
         );
+    }
+
+    #[tokio::test]
+    async fn admin_users_list_shows_a_registered_user_with_its_id() {
+        let (db, _pool, bo) = db_with_registered_user().await;
+        let printed = admin_users_list(Some(&db.url()), "ann@club.example", &[])
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_str(&printed).unwrap();
+        let listed = json["users"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|user| user["display_name"] == "Bo Berg")
+            .map(|user| serde_json::json!([user["id"], user["email"], user["status"]]));
+        assert_eq!(listed, Some(serde_json::json!([bo, null, "registered"])));
     }
 
     #[tokio::test]
@@ -2693,7 +2791,7 @@ mod tests {
             "ann@club.example",
             GroupsCommand::AddMember {
                 name: name(),
-                email: "Cy@club.example".to_string(),
+                who: "Cy@club.example".into(),
             },
         )
         .await;
@@ -2719,7 +2817,7 @@ mod tests {
             "ann@club.example",
             GroupsCommand::RemoveMember {
                 name: "committee".to_string(),
-                email: "cy@club.example".to_string(),
+                who: "cy@club.example".into(),
             },
         )
         .await;
@@ -2818,6 +2916,7 @@ mod tests {
             kind: Some(kind.to_string()),
             group: None,
             user: None,
+            id: None,
         };
         let granted = run("ann@club.example", grant("hello", "public")).await;
         let refused_rule = run("ann@club.example", grant("board", "public")).await;
@@ -2830,6 +2929,7 @@ mod tests {
                 kind: Some("public".to_string()),
                 group: None,
                 user: None,
+                id: None,
             },
         )
         .await;
@@ -2927,6 +3027,7 @@ mod tests {
             kind: None,
             group: Some("board".to_string()),
             user: None,
+            id: None,
         })
         .await;
         let listed = run(TilesCommand::List).await.unwrap();
@@ -2935,6 +3036,7 @@ mod tests {
             kind: None,
             group: Some("board".to_string()),
             user: None,
+            id: None,
         })
         .await;
         let json: serde_json::Value = serde_json::from_str(&listed).unwrap();
@@ -2997,6 +3099,7 @@ mod tests {
             kind: None,
             group: None,
             user: Some(email.to_string()),
+            id: None,
         };
         let granted = run(grant("cy@club.example")).await;
         let unknown = run(grant("nobody@club.example")).await;
@@ -3006,6 +3109,7 @@ mod tests {
             kind: None,
             group: None,
             user: Some("cy@club.example".to_string()),
+            id: None,
         })
         .await;
         let json: serde_json::Value = serde_json::from_str(&listed).unwrap();
@@ -3332,7 +3436,7 @@ mod tests {
             async move { admin_roles(Some(&url), acting, command, &modules).await }
         };
         let coach = |role: &str| RolesCommand::Assign {
-            email: "Cy@club.example".to_string(),
+            who: "Cy@club.example".into(),
             role: role.to_string(),
             scope_type: "team".to_string(),
             scope_id: "u12-white".to_string(),
@@ -3354,7 +3458,7 @@ mod tests {
         let removed = run(
             "ann@club.example",
             RolesCommand::Remove {
-                email: "cy@club.example".to_string(),
+                who: "cy@club.example".into(),
                 role: "coach".to_string(),
                 scope_type: "team".to_string(),
                 scope_id: "u12-white".to_string(),
@@ -3445,5 +3549,186 @@ mod tests {
         );
         // Dropped on a runtime, which dropping the database needs
         runtime.block_on(async { drop(db) });
+    }
+
+    #[test]
+    fn admin_groups_roles_and_tiles_name_a_user_by_id_as_well_as_by_email() {
+        use skali_module_api::{Permission, Rule, ScopeType, Tile};
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let (db, pool, bo) = runtime.block_on(db_with_registered_user());
+        let (url, id) = (db.url(), bo.to_string());
+        let admin = |args: &[&str]| {
+            let line = [
+                &["skali", "admin"][..],
+                args,
+                &["--database-url", &url, "--as", "ann@club.example"],
+            ]
+            .concat();
+            let build = Build {
+                variant: "test",
+                panel: br#"{"name": "Example Club"}"#,
+                panel_file: "/repo/panel-test.json",
+            };
+            let modules = vec![Module::new("board")
+                .tile(Tile::new("board").available_with("board.read"))
+                .permissions([
+                    Permission::new("read", Rule::LoggedIn),
+                    Permission::new("coach", Rule::scoped("coach", "team")),
+                ])
+                .scope_types([ScopeType::new("team", "Team")])];
+            format!("{:?}", run_from(line, |_| None, build, modules))
+        };
+        // What Bo has: groups, scoped roles and the grants of the tile
+        let held = || {
+            runtime.block_on(async {
+                let users = auth::store::list_users(&pool).await.unwrap();
+                let user = users.iter().find(|user| user.id == bo).unwrap();
+                let tiles = auth::store::load_tile_settings(&pool).await.unwrap();
+                (
+                    user.groups.len(),
+                    user.scoped_roles.len(),
+                    tiles.get("board").map_or(0, |tile| tile.grants.len()),
+                )
+            })
+        };
+        let role = [
+            "--role",
+            "coach",
+            "--scope-type",
+            "team",
+            "--scope-id",
+            "u12",
+        ];
+        let assign = |who: &[&str]| admin(&[&["roles", "assign"][..], who, &role].concat());
+        let unassign = |who: &[&str]| admin(&[&["roles", "remove"][..], who, &role].concat());
+        let added = [
+            admin(&["groups", "create", "--name", "coaches"]),
+            admin(&["groups", "add-member", "--name", "coaches", "--id", &id]),
+            assign(&["--id", &id]),
+            admin(&["tiles", "grant", "board", "--id", &id]),
+        ];
+        let given = held();
+        let removed = [
+            admin(&["groups", "remove-member", "--name", "coaches", "--id", &id]),
+            unassign(&["--id", &id]),
+            admin(&["tiles", "revoke", "board", "--id", &id]),
+        ];
+        let taken = held();
+        let email = "ann@club.example";
+        let both = ["--email", email, "--id", &id];
+        let refused = [
+            admin(&["groups", "add-member", "--name", "coaches"]),
+            admin(&[&["groups", "remove-member", "--name", "coaches"][..], &both].concat()),
+            assign(&[]),
+            unassign(&both),
+            admin(&["tiles", "grant", "board"]),
+            admin(&["tiles", "revoke", "board", "--user", email, "--id", &id]),
+        ];
+        let success = format!("{:?}", ExitCode::SUCCESS);
+        let usage = format!("{:?}", ExitCode::from(2));
+        assert_eq!(
+            (
+                added.to_vec(),
+                given,
+                removed.to_vec(),
+                taken,
+                refused.to_vec()
+            ),
+            (
+                vec![success.clone(); 4],
+                (1, 1, 1),
+                vec![success; 3],
+                (0, 0, 0),
+                vec![usage; 6],
+            )
+        );
+        // Dropped on a runtime, which dropping the database needs
+        runtime.block_on(async { drop(db) });
+    }
+
+    #[test]
+    fn admin_users_set_address_invites_a_registered_user_and_mails_the_link() {
+        // On a runtime of its own, which answers while the command runs
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let server = runtime.block_on(crate::fake_smtp::FakeSmtp::accepting());
+        let (db, pool, bo) = runtime.block_on(db_with_registered_user());
+        let (url, id, port) = (db.url(), bo.to_string(), server.port.to_string());
+        let line = [
+            &["skali", "admin", "users", "set-address", "--id", &id][..],
+            &["--email", " Bo@Club.example "],
+            &["--database-url", &url, "--as", "ann@club.example"],
+            &["--public-url", "https://club.example"],
+        ]
+        .concat();
+        let variable = |name: &str| match name {
+            "SKALI_SMTP_HOST" => Some("127.0.0.1".to_string()),
+            "SKALI_SMTP_PORT" => Some(port.clone()),
+            "SKALI_SMTP_TLS" => Some("none".to_string()),
+            "SKALI_SMTP_FROM" => Some("panel@club.example".to_string()),
+            _ => None,
+        };
+        let build = Build {
+            variant: "test",
+            panel: br#"{"name": "Example Club"}"#,
+            panel_file: "/repo/panel-test.json",
+        };
+        let ran = format!("{:?}", run_from(line, variable, build, Vec::new()));
+        let after = runtime.block_on(auth::store::summary(&pool, bo));
+        let after = after.unwrap().unwrap();
+        // The mail's lines are folded, so only the start of the link is looked for
+        let mailed: Vec<_> = server
+            .mails()
+            .into_iter()
+            .map(|mail| {
+                let link = mail.data.contains("https://club.example/setup#");
+                (mail.recipients, link)
+            })
+            .collect();
+        assert_eq!(
+            (ran, after.status, after.email, mailed),
+            (
+                format!("{:?}", ExitCode::SUCCESS),
+                "invited".to_string(),
+                Some("bo@club.example".to_string()),
+                vec![(vec!["bo@club.example".to_string()], true)],
+            )
+        );
+        // Dropped on a runtime, which dropping the database needs
+        runtime.block_on(async { drop(db) });
+    }
+
+    #[tokio::test]
+    async fn admin_users_set_address_prints_the_link_and_refuses_an_address_that_is_taken() {
+        let (db, _pool, bo) = db_with_registered_user().await;
+        let mut state = cli_state(
+            Some(&db.url()),
+            Vec::new(),
+            PanelLayout::of_all(&[]),
+            mail_settings::Deployment::read(|_: &str| None),
+        )
+        .await
+        .unwrap();
+        state.config.public_url = "https://club.example".to_string();
+        let set =
+            |email: &'static str| admin_users_set_address(&state, "ann@club.example", bo, email);
+        let taken = set("ann@club.example").await;
+        let printed: serde_json::Value =
+            serde_json::from_str(&set("bo@club.example").await.unwrap()).unwrap();
+        assert_eq!(
+            (
+                taken,
+                printed["user"]["status"].as_str(),
+                printed["link"]
+                    .as_str()
+                    .map(|link| link.starts_with("https://club.example/setup#")),
+                printed["mail"].as_str(),
+            ),
+            (
+                Err("ann@club.example is already an account".to_string()),
+                Some("invited"),
+                Some(true),
+                Some("not_configured"),
+            )
+        );
     }
 }
