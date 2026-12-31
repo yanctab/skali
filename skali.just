@@ -102,6 +102,11 @@ secrets-apply deployment:
 secrets-check deployment:
     @"{{ skali_dir }}/scripts/secrets.sh" check "{{ deployment }}"
 
+# encrypt a deployment's secrets anew for the keys in .sops.yaml, e.g. just secrets-rekey demo-production --old-key ~/.config/sops/age/old.txt --production
+[positional-arguments]
+secrets-rekey deployment *args:
+    @"{{ skali_dir }}/scripts/secrets.sh" rekey "$@"
+
 # start the storage of the backups on this machine, with the access in a deployment's secrets
 backup-storage-up deployment:
     @"{{ skali_dir }}/scripts/backup-storage.sh" up "{{ deployment }}"

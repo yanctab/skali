@@ -7,6 +7,8 @@
 #   secrets.sh apply <deployment>   put them into its namespace skali-<deployment> of the
 #                                   local cluster, as Kubernetes Secrets
 #   secrets.sh check <deployment>   check this machine's age key for it, without showing it
+#   secrets.sh rekey <deployment> [--old-key <file>] [--production]
+#                                   encrypt them anew, for the keys .sops.yaml names
 #
 # A deployment's secrets are the file secrets.enc.env beside its values file, in
 # the repo the recipe is run in (REPO_DIR). .sops.yaml there names the public keys
@@ -63,17 +65,83 @@ This line, with your public key from 'age-keygen -y $SKALI_AGE_KEY_FILE', is eno
     esac
 }
 
+# require_private_key: the age key is there, and its user's only
+require_private_key() {
+    find_key
+    ! others_can_read || die "others can read $SKALI_AGE_KEY_FILE, the age key.
+Make it readable by you only: chmod 600 '$SKALI_AGE_KEY_FILE'"
+}
+
 check_key() {
     local file
     require age-keygen
     file="$(secrets_file "$1")" || exit 1
-    find_key
-    ! others_can_read || die "others can read $SKALI_AGE_KEY_FILE, the age key.
-Make it readable by you only: chmod 600 '$SKALI_AGE_KEY_FILE'"
+    require_private_key
     [[ -f "$file" ]] || die "$file is missing: $1 has no secrets; 'just secrets-edit $1' makes them"
     require_recipient "$file"
     echo "the age key in $SKALI_AGE_KEY_FILE is fine: $1's secrets are encrypted to it,
 and only you can read it"
+}
+
+rekey_secrets() {
+    local deployment="" old="" production="" file private config="$REPO_DIR/.sops.yaml"
+    local usage="usage: just secrets-rekey <deployment> [--old-key <file>] [--production]"
+    while (($#)); do
+        case "$1" in
+            --old-key)
+                (($# > 1)) || die "$usage"
+                old="$2"
+                [[ "$old" == /* ]] || old="$INVOCATION_DIR/$old"
+                shift
+                ;;
+            --production) production=1 ;;
+            -*) die "$usage" ;;
+            *)
+                [[ -z "$deployment" ]] || die "$usage"
+                deployment="$1"
+                ;;
+        esac
+        shift
+    done
+    [[ -n "$deployment" ]] || die "$usage"
+    require sops age-keygen
+    file="$(secrets_file "$deployment")" || exit 1
+    # demo-production stays guarded when another deployment is named production
+    [[ "$deployment" != demo-production && "$deployment" != "$SKALI_PRODUCTION_DEPLOYMENT" || -n "$production" ]] ||
+        die "$deployment is the rehearsal of production: its secrets are rekeyed only with --production as well"
+
+    require_private_key
+    [[ -z "$old" ]] || (SKALI_AGE_KEY_FILE="$old" && require_private_key)
+    [[ -f "$file" ]] || die "$file is missing: $deployment has no secrets; 'just secrets-edit $deployment' makes them"
+    # the key that reads the file as it is now
+    (SKALI_AGE_KEY_FILE="${old:-$SKALI_AGE_KEY_FILE}" && require_recipient "$file")
+
+    # sops changes the file in place: it is put back unless all of this succeeds
+    private="$(mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/skali-secrets.XXXXXX")"
+    cp "$file" "$private/before"
+    trap "cp '$private/before' '$file'; rm -rf '$private'" EXIT
+    trap 'exit 130' INT TERM HUP
+    # the old key reads the file until it is encrypted to the new one
+    local -x SOPS_AGE_KEY_FILE="$SKALI_AGE_KEY_FILE" SOPS_AGE_KEY=""
+    [[ -z "$old" ]] || SOPS_AGE_KEY="$(cat "$old")"
+    sops --config "$config" updatekeys --yes "$file" > /dev/null 2>&1 || die "sops could not rekey $file"
+    require_current_key_reads "$file" "$private"
+    sops rotate --in-place "$file" || die "sops could not rekey $file"
+    require_current_key_reads "$file" "$private"
+    trap "rm -rf '$private'" EXIT
+    echo "rekeyed $file
+$file decrypts with the key in $SKALI_AGE_KEY_FILE; commit it"
+}
+
+# require_current_key_reads <sops file> <empty folder>: it decrypts with this
+# machine's key and no other. sops also reads the key file of the config folder
+# and the keys in its environment, which are hidden from it here.
+require_current_key_reads() {
+    env -u SOPS_AGE_KEY_CMD SOPS_AGE_KEY="" SOPS_AGE_KEY_FILE="$SKALI_AGE_KEY_FILE" \
+        XDG_CONFIG_HOME="$2" sops decrypt "$1" > /dev/null 2>&1 ||
+        die "$1 does not decrypt with the key in $SKALI_AGE_KEY_FILE once it is encrypted to the keys
+in $REPO_DIR/.sops.yaml: put that key's public key there (age-keygen -y prints it).
+The file is left as it was"
 }
 
 apply_secrets() {
@@ -103,5 +171,6 @@ case "${1:-}" in
     edit) edit_secrets "${2:-}" ;;
     apply) apply_secrets "${2:-}" ;;
     check) check_key "${2:-}" ;;
-    *) die "usage: secrets.sh key | edit <deployment> | apply <deployment> | check <deployment>" ;;
+    rekey) rekey_secrets "${@:2}" ;;
+    *) die "usage: secrets.sh key | edit <deployment> | apply <deployment> | check <deployment> | rekey <deployment>" ;;
 esac

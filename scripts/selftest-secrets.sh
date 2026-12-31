@@ -368,6 +368,62 @@ for command in "just secrets-edit" apply "storage up"; do
     CONTENT="" check "$command does not warn when only its user can" quiet $command club
 done
 
+# just secrets-rekey, after a changed key: the old one is set aside, a new one
+# made, and .sops.yaml names the new one
+old="$(dirname "$key")/old.txt"
+public_keys() { printf 'creation_rules:\n  - path_regex: \\.enc\\.env$\n    age: %s\n' "$(command age-keygen -y "$1")"; }
+mv "$key" "$old"
+command age-keygen -o "$key" 2> /dev/null
+cp "$secrets" "$tmp/before"
+public_keys "$key" > .sops.yaml
+# with that key only: sops reads the key file of the config folder as well
+plain() { XDG_CONFIG_HOME="$tmp/no-keys" SOPS_AGE_KEY_FILE="$1" sops decrypt "${2:-$secrets}"; }
+rekeys() {
+    env PATH="$tmp/bin:$PATH" just secrets-rekey club --old-key "$old" > "$tmp/said" 2>&1 || { cat "$tmp/said"; return 1; }
+    [[ "$(plain "$key")" == "$access" ]] && ! plain "$old" > /dev/null 2>&1 &&
+        # a new data key too: every value is encrypted anew
+        [[ "$(grep ^BACKUP_STORAGE_ACCESS "$secrets")" != "$(grep ^BACKUP_STORAGE_ACCESS "$tmp/before")" ]]
+}
+reset_cluster
+check "secrets-rekey encrypts the secrets anew, for the keys of .sops.yaml only" rekeys
+rekey_shows_nothing() { ! grep -q 'not-a-real-secret\|AGE-SECRET-KEY' "$STATE/calls" "$tmp/said"; }
+check "secrets-rekey shows no secret and no key, in its output or among any arguments" rekey_shows_nothing
+cp "$tmp/before" "$own/deploy/production/secrets.enc.env"
+public_keys "$key" > "$own/.sops.yaml"
+own_rekey() { env -C "$own" just secrets-rekey demo-production --old-key "$old" "$@"; }
+refuses "secrets-rekey of the production file wants --production" "only with --production" own_rekey
+check "and changes nothing without it" cmp "$tmp/before" "$own/deploy/production/secrets.enc.env"
+rekeys_production() {
+    own_rekey --production && [[ "$(plain "$key" "$own/deploy/production/secrets.enc.env")" == "$access" ]]
+}
+check "secrets-rekey --production encrypts the production file anew" rekeys_production
+
+says_it_decrypts() { grep -qF "$secrets decrypts with the key in $key" "$tmp/said"; }
+env PATH="$tmp/bin:$PATH" just secrets-rekey club > "$tmp/said" 2>&1
+check "secrets-rekey checks that the file decrypts with the current key, and says so" says_it_decrypts
+cp "$secrets" "$tmp/before"
+unchanged() { cmp "$tmp/before" "$secrets"; }
+mv "$key" "$key.away"
+refuses "secrets-rekey without the age key says so" "the age key is missing: $key" just secrets-rekey club
+check "and changes nothing" unchanged
+mv "$key.away" "$key"
+for file in "$key" "$old"; do
+    chmod 640 "$file"
+    refuses "secrets-rekey refuses when others can read ${file##*/}" "chmod 600 '$file'" \
+        just secrets-rekey club --old-key "$old"
+    check "and changes nothing" unchanged
+    chmod 600 "$file"
+done
+refuses "secrets-rekey of a deployment without secrets names the file" \
+    "$repo/deploy/demo/secrets.enc.env is missing" just secrets-rekey demo
+check "and makes none" test ! -e deploy/demo/secrets.enc.env
+# .sops.yaml still names the old key only: the file would be lost to the current one
+public_keys "$old" > .sops.yaml
+refuses "secrets-rekey refuses a .sops.yaml that does not name the current key" \
+    "does not decrypt with the key in $key" just secrets-rekey club
+check "and leaves the file as it was" unchanged
+public_keys "$key" > .sops.yaml
+
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) of secrets failed."
     exit 1
