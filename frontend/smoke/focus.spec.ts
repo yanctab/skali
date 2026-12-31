@@ -10,8 +10,12 @@ async function asAdmin(page: Page) {
   await expect(page.getByRole("banner").locator("button[aria-expanded]")).toBeVisible();
 }
 
-/** Holds back each write with `method` to `url` until `answer` is called. */
-async function hold(page: Page, url: string, method: string) {
+/**
+ * Holds back each write with `method` to `url` until `answer` is called. It then
+ * goes to the server, or is answered with `made`, where the server has no such
+ * thing to do.
+ */
+async function hold(page: Page, url: string, method: string, made?: object) {
   let writes = 0;
   let answer = () => {};
   await page.route(url, async (route) => {
@@ -20,7 +24,7 @@ async function hold(page: Page, url: string, method: string) {
     }
     writes++;
     await new Promise<void>((resolve) => (answer = resolve));
-    await route.fallback();
+    await (made ? route.fulfill({ json: made }) : route.fallback());
   });
   return { writes: () => writes, answer: () => answer() };
 }
@@ -355,4 +359,167 @@ test("a delete from an event's edit form keeps the focus at its row", async ({ p
   await page.locator("form").getByRole("button", { name: "Delete", exact: true }).focus();
   // The form stays until the event is gone, so its Delete is the one that waits
   await deletesWithFocus(page, "Form", "Delete");
+});
+
+// Only a sync tags an event "may be a game", so the list and the answer are made
+test('the buttons that answer "may be a game" wait with the focus', async ({ page }) => {
+  await asAdmin(page);
+  const added = await send<{ id: number }>(page, "/api/modules/calendar/events", {
+    ...{ kind: "event", title: "Maybe side - Other side", team: "", venue: "", description: "" },
+    ...{ starts_at: "2094-03-01T18:00", ends_at: "2094-03-01T19:00" },
+    ...{ home: null, away: null, series: null, gathers_at: null },
+  });
+  type Listed = { id: number; maybe_game: boolean; home: string | null; away: string | null };
+  const sides = { home: "Maybe side", away: "Other side" };
+  let tagged: Listed | undefined;
+  await page.route("**/api/modules/calendar/events?*", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { events: Listed[] };
+    for (const event of body.events) {
+      if (event.id !== added.id) continue;
+      tagged = Object.assign(event, sides, { maybe_game: true });
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto("/calendar");
+  await page.getByRole("tab", { name: "List" }).click();
+  await page.getByRole("button", { name: "Maybe side - Other side", exact: true }).press("Enter");
+  const details = page.getByRole("region", { name: "Maybe side - Other side" });
+  const yes = details.getByRole("button", { name: "Mark as game" });
+  const no = details.getByRole("button", { name: "Not a game" });
+
+  const answered = { ...tagged!, maybe_game: false, marked: true, kind: "match" };
+  const mark = await hold(page, "**/api/modules/calendar/events/*/game", "PUT", answered);
+  await yes.press("Enter");
+  await expect.poll(mark.writes).toBe(1);
+  await waitsWithFocus(page, "Mark as game");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Space");
+  await no.press("Enter");
+  await waitsWithFocus(page, "Not a game");
+  mark.answer();
+  // Both go with the tag: what the event now is has the focus
+  await expect(yes).toHaveCount(0);
+  await expect(details.locator("div:focus")).toContainText("Match");
+  expect(mark.writes()).toBe(1);
+});
+
+test("the Save of the requests for new times keeps the focus and saves once", async ({ page }) => {
+  await asAdmin(page);
+  await page.goto("/calendar/admin");
+  await page.getByRole("tab", { name: "Game changes" }).click();
+  const button = page.getByRole("button", { name: "Save", exact: true });
+
+  const save = await hold(page, "**/api/modules/calendar/admin/game-changes", "PUT");
+  await button.press("Enter");
+  await expect.poll(save.writes).toBe(1);
+  await waitsWithFocus(page, "Save");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Space");
+  await page.getByRole("spinbutton").press("Enter");
+  save.answer();
+  await expect(button).toHaveAttribute("aria-disabled", "false");
+  expect(save.writes()).toBe(1);
+});
+
+/** A match of this test's own, far ahead, opened in the game schedule. */
+async function openGame(page: Page, team: string, day: string) {
+  const { title } = await addGame(page, team, day);
+  await page.goto("/calendar/games");
+  await page.getByRole("tab", { name: "List" }).click();
+  await page.getByRole("button", { name: `${team} – Visitors`, exact: true }).press("Enter");
+  return page.getByRole("region", { name: title });
+}
+
+/** Adds that match. */
+async function addGame(page: Page, team: string, day: string) {
+  return send<{ id: number; title: string }>(page, "/api/modules/calendar/events", {
+    ...{ kind: "match", title: `${team} - Visitors`, team, venue: "", description: "" },
+    ...{ starts_at: `${day}T18:00`, ends_at: `${day}T19:00` },
+    ...{ home: team, away: "Visitors", series: null, gathers_at: null },
+  });
+}
+
+test("Save draft and Remove draft wait with the focus", async ({ page }) => {
+  await asAdmin(page);
+  const details = await openGame(page, "Draft side", "2094-04-01");
+  await details.getByRole("button", { name: "Ask for a new time" }).press("Enter");
+  await details.getByLabel("Date").fill("2094-05-01");
+  const save = details.getByRole("button", { name: "Save draft" });
+  const drafts = "**/api/modules/calendar/games/requests/drafts/*";
+
+  const first = await hold(page, drafts, "PUT");
+  await save.press("Enter");
+  await expect.poll(first.writes).toBe(1);
+  await waitsWithFocus(page, "Save draft");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Space");
+  await details.getByLabel("Date").press("Enter");
+  first.answer();
+  // The form goes with its button: the button that opens it has the focus
+  const change = details.getByRole("button", { name: "Change the draft" });
+  await expect(change).toBeFocused();
+  expect(first.writes()).toBe(1);
+
+  // While one of the two saves, the other takes no press either
+  await change.press("Enter");
+  const remove = details.getByRole("button", { name: "Remove draft" });
+  await save.press("Enter");
+  await expect.poll(first.writes).toBe(2);
+  await remove.press("Enter");
+  await waitsWithFocus(page, "Remove draft");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  first.answer();
+  await expect(change).toBeFocused();
+
+  await change.press("Enter");
+  const removal = await hold(page, "**/api/modules/calendar/games/requests/*", "DELETE");
+  await remove.press("Enter");
+  await page.getByRole("dialog").getByRole("button", { name: "Remove draft" }).press("Enter");
+  await expect.poll(removal.writes).toBe(1);
+  await waitsWithFocus(page, "Remove draft");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await save.press("Enter");
+  await waitsWithFocus(page, "Save draft");
+  removal.answer();
+  await expect(details.getByRole("button", { name: "Ask for a new time" })).toBeFocused();
+  expect(removal.writes()).toBe(1);
+});
+
+// The server has nobody to mail here, so the answer that it was sent is made
+test("Send request waits with the focus, which then goes to what was sent", async ({ page }) => {
+  await asAdmin(page);
+  const game = await addGame(page, "Send side", "2094-06-01");
+  type Draft = { id: number };
+  await send(
+    page,
+    `/api/modules/calendar/games/requests/drafts/${game.id}`,
+    { suggestions: [{ date: "2094-07-01" }], comment: "" },
+    "PUT",
+  );
+  const { drafts } = await send<{ drafts: Draft[] }>(
+    page,
+    "/api/modules/calendar/games/requests",
+    undefined,
+    "GET",
+  );
+  await page.goto("/calendar/games");
+  const button = page.getByRole("button", { name: "Send request" });
+
+  const sent = { requests: 1, to: "Someone" };
+  const sending = await hold(page, "**/api/modules/calendar/games/requests/send", "POST", sent);
+  await button.press("Enter");
+  await expect.poll(sending.writes).toBe(1);
+  await waitsWithFocus(page, "Send request");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Space");
+  // The server still has the drafts, which a real send would have taken
+  for (const { id } of drafts) {
+    await send(page, `/api/modules/calendar/games/requests/${id}`, undefined, "DELETE");
+  }
+  sending.answer();
+  await expect(button).toHaveCount(0);
+  await expect(page.locator("div:focus")).toContainText("Sent to Someone");
+  expect(sending.writes()).toBe(1);
 });

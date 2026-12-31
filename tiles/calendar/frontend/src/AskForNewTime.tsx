@@ -10,6 +10,7 @@ import {
   SectionTitle,
   TextArea,
   TextInput,
+  focusWhenGone,
   type TilePageProps,
 } from "@skali/kit";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -88,6 +89,7 @@ export function AskForNewTime(props: AskForNewTimeProps) {
   const [open, setOpen] = useState(false);
   // What was last done, said where the form was
   const [done, setDone] = useState<string | null>(null);
+  const opener = useRef<HTMLButtonElement>(null);
 
   /** The form closes, and what it did is said and read again. */
   function close(said: string) {
@@ -100,6 +102,7 @@ export function AskForNewTime(props: AskForNewTimeProps) {
     return (
       <AskForm
         {...props}
+        opener={() => opener.current}
         onCancel={() => setOpen(false)}
         onSaved={() => close(calendarTexts.draftSaved)}
         onRemoved={() => close(calendarTexts.draftRemoved)}
@@ -111,6 +114,7 @@ export function AskForNewTime(props: AskForNewTimeProps) {
       {draft && <RequestMark state="draft" />}
       {done && <p role="status">{done}</p>}
       <Button
+        ref={opener}
         variant="secondary"
         onClick={() => {
           setDone(null);
@@ -167,11 +171,14 @@ type AskFormProps = Omit<AskForNewTimeProps, "onDraft"> & {
   onCancel: () => void;
   onSaved: () => void;
   onRemoved: () => void;
+  /** The button that opens the form, which has the focus once the form is gone. */
+  opener?: () => HTMLElement | null;
 };
 
 /** The form that `AskForNewTime` opens. */
 export function AskForm(props: AskFormProps) {
   const { client, moduleId, game, draft, timezone, onCancel, onSaved, onRemoved } = props;
+  const { opener } = props;
   const [rows, setRows] = useState(() => rowsOf(draft));
   const [comment, setComment] = useState(draft?.comment ?? "");
   // Once a save was tried, what is missing is said
@@ -225,8 +232,10 @@ export function AskForm(props: AskFormProps) {
       return;
     }
     setWaiting(true);
+    const sent = event.currentTarget;
     try {
       await saveDraft(client, moduleId, game.id, rows, comment);
+      focusWhenGone(sent, () => [opener?.()]);
       onSaved();
     } catch {
       setUnsaved(true);
@@ -240,6 +249,7 @@ export function AskForm(props: AskFormProps) {
     setWaiting(true);
     try {
       await removeDraft(client, moduleId, id);
+      if (removeButton.current) focusWhenGone(removeButton.current, () => [opener?.()]);
       onRemoved();
     } catch {
       setUnremoved(true);
@@ -337,7 +347,7 @@ export function AskForm(props: AskFormProps) {
       {/* By the button that was pressed, which is at the foot of a long form */}
       {unremoved && <Message>{calendarTexts.draftNotRemoved}</Message>}
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" disabled={waiting}>
+        <Button type="submit" aria-disabled={waiting}>
           {calendarTexts.saveDraft}
         </Button>
         <Button variant="quiet" onClick={onCancel}>
@@ -346,7 +356,12 @@ export function AskForm(props: AskFormProps) {
         {/* Away from the two that are used most */}
         {draft && (
           <span className="ml-auto">
-            <Button ref={removeButton} variant="quiet" disabled={waiting} onClick={removing.ask}>
+            <Button
+              ref={removeButton}
+              variant="quiet"
+              aria-disabled={waiting}
+              onClick={removing.ask}
+            >
               {calendarTexts.removeDraft}
             </Button>
           </span>
