@@ -91,6 +91,7 @@ describe("theme variables", () => {
       "--theme-border": "color-mix(in srgb, #1c2430 18%, #f6f7f9)",
       "--theme-muted": "color-mix(in srgb, #1c2430 75%, #f6f7f9)",
       "--theme-field": "color-mix(in srgb, #1c2430 42%, #f6f7f9)",
+      "--theme-read-only": expect.any(String),
       "--theme-hero-glow": "color-mix(in srgb, #ff9f6e 18%, transparent)",
       "--theme-accent-glow": "color-mix(in srgb, #ff9f6e 45%, transparent)",
       "--theme-primary-tint": "color-mix(in srgb, #1f5f8b 10%, transparent)",
@@ -304,6 +305,35 @@ describe("the colours on a dark surface", () => {
     }
     const onHero = vars["--theme-on-hero"];
     expect(onTint(onHero, onHero, 12), `${name} neutral`).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe("a field that is read only", () => {
+  const themes = [{ id: "default", ...theme.colors }, ...presets];
+
+  /** What a `color-mix(in srgb, one share%, other)` shows as, `other` maybe a mix itself. */
+  function shown(colour: string): string {
+    const mixed = /^color-mix\(in srgb, (#\w{6}) (\d+)%, (.+)\)$/.exec(colour);
+    if (!mixed) return colour;
+    const [, one, share, other] = mixed as unknown as [string, string, string, string];
+    const under = shown(other);
+    const channels = [1, 3, 5].map((at) => {
+      const [a, b] = [one, under].map((hex) => parseInt(hex.slice(at, at + 2), 16));
+      return Math.round((a! * Number(share) + b! * (100 - Number(share))) / 100)
+        .toString(16)
+        .padStart(2, "0");
+    });
+    return `#${channels.join("")}`;
+  }
+
+  it.each(themes)("is grey beside a field to write in, and read: $id", ({ id, ...colours }) => {
+    const vars = themeVars({ ...colours, logo: null, ...plain }, theme.colors);
+    const [own, surface, text] = ["read-only", "surface", "muted"].map((name) =>
+      shown(vars[`--theme-${name}`]!),
+    );
+    // Seen as another box than the one to write in, and its value still read
+    expect(contrast(own!, surface!), id).toBeGreaterThanOrEqual(1.2);
+    expect(contrast(text!, own!), id).toBeGreaterThanOrEqual(4.5);
   });
 });
 
