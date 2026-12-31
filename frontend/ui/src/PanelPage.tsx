@@ -125,6 +125,20 @@ export function Welcome({ panel }: { panel: Panel }) {
   );
 }
 
+/** The page when the panel cannot be loaded. */
+export function PanelUnread() {
+  return (
+    <PageLayout title={panelTexts.panel}>
+      <Message>{panelTexts.panelUnread}</Message>
+    </PageLayout>
+  );
+}
+
+/** Said over the edit view, which stays when the panel cannot be loaded again. */
+export function PanelUnreadAgain() {
+  return <Message>{panelTexts.panelUnreadAgain}</Message>;
+}
+
 interface AdminTopProps {
   editing: boolean;
   /** True when who may use the tiles could not be read: no card has a badge. */
@@ -237,11 +251,7 @@ export function PanelPage() {
 
   // The edit view stays, with the edit box and what it says about the change
   if (failed && !editing) {
-    return (
-      <PageLayout title="Panel">
-        <Message>The panel could not be loaded.</Message>
-      </PageLayout>
-    );
+    return <PanelUnread />;
   }
   const groups = panelCards({
     panel: editing ? panel : preview(panel),
@@ -273,7 +283,7 @@ export function PanelPage() {
       )}
       {failed && (
         <div className="mb-5">
-          <Message>The panel could not be loaded again. It may have changed.</Message>
+          <PanelUnreadAgain />
         </div>
       )}
       {gone && editing && (

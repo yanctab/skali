@@ -52,4 +52,6 @@ export const en = {
     "The public includes logged-in users: they may use this tile whether or not they are ticked.",
   settingsUnread: "The tile's settings could not be loaded.",
   loading: "Loading.",
+  panelUnread: "The panel could not be loaded.",
+  panelUnreadAgain: "The panel could not be loaded again. It may have changed.",
 };

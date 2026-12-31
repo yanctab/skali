@@ -109,11 +109,12 @@ take their colours from a theme of five roles (hero, primary, accent, secondary 
 ([ADR 0019](docs/adr/0019-colour-roles-and-form-language.md)).
 
 `just lint` also refuses a text that is written into a page and not kept in a text file
-([ADR 0032](docs/adr/0032-interface-language.md)). Pages that are not moved yet are listed in
-`eslint-suppressions.json`, as a count for each file: a new text in a listed file fails lint, and so
-does a count higher than what is left. `just fmt` shortens the list and removes it when it is empty.
-A repo makes the list once, with `just lint --list-old-pages`, when it takes a version of skali with
-this check.
+([ADR 0032](docs/adr/0032-interface-language.md)). Every page of skali is moved, so this repo has no
+list of old pages, and it never gets one again. A variant repo whose own pages are not moved yet
+makes its list once, with `just lint --list-old-pages`, when it takes a version of skali with this
+check: `eslint-suppressions.json`, a count for each file. A new text in a listed file fails lint,
+and so does a count higher than what is left. `just fmt` shortens the list and removes it when it is
+empty.
 
 The same goes for writing a date or a number and comparing names: `just lint` refuses `Intl`,
 `toLocaleString` and its relatives, and `localeCompare` outside the kit's helpers, so that they

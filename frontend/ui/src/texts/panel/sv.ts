@@ -54,4 +54,6 @@ export const sv: typeof en = {
     "I alla ingår de inloggade: de får använda den här tilen oavsett om de är förkryssade.",
   settingsUnread: "Kunde inte läsa in tilens inställningar.",
   loading: "Läser in.",
+  panelUnread: "Kunde inte läsa in panelen.",
+  panelUnreadAgain: "Kunde inte läsa in panelen igen. Den kan ha ändrats.",
 };
