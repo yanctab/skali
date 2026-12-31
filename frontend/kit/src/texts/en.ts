@@ -1,4 +1,5 @@
 const events = (count: number) => `${count} ${count === 1 ? "event" : "events"}`;
+const games = (count: number) => `${count} ${count === 1 ? "game" : "games"}`;
 
 export const en = {
   cancel: "Cancel",
@@ -22,6 +23,7 @@ export const en = {
   toReview: "To review",
   movesTo: "moves to",
   eventCount: events,
+  gameCount: games,
   noEventsThisWeek: "No events this week",
   until: (end: string) => `Until ${end}`,
   search: "Search",
@@ -34,4 +36,6 @@ export const en = {
   openEvent: (event: string, day: string) => `Open ${event}, ${day}`,
   showDay: (count: number, time: string, day: string) =>
     `${events(count)} at ${time}, ${day}: show the day`,
+  showGameDay: (count: number, time: string, day: string) =>
+    `${games(count)} at ${time}, ${day}: show the day`,
 };

@@ -242,6 +242,33 @@ describe("the detail pane", () => {
   });
 });
 
+describe("a detail pane that holds", () => {
+  /** What a tap outside and Escape do while the pane holds, or does not. */
+  function dismissed(holds: boolean) {
+    const page = new EventTarget();
+    const element = { ownerDocument: page, contains: () => false };
+    let closed = 0;
+    onDismiss(
+      element as unknown as HTMLElement,
+      () => closed++,
+      () => holds,
+    );
+    const events = [new Event("click", { cancelable: true })];
+    events.push(Object.assign(new Event("keydown", { cancelable: true }), { key: "Escape" }));
+    for (const event of events) page.dispatchEvent(event);
+    // What the tap was on hears it only if it goes on past the page's capture
+    return [closed, events[0]!.cancelBubble, events.map((event) => event.defaultPrevented)];
+  }
+
+  it("stays at a tap outside and at Escape, and the tap does nothing else", () => {
+    expect(dismissed(true)).toEqual([0, true, [true, true]]);
+  });
+
+  it("closes as ever when it holds nothing", () => {
+    expect(dismissed(false)).toEqual([2, false, [false, false]]);
+  });
+});
+
 describe("the detail pane's width", () => {
   it("is a sheet at 1024 px, so that a week keeps its grid, and beside the content from 1120 px", () => {
     expect([besideAt(1024), besideAt(1119), besideAt(1120), besideAt(1280)]).toEqual([

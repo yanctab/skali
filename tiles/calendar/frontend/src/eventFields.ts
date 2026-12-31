@@ -156,6 +156,10 @@ export function values(fields: EventFields) {
   };
 }
 
+/** Whether something in a form differs from what it opened with. */
+export const unsaved = (fields: EventFields, opened: EventFields) =>
+  (Object.keys(fields) as (keyof EventFields)[]).some((name) => fields[name] !== opened[name]);
+
 /** The fields with another start, and the end as long after it as before. */
 export function movedTo(fields: EventFields, startsAt: string): EventFields {
   // Read as UTC, so that no change of the clocks comes in between

@@ -104,3 +104,10 @@ it.each(["en", "sv"])("gives every team list the same width, in %s", (language) 
   );
   expect(widths).toEqual(pairs.teams.map(() => "w-full sm:w-88"));
 });
+
+it.each(["en", "sv"])("gives every colour list the same width, in %s", (language) => {
+  const widths = rows(language).map(
+    (row) => row.match(/<div class="([^"]*)"><div><label[^>]*><span[^>]*>(?:Colour|Färg)/)?.[1],
+  );
+  expect(widths).toEqual(pairs.teams.map(() => "w-full sm:w-40"));
+});

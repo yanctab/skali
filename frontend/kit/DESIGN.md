@@ -110,7 +110,8 @@ none is read as another:
     in an event breaks at a syllable with a hyphen (`hyphens: auto`), in the
     language of the page's `lang`, never inside a word without one. Only a word
     with no syllable the browser knows breaks where it would overflow.
-    (2026-12-29)
+    (2026-12-29) Hyphens are for every grid under 56rem, a day under 42rem
+    included, and for none that is wider (#128, #148).
 13. Three or more games at once in a week stay one button with their number,
     and it shows the marks of all of them: a clash in any one is a clash mark
     on the button. The day and the list write each of them out. (2026-12-29)
@@ -121,7 +122,9 @@ none is read as another:
     write it on the event. (2026-12-30)
 17. What is read in the pane or sheet is edited there: the form takes the place
     of the facts. Escape closes the form, not the pane, and the focus goes back
-    to Edit. (2026-12-30)
+    to Edit. (2026-12-30) A tap outside or Close on a form with something typed
+    asks before it discards it; the form's own Cancel and Escape discard at
+    once. (#148)
 18. Not final, a clash with a match that has no venue and so likely no final
     time, is a pale Tight: the accent's tint with its ink, as quiet as Same cup
     but not grey. (2026-12-30) Its tint hides what is under it, so that the
@@ -141,8 +144,10 @@ is cut to fit.
   42rem: a column is too narrow to share. A wider day sets them side by side.
   Three or more in a week are a button with their number, which shows the
   marks of all of them; the day and the list write each one out.
-- Where a column is narrow, a long word breaks at a syllable with a hyphen, in
-  the language of the page, and never inside a word without one.
+- In a grid under 56rem, a day under 42rem included, a long word breaks at a
+  syllable with a hyphen, in its language (the page's, unless a name is marked
+  with its own), and never inside a word without one. A grid of 56rem or more
+  hyphenates nothing.
 
 ## Looking closer
 

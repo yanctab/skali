@@ -33,6 +33,14 @@ export interface GridEvent {
   colour?: TeamColour;
   /** The event is off, such as cancelled. */
   struck?: boolean;
+  /** A game, such as a match: what counts only games says so. */
+  game?: boolean;
+  /**
+   * Names of people, teams or clubs in the title and the detail that are not in
+   * the page's language: a day and a week mark them as `lang`, so that a long
+   * one breaks at that language's syllables.
+   */
+  names?: { lang: string; words: string[] };
   /** Set on an event that can be opened: it is then a button that calls this. */
   onOpen?: () => void;
 }
@@ -47,8 +55,34 @@ export const tones = {
   primary: { fill: "bg-primary-tint", edge: "border-primary", dot: "bg-primary" },
   secondary: { fill: "bg-secondary-tint", edge: "border-secondary", dot: "bg-secondary" },
   accent: { fill: "bg-accent-tint", edge: "border-accent", dot: "bg-accent" },
-  neutral: { fill: "bg-border/70", edge: "border-muted", dot: "bg-muted" },
+  // The border's grey over the surface's colour, so that what is under an event,
+  // such as an hour line, does not show through it
+  neutral: {
+    fill: "bg-surface bg-linear-to-b from-border/70 to-border/70",
+    edge: "border-muted",
+    dot: "bg-muted",
+  },
 };
+
+/** A text in parts, each of the names in it apart, the longest first. */
+export function partsByName(text: string, names: string[]): { text: string; name: boolean }[] {
+  const found = names
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length)
+    .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (found.length === 0) return [{ text, name: false }];
+  // A name is not part of a longer word
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(${found.join("|")})(?![\\p{L}\\p{N}])`, "u");
+  // The names are at the odd places of what the split gives
+  return text
+    .split(pattern)
+    .map((part, index) => ({ text: part, name: index % 2 === 1 }))
+    .filter((part) => part.text !== "");
+}
+
+/** Whether all of some events are games, so that their count says games. */
+export const allGames = (events: GridEvent[]) =>
+  events.length > 0 && events.every((event) => event.game);
 
 export const dayOf = (time: string) => time.slice(0, 10);
 export const clockOf = (time: string) => time.slice(11, 16);

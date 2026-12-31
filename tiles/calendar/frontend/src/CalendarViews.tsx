@@ -72,6 +72,12 @@ function gridEvent(
     onOpen: onOpen && (() => onOpen(event)),
     id: event.id,
     title: gameTitle(event),
+    game: (event.kind === "match" || event.kind === "cup") && !event.maybe_game,
+    // The clubs and the teams are Swedish, whatever language the page is in
+    names: {
+      lang: "sv",
+      words: [event.team, event.home, event.away].filter((name): name is string => !!name),
+    },
     detail: [
       marking && event.maybe_game && calendarTexts.maybeGame,
       event.team,

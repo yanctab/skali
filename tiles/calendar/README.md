@@ -37,7 +37,9 @@ Each team of the calendar has one of the kit's sixteen team colours, numbered 1 
 given its colour when it is first seen, in a sync or in an event added by hand: the lowest that no
 team has, and once all sixteen are taken the one the fewest teams have. It keeps the colour across
 syncs, also while it has no event. An admin changes it on the Teams tab of Calendar settings, where
-two teams may be given the same one. The colours are fixed and do not follow the theme.
+two teams may be given the same one. The colour is saved as one is picked with the pointer; keys
+that move through the list save it only at Enter or on leaving the list, and Escape takes the move
+back, as the team list beside it does. The colours are fixed and do not follow the theme.
 
 The colour is a dot beside the team's name: in the team dropdown, on the events in every view, on
 the Team row of an event's details and on the Teams tab. Events themselves are grey, whatever their
@@ -183,6 +185,10 @@ or with `skali calendar event`; the route and the command of each action call th
 Anyone with the permission may change any manual event. Imported events are read-only, but for
 the answer to [may be a game](#may-be-a-game). An event
 added by hand is `scheduled` and never all day.
+
+An event opened in a calendar is edited where its details are shown, beside the calendar or as a
+sheet. With something typed in that form, a tap outside it or Close asks before discarding it; its
+own Cancel and Escape discard at once.
 
 | Field | Holds |
 |---|---|

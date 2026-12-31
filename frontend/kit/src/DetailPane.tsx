@@ -17,6 +17,12 @@ interface DetailPaneProps {
   title: string;
   /** Escape, a tap outside or the close button: set `open` false. */
   onClose: () => void;
+  /**
+   * Asked first at each of those. True keeps the pane open, and a tap outside
+   * does nothing else: something in it would be lost, so ask about it here, and
+   * set `open` false if it may go.
+   */
+  holds?: () => boolean;
   /** What is shown of it. */
   detail: ReactNode;
   /** What stands in the side column while nothing is open. */
@@ -86,7 +92,7 @@ interface PaneLayoutProps extends DetailPaneProps {
 
 /** The pane in the form the window's width gives it. */
 export function PaneLayout(props: PaneLayoutProps) {
-  const { wide, open, title, onClose, detail, aside, children, onPress } = props;
+  const { wide, open, title, onClose, holds, detail, aside, children, onPress } = props;
   const beside = wide && open;
   return (
     <div
@@ -105,13 +111,13 @@ export function PaneLayout(props: PaneLayoutProps) {
         {children}
       </div>
       {beside && (
-        <SidePane title={title} onClose={onClose}>
+        <SidePane title={title} onClose={onClose} holds={holds}>
           {detail}
         </SidePane>
       )}
       {!beside && aside && <div className="min-w-0">{aside}</div>}
       {!wide && open && (
-        <Dialog sheet title={title} onClose={onClose}>
+        <Dialog sheet title={title} onClose={onClose} holds={holds}>
           {detail}
         </Dialog>
       )}
@@ -122,20 +128,32 @@ export function PaneLayout(props: PaneLayoutProps) {
 /**
  * Calls `dismiss` at Escape and at a click on the page outside `element`, until
  * the returned function is called. A dialog over the page is not outside: what
- * is done in it leaves the pane as it is.
+ * is done in it leaves the pane as it is. Where `holds` says so, neither is
+ * done, and the click goes no further.
  */
-export function onDismiss(element: HTMLElement, dismiss: () => void): () => void {
+export function onDismiss(
+  element: HTMLElement,
+  dismiss: () => void,
+  holds: () => boolean = () => false,
+): () => void {
   const page = element.ownerDocument;
   const inDialog = (target: EventTarget | null) =>
     Boolean((target as Element | null)?.closest?.("dialog"));
   // A click and not a press, so that scrolling by touch closes nothing; and
   // captured, so that a tap on another thing closes this before it opens that
-  function click({ target }: Event) {
-    if (!element.contains(target as Node) && !inDialog(target)) dismiss();
+  function click(event: Event) {
+    const { target } = event;
+    if (element.contains(target as Node) || inDialog(target)) return;
+    if (!holds()) return dismiss();
+    // Captured on the page itself, so what was tapped hears nothing of it
+    event.preventDefault();
+    event.stopPropagation();
   }
   function key(event: Event) {
     const { key, defaultPrevented, target } = event as KeyboardEvent;
-    if (key === "Escape" && !defaultPrevented && !inDialog(target)) dismiss();
+    if (key !== "Escape" || defaultPrevented || inDialog(target)) return;
+    if (holds()) event.preventDefault();
+    else dismiss();
   }
   page.addEventListener("click", click, { capture: true });
   page.addEventListener("keydown", key);
@@ -148,15 +166,18 @@ export function onDismiss(element: HTMLElement, dismiss: () => void): () => void
 interface SidePaneProps {
   title: string;
   onClose: () => void;
+  holds?: () => boolean;
   children: ReactNode;
 }
 
-function SidePane({ title, onClose, children }: SidePaneProps) {
+function SidePane({ title, onClose, holds, children }: SidePaneProps) {
   const pane = useRef<HTMLElement>(null);
   const heading = useId();
   const close = useRef(onClose);
+  const held = useRef(holds);
   useEffect(() => {
     close.current = onClose;
+    held.current = holds;
   });
 
   // It takes the focus; the pane round it gives it back when it closes
@@ -164,7 +185,15 @@ function SidePane({ title, onClose, children }: SidePaneProps) {
     pane.current!.focus({ preventScroll: true });
   }, []);
 
-  useEffect(() => onDismiss(pane.current!, () => close.current()), []);
+  useEffect(
+    () =>
+      onDismiss(
+        pane.current!,
+        () => close.current(),
+        () => held.current?.() ?? false,
+      ),
+    [],
+  );
 
   return (
     <section
@@ -177,7 +206,7 @@ function SidePane({ title, onClose, children }: SidePaneProps) {
         <h2 id={heading} className="min-w-0 flex-1 font-display text-section-title font-extrabold">
           {title}
         </h2>
-        <Button variant="quiet" size="sm" onClick={onClose}>
+        <Button variant="quiet" size="sm" onClick={() => holds?.() || onClose()}>
           {kitTexts.close}
         </Button>
       </div>

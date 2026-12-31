@@ -6,6 +6,7 @@ import {
   missing,
   movedTo,
   refusal,
+  unsaved,
   values,
   type EventFields,
 } from "./eventFields";
@@ -27,6 +28,8 @@ interface EventFormProps {
   remove?: () => void;
   /** The delete is under way: its button takes no press. */
   removing?: boolean;
+  /** Told whether closing the form would lose something typed in it. */
+  onUnsaved?: (unsaved: boolean) => void;
 }
 
 /**
@@ -52,6 +55,7 @@ export function EventForm({
   cancel,
   remove,
   removing,
+  onUnsaved,
 }: EventFormProps) {
   const [fields, setFields] = useState(initial);
   const [message, setMessage] = useState<string | null>(null);
@@ -72,6 +76,13 @@ export function EventForm({
     field?.blur();
     field?.focus();
   }, [focusOn]);
+
+  const changed = unsaved(fields, initial);
+  useEffect(() => {
+    onUnsaved?.(changed);
+    // A form that is gone has nothing left to lose
+    return () => onUnsaved?.(false);
+  }, [changed, onUnsaved]);
 
   // Also the kind the event has, should the view not list it
   const offered = kinds.includes(initial.kind) ? kinds : [...kinds, initial.kind];
