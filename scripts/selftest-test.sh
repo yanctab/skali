@@ -2,7 +2,9 @@
 # Tests which page tests `just test <tile>` runs, the way a variant repo uses
 # the recipe, in a temporary repo outside this one, and what `just test --smoke`
 # runs, in a stand-in for skali's own repo. pnpm is a stand-in (a system
-# boundary) that records what it was asked to run. Part of `just selftest`.
+# boundary) that records what it was asked to run. Also which tile texts
+# `just test` finds missing in skali, from a `describe --json` written here.
+# Part of `just selftest`.
 set -euo pipefail
 
 skali="$(cd "$(dirname "$0")/.." && pwd)"
@@ -138,6 +140,30 @@ done
 : > "$tmp/smoke.log"
 check "just test --smoke in a variant repo says that it has no smoke test" \
     refuses_and_says "only skali itself has a smoke test" recipe --smoke
+
+# The check of skali's tile titles and descriptions, on what `describe --json`
+# says. It takes the languages from there, so a new one is checked unchanged.
+tile_texts() { # tile_texts <languages> <tiles of one module>, both JSON
+    jq -n --argjson languages "$1" --argjson tiles "$2" '{languages: $languages, modules: [{tiles: $tiles}]}' |
+        "$skali/scripts/tile-texts.sh"
+}
+whole='{"id": "news", "title": "News", "description": "d", "titles": {"sv": "Nytt"}, "descriptions": {"sv": "b"}}'
+passes_whole_tiles() {
+    tile_texts '["en", "sv"]' "[$whole]"
+}
+check "tile texts: a tile with a title and a description in every language passes" passes_whole_tiles
+names_what_is_missing() { # names_what_is_missing <languages> <tiles> <expected lines>
+    ! tile_texts "$1" "$2" > "$tmp/said" 2>&1 && [[ "$(grep '^tile ' "$tmp/said")" == "$3" ]] ||
+        { cat "$tmp/said"; return 1; }
+}
+check "tile texts: a missing translation fails, naming the tile, field and language" \
+    names_what_is_missing '["en", "sv"]' "[$whole, $(jq -c '.id = "polls" | del(.descriptions)' <<< "$whole")]" \
+    "tile polls: no description in sv"
+check "tile texts: an empty plain text counts as missing in English" \
+    names_what_is_missing '["en", "sv"]' "[$(jq -c '.title = ""' <<< "$whole")]" "tile news: no title in en"
+check "tile texts: a language that is new to skali is asked of every tile" \
+    names_what_is_missing '["en", "sv", "de"]' "[$whole]" \
+    $'tile news: no title in de\ntile news: no description in de'
 
 if [[ $failed -ne 0 ]]; then
     echo "$failed selftest check(s) failed."

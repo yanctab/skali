@@ -5,8 +5,9 @@
 # describe itself, which must list exactly its tiles, and its page registry
 # must hold exactly their pages. In the skali repo the test variant is the
 # demo, which must list every tile, and whose tiles' texts must be in both
-# languages; a full run ends with the chart test (chart-test.sh) and the browser smoke test (smoke.sh). A variant repo's
-# test variant is generated, in .skali/test/.
+# languages, their titles and descriptions included (tile-texts.sh); a full run
+# ends with the chart test (chart-test.sh) and the browser smoke test
+# (smoke.sh). A variant repo's test variant is generated, in .skali/test/.
 #
 #   test.sh [target] [--rust | --frontend] [--no-variants]
 #   test.sh --smoke
@@ -174,6 +175,10 @@ full_checks() { # full_checks <variant>
         die "variant $variant: every module must list migrations by version and description, without sql"
     jq -e '[.modules[] | select(.id == "hello") | .migrations | map([.version, .description])] | all(. == [[1, "create greeting"]])' <<< "$described" > /dev/null ||
         die "variant $variant: hello must list its migration 1, create greeting"
+    # skali's own tiles only: a variant's tile may have one language
+    if [[ "$REPO_DIR" == "$SKALI_DIR" ]]; then
+        "$SKALI_DIR/scripts/tile-texts.sh" <<< "$described"
+    fi
     with_pages="$(for id in $expected; do
         if [[ -d "$(find_tile "$id")/frontend" ]]; then echo "$id"; fi
     done)"
